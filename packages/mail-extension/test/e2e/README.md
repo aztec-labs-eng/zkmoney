@@ -91,7 +91,15 @@ Then it attempts the root, which is what publishes the amount, the currency and 
 
 **No DUE-signed crypto-funded delivery exists on file.** The five real deliveries captured in `packages/backend/invoice-scanner/test/fixtures/due/deliveredEvents.json` are all fiat-funded: they fund a UK bank account, carry no EVM address, and the payout circuit correctly refuses them for having no funding address to pin. The crypto-funded transfers were captured at `awaiting_funds`, which emits no webhook. So with no credentials the harness signs the delivery itself, with the committed `testKey.INSECURE.pem`, over the transfer object DUE really serialised, and prints `SIGNED HERE, NOT BY DUE` where the provenance goes. The one substitution is who holds the key. Closing it is the live leg above: create a crypto-funded transfer, fund it, catch the delivery.
 
-**Proving runs in Node here, not in a browser.** Same circuits, same orchestrator, same claims; twenty times faster to find a witness bug. The browser is where the memory ceiling the tree exists for is real, and that measurement lives in `test/browser/prove.spec.ts` (`pnpm test:browser`): 16 threads in Chromium, peak 6.5 GiB flat across 2.5x the body length.
+**Proving runs in Node here, not in a browser.** Same circuits, same orchestrator, same claims, and twenty times faster to find a witness bug in. The browser is where the memory ceiling the tree exists for is real, so `test/browser/prove.spec.ts` proves this demo's own signed body there, beside its synthetic bodies:
+
+```
+the demo invoice, base64 PDF and an empty text body
+6,730 bytes, 2 chunks, 3 proofs, Chromium at 16 threads
+tree 159.9 s, wall 172.0 s, peak 6,537 MiB, largest process 5,560 MiB
+```
+
+Run it with `pnpm build && pnpm test:browser` (`PLAYWRIGHT_BROWSERS_PATH` set if your browsers are not in the default cache). That is the run the tree exists for: peak is the largest single circuit's own wasm heap, and it does not move with the body.
 
 ## Layout
 

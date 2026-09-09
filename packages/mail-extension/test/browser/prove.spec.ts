@@ -8,8 +8,11 @@
  */
 
 import { expect, test } from "@playwright/test"
+import { verifyMessage } from "@obsidion/mail-core"
+import { canonicaliseBody } from "@obsidion/mail-core/node"
 import { MemorySampler, openProvingPage } from "./harness"
-import { CHUNK_BYTES } from "../../src/prove/tree/constants"
+import { CHUNK_BYTES, chunkCount } from "../../src/prove/tree/constants"
+import { attachedMessage } from "../e2e/message.ts"
 
 const THREADS = Number(process.env.PROVE_THREADS ?? 16)
 
@@ -32,11 +35,11 @@ test("the proving document is cross-origin isolated and multi-threaded", async (
   }
 })
 
-async function runTree(chunks: number) {
+async function runTree(body: Uint8Array, label: string) {
+  const chunks = chunkCount(body.length)
   const { page, browserPid, close } = await openProvingPage()
   const sampler = new MemorySampler(browserPid ?? process.pid)
   try {
-    const body = makeBody(chunks)
     sampler.start()
     const started = Date.now()
     // Pinned rather than left at `hardwareConcurrency`: this host reports 192, and the figure worth
@@ -62,6 +65,7 @@ async function runTree(chunks: number) {
     console.log(
       JSON.stringify(
         {
+          body: label,
           chunks,
           bodyBytes: body.length,
           threads: THREADS,
@@ -88,12 +92,30 @@ async function runTree(chunks: number) {
 }
 
 test("proves two leaves and folds them, in the browser", async () => {
-  await runTree(2)
+  await runTree(makeBody(2), "two synthetic chunks")
+})
+
+/**
+ * The demo's own bytes, in the place the tree exists for.
+ *
+ * `test/e2e` drives the same body through the same orchestrator in Node, which is twenty times
+ * faster to find a witness bug in and proves nothing about the address space. This is the run that
+ * says a real signed invoice proves in a browser.
+ */
+test("proves the demo invoice's own signed body, in the browser", async () => {
+  const message = attachedMessage()
+  const verification = await verifyMessage(message.raw, {
+    ...(message.lookupKey ? { lookupKey: message.lookupKey } : {}),
+  })
+  expect(verification.outcome).toBe("verified-and-aligned")
+  const body = new Uint8Array(canonicaliseBody(verification.signedBody!, "relaxed"))
+  const report = await runTree(body, "the demo invoice, base64 PDF and an empty text body")
+  expect(report.claim.byteLen).toBe(body.length)
 })
 
 test("peak memory does not grow with the body, which is the whole design", async () => {
   // Five chunks is nine proofs against two chunks' three. If peak tracked body length rather than
   // the largest single circuit, this is where it would show.
-  const wide = await runTree(5)
+  const wide = await runTree(makeBody(5), "five synthetic chunks")
   expect(wide.claim.chunkCount).toBe(5)
 })
