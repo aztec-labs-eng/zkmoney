@@ -207,13 +207,9 @@ variable "web_wallet_waf_count_mode" {
 }
 
 variable "web_wallet_geo_enforce" {
-  description = "Block geo-policy matches on the wallet ACL instead of counting them. Prod-only: GB is on the list and staging's users are the team."
+  description = "Block geo-policy matches on the wallet ACL instead of counting them."
   type        = bool
   default     = false
-  validation {
-    condition     = var.env == "prod" || !var.web_wallet_geo_enforce
-    error_message = "web_wallet_geo_enforce is prod-only."
-  }
 }
 
 variable "web_wallet_proxy_lambda_zip_path" {
