@@ -145,6 +145,8 @@ export type PaylinkParams = {
   // Sponsored creates only: the ECDH point behind the escrow note's `(creator -> escrow)` tag,
   // which is what lets a claimer find that note. See `computeEscrowTagSecret`.
   escrowTagSecret?: PublicKey
+  // Which deployment's contracts this escrow was derived against. Absent without a profile.
+  configVersion?: string
 }
 
 /** A link whose deposit has landed: what `createPaylinkContract` / `createSponsoredPaylink` return. */
@@ -667,6 +669,7 @@ export class PaylinkService extends ServiceBase {
       commitment: args.hash,
       taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
+      configVersion: this.contractService.getConfigVersion(),
     }
 
     return paylinkParams
@@ -1107,6 +1110,7 @@ export class PaylinkService extends ServiceBase {
         keyMaterial: paylinkKeys,
         creator: user,
       }),
+      configVersion: this.contractService.getConfigVersion(),
     }
     await options?.onPrepared?.(prepared)
 

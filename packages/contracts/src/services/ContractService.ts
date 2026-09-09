@@ -331,6 +331,11 @@ export class ContractService {
     return this.network
   }
 
+  /** The profile version behind these contracts; undefined for a local ledger, which names none. */
+  public getConfigVersion(): string | undefined {
+    return this.config?.configVersion
+  }
+
   /**
    * L1 contract addresses for the current network. `token`/`portal` are oxide-owned and come from
    * the resolved manifest tuple; the account factory is oxide-owned too and read from the tuple

@@ -102,6 +102,8 @@ export interface ContractServiceConfigEntry {
 export interface ContractServiceConfig {
   /** Must agree with the network the service was constructed for; a mismatch is rejected. */
   network: Network
+  /** The profile version these contracts came from. A paylink stamps it into its link. */
+  configVersion: string
   /** Keyed by ContractName, so profile keys are translated on the way in, never passed through raw. */
   contracts: Partial<Record<ContractName, ContractServiceConfigEntry>>
   oxide: OxideEnvProfile | null

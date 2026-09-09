@@ -42,7 +42,7 @@ export function toContractServiceConfig(
   profile: ConfigProfile,
   versionIdOverride?: string,
 ): ContractServiceConfig {
-  const { version } = resolveVersion(profile, versionIdOverride)
+  const { versionId, version } = resolveVersion(profile, versionIdOverride)
 
   const contracts: Partial<Record<ContractName, ContractServiceConfigEntry>> = {}
   for (const [key, entry] of Object.entries(version.contracts)) {
@@ -58,6 +58,7 @@ export function toContractServiceConfig(
 
   return {
     network: NETWORKS[profile.network],
+    configVersion: versionId,
     contracts,
     oxide: {
       manifestUrl: version.oxide.manifestUrl,
