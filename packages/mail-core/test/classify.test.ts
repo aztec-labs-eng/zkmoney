@@ -27,10 +27,13 @@ import {
   MAX_GROUPS,
   MAX_WHOLE_DIGITS,
   MIN_MARGIN,
+  NAMED_FLOOR,
+  NAMES_THE_PAYABLE,
   reference,
   REPEATS_CAP,
   score,
   WEIGHTS,
+  weightsAreSound,
   type Features,
 } from "../src/classify"
 
@@ -54,7 +57,8 @@ const byteLength = ([label]: readonly [string, number]): number =>
 
 describe("the constants the circuit mirrors", () => {
   it("pins the weights, which the circuit hashes", () => {
-    expect(numbers(globalValue("classify.nr", "WEIGHTS"))).toEqual(Object.values(WEIGHTS))
+    expect(numbers(globalValue("classify.nr", "WEIGHTS"))).toEqual(PENDING_PORT.weights)
+    expect(Object.values(WEIGHTS)).toEqual([...PENDING_PORT.weights, WEIGHTS.named])
   })
 
   it("pins the label list, its lengths and its order", () => {
@@ -64,8 +68,15 @@ describe("the constants the circuit mirrors", () => {
     expect(packed.map((m) => m[1])).toEqual(LABELS.map(([label]) => label))
     expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(LABELS.map(byteLength))
     expect(numbers(globalValue("classify.nr", "LABEL_WEIGHT"))).toEqual(
-      LABELS.map(([, weight]) => weight),
+      ported.map(([, weight]) => weight),
     )
+  })
+
+  // The reference only ever appends, so what the circuit holds stays a prefix and porting is
+  // adding rows rather than reconciling two orders.
+  it("keeps the circuit's labels a prefix of the reference's", () => {
+    expect(LABELS.length).toBeGreaterThanOrEqual(PENDING_PORT.labels)
+    expect(new Set(LABELS.map(([label]) => label)).size).toBe(LABELS.length)
   })
 
   it("pins the windows the features are read over", () => {
@@ -83,7 +94,11 @@ describe("the constants the circuit mirrors", () => {
   })
 })
 
-/** Every feature vector the model can reach: the ranges each feature is constrained to. */
+/**
+ * Every feature vector the model can reach: the ranges each feature is constrained to.
+ *
+ * `named` is not a free axis among them: it is what a top-weight label means.
+ */
 function reachable(): Features[] {
   const out: Features[] = []
   const labels = [...new Set(LABELS.map(([, weight]) => weight)), 0].sort((a, b) => a - b)
@@ -92,7 +107,16 @@ function reachable(): Features[] {
       for (const isMax of [0, 1])
         for (const pairSum of [0, 1])
           for (const allSum of [0, 1])
-            for (const emph of [0, 1]) out.push({ repeats, label, isMax, pairSum, allSum, emph })
+            for (const emph of [0, 1])
+              out.push({
+                repeats,
+                label,
+                isMax,
+                pairSum,
+                allSum,
+                emph,
+                named: label >= NAMES_THE_PAYABLE ? 1 : 0,
+              })
   return out
 }
 
@@ -107,7 +131,15 @@ describe("scoring in the circuit's units", () => {
   // The weights admit exact relations, so the same score is reached by different vectors. Under decimal weights those groups split into
   // values an epsilon apart and the sort settles them by rounding error instead of by offset.
   it("ties where decimal weights would have separated by an epsilon", () => {
-    const decimals = { repeats: 1.6, label: 1.4, isMax: 1.2, pairSum: 4.0, allSum: 0.6, emph: 0.5 }
+    const decimals = {
+      repeats: 1.6,
+      label: 1.4,
+      isMax: 1.2,
+      pairSum: 4.0,
+      allSum: 0.6,
+      emph: 0.5,
+      named: 8.6,
+    }
     const keys = Object.keys(WEIGHTS) as (keyof Features)[]
     const asDecimal = (f: Features) => keys.reduce((s, k) => s + decimals[k] * f[k], 0)
 
@@ -155,7 +187,15 @@ describe("agreeing with the circuit's argmax", () => {
 
   // The regression itself: decimal weights pick the other amount off the same feature vectors.
   it("would have picked the other amount under decimal weights", () => {
-    const decimals = { repeats: 1.6, label: 1.4, isMax: 1.2, pairSum: 4.0, allSum: 0.6, emph: 0.5 }
+    const decimals = {
+      repeats: 1.6,
+      label: 1.4,
+      isMax: 1.2,
+      pairSum: 4.0,
+      allSum: 0.6,
+      emph: 0.5,
+      named: 8.6,
+    }
     const keys = Object.keys(WEIGHTS) as (keyof Features)[]
     const ranked = found
       .map((c, i) => {
