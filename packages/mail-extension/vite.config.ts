@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, type Plugin } from "vite"
+import { readCircuit, TREE_CIRCUITS, type TreeCircuit } from "./circuitSource"
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
@@ -9,16 +10,10 @@ const MANIFEST = at("public/manifest.json")
 
 /**
  * The compiled invoice tree. Bundled rather than fetched: MV3 forbids remote code, and the vk
- * hashes the root pins are hashes of these exact files. Absent until the circuits are compiled,
- * which is why the build tolerates that and the proving page reports it instead.
+ * hashes the root pins are hashes of these exact files. `circuitSource` decides which copy —
+ * freshly compiled, or the one committed beside the circuits.
  */
 const CIRCUIT_DIR = process.env.INVOICE_TREE_DIR ?? at("../contracts/circuits/invoiceTree")
-const CIRCUITS = [
-  ["circuits/invoice_leaf.json", "leaf/target/invoice_leaf.json"],
-  ["circuits/invoice_leaf_final.json", "leaf_final/target/invoice_leaf_final.json"],
-  ["circuits/invoice_node.json", "node/target/invoice_node.json"],
-  ["circuits/invoice_root.json", "root/target/invoice_root.json"],
-] as const
 
 /** Content-script assets Chrome loads by name. A stylesheet the script injects itself would be
  *  subject to the host page's CSP; one the manifest declares is not. */
@@ -47,22 +42,31 @@ function extensionLayout(): Plugin {
         this.emitFile({ type: "asset", fileName, source: readFileSync(source) })
       }
       const absent: string[] = []
-      for (const [fileName, relative] of CIRCUITS) {
-        const source = `${CIRCUIT_DIR}/${relative}`
-        if (!existsSync(source)) {
-          absent.push(relative)
+      let archived = 0
+      for (const circuit of Object.keys(TREE_CIRCUITS) as TreeCircuit[]) {
+        const found = readCircuit(CIRCUIT_DIR, circuit)
+        if (!found) {
+          absent.push(TREE_CIRCUITS[circuit].compiled)
           continue
         }
-        this.addWatchFile(source)
-        this.emitFile({ type: "asset", fileName, source: readFileSync(source) })
+        if (found.from === "archived") archived += 1
+        this.addWatchFile(found.path)
+        this.emitFile({
+          type: "asset",
+          fileName: TREE_CIRCUITS[circuit].bundled,
+          source: found.json,
+        })
       }
+      // Which copy shipped. A build that silently took the committed archive over a recompile
+      // nobody noticed had failed would prove the old circuit and say nothing.
+      if (archived > 0) this.info(`proving: ${archived} of 4 circuits from the committed archive`)
       // Tolerated, because the extension is buildable before the circuits land. Said out loud,
       // because the alternative is an extension that installs and then cannot prove, and the only
       // symptom is ERR_FILE_NOT_FOUND in a console nobody is watching.
       if (absent.length > 0) {
         this.warn(
-          `proving is not bundled: ${absent.join(", ")} missing under ${CIRCUIT_DIR}. ` +
-            `Run pnpm build:circuits then pnpm build:extension, from the repo root.`,
+          `proving is not bundled: ${absent.join(", ")} missing under ${CIRCUIT_DIR}, ` +
+            `and no committed copy either. Run pnpm build:circuits, from the repo root.`,
         )
       }
     },
