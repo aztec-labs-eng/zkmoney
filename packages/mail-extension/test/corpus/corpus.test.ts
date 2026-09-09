@@ -19,6 +19,18 @@ import { readPdfText } from "../../src/invoice/pdfText"
 
 const DIR = resolve(dirname(fileURLToPath(import.meta.url)), "invoices")
 
+/** What each invoice actually says, where it is known. Beside the PDFs and ignored with them. */
+const expectations = (): Record<string, { currency: string; total: string }> => {
+  try {
+    return JSON.parse(readFileSync(resolve(DIR, "expected.json"), "utf8")) as Record<
+      string,
+      { currency: string; total: string }
+    >
+  } catch {
+    return {}
+  }
+}
+
 const files = (): string[] => {
   try {
     return readdirSync(DIR).filter((name) => name.endsWith(".pdf"))
@@ -46,9 +58,18 @@ describe.skipIf(files().length === 0)("the local invoice corpus", () => {
         ].join("\n"),
       )
 
-      // The one property that holds for every invoice: it prints money. A document that yields no
-      // figure at all is an extraction failure, whatever the classifier would have done with them.
+      // Finding figures is not reading an invoice. A document whose total is known is asserted
+      // against it, because a reader that finds seven figures and offers the subtotal has failed in
+      // a way "it produced candidates" cannot see.
       expect(found.length, `${name} yielded no currency figures`).toBeGreaterThan(0)
+      const want = expectations()[name]
+      if (want) {
+        expect(pick, `${name} found figures but picked none`).not.toBeNull()
+        expect(
+          { currency: pick!.currency, total: decimal(pick!.cents) },
+          `${name} picked the wrong total`,
+        ).toEqual(want)
+      }
     })
   }
 })

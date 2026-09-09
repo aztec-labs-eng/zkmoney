@@ -5,3 +5,4 @@ playwright-report/
 # Real invoices, kept locally as a corpus and never committed: they carry suppliers' bank details.
 # Drop PDFs in here and `corpus.test.ts` reads whatever it finds.
 test/corpus/invoices/*.pdf
+test/corpus/invoices/expected.json
