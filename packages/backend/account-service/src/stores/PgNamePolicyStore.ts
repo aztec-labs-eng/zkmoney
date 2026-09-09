@@ -112,7 +112,7 @@ export class PgNamePolicyStore {
   /** Binds an unused grant to `usedBy`; later presentations by that same identity remain valid.
    *  The conditional UPDATE prevents another identity from taking over the grant and fails closed
    *  if the timestamp and identity ever disagree about whether it has been used. */
-  async spendNameGrant(tokenHash: Buffer, nameHash: Hex, usedBy: string): Promise<boolean> {
+  async claimNameGrant(tokenHash: Buffer, nameHash: Hex, usedBy: string): Promise<boolean> {
     const result = await this.pool.query(
       `UPDATE name_grants
        SET used_at = COALESCE(used_at, now()), used_by = COALESCE(used_by, $3)

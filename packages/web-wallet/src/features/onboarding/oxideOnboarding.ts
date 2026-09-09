@@ -58,7 +58,34 @@ import type { WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveTagForCommit } from "../contacts/registryResolution"
-import { getNameGrant } from "./nameGrant"
+
+const NAME_GRANT_KEY = "obsidion.name-grant"
+let nameGrant: string | undefined
+
+export function stashInboundNameGrant(): void {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has("grant")) return
+
+  nameGrant = url.searchParams.get("grant") || undefined
+  try {
+    if (nameGrant) window.sessionStorage.setItem(NAME_GRANT_KEY, nameGrant)
+    else window.sessionStorage.removeItem(NAME_GRANT_KEY)
+  } catch {
+    // The in-memory copy still keeps this page's claim usable when storage is unavailable.
+  }
+
+  url.searchParams.delete("grant")
+  window.history.replaceState(window.history.state, "", url)
+}
+
+export function nameGrantToken(): string | undefined {
+  if (nameGrant) return nameGrant
+  try {
+    return window.sessionStorage.getItem(NAME_GRANT_KEY) ?? undefined
+  } catch {
+    return undefined
+  }
+}
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -250,14 +277,12 @@ function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): Bootst
 export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
-  handle: string,
 ): AccountServiceClient {
   return new AccountServiceClient(config.accountServiceUrl, {
     ...(config.accountServiceTestMode
       ? { testMode: true }
       : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
-    // The app shell stashes `?grant=` before routing and removes the bearer token from the URL.
-    grantToken: getNameGrant(handle),
+    grantToken: nameGrantToken(),
   })
 }
 
@@ -307,7 +332,7 @@ async function registrationSessionDeps(
     env,
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
-    accountService: accountServiceFor(config, keys, handle),
+    accountService: accountServiceFor(config, keys),
     beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
@@ -382,7 +407,7 @@ export async function buildRetrySignDeps(
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
-    accountService: accountServiceFor(config, keys, handle),
+    accountService: accountServiceFor(config, keys),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
       env,

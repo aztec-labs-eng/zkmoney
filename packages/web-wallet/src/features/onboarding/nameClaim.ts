@@ -54,7 +54,7 @@ export async function requireNameClaim(
 
   let fresh: NameClaimResponse
   try {
-    const accountService = accountServiceFor(getConfig(), keys, record.tag)
+    const accountService = accountServiceFor(getConfig(), keys)
     fresh = await withClaimRetry(
       () =>
         accountService.signDomain({

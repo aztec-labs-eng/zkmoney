@@ -1,5 +1,6 @@
--- Single-use tokens that waive the `name_blocklist` check for one name. Bearer: the recipient's
--- account derives from a passkey that does not exist yet, so `name_hash` is the only binding.
+-- Name-bound tokens claimable by one identity that waive the `name_blocklist` check. Bearer: the
+-- recipient's account derives from a passkey that does not exist yet, so `name_hash` is the only
+-- binding before first presentation.
 -- Only SHA-256(token) is stored, so a dump cannot be replayed.
 CREATE TABLE IF NOT EXISTS name_grants (
   token_hash BYTEA PRIMARY KEY,

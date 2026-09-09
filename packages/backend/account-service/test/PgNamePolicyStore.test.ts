@@ -226,11 +226,11 @@ async function mint(token: string, name: Hex): Promise<void> {
   ])
 }
 
-describe("PgNamePolicyStore.spendNameGrant", () => {
-  it("spends a minted grant once and refuses the second presentation", async () => {
+describe("PgNamePolicyStore.claimNameGrant", () => {
+  it("binds a minted grant to the first identity", async () => {
     await mint("tok", NAME)
-    expect(await store.spendNameGrant(hashOf("tok"), NAME, "device-1")).toBe(true)
-    expect(await store.spendNameGrant(hashOf("tok"), NAME, "device-2")).toBe(false)
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe(true)
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-2")).toBe(false)
     const rows = await pool.query("SELECT used_by FROM name_grants WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -239,20 +239,20 @@ describe("PgNamePolicyStore.spendNameGrant", () => {
 
   it("refuses a grant presented against another name, and leaves it unspent", async () => {
     await mint("tok", NAME)
-    expect(await store.spendNameGrant(hashOf("tok"), OTHER_NAME, "device-1")).toBe(false)
+    expect(await store.claimNameGrant(hashOf("tok"), OTHER_NAME, "device-1")).toBe(false)
     // Still good for the name it was minted against: a wrong guess must not burn it.
-    expect(await store.spendNameGrant(hashOf("tok"), NAME, "device-1")).toBe(true)
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe(true)
   })
 
   it("refuses a token that was never minted", async () => {
-    expect(await store.spendNameGrant(hashOf("nope"), NAME, "device-1")).toBe(false)
+    expect(await store.claimNameGrant(hashOf("nope"), NAME, "device-1")).toBe(false)
   })
 
   it("only one of two simultaneous presentations of the same token wins", async () => {
     await mint("tok", NAME)
     const results = await Promise.all([
-      store.spendNameGrant(hashOf("tok"), NAME, "device-1"),
-      store.spendNameGrant(hashOf("tok"), NAME, "device-2"),
+      store.claimNameGrant(hashOf("tok"), NAME, "device-1"),
+      store.claimNameGrant(hashOf("tok"), NAME, "device-2"),
     ])
     expect(results.filter(Boolean)).toHaveLength(1)
   })

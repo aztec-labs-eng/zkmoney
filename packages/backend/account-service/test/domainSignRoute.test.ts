@@ -139,7 +139,7 @@ describe("/domain/sign name policy", () => {
     })
   })
 
-  it("signs a blocked name for a grant minted against it, and spends the grant", async () => {
+  it("signs a blocked name for a grant minted against it and binds the grant", async () => {
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
       Buffer.from(NAME_HASH.slice(2), "hex"),
     ])
@@ -158,17 +158,6 @@ describe("/domain/sign name policy", () => {
       expect((await res.json()).signature).toBe(SIG)
       const spent = await pool.query("SELECT used_by FROM name_grants")
       expect(spent.rows).toEqual([{ used_by: `bootstrap-key:${SUBJECT}` }])
-
-      // Single use: the same token cannot open the same name a second time.
-      await pool.query("TRUNCATE name_reservations")
-      const again = await postSign(base, {
-        keyId: SUBJECT,
-        nameHash: NAME_HASH,
-        userAddress: USER,
-        grantToken: "tok",
-      })
-      expect(again.status).toBe(403)
-      expect((await again.json()).reason).toBe("name_blocked")
     })
   })
 
