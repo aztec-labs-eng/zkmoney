@@ -1,0 +1,168 @@
+/**
+ * The two signed messages the chain is driven over, and where a real one comes from instead.
+ *
+ * `attached` is the target: the text body is EMPTY and the whole invoice is a base64 PDF part. It
+ * is the shape a supplier's accounting package actually sends, and the shape every text-reading
+ * step has to survive.
+ *
+ * `printed` is the same invoice written into the body. It is not a softer version of the target -
+ * it is the shape the recursion tree can read TODAY, because a leaf sweeps the signed bytes as they
+ * stand and the target's signed bytes are base64. Running both is what makes the gap between them
+ * a measurement rather than a claim.
+ *
+ * The signatures are real RSA-2048 over real canonicalised bytes; the key is the corpus keypair,
+ * which is minted locally and published nowhere. `E2E_EML` replaces all of this with a message a
+ * human exported from their own mailbox, verified against DNS.
+ */
+
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+
+import type { KeyLookup } from "@obsidion/mail-core"
+import { parseKeyRecord } from "@obsidion/mail-core"
+
+import { INVOICE, INVOICE_LINES } from "./invoice.ts"
+import { pdfInvoice } from "./pdf.ts"
+import { signMessage } from "../lib/dkim.ts"
+import { fromOctets, serializeMessage, type Message } from "../lib/message.ts"
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const KEYS = resolve(HERE, "../fixtures/corpus/keys.json")
+
+/** Fixed, so the same run twice produces the same bytes and the same proofs. */
+const SIGNED_AT = Math.floor(Date.UTC(2026, 8, 9, 9, 0, 0) / 1000)
+
+const BOUNDARY = "----=_Part_invoice_0413"
+
+export interface DemoMessage {
+  name: "attached" | "printed" | "supplied"
+  /** One line, printed above the run. */
+  shape: string
+  raw: Uint8Array
+  /** Null for a supplied message: its key is published in DNS, not here. */
+  lookupKey: KeyLookup | null
+  /** The PDF as the message carries it, for a shape that carries one. */
+  pdf: Uint8Array | null
+}
+
+interface KeysFile {
+  privateKeyPem: string
+  records: Record<string, string>
+}
+
+const keys = (): KeysFile => JSON.parse(readFileSync(KEYS, "utf8")) as KeysFile
+
+/** The corpus's own records, so nothing in a default run touches DNS. */
+function staticLookup(records: Record<string, string>): KeyLookup {
+  return async (selector, domain) => {
+    const text = records[`${selector}._domainkey.${domain}`]
+    if (text === undefined) return { status: "no-record", reason: `${selector}.${domain} unknown` }
+    const parsed = parseKeyRecord(text)
+    return "record" in parsed
+      ? { status: "found", records: [parsed.record], dnssecValidated: false }
+      : { status: "malformed", reason: parsed.reason }
+  }
+}
+
+const headers = (specs: [string, string][]): Message["headers"] =>
+  specs.map(([name, value]) => ({ name, raw: `${name}: ${value}` }))
+
+const RFC5322_DATE = "Wed, 09 Sep 2026 09:00:00 +0000"
+
+/** 76 columns, which is what every mail agent wraps base64 at. */
+const base64Lines = (bytes: Uint8Array): string =>
+  (
+    Buffer.from(bytes)
+      .toString("base64")
+      .match(/.{1,76}/g) ?? []
+  ).join("\r\n")
+
+function signed(message: Message): Uint8Array {
+  const field = signMessage(message, {
+    privateKeyPem: keys().privateKeyPem,
+    domain: INVOICE.domain,
+    selector: INVOICE.selector,
+    // Content-Type is signed because the part boundary is what a reader cuts the body on, and an
+    // unsigned boundary is a boundary anyone may move.
+    headers: ["from", "to", "subject", "date", "message-id", "mime-version", "content-type"],
+    headerCanon: "relaxed",
+    bodyCanon: "relaxed",
+    signedAt: SIGNED_AT,
+  })
+  const withSignature: Message = {
+    headers: [{ name: "DKIM-Signature", raw: field }, ...message.headers],
+    body: message.body,
+  }
+  return fromOctets(serializeMessage(withSignature))
+}
+
+function envelope(contentType: string, body: string, id: string): Message {
+  return {
+    headers: headers([
+      ["From", `${INVOICE.payee} Billing <${INVOICE.from}>`],
+      ["To", `Accounts Payable <${INVOICE.to}>`],
+      ["Subject", INVOICE.subject],
+      ["Date", RFC5322_DATE],
+      ["Message-ID", `<${id}@${INVOICE.domain}>`],
+      ["MIME-Version", "1.0"],
+      ["Content-Type", contentType],
+    ]),
+    body,
+  }
+}
+
+/**
+ * The target shape. `pad` widens the PDF so the signed body spans more than one chunk, because a
+ * tree that never folds does not demonstrate the thing the tree is for.
+ */
+export function attachedMessage(pad = 3600): DemoMessage {
+  const pdf = pdfInvoice(INVOICE_LINES, pad)
+  const filename = `invoice-${INVOICE.reference}.pdf`
+  const body =
+    `--${BOUNDARY}\r\n` +
+    "Content-Type: text/plain; charset=utf-8\r\n" +
+    "Content-Transfer-Encoding: 7bit\r\n" +
+    "\r\n" +
+    "\r\n" +
+    `--${BOUNDARY}\r\n` +
+    `Content-Type: application/pdf; name="${filename}"\r\n` +
+    "Content-Transfer-Encoding: base64\r\n" +
+    `Content-Disposition: attachment; filename="${filename}"\r\n` +
+    "\r\n" +
+    `${base64Lines(pdf)}\r\n` +
+    `--${BOUNDARY}--\r\n`
+
+  const contentType = `multipart/mixed; boundary="${BOUNDARY}"`
+  return {
+    name: "attached",
+    shape: "text body EMPTY, invoice in a base64 PDF part",
+    raw: signed(envelope(contentType, body, "invoice-attached")),
+    lookupKey: staticLookup(keys().records),
+    pdf,
+  }
+}
+
+/** The same invoice printed into the body, with no attachment at all. */
+export function printedMessage(): DemoMessage {
+  const contentType = "text/plain; charset=utf-8"
+  const body = `${INVOICE_LINES.join("\r\n")}\r\n`
+  return {
+    name: "printed",
+    shape: "invoice printed in the signed text body",
+    raw: signed(envelope(contentType, body, "invoice-printed")),
+    lookupKey: staticLookup(keys().records),
+    pdf: null,
+  }
+}
+
+/** A message a human exported from their own mailbox. Its key is resolved over DNS, not here. */
+export function suppliedMessage(path: string): DemoMessage {
+  return {
+    name: "supplied",
+    shape: `${path}, verified against DNS`,
+    raw: new Uint8Array(readFileSync(path)),
+    lookupKey: null,
+    pdf: null,
+  }
+}
