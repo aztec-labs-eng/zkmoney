@@ -13,6 +13,7 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const ENTRIES: Record<string, string> = {
   pageBridge: "src/gmail/pageBridge.ts",
   gmail: "src/gmail/content.ts",
+  inThread: "src/gmail/inThread.ts",
 }
 
 export default defineConfig(({ mode }) => {

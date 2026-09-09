@@ -1,30 +1,53 @@
 {
   "manifest_version": 3,
-  "name": "Obsidion Mail",
+  "name": "Invoices by zk.money",
   "version": "0.0.1",
-  "description": "Finds invoice email in Gmail, checks its DKIM signature, and drafts replies.",
+  "description": "Finds invoices in Gmail, checks the sender's DKIM signature, and pays the account the invoice names.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "alarms"],
-  "host_permissions": ["https://mail.google.com/*", "https://dns.google/*"],
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://mail.google.com/*",
+    "https://dns.google/*"
+  ],
   "background": {
     "service_worker": "background/index.js",
     "type": "module"
   },
   "content_scripts": [
     {
-      "matches": ["https://mail.google.com/*"],
-      "js": ["content/pageBridge.js"],
+      "matches": [
+        "https://mail.google.com/*"
+      ],
+      "js": [
+        "content/pageBridge.js"
+      ],
       "world": "MAIN",
       "run_at": "document_end"
     },
     {
-      "matches": ["https://mail.google.com/*"],
-      "js": ["content/gmail.js"],
+      "matches": [
+        "https://mail.google.com/*"
+      ],
+      "js": [
+        "content/gmail.js"
+      ],
+      "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/*"
+      ],
+      "js": [
+        "content/inThread.js"
+      ],
       "run_at": "document_end"
     }
   ],
   "action": {
-    "default_title": "Obsidion Mail",
+    "default_title": "Invoices by zk.money",
     "default_popup": "popup.html"
   }
 }

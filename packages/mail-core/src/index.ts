@@ -81,3 +81,6 @@ export type {
   DkimVerification,
   SenderVerification,
 } from "./types"
+
+export { completePayout, formatIban, parseIban, payoutInBody } from "./payout"
+export type { Iban, PayoutAddress, PayoutDetails, PayoutFallback, PayoutHints } from "./payout"

@@ -31,16 +31,20 @@ async function handle(request: TabRequest): Promise<unknown> {
 }
 
 /**
- * The messages the page is showing, as identifiers.
+ * The message the reader currently has open, as an identifier.
  *
- * Read from the DOM on purpose: an id is not signed content, and there is no session endpoint that
- * lists a mailbox. The bytes those ids name still come from the raw endpoint and nowhere else.
+ * Only expanded messages count. A Gmail thread keeps every message in the DOM whether or not it is
+ * open, so matching `[data-message-id]` alone returns the whole conversation and turns reading one
+ * invoice into a scan of ten. This extension acts on what is on screen and nothing else.
+ *
+ * Read from the DOM on purpose: an id is not signed content. The bytes it names still come from the
+ * raw endpoint and nowhere else.
  */
 function openMessages(): MessageRef[] {
   const refs = new Map<string, MessageRef>()
   for (const node of document.querySelectorAll<HTMLElement>("[data-message-id]")) {
     const id = node.getAttribute("data-message-id")?.replace(/^#/, "")
-    if (!id) continue
+    if (!id || !isExpanded(node)) continue
     const thread = node.closest<HTMLElement>("[data-thread-perm-id]")
     refs.set(id, {
       id,
@@ -48,6 +52,16 @@ function openMessages(): MessageRef[] {
     })
   }
   return [...refs.values()]
+}
+
+/**
+ * A laid-out body of its own. `.a3s` is Gmail's message body, private structure like the rest of
+ * this file, so the layout check carries the weight: a body that is present but not rendered is a
+ * collapsed message, and a class rename shows up as "no open message" rather than as ten of them.
+ */
+export function isExpanded(node: HTMLElement): boolean {
+  const body = node.querySelector<HTMLElement>(".a3s")
+  return !!body && body.getClientRects().length > 0
 }
 
 async function rawMessage(id: string): Promise<string> {
