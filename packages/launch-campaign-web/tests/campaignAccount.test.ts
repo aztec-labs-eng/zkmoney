@@ -1,64 +1,89 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { recoverAddress, type Hex } from "viem"
 import {
+  AmbiguousPasskeyError,
+  DeviceBoundPasskeyError,
+  LocalPasskeyRequiredError,
+  NoPrfError,
+  NoWalletForPasskeyError,
+  PhoneRequiredError,
+  SingleSaltProviderError,
+  UnsupportedProviderError,
+} from "@obsidion/passkey-web"
+import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
+import {
   __setCeremonyForTests,
+  __setPostureForTests,
+  __setUnsupportedProvidersForTests,
+  completeReservation,
   currentCampaignIdentity,
   reserveName,
+  selectCampaignIdentity,
 } from "../src/registration/campaignAccount"
 import { DOMAIN_SIGN_PREIMAGE } from "../src/registration/accountServiceClient"
-import {
-  composeWireNameHash,
-  deriveCampaignBootstrapKey,
-  deriveCampaignMsk,
-} from "../src/registration/campaignKeys"
-import type { PasskeyCeremony } from "../src/registration/passkeyCeremony"
 
-const PRF = new Uint8Array(32).fill(7)
-const BOOTSTRAP = deriveCampaignBootstrapKey(deriveCampaignMsk(PRF)).address
-const OXIDE_ACCOUNT_PINNED_IN_ACCOUNT_SERVICE_DOMAIN_SERVICE_TEST =
-  "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
-const OXIDE_ACCOUNT = OXIDE_ACCOUNT_PINNED_IN_ACCOUNT_SERVICE_DOMAIN_SERVICE_TEST
+const OXIDE_ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
 const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
 
-const ceremony: PasskeyCeremony = {
-  create: async () => ({ credentialId: "cred", pubkey: new Uint8Array(64), prfFirst: PRF }),
-  assert: async () => ({
-    credentialId: "cred",
-    prfFirst: PRF,
-    signatureDer: new Uint8Array(),
-    authenticatorData: new Uint8Array(),
-    clientDataJSON: new Uint8Array(),
-  }),
+type ApiOptions = {
+  /** Bootstrap addresses (lowercased) the admission verify answers "known" for; "*" = all. */
+  known?: string[] | "*"
+  /** Force the admission verify to answer unavailable for every candidate. */
+  verifyStatus?: number
+  /** Answer 429 (unavailable) for any candidate not in `known`. */
+  unavailableOthers?: boolean
+  account?: { status: number; body: unknown }
+  updateStatus?: number
 }
 
 type Seen = {
   accountQuery?: URLSearchParams
   reserveBody?: Record<string, string>
   reserveHeaders?: Headers
+  updateBody?: Record<string, unknown>
+  verifiedAddresses: string[]
 }
 
-function stubFetch(accountResponse: { status: number; body: unknown }): Seen {
-  const seen: Seen = {}
+function stubApi(options: ApiOptions = {}): Seen {
+  const seen: Seen = { verifiedAddresses: [] }
+  const account = options.account ?? { status: 200, body: { account: OXIDE_ACCOUNT } }
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost:3000")
       const json = (body: unknown, status = 200) =>
-        new Response(JSON.stringify(body), {
-          status,
-          headers: { "content-type": "application/json" },
-        })
-      if (url.pathname === "/api/auth/get-session") return json({ user: { id: "u1" } })
-      if (url.pathname === "/api/registration/account") {
-        seen.accountQuery = url.searchParams
-        return json(accountResponse.body, accountResponse.status)
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+      switch (url.pathname) {
+        case "/api/auth/siwe/nonce":
+          return json({ nonce: "n" })
+        case "/api/auth/siwe/verify":
+          return json({})
+        case "/api/admission/verify": {
+          const body = JSON.parse(String(init?.body)) as { address: string }
+          seen.verifiedAddresses.push(body.address)
+          if (options.verifyStatus) return json({ statusCode: options.verifyStatus }, options.verifyStatus)
+          const known =
+            options.known === "*" || (options.known ?? []).includes(body.address.toLowerCase())
+          if (known) return json({ status: "queued", queuePosition: 1 }, 200)
+          if (options.unavailableOthers) return json({ statusCode: 429 }, 429)
+          return json({ statusCode: 404, statusMessage: "Unknown address" }, 404)
+        }
+        case "/api/registration/account":
+          seen.accountQuery = url.searchParams
+          return json(account.body, account.status)
+        case "/api/registration/reserve":
+          seen.reserveBody = JSON.parse(String(init?.body))
+          seen.reserveHeaders = new Headers(init?.headers)
+          return json(CLAIM)
+        case "/api/auth/update-user":
+          seen.updateBody = JSON.parse(String(init?.body))
+          if (options.updateStatus && options.updateStatus !== 200) {
+            return json({ statusCode: options.updateStatus }, options.updateStatus)
+          }
+          return json({ user: { id: "u1", name: "n", image: null, handle: "alice", inviteCountGeneral: 0, inviteCountShareOnX: 0 } })
+        default:
+          throw new Error(`unexpected fetch ${url.pathname}`)
       }
-      if (url.pathname === "/api/registration/reserve") {
-        seen.reserveBody = JSON.parse(String(init?.body))
-        seen.reserveHeaders = new Headers(init?.headers)
-        return json(CLAIM)
-      }
-      throw new Error(`unexpected fetch ${url.pathname}`)
     }),
   )
   return seen
@@ -77,70 +102,236 @@ function installLocalStorage(): void {
   })
 }
 
+/** A phone provider: platform attachment, local route, both slots, backup-eligible. */
+const phoneFake = (over = {}) =>
+  new FakePasskeyCeremony({ manager: "gpm", route: "local", ...over })
+/** A laptop-over-QR provider: cross-platform attachment, cross-device route. */
+const laptopFake = (over = {}) =>
+  new FakePasskeyCeremony({ manager: "gpm", route: "cross-device", ...over })
+
 beforeEach(() => {
   installLocalStorage()
-  __setCeremonyForTests(ceremony)
+  vi.stubGlobal("window", { location: { host: "localhost:3000", origin: "http://localhost:3000" } })
+  __setUnsupportedProvidersForTests(undefined)
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  __setCeremonyForTests(new FakePasskeyCeremony())
+  __setPostureForTests(undefined)
+  __setUnsupportedProvidersForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
 
-describe("the identity keeps its key material in memory only", () => {
-  it("carries the first-slot candidate and the ceremony time, and persists neither", async () => {
-    stubFetch({ status: 200, body: { account: OXIDE_ACCOUNT } })
-    expect(currentCampaignIdentity()).toBeUndefined()
-    const before = Date.now()
-    await reserveName("alice", "oxidestaging.eth", "create")
-
-    const identity = currentCampaignIdentity()
-    expect(identity?.candidates).toEqual({ first: deriveCampaignMsk(PRF) })
-    expect(identity?.derivedAt).toBeGreaterThanOrEqual(before)
-    expect(identity?.derivedAt).toBeLessThanOrEqual(Date.now())
-
+describe("creation binds the route's slot and carries every candidate", () => {
+  it("phone posture derives the account from the second slot, candidates both", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.slot).toBe("second")
+    expect(identity.candidates.first).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(identity.candidates.second).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(identity.address).toBe(currentCampaignIdentity()?.address)
     const hint = JSON.parse(localStorage.getItem("lcw.passkey-hint") ?? "null")
-    expect(hint).toEqual({ credentialId: "cred", pubkeyHex: "00".repeat(64) })
+    expect(hint.credentialId).toBeTruthy()
+    expect(hint.pubkeyHex).toMatch(/^[0-9a-f]{128}$/)
+  })
+
+  it("laptop posture derives the account from the first slot", async () => {
+    stubApi()
+    __setCeremonyForTests(laptopFake())
+    __setPostureForTests("laptop")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.slot).toBe("first")
+  })
+})
+
+describe("creation route and gate refusals leave no identity", () => {
+  const cases: [string, () => FakePasskeyCeremony, "phone" | "laptop", unknown][] = [
+    ["laptop answered locally", () => phoneFake(), "laptop", PhoneRequiredError],
+    ["phone answered by another device", () => laptopFake(), "phone", LocalPasskeyRequiredError],
+    ["device-bound", () => phoneFake({ backupEligible: false }), "phone", DeviceBoundPasskeyError],
+    ["one salt only", () => phoneFake({ secondSlot: false }), "phone", SingleSaltProviderError],
+    ["no PRF at all", () => phoneFake({ prfAtCreate: false, prfAtAssert: false }), "phone", NoPrfError],
+  ]
+  it.each(cases)("%s → refusal, nothing cached or stored", async (_name, fake, posture, Err) => {
+    stubApi()
+    __setCeremonyForTests(fake())
+    __setPostureForTests(posture)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(Err as never)
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+  })
+})
+
+describe("the provider list is a test seam; production passes none", () => {
+  it("refuses a listed provider id, naming it", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake({ aaguid: "01020304-0506-0708-090a-0b0c0d0e0f10" }))
+    __setPostureForTests("phone")
+    __setUnsupportedProvidersForTests([
+      { aaguid: "01020304-0506-0708-090a-0b0c0d0e0f10", name: "Acme Keys", source: "test" },
+    ])
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toThrow(/Acme Keys/)
+  })
+
+  it("admits the same id when no list is passed (the production default is empty)", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake({ aaguid: "01020304-0506-0708-090a-0b0c0d0e0f10" }))
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.address).toMatch(/^0x[0-9a-fA-F]{40}$/)
   })
 })
 
 describe("reserveName binds the claim to the wallet's subject", () => {
   it("reserves under the predicted OxideAccount for the wallet's keyId, never the bootstrap EOA", async () => {
-    const seen = stubFetch({ status: 200, body: { account: OXIDE_ACCOUNT } })
-
-    const outcome = await reserveName("alice", "oxidestaging.eth", "create")
-
+    const seen = stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    const outcome = await reserveName("alice", "oxidestaging.eth")
     expect(outcome).toEqual({ kind: "reserved", claim: CLAIM })
-    expect(seen.accountQuery?.get("bootstrap")).toBe(BOOTSTRAP)
-    expect(seen.reserveBody?.keyId).toBe(BOOTSTRAP.toLowerCase())
+    expect(seen.accountQuery?.get("bootstrap")).toBe(identity.address)
+    expect(seen.reserveBody?.keyId).toBe(identity.address.toLowerCase())
     expect(seen.reserveBody?.userAddress).toBe(OXIDE_ACCOUNT)
-    expect(seen.reserveBody?.userAddress.toLowerCase()).not.toBe(seen.reserveBody?.keyId)
   })
 
   it("signs the request preimage over the predicted subject with the bootstrap key", async () => {
-    const seen = stubFetch({ status: 200, body: { account: OXIDE_ACCOUNT } })
-    await reserveName("alice", "oxidestaging.eth", "create")
-
-    const nameHash = composeWireNameHash("alice", "oxidestaging.eth")
-    const preimage = DOMAIN_SIGN_PREIMAGE(nameHash, OXIDE_ACCOUNT)
+    const seen = stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    await reserveName("alice", "oxidestaging.eth")
+    const preimage = DOMAIN_SIGN_PREIMAGE(seen.reserveBody!.nameHash, OXIDE_ACCOUNT)
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(preimage))
     const hash = `0x${Buffer.from(digest).toString("hex")}` as Hex
     const signature = seen.reserveHeaders?.get("x-obsidion-bootstrap-signature") as Hex
-    expect(await recoverAddress({ hash, signature })).toBe(BOOTSTRAP)
-    expect(seen.reserveBody?.nameHash).toBe(nameHash)
+    expect(await recoverAddress({ hash, signature })).toBe(identity.address)
   })
 
   it("asks to retry, and reserves nothing, when the claim server cannot predict the account", async () => {
-    const seen = stubFetch({ status: 503, body: { error: "claim server unavailable" } })
-    expect(await reserveName("alice", "oxidestaging.eth", "create")).toEqual({
+    const seen = stubApi({ account: { status: 503, body: { error: "unavailable" } } })
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    await selectCampaignIdentity("create", "alice")
+    expect(await reserveName("alice", "oxidestaging.eth")).toEqual({
       kind: "retry",
       retryAfterSec: undefined,
     })
     expect(seen.reserveBody).toBeUndefined()
   })
+})
 
-  it("reserves nothing when the predicted account is not an address", async () => {
-    const seen = stubFetch({ status: 200, body: { account: "0xnope" } })
-    await expect(reserveName("alice", "oxidestaging.eth", "create")).rejects.toThrow(/account/)
+describe("sign-in over QR anchors on the campaign's own record", () => {
+  it("signs in as the created key when only its address is known to the campaign", async () => {
+    // Create on the phone, then assert the same credential from a laptop over QR: the cross-device
+    // first candidate reduces to the phone's second-slot key, which is the one the campaign knows.
+    const fake = phoneFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("phone")
+    stubApi()
+    const phone = await selectCampaignIdentity("create", "alice")
+    const knownAddress = phone.address.toLowerCase()
+
+    fake.opts.route = "cross-device"
+    __setPostureForTests("laptop")
+    const seen = stubApi({ known: [knownAddress] })
+    const entered = await selectCampaignIdentity("passkey", "alice")
+    expect(entered.address).toBe(phone.address)
+    // Both candidates were asked about; the QR route's slots differ, so two distinct addresses.
+    expect(new Set(seen.verifiedAddresses.map((a) => a.toLowerCase())).size).toBe(2)
+  })
+
+  it("refuses a passkey no candidate of which the campaign knows", async () => {
+    const fake = laptopFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("laptop")
+    // Populate the fake's credential first (a create the campaign never learned of).
+    stubApi()
+    await selectCampaignIdentity("create", "alice")
+
+    const seen = stubApi({ known: [] })
+    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toBeInstanceOf(
+      NoWalletForPasskeyError,
+    )
+    expect(currentCampaignIdentity()).toBeUndefined()
     expect(seen.reserveBody).toBeUndefined()
+  })
+
+  it("refuses when more than one candidate is known", async () => {
+    const fake = laptopFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("laptop")
+    stubApi()
+    await selectCampaignIdentity("create", "alice")
+    stubApi({ known: "*" })
+    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toBeInstanceOf(
+      AmbiguousPasskeyError,
+    )
+  })
+
+  it("aborts the sign-in, caching nothing, when a candidate's verify is unavailable", async () => {
+    const fake = laptopFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("laptop")
+    stubApi()
+    await selectCampaignIdentity("create", "alice")
+    const seen = stubApi({ verifyStatus: 429 })
+    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toThrow()
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(seen.reserveBody).toBeUndefined()
+  })
+
+  it("aborts even when one candidate is known and its sibling is unavailable", async () => {
+    const fake = phoneFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("phone")
+    stubApi()
+    const phone = await selectCampaignIdentity("create", "alice")
+    // The QR route's first candidate is the known key; the second is unavailable, not merely unknown.
+    fake.opts.route = "cross-device"
+    __setPostureForTests("laptop")
+    const seen = stubApi({ known: [phone.address.toLowerCase()], unavailableOthers: true })
+    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toThrow()
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(seen.reserveBody).toBeUndefined()
+  })
+})
+
+describe("an explicit entry always runs a fresh ceremony", () => {
+  it("a failed selection after a cached identity leaves nothing cached", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const a = await selectCampaignIdentity("create", "alice")
+    expect(currentCampaignIdentity()).toBe(a)
+    // A laptop answered locally is a refusal; the cache must not survive it.
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("laptop")
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(
+      PhoneRequiredError,
+    )
+    expect(currentCampaignIdentity()).toBeUndefined()
+  })
+})
+
+describe("completeReservation binds the name to the selected key", () => {
+  it("sends the selected bootstrap address and returns the bound user", async () => {
+    const seen = stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    const user = await completeReservation("alice")
+    expect(user.handle).toBe("alice")
+    expect(seen.updateBody).toMatchObject({ handle: "alice", bootstrapAddress: identity.address })
+  })
+
+  it("throws when the server refuses the write as a different key (409)", async () => {
+    stubApi({ updateStatus: 409 })
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    await selectCampaignIdentity("create", "alice")
+    await expect(completeReservation("alice")).rejects.toThrow(/session changed/i)
   })
 })

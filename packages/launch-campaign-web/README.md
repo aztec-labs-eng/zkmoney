@@ -145,21 +145,31 @@ needs the wallet's own keys, not this app's reservation credential. `src/screens
 the whole flow: a name field, then one click that creates the campaign account and reserves the
 name.
 
-**Campaign account** (`src/registration/campaignAccount.ts`). A WebAuthn passkey
-(`src/registration/passkeyCeremony.ts`, a verbatim copy of the wallet's own ceremony code — it has
-no Aztec/PXE dependency, so nothing else about the wallet's account stack needs to come along)
-whose PRF output derives a master secret and, from that, a secp256k1 "bootstrap" key
-(`src/registration/campaignKeys.ts`), mirroring `@obsidion/sdk`'s `deriveMskFromPrfOutput` and
-`@obsidion/front-core`'s `deriveBootstrapKey` byte-for-byte in plain `viem` rather than importing
-those packages (this app has none of the wallet's Aztec/PXE dependency tree, and pulling it in for
-one derivation isn't worth the weight). This IS the wallet's bootstrap key: the same passkey, the
-shared `MSK_PRF_SALT`, and the same `oxide:l1-bootstrap` label derive the same EOA, so the
+**Campaign account** (`src/registration/campaignAccount.ts`). A WebAuthn passkey, run through
+`@obsidion/passkey-web` — the same leaf the wallet runs its passkey rules from, so both fronts apply
+one policy: which device may answer a ceremony (a laptop asks a phone over the cross-device route, a
+phone answers itself), which PRF slot becomes the master key, and the backup and provider gates. The
+slot's PRF output is reduced to the master key by the package's `deriveMskHexFromPrf` (pinned to
+`@obsidion/sdk`'s `Fr` derivation by shared vectors), and from that a secp256k1 "bootstrap" key is
+derived in plain `viem` (`src/registration/campaignKeys.ts`) under the `oxide:l1-bootstrap` label —
+this app has none of the wallet's Aztec/PXE dependency tree. This IS the wallet's bootstrap key: the
+same passkey, the shared `MSK_PRF_SALT`, and the same label derive the same EOA, so the
 account-service keyId the campaign reserves under is the one the wallet presents at `/claim` — the
 shared credential is the whole hand-off link. The bootstrap key signs the reservation request and,
 separately, a Sign-In-with-Ethereum
 message that logs the browser into this app's own session (Better Auth's `siwe` plugin, replacing
 Sign in with X) — two different signature shapes over the same key, never confused because the siwe
 message and the account-service preimage look nothing alike.
+
+**Signing in with an existing passkey.** "Use your passkey" asserts a discoverable passkey and
+derives a master-key candidate for every PRF slot the provider answered. The campaign account is not
+on the L1 Registry yet (the deposit that registers the name happens in the wallet, after the
+hand-off), so the campaign anchors the choice on its own record of the signup: it asks its admission
+endpoint (`POST /api/admission/verify`, signed with each candidate's bootstrap key) which candidate
+it has seen, and signs in as that one. No candidate known is a refusal, never a fresh identity — a
+wallet-created passkey that never signed up here cannot enter until the campaign gains a Registry
+anchor. The name-binding write (`update-user`) carries the selected key's address and the server
+refuses it if the shared session cookie has since moved to another key.
 
 **Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
 `/domain/sign` (`packages/backend/account-service`) through this app's own

@@ -141,9 +141,10 @@ and the mobile app keeps a byte-identical copy of that module at
 [`packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts)
 because the mobile wrapper cannot share the SDK runtime module; both re-export the constants from
 core and both are checked against the same parity fixture. The launch campaign web app, which
-avoids the Aztec stack, takes the same constant from core through
-[`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts) and pins
-the bytes in its own test.
+avoids the Aztec stack, runs its passkey ceremony and MSK derivation from
+[`@obsidion/passkey-web`](../../packages/passkey-web/README.md) (whose `deriveMskFromPrf` is pinned
+to the SDK's `Fr` derivation by the same fixture) and keeps a hex-pin test of its own as the drift
+guard.
 
 ---
 
@@ -282,6 +283,11 @@ verify's timeout) aborts the flow, and the tier only exists where a campaign is 
 campaign receives is each candidate's bootstrap address with a possession signature, so it learns the
 sibling's address; it never receives the credential id, the passkey's public key, a PRF output or an L2
 address.
+
+The campaign's own "Use your passkey" runs the same slot rule (`@obsidion/passkey-web`): it derives
+a candidate per PRF slot and anchors the sign-in on its own admission record, signing in as the one
+candidate it has seen and refusing a passkey it has never seen — a wallet-created passkey enters the
+campaign only once the campaign holds a Registry anchor for it.
 
 The hand-off names the passkey with `cred` and `pk` and, once the campaign follows the same slot rule,
 adds `l2` (the L2 address it derived, `0x`-prefixed) and `pv=phone-v1` (the version of this slot rule).
@@ -645,7 +651,7 @@ bounds it:
 | `PrfSlot` shared type                                                                          | [`@obsidion/core` types](../../packages/core/src/types/index.ts)                                                                                                                                                                                                                                                      |
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)                                                                                                                                                                                                                 |
 | Create/recover orchestration, commit-after-verify, MSK cache                                   | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)                                                                                                                                                                                                     |
-| Web policy: posture, route and slot rules, backup/PRF/provider gates, refusals and copy, ceremony drivers, WebAuthn wrapper, Aztec-free derivation | [`@obsidion/passkey-web`](../../packages/passkey-web/README.md): `src/policy/` and `src/ceremony/`, composed by the web wallet (the launch campaign is the next consumer); its `deriveMskFromPrf` is pinned to sdk's `deriveMskFromPrfOutput` by the `mskReductionVectors` in [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json) |
+| Web policy: posture, route and slot rules, backup/PRF/provider gates, refusals and copy, ceremony drivers, WebAuthn wrapper, Aztec-free derivation | [`@obsidion/passkey-web`](../../packages/passkey-web/README.md): `src/policy/` and `src/ceremony/`, composed by the web wallet and the launch campaign; its `deriveMskFromPrf` is pinned to sdk's `deriveMskFromPrfOutput` by the `mskReductionVectors` in [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json) |
 | Web: anchors, plain-text MSK cache, proved restore, session binding                           | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts), [`sessionPointerGuard.ts`](../../packages/web-wallet/src/features/identity/sessionPointerGuard.ts)                        |
 | Persisted slot/AAGUID/address (iCloud-synced)                                                  | [`PasskeyIdentityMapStore.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyIdentityMapStore.ts)                                                                                                                                                                                                   |
 | Typed create error + AAGUID→name + steering copy; onboarding catch decision                    | [`passkeyCreateError.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/passkeyCreateError.ts), [`providerSteering.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/providerSteering.ts), [`resolveCreateError.ts`](../../packages/mobile/wallet-mobile/src/onboarding/resolveCreateError.ts) |

@@ -1,6 +1,6 @@
 # @obsidion/passkey-web
 
-The browser passkey policy for the web fronts: which device may answer a ceremony, which PRF slot becomes the master key, the backup and provider gates, the typed refusals and their copy, and the WebAuthn ceremony wrapper that produces the evidence those rules read. The web wallet composes it; the launch campaign is the next consumer. A front that composes it carries no rule of its own, so fronts cannot drift from one another.
+The browser passkey policy for the web fronts: which device may answer a ceremony, which PRF slot becomes the master key, the backup and provider gates, the typed refusals and their copy, and the WebAuthn ceremony wrapper that produces the evidence those rules read. The web wallet and the launch campaign both compose it. A front that composes it carries no rule of its own, so fronts cannot drift from one another.
 
 ## Why it sits beside the layering chain, not in it
 

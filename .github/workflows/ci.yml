@@ -90,8 +90,8 @@ jobs:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
   # ── Stage 2: Launch campaign web ───────────────────────────────────────────
-  # Depends on @obsidion/core only (its scripts build it; no oxide, no wallet build chain);
-  # carries its own Postgres service for the fresh-start migration run.
+  # Depends on @obsidion/core and @obsidion/passkey-web only (its scripts build them; no oxide, no
+  # wallet build chain); carries its own Postgres service for the fresh-start migration run.
   launch-campaign-tests:
     name: Launch Campaign Tests
     needs: detect
