@@ -1049,8 +1049,10 @@ export class PaylinkService extends ServiceBase {
       throw new Error(`Contract ${paylinkType} does not expose sync_note()`)
     }
 
+    // Visitors have no account. ZERO is only a placeholder, not a valid note-discovery scope.
+    const from = account.getAddress()
     const sim = await contract.methods.sync_note!().simulate({
-      from: account.getAddress(),
+      from: from.equals(AztecAddress.ZERO) ? NO_FROM : from,
       additionalScopes: [contract.address],
     })
 
