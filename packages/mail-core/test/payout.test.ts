@@ -56,3 +56,57 @@ describe("both destinations on one invoice", () => {
     expect(hints?.ukAccount).toEqual({ accountNumber: "55555555", sortCode: "20-20-15" })
   })
 })
+
+/*
+ * The remittance block as a PDF prints it: a table with the label in one cell and the value in the
+ * next, and no punctuation anywhere in it. Flattening the page gives one line per row.
+ */
+describe("a remittance block with no colons in it", () => {
+  const table =
+    "Payment details\n" +
+    "Account name Telcom Ltd\n" +
+    "Sort code 20-15-55\n" +
+    "Account number 60125718\n" +
+    "IBAN GB33BUKB20201555555555\n"
+
+  it("reads the destination out of the table", () => {
+    const hints = payoutInBody(table)
+    expect(hints?.ukAccount).toEqual({ accountNumber: "60125718", sortCode: "20-15-55" })
+    expect(hints?.iban?.value).toBe("GB33BUKB20201555555555")
+    expect(hints?.accountName).toBe("Telcom Ltd")
+  })
+
+  it("reads a label the table qualifies", () => {
+    const body = table.replace("Account number", "Bank account number")
+    expect(payoutInBody(body)?.ukAccount?.accountNumber).toBe("60125718")
+  })
+
+  // Space alone introduces a value only at the head of a line. Prose still has to punctuate, or
+  // every sentence mentioning an account number names one.
+  it("does not take a number out of a sentence", () => {
+    const body = "Sort code 20-15-55\nPlease quote account number 60125718 in the reference\n"
+    expect(payoutInBody(body)).toBeNull()
+  })
+
+  it("still reads a label mid-line when it is punctuated", () => {
+    const body = "Please pay to IBAN: GB33BUKB20201555555555 quoting the invoice number\n"
+    expect(payoutInBody(body)?.iban?.value).toBe("GB33BUKB20201555555555")
+  })
+
+  // The IBAN still stands: it is the destination, and the pair that contradicts itself is not.
+  it("drops the pair a table answers twice and keeps the IBAN", () => {
+    const hints = payoutInBody(`${table}Sort code 30-00-00\n`)
+    expect(hints?.ukAccount).toBeUndefined()
+    expect(hints?.iban?.value).toBe("GB33BUKB20201555555555")
+  })
+
+  /*
+   * An IBAN ends where its country says it ends. Read as the longest run whose check digits hold,
+   * the words behind one in a line of prose join it whenever they happen to pass mod-97, which is
+   * a payment to an account nobody printed.
+   */
+  it("ends an IBAN at its country's length, not at the end of the line", () => {
+    const body = "IBAN: GB33BUKB20201555555555 QUOTING THE INVOICE\n"
+    expect(payoutInBody(body)?.iban?.value).toBe("GB33BUKB20201555555555")
+  })
+})
