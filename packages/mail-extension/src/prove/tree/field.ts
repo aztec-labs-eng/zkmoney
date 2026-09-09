@@ -27,3 +27,13 @@ export function fieldToBool(field: string): boolean {
 }
 
 export const ZERO_FIELD = toField(0)
+
+/** Fields back to the flat 32-bytes-each buffer `verifyProof` takes. Inverse of `deflattenFields`. */
+export function flattenFields(fields: readonly string[]): Uint8Array {
+  const out = new Uint8Array(fields.length * 32)
+  fields.forEach((field, i) => {
+    const hex = BigInt(field).toString(16).padStart(FIELD_HEX, "0")
+    for (let b = 0; b < 32; b++) out[i * 32 + b] = parseInt(hex.slice(b * 2, b * 2 + 2), 16)
+  })
+  return out
+}

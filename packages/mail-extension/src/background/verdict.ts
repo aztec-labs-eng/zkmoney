@@ -9,10 +9,12 @@
 
 import {
   isVerifiedSender,
+  parseMessage,
   payoutInBody,
   repairCandidates,
   split,
   verifyMessage,
+  wasRebuilt,
 } from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
@@ -42,6 +44,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     outcome: verification.outcome,
     repair: verification.repair ?? null,
     raw: aligned && verification.signedBody ? null : rawOf(raw),
+    rebuilt: wasRebuilt(parseMessage(raw).headers),
     log: trace(raw, verification),
     amount: null,
     reference: null,
@@ -94,6 +97,9 @@ function trace(raw: Uint8Array, v: Awaited<ReturnType<typeof verifyMessage>>): s
       .map((r) => r.name)
       .join(", ")}`,
   ]
+  if (wasRebuilt(parseMessage(raw).headers)) {
+    out.push("! a gateway re-serialised this message: a receiver header carries encoded words")
+  }
   for (const [i, s] of v.signatures.entries()) {
     out.push(
       `[${i}] d=${s.signingDomain ?? "?"} s=${s.selector ?? "?"} a=${s.algorithm ?? "?"}`,

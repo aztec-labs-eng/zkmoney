@@ -51,6 +51,15 @@ function footerStrips(text: string): string[] {
   return collapsed === head ? [head] : [head, collapsed]
 }
 
+/**
+ * Line widths a sender's encoder may have used.
+ *
+ * The gateway re-encodes the whole part at its own width, so the delivered width is the gateway's
+ * and says nothing about the sender's. Re-wrapping at the wrong one moves every line break after
+ * the first and the reconstruction misses by whitespace alone.
+ */
+const WIDTHS: readonly number[] = [76, 72, 64]
+
 /** Candidate reconstructions, cheapest first. The caller keeps whichever one hashes correctly. */
 export function repairCandidates(body: string): Repair[] {
   const out: Repair[] = [{ name: "none", body }]
@@ -59,29 +68,46 @@ export function repairCandidates(body: string): Repair[] {
   // follows it — the next MIME boundary, an epilogue — is the sender's and survives the cut.
   for (const [i, head] of footerStrips(body).entries()) {
     const rest = body.slice(head.length)
-    const boundary = rest.search(/\r?\n--/)
-    out.push({ name: named("trustifi-footer-plain", i), body: head + rest.slice(Math.max(boundary, 0)) })
+    out.push({ name: named("trustifi-footer-plain", i), body: head + rest.slice(Math.max(rest.search(/\r?\n--/), 0)) })
   }
 
+  const nl = body.includes("\r\n") ? "\r\n" : "\n"
+  const edits: { delivered: string; rewrapped: string[] }[] = []
   for (const block of base64Blocks(body)) {
     const bytes = decodeBase64(block.replace(/[^A-Za-z0-9+/=]/g, ""))
     if (bytes === null) continue
-    const width = block.split("\n")[0]!.length
-    // Reproduce the delivered line terminator so the reconstruction is byte-comparable.
-    const nl = body.includes("\r\n") ? "\r\n" : "\n"
-    const delivered = block.split("\n").join(nl)
+    const strips = footerStrips(bytesToBinary(bytes))
+    if (strips.length === 0) continue
+    const widths = [...new Set([block.split("\n")[0]!.length, ...WIDTHS])]
+    edits.push({
+      delivered: block.split("\n").join(nl),
+      rewrapped: strips.flatMap((head) => widths.map((w) => wrap(encodeBase64(binaryToBytes(head)), w, nl))),
+    })
+  }
 
-    for (const [i, head] of footerStrips(bytesToBinary(bytes)).entries()) {
-      const re = encodeBase64(binaryToBytes(head))
-      const wrapped: string[] = []
-      for (let at = 0; at < re.length; at += width) wrapped.push(re.slice(at, at + width))
-      out.push({ name: named("trustifi-footer", i), body: body.replace(delivered, wrapped.join(nl)) })
+  for (const [i, edit] of edits.entries()) {
+    for (const [j, rewrapped] of edit.rewrapped.entries()) {
+      out.push({ name: named(`trustifi-footer${edits.length > 1 ? `-${i}` : ""}`, j), body: body.replace(edit.delivered, rewrapped) })
     }
+  }
+
+  // Every part at once. A multipart/alternative message carries the footer in each alternative, and
+  // a candidate that repairs one of them still fails bh=.
+  if (edits.length > 1) {
+    let every = body
+    for (const edit of edits) every = every.replace(edit.delivered, edit.rewrapped[0]!)
+    out.push({ name: "trustifi-footer-all", body: every })
   }
   return out
 }
 
-const named = (base: string, index: number): string => (index === 0 ? base : `${base}-collapsed`)
+function wrap(b64: string, width: number, nl: string): string {
+  const lines: string[] = []
+  for (let at = 0; at < b64.length; at += width) lines.push(b64.slice(at, at + width))
+  return lines.join(nl)
+}
+
+const named = (base: string, index: number): string => (index === 0 ? base : `${base}-${index}`)
 
 const B64 = /^[A-Za-z0-9+/=]+$/
 
