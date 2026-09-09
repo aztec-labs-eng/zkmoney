@@ -12,6 +12,7 @@ import {
   candidates,
   classify,
   decimal,
+  decimalScore,
   payoutInBody,
   type PayoutHints,
   type Pick,
@@ -112,7 +113,11 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
       : `figures: ${found.map((c) => `${c.currency} ${decimal(c.cents)}`).join(", ")}`,
   )
   const pick = classify(text)
-  out.push(pick ? `picked ${pick.currency} ${decimal(pick.cents)} by ${pick.margin}` : "no pick")
+  out.push(
+    pick
+      ? `picked ${pick.currency} ${decimal(pick.cents)} by ${decimalScore(pick.margin)}`
+      : "no pick",
+  )
 
   for (const pdf of pdfParts(headers, signedBody)) {
     const pdfText = await readPdfText(pdf)
@@ -126,7 +131,9 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
   const hints = payoutInBody(text)
   out.push(
     hints
-      ? `payout: ${hints.iban ? hints.iban.value : ""}${hints.ukAccount ? `${hints.ukAccount.sortCode} ${hints.ukAccount.accountNumber}` : ""}`
+      ? `payout: ${hints.iban ? hints.iban.value : ""}${
+          hints.ukAccount ? `${hints.ukAccount.sortCode} ${hints.ukAccount.accountNumber}` : ""
+        }`
       : "no destination in the text",
   )
   return out
