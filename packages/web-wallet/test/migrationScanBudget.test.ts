@@ -14,7 +14,9 @@ import type { HistoricResidualSummary } from "../src/features/migration/historic
 
 const HEAD = 25_000n
 const CHUNK = 10_000n
-const CHUNKS_FROM_GENESIS = Number((HEAD + CHUNK) / CHUNK)
+const GET_CODE_BUDGET_PER_TUPLE = 16
+
+const chunksFrom = (deployBlock: bigint) => Number((HEAD - deployBlock + CHUNK) / CHUNK)
 
 interface LogRange {
   address: string
@@ -30,6 +32,8 @@ interface CountingClient {
 
 interface Chain {
   sweeps: { address: string; block: bigint }[]
+  deployBlocks: Record<string, bigint>
+  rejectGetCode?: boolean
 }
 
 const SWEEP_TOPIC = toEventSelector("Sweep(uint256,uint256)")
@@ -57,6 +61,12 @@ function countingClient(chain: Chain): CountingClient {
       if (method === "eth_chainId") return toHex(sepolia.id)
       if (method === "eth_blockNumber") return toHex(HEAD)
       if (method === "eth_call") return "0x" + "0".repeat(64)
+      if (method === "eth_getCode") {
+        if (chain.rejectGetCode) throw new Error("historical state unavailable")
+        const [address, block] = params as [string, string]
+        const deployBlock = chain.deployBlocks[address.toLowerCase()]
+        return deployBlock !== undefined && BigInt(block) >= deployBlock ? "0x6001" : "0x"
+      }
       if (method === "eth_getLogs") {
         const [filter] = params as [LogRange]
         getLogs.push({
@@ -177,13 +187,18 @@ interface BudgetRow {
 
 const rows: BudgetRow[] = []
 
+const DEPLOY_BLOCKS: Record<string, bigint> = {
+  [tuple(1).portal.toLowerCase()]: 12_000n,
+  [tuple(2).portal.toLowerCase()]: 21_000n,
+}
+
 async function boot(
   condition: string,
   historic: OxideEnvTuple[],
   sources: number,
-  chain: Chain = { sweeps: [] },
+  chain: Partial<Chain> = {},
 ): Promise<{ l1: CountingClient; residuals: HistoricResidualSummary[] }> {
-  const l1 = countingClient(chain)
+  const l1 = countingClient({ sweeps: [], deployBlocks: DEPLOY_BLOCKS, ...chain })
   h.active.current = l1
   h.detect.mockResolvedValue({ current, historic })
   h.sources.mockImplementation(async () => sourcesOf(sources))
@@ -215,33 +230,34 @@ describe("migration sweep-scan budget of one wallet boot", () => {
     expect(l1.calls).toEqual({})
   })
 
-  it("one historic entry, 0 sources: one eth_blockNumber and no eth_getLogs", async () => {
+  it("one historic entry, 0 sources: the head read only, no deploy-block search", async () => {
     const { l1 } = await boot("historic-1-sources-0", [tuple(1)], 0)
     expect(l1.calls).toEqual({ eth_blockNumber: 1 })
   })
 
   it.each([1, 5, 20])(
-    "one historic entry, %i sources: chunks from genesis per source",
+    "one historic entry, %i sources: chunks from the portal's deploy block per source",
     async (sources) => {
       const { l1 } = await boot(`historic-1-sources-${sources}`, [tuple(1)], sources)
-      expect(l1.calls.eth_getLogs).toBe(sources * CHUNKS_FROM_GENESIS)
+      expect(l1.calls.eth_getLogs).toBe(sources * chunksFrom(12_000n))
       expect(l1.calls.eth_call).toBe(sources)
-      expect(l1.getLogs[0]).toMatchObject({ fromBlock: "0x0", toBlock: toHex(CHUNK - 1n) })
+      expect(l1.calls.eth_getCode).toBeLessThanOrEqual(GET_CODE_BUDGET_PER_TUPLE)
+      expect(l1.getLogs[0]).toMatchObject({ fromBlock: toHex(12_000n), toBlock: toHex(21_999n) })
       expect(l1.getLogs.at(-1)).toMatchObject({ toBlock: toHex(HEAD) })
+      expect(l1.getLogs.every((r) => BigInt(r.fromBlock) >= 12_000n)).toBe(true)
     },
   )
 
-  it("two historic entries, 5 sources each: both walk from genesis", async () => {
+  it("two historic entries, 5 sources each: each portal scans from its own deploy block", async () => {
     const { l1 } = await boot("historic-2-sources-5", [tuple(1), tuple(2)], 5)
-    expect(l1.calls.eth_getLogs).toBe(2 * 5 * CHUNKS_FROM_GENESIS)
-    expect(
-      l1.getLogs.every((r) => r.fromBlock === "0x0" || BigInt(r.fromBlock) % CHUNK === 0n),
-    ).toBe(true)
+    expect(l1.calls.eth_getLogs).toBe(5 * chunksFrom(12_000n) + 5 * chunksFrom(21_000n))
+    expect(l1.calls.eth_getCode).toBeLessThanOrEqual(2 * GET_CODE_BUDGET_PER_TUPLE)
+    expect(l1.getLogs.some((r) => r.fromBlock === toHex(21_000n))).toBe(true)
   })
 
-  it("after migration, notes still present: the scan costs the same as before", async () => {
+  it("after migration, notes still present: the bounded scan repeats at the same cost", async () => {
     const { l1 } = await boot("drained-sources-5", [tuple(1)], 5)
-    expect(l1.calls.eth_getLogs).toBe(5 * CHUNKS_FROM_GENESIS)
+    expect(l1.calls.eth_getLogs).toBe(5 * chunksFrom(12_000n))
   })
 
   it("second boot in the same session: nothing is persisted, the cost repeats", async () => {
@@ -250,23 +266,32 @@ describe("migration sweep-scan budget of one wallet boot", () => {
     expect(second.l1.calls).toEqual(first.l1.calls)
   })
 
-  it("a sweep at block 12 000 on the first source is found and reported as swept", async () => {
-    const { residuals } = await boot("sweep-at-12000-sources-1", [tuple(1)], 1, {
+  it("a sweep at exactly the deploy block is inside the bound and reported as swept", async () => {
+    const { residuals } = await boot("sweep-at-deploy-block-sources-1", [tuple(1)], 1, {
       sweeps: [{ address: sourcesOf(1)[0]!.sipaAddress, block: 12_000n }],
     })
     expect(residuals).toHaveLength(1)
-    expect(residuals[0]).toMatchObject({ sweptDeposits: 1, hasResiduals: true })
+    expect(residuals[0]).toMatchObject({ sweptDeposits: 1, hasResiduals: true, incomplete: false })
+  })
+
+  it("deploy-block search fails: no sweep scan runs and the probe reports incomplete", async () => {
+    const { l1, residuals } = await boot("getcode-fails-sources-5", [tuple(1)], 5, {
+      rejectGetCode: true,
+    })
+    expect(l1.calls.eth_getLogs).toBeUndefined()
+    expect(residuals).toHaveLength(1)
+    expect(residuals[0]).toMatchObject({ incomplete: true, hasResiduals: true })
   })
 
   it("writes the budget artifact once every condition has run", () => {
-    expect(rows).toHaveLength(10)
+    expect(rows).toHaveLength(11)
     mkdirSync("test-artifacts", { recursive: true })
     writeFileSync(
       ARTIFACT,
       JSON.stringify(
         {
           scope:
-            "probeAccountResiduals sweep scan: eth_blockNumber, balanceOf eth_call, Sweep eth_getLogs",
+            "probeAccountResiduals sweep scan: eth_blockNumber, eth_getCode deploy-block search, balanceOf eth_call, Sweep eth_getLogs",
           outside: [
             "setupSipaDiscovery: one eth_getLogs over the AccountMetadataRegistry plus one eth_call per operator, per historic tuple",
             "readDepositSIPAImplementation: one eth_call per SIPA factory",

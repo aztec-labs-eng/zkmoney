@@ -43,6 +43,7 @@ export function MigrationDetectionMount() {
   const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [migrating, setMigrating] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [phase, setPhase] = useState("")
 
   // Same nullifier read the claim reconciler uses; absent until the asset/contract services exist.
@@ -59,12 +60,15 @@ export function MigrationDetectionMount() {
 
   const refresh = useCallback(async () => {
     if (!obsidionWallet || !obsidionAccount) return
+    setRefreshing(true)
     let found: Awaited<ReturnType<typeof probeAccountResiduals>>
     try {
       found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
     } catch (error) {
       console.warn("[migration] re-probe failed:", error)
       return
+    } finally {
+      setRefreshing(false)
     }
     if (!found) {
       setResiduals([])
@@ -141,6 +145,7 @@ export function MigrationDetectionMount() {
             {r.balance > 0n ? " · balance" : ""}
             {r.sweptDeposits > 0 ? ` · ${r.sweptDeposits} unclaimed deposit(s)` : ""}
             {r.inTransitDeposits > 0 ? ` · ${r.inTransitDeposits} deposit(s) in transit` : ""}
+            {r.incomplete ? " · deposit check failed" : ""}
             {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
             {r.lockedPaylinks.length > 0
               ? ` · ${r.lockedPaylinks.length} paylink(s) locked until ${lockedUntilLabel(
@@ -158,6 +163,11 @@ export function MigrationDetectionMount() {
         <button type="button" onClick={() => setDismissed(true)} disabled={migrating}>
           Close
         </button>
+        {residuals.some((r) => r.incomplete) ? (
+          <button type="button" onClick={() => void refresh()} disabled={migrating || refreshing}>
+            Retry
+          </button>
+        ) : null}
         {migratable ? (
           <button type="button" onClick={() => void onMigrate()} disabled={migrating}>
             {migrating ? "Migrating…" : "Migrate"}
