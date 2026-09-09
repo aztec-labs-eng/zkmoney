@@ -52,6 +52,28 @@ describe("the committed circuits", () => {
     }
   })
 
+  it("read the payout destination off the tree, never off the prover", () => {
+    // The destination used to arrive as a root parameter, which made "the escrow paid the account
+    // the invoice named" mean "the account the prover named". It now reaches the root only inside
+    // the folded claim, so a parameter reappearing here is that hole reopening.
+    const root = archived("root")
+    const parameters = (root.abi?.parameters ?? []).map((p: { name: string }) => p.name)
+    expect(parameters).toEqual(["now", "tree", "tree_proof", "dkim_witness", "candidates"])
+
+    const published = (root.abi?.return_type?.abi_type?.fields ?? []).map(
+      (f: { name: string }) => f.name,
+    )
+    expect(published).toEqual([
+      "payee_domain_hash",
+      "amount",
+      "currency",
+      "reference",
+      "nullifier",
+      "signer_key_hash",
+      "iban_hash",
+    ])
+  })
+
   it("match what nargo last compiled, where a compiled copy exists", () => {
     for (const c of circuits) {
       const compiled = `${TREE}${TREE_CIRCUITS[c].compiled}`
