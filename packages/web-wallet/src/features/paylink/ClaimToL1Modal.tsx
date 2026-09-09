@@ -26,6 +26,7 @@ import {
   useSwapSimulation,
   WITHDRAW_TIP_DISPLAY,
   WithdrawalEstimate,
+  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import type { PaymentLink } from "./types"
 import { obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
@@ -100,7 +101,13 @@ export function ClaimToL1Modal({
   const [emailError, setEmailError] = useState<string>()
   const [zkProof, setZkProof] = useState<PaylinkL1Proof>()
   const planned = useRef(false)
-  const [swapLeg, setSwapLeg] = useState<{ leg: SwapLeg; quote: SwapCommit }>()
+  // Editing the form cancels email verification, but an unchanged destination can retain its plan.
+  const planningAttempt = useRef(0)
+  const [swapLeg, setSwapLeg] = useState<{
+    leg: SwapLeg
+    quote: SwapCommit
+    display: WithdrawalQuoteState
+  }>()
   const isEmail = link.flavor === "email"
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
@@ -112,6 +119,7 @@ export function ClaimToL1Modal({
   useEffect(() => {
     emailAbort.current?.abort()
     attempt.current++
+    planningAttempt.current++
     verifying.current = false
     planned.current = false
     setSwapLeg(undefined)
@@ -120,6 +128,7 @@ export function ClaimToL1Modal({
     setEmailError(undefined)
     return () => {
       attempt.current++
+      planningAttempt.current++
       emailAbort.current?.abort()
     }
   }, [recipient, receiveAsset, link.fragment, config.network, config.nodeUrl, config.l1ChainId])
@@ -176,7 +185,8 @@ export function ClaimToL1Modal({
     recipient: valid ? getAddress(recipient) : undefined,
     network: config.network,
   })
-  const swapMinimumAtomic = swapFloorAtomic(quote)
+  const displayQuote = swapLeg?.display ?? quote
+  const swapMinimumAtomic = swapFloorAtomic(displayQuote)
   const belowSwapFloor =
     !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
   const swapCommit =
@@ -192,14 +202,15 @@ export function ClaimToL1Modal({
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor) return
     planned.current = true
-    const owned = attempt.current
+    const owned = planningAttempt.current
     const commit = swapCommit
     planSwap(getAddress(recipient), receiveAsset, commit)
       .then((leg) => {
-        if (attempt.current === owned && leg) setSwapLeg({ leg, quote: commit })
+        if (planningAttempt.current === owned && leg)
+          setSwapLeg({ leg, quote: commit, display: quote })
       })
       .catch((e) => {
-        if (attempt.current === owned)
+        if (planningAttempt.current === owned)
           setEmailError(e instanceof Error ? e.message : "Swap unavailable")
       })
   }, [
@@ -496,7 +507,7 @@ export function ClaimToL1Modal({
                   <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
                 </div>
               ) : (
-                <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
+                <WithdrawalEstimate receiveAsset={receiveAsset} state={displayQuote} />
               )}
             </div>
             {belowSwapFloor && (
