@@ -36,8 +36,9 @@ use crate::{DEST_NONE, DestState, IBAN_MAX_LEN, UK_ACCOUNT_LEN, UK_SORT_LEN, mer
 /// `invoice_claim::boundary::HALO_FWD` is sized against it.
 pub global DEST_REACH: u32 = 72;
 
-/// Label starts one window may hold. A window naming more has no witness, and the answer is to
-/// scan a smaller one — this is a liveness bound on the prover, never a soundness one.
+/// Label starts a whole body may hold, and the bound a caller scanning one window uses. A chunk of
+/// a recursion tree passes its own, smaller. A window naming more has no witness, and the answer is
+/// to scan a smaller one — this is a liveness bound on the prover, never a soundness one.
 pub global DEST_MAX_PROBES: u32 = 32;
 
 /// Bytes of `[ \t:=]` a label may be separated from its value by.
@@ -67,13 +68,15 @@ pub fn could_label(prev: u8, c0: u8, c1: u8, c2: u8) -> bool {
 
 /// Read every payout label the owned offsets of `window` start, and reduce them to one state.
 ///
-/// `own_start ..< own_end` are the offsets this call is answerable for. The monolithic circuit owns
-/// its whole body; a leaf of the tree owns its chunk and reads its halos, so a label straddling a
+/// `OWN_START ..< OWN_END` are the offsets this call is answerable for. The monolithic circuit owns
+/// its whole window; a leaf of the tree owns its chunk and reads its halos, so a label straddling a
 /// chunk edge is read once, whole, by the chunk holding its first byte.
-pub fn scan<let N: u32>(window: [u8; N], own_start: u32, own_end: u32) -> DestState {
+pub fn scan<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
+    window: [u8; N],
+) -> DestState {
     // Safety: nothing downstream trusts this list. The lockstep below constrains it to be exactly
     // the offsets `could_label` admits, in order.
-    let probed = unsafe { probe_hint(window, own_start, own_end) };
+    let probed = unsafe { probe_hint::<N, OWN_START, OWN_END, PROBES>(window) };
     let probes = probed.storage();
     let m = probed.len();
 
@@ -84,13 +87,8 @@ pub fn scan<let N: u32>(window: [u8; N], own_start: u32, own_end: u32) -> DestSt
     let mut cursor: u32 = 0;
 
     for i in 0..N {
-        let owned = (i >= own_start) & (i < own_end);
-        let could = owned & could_label(prev, c0, c1, c2);
-        let cued = probes[if cursor < DEST_MAX_PROBES { cursor } else { 0 }];
-        assert(
-            could == ((cursor < m) & (cued == i)),
-            "signed body holds more payout labels than the scan admits",
-        );
+        // Comptime, so a leaf pays nothing per byte for owning only its own chunk.
+        let could = (i >= OWN_START) & (i < OWN_END) & could_label(prev, c0, c1, c2);
         cursor += could as u32;
 
         prev = c0;
@@ -101,30 +99,43 @@ pub fn scan<let N: u32>(window: [u8; N], own_start: u32, own_end: u32) -> DestSt
     assert(cursor == m, "signed body holds more payout labels than the scan admits");
 
     let mut state = DEST_NONE;
-    for j in 0..DEST_MAX_PROBES {
+    let mut previous: u32 = 0;
+    let mut seen = false;
+    for j in 0..PROBES {
         let live = j < m;
         let start = if live { probes[j] } else { 0 };
+
+        // Strictly increasing, so the entries are distinct; each one really starts a label the
+        // sweep counted. `m` distinct members of a set the sweep sized at `m` are the whole set,
+        // which is what a per-byte comparison against this list would otherwise have to establish.
+        assert(!(live & seen) | (start > previous), "payout labels are not in offset order");
+        previous = if live { start } else { previous };
+        seen = seen | live;
+
         let mut reach: [u8; DEST_REACH] = [0; DEST_REACH];
         for k in 0..DEST_REACH {
             reach[k] = at(window, start + k);
         }
+        let named = (start >= OWN_START)
+            & (start < OWN_END)
+            & could_label(back(window, start), reach[0], reach[1], reach[2]);
+        assert(!live | named, "a listed offset does not start a payout label");
+
         let reading = read_at(reach);
         state = merge(state, if live { reading } else { DEST_NONE });
     }
     state
 }
 
-unconstrained fn probe_hint<let N: u32>(
+unconstrained fn probe_hint<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
     window: [u8; N],
-    own_start: u32,
-    own_end: u32,
-) -> BoundedVec<u32, DEST_MAX_PROBES> {
-    let mut out: BoundedVec<u32, DEST_MAX_PROBES> = BoundedVec::new();
+) -> BoundedVec<u32, PROBES> {
+    let mut out: BoundedVec<u32, PROBES> = BoundedVec::new();
     for i in 0..N {
-        let owned = (i >= own_start) & (i < own_end);
-        let could = owned
+        let could = (i >= OWN_START)
+            & (i < OWN_END)
             & could_label(back(window, i), at(window, i), at(window, i + 1), at(window, i + 2));
-        if could & (out.len() < DEST_MAX_PROBES) {
+        if could & (out.len() < PROBES) {
             out.push(i);
         }
     }
@@ -132,47 +143,44 @@ unconstrained fn probe_hint<let N: u32>(
 }
 
 /// What one label start says, or `DEST_NONE` when the bytes after it are not a destination.
-///
-/// Every slot is read: the same word opens an IBAN on a European invoice and eight digits on a
-/// British one, and each parser rejects the other's value rather than either label having to guess.
 fn read_at(w: [u8; DEST_REACH]) -> DestState {
     let iban_label = word_at(w, 0, "iban".as_bytes());
     let account_label = word_at(w, 0, "account".as_bytes());
     let acct_label = word_at(w, 0, "acct".as_bytes());
     let acc_label = word_at(w, 0, "acc".as_bytes());
     let a_c_label = word_at(w, 0, "a/c".as_bytes());
-    let (sort_label, sort_label_end) = sort_label_end(w);
+    let (sort_label, sort_end) = sort_label_end(w);
 
-    let (iban_named, iban_end) = if iban_label {
-        (true, 4)
+    // At most one of these opens at any offset, and the account alternation takes its longest
+    // match, which is the one the reference's ordering reaches. So there is one value to find.
+    let (end, trailing) = if iban_label {
+        (4, false)
     } else if account_label {
-        (true, 7)
-    } else {
-        (false, 0)
-    };
-    // The longest of the account alternation, which is the one the reference's ordering reaches.
-    let (number_named, number_end) = if account_label {
-        (true, 7)
+        (7, true)
     } else if acct_label {
-        (true, 4)
+        (4, true)
     } else if acc_label {
-        (true, 3)
+        (3, true)
     } else if a_c_label {
-        (true, 3)
+        (3, true)
+    } else if sort_label {
+        (sort_end, false)
     } else {
-        (false, 0)
+        (0, false)
     };
+    let (introduced, value) = value_start(w, end, trailing);
 
-    let (iban_gap, iban_value) = value_start(w, iban_end, !iban_label);
-    let (number_gap, number_value) = value_start(w, number_end, true);
-    let (sort_gap, sort_value) = value_start(w, sort_label_end, false);
+    // The same word opens an IBAN on a European invoice and eight digits on a British one, so both
+    // parsers are run and each rejects the other's value rather than either label having to guess.
+    let named = iban_label | account_label;
+    let numbered = account_label | acct_label | acc_label | a_c_label;
 
     DestState {
-        iban: if iban_named & iban_gap { read_iban(w, iban_value) } else { 0 },
+        iban: if named & introduced { read_iban(w, value) } else { 0 },
         iban_split: false,
-        sort: if sort_label & sort_gap { read_sort(w, sort_value) } else { 0 },
+        sort: if sort_label & introduced { read_sort(w, value) } else { 0 },
         sort_split: false,
-        account: if number_named & number_gap { read_account(w, number_value) } else { 0 },
+        account: if numbered & introduced { read_account(w, value) } else { 0 },
         account_split: false,
     }
 }
