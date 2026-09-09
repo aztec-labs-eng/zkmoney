@@ -259,3 +259,13 @@ unconstrained fn a_euro_invoice_reaches_the_classifier() {
     assert_eq(picked.currency, 0x455552);
     assert(picked.margin >= MIN_MARGIN, "the decoded body is unambiguous");
 }
+
+/// An entity the table does not carry stays the characters it is written as, so the scan reads the
+/// body's own text rather than a guess at what it meant.
+#[test]
+unconstrained fn an_entity_outside_the_table_is_left_alone() {
+    assert_text(
+        part_of("&mdash;&#8212;7".as_bytes(), ENC_IDENTITY, true, false),
+        "&mdash;&#8212;7".as_bytes(),
+    );
+}
