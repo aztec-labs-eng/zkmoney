@@ -25,7 +25,7 @@ import type { FieldLike } from "@aztec/aztec.js/abi"
 import { getAddress, isAddress, type Address, type Hex } from "viem"
 import { WITHDRAW_META_LEN } from "@obsidion/core/constants"
 import { swapOutputForRoute, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
-import type { SwapOnWithdrawOutput } from "../oxide/swapOnWithdrawQuote.js"
+import type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 import { metaCapacity, packMetaFields, unpackMetaFields } from "./metaFields.js"
 
 const META_CAPACITY = metaCapacity(WITHDRAW_META_LEN)

@@ -18,11 +18,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
 import { createPublicClient, parseUnits } from "viem"
-import {
-  DEFAULT_DECIMALS,
-  SWAP_ON_WITHDRAW_RELAYER_TIP,
-  WITHDRAW_PROCESSOR_TIP,
-} from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
   buildWithdrawMeta,
   ContractService,
@@ -40,7 +36,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapOnWithdrawPlan,
-  type SwapOnWithdrawQuote,
+  type SwapSimulation,
   type TokenService,
 } from "@obsidion/sdk"
 import {
@@ -68,6 +64,9 @@ import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
+
+/** What a swap route commits to at confirm: the tip the escrow pays, and the estimate the record keeps. */
+export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals">
 
 export function getWithdrawalStore(): WithdrawalStorage {
   return WithdrawalStorage.get(webStorage)
@@ -211,7 +210,7 @@ export function submitSponsoredWithdrawal(
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
-  quote?: SwapOnWithdrawQuote,
+  swap?: SwapCommit,
 ): Promise<WithdrawalRecord> {
   return runUserFlow(() =>
     submitSponsoredWithdrawalFlow(
@@ -221,7 +220,7 @@ export function submitSponsoredWithdrawal(
       onStage,
       recipientAlias,
       receiveAsset,
-      quote,
+      swap,
     ),
   )
 }
@@ -244,8 +243,12 @@ async function submitSponsoredWithdrawalFlow(
   /** User label for the recipient; shown by the sheet and the activity row. */
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
-  /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
-  quote?: SwapOnWithdrawQuote,
+  /**
+   * The simulation the user confirmed: the escrow commits to its tip, and the record keeps its estimate
+   * for the detail sheet. Required for a swap route — without a simulated tip there is nothing to offer
+   * the relayer.
+   */
+  swapCommit?: SwapCommit,
 ): Promise<WithdrawalRecord> {
   const store = getWithdrawalStore()
   await store.load()
@@ -275,6 +278,7 @@ async function submitSponsoredWithdrawalFlow(
   let swap: SwapLeg | undefined
   let fpcFundingCut: bigint | undefined
   if (swapOutput) {
+    if (!swapCommit) throw new Error("Swap fee unavailable, withdraw DAI instead.")
     const tuple = await getOxideTuple(getConfig())
     const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
     fpcFundingCut = await readFpcFundingCut(
@@ -293,7 +297,7 @@ async function submitSponsoredWithdrawalFlow(
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,
       fpcFundingCut,
-      relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+      relayerTip: swapCommit.relayerTip,
       nonce,
     })
     swap = {
@@ -337,8 +341,8 @@ async function submitSponsoredWithdrawalFlow(
           swapRecoveryAddress: swap.plan.escrowArgs.recoveryAddress,
           swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
           swapFpcFundingCut: fpcFundingCut?.toString(),
-          swapEstimatedOut: quote?.amountOut.toString(),
-          swapOutputDecimals: quote?.decimals,
+          swapEstimatedOut: swapCommit?.amountOut.toString(),
+          swapOutputDecimals: swapCommit?.decimals,
         }
       : {}),
   })

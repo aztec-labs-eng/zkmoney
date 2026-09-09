@@ -3471,6 +3471,12 @@
   font-size: 11px;
   line-height: 1.4;
 }
+.ww-withdraw__fee-note {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+}
 .ww-withdraw__saved {
   display: flex;
   flex-direction: column;
