@@ -2,10 +2,15 @@
  * Why an in-flight withdrawal is still waiting. Each post-mine phase waits on a different thing —
  * the Aztec tx, the proof on Ethereum, a relayer's release, or the user's own release tx — and only
  * the first of those leaves the balance untouched, so the note says which one it is and whether the
- * amount is already gone. `finalizing_l1` splits on `finalizeTxHash`: a release already in flight
- * waits on that transaction, not on a relayer.
+ * amount is already gone. `finalizing_l1` splits on `finalizeTxHash`, and `swapping` on
+ * `swapExecuteTxHash`: a transaction already in flight waits on itself, not on a relayer.
  */
-import { canSelfFinalizeWithdrawal, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  canSelfExecuteSwap,
+  canSelfFinalizeWithdrawal,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
+import { unswappableCopy } from "./unswappableCopy"
 
 const SUBMITTING =
   "Waiting for the Aztec transaction to be mined. The amount is still in your balance until then."
@@ -20,6 +25,14 @@ const SEND_IT_YOURSELF = "It's taking longer than usual, so you can send that tr
 
 const AWAITING_OWN_FINALIZATION =
   "Your finalization transaction has been sent. Waiting for it to confirm and for the funds to reach the recipient."
+
+const AWAITING_SWAP =
+  "The DAI has been released to the swap escrow. Waiting for a relayer to run the swap that pays the recipient."
+
+const RUN_IT_YOURSELF = "It's taking longer than usual, so you can run the swap yourself."
+
+const AWAITING_OWN_SWAP =
+  "Your swap transaction has been sent. Waiting for it to confirm and for the recipient to be paid."
 
 /** Undefined where there is no wait left to explain: a released withdrawal, or one with no error to show. */
 export function waitingNote(record: WithdrawalRecord): string | undefined {
@@ -37,9 +50,15 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
           : AWAITING_RELAYER,
         record,
       )
+    case "swapping":
+      if (record.swapExecuteTxHash) return AWAITING_OWN_SWAP
+      return canSelfExecuteSwap(record) ? `${AWAITING_SWAP} ${RUN_IT_YOURSELF}` : AWAITING_SWAP
+    case "recoverable":
+      return unswappableCopy(record)
     case "failed":
       return record.error
     case "done":
+    case "recovered":
       return undefined
   }
 }

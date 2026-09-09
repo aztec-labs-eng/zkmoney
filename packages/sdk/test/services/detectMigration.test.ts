@@ -230,7 +230,6 @@ describe("the mainnet gate on the pinned entry", () => {
     gitSha: "b".repeat(40),
     nameRegistry: "0x" + "11".repeat(20),
     pool: "0x" + "22".repeat(20),
-    depositFeeStore: "0x" + "33".repeat(20),
     l2SipaBroadcaster: "0x" + "44".repeat(32),
     resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
   }

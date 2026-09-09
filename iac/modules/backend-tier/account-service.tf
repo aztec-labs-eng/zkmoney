@@ -133,10 +133,10 @@ resource "aws_iam_role_policy" "account_service_kms_sign" {
   policy = data.aws_iam_policy_document.account_service_kms_sign[0].json
 }
 
-# The origin-request policy is a WHITELIST — every header the credential gate reads MUST be listed
-# in forward_headers (the service's CREDENTIAL_HEADERS), or the edge strips it and every gated
-# request 401s while the credential-free GET routes keep working, which makes it look like a client
-# bug.
+# The origin-request policy is a WHITELIST — every header the credential gate or trusted campaign
+# proxy reads MUST be listed in forward_headers. Otherwise the edge strips it: missing credential
+# headers make gated requests 401, while missing proxy headers collapse every campaign viewer onto
+# the campaign Lambda's egress-address rate-limit bucket.
 module "account_service_cloudfront" {
   source = "../lib/cloudfront-origin"
 
@@ -148,7 +148,14 @@ module "account_service_cloudfront" {
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
-  forward_headers = ["Host", "Authorization", "Origin", "x-obsidion-bootstrap-signature"]
+  forward_headers = [
+    "Host",
+    "Authorization",
+    "Origin",
+    "x-obsidion-bootstrap-signature",
+    "x-obsidion-proxy-token",
+    "x-obsidion-viewer-ip",
+  ]
 
   origin_custom_headers = local.origin_verify_headers
 

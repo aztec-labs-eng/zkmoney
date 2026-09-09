@@ -55,7 +55,8 @@ iac/
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,
                               #   cloudfront-origin, ecr-repo, service-secret,
-                              #   waf-managed, kms-signing-key, bastion, github-oidc-role
+                              #   waf-managed (count/overrides, scoped rate rule, redacted logs),
+                              #   kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (dev / Non-Production /
                               # Production), applied on its own cadence (see "Account infra")
     dev/                      # dns.tf (dev.zk.money hosted zone); no DNSSEC, no CI roles
@@ -73,8 +74,8 @@ iac/
                               # invite.tf), plus its certificates and records (dns.tf) in the
                               # account root's zone; one root, `-var environment=dev|staging|prod`,
                               # one AWS account + state per environment (see launch-campaign/
-                              # README.md). Not a tier: it hosts the campaign site (staging
-                              # canonical on AWS; Vercel keeps PR previews and the dev tier).
+                              # README.md). Not a tier: it hosts the campaign site and staging
+                              # PR previews on AWS; Vercel remains only for the dev tier).
 ```
 
 ### Module layering
@@ -118,18 +119,19 @@ Two consequences for `accounts/staging/oidc.tf`:
 
 ## Infra CI
 
-`deployment/` is the only root CI touches. Two workflows split on the credential boundary —
+`deployment/` is the only root CI plans/applies. Two workflows split on the credential boundary —
 `ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and `deploy-infra.yml`
 (`apply`, on push/dispatch, never reachable from a PR). Every job invokes
 `scripts/deployctl infra plan|deploy --target staging|prod`, which passes the tier to
 `tf-plan.sh` / `tf-apply.sh`. Both hard-code `iac/deployment` and derive the partial backend config
 and `-var environment` from that one argument, so the tier is the only variable anywhere in the
 path. Neither `ci-infra.yml` job takes an input: reaching the workflow is the gate.
-`detect-domains.mjs` carries one `iac` flag. `fmt` runs `-recursive` over `deployment` + `modules`
-because a root's own `fmt .` does not descend into `../modules`.
+`detect-domains.mjs` carries one `iac` flag. `.github/scripts/tf-check.sh` format-checks all of
+`iac/` recursively and validates five roots, including the campaign and all account roots.
 
-- **`check`** — `fmt -check -recursive iac/deployment iac/modules`, then `init -backend=false` +
-  `validate` on the one root. No AWS credentials, no OIDC, no environment — the only job here that
+- **`check`** — `fmt -check -recursive iac/`, then `init -backend=false` + `validate` on
+  `deployment`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`.
+  No AWS credentials, no OIDC, no environment — the only job here that
   runs with nothing in the loop, and prod's only PR-time coverage besides the staging plan.
 - **`plan`** — the joint root as staging. Assumes `github-actions-plan-staging` (read-only)
   via plain `pull_request` with no environment gate, because its trust accepts subject
