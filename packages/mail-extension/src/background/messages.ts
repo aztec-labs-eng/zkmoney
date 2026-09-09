@@ -87,6 +87,8 @@ export interface MessageVerdict {
    * conversation.
    */
   log: string[]
+  /** What the invoice parse saw. Empty until the signature verifies, which gates the read. */
+  parse: string[]
 }
 
 /** Whether an open Gmail tab can currently hand over delivered bytes. */
