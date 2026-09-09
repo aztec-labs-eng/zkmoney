@@ -9,6 +9,7 @@
  */
 
 import {
+  ambiguous,
   candidates,
   classify,
   decimal,
@@ -48,13 +49,31 @@ function signedParts(headers: string, signedBody: string) {
   return leafParts(parseMessage(binaryToBytes(`${headers}\r\n\r\n${signedBody}`)))
 }
 
+/**
+ * A pick this reader will stand behind, or nothing.
+ *
+ * Two refusals, both of which a real corpus produces and neither of which is rare.
+ *
+ * A pick under `MIN_MARGIN` is one the classifier could not separate from a rival, and it is what
+ * the circuit refuses too — showing it would put a figure in front of a payer that no proof will
+ * ever carry.
+ *
+ * A page whose glyphs mostly did not map is not an invoice that says something surprising, it is a
+ * font the reader could not follow. Measured on a public corpus: one invoice yielded 442
+ * characters of mojibake against 584 unmapped glyphs and a confident "USD 0.01". A wrong total
+ * shown confidently is worse than no total, so the bar is that most of the page mapped.
+ */
+const READABLE_GLYPHS = 0.9
+
 export async function totalOf(headers: string, signedBody: string): Promise<Total | null> {
   const fromText = classify(readable(headers, signedBody))
-  if (fromText) return { ...fromText, source: "text" }
+  if (fromText && !ambiguous(fromText)) return { ...fromText, source: "text" }
 
   for (const pdf of pdfParts(headers, signedBody)) {
-    const pick = classify((await readPdfText(pdf)).text)
-    if (pick) return { ...pick, source: "pdf" }
+    const read = await readPdfText(pdf)
+    if (read.unmapped > (read.text.length + read.unmapped) * (1 - READABLE_GLYPHS)) continue
+    const pick = classify(read.text)
+    if (pick && !ambiguous(pick)) return { ...pick, source: "pdf" }
   }
   return null
 }

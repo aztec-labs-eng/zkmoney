@@ -21,6 +21,9 @@ dest
 .tsbuildinfo
 .eslintcache
 *.pem
+# Throwaway signing keys the circuit vector corpora are generated from. Without them the
+# committed vectors cannot be regenerated, and nothing at test time reads them.
+!packages/contracts/circuits/**/test/vectors/*.INSECURE.pem
 *.local.md
 
 # Compound-engineering session artifacts (brainstorms, plans, solutions)
@@ -108,3 +111,7 @@ ds-bundle/
 .design-sync/webds/node_modules/
 .design-sync/webds/dist/
 .design-sync/sb-reference/
+
+# Invoice PDFs gathered from public sources for extraction robustness. Not committed: they are
+# other people's documents and the corpus is rebuilt by fetching, not by review.
+packages/mail-extension/test/corpus/web/
