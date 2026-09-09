@@ -1,5 +1,5 @@
 use crate::{BODY_MAX_LEN, HEADER_MAX_LEN, MAX_CANDIDATES, MIN_MARGIN, SIGNED_MAX_LEN};
-use crate::classify::{classify, ClassifyWitness, scan_candidate, WEIGHTS};
+use crate::classify::{classify, ClassifyWitness, document_currency, scan_candidate, WEIGHTS};
 use crate::part::{
     ENC_BASE64, ENC_IDENTITY, ENC_QUOTED_PRINTABLE, PART_MAX_LEN, text_part, TextPart,
 };
@@ -139,8 +139,9 @@ global SCANNED_MAX: u32 = 256;
 /// off the body rather than written down, so what the scan admits stays the classifier's business.
 fn figures_in(text: BoundedVec<u8, BODY_MAX_LEN>) -> BoundedVec<u32, MAX_CANDIDATES> {
     let mut offsets: BoundedVec<u32, MAX_CANDIDATES> = BoundedVec::new();
+    let currency = document_currency(text);
     for i in 0..SCANNED_MAX {
-        let (hit, _) = scan_candidate(text, i);
+        let (hit, _) = scan_candidate(text, i, currency);
         if hit {
             offsets.push(i);
         }

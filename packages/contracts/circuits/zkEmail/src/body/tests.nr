@@ -9,6 +9,9 @@ use zkemail::partial_hash::{partial_sha256_var_end, partial_sha256_var_start};
 /// UTF-8 and latin1 agree on the ASCII the corpus uses; the oracle reads latin1, so '£' is one byte.
 global POUND: u8 = 0xA3;
 
+/// ISO-4217 "GBP" packed big-endian, the form `scan_candidate` takes a currency in.
+global GBP: Field = 0x474250;
+
 /// Block-aligned split used to demonstrate the hidden-figure hazard on `INVOICE_BODY`.
 global SPLIT: u32 = 512;
 
@@ -232,9 +235,13 @@ fn a_figure_planted_past_the_length_is_not_a_candidate() {
         storage[RELAXED_BODY.len() + i] = planted[i];
     }
 
-    let (hit, _) =
-        crate::classify::scan_candidate(seal(storage, RELAXED_BODY.len()), RELAXED_BODY.len());
-    assert(!hit, "a figure past the signed length reached the candidate scan");
+    // Every byte of the plant, because the scan starts a figure at its first DIGIT and the
+    // currency is the document's rather than the byte beside it.
+    let sealed = seal(storage, RELAXED_BODY.len());
+    for k in 0..planted.len() {
+        let (hit, _) = crate::classify::scan_candidate(sealed, RELAXED_BODY.len() + k, GBP);
+        assert(!hit, "a figure past the signed length reached the candidate scan");
+    }
 }
 
 #[test]
