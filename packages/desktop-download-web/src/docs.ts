@@ -21,8 +21,12 @@ export type Route =
 export type NavItem = { path: string; group: string; label: string }
 export type NavGroup = { group: string; items: NavItem[] }
 
-const DOCS_HOST = "docs.zk.money"
-const DOWNLOAD_HOST = "download.zk.money"
+const DOCS_PREFIX = "docs."
+const DOWNLOAD_PREFIX = "download."
+
+function isDocsHost(hostname: string): boolean {
+  return hostname.startsWith(DOCS_PREFIX)
+}
 
 /** The docs' cross-references point at repo files; on the page they point at each other. */
 function rewriteDocLinks(markdown: string): string {
@@ -77,18 +81,22 @@ export const DOC_PAGES: Record<string, DocPage> = {
 /**
  * The site's whole route table. `vercel.json` hands every unmatched path to index.html, so this
  * function — not the CDN — decides what a path renders, and an unknown path says so. One deploy
- * serves both hosts; the docs host puts the docs index at its root.
+ * serves an environment's download host and its docs host; the docs host puts the docs index at
+ * its root.
  */
 export function resolveRoute(pathname: string, hostname: string): Route {
   const requested = pathname.replace(/\/+$/, "") || "/"
-  const path = requested === "/" && hostname === DOCS_HOST ? "/docs" : requested
+  const path = requested === "/" && isDocsHost(hostname) ? "/docs" : requested
   if (path === "/") return { kind: "download" }
   if (!Object.hasOwn(DOC_PAGES, path)) return { kind: "not-found" }
   return { kind: "doc", path, page: DOC_PAGES[path] }
 }
 
+/** The download host beside a docs host: docs.zk.money and docs.staging.zk.money each have one. */
 export function downloadPageHref(hostname: string): string {
-  return hostname === DOCS_HOST ? `https://${DOWNLOAD_HOST}/` : "/"
+  return isDocsHost(hostname)
+    ? `https://${DOWNLOAD_PREFIX}${hostname.slice(DOCS_PREFIX.length)}/`
+    : "/"
 }
 
 /** The sidebar, derived from the route table, so the two can never disagree. */

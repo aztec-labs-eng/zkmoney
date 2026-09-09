@@ -4,6 +4,11 @@ import { DOC_PAGES, docNav, downloadPageHref, resolveRoute } from "../src/docs"
 const DOWNLOAD_HOST = "download.zk.money"
 const DOCS_HOST = "docs.zk.money"
 
+const ENVIRONMENTS = [
+  { download: DOWNLOAD_HOST, docs: DOCS_HOST },
+  { download: "download.staging.zk.money", docs: "docs.staging.zk.money" },
+]
+
 const EXPECTED_ROUTES = [
   "/docs",
   "/docs/how-it-works",
@@ -44,16 +49,20 @@ describe("the route table", () => {
 describe("resolveRoute", () => {
   const docsIndex = { kind: "doc", path: "/docs", page: DOC_PAGES["/docs"] }
 
-  it("serves the download page at the root of every host but the docs host", () => {
-    expect(resolveRoute("/", DOWNLOAD_HOST)).toEqual({ kind: "download" })
+  it("serves the download page at the root of every host but a docs host", () => {
+    for (const environment of ENVIRONMENTS) {
+      expect(resolveRoute("/", environment.download)).toEqual({ kind: "download" })
+    }
     expect(resolveRoute("/", "localhost")).toEqual({ kind: "download" })
     expect(resolveRoute("/", "desktop-download-web-pr-1-zkpassport.vercel.app")).toEqual({
       kind: "download",
     })
   })
 
-  it("serves the docs index at the root of the docs host", () => {
-    expect(resolveRoute("/", DOCS_HOST)).toEqual(docsIndex)
+  it("serves the docs index at the root of every environment's docs host", () => {
+    for (const environment of ENVIRONMENTS) {
+      expect(resolveRoute("/", environment.docs)).toEqual(docsIndex)
+    }
   })
 
   it("serves the download page for an empty pathname", () => {
@@ -93,13 +102,18 @@ describe("resolveRoute", () => {
 })
 
 describe("downloadPageHref", () => {
-  it("leaves the docs host for the download host", () => {
-    expect(downloadPageHref(DOCS_HOST)).toBe("https://download.zk.money/")
+  it("leaves a docs host for the download host of the same environment", () => {
+    for (const environment of ENVIRONMENTS) {
+      expect(downloadPageHref(environment.docs)).toBe(`https://${environment.download}/`)
+    }
   })
 
   it("stays on the current origin everywhere else", () => {
-    expect(downloadPageHref(DOWNLOAD_HOST)).toBe("/")
+    for (const environment of ENVIRONMENTS) {
+      expect(downloadPageHref(environment.download)).toBe("/")
+    }
     expect(downloadPageHref("localhost")).toBe("/")
+    expect(downloadPageHref("desktop-download-web-pr-1-zkpassport.vercel.app")).toBe("/")
   })
 })
 
