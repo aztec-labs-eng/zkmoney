@@ -79,8 +79,9 @@ function render(card: HTMLElement, verdict: MessageVerdict, site: MessageSite): 
   }
 
   if (!verdict.signed) {
-    card.dataset.state = "unsigned"
-    card.appendChild(line("Not verified", verdict.reason))
+    const said = UNSIGNED[verdict.outcome]
+    card.dataset.state = said?.state ?? "unsigned"
+    card.appendChild(line(said?.title ?? "Not verified", said?.detail ?? verdict.reason))
     return
   }
   if (!verdict.aligned) {
@@ -168,6 +169,44 @@ function add(list: HTMLElement, label: string, value: string): void {
   dd.textContent = value
   list.appendChild(dt)
   list.appendChild(dd)
+}
+
+/**
+ * Why a message did not verify, in the reader's terms.
+ *
+ * These differ in kind, not degree. A rotated selector means the signature can never be checked
+ * again, which is ordinary for old mail. An unmatched hash means the bytes changed after signing,
+ * which is the one that should alarm someone. Collapsing them into "not verified" throws away the
+ * only distinction that matters.
+ */
+const UNSIGNED: Record<string, { state: string; title: string; detail: string }> = {
+  "selector-missing": {
+    state: "aged",
+    title: "Too old to check",
+    detail:
+      "The sender has rotated away the key that signed this, so it can never be verified again. That is ordinary for older mail and is not a sign it was altered.",
+  },
+  "hash-mismatch": {
+    state: "unsigned",
+    title: "Altered after signing",
+    detail:
+      "The signature does not match these bytes. Something changed the message in transit, or it was forged.",
+  },
+  "rejected-l-tag": {
+    state: "unsigned",
+    title: "Signature covers only part of the message",
+    detail: "An l= tag lets content be appended after signing, so this is refused outright.",
+  },
+  "unsupported-algorithm": {
+    state: "unsigned",
+    title: "Signed with an algorithm that means nothing",
+    detail: "rsa-sha1 or a key too weak to rely on.",
+  },
+  "dns-error": {
+    state: "aged",
+    title: "Could not reach the sender's key",
+    detail: "The DNS lookup failed. This is a network problem, not a fact about the message.",
+  },
 }
 
 /** Groups of four, the way a human checks an account against a bank statement. */

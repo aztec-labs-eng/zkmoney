@@ -44,6 +44,11 @@ export interface MessageVerdict {
   iban: string | null
   /** The signature verified, but its own `x=` window had closed by this date. */
   expiredAt: string | null
+  /**
+   * `DkimSummaryOutcome`. Carried whole because the reasons differ in kind, not degree: a rotated
+   * selector is age, an unmatched hash is tampering, and a reader must never read one as the other.
+   */
+  outcome: string
 }
 
 /** Whether an open Gmail tab can currently hand over delivered bytes. */

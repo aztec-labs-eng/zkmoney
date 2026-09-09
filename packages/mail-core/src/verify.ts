@@ -7,7 +7,7 @@ import { lookupKeyRecord } from "./dns"
 import type { DkimKeyRecord, DohOptions, KeyRecordLookup } from "./dns"
 import { parseMessage } from "./message"
 import type { ParsedMessage, RawHeader } from "./message"
-import { matchBody, type Repair } from "./repair"
+import { matchBody, repairCandidates, type Repair } from "./repair"
 import { parseDkimSignature, parseSignedHeaderList, stripSignatureValue } from "./tags"
 import type {
   BodyHashStatus,
@@ -231,9 +231,11 @@ async function verifySignature(
   const signature = decodeBase64(tags.signature!)
   if (signature === null) return finish(draft, "malformed", "b= is not valid base64")
 
-  const candidates = options.bodyCandidates?.(message.body) ?? [
-    { name: "none", body: message.body },
-  ]
+  // Repair is the default, not an opt-in. A verifier that does not attempt it reports
+  // "hash-mismatch" for ordinary gateway-edited mail, and that reads as tampering. Speculative
+  // candidates are safe because the signed `bh=` is the only referee: a reconstruction that hashes
+  // correctly IS the original, since producing a different one is a SHA-256 collision.
+  const candidates = (options.bodyCandidates ?? repairCandidates)(message.body)
   const hit = await matchBody(bodyHash, canonicalization.body, candidates, engine)
   draft.bodyHash = hit === null ? "mismatch" : "match"
   draft.repair = hit === null || hit.name === "none" ? null : hit.name
