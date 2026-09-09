@@ -488,3 +488,16 @@ pub fn scan_reference(
     assert(byte_len as Field != STUB_SENTINEL, "reference scan is not implemented");
     state_in
 }
+
+/// The DEFLATE bit cursor after this chunk's bytes. NOT IMPLEMENTED.
+///
+/// The obligation: a pure function of `(bit_in, the chunk's bytes)` that runs `inflate::verify`'s
+/// walk over the part of the stream this chunk holds and returns the bit it stopped on, so the
+/// cursors chain end to end from `INFLATE_BIT_START`. `invoice_claim::inflate` says what else a
+/// resumable walk owes beyond the cursor, and why the 32 KiB output history it needs is a halo
+/// this leaf cannot afford.
+pub fn inflate_bits(window: [u8; LEAF_WINDOW], byte_len: u32, bit_in: u32) -> u32 {
+    assert(window[LEAF_WINDOW - 1] as Field != STUB_SENTINEL, "inflate walk is not implemented");
+    assert(byte_len as Field != STUB_SENTINEL, "inflate walk is not implemented");
+    bit_in
+}

@@ -46,6 +46,7 @@ async function proveLeaves(port: ProvingPort, body: Uint8Array): Promise<ChildPr
         shaStateIn: shaState,
         candChainIn: CHAIN_START.candChain,
         refStateIn: CHAIN_START.refState,
+        inflateBitIn: CHAIN_START.inflateBit,
         keys,
       }),
     )
