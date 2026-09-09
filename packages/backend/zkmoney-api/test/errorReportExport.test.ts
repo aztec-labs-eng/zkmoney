@@ -38,6 +38,21 @@ describe("error report export", () => {
     expect(JSON.stringify(event)).not.toContain("alice")
     expect(JSON.stringify(event)).not.toContain("secret")
   })
+  it("omits interpolated campaign error titles while preserving the report context", () => {
+    const event = exportErrorReport({
+      ...report,
+      platform: "campaign-web",
+      app_version: "1",
+      context: "campaign:reserve",
+      title: "Passkey refused: alice@example.com",
+    })
+    expect(event.properties).toMatchObject({
+      platform: "campaign-web",
+      context: "campaign:reserve",
+      title: "Reported error",
+    })
+    expect(JSON.stringify(event)).not.toContain("alice")
+  })
   it("keeps categories and reviewed stack locations without free text or identity", () => {
     const event = exportErrorReport({
       ...report,

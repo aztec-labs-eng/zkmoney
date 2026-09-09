@@ -145,7 +145,10 @@ it("exports the static metadata and vocabulary used by the real campaign callers
           const key = attribute.name.getText(source)
           if (key !== "context" && key !== "title") continue
           const value = attribute.initializer
-          const text = literal(value && ts.isJsxExpression(value) ? value.expression : value)
+          const expression = value && ts.isJsxExpression(value) ? value.expression : value
+          // Interpolated titles contain error text and are intentionally omitted from exports.
+          if (key === "title" && expression && ts.isTemplateExpression(expression)) continue
+          const text = literal(expression)
           const vocabulary = key === "context" ? contexts : titles
           vocabulary.add(text)
         }
