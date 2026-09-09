@@ -58,6 +58,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveTagForCommit } from "../contacts/registryResolution"
+import { getNameGrant } from "./nameGrant"
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -249,13 +250,14 @@ function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): Bootst
 export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
+  handle: string,
 ): AccountServiceClient {
   return new AccountServiceClient(config.accountServiceUrl, {
     ...(config.accountServiceTestMode
       ? { testMode: true }
       : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
-    // `?grant=` on the claim link: a single-use token that lets one blocklisted name through.
-    grantToken: new URLSearchParams(window.location.search).get("grant") ?? undefined,
+    // The app shell stashes `?grant=` before routing and removes the bearer token from the URL.
+    grantToken: getNameGrant(handle),
   })
 }
 
@@ -305,7 +307,7 @@ async function registrationSessionDeps(
     env,
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
-    accountService: accountServiceFor(config, keys),
+    accountService: accountServiceFor(config, keys, handle),
     beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
@@ -380,7 +382,7 @@ export async function buildRetrySignDeps(
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
-    accountService: accountServiceFor(config, keys),
+    accountService: accountServiceFor(config, keys, handle),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
       env,

@@ -15,6 +15,7 @@ import {
   PredicateScreeningService,
   ScreeningProvider,
   createOxideTeeSignerSource,
+  normalizeTag,
   passThroughScreener,
   useContractServiceContext,
 } from "@obsidion/front-core"
@@ -47,6 +48,7 @@ import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import { nameGrantRouteHandle, stashInboundNameGrant } from "./features/onboarding/nameGrant"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
@@ -280,6 +282,11 @@ export function App({ boot }: { boot: WebBootConfig }) {
   const [services] = useState(createAppServices)
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
+  // Retain an inbound name grant before routing, and keep the bearer token out of URL history.
+  useState(() => {
+    const routeHandle = nameGrantRouteHandle(window.location.pathname)
+    stashInboundNameGrant(routeHandle ? normalizeTag(routeHandle) ?? undefined : undefined)
+  })
   // Config hydrates before the rest of the tree (and so before PXE boot):
   // the future remote layer feeds endpoints into that very boot path.
   const [configReady, setConfigReady] = useState(false)
