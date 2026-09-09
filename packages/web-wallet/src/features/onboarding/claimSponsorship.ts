@@ -24,7 +24,7 @@ import {
   ContractService,
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
-  loadClaimFpcPolicyForTargets,
+  loadClaimFpcPolicyAt,
   registerSponsorFpc,
   type ClaimFpcGateWitness,
   type ClaimFpcRailPolicy,
@@ -35,7 +35,7 @@ import {
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -92,9 +92,11 @@ export async function claimSponsorRail(
   // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
   // start until the rail read has produced one.
   const { rail, fpcAddress } = opts.tuple
-    ? await loadClaimFpcPolicyForTargets(deps.contractService, railName, [
-        AztecAddress.fromStringUnsafe(opts.tuple.l2Token),
-      ])
+    ? await loadClaimFpcPolicyAt(
+        deps.contractService,
+        railName,
+        requireTupleField(opts.tuple, "fpcBeneficiary"),
+      )
     : await loadClaimFpcPolicy(deps.contractService, railName)
   const address = fpcAddress!
   const artifact = await deps.contractService.getArtifactForContract(
