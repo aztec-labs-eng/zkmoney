@@ -68,7 +68,12 @@ const VOUCHER_ANSWER_MS = 12_000
  * whose escrow still holds a voucher. `uses` is undefined while the read is in flight and 0 when
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
  */
-export function useLinkVoucher(link: PaymentLink | null | undefined): {
+export function useLinkVoucher(
+  link: PaymentLink | null | undefined,
+  /** `enabled: false` holds the read (answer stays unknown) — for a caller that has another PXE
+   *  registration of the same escrow in flight. */
+  { enabled = true }: { enabled?: boolean } = {},
+): {
   uses: number | undefined
   deps: PaylinkExitDeps | undefined
   error: string | undefined
@@ -92,7 +97,7 @@ export function useLinkVoucher(link: PaymentLink | null | undefined): {
   useEffect(() => {
     setUses(undefined)
     setError(undefined)
-    if (!eligible || !fragment) return
+    if (!eligible || !enabled || !fragment) return
     let stale = false
     const fail = () => {
       if (stale) return
@@ -117,7 +122,7 @@ export function useLinkVoucher(link: PaymentLink | null | undefined): {
       stale = true
       clearTimeout(timer)
     }
-  }, [eligible, readDeps, fragment, attempt])
+  }, [eligible, enabled, readDeps, fragment, attempt])
   return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
 }
 

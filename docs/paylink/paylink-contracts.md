@@ -261,6 +261,15 @@ fn claim_to_l1(..., l1_recipient: EthAddress, processor_tip: u128, prover_tip: u
   holder can learn the claimer's Ethereum address and the amount. Claiming on L2 stays private.
 - The escrow note can never exceed the token's per-transaction cap, because `deposit` funds it
   through `transfer`, which enforces the same cap. `claim_to_l1` therefore needs no amount guard.
+- **Swap on claim needs no contract support.** `l1_recipient` is opaque to the escrow, so a claim
+  that should land as ETH/USDC/USDT burns to the counterfactual `SwapEscrow` from
+  `planSwapOnWithdraw` and rides the factory `deploy` broadcast in the same tx as a TEE-unsigned
+  call — the two halves a direct swap-on-withdraw uses. `PaylinkService.claimSponsoredPaylinkToL1`
+  takes the recipient plus `teeUnsignedInteractions` for exactly this.
+  Two paylink-specific constraints: the note fixes the amount, so the route is only offerable when
+  `amount − tips − FPC cut − relayer tip > 0`; and for the email flavour the proof's `caller` is the
+  escrow address, so the escrow args (route, recipient, tip, nonce) must be drawn and persisted
+  before the OAuth round-trip and before the burn.
 
 ## 6. Refund
 

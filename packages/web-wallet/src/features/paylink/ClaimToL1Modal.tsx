@@ -18,8 +18,15 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
-import { WITHDRAW_TIP_DISPLAY } from "../withdraw/withdrawQuote"
-import type { WithdrawStage } from "../withdraw/withdrawGateway"
+import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
+import {
+  swapFloorAtomic,
+  useSwapSimulation,
+  WITHDRAW_TIP_DISPLAY,
+  WithdrawalEstimate,
+} from "../withdraw/withdrawQuote"
 import type { PaymentLink } from "./types"
 import { obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 
@@ -28,13 +35,17 @@ export interface ClaimToL1Choice {
   recipient: Address
   screener: AddressScreener
   walletName?: string
+  /** DAI burns straight to the recipient; anything else routes through oxide's swap escrow. */
+  receiveAsset: WithdrawalReceiveAsset
+  /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
+  quote?: SwapCommit
   zkProof?: PaylinkL1Proof
 }
 
 /**
  * Withdraw a paylink straight to Ethereum: the withdraw screen's recipient form (typed, pasted,
- * saved, or the connected wallet), a confirmation, then the burn. The amount is the whole escrow,
- * so there is no amount step; the processor tip comes out of it. The passkey ceremony is the last
+ * saved, or the connected wallet), a confirmation with the output asset, then the burn. The amount
+ * is the whole escrow, so there is no amount step; the fees come out of it. The passkey ceremony is the last
  * beat needing the user: past it the modal closes and pops the notification panel, where the
  * withdrawal record's live row carries the proof (mirrors `WithdrawToWalletModal`).
  */
@@ -62,6 +73,7 @@ export function ClaimToL1Modal({
   const saved = useSavedL1Wallets()
   const [recipient, setRecipient] = useState("")
   const [walletName, setWalletName] = useState("")
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
@@ -137,6 +149,24 @@ export function ClaimToL1Modal({
 
   useProvingOutcome(phase === "working", "paylink-claim-l1", stage)
 
+  // No amount until the escrow note is read; the burn cannot be priced before then.
+  const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
+  const receiveOption = withdrawalReceiveAsset(receiveAsset)
+  const quote = useSwapSimulation({
+    receiveAsset,
+    amountAtomic,
+    recipient: valid ? getAddress(recipient) : undefined,
+    network: config.network,
+  })
+  const swapMinimumAtomic = swapFloorAtomic(quote)
+  const belowSwapFloor =
+    !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
+  const swapCommit =
+    !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
+      ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
+      : undefined
+  const confirmable = receiveOption.direct || swapCommit !== undefined
+
   const handOff = useCallback(() => {
     if (handedOff.current) return
     handedOff.current = true
@@ -159,6 +189,8 @@ export function ClaimToL1Modal({
   const run = async () => {
     if (
       !ready ||
+      belowSwapFloor ||
+      !confirmable ||
       !valid ||
       !cleared ||
       link.status !== "unclaimed" ||
@@ -175,7 +207,14 @@ export function ClaimToL1Modal({
     handedOff.current = false
     try {
       await onConfirm(
-        { recipient: getAddress(recipient), screener, walletName: name, zkProof },
+        {
+          recipient: getAddress(recipient),
+          screener,
+          walletName: name,
+          receiveAsset,
+          quote: swapCommit,
+          zkProof,
+        },
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
           setStage(s)
@@ -222,8 +261,6 @@ export function ClaimToL1Modal({
       ? `${name} · ${shortAddr(recipient)}`
       : shortAddr(recipient)
     : ""
-  // No amount until the escrow note is read; the burn cannot be priced before then.
-  const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
   const received =
     amountAtomic && amountAtomic > WITHDRAW_PROCESSOR_TIP
       ? amountAtomic - WITHDRAW_PROCESSOR_TIP
@@ -379,20 +416,40 @@ export function ClaimToL1Modal({
                   Ethereum (ERC20)
                 </b>
               </div>
+              {!isEmail && (
+                <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
+              )}
               <div className="ww-deposit__fact">
                 <span>Paylink amount</span>
                 <b>{link.amount ? usdFigure(link.amount) : "…"}</b>
               </div>
+              {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the
+                  direct route pays the processor tip alone. */}
               <div className="ww-deposit__fact">
                 <span>Fee</span>
-                <b>-{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
+                <b>
+                  {receiveOption.direct
+                    ? `-${usdFigure(WITHDRAW_TIP_DISPLAY)}`
+                    : swapMinimumAtomic > 0n
+                    ? `-${usdFigure(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS))}`
+                    : "$--"}
+                </b>
               </div>
               <hr className="ww-divider" />
-              <div className="ww-deposit__fact">
-                <span>You receive</span>
-                <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
-              </div>
+              {receiveOption.direct ? (
+                <div className="ww-deposit__fact">
+                  <span>You receive</span>
+                  <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
+                </div>
+              ) : (
+                <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
+              )}
             </div>
+            {belowSwapFloor && (
+              <span className="ww-pay__error">
+                This link holds too little to cover the swap fees
+              </span>
+            )}
           </div>
           {emailStage && (
             <p role="status" aria-live="polite">
@@ -409,7 +466,13 @@ export function ClaimToL1Modal({
           <PrimaryGradientButton
             title={confirmTitle}
             isDisabled={
-              !ready || !cleared || link.status !== "unclaimed" || !!emailStage || received === 0n
+              !ready ||
+              belowSwapFloor ||
+              !confirmable ||
+              !cleared ||
+              link.status !== "unclaimed" ||
+              !!emailStage ||
+              received === 0n
             }
             onClick={needsEmailProof ? verifyEmail : run}
             style={{ width: "100%", height: 48 }}

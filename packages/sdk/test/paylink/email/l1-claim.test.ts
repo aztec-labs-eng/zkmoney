@@ -42,9 +42,8 @@ import {
 import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import {
   escrowBalance,
+  escrowInstance,
   readPublishedL1Claim,
-  reconstructEscrowForClaim,
-  submitEscrowOuterCall,
   waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
@@ -223,40 +222,22 @@ describe("PaylinkEmail: claim_to_l1", () => {
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
-    const {
-      escrow,
-      instance,
-      resolveSpendMetadata: resolveEscrowSpend,
-    } = await reconstructEscrowForClaim(
+    const instance = await escrowInstance(
       receiverPaylinkService,
       DEFAULT_CONTRACTS.paylinkEmail,
       params,
     )
-    const [, emailHash, preEmailHash, audHash, iat, jwkId, hIss] = proof.public_inputs.map((hex) =>
-      Fr.fromHexString(hex),
-    )
-    const txHash = await submitEscrowOuterCall({
-      sandbox,
-      claimerWallet: receiverWallet,
-      claimerTokenService: receiverTokenService,
-      claimer: recipientAccount.getAddress(),
-      instance,
-      interaction: escrow.methods.claim_to_l1!(
-        vkBase64ToFields(proof.vk_base64),
-        proof.proof.map((hex) => Fr.fromHexString(hex)),
-        emailHash,
-        preEmailHash,
-        audHash,
-        iat,
-        jwkId,
-        hIss,
-        l1Recipient,
-        tips.processorTip,
-        tips.proverTip,
-      ),
-      resolveSpendMetadata: resolveEscrowSpend,
+    const result = await receiverPaylinkService.claimPaylinkToL1(params, {
+      l1Recipient,
+      ...tips,
+      zkProof: {
+        vkey: vkBase64ToFields(proof.vk_base64),
+        proof: proof.proof,
+        public_inputs: proof.public_inputs,
+      },
     })
-    return { txHash, instance }
+    const { txHash } = await result.txPromise
+    return { txHash: TxHash.fromString(txHash), instance }
   }
 
   async function isClaimed(params: PaylinkParams) {
@@ -313,10 +294,12 @@ describe("PaylinkEmail: claim_to_l1", () => {
     expect(await isClaimed(params)).toBe(false)
   }, 300_000)
 
-  it("rejects a zero L1 recipient without consuming the note", async () => {
+  // The SDK refuses a recipient the proof is not bound to before anything is built; the contract's
+  // own zero-recipient assert is exercised by the direct suite.
+  it("rejects a recipient other than the proof's without consuming the note", async () => {
     const params = await createEmailPaylink()
     await expect(claimToL1(params, fixture, EthAddress.ZERO)).rejects.toThrow(
-      /l1 recipient required/,
+      /not the L1 recipient/,
     )
     expect(await isClaimed(params)).toBe(false)
   }, 300_000)

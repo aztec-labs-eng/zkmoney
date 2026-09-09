@@ -247,7 +247,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
-    { recipient, screener, walletName, zkProof }: ClaimToL1Choice,
+    { recipient, screener, walletName, receiveAsset, quote, zkProof }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
@@ -259,7 +259,17 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     }
     const owned = fragment
     running.add(owned)
-    return claimLinkToL1(claimDeps, owned, recipient, screener, onStage, walletName, zkProof)
+    return claimLinkToL1(
+      claimDeps,
+      owned,
+      recipient,
+      screener,
+      onStage,
+      walletName,
+      receiveAsset,
+      quote,
+      zkProof,
+    )
       .then(() => clearClaimStash(owned))
       .finally(() => running.delete(owned))
   }

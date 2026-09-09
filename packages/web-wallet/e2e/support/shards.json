@@ -43,6 +43,10 @@
     {
       "name": "migration",
       "specs": "migration/"
+    },
+    {
+      "name": "paylink swap",
+      "specs": "paylink-swap/"
     }
   ]
 }

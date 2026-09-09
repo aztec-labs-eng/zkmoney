@@ -35,6 +35,7 @@ import {
   swapBroadcastCall,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SwapOnWithdrawOutput,
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type TokenService,
@@ -225,14 +226,97 @@ export function submitSponsoredWithdrawal(
   )
 }
 
-/** The swap leg, fully built during planning: the plan the record persists and the broadcast riding the burn tx. */
-interface SwapLeg {
+/** The swap leg, fully built during planning: the plan the record persists, the broadcast riding
+ *  the burn tx, and the portal cut the record persists beside the tips. */
+export interface SwapLeg {
+  output: SwapOnWithdrawOutput
   plan: SwapOnWithdrawPlan
   /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
   factory: Address
   broadcast: ContractFunctionInteraction
-  /** The escrow args, riding the burn's `Withdraw` event so a rescan can rebuild the record. */
+  fpcFundingCut: bigint
+  /** Recovery metadata carried by account withdrawals. */
   meta: Fr[]
+}
+
+/**
+ * Plan the swap leg of a burn. A non-DAI output burns to oxide's counterfactual SwapEscrow instead
+ * of the recipient, and the SIPABroadcaster L1-operation broadcast that tells relayers to deploy it
+ * rides the SAME sponsored tx as the burn (`teeUnsignedInteractions`, oxide's own seam) — a mined
+ * burn implies a mined broadcast. Call it before the record exists, so a bad manifest aborts with
+ * nothing persisted and the escrow args land on the record pre-sign. Undefined for DAI.
+ */
+export async function planSwapLeg(
+  wallet: ObsidionWallet,
+  receiveAsset: WithdrawalReceiveAsset,
+  recipient: Address,
+  amount: bigint,
+  commit?: SwapCommit,
+  recoveryAddress?: Address,
+): Promise<SwapLeg | undefined> {
+  if (receiveAsset === "DAI") return undefined
+  if (!commit) throw new Error("Swap fee unavailable, withdraw DAI instead.")
+  const tuple = await getOxideTuple(getConfig())
+  const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
+  const fpcFundingCut = await readFpcFundingCut(
+    l1PublicClient(getConfig()),
+    requireTupleField(tuple, "portal") as Address,
+  )
+  const nonce = Fr.random().toString() as Hex
+  const recovery = recoveryAddress ?? (await swapRecoveryAddress(nonce))
+  const plan = planSwapOnWithdraw({
+    swapEscrowFactory,
+    output: receiveAsset,
+    l1Recipient: recipient,
+    amount,
+    processorTip: WITHDRAW_PROCESSOR_TIP,
+    proverTip: 0n,
+    fpcFundingCut,
+    relayerTip: commit.relayerTip,
+    recoveryAddress: recovery,
+    nonce,
+  })
+  const broadcast = await buildSwapBroadcast(wallet, plan, {
+    swapEscrowFactory,
+    dai: requireTupleField(tuple, "token") as Address,
+    broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
+  })
+  return {
+    output: receiveAsset,
+    plan,
+    broadcast,
+    fpcFundingCut,
+    factory: swapEscrowFactory,
+    meta: buildWithdrawMeta({
+      swap: {
+        output: receiveAsset,
+        recipient,
+        factory: swapEscrowFactory,
+        recoveryAddress: recovery,
+        relayerTip: plan.escrowArgs.relayerTip,
+        nonce,
+      },
+    }),
+  }
+}
+
+/** What a swap leg writes on the record pre-sign, plus the confirm-time quote for the detail sheet. */
+export function swapRecordFields(
+  swap: SwapLeg | undefined,
+  quote?: SwapCommit,
+): Partial<WithdrawalRecord> {
+  if (!swap) return {}
+  return {
+    swapOutput: swap.output,
+    swapEscrow: swap.plan.escrow,
+    swapEscrowFactory: swap.factory,
+    swapRecoveryAddress: swap.plan.escrowArgs.recoveryAddress,
+    swapNonce: swap.plan.escrowArgs.nonce,
+    swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
+    swapFpcFundingCut: swap.fpcFundingCut.toString(),
+    swapEstimatedOut: quote?.amountOut.toString(),
+    swapOutputDecimals: quote?.decimals,
+  }
 }
 
 async function submitSponsoredWithdrawalFlow(
@@ -269,57 +353,13 @@ async function submitSponsoredWithdrawalFlow(
   const operationId = nextOperationId("withdraw")
   const localId = newWithdrawalLocalId()
 
-  // A non-DAI output burns to oxide's counterfactual SwapEscrow instead of the recipient, and the
-  // SIPABroadcaster L1-operation broadcast that tells relayers to deploy it rides the SAME
-  // sponsored tx as the burn (`teeUnsignedInteractions`, oxide's own seam) — a mined burn implies
-  // a mined broadcast. Plan + broadcast are built before the record, so a bad manifest aborts
-  // with nothing persisted and the escrow args land on the record pre-sign.
-  const swapOutput = receiveAsset === "DAI" ? undefined : receiveAsset
-  let swap: SwapLeg | undefined
-  let fpcFundingCut: bigint | undefined
-  if (swapOutput) {
-    if (!swapCommit) throw new Error("Swap fee unavailable, withdraw DAI instead.")
-    const tuple = await getOxideTuple(getConfig())
-    const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
-    fpcFundingCut = await readFpcFundingCut(
-      l1PublicClient(getConfig()),
-      requireTupleField(tuple, "portal") as Address,
-    )
-    // The escrow commits to a recovery signer derived from the wallet secret and this nonce, so
-    // the nonce is drawn here, ahead of the plan.
-    const nonce = Fr.random().toString() as Hex
-    const plan = planSwapOnWithdraw({
-      swapEscrowFactory,
-      output: swapOutput,
-      l1Recipient: recipient,
-      recoveryAddress: await swapRecoveryAddress(nonce),
-      amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
-      processorTip: WITHDRAW_PROCESSOR_TIP,
-      proverTip: 0n,
-      fpcFundingCut,
-      relayerTip: swapCommit.relayerTip,
-      nonce,
-    })
-    swap = {
-      plan,
-      factory: swapEscrowFactory,
-      broadcast: await buildSwapBroadcast(deps.wallet, plan, {
-        swapEscrowFactory,
-        dai: requireTupleField(tuple, "token") as Address,
-        broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
-      }),
-      meta: buildWithdrawMeta({
-        swap: {
-          output: swapOutput,
-          recipient,
-          factory: swapEscrowFactory,
-          recoveryAddress: plan.escrowArgs.recoveryAddress,
-          relayerTip: plan.escrowArgs.relayerTip,
-          nonce,
-        },
-      }),
-    }
-  }
+  const swap = await planSwapLeg(
+    deps.wallet,
+    receiveAsset,
+    recipient,
+    parseUnits(amountDisplay, DEFAULT_DECIMALS),
+    swapCommit,
+  )
 
   const record = await store.create({
     localId,
@@ -332,19 +372,7 @@ async function submitSponsoredWithdrawalFlow(
     phase: "submitting",
     startTime: Date.now(),
     deployment: await currentDeployment(),
-    ...(swap
-      ? {
-          swapOutput,
-          swapEscrow: swap.plan.escrow,
-          swapEscrowFactory: swap.factory,
-          swapNonce: swap.plan.escrowArgs.nonce,
-          swapRecoveryAddress: swap.plan.escrowArgs.recoveryAddress,
-          swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
-          swapFpcFundingCut: fpcFundingCut?.toString(),
-          swapEstimatedOut: swapCommit?.amountOut.toString(),
-          swapOutputDecimals: swapCommit?.decimals,
-        }
-      : {}),
+    ...swapRecordFields(swap, swapCommit),
   })
 
   try {

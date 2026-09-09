@@ -20,8 +20,16 @@ import type { PaymentLink } from "./types"
  * Both choices stay visible while funding is checked; withdrawal enables once the read succeeds
  * and the signer connects. A failed check offers retry instead of silently selecting signup.
  */
-export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
-  const { uses, deps, error, retry } = useLinkVoucher(link)
+export function PaylinkVisitorScreen({
+  link,
+  statusSettled = true,
+}: {
+  link: PaymentLink
+  /** The page's status read is over. The voucher read registers the same escrow, and a PXE
+   *  cannot take two registrations of one contract at once; held until the first is done. */
+  statusSettled?: boolean
+}) {
+  const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
@@ -130,6 +138,8 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
                 link.fragment,
                 choice.recipient,
                 onStage,
+                choice.receiveAsset,
+                choice.quote,
                 choice.zkProof,
               )
             }

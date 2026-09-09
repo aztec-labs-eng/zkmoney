@@ -50,6 +50,7 @@ import {
   type WithdrawalRecord,
   readPaylinkNote,
   paylinkWindows,
+  withdrawalRecipients,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { withTimeout } from "../../lib/withTimeout"
@@ -63,11 +64,15 @@ import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
+import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
   ensureWithdrawalTracker,
   getWithdrawalStore,
+  planSwapLeg,
   publishedBurn,
+  swapRecordFields,
+  type SwapCommit,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
@@ -617,8 +622,10 @@ export function isL1ClaimInFlight(fragment: string): boolean {
 /**
  * Sponsored `claim_to_l1`: the escrow burns to `recipient` through the portal and
  * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
- * the chain watcher exactly like a balance withdrawal. No paylink queue row is written; the
- * withdrawal record is the activity row. A create row this device made is still marked claimed.
+ * the chain watcher exactly like a balance withdrawal, swap route included (a non-DAI output burns
+ * to the planned escrow with the deploy broadcast riding the burn). No paylink queue row is
+ * written; the withdrawal record is the activity row. A create row this device made is still
+ * marked claimed.
  */
 export function claimLinkToL1(
   deps: SponsoredPaylinkDeps,
@@ -627,12 +634,25 @@ export function claimLinkToL1(
   screener: AddressScreener,
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
+  receiveAsset: WithdrawalReceiveAsset = "DAI",
+  /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
+  quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
 ): Promise<WithdrawalRecord> {
   const live = inFlightL1Claims.get(fragment)
   if (live) return live
   const run = runUserFlow(() =>
-    claimLinkToL1Flow(deps, fragment, recipient, screener, onStage, recipientAlias, zkProof),
+    claimLinkToL1Flow(
+      deps,
+      fragment,
+      recipient,
+      screener,
+      onStage,
+      recipientAlias,
+      receiveAsset,
+      quote,
+      zkProof,
+    ),
   ).finally(() => inFlightL1Claims.delete(fragment))
   inFlightL1Claims.set(fragment, run)
   return run
@@ -645,6 +665,8 @@ async function claimLinkToL1Flow(
   screener: AddressScreener,
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
+  receiveAsset: WithdrawalReceiveAsset = "DAI",
+  quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
 ): Promise<WithdrawalRecord> {
   onStage("building")
@@ -666,13 +688,16 @@ async function claimLinkToL1Flow(
   }
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+  // The escrow is sized off the link's advertised amount; the burn refuses to sign if the note
+  // holds anything else, so a tampered link can never strand DAI in an escrow that never executes.
+  const swap = await planSwapLeg(deps.wallet, receiveAsset, recipient, params.amount, quote)
   const store = getWithdrawalStore()
   await store.load()
   const token = await deps.tokenService.fetchTokenInformation()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")
   const localId = newWithdrawalLocalId()
-  await store.create({
+  const record = await store.create({
     localId,
     operationId,
     recipient,
@@ -686,16 +711,22 @@ async function claimLinkToL1Flow(
     phase: "submitting",
     startTime: Date.now(),
     deployment: await currentDeployment(),
+    ...swapRecordFields(swap, quote),
   })
   let burn: { txHash: string; blockNumber: number }
   const submission = trackPaylinkSubmission(store, localId, operationId)
   try {
     if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
     onStage("proving")
+    // Off the persisted record, so what the burn pays can never drift from what was written.
     burn = await svc.claimSponsoredPaylinkToL1(
       params,
-      EthAddress.fromString(recipient),
-      { processorTip: WITHDRAW_PROCESSOR_TIP, proverTip: 0n },
+      EthAddress.fromString(withdrawalRecipients(record).release),
+      {
+        processorTip: WITHDRAW_PROCESSOR_TIP,
+        proverTip: 0n,
+        ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
+      },
       sponsor,
       { operationId, zkProof },
     )

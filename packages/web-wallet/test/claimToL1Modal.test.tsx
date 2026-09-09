@@ -31,7 +31,10 @@ vi.mock("@obsidion/web-ds", () => ({
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
 }))
-vi.mock("@obsidion/sdk", () => ({ decodePaylinkInline: () => ({ email: "a@example.com" }) }))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  decodePaylinkInline: () => ({ email: "a@example.com" }),
+}))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: m.verify }))
 vi.mock("../src/config/env", () => ({ getConfig: () => m.config }))
 vi.mock("../src/ui/screening", () => ({
@@ -40,7 +43,12 @@ vi.mock("../src/ui/screening", () => ({
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
-vi.mock("../src/features/withdraw/withdrawQuote", () => ({ WITHDRAW_TIP_DISPLAY: "0.1" }))
+vi.mock("../src/features/withdraw/withdrawQuote", () => ({
+  WITHDRAW_TIP_DISPLAY: "0.1",
+  useSwapSimulation: () => ({ status: "idle" }),
+  swapFloorAtomic: () => 0n,
+  WithdrawalEstimate: () => null,
+}))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: () => {} }))
 vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
