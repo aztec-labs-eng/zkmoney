@@ -199,9 +199,9 @@ export interface WithdrawDeps {
  * `markMined` + arm the watcher. The record is the source of truth from here —
  * oxide's relayer finalizes on L1 and the tracker walks the phases to `done`.
  *
- * A throw after the burn submitted would strand a mined burn as `failed`, so
- * the catch keeps the record: `failed` here only ever reflects pre-mine
- * errors (the sponsored send resolves only after the L2 receipt), and the
+ * `failed` here only ever reflects pre-mine errors: the sponsored send resolves
+ * only after the L2 receipt, and arming the watcher after `markMined` is fenced
+ * off from the catch, so a mined burn is never rewritten as `failed`. The error
  * message is preserved for the activity row.
  */
 export function submitSponsoredWithdrawal(
@@ -366,8 +366,17 @@ async function submitSponsoredWithdrawalFlow(
       result.amount.toString(),
       WITHDRAW_PROCESSOR_TIP.toString(),
     )
-    const tracker = await ensureWithdrawalTracker(deps.wallet)
-    await tracker?.watch(mined)
+    // The burn is irreversible and oxide's relayer finalizes it regardless, so a watcher boot/arm
+    // failure must not touch the record. `useWithdrawals` re-arms on the next mount.
+    try {
+      const tracker = await ensureWithdrawalTracker(deps.wallet)
+      await tracker?.watch(mined)
+    } catch (armErr) {
+      console.warn(
+        "[withdrawGateway] watcher arm failed after mine (re-armed on next mount):",
+        armErr,
+      )
+    }
     return mined
   } catch (err) {
     const message = err instanceof Error ? err.message : "Withdrawal failed"
