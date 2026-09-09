@@ -54,6 +54,10 @@ const contexts = new Set([
   "paylink:cancel",
   "paylink:status",
   "request-link:create",
+  "campaign:reserve",
+  "campaign:eligibility",
+  "campaign:queue",
+  "campaign:push",
 ])
 const titles = new Set([
   "Unexpected error",
@@ -63,11 +67,15 @@ const titles = new Set([
   "Sweep failed",
   "Swap failed",
   "Recovery failed",
+  "Reserve failed",
+  "Eligibility claim failed",
+  "Saving contact email failed",
+  "Push subscription failed",
 ])
-const platformSchema = z.enum(["web", "ios", "android", "desktop"])
+const platformSchema = z.enum(["web", "ios", "android", "desktop", "campaign-web"])
 const versionSchema = z
   .string()
-  .regex(/^(?:dev|[a-f0-9]{40}|\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?)$/)
+  .regex(/^(?:1|dev|[a-f0-9]{40}|\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?)$/)
 const errorTypes =
   /^(Error|TypeError|RangeError|ReferenceError|SyntaxError|URIError|EvalError|DOMException|AbortError|TimeoutError|QuotaExceededError)(?::|$)/
 const categories = [

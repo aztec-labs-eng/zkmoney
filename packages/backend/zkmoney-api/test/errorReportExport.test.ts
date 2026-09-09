@@ -15,6 +15,29 @@ const report: StoredErrorReport = {
 }
 
 describe("error report export", () => {
+  it.each([
+    ["campaign:reserve", "Reserve failed"],
+    ["campaign:eligibility", "Eligibility claim failed"],
+    ["campaign:queue", "Saving contact email failed"],
+    ["campaign:push", "Push subscription failed"],
+  ])("preserves campaign metadata for %s without free text", (context, title) => {
+    const event = exportErrorReport({
+      ...report,
+      platform: "campaign-web",
+      app_version: "1",
+      context,
+      title,
+    })
+    expect(event.properties).toMatchObject({
+      platform: "campaign-web",
+      app_version: "1",
+      context,
+      title,
+      error_category: "network",
+    })
+    expect(JSON.stringify(event)).not.toContain("alice")
+    expect(JSON.stringify(event)).not.toContain("secret")
+  })
   it("keeps categories and reviewed stack locations without free text or identity", () => {
     const event = exportErrorReport({
       ...report,

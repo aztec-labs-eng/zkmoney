@@ -113,3 +113,82 @@ it("exports the static report vocabulary used by the real web-wallet callers", (
   )
   expect({ missingContexts, missingTitles }).toEqual({ missingContexts: [], missingTitles: [] })
 })
+
+it("exports the static metadata and vocabulary used by the real campaign callers", () => {
+  const contexts = new Set<string>()
+  const titles = new Set<string>()
+  const metadata: Record<string, string> = {}
+  const root = fileURLToPath(new URL("../../../launch-campaign-web/src/", import.meta.url))
+  for (const path of files(root)) {
+    const text = readFileSync(path, "utf8")
+    if (!/CampaignReportContext|ReportErrorLink|postUsage/.test(text)) continue
+    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
+    const literal = (node: ts.Node | undefined): string => {
+      if (node && ts.isStringLiteralLike(node)) return node.text
+      throw new Error(
+        `Review dynamic campaign report vocabulary at ${path}: ${node?.getText(source)}`,
+      )
+    }
+    walk(source, (node) => {
+      if (ts.isTypeAliasDeclaration(node) && node.name.text === "CampaignReportContext") {
+        if (!ts.isUnionTypeNode(node.type)) throw new Error("Review CampaignReportContext")
+        for (const member of node.type.types) {
+          contexts.add(literal(ts.isLiteralTypeNode(member) ? member.literal : member))
+        }
+      }
+      if (
+        (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+        node.tagName.getText(source) === "ReportErrorLink"
+      ) {
+        for (const attribute of node.attributes.properties) {
+          if (!ts.isJsxAttribute(attribute)) continue
+          const key = attribute.name.getText(source)
+          if (key !== "context" && key !== "title") continue
+          const value = attribute.initializer
+          const text = literal(value && ts.isJsxExpression(value) ? value.expression : value)
+          const vocabulary = key === "context" ? contexts : titles
+          vocabulary.add(text)
+        }
+      }
+      if (
+        ts.isCallExpression(node) &&
+        node.expression.getText(source) === "postUsage" &&
+        node.arguments[0] &&
+        ts.isStringLiteral(node.arguments[0]) &&
+        node.arguments[0].text === "/error-reports"
+      ) {
+        const body = node.arguments[1]
+        if (!body || !ts.isObjectLiteralExpression(body))
+          throw new Error("Review campaign report body")
+        for (const property of body.properties) {
+          if (!ts.isPropertyAssignment(property)) continue
+          const key = property.name.getText(source)
+          if (key === "platform" || key === "app_version")
+            metadata[key] = literal(property.initializer)
+        }
+      }
+    })
+  }
+  expect(contexts.size).toBeGreaterThan(0)
+  expect(titles.size).toBeGreaterThan(0)
+  expect(Object.keys(metadata).sort()).toEqual(["app_version", "platform"])
+  const row = {
+    posthog_uuid: "64d29034-0510-4e84-89bc-30dca6bd9339",
+    created_at: new Date(),
+    report_environment: "staging" as const,
+    title: "Unexpected error",
+    message: "unknown",
+    detail: null,
+    context: null,
+    platform: metadata.platform,
+    app_version: metadata.app_version,
+  }
+  expect(exportErrorReport(row).properties).toMatchObject(metadata)
+  const missingContexts = [...contexts].filter(
+    (context) => exportErrorReport({ ...row, context }).properties.context !== context,
+  )
+  const missingTitles = [...titles].filter(
+    (title) => exportErrorReport({ ...row, title }).properties.title !== title,
+  )
+  expect({ missingContexts, missingTitles }).toEqual({ missingContexts: [], missingTitles: [] })
+})

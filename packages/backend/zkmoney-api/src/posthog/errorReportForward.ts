@@ -28,7 +28,12 @@ export class ErrorReportForwarder {
   start(): void {
     if (this.timer) return
     const tick = () =>
-      void this.runOnce().catch(() => console.error("[error-report-forward] run_failed"))
+      void this.runOnce().catch((error: unknown) => {
+        const code = error && typeof error === "object" && "code" in error ? error.code : undefined
+        const safeCode =
+          typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? code : "unknown"
+        console.error(`[error-report-forward] run_failed (${safeCode})`)
+      })
     this.timer = setInterval(tick, 5_000)
     this.timer.unref?.()
     tick()
