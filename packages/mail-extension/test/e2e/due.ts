@@ -55,6 +55,8 @@ interface Captured {
     status: string
     destination: { amount?: string; currency?: string; details?: { IBAN?: string } }
     transferInstructions: { kind?: string; details?: { address?: string } }
+    /** On the REST form of a transfer and on no delivered event, so it is dropped below. */
+    breakdown?: unknown
   }[]
 }
 
@@ -140,7 +142,9 @@ function transferForInvoice(captured: Captured) {
 
 async function standIn(): Promise<DueLeg> {
   const captured = JSON.parse(readFileSync(CAPTURED, "utf8")) as Captured
-  const transfer = transferForInvoice(captured)
+  // `breakdown` is on the REST form and on no delivered event, so a body carrying it would not be
+  // the shape DUE posts.
+  const { breakdown: _dropped, ...transfer } = transferForInvoice(captured)
   const envelope = JSON.parse(captured.deliveries[0]!.rawBody) as Record<string, unknown>
   const rawBody = JSON.stringify({ ...envelope, data: transfer })
 

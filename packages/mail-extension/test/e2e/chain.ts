@@ -209,11 +209,26 @@ async function drive(
       "figures",
       `${claim.candCount} candidate(s), largest ${decimal(BigInt(claim.maxMinor))}`,
     )
+    // `max_minor` is what the root's stubbed scorer publishes as the amount, so it is the figure
+    // the demo would pay. Whether it is the one the reader offered is the thing to see.
+    if (claim.candCount > 0) {
+      const largest = BigInt(claim.maxMinor)
+      run.say(
+        "amount",
+        largest === invoice.cents
+          ? `${decimal(largest)}, the figure the reader picked`
+          : `${decimal(largest)}, NOT the ${decimal(invoice.cents)} the reader picked`,
+      )
+    }
     const destination = finalizeDestination(claim.dest)
     run.say(
       "destination",
       destination.named ? `${destination.via} ${hex(destination.hash)}` : destination.refusal,
     )
+    // The third thing the root publishes, and the one nothing below it carries: a currency is a
+    // property of a candidate, and the records ride the chain as a commitment until the root opens
+    // it.
+    run.say("currency", "not on a claim: it rides in the candidate records the root replays")
     run.say("proving", secs(report.totalMs))
 
     // The root is what publishes the amount, the currency and the destination hash together. It
@@ -258,9 +273,8 @@ async function drive(
     run.say("provenance", opened.provenance)
     run.say("sink", opened.sinkUrl)
     run.say("transfer", opened.transferId)
-    if (opened.says.amount) {
-      run.say("it pays", `${opened.says.amount} ${opened.says.currency} to ${opened.says.iban}`)
-      run.say("funded by", opened.says.fundingAddress ?? "?")
+    if (opened.says.iban) {
+      run.say("it credits", `${opened.says.iban}, funded by ${opened.says.fundingAddress ?? "?"}`)
     }
 
     try {
@@ -274,6 +288,18 @@ async function drive(
       })
       run.say("delivery", `${witness.signed.rawBody.length} bytes, Ed25519 verified here`)
       run.say("funding address", witness.publicInputs.depositAddress)
+
+      // The amount is the one thing on this side that no proof carries: `"amount"` occurs more than
+      // once in a DUE event, so no uniqueness rule reads it and the circuit does not try. Checking
+      // it here is a service check, and a transfer for the wrong figure is the demo not holding.
+      const paid = statedAmount(witness.signed.rawBody)
+      run.say("it pays", `${paid.amount ?? "?"} ${paid.currency ?? "?"}, parsed and not proven`)
+      if (paid.amount !== decimal(invoice.cents) || paid.currency !== invoice.currency) {
+        throw new Error(
+          `the transfer pays ${paid.amount} ${paid.currency}, the invoice says` +
+            ` ${decimal(invoice.cents)} ${invoice.currency}`,
+        )
+      }
       return {
         outcome: "PASS" as const,
         detail: `${opened.mode}: ${witness.publicInputs.depositAddress} funds ${opened.transferId}`,
@@ -368,6 +394,21 @@ function finish(run: Run): Run {
  * never the delivered one: a relay may write to it after signing, and a figure read from what it
  * wrote is a figure nobody signed.
  */
+/**
+ * What the delivered event says it pays. Parsed, and never what the escrow matches on: the proof
+ * carries the account and the funding address, and this is the figure beside them.
+ */
+function statedAmount(rawBody: string): { amount?: string; currency?: string } {
+  try {
+    const event = JSON.parse(rawBody) as {
+      data?: { destination?: { amount?: string; currency?: string } }
+    }
+    return event.data?.destination ?? {}
+  } catch {
+    return {}
+  }
+}
+
 function headerBlock(raw: Uint8Array): string {
   const text = Buffer.from(raw).toString("latin1")
   const split = /\r?\n\r?\n/.exec(text)
