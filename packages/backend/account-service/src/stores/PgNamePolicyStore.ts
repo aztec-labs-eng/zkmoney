@@ -109,12 +109,17 @@ export class PgNamePolicyStore {
     return reserved.rows.length > 0 ? "reserved" : "available"
   }
 
-  /** Spends a single-use grant for `nameHash`; true when this call spent it. The conditional UPDATE
-   *  is what makes it single-use under concurrency. */
+  /** Binds an unused grant to `usedBy`; later presentations by that same identity remain valid.
+   *  The conditional UPDATE prevents another identity from taking over the grant and fails closed
+   *  if the timestamp and identity ever disagree about whether it has been used. */
   async spendNameGrant(tokenHash: Buffer, nameHash: Hex, usedBy: string): Promise<boolean> {
     const result = await this.pool.query(
-      `UPDATE name_grants SET used_at = now(), used_by = $3
-       WHERE token_hash = $1 AND name_hash = $2 AND used_at IS NULL`,
+      `UPDATE name_grants
+       SET used_at = COALESCE(used_at, now()), used_by = COALESCE(used_by, $3)
+       WHERE token_hash = $1 AND name_hash = $2
+         AND $3 <> ''
+         AND ((used_at IS NULL AND used_by IS NULL)
+           OR (used_at IS NOT NULL AND used_by = $3))`,
       [tokenHash, hexToBuf(nameHash), usedBy],
     )
     return (result.rowCount ?? 0) > 0

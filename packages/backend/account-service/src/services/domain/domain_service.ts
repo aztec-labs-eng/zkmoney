@@ -147,8 +147,9 @@ export class DomainService {
     // and a re-sign inside a live hold never extends it. The NameClaim's own deadline stays the
     // short validity window; re-signing refreshes the claim, not the hold.
 
-    // Spent before the reservation, which needs the answer, so a later failure burns it. A token
-    // presented against any other name is refused without being spent.
+    // The first presentation binds the grant to this verified bootstrap identity before
+    // reservation. That identity may retry it after a later failure, while another identity cannot
+    // take it over. A token presented against any other name is refused without being bound.
     let allowBlocked = false
     if (input.grantToken) {
       const tokenHash = createHash("sha256").update(input.grantToken, "utf8").digest()
