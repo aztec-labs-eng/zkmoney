@@ -9,6 +9,7 @@ use invoice_claim::{
     assert_root_shape,
     boundary::{zero_back_halo, zero_fwd_halo},
     candidate::CAND_CHAIN_SEED,
+    inflate::INFLATE_BIT_START,
     pack_digest,
     RangeClaim,
     refscan::REF_STATE_START,
@@ -46,6 +47,8 @@ fn whole_body() -> RangeClaim {
         final_leaf_vk_hash: FINAL_LEAF,
         node_vk_hash: NODE,
         dest: DEST_NONE,
+        inflate_bit_in: INFLATE_BIT_START,
+        inflate_bit_out: INFLATE_BIT_START,
     }
 }
 
@@ -62,6 +65,13 @@ fn the_root_ignores_the_neighbour_commitments() {
     claim.head_commit += 1;
     claim.tail_commit += 1;
     assert(assert_root_shape(claim, LEAF, FINAL_LEAF, NODE) == 9216);
+}
+
+#[test(should_fail_with = "inflate walk does not start at the stream's first bit")]
+fn the_root_rejects_a_walk_that_starts_mid_stream() {
+    let mut claim = whole_body();
+    claim.inflate_bit_in = 16;
+    let _ = assert_root_shape(claim, LEAF, FINAL_LEAF, NODE);
 }
 
 #[test(should_fail_with = "tree does not start at byte zero")]

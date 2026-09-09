@@ -92,6 +92,8 @@ pub struct LeafWitness {
     pub sha_state_in: [u32; 8],
     pub cand_chain_in: Field,
     pub ref_state_in: [Field; REF_STATE_FIELDS],
+    /// Bit of the compressed stream the inflate walk stands at entering this chunk.
+    pub inflate_bit_in: u32,
     /// Carried, not checked. A leaf cannot know which keys the tree admits; the root pins all
     /// three.
     pub leaf_vk_hash: Field,
@@ -148,6 +150,7 @@ fn claim(
 ) -> RangeClaim {
     let (records, cand_count) = sweep::sweep_chunk(sealed, witness.start_offset, witness.byte_len);
     let ref_state_out = sweep::scan_reference(sealed, witness.byte_len, witness.ref_state_in);
+    let inflate_bit_out = sweep::inflate_bits(sealed, witness.byte_len, witness.inflate_bit_in);
     // Owned by start offset, like a candidate: a label straddling the chunk edge is read whole by
     // the chunk holding its first byte, out of a forward halo sized for exactly that.
     let dest = scan_destination::<LEAF_WINDOW, HALO_BACK, HALO_BACK + CHUNK_BYTES, MAX_CHUNK_LABELS>(
@@ -190,6 +193,8 @@ fn claim(
         final_leaf_vk_hash: witness.final_leaf_vk_hash,
         node_vk_hash: witness.node_vk_hash,
         dest,
+        inflate_bit_in: witness.inflate_bit_in,
+        inflate_bit_out,
     }
 }
 

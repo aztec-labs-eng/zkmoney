@@ -139,6 +139,7 @@ describe("foldFailure", () => {
       /sha state/,
     )
     expect(foldFailure(left, { ...right, candChainIn: "0x9" })).toMatch(/candidate chain/)
+    expect(foldFailure(left, { ...right, inflateBitIn: 1 })).toMatch(/inflate bit cursor/)
     expect(foldFailure(left, { ...right, nodeVkHash: "0x9" })).toMatch(/node key/)
   })
 })

@@ -24,10 +24,15 @@ export const HALO_FWD = 128
 /** `invoice_claim::boundary::LEAF_WINDOW`. */
 export const LEAF_WINDOW = HALO_BACK + CHUNK_BYTES + HALO_FWD
 
-/** `invoice_claim::CLAIM_FIELDS` — a `RangeClaim` flattened. */
+/** `invoice_destination::DEST_STATE_FIELDS`. */
 export const DEST_STATE_FIELDS = 6
 
-export const CLAIM_FIELDS = 50 + DEST_STATE_FIELDS
+/** `invoice_claim::DEST_START` and `INFLATE_START` — where each block of a claim begins. */
+export const DEST_START = 50
+export const INFLATE_START = DEST_START + DEST_STATE_FIELDS
+
+/** `invoice_claim::CLAIM_FIELDS` — a `RangeClaim` flattened. */
+export const CLAIM_FIELDS = INFLATE_START + 2
 
 /** `invoice_claim::refscan::REF_STATE_FIELDS`. */
 export const REF_STATE_FIELDS = 8
@@ -37,6 +42,9 @@ export const MAX_CANDIDATES = 32
 
 /** `invoice_claim::candidate::CAND_CHAIN_SEED` — "cand". */
 export const CAND_CHAIN_SEED = 0x63616e64n
+
+/** `invoice_claim::inflate::INFLATE_BIT_START` — the bit the first chunk's walk starts at. */
+export const INFLATE_BIT_START = 0
 
 /** `invoice_claim::recursion::CHILD_PROOF_SIZE` — the `noir-recursive-no-zk` proof length. */
 export const CHILD_PROOF_SIZE = 410

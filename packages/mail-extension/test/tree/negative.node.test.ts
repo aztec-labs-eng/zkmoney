@@ -59,6 +59,7 @@ async function proveLeaves(
         shaStateIn: shaState,
         candChainIn: CHAIN_START.candChain,
         refStateIn: CHAIN_START.refState,
+        inflateBitIn: CHAIN_START.inflateBit,
         keys,
       }),
     )

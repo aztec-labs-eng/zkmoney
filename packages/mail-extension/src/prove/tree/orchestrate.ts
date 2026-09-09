@@ -92,12 +92,13 @@ export async function proveTree(
     if (!chunk.final) shaState = compressBlocks(shaState, chunkBytes(body, chunk))
   }
 
-  // The candidate list and the reference scanner chain the same way, but their `_out` values are
-  // only known once a leaf has been proved. That is fine because the plan proves the leaves first
+  // The candidate list, the reference scanner and the inflate cursor chain the same way, but their
+  // `_out` values are only known once a leaf has been proved. That is fine because the plan proves the leaves first
   // and in chunk order — `assertPlanShape` requires it — so chunk i's inputs are chunk i-1's
   // outputs, read off the claim it just published.
   let candChain = CHAIN_START.candChain
   let refState = CHAIN_START.refState
+  let inflateBit = CHAIN_START.inflateBit
 
   let done = 0
   for (let i = 0; i < plan.tasks.length; i++) {
@@ -111,6 +112,7 @@ export async function proveTree(
         shaStateIn: shaStates[chunk.index],
         candChainIn: candChain,
         refStateIn: refState,
+        inflateBitIn: inflateBit,
         keys,
       })
       const result = await port.prove(circuit, inputs)
@@ -118,6 +120,7 @@ export async function proveTree(
       assertLeafClaim(claim, chunk)
       candChain = claim.candChainOut
       refState = claim.refStateOut
+      inflateBit = claim.inflateBitOut
       const verifyMs = await verified(port, circuit, result)
       proved[i] = { claim, proofFields: result.proofFields, ...(await keyOf(port, circuit)) }
       timings.push({

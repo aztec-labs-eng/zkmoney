@@ -17,10 +17,12 @@
 
 pub mod boundary;
 pub mod candidate;
+pub mod inflate;
 pub mod refscan;
 pub mod recursion;
 
 use candidate::CAND_CHAIN_SEED;
+use inflate::INFLATE_BIT_START;
 use invoice_destination::{DEST_STATE_FIELDS, DestState, merge as merge_dest, pack as pack_dest};
 use refscan::{REF_STATE_FIELDS, REF_STATE_START};
 
@@ -84,8 +86,17 @@ pub global SHA256_IV: [u32; 8] =
 /// raising it is `invoice_destination`'s per-label parse, measured at 11,378 gates.
 pub global MAX_CHUNK_LABELS: u32 = 16;
 
+/// Where each block of a serialized claim begins. Named rather than spelled out at every use, so a
+/// block that grows moves the ones after it and nothing has to be renumbered by hand.
+///
+/// The first fifty are the tree's original inputs and their indices do not move: a consumer that
+/// reads a claim positionally — `paylink_note` does — would otherwise be reading a different field
+/// after every widening. New blocks go on the end.
+pub global DEST_START: u32 = 50;
+pub global INFLATE_START: u32 = DEST_START + DEST_STATE_FIELDS;
+
 /// Public inputs of a `RangeClaim`, flattened. Keep in lockstep with `serialize`.
-pub global CLAIM_FIELDS: u32 = 50 + DEST_STATE_FIELDS;
+pub global CLAIM_FIELDS: u32 = INFLATE_START + 2;
 
 /// What one contiguous range of the signed body claims.
 ///
@@ -150,9 +161,13 @@ pub struct RangeClaim {
     ///
     /// Folded rather than chained, because the answer is a set of size one: order does not matter
     /// to it, and a label two ranges both read the same way is not a disagreement. `fold` merges
-    /// the two and the root reduces the result to the escrow's `iban_hash`. Declared last so the
-    /// fifty inputs the tree already published keep their indices.
+    /// the two and the root reduces the result to the escrow's `iban_hash`.
     pub dest: DestState,
+    /// Bit of the compressed stream the inflate walk stands at entering this range.
+    pub inflate_bit_in: u32,
+    /// Bit it stands at after this range's bytes. Chained rather than covered by a halo, because a
+    /// bit position's reach is every bit behind it — see `inflate.nr`.
+    pub inflate_bit_out: u32,
 }
 
 /// The claim's public inputs in proof order.
@@ -194,8 +209,10 @@ pub fn serialize(c: RangeClaim) -> [Field; CLAIM_FIELDS] {
     out[49] = c.node_vk_hash;
     let dest = pack_dest(c.dest);
     for i in 0..DEST_STATE_FIELDS {
-        out[50 + i] = dest[i];
+        out[DEST_START + i] = dest[i];
     }
+    out[INFLATE_START] = c.inflate_bit_in as Field;
+    out[INFLATE_START + 1] = c.inflate_bit_out as Field;
     out
 }
 
@@ -212,7 +229,7 @@ pub fn serialize(c: RangeClaim) -> [Field; CLAIM_FIELDS] {
 ///               real bytes and not bytes of its choosing;
 ///   candidates  `left.cand_chain_out == right.cand_chain_in`, so the candidate list concatenates
 ///               in offset order with nothing dropped or inserted between;
-///   reference   the scanner state chains the same way;
+///   reference   the scanner state chains the same way, and so does the inflate bit cursor;
 ///   payout      the two destinations merge, and disagree loudly when they are not the same;
 ///   keys        both children were made by circuits the same set of key hashes admits.
 ///
@@ -240,6 +257,7 @@ pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
     assert(cand_count <= MAX_CANDIDATES, "body carries more currency figures than MAX_CANDIDATES");
 
     assert(left.ref_state_out == right.ref_state_in, "reference scanner state does not chain");
+    assert(left.inflate_bit_out == right.inflate_bit_in, "inflate bit cursor does not chain");
 
     RangeClaim {
         first_index: left.first_index,
@@ -267,6 +285,8 @@ pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
         final_leaf_vk_hash: left.final_leaf_vk_hash,
         node_vk_hash: left.node_vk_hash,
         dest: merge_dest(left.dest, right.dest),
+        inflate_bit_in: left.inflate_bit_in,
+        inflate_bit_out: right.inflate_bit_out,
     }
 }
 
@@ -310,7 +330,8 @@ fn bounded_lt(a: Field, b: Field) -> bool {
 ///   the halos that ran off each end of the body are the all-zero halos, which is what the
 ///     monolithic scan reads there;
 ///   the candidate chain begins at the seed, so the root's replay covers every candidate;
-///   the reference scanner began in its start state;
+///   the reference scanner began in its start state, and the inflate walk at the stream's first
+///     bit;
 ///   the leaf and node key hashes the tree carried are the ones this root admits.
 ///
 /// The destination needs nothing here. It is not a chain, so it has no open end: `finalize` is what
@@ -346,6 +367,10 @@ pub fn assert_root_shape(
     assert(claim.cand_count <= MAX_CANDIDATES, "body carries more currency figures than MAX_CANDIDATES");
 
     assert(claim.ref_state_in == REF_STATE_START, "reference scanner does not start clean");
+    assert(
+        claim.inflate_bit_in == INFLATE_BIT_START,
+        "inflate walk does not start at the stream's first bit",
+    );
 
     claim.byte_len
 }

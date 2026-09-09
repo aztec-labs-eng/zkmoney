@@ -1,7 +1,7 @@
 /** Witnesses for the three tree circuits, in the shape `abiEncode` takes. */
 
 import { type RangeClaim, toInputMap } from "./claim"
-import { CAND_CHAIN_SEED, MAX_CANDIDATES, REF_STATE_FIELDS } from "./constants"
+import { CAND_CHAIN_SEED, INFLATE_BIT_START, MAX_CANDIDATES, REF_STATE_FIELDS } from "./constants"
 import { toField, ZERO_FIELD } from "./field"
 import type { InputMap } from "./port"
 import type { ChunkPlan } from "./plan"
@@ -17,6 +17,7 @@ export interface KeySet {
 export const CHAIN_START = {
   candChain: toField(CAND_CHAIN_SEED),
   refState: new Array<string>(REF_STATE_FIELDS).fill(ZERO_FIELD),
+  inflateBit: INFLATE_BIT_START,
 }
 
 export interface LeafInputs {
@@ -25,6 +26,7 @@ export interface LeafInputs {
   shaStateIn: number[]
   candChainIn: string
   refStateIn: string[]
+  inflateBitIn: number
   keys: KeySet
 }
 
@@ -38,6 +40,7 @@ export function leafInputMap(input: LeafInputs): InputMap {
       sha_state_in: input.shaStateIn,
       cand_chain_in: input.candChainIn,
       ref_state_in: input.refStateIn,
+      inflate_bit_in: input.inflateBitIn,
       leaf_vk_hash: input.keys.leaf,
       final_leaf_vk_hash: input.keys.finalLeaf,
       node_vk_hash: input.keys.node,

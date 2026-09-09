@@ -9,7 +9,7 @@
  * the type system catches it. `assertRoundTrip` is what catches it.
  */
 
-import { CLAIM_FIELDS, REF_STATE_FIELDS } from "./constants"
+import { CLAIM_FIELDS, DEST_START, INFLATE_START, REF_STATE_FIELDS } from "./constants"
 import { fieldToBool, fieldToU32, toField } from "./field"
 
 export interface RangeClaim {
@@ -36,6 +36,10 @@ export interface RangeClaim {
   nodeVkHash: string
   /** `invoice_destination::DestState`, packed. Appended after the fifty, so no index moved. */
   dest: DestState
+  /** DEFLATE bit cursor entering this range. */
+  inflateBitIn: number
+  /** The cursor after it. `fold` requires a left's out to be its right's in. */
+  inflateBitOut: number
 }
 
 /** Where a range says to pay, one slot per label that names a destination. */
@@ -77,13 +81,15 @@ export function fromPublicInputs(fields: readonly string[]): RangeClaim {
     finalLeafVkHash: toField(fields[48]),
     nodeVkHash: toField(fields[49]),
     dest: {
-      iban: toField(fields[50]),
-      ibanSplit: fieldToBool(fields[51]),
-      sort: toField(fields[52]),
-      sortSplit: fieldToBool(fields[53]),
-      account: toField(fields[54]),
-      accountSplit: fieldToBool(fields[55]),
+      iban: toField(fields[DEST_START]),
+      ibanSplit: fieldToBool(fields[DEST_START + 1]),
+      sort: toField(fields[DEST_START + 2]),
+      sortSplit: fieldToBool(fields[DEST_START + 3]),
+      account: toField(fields[DEST_START + 4]),
+      accountSplit: fieldToBool(fields[DEST_START + 5]),
     },
+    inflateBitIn: fieldToU32(fields[INFLATE_START]),
+    inflateBitOut: fieldToU32(fields[INFLATE_START + 1]),
   }
 }
 
@@ -116,12 +122,14 @@ export function toPublicInputs(claim: RangeClaim): string[] {
   out[47] = claim.leafVkHash
   out[48] = claim.finalLeafVkHash
   out[49] = claim.nodeVkHash
-  out[50] = claim.dest.iban
-  out[51] = toField(claim.dest.ibanSplit ? 1 : 0)
-  out[52] = claim.dest.sort
-  out[53] = toField(claim.dest.sortSplit ? 1 : 0)
-  out[54] = claim.dest.account
-  out[55] = toField(claim.dest.accountSplit ? 1 : 0)
+  out[DEST_START] = claim.dest.iban
+  out[DEST_START + 1] = toField(claim.dest.ibanSplit ? 1 : 0)
+  out[DEST_START + 2] = claim.dest.sort
+  out[DEST_START + 3] = toField(claim.dest.sortSplit ? 1 : 0)
+  out[DEST_START + 4] = claim.dest.account
+  out[DEST_START + 5] = toField(claim.dest.accountSplit ? 1 : 0)
+  out[INFLATE_START] = toField(claim.inflateBitIn)
+  out[INFLATE_START + 1] = toField(claim.inflateBitOut)
   return out
 }
 
@@ -157,6 +165,8 @@ export function toInputMap(claim: RangeClaim): Record<string, unknown> {
       account: claim.dest.account,
       account_split: claim.dest.accountSplit,
     },
+    inflate_bit_in: claim.inflateBitIn,
+    inflate_bit_out: claim.inflateBitOut,
   }
 }
 
@@ -199,6 +209,7 @@ export function foldFailure(left: RangeClaim, right: RangeClaim): string | null 
   if (left.candChainOut !== right.candChainIn) return "candidate chain does not join"
   if (!sameFields(left.refStateOut, right.refStateIn))
     return "reference scanner state does not chain"
+  if (left.inflateBitOut !== right.inflateBitIn) return "inflate bit cursor does not chain"
   return null
 }
 

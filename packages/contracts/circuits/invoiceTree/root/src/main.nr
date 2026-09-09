@@ -34,6 +34,7 @@ use dkim_seam::{DkimWitness, verify_dkim};
 use invoice_claim::{
     assert_root_shape,
     candidate::{CandidateRecord, CAND_CHAIN_SEED, replay},
+    inflate,
     MAX_CANDIDATES,
     pack_digest,
     RangeClaim,
@@ -105,6 +106,9 @@ fn main(
         replay(CAND_CHAIN_SEED, candidates, tree.cand_count) == tree.cand_chain_out,
         "candidate list does not open the tree's chain",
     );
+
+    // `assert_root_shape` closed the cursor's near end; this is its far one.
+    inflate::finalize(tree.inflate_bit_out);
 
     let picked = score::pick(candidates, tree.cand_count, tree.max_minor);
     assert(picked.margin >= MIN_MARGIN, "payable total is ambiguous");

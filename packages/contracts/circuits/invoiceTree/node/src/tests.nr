@@ -44,6 +44,8 @@ fn chunk(first_index: u32, start_offset: u32, byte_len: u32) -> RangeClaim {
         final_leaf_vk_hash: KEYS[1],
         node_vk_hash: KEYS[2],
         dest: DEST_NONE,
+        inflate_bit_in: first_index * 10 + 800,
+        inflate_bit_out: first_index * 10 + 801,
     }
 }
 
@@ -57,6 +59,7 @@ fn adjacent_pair() -> (RangeClaim, RangeClaim) {
     right.back_halo_commit = left.tail_commit;
     right.cand_chain_in = left.cand_chain_out;
     right.ref_state_in = left.ref_state_out;
+    right.inflate_bit_in = left.inflate_bit_out;
     (left, right)
 }
 
@@ -80,6 +83,8 @@ fn fold_joins_two_adjacent_chunks() {
     assert(joined.cand_chain_out == right.cand_chain_out);
     assert(joined.ref_state_in == left.ref_state_in);
     assert(joined.ref_state_out == right.ref_state_out);
+    assert(joined.inflate_bit_in == left.inflate_bit_in);
+    assert(joined.inflate_bit_out == right.inflate_bit_out);
 }
 
 /// A folded pair is shaped exactly like a leaf, which is what lets a parent take either. Folding
@@ -95,6 +100,7 @@ fn a_folded_claim_folds_again() {
     third.back_halo_commit = inner.tail_commit;
     third.cand_chain_in = inner.cand_chain_out;
     third.ref_state_in = inner.ref_state_out;
+    third.inflate_bit_in = inner.inflate_bit_out;
     third.is_final = true;
     third.sha_state_out = [0; 8];
     third.body_digest = [7, 8];
@@ -184,6 +190,15 @@ fn fold_rejects_a_broken_candidate_chain() {
 fn fold_rejects_a_broken_reference_chain() {
     let (left, mut right) = adjacent_pair();
     right.ref_state_in[0] += 1;
+    let _ = fold(left, right);
+}
+
+/// The cursor is the one piece of DEFLATE state a halo cannot cover, so a seam that lets it jump
+/// lets a leaf resume the stream wherever it likes.
+#[test(should_fail_with = "inflate bit cursor does not chain")]
+fn fold_rejects_a_broken_inflate_cursor() {
+    let (left, mut right) = adjacent_pair();
+    right.inflate_bit_in += 1;
     let _ = fold(left, right);
 }
 
