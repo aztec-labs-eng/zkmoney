@@ -439,6 +439,7 @@ jobs:
           WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
         run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
 
       - name: Assert the campaign origin reached the bridge page
