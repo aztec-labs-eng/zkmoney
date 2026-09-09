@@ -42,8 +42,23 @@ const CORPUS: readonly (readonly [string, string])[] = [
     "pair_sum_carries_the_total",
     "Subtotal \xa3634.00\nTotal Tax \xa3126.80\nTotal due \xa3760.80\n",
   ],
-  // label: longest match wins, so the VAT row does not read as "total".
-  ["longest_label_wins", "Total \xa310.00\nTotal Tax \xa32.00\n"],
+  // label: the nearest end wins and a tie on it goes to the longest, so the VAT row reads as
+  // "total tax" rather than as the "total" or the "tax" inside it.
+  ["nearest_label_wins", "Total \xa310.00\nTotal Tax \xa32.00\n"],
+  // A label reaches the first figure after it and no further.
+  ["a_label_stops_at_the_figure_between", "Amount due \xa310.00 and 20.00\n"],
+  // Figures carrying no mark of their own, under the currency the body states once.
+  [
+    "bare_figures_under_the_document_currency",
+    "Amount due \xa32,231.46\nSubtotal 1,859.55\nTotal VAT 371.91\nTotal 2,231.46\n",
+  ],
+  // The other grouping convention, with the labels that go with it.
+  [
+    "german_grouping",
+    "Rechnungsbetrag 2.500,00 EUR\nZwischensumme 2.100,84\nUmsatzsteuer 399,16\n",
+  ],
+  // The ordering the model rests on: the figure the body adds up to, over the figure it labels.
+  ["arithmetic_outranks_the_label", "Amount due \xa350.00\nNet 300.00\nVAT 60.00\n360.00\n"],
   // is_max alone, with every label neutral.
   ["is_max_with_no_label", "Line one \xa35.00\nLine two \xa37.50\n"],
   // repeats: the same amount three times outscores a larger one seen once.
@@ -61,9 +76,7 @@ const CORPUS: readonly (readonly [string, string])[] = [
 function bytes(body: string): string {
   const out: string[] = []
   for (let i = 0; i < body.length; i += 16) {
-    out.push(
-      `    ${[...body.slice(i, i + 16)].map((c) => c.charCodeAt(0)).join(", ")},`,
-    )
+    out.push(`    ${[...body.slice(i, i + 16)].map((c) => c.charCodeAt(0)).join(", ")},`)
   }
   return out.join("\n")
 }
@@ -76,7 +89,9 @@ function generate(): string {
     return `
 /// ${name.replace(/_/g, " ")}
 ///
-/// The reference picks ${pick.currency} ${decimal(pick.cents)} by ${pick.margin} over ${found.length}.
+/// The reference picks ${pick.currency} ${decimal(pick.cents)} by ${pick.margin} over ${
+      found.length
+    }.
 global ${name.toUpperCase()}: [u8; ${body.length}] = [
 ${bytes(body)}
 ];

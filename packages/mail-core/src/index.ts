@@ -71,6 +71,7 @@ export {
   MIN_MARGIN,
   reference,
   REPEATS_CAP,
+  documentCurrency,
   score,
   WEIGHTS,
 } from "./classify"
