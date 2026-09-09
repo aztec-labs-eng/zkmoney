@@ -1,10 +1,14 @@
-/** Deployment identity selects the staging or production project. */
-export function posthogDestination(env: NodeJS.ProcessEnv) {
+export function metricsEnvironment(env: NodeJS.ProcessEnv = process.env): "staging" | "production" {
   const tier = env.OBSIDION_TIER ?? "dev"
   if (!["dev", "staging", "prod"].includes(tier)) {
     throw new Error("OBSIDION_TIER must be dev, staging, or prod")
   }
-  const environment = tier === "prod" ? "production" : "staging"
+  return tier === "prod" ? "production" : "staging"
+}
+
+/** Deployment identity selects the staging or production project. */
+export function posthogDestination(env: NodeJS.ProcessEnv) {
+  const environment = metricsEnvironment(env)
   const stagingKey = env.POSTHOG_STAGING_API_KEY?.trim()
   const productionKey = env.POSTHOG_PRODUCTION_API_KEY?.trim()
   if (productionKey && productionKey === stagingKey) {
