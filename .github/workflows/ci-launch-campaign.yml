@@ -1,7 +1,7 @@
 name: CI — Launch Campaign Web
 
-# Reached only through ci.yml, which owns the triggers and the path gating — a direct
-# trigger here would double every run.
+# Reached only through ci.yml, which owns the triggers and the path and draft gating — a
+# direct trigger here would double every run.
 on:
   workflow_call:
 
@@ -14,7 +14,6 @@ jobs:
     name: launch-campaign-web
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     # Disposable Postgres so tests/migrations.test.ts runs the checked-in Postgres migrations
     # from a completely fresh database on every CI run (the deployed dialect; a broken
@@ -76,7 +75,6 @@ jobs:
     name: eligibility circuit
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     defaults:
       run:
         working-directory: packages/launch-campaign-web/circuits/eligibility
