@@ -51,6 +51,8 @@ pub mod font;
 pub mod scan;
 pub mod stream;
 
+mod tests;
+
 /// Content-stream bytes one proof covers.
 ///
 /// A page is bigger than this: the corpus runs 7.8 KiB (dompdf), 22.5 KiB (a German producer) and
