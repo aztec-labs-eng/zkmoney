@@ -105,6 +105,22 @@ export async function verifyMessage(
 
 export { isVerifiedSender }
 
+/**
+ * Whether a signature covers a named header.
+ *
+ * `Content-Type` is the one worth asking about. It carries the multipart boundary, so a signature
+ * that leaves it out signs the body's bytes while letting a relay restate how they divide into
+ * parts. Anything that selects a part to read, rather than sweeping the whole body, is trusting a
+ * value nobody signed. Real senders do sign it, Google and SES and SendGrid among them, so refusing
+ * the ones that do not costs little.
+ */
+export function coversHeader(result: DkimResult, name: string): boolean {
+  const listed = result.tags?.signedHeaders
+  return listed === null || listed === undefined
+    ? false
+    : parseSignedHeaderList(listed).includes(name.toLowerCase())
+}
+
 interface Draft {
   /** Set when `allowExpired` waived a closed `x=` window, so the result still reports it. */
   expiresAt?: number

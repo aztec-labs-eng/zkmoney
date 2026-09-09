@@ -9,6 +9,7 @@
 
 import {
   classify,
+  coversHeader,
   decimal,
   isVerifiedSender,
   parseMessage,
@@ -87,7 +88,6 @@ function kept(verdict: MessageVerdict): MessageVerdict {
   return verdict
 }
 
-
 /** Big enough for a real invoice's headers and HTML, small enough to cross extension messaging. */
 const RAW_MAX = 512 * 1024
 
@@ -123,9 +123,13 @@ function trace(raw: Uint8Array, v: Awaited<ReturnType<typeof verifyMessage>>): s
     out.push(
       `[${i}] d=${s.signingDomain ?? "?"} s=${s.selector ?? "?"} a=${s.algorithm ?? "?"}`,
       `[${i}] body hash ${s.bodyHash}${s.repair ? ` after repair "${s.repair}"` : ""}`,
-      `[${i}] alignment ${s.alignment ? `${s.alignment.mode}${s.alignment.aligned ? "" : ", NOT aligned"}` : "none"}` +
-        `${s.testingMode ? " (key is t=y, testing)" : ""}`,
+      `[${i}] alignment ${
+        s.alignment ? `${s.alignment.mode}${s.alignment.aligned ? "" : ", NOT aligned"}` : "none"
+      }` + `${s.testingMode ? " (key is t=y, testing)" : ""}`,
       `[${i}] dnssec ${s.dnssecValidated ? "validated" : "unvalidated"}`,
+      // The boundary lives in Content-Type. A signature that leaves it out signs the bytes while
+      // letting a relay restate how they divide into parts.
+      `[${i}] content-type ${coversHeader(s, "content-type") ? "signed" : "NOT SIGNED"}`,
       `[${i}] -> ${s.outcome}: ${s.reason}`,
     )
   }

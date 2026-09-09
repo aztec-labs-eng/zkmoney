@@ -77,7 +77,7 @@ export {
 } from "./classify"
 export type { Candidate, Features, Pick } from "./classify"
 
-export { verifyMessage } from "./verify"
+export { verifyMessage, coversHeader } from "./verify"
 export type { KeyLookup, VerifyOptions } from "./verify"
 
 export { aligned, signedBody, verify } from "./verdict"
