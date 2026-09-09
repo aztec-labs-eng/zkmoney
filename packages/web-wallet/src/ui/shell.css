@@ -4580,3 +4580,67 @@
   .ww-contacts .ww-empty { padding: 24px 0; }
   .ww-contacts .zkm-contact-row__text { min-width: 0; overflow-wrap: anywhere; }
 }
+
+/* ── Paylink external-wallet claim (visitor + signed-in) ────────────────────── */
+
+.ww-invite__content--landing .ww-paylink-summary__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  align-self: center;
+  margin-top: -12px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ww-paylink-summary__pill::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-green, #56e79d);
+}
+.ww-paylink-summary__pill b {
+  color: #fff;
+  font-weight: 500;
+}
+.ww-claim-l1__caption {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+}
+.zkm-btn-reset.ww-claim-l1__alt {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ww-claim-progress__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-claim-progress__sub {
+  margin: 0;
+  max-width: 314px;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1.3;
+}
+.ww-claim-progress__push {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.3;
+}

@@ -89,12 +89,12 @@ function button(label: string) {
 }
 async function review() {
   render()
-  const input = container.querySelector('input[placeholder="Enter or paste address"]')!
+  const input = container.querySelector('input[placeholder="Paste an address"]')!
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, address)
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click("Continue")
+  await click(link.amount ? `Claim ${link.amount}` : "Claim")
 }
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -113,13 +113,13 @@ afterEach(() => {
   container.remove()
 })
 
-describe("email withdrawal modal", () => {
+describe("email external-wallet claim modal", () => {
   it("verifies before confirmation and submits only once with the proof", async () => {
     await review()
-    expect(button("Confirm Withdrawal")).toBeUndefined()
+    expect(button("Confirm and claim 25")).toBeUndefined()
     await click("Verify email with Google")
     expect(m.confirm).not.toHaveBeenCalled()
-    const confirm = button("Confirm Withdrawal")
+    const confirm = button("Confirm and claim 25")
     await act(async () => {
       confirm.click()
       confirm.click()
@@ -134,11 +134,11 @@ describe("email withdrawal modal", () => {
   it("discards verification when returning to edit the address", async () => {
     await review()
     await click("Verify email with Google")
-    await click("Edit address")
+    await click("Cancel")
     expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
-    await click("Continue")
+    await click("Claim 25")
     expect(button("Verify email with Google")).toBeTruthy()
-    expect(button("Confirm Withdrawal")).toBeUndefined()
+    expect(button("Confirm and claim 25")).toBeUndefined()
   })
 
   it("ignores a late proof after close and prevents duplicate verification", async () => {
@@ -158,7 +158,7 @@ describe("email withdrawal modal", () => {
     expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
     await act(async () => finish(proof))
     expect(m.confirm).not.toHaveBeenCalled()
-    expect(button("Confirm Withdrawal")).toBeUndefined()
+    expect(button("Confirm and claim 25")).toBeUndefined()
   })
 
   it("invalidates a proof on network change and permits retry after a popup error", async () => {
@@ -169,7 +169,7 @@ describe("email withdrawal modal", () => {
     await click("Verify email with Google")
     m.config.network = "testnet"
     render()
-    expect(button("Confirm Withdrawal")).toBeUndefined()
+    expect(button("Confirm and claim 25")).toBeUndefined()
   })
 
   it("does not submit when screening changes after review", async () => {
@@ -177,7 +177,7 @@ describe("email withdrawal modal", () => {
     await click("Verify email with Google")
     m.screening.cleared = false
     render()
-    expect(button("Confirm Withdrawal").disabled).toBe(true)
+    expect(button("Confirm and claim 25").disabled).toBe(true)
     expect(m.confirm).not.toHaveBeenCalled()
   })
 
@@ -195,10 +195,10 @@ describe("email withdrawal modal", () => {
 
       link.amount = "25"
       render()
-      const title = flavor === "email" ? "Verify email with Google" : "Confirm Withdrawal"
+      const title = flavor === "email" ? "Verify email with Google" : "Confirm and claim 25"
       expect(button(title).disabled).toBe(false)
       await click(title)
-      if (flavor === "email") await click("Confirm Withdrawal")
+      if (flavor === "email") await click("Confirm and claim 25")
       expect(m.confirm).toHaveBeenCalledTimes(1)
     },
   )
@@ -206,7 +206,7 @@ describe("email withdrawal modal", () => {
   it("keeps direct links free of email verification", async () => {
     link.flavor = "direct"
     await review()
-    await click("Confirm Withdrawal")
+    await click("Confirm and claim 25")
     expect(m.verify).not.toHaveBeenCalled()
     expect(m.confirm).toHaveBeenCalledTimes(1)
   })

@@ -81,7 +81,8 @@ afterEach(() => {
   container.remove()
 })
 
-async function confirmSheet(amount: string | undefined = "25", flavor = "direct") {
+/** Fill the form, optionally switch the output asset, then open the review sheet. */
+async function confirmSheet(amount: string | undefined = "25", flavor = "direct", asset?: string) {
   await act(async () =>
     root.render(
       <ClaimToL1Modal
@@ -96,7 +97,7 @@ async function confirmSheet(amount: string | undefined = "25", flavor = "direct"
   )
   await act(async () => {
     const input = container.querySelector<HTMLInputElement>(
-      'input[placeholder="Enter or paste address"]',
+      'input[placeholder="Paste an address"]',
     )!
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
       input,
@@ -104,7 +105,8 @@ async function confirmSheet(amount: string | undefined = "25", flavor = "direct"
     )
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click("Continue")
+  if (asset) await pickAsset(asset)
+  await click(amount ? `Claim $${amount}` : "Claim")
 }
 
 const pickAsset = async (asset: string, current = "DAI") => {
@@ -117,8 +119,7 @@ const pickAsset = async (asset: string, current = "DAI") => {
 
 describe("ClaimToL1Modal email swap", () => {
   it("plans the leg before the popup and binds the proof to its escrow", async () => {
-    await confirmSheet("25", "email")
-    await pickAsset("USDC")
+    await confirmSheet("25", "email", "USDC")
     expect(planSwap).toHaveBeenCalledWith(recipient, "USDC", {
       relayerTip: 5n,
       amountOut: 123n,
@@ -126,7 +127,7 @@ describe("ClaimToL1Modal email swap", () => {
     })
     await click("Verify email with Google")
     expect(verify.mock.calls[0]![0]).toBe(escrow)
-    await click("Confirm Withdrawal")
+    await click("Confirm and claim $25")
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ receiveAsset: "USDC", zkProof: proof, swap: leg }),
       expect.any(Function),
@@ -136,8 +137,7 @@ describe("ClaimToL1Modal email swap", () => {
   it("holds verification until the leg is planned, and plans once", async () => {
     let finish!: (value: typeof leg) => void
     planSwap.mockReturnValueOnce(new Promise((r) => (finish = r)) as never)
-    await confirmSheet("25", "email")
-    await pickAsset("USDC")
+    await confirmSheet("25", "email", "USDC")
     expect(button("Verify email with Google").disabled).toBe(true)
     await act(async () => finish(leg))
     expect(button("Verify email with Google").disabled).toBe(false)
@@ -145,13 +145,15 @@ describe("ClaimToL1Modal email swap", () => {
   })
 
   it("drops a proof bound to the escrow when the asset changes back to DAI", async () => {
-    await confirmSheet("25", "email")
-    await pickAsset("USDC")
+    await confirmSheet("25", "email", "USDC")
     await click("Verify email with Google")
+    // The asset lives on the form: back out of the review to change it.
+    await click("Cancel")
     await pickAsset("DAI", "USDC")
+    await click("Claim $25")
     await click("Verify email with Google")
     expect(verify.mock.calls[1]![0]).toBe(recipient)
-    await click("Confirm Withdrawal")
+    await click("Confirm and claim $25")
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ receiveAsset: "DAI", swap: undefined }),
       expect.any(Function),
@@ -161,12 +163,7 @@ describe("ClaimToL1Modal email swap", () => {
 
 describe("ClaimToL1Modal receive asset", () => {
   it("waits for the escrow amount even when a swap quote is ready", async () => {
-    await confirmSheet("")
-    await click("DAI")
-    const option = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) =>
-      b.textContent?.includes("USDC"),
-    )!
-    await act(async () => option.click())
+    await confirmSheet("", "direct", "USDC")
     expect(button("Connecting…").disabled).toBe(true)
     await click("Connecting…")
     expect(onConfirm).not.toHaveBeenCalled()
@@ -174,26 +171,16 @@ describe("ClaimToL1Modal receive asset", () => {
 
   it("blocks a swap while its fee simulation is unavailable", async () => {
     simulation.mockReturnValue({ status: "unavailable" })
-    await confirmSheet()
-    await click("DAI")
-    const option = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) =>
-      b.textContent?.includes("USDC"),
-    )!
-    await act(async () => option.click())
-    expect(button("Confirm Withdrawal").disabled).toBe(true)
-    await click("Confirm Withdrawal")
+    await confirmSheet("25", "direct", "USDC")
+    expect(button("Confirm and claim $25").disabled).toBe(true)
+    await click("Confirm and claim $25")
     expect(onConfirm).not.toHaveBeenCalled()
   })
 
   it("preserves swap selection and the confirm-time quote for account-backed claims", async () => {
-    await confirmSheet()
-    await click("DAI")
-    const option = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) =>
-      b.textContent?.includes("USDC"),
-    )!
-    await act(async () => option.click())
+    await confirmSheet("25", "direct", "USDC")
     expect(container.textContent).toContain("Swap estimate")
-    await click("Confirm Withdrawal")
+    await click("Confirm and claim $25")
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({
         recipient,
