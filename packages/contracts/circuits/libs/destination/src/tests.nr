@@ -32,7 +32,7 @@ fn packed_iban<let N: u32>(text: str<N>) -> [u8; IBAN_MAX_LEN] {
 }
 
 fn read<let N: u32>(body: str<N>) -> DestState {
-    scan(body.as_bytes(), 0, N)
+    scan::<N, 0, N, 32>(body.as_bytes())
 }
 
 // ---------------------------------------------------------------------------------------------
