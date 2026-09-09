@@ -10,7 +10,6 @@ export interface SharedAddresses {
   paymaster: string
   sipaFactory: string
   sipaResolver: string
-  depositFeeStore: string
   resolverProofVerifier: string
   nitroValidator: string
   zkTranscriptLib?: string
@@ -26,7 +25,6 @@ const REQUIRED_FIELDS = {
   paymaster: "paymaster",
   sipaFactory: "sipaFactory",
   sipaResolver: "sipaResolver",
-  depositFeeStore: "depositFeeStore",
   resolverProofVerifier: "resolverProofVerifier",
   nitroValidator: "nitroValidator",
 } as const

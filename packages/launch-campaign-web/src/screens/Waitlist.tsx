@@ -6,8 +6,9 @@ import { ActionRow, shareBoxIcon, walletIcon } from "../components/ActionRow"
 import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { pingOncePerVisit } from "../lib/metrics"
-import { freeTagWindowEndsAt, walletHandoffUrl } from "../registration/handoff"
+import { freeTagWindowEndsAt } from "../registration/handoff"
 import { depositAmountOnly } from "../registration/registrationFee"
+import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { useApp } from "../state/app"
 
 const dayMonth = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric" })
@@ -37,6 +38,7 @@ export function Waitlist() {
   const { user, queuePosition, verifiedRoles, openFlow, justJoined } = useApp()
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
+    mountWalletBridge()
   }, [])
   if (!user) return null
 
@@ -112,17 +114,15 @@ export function Waitlist() {
           </div>
           <GradientButton
             className="lcw-waitlist__instant"
-            onClick={() =>
-              window.open(walletHandoffUrl(user.handle, tagEarned), "_blank", "noopener")
-            }
+            onClick={() => openWalletHandoff(user.handle, tagEarned)}
           >
             {tagEarned
               ? dueNow
                 ? `Claim your free tag for ${dueNow}`
                 : "Claim your free tag"
               : dueNow
-                ? `Get instant access for ${dueNow}`
-                : "Get instant access"}
+              ? `Get instant access for ${dueNow}`
+              : "Get instant access"}
           </GradientButton>
         </div>
       </main>

@@ -17,9 +17,7 @@ import type { PosthogForwarder } from "./forwarder.js"
  * brute the mapping back to stored pids. Absent = the paylink copy is off (the passthrough
  * forwarder is unaffected).
  */
-export function resolvePosthogPaylinkPepper(
-  env: NodeJS.ProcessEnv = process.env,
-): string | null {
+export function resolvePosthogPaylinkPepper(env: NodeJS.ProcessEnv = process.env): string | null {
   const pepper = env.POSTHOG_PAYLINK_PEPPER
   if (!pepper) return null
   if (pepper === "REPLACE" || pepper.length < 32) {

@@ -37,6 +37,7 @@ import {
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
+import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import {
   CLAIM_FPC_GATE_FUNCTIONS,
   claimFpcPolicySponsorsAnyCall,
@@ -66,7 +67,9 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   entrypoint_setup_intents_only: "mSetup",
   authorize_intents: "mAuth",
   gift_voucher: "mGift",
-  broadcast_sipa: "mSipa",
+  // Every broadcast payload tier, all on one budget: they meter the same shape
+  // (`sipaBroadcastEffects`), and the deploy commits an entry per tier off the same list.
+  ...Object.fromEntries(SIPA_INTENT_BROADCAST_TIERS.map((tier) => [tier.method, "mSipa"] as const)),
   transfer: "mTransfer",
   withdraw: "mWithdraw",
   deposit: "mPaylinkDeposit",

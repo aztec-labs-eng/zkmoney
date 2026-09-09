@@ -35,9 +35,8 @@ export type ReserveFailureCode = "taken" | "blocked" | "passkey_cancelled" | "re
 export function metricsBaseUrl(): string {
   const override = import.meta.env.VITE_ZKMONEY_API_URL
   if (override) return String(override).replace(/\/$/, "")
-  // Same tier read as mocks/index.ts CAMPAIGN_ENV, inlined so this module stays importable
-  // outside a browser (mocks touches window at module scope).
-  const isProd = !import.meta.env.DEV && import.meta.env.VITE_CAMPAIGN_ENV === "prod"
+  // Deployment tooling selects metrics explicitly; Vite build mode does not select production.
+  const isProd = !import.meta.env.DEV && import.meta.env.VITE_METRICS_ENVIRONMENT === "production"
   return isProd ? "https://wallet.zk.money/svc/usage" : "https://wallet.staging.zk.money/svc/usage"
 }
 

@@ -82,11 +82,11 @@ export async function setupSipaDiscovery(deps: {
   resolverFallbackTuple?: OxideEnvTuple
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
-  const { accountMetadataRegistry, pool, depositFeeStore, l2SipaBroadcaster } = tuple
-  if (!accountMetadataRegistry || !pool || !depositFeeStore || !l2SipaBroadcaster) {
+  const { accountMetadataRegistry, pool, l2SipaBroadcaster } = tuple
+  if (!accountMetadataRegistry || !pool || !l2SipaBroadcaster) {
     throw new Error(
       "oxide manifest lacks the SIPA surface " +
-        "(accountMetadataRegistry / pool / depositFeeStore / l2SipaBroadcaster) — " +
+        "(accountMetadataRegistry / pool / l2SipaBroadcaster) — " +
         "SIPA discovery requires a dev.json-shaped deployment",
     )
   }
@@ -104,7 +104,6 @@ export async function setupSipaDiscovery(deps: {
   const select = (t: OxideEnvTuple) =>
     selectManifestResolverOperator(records, {
       pool: t.pool!,
-      depositFeeStore: t.depositFeeStore!,
       resolverGatewayUrl: t.resolverGatewayUrl,
       ...resolverSelectionPolicy(network),
     })

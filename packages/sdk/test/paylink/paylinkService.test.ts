@@ -48,6 +48,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         taggingPublicKey: (
           await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
         ).taggingPublicKey,
+        configVersion: "0.5.0",
       }
 
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
@@ -64,6 +65,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(parsed.amount).toBe(params.amount)
       expect(parsed.commitment?.toString()).toBe(params.commitment.toString())
       expect(parsed.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
+      expect(parsed.configVersion).toBe(params.configVersion)
     })
 
     it("throws on a URL with no fragment", async () => {

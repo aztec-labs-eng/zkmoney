@@ -158,9 +158,22 @@ export async function injectedWalletChannel(
   const publicClient = opts.readClient ?? l1PublicClient(config)
   return {
     target: account,
-    sendTransaction: (to, data) => {
+    sendTransaction: async (to, data) => {
+      const block = await publicClient.getBlock({ blockTag: "latest" })
+      // EIP-7825 caps individual transactions on Ethereum and Sepolia independently of the
+      // block limit. Local/other chains retain their own block limit.
+      const transactionCap = chain.id === 1 || chain.id === 11155111 ? 16_777_216n : block.gasLimit
+      const limit = block.gasLimit < transactionCap ? block.gasLimit : transactionCap
+      // Bound the estimate too: some RPCs otherwise simulate against the larger block limit.
+      // Propagate estimation errors before signing; never let a wallet substitute a fallback.
+      const estimate = await publicClient.estimateGas({ to, data, account, gas: limit })
+      if (estimate > limit) {
+        throw new Error("This transaction exceeds the network's gas limit and cannot be submitted.")
+      }
+      const buffered = (estimate * 120n + 99n) / 100n
+      const gas = buffered < limit ? buffered : limit
       opts.onStage?.("signing")
-      return walletClient.sendTransaction({ to, data, account, chain })
+      return walletClient.sendTransaction({ to, data, account, chain, gas })
     },
     waitForReceipt: async (hash) => {
       opts.onStage?.("confirming")
@@ -284,19 +297,18 @@ async function recoveryDeployment(
   if (
     tuple.sipaFactory &&
     tuple.pool &&
-    tuple.depositFeeStore &&
     /^\d+$/.test(tuple.rollupVersion ?? "")
   ) {
     const implementation = await readDepositSIPAImplementation(
       publicClient,
       tuple.sipaFactory as Address,
+      tuple.pool as Address,
     ).catch(() => null)
     if (implementation) {
       deployments = [
         {
           sipaFactory: tuple.sipaFactory as Address,
           pool: tuple.pool as Address,
-          depositFeeStore: tuple.depositFeeStore as Address,
           rollupVersion: BigInt(tuple.rollupVersion!),
           implementation,
         },
@@ -318,8 +330,6 @@ async function recoveryDeployment(
         candidate.args.intentHash,
         candidate.args.recoveryAddress,
         candidate.args.rollupVersion,
-        candidate.args.depositPool,
-        candidate.args.depositFeeStore,
         candidate.args.resweepable,
       ),
   }
@@ -334,7 +344,8 @@ async function registrationCandidate(
   record: SIPADepositRecord,
 ): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(record.sipaAddress)
-  if (!pending) return null
+  // Legacy records lack the payment committed into the address; do not substitute a current quote.
+  if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const config = getConfig()
@@ -349,7 +360,8 @@ async function registrationCandidate(
     owner: pending.account as Address,
     nameHash: pending.nameHash,
     l2Address: pending.l2Address,
-    beneficiaryId: pending.beneficiaryId,
+    fee: BigInt(pending.fee),
+    beneficiary: pending.beneficiary,
     masterSecret: msk,
   })
   return {

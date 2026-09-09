@@ -114,7 +114,7 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 The URL fragment contains the reconstruction payload; there is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, initHash, txHash?, paylinkType, amount, commitment?, taggingPublicKey, email?}`,
+  `{secret, initHash, txHash?, paylinkType, amount, commitment?, taggingPublicKey, email?, configVersion?}`,
   base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). `txHash` is
   omitted on a link minted before its deposit was submitted — the web wallet shows the link before
   the passkey prompt — and the claim then anchors on the escrow note's own creation tx; the
@@ -124,6 +124,11 @@ The URL fragment contains the reconstruction payload; there is no backend.
   are reconstructed from `secret`. For an email link, `email` is also plaintext in the fragment
   (integer key `9`) so the claim UI can show which account to use. Anyone with the link can read
   that email. The on-chain commitment, not this display value, enforces who can claim.
+  `configVersion` (integer key `11`) names the config profile version whose contracts the escrow
+  was derived against — the escrow address depends on the paylink contract class, so a link is only
+  reconstructible against the contracts it was made with. It is written as opaque bounded text and
+  absent outside profile mode. Nothing reads it back yet; it exists so a wallet can later resolve
+  the artifact and interface for a link's own contract rather than assuming its own.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
 - **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,

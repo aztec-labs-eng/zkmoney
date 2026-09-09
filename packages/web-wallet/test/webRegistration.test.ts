@@ -71,7 +71,8 @@ function record(over: Partial<PendingRegistrationRecord> = {}): Omit<PendingRegi
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
-    beneficiaryId: 1,
+    fee: "1",
+    beneficiary: "0x00000000000000000000000000000000000000b5",
     depositToken: FEE_TOKEN,
     broadcast: true,
     phase: "awaiting_deposit",
@@ -110,6 +111,7 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
       readBalance: vi.fn(async () => 0n),
       readSweeps: vi.fn(async () => []),
       floor: vi.fn(async () => 0n),
+      scheduleFee: vi.fn(async () => 1n),
     },
     pendingStore: store,
     // A stub client: readNameClaimLog is mocked, so only its presence matters.
@@ -755,7 +757,6 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
       sign: {
         masterSecret: MASTER_SECRET,
         accountService: { signDomain },
-        beneficiaryId: 1,
         broadcast,
         deriveRegistrationSipa: vi.fn(async () => ({
           sipaAddress: SIPA,

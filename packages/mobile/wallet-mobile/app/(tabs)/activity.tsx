@@ -327,19 +327,19 @@ export function transformTransactions(
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
-      ? "sent"
-      : "received"
+        ? "sent"
+        : "received"
     const counterparty = isPaylinkCreate
       ? "Sent via link"
       : isPaylinkClaim
-      ? "Received via link"
-      : isPaylinkRefund
-      ? "Refunded via link"
-      : isFaucet
-      ? "Faucet drip"
-      : isSend
-      ? resolveCounterparty(toAddress, resolveTag)
-      : resolveReceiveCounterparty(fromAddress, resolveTag)
+        ? "Received via link"
+        : isPaylinkRefund
+          ? "Refunded via link"
+          : isFaucet
+            ? "Faucet drip"
+            : isSend
+              ? resolveCounterparty(toAddress, resolveTag)
+              : resolveReceiveCounterparty(fromAddress, resolveTag)
 
     // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`).
     // The receive pipeline doesn't always populate `tx.token.price`,
@@ -411,8 +411,8 @@ export function transformTransactions(
       isPaylinkClaim || isPaylinkRefund
         ? undefined
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
-        ? tx.kind
-        : "send"
+          ? tx.kind
+          : "send"
     // paylink-create rows carry the share-sheet payload so taps from
     // history can re-open the same SwiftUI sheet that appeared at
     // creation. Pure pass-through from `tx.paylink` (the claim URL
@@ -442,10 +442,10 @@ export function transformTransactions(
       highLevelStatus === "failed"
         ? "Failed"
         : highLevelStatus === "cancelled"
-        ? "Cancelled"
-        : highLevelStatus === "replaced"
-        ? "Replaced"
-        : undefined
+          ? "Cancelled"
+          : highLevelStatus === "replaced"
+            ? "Replaced"
+            : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
     // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
     // matching the tx-details hero. Faucets, paylinks, and unresolved
@@ -458,26 +458,28 @@ export function transformTransactions(
         // brand-gradient chain-link glyph.
         { type: "linkGlyph" }
       : isFaucet
-      ? undefined // Faucet drip → default brand-gradient circle.
-      : (() => {
-          const c = counterpartyAddress
-            ? opts.resolveContactAvatar?.(counterpartyAddress)
-            : undefined
-          if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
-          // Private receives (no resolvable sender) get a labelled letter
-          // avatar matching the "Private Money" counterparty so the row
-          // isn't a blank gradient circle. Zero-address mints get the same
-          // treatment under the "Faucet" label, with a distinct gradient seed
-          // so the two read as different counterparties.
-          if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
-            return {
-              type: "contact" as const,
-              name: counterparty,
-              colorHex: avatarColorsForTag(counterparty === "Faucet" ? "faucet" : "private-money"),
+        ? undefined // Faucet drip → default brand-gradient circle.
+        : (() => {
+            const c = counterpartyAddress
+              ? opts.resolveContactAvatar?.(counterpartyAddress)
+              : undefined
+            if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
+            // Private receives (no resolvable sender) get a labelled letter
+            // avatar matching the "Private Money" counterparty so the row
+            // isn't a blank gradient circle. Zero-address mints get the same
+            // treatment under the "Faucet" label, with a distinct gradient seed
+            // so the two read as different counterparties.
+            if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
+              return {
+                type: "contact" as const,
+                name: counterparty,
+                colorHex: avatarColorsForTag(
+                  counterparty === "Faucet" ? "faucet" : "private-money",
+                ),
+              }
             }
-          }
-          return undefined
-        })()
+            return undefined
+          })()
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -527,8 +529,8 @@ export function transformTransactions(
               : []),
           ]
         : isSend && flags.canShowCancel
-        ? [{ id: "cancel-tx", title: "Cancel", style: "neutral" as const }]
-        : undefined,
+          ? [{ id: "cancel-tx", title: "Cancel", style: "neutral" as const }]
+          : undefined,
       // paylink-claim and paylink-refund rows are never cancellable from
       // the Activity surface. `persistPendingRecord` writes a
       // `PendingTxRecord` for every kind (ObsidionWallet.ts:1985-2045), so
@@ -681,6 +683,7 @@ function deriveWithdrawalHighLevelStatus(
   w: WithdrawalRecord,
 ): "pending" | "successful" | "failed" | "cancelled" {
   if (w.phase === "done") return "successful"
+  if (w.phase === "recovered") return "cancelled"
   if (w.phase === "failed") {
     return w.cancelReason !== undefined ? "cancelled" : "failed"
   }
@@ -694,6 +697,7 @@ function deriveWithdrawalHighLevelStatus(
  */
 function withdrawalTerminalPhaseLabel(w: WithdrawalRecord): string | undefined {
   if (w.phase === "done") return "Complete"
+  if (w.phase === "recovered") return "Recovered"
   if (w.phase === "failed") {
     return w.cancelReason !== undefined ? "Cancelled" : "Failed"
   }
@@ -774,10 +778,10 @@ function buildTxDetailDTO(
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-      ? { kind: "cancelled" }
-      : isTerminal && tx.highLevelStatus === "replaced"
-      ? { kind: "replaced" }
-      : { kind: "completed" },
+        ? { kind: "cancelled" }
+        : isTerminal && tx.highLevelStatus === "replaced"
+          ? { kind: "replaced" }
+          : { kind: "completed" },
     steps: [],
     // Every row through this builder is an L2 tx (bridge rows route through
     // `buildBridgeTxDetailDTO`), so the Transaction ID row links to Aztec Scan.
@@ -1056,13 +1060,13 @@ function TxDetailWithRemediation(props: {
               reason: remediation.errorReason,
             }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
-          ? {
-              state: "minedAsOriginal" as const,
-              leg: remediation.terminalLeg,
-              flowKind: baseDetail.flowKind,
-              reason: undefined,
-            }
-          : null,
+            ? {
+                state: "minedAsOriginal" as const,
+                leg: remediation.terminalLeg,
+                flowKind: baseDetail.flowKind,
+                reason: undefined,
+              }
+            : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
           (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,

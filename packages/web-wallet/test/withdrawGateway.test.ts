@@ -4,10 +4,15 @@
  * what the recipient is left with, since nothing reads it back off chain.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { parseUnits, type Address, type Hex } from "viem"
-import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { getAddress, parseUnits, type Address, type Hex } from "viem"
+import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { decodeWithdrawMeta, type ScannedWithdrawEvent } from "@obsidion/sdk"
+import { deriveSwapEscrowRecoveryKey } from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
+// The tip a swap commits to is whatever the confirm step's simulation said; the gateway takes it as given.
+const RELAYER_TIP = 3n * 10n ** 18n
+const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 96_000_000n, decimals: 6 }
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const SWAP_TUPLE = {
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
@@ -38,6 +43,12 @@ vi.mock("../src/features/onboarding/accountSetup", () => ({
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
+// The escrow's recovery signer derives from the passkey secret; an unlocked session answers it.
+const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
+const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ getSecretKey: mockSecretKey }),
+}))
 
 // The swap leg's sdk seams: PXE registration is side-effectful against a real PXE, so it is
 // stubbed; planSwapOnWithdraw / swapBroadcastCall stay real, which is what makes the
@@ -45,6 +56,8 @@ vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 // must hand to the burn UNTOUCHED — the broadcast rides the burn tx as a TEE-unsigned call.
 const BROADCAST_INTERACTION = { kind: "broadcast-interaction" }
 const broadcastTier = vi.fn(() => BROADCAST_INTERACTION)
+// The rescan's event source reads PXE; the test hands it the events directly.
+const scannedEvents = vi.fn<() => ScannedWithdrawEvent[]>(() => [])
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   ensureContractRegisteredInPXE: vi.fn(async () => {}),
@@ -52,9 +65,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   SIPABroadcasterContract: {
     at: vi.fn(() => ({ methods: { broadcast_l1_operation_16k: broadcastTier } })),
   },
+  createWithdrawEventSource: vi.fn(() => ({
+    headBlock: async () => 100,
+    listWithdrawals: async () => scannedEvents(),
+    blockTimestampMs: async () => 1_234_000,
+  })),
 }))
 
-const { getWithdrawalStore, submitSponsoredWithdrawal } = await import(
+const { getWithdrawalStore, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../src/features/withdraw/withdrawGateway"
 )
 
@@ -114,6 +132,33 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record?.processorTip).toBeUndefined()
   })
 
+  it("keeps a mined burn at l2_mined when the watcher boot rejects after markMined", async () => {
+    // The boot is memoized per module; a fresh import guarantees the withdrawal path is the one
+    // that boots it. First tuple read stamps the deployment pre-record; the second is the boot.
+    vi.resetModules()
+    const fresh = await import("../src/features/withdraw/withdrawGateway")
+    mockTuple.mockReturnValueOnce({}).mockImplementation(() => {
+      throw new Error("manifest 503")
+    })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    try {
+      const record = await fresh.submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn())
+
+      expect(record.phase).toBe("l2_mined")
+      const stored = fresh.getWithdrawalStore().get(record.localId)
+      expect(stored?.phase).toBe("l2_mined")
+      expect(stored?.l2TxHash).toBe(L2_TX)
+      expect(stored?.error).toBeUndefined()
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("watcher arm failed"),
+        expect.any(Error),
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
     const cancel = (stage: string) => {
       if (stage === "proving") throw new Error("Cancelled")
@@ -122,6 +167,14 @@ describe("submitSponsoredWithdrawal", () => {
       /Cancelled/,
     )
     expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+
+  it("sends no withdraw meta on the direct DAI path", async () => {
+    const d = deps()
+    await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
+    const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
+      .calls[0]!
+    expect((exitCall[3] as { meta?: unknown }).meta).toBeUndefined()
   })
 
   it("leaves every swap field unset and rides no broadcast on the direct DAI path", async () => {
@@ -146,7 +199,15 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
 
   it("burns to the planned escrow with the broadcast riding the same tx", async () => {
     const d = deps()
-    const record = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn(), undefined, "USDC")
+    const record = await submitSponsoredWithdrawal(
+      d,
+      RECIPIENT,
+      "120",
+      vi.fn(),
+      undefined,
+      "USDC",
+      SWAP_COMMIT,
+    )
 
     // The burn recipient is the escrow, never the user's wallet — that stays on the record.
     const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
@@ -158,8 +219,15 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
 
     expect(record.swapOutput).toBe("USDC")
     expect(record.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(record.swapRelayerTip).toBe(SWAP_ON_WITHDRAW_RELAYER_TIP.toString())
+    expect(record.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(record.phase).toBe("l2_mined")
+
+    // The escrow commits to a recovery signer only this wallet can re-derive, and to the factory
+    // its address came from — both stored, so a later recovery targets the same escrow.
+    expect(record.swapRecoveryAddress).toBe(
+      deriveSwapEscrowRecoveryKey(MASTER_SECRET, record.swapNonce!).address,
+    )
+    expect(record.swapEscrowFactory).toBe(SWAP_TUPLE.swapEscrowFactory)
 
     // ONE sponsored tx: the escrow deploy fits the smallest broadcast tier and the interaction is
     // handed to the burn as a TEE-unsigned batch member — a mined burn implies a mined broadcast.
@@ -167,9 +235,78 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(
       (exitCall[3] as { teeUnsignedInteractions?: unknown[] }).teeUnsignedInteractions,
     ).toEqual([BROADCAST_INTERACTION])
+
+    // The burn's Withdraw event carries the escrow args, so a rescan rebuilds this record.
+    expect(decodeWithdrawMeta((exitCall[3] as { meta?: bigint[] }).meta)).toEqual({
+      swap: {
+        output: "USDC",
+        recipient: getAddress(RECIPIENT),
+        factory: getAddress(SWAP_TUPLE.swapEscrowFactory),
+        recoveryAddress: record.swapRecoveryAddress,
+        relayerTip: RELAYER_TIP,
+        nonce: record.swapNonce,
+      },
+    })
   })
 
-  it("persists the FPC cut and the confirm-time quote for the detail sheet", async () => {
+  it("rebuilds the records a rescan finds and skips the burns already stored", async () => {
+    localStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
+    )
+    const d = deps()
+    const known = await submitSponsoredWithdrawal(
+      d,
+      RECIPIENT,
+      "120",
+      vi.fn(),
+      undefined,
+      "USDC",
+      SWAP_COMMIT,
+    )
+    scannedEvents.mockReturnValue([
+      {
+        txHash: known.l2TxHash!,
+        blockNumber: 42,
+        l1Recipient: known.swapEscrow!,
+        amount: parseUnits("120", 18),
+      },
+      {
+        txHash: `0x${"0b".repeat(32)}`,
+        blockNumber: 50,
+        l1Recipient: known.swapEscrow!,
+        amount: parseUnits("60", 18),
+        swap: {
+          output: "USDC",
+          recipient: RECIPIENT,
+          factory: getAddress(SWAP_TUPLE.swapEscrowFactory),
+          recoveryAddress: known.swapRecoveryAddress!,
+          relayerTip: RELAYER_TIP,
+          nonce: known.swapNonce!,
+        },
+      },
+    ])
+
+    const rebuilt = await rescanWithdrawals(d.wallet, d.tokenService)
+
+    expect(rebuilt).toHaveLength(1)
+    expect(rebuilt[0]).toMatchObject({
+      l2TxHash: `0x${"0b".repeat(32)}`,
+      phase: "l2_mined",
+      amount: "60",
+      recipient: RECIPIENT,
+      swapEscrow: known.swapEscrow,
+      swapNonce: known.swapNonce,
+      swapRecoveryAddress: known.swapRecoveryAddress,
+      startTime: 1_234_000,
+      rebuilt: true,
+    })
+    expect(getWithdrawalStore().list()).toHaveLength(2)
+    // Memoized per page load: a second call is the same pass.
+    expect(await rescanWithdrawals(d.wallet, d.tokenService)).toBe(rebuilt)
+  })
+
+  it("persists the FPC cut and the confirm-time simulation for the detail sheet", async () => {
     const record = await submitSponsoredWithdrawal(
       deps(),
       RECIPIENT,
@@ -177,46 +314,43 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       vi.fn(),
       undefined,
       "ETH",
-      {
-        amountOut: parseUnits("0.5", 18),
-        decimals: 18,
-      },
+      { relayerTip: RELAYER_TIP, amountOut: parseUnits("0.5", 18), decimals: 18 },
     )
 
     const stored = getWithdrawalStore().get(record.localId)
     expect(stored?.swapFpcFundingCut).toBe("0") // the stubbed portal read
+    expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(stored?.swapEstimatedOut).toBe(parseUnits("0.5", 18).toString())
     expect(stored?.swapOutputDecimals).toBe(18)
   })
 
-  it("survives a missing quote — the swap fields land, the estimate stays unset", async () => {
-    const record = await submitSponsoredWithdrawal(
-      deps(),
-      RECIPIENT,
-      "120",
-      vi.fn(),
-      undefined,
-      "USDC",
-    )
-
-    const stored = getWithdrawalStore().get(record.localId)
-    expect(stored?.swapFpcFundingCut).toBe("0")
-    expect(stored?.swapEstimatedOut).toBeUndefined()
-    expect(stored?.swapOutputDecimals).toBeUndefined()
+  it("refuses a swap without a simulated tip, before any record exists", async () => {
+    await expect(
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC"),
+    ).rejects.toThrow(/Swap fee unavailable/)
+    expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
   it("fails before any record exists when the manifest names no factory", async () => {
     mockTuple.mockReturnValue({})
     await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "ETH"),
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "ETH", SWAP_COMMIT),
     ).rejects.toThrow(/swapEscrowFactory/)
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+
+  it("fails before any record exists while the wallet is locked — no signer, no escrow", async () => {
+    mockSecretKey.mockResolvedValueOnce(undefined as never)
+    await expect(
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC", SWAP_COMMIT),
+    ).rejects.toThrow(/Unlock your wallet/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
   it("fails before any record exists when the manifest names no broadcaster", async () => {
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, l2SipaBroadcaster: "" })
     await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDT"),
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDT", SWAP_COMMIT),
     ).rejects.toThrow(/l2SipaBroadcaster/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })

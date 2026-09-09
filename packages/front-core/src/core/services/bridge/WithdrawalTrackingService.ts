@@ -5,6 +5,15 @@
  *
  *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
  *
+ * A swap-on-withdraw has one more leg: the release funds a counterfactual escrow and a relayer
+ * runs the swap. The relayer is headless here too (it drops an operation whose `deployAndExecute` keeps
+ * reverting and says nothing), so the tracker watches the escrow through the injected
+ * `SwapEscrowReader`:
+ *
+ *   finalizing_l1 → swapping → done            (escrow emptied by the swap)
+ *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
+ *                            → recovered         (the user's recoverERC20 emptied it: the `SwapEscrowRecovered` log)
+ *
  * The hook (`useWithdrawFlow`) writes the pre-mine `submitting` row, submits the
  * burn, then `markMined` + `watch(record)` to arm this service. From there each
  * tick reads chain:
@@ -13,8 +22,10 @@
  *     failure),
  *   - poll `node.getTxReceipt` until the burn is proven-or-later (`isAtLeastProven`),
  *   - poll the injected `WithdrawalFinalizationReader.isSpent(withdrawalId)` — the
- *     authoritative L1 done-signal — then best-effort resolve the L1 tx hash for
- *     the explorer link.
+ *     authoritative L1 release signal — then best-effort resolve the L1 tx hash for
+ *     the explorer link,
+ *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deployAndExecute`
+ *     while it stays funded.
  *
  * `failed` is reachable from a pre-mine local error (owned by the hook /
  * `cancelByLocalId`), from a rejected/reverted paylink submission verified by its receipt,
@@ -37,6 +48,7 @@ import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 
 import {
   fetchWithdrawalsWithIds,
+  type SwapEscrowReader,
   type WithdrawalFinalizationReader,
   type WithdrawalPortalContext,
 } from "@obsidion/sdk"
@@ -44,6 +56,7 @@ import {
 import type { Hex } from "viem"
 
 import { WithdrawalStorage } from "./WithdrawalStorage"
+import { swapEscrowTarget } from "./swapEscrowArgs"
 import { withdrawalAmounts } from "./withdrawalAmounts"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
@@ -63,15 +76,23 @@ const DEFAULT_POLL_INTERVAL_MS = 20_000
  */
 export const WITHDRAWAL_DELAYED_THRESHOLD_MS = 60 * 60 * 1000
 
+/**
+ * How long a funded escrow may wait for a relayer before the user is offered to run the swap
+ * themselves. The relayer drops an operation after its retry budget (ten simulations at 30 s
+ * apart), so past this a swap nobody has run is one nobody will.
+ */
+export const SWAP_STUCK_THRESHOLD_MS = 5 * 60 * 1000
+
 /** Post-mine phases that keep advancing toward `done` (i.e. can be `delayed`). */
 const POST_MINE_NONTERMINAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
+  "swapping",
 ])
 
 function isTerminalPhase(phase: WithdrawalPhase): boolean {
-  return phase === "done" || phase === "failed"
+  return phase === "done" || phase === "recovered" || phase === "failed"
 }
 
 function isPostMineNonTerminal(phase: WithdrawalPhase): boolean {
@@ -121,6 +142,31 @@ export function canSelfFinalizeWithdrawal(
 }
 
 /**
+ * Whether the user may run a swap record's escrow themselves. `deployAndExecute` is permissionless and
+ * pays its caller the tip, so once the escrow has waited past `SWAP_STUCK_THRESHOLD_MS` with no
+ * relayer the user is the relayer. A record that cannot rebuild its escrow args has nothing to
+ * run.
+ */
+export function canSelfExecuteSwap(
+  record: WithdrawalRecord,
+  now: number = Date.now(),
+  thresholdMs: number = SWAP_STUCK_THRESHOLD_MS,
+): boolean {
+  return (
+    record.phase === "swapping" &&
+    swapEscrowTarget(record) !== undefined &&
+    // `swapExecuteTxHash` exists means a self-run is already in flight.
+    !record.swapExecuteTxHash &&
+    isWithdrawalDelayed(record, now, thresholdMs)
+  )
+}
+
+/** Whether the escrow's DAI can be signed back out: parked `recoverable`, with rebuildable args. */
+export function canRecoverSwap(record: WithdrawalRecord): boolean {
+  return record.phase === "recoverable" && swapEscrowTarget(record) !== undefined
+}
+
+/**
  * Structural view of the Aztec node the tracker needs. Widened to `AztecNode`
  * because `fetchWithdrawalsWithIds` requires the full node; the tracker itself
  * only calls `getTxReceipt` (+ hands the node to the derivation reader).
@@ -143,6 +189,11 @@ export interface WithdrawalTrackingServiceOptions {
    * reader, which is wrong for retired portals.
    */
   readerForDeployment?: (deployment: WithdrawalDeployment) => WithdrawalFinalizationReader
+  /**
+   * Escrow reads for swap records. Without one a swap record settles `done` at the release, the
+   * way a direct withdrawal does, and the swap leg goes unwatched.
+   */
+  swapEscrowReader?: SwapEscrowReader
   /** Poll cadence (ms). Defaults to 20s. */
   pollIntervalMs?: number
   /** Interval scheduler override for tests. Defaults to global setInterval. */
@@ -162,6 +213,7 @@ export class WithdrawalTrackingService {
   private finalizationReader: WithdrawalFinalizationReader
   private portalContext: WithdrawalPortalContext
   private readerForDeployment?: (deployment: WithdrawalDeployment) => WithdrawalFinalizationReader
+  private swapEscrowReader?: SwapEscrowReader
   /** Per-portal readers built from `readerForDeployment`. */
   private deploymentReaders = new Map<string, WithdrawalFinalizationReader>()
   private pollIntervalMs: number
@@ -178,6 +230,7 @@ export class WithdrawalTrackingService {
     this.finalizationReader = options.finalizationReader
     this.portalContext = options.portalContext
     this.readerForDeployment = options.readerForDeployment
+    this.swapEscrowReader = options.swapEscrowReader
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     this.scheduler = options.scheduler ?? {
       setInterval: (cb, ms) =>
@@ -457,12 +510,71 @@ export class WithdrawalTrackingService {
           this.recipientAmount(record),
         )
         .catch(() => undefined)
-      await this.store.patch(l2TxHash, {
-        phase: "done",
+      const released = await this.store.patch(l2TxHash, {
+        phase:
+          withdrawalRecipients(record).viaEscrow && this.swapEscrowReader ? "swapping" : "done",
+        phaseEnteredAt: this.now(),
         l1TxHash,
         error: undefined,
         reorgEpoch: record.reorgEpoch,
       })
+      if (released.phase === "swapping") await this.stepSwap(released)
+      return
+    }
+
+    if (record.phase === "swapping" || record.phase === "recoverable") {
+      await this.stepSwap(record)
+    }
+  }
+
+  /**
+   * The escrow leg of a swap record. The escrow's DAI is the ground truth: gone from a deployed
+   * escrow means the swap ran or the user's recovery did, and the logs tell the two apart; still
+   * there means nobody has run it, and a `deployAndExecute` simulation says whether anybody can.
+   */
+  private async stepSwap(record: WithdrawalRecord): Promise<void> {
+    const reader = this.swapEscrowReader
+    const target = swapEscrowTarget(record)
+    if (!reader || !record.swapEscrow) return
+    const l2TxHash = record.l2TxHash!
+    const [balance, deployed] = await Promise.all([
+      reader.daiBalance(record.swapEscrow),
+      reader.isDeployed(record.swapEscrow),
+    ])
+
+    if (balance === 0n) {
+      if (!deployed) return // release not indexed yet, or balance read raced it — defer
+      // A failed log read throws and the tick retries: read as "no log" it would misreport.
+      const factory = target?.factory ?? record.swapEscrowFactory
+      const [executed, recovered] = await Promise.all([
+        factory ? reader.executedTxHash(factory, record.swapEscrow) : undefined,
+        reader.recoveredTxHash(record.swapEscrow),
+      ])
+      if (recovered && !executed) {
+        await this.store.patch(l2TxHash, {
+          phase: "recovered",
+          recoveryTxHash: recovered.txHash,
+          recoveryTarget: recovered.target,
+          reorgEpoch: record.reorgEpoch,
+        })
+        return
+      }
+      await this.store.patch(l2TxHash, {
+        phase: "done",
+        swapExecuteTxHash: executed ?? record.swapExecuteTxHash,
+        reorgEpoch: record.reorgEpoch,
+      })
+      return
+    }
+
+    // Funded. Without rebuildable args nothing can be simulated: the record waits on a relayer.
+    if (!target) return
+    const fillable = await reader.deploySimulates(target.factory, target.args)
+    if (!fillable && record.phase === "swapping") {
+      await this.advancePhase(record, "recoverable")
+    } else if (fillable && record.phase === "recoverable") {
+      // The route can fill again (the pool price moved back): let a relayer or the user run it.
+      await this.advancePhase(record, "swapping")
     }
   }
 

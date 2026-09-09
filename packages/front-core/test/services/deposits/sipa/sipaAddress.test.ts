@@ -4,7 +4,7 @@
  *  1. the derivation matches an independent viem reconstruction of the OZ 5.6.1
  *     clone init code (a different code path from the Buffer assembly under test),
  *  2. (LIVE_OXIDE=1) the derivation matches the deployed `Registry.predictSIPA`
- *     on Sepolia, using that Registry's own `depositSIPAImplementation()` and the
+ *     on Sepolia, using that factory's own `implementationFor` and the
  *     deposit intentHash — deployer = the Registry. The local-Solidity equivalent
  *     runs in `sipaAddress.anvil.test.ts`.
  */
@@ -22,7 +22,7 @@ import {
 } from "viem"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
-import { predictSIPA } from "@obsidion/sdk"
+import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
 import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 
 const INPUTS = {
@@ -34,8 +34,6 @@ const INPUTS = {
   ),
   recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
   rollupVersion: 4127419662n,
-  depositPool: EthAddress.fromString("0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"),
-  depositFeeStore: EthAddress.fromString("0x6f94c6c6014199ae899e086ec75b6a2245371ce3"),
   resweepable: false,
 }
 
@@ -56,17 +54,12 @@ function cloneInitCode(implementation: EthAddress, args: Hex): Hex {
 }
 
 function abiEncodedArgs(inputs: typeof INPUTS): Hex {
-  return encodeAbiParameters(
-    parseAbiParameters("bytes32, address, uint256, address, address, bool"),
-    [
-      `0x${inputs.intentHash.toString("hex")}`,
-      inputs.recoveryAddress.toString() as `0x${string}`,
-      inputs.rollupVersion,
-      inputs.depositPool.toString() as `0x${string}`,
-      inputs.depositFeeStore.toString() as `0x${string}`,
-      inputs.resweepable,
-    ],
-  )
+  return encodeAbiParameters(parseAbiParameters("bytes32, address, uint256, bool"), [
+    `0x${inputs.intentHash.toString("hex")}`,
+    inputs.recoveryAddress.toString() as `0x${string}`,
+    inputs.rollupVersion,
+    inputs.resweepable,
+  ])
 }
 
 describe("computeSIPAAddress (ERC-1167 clone)", () => {
@@ -102,46 +95,65 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
       }).toString(),
     ).not.toBe(base)
   })
+
+  /**
+   * Two sandbox generations of one rollup version, from a real portal roll: same factory, same
+   * rollup version, same intent — only the implementation differs, and the two SIPAs are different
+   * addresses. `SIPAFactory` keeps one forward pointer per rollup version and the later blessing
+   * overwrites it, so a retired generation's SIPA is reachable only through the implementation that
+   * generation published. GENERATION_A's address is the one that held the deposit; deriving the
+   * same note against GENERATION_C's implementation reads an address nothing was ever sent to.
+   */
+  it("puts one rollup version's two generations at different addresses", () => {
+    const rolled = {
+      ...INPUTS,
+      sipaFactory: EthAddress.fromString("0x9d4454b023096f34b160d6b654540c56a1f81688"),
+      intentHash: Buffer.from(
+        "c493a14e74c21b283959e52d05f602454837493ccf9d0416f161e5baeefaa2cf",
+        "hex",
+      ),
+      recoveryAddress: EthAddress.fromString("0xe118d9d8866ca6bfa5abc6301a74857ba854baf1"),
+      rollupVersion: 3685977955n,
+      resweepable: true,
+    }
+    const generationA = EthAddress.fromString("0x7969c5ed335650692bc04293b07f5bf2e7a673c0")
+    const generationC = EthAddress.fromString("0x02df3a3f960393f5b349e40a599feda91a7cc1a7")
+
+    expect(computeSIPAAddress({ ...rolled, implementation: generationA }).toString()).toBe(
+      "0x18910ce5ac36eb3a6e65a9605ac2602fdc879bc1",
+    )
+    expect(computeSIPAAddress({ ...rolled, implementation: generationC }).toString()).toBe(
+      "0x8c9c6e8134ce978f753dc22597b8bd80f11fb498",
+    )
+  })
 })
 
 const LIVE_MANIFEST_URL =
   process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
 const LIVE_PORTAL = process.env.OXIDE_PORTAL
 
-const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
-  {
-    type: "function",
-    name: "depositSIPAImplementation",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [{ type: "address" }],
-  },
-] as const
-
 describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => {
   it("offline derivation equals the deployed SIPAFactory.predictSIPA", async () => {
     if (!LIVE_PORTAL) throw new Error("LIVE_OXIDE=1 needs OXIDE_PORTAL")
     const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
     const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
-    if (!tuple.sipaFactory || !tuple.pool || !tuple.depositFeeStore) {
+    if (!tuple.sipaFactory || !tuple.pool) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
     const client = createPublicClient({
       transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
     }) as PublicClient
 
-    const implementation = await client.readContract({
-      address: tuple.sipaFactory as `0x${string}`,
-      abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
-      functionName: "depositSIPAImplementation",
-    })
+    const implementation = await readDepositSIPAImplementation(
+      client,
+      tuple.sipaFactory as `0x${string}`,
+      tuple.pool as `0x${string}`,
+    )
     const inputs = {
       ...INPUTS,
       sipaFactory: EthAddress.fromString(tuple.sipaFactory),
       implementation: EthAddress.fromString(implementation),
       rollupVersion: BigInt(tuple.rollupVersion),
-      depositPool: EthAddress.fromString(tuple.pool),
-      depositFeeStore: EthAddress.fromString(tuple.depositFeeStore),
     }
     const onChain = await predictSIPA(
       client as never,
@@ -150,8 +162,6 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
       `0x${inputs.intentHash.toString("hex")}` as never,
       inputs.recoveryAddress.toString() as never,
       inputs.rollupVersion,
-      tuple.pool as never,
-      tuple.depositFeeStore as never,
       inputs.resweepable,
     )
     expect(computeSIPAAddress(inputs).toString()).toBe(onChain.toLowerCase())

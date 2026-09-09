@@ -10,6 +10,8 @@ import type { Hex } from "viem"
 
 const h = vi.hoisted(() => ({
   copied: [] as string[],
+  reusePasskeyAccount: vi.fn(),
+  manualRegistrationSweep: vi.fn(),
 }))
 
 vi.mock("../src/config/env", () => ({
@@ -34,9 +36,33 @@ vi.mock("../src/ui/hooks", () => ({
     copy: (text: string) => h.copied.push(text),
   }),
 }))
+vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
+  reusePasskeyAccount: h.reusePasskeyAccount,
+}))
+vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/registrationSweep")>()),
+  manualRegistrationSweep: h.manualRegistrationSweep,
+}))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
+  NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  PrimaryGradientButton: ({
+    title,
+    testId,
+    onClick,
+  }: {
+    title: string
+    testId?: string
+    onClick?: () => void
+  }) => (
+    <button data-testid={testId} onClick={onClick}>
+      {title}
+    </button>
+  ),
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
   TopNavIconButton: ({ onClick }: { onClick?: () => void }) => <button onClick={onClick}>x</button>,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value?: React.ReactNode }) => (
@@ -64,7 +90,6 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     l2Address: `0x${"22".repeat(32)}` as Hex,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
-    beneficiaryId: 1,
     depositToken: TOKEN as Hex,
     broadcast: true,
     phase: "awaiting_deposit",
@@ -77,6 +102,8 @@ let root: Root
 
 beforeEach(() => {
   h.copied.length = 0
+  h.reusePasskeyAccount.mockReset()
+  h.manualRegistrationSweep.mockReset().mockResolvedValue(`0x${"5e".repeat(32)}`)
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -187,6 +214,63 @@ describe("RegistrationDepositDetailModal", () => {
     expect(rowText("Registration fee")).toContain("1 DAI")
     expect(rowText("Deposit fee")).toContain("0.25 DAI")
     expect(container.textContent).toContain("+9.75 DAI")
+  })
+
+  const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
+  type Gate = () => Promise<void>
+  const gatedRecovery = (then: () => unknown) =>
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+        await gate()
+        return then()
+      },
+    )
+
+  it("the manual sweep holds at the phone steps until Continue", async () => {
+    gatedRecovery(() => ({ secretKey: "0x1" }))
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    await flush()
+    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
+    expect(byTestId("phone-steps")).toBeNull()
+  })
+
+  it("a policy refusal on the manual sweep renders in place with a retry", async () => {
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    gatedRecovery(() => {
+      throw new PhoneRequiredError()
+    })
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(byTestId("manual-sweep-refused")?.dataset.reason).toBe("PhoneRequiredError")
+    expect(byTestId("manual-sweep-error")).toBeNull()
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+    await act(async () => byTestId("manual-sweep-retry")!.click())
+    await flush()
+    expect(byTestId("phone-steps")).not.toBeNull()
+  })
+
+  it("a refusal another attempt cannot fix hides the sweep link and offers no retry", async () => {
+    const { RotatedCredentialError } = await import("@obsidion/passkey-web")
+    gatedRecovery(() => {
+      throw new RotatedCredentialError()
+    })
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(byTestId("manual-sweep-refused")?.dataset.reason).toBe("RotatedCredentialError")
+    expect(byTestId("manual-sweep-retry")).toBeNull()
+    expect(byTestId("manual-sweep")).toBeNull()
   })
 
   it("keeps the copyable address row but no QR once the deposit is in", () => {

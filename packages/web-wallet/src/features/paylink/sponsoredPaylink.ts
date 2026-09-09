@@ -37,6 +37,7 @@ import {
   ZKJWT_VKEY_HASH,
   WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   parseEscrowAmount,
   PaylinkWindowClosedError,
@@ -56,11 +57,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import {
-  findHistoricTuple,
-  historicSponsorTargets,
-  historicTokenContext,
-} from "../migration/historicTokenContext"
+import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
@@ -450,8 +447,8 @@ async function createSponsoredLinkFlow(
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
-  // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
-  // ceremony that unlocks it runs too late to help. Fail before any funds move.
+  // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
+  // too late to help. Fail before any funds move.
   const masterSecret = await getAuthService().getSecretKey()
   if (!masterSecret) throw new Error("wallet is locked — unlock before creating a paylink")
 
@@ -779,13 +776,14 @@ export function recoverSponsoredLink(
 
 /**
  * The escrow refunds the token baked into its note. For a link created on a retired deployment
- * that is the historic l2Token, so the refund runs through that tuple's token service, TEE signer,
- * and FPC; a row without a token, on the current token, or on a delisted one keeps the live deps.
+ * that is the historic l2Token, so the refund runs through that generation's token service, TEE
+ * signer and ClaimFPC; a row without a token, on the current token, or on a delisted one keeps the
+ * live deps.
  */
 export async function refundDepsForRow(
   deps: SponsoredPaylinkDeps,
   row: PaylinkTransaction | null,
-): Promise<{ deps: SponsoredPaylinkDeps; sponsorTargets?: AztecAddress[] }> {
+): Promise<{ deps: SponsoredPaylinkDeps; tuple?: OxideEnvTuple }> {
   const tokenAddress = row?.tokenAddress
   const current = deps.tokenService.tokenAddressOrNull?.toString()
   if (!tokenAddress || !current || tokenAddress.toLowerCase() === current.toLowerCase()) {
@@ -799,7 +797,7 @@ export async function refundDepsForRow(
     return { deps }
   }
   const context = await historicTokenContext(deps.wallet, deps.account, historic)
-  return { deps: { ...deps, ...context }, sponsorTargets: historicSponsorTargets(historic) }
+  return { deps: { ...deps, ...context }, tuple: historic }
 }
 
 async function recoverSponsoredLinkFlow(
@@ -818,9 +816,9 @@ async function recoverSponsoredLinkFlow(
     creatorRowFor(fragment),
     latestChainSeconds(liveDeps.wallet.node),
   ])
-  const { deps, sponsorTargets } = await refundDepsForRow(liveDeps, row)
+  const { deps, tuple } = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { targets: sponsorTargets })
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()

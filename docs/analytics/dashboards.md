@@ -1,5 +1,7 @@
 # Web-wallet usage metrics — dashboards and views
 
+Environment setup and release procedure: [Metrics environments](./environments.md). The existing project and all pre-release events belong to staging; production uses a separate project.
+
 The reporting layer for the wallet-first usage metrics (ULT-733, closing the ULT-719 gaps). Every
 measurable outcome in ULT-719 maps to a named PostHog dashboard panel or a gated Postgres view. The
 data flows: the wallet emits allowlisted events to zkmoney-api, zkmoney-api dual-writes to PostHog
@@ -55,6 +57,7 @@ shown/funded/swept laps latch per registration, so multiple surfaces and reloads
 | Funding lap             | Trends, avg `duration_ms` on funded (shown→funded) and swept (funded→swept, the relayer-latency ops lap)                                                                        | `registration_deposit_funded`, `registration_deposit_swept`                                                                 |
 | Lapsed reservations     | Trends, breakdown by `phase` — reservations that hit their deadline unfunded, previously completely silent                                                                      | `registration_lapsed`                                                                                                       |
 | Registration failures   | Trends, breakdown by `code`, filtered `action` in (`registration_deposit`, `admission_check`) — includes `reservation_lapsed`, `deposit_below_minimum`, `admission_unreachable` | `action_failed`                                                                                                             |
+| Passkey refusals        | Trends, breakdown by `code`, filtered `action` in (`enter`, `enter_passkey`, `create_account`, `identity:unlock`, `pending_retry`, `registration_deposit`, `deposit:self-sweep`, `deposit:recover`) — the web passkey policy's refusals: `passkey_wrong_device`, `passkey_device_bound`, `passkey_no_key_material`, `passkey_no_wallet`, `passkey_unsupported_provider`, `passkey_phone_unreachable` | `action_failed`                                                                                                             |
 
 ### 2. Send (contact send + pay-a-request)
 

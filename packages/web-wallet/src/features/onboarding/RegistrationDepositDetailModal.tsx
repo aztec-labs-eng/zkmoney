@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
 import { useAztecContext, useScreener, type PendingRegistrationRecord } from "@obsidion/front-core"
@@ -20,6 +21,10 @@ import {
 } from "../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { PhoneSteps } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
@@ -98,83 +103,81 @@ export function RegistrationDepositDetailModal({
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const sweepTxHash = useSweepTx(record)
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 8,
-          }}
-        >
-          <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            Registration deposit
-          </span>
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-        </div>
-        <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
-          <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
-            <StatusBadge label={status.label} badgeStyle={status.badge} />
-          </div>
-        </div>
-        <ConfirmationSheetDetailRow label="Name" value={`${record.tag}.zk.money`} />
-        <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
-        {record.fundedAt !== undefined && (
-          <ConfirmationSheetDetailRow label="Deposit seen" value={whenLabel(record.fundedAt)} />
-        )}
-        {record.sweptAt !== undefined && (
-          <ConfirmationSheetDetailRow label="Swept" value={whenLabel(record.sweptAt)} />
-        )}
-        <ConfirmationSheetDetailRow
-          label="Deposited"
-          value={deposited ?? amount.replace(/^\+/, "")}
-        />
-        <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
-        {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
-        {terms && terms.deadline > 0 && (
-          <ConfirmationSheetDetailRow
-            label="Reserved until"
-            value={whenLabel(terms.deadline * 1000)}
-          />
-        )}
-        <ConfirmationSheetDetailRow
-          label="Deposit address"
-          value={<CopyableValue text={record.sipaAddress} />}
-        />
-        {/* Where the funds came from identifies the deposit, so both rows hold their place
-            until the Transfer log read lands. */}
-        {funding ? (
-          <AddressRow label="Funder" address={funding.from} />
-        ) : (
-          <DetectingRow label="Funder" />
-        )}
-        {fundingTxHash ? (
-          <HashRow label="Funding transaction" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
-        ) : (
-          <DetectingRow label="Funding transaction" />
-        )}
-        {sweepTxHash && (
-          <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
-        )}
-        {pay && (
-          <div style={{ marginTop: 16 }}>
-            <DepositAddressRow address={record.sipaAddress as Address} />
-            <DepositQrBlock
-              address={record.sipaAddress as Address}
-              token={pay.token}
-              chainId={pay.chainId}
-              total={pay.total}
-            />
-          </div>
-        )}
-        <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
-          The sweep registers the name and bridges what is left after the fee into this wallet.
-        </p>
-        {canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
+    <Modal variant="bare" label="Registration deposit details" onClose={onClose}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 8,
+        }}
+      >
+        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
+          Registration deposit
+        </span>
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-    </div>
+      <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
+        <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
+        <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
+          <StatusBadge label={status.label} badgeStyle={status.badge} />
+        </div>
+      </div>
+      <ConfirmationSheetDetailRow label="Name" value={`${record.tag}.zk.money`} />
+      <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
+      {record.fundedAt !== undefined && (
+        <ConfirmationSheetDetailRow label="Deposit seen" value={whenLabel(record.fundedAt)} />
+      )}
+      {record.sweptAt !== undefined && (
+        <ConfirmationSheetDetailRow label="Swept" value={whenLabel(record.sweptAt)} />
+      )}
+      <ConfirmationSheetDetailRow
+        label="Deposited"
+        value={deposited ?? amount.replace(/^\+/, "")}
+      />
+      <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
+      {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
+      {terms && terms.deadline > 0 && (
+        <ConfirmationSheetDetailRow
+          label="Reserved until"
+          value={whenLabel(terms.deadline * 1000)}
+        />
+      )}
+      <ConfirmationSheetDetailRow
+        label="Deposit address"
+        value={<CopyableValue text={record.sipaAddress} />}
+      />
+      {/* Where the funds came from identifies the deposit, so both rows hold their place
+          until the Transfer log read lands. */}
+      {funding ? (
+        <AddressRow label="Funder" address={funding.from} />
+      ) : (
+        <DetectingRow label="Funder" />
+      )}
+      {fundingTxHash ? (
+        <HashRow label="Funding transaction" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+      ) : (
+        <DetectingRow label="Funding transaction" />
+      )}
+      {sweepTxHash && (
+        <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
+      )}
+      {pay && (
+        <div style={{ marginTop: 16 }}>
+          <DepositAddressRow address={record.sipaAddress as Address} />
+          <DepositQrBlock
+            address={record.sipaAddress as Address}
+            token={pay.token}
+            chainId={pay.chainId}
+            total={pay.total}
+          />
+        </div>
+      )}
+      <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
+        The sweep registers the name and bridges what is left after the fee into this wallet.
+      </p>
+      {canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
+    </Modal>
   )
 }
 
@@ -191,15 +194,18 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
 function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
+  const [refusal, setRefusal] = useState<RefusalState>()
   const busy = stage !== "idle" && stage !== "destination"
 
   const run = async () => {
     setError(undefined)
     setNotice(undefined)
+    setRefusal(undefined)
     if (isDesktopL1SubmitActive() && stage !== "destination") {
       setStage("destination")
       return
@@ -210,7 +216,7 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
     }
     try {
       setStage("passkey")
-      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address)
+      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
@@ -224,9 +230,24 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
       setStage("idle")
     } catch (err) {
       setStage("idle")
+      if (isGateCancelled(err)) return
       fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
+      if (isPasskeyPolicyError(err)) {
+        setRefusal({ name: err.name, message: err.message })
+        return
+      }
       setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
     }
+  }
+
+  if (gateState.kind === "awaiting-action") {
+    return (
+      <PhoneSteps
+        onContinue={() => gateState.proceed()}
+        onCancel={cancelGate}
+        reach={gateState.reach}
+      />
+    )
   }
 
   return (
@@ -239,21 +260,33 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
           onChange={(e) => setDestination(e.target.value)}
         />
       )}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit-actions__link"
-        onClick={() => void run()}
-        disabled={busy || (stage === "destination" && !destination)}
-      >
-        {busy
-          ? stage === "passkey"
-            ? notice ?? "Confirm your passkey…"
-            : SWEEP_STAGE_LABELS[stage as L1ExitStage]
-          : "Sweep manually"}
-      </button>
+      {!refusal && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit-actions__link"
+          data-testid="manual-sweep"
+          onClick={() => void run()}
+          disabled={busy || (stage === "destination" && !destination)}
+        >
+          {busy
+            ? stage === "passkey"
+              ? notice ?? "Confirm your passkey…"
+              : SWEEP_STAGE_LABELS[stage as L1ExitStage]
+            : "Sweep manually"}
+        </button>
+      )}
+      {refusal && (
+        <PasskeyRefusal
+          error={refusal}
+          onRetry={() => void run()}
+          testId="manual-sweep-refused"
+          retryTestId="manual-sweep-retry"
+        />
+      )}
       {error && (
         <p
           className="zkm-type-body-sm"
+          data-testid="manual-sweep-error"
           style={{ color: "var(--accent-red, #e5484d)", marginTop: 6 }}
         >
           {error}

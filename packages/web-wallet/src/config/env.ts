@@ -1,8 +1,10 @@
 import { Network } from "@obsidion/sdk"
+import { admissionGateFrom, campaignOriginFrom } from "./campaignOrigin"
 import {
   resolveWalletProfile,
   type ConfigProfileErrorCode,
   type WalletProfileBoot,
+  type ResolveWalletProfileInput,
 } from "@obsidion/config-client"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
@@ -48,11 +50,16 @@ export type WebWalletConfig = {
   claimFpcAddress?: string
   accountServiceUrl: string
   /**
-   * Launch-campaign API base for the admission check at wallet entry
-   * (/api/admission/verify, bootstrap-key signed). Empty disables the gate —
-   * every passkey enters, for sandbox and self-hosted setups with no campaign.
+   * Launch-campaign API base: the admission verify call, the hand-off anchor tier, and (as an
+   * origin) the one sender the bridge page accepts material from. Empty means no campaign, for
+   * sandbox and self-hosted setups.
    */
   campaignUrl: string
+  /**
+   * Whether wallet entry asks the campaign for admission (`VITE_ADMISSION_GATE=true`). Off, every
+   * passkey enters; on, the config refuses to load without a campaign to ask.
+   */
+  admissionGate: boolean
   /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
@@ -241,6 +248,13 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
 /** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
 export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
 
+/** The campaign URL as baked, once its origin has passed the bridge's rule (see campaignOrigin.ts). */
+function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
+  const url = env.VITE_CAMPAIGN_URL ?? ""
+  campaignOriginFrom(url)
+  return url
+}
+
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
   runtime: RuntimeEndpoints = runtimeEndpoints(),
@@ -270,7 +284,8 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
-    campaignUrl: env.VITE_CAMPAIGN_URL ?? "",
+    campaignUrl: resolveCampaignUrl(env),
+    admissionGate: admissionGateFrom(env),
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
@@ -281,6 +296,13 @@ export function loadConfig(
 }
 
 let cached: WebWalletConfig | undefined
+
+type LiveProfileRequest = Pick<
+  ResolveWalletProfileInput,
+  "profileUrl" | "expectedProfileId" | "expectedZkJwtVkeyHash"
+> & { network: Network }
+
+let liveProfileRequest: LiveProfileRequest | undefined
 
 /**
  * The process-wide config, seeded by `resolveBootConfig` once the profile has supplied the oxide
@@ -382,11 +404,14 @@ export async function resolveBootConfig(
   // resolveWalletProfile needs the network before any config is built.
   const network = resolveNetwork(env)
 
-  const boot: WalletProfileBoot = await resolveWalletProfile({
+  const request: LiveProfileRequest = {
     profileUrl,
     expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
     network,
     expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
+  }
+  const boot: WalletProfileBoot = await resolveWalletProfile({
+    ...request,
     bakedProfile: input.bakedProfile,
     fetchImpl: input.fetchImpl,
     now: input.now,
@@ -417,7 +442,7 @@ export async function resolveBootConfig(
   const runtime = input.runtime ?? runtimeEndpoints()
   const base = loadConfig(env, runtime)
   const merged = mergeProfileConfig(env, base, boot, runtime)
-  return seed({
+  return seed(request, {
     config: merged,
     contractServiceOptions: {
       source: "profile",
@@ -432,9 +457,21 @@ export async function resolveBootConfig(
   })
 }
 
-function seed(boot: WebBootConfig): WebBootConfig {
+function seed(request: LiveProfileRequest, boot: WebBootConfig): WebBootConfig {
   cached = boot.config
+  liveProfileRequest = request
   return boot
+}
+
+export async function fetchLiveProfilePortal(fetchImpl?: typeof fetch): Promise<string> {
+  if (!liveProfileRequest) {
+    throw new Error(
+      "fetchLiveProfilePortal() before resolveBootConfig() — no profile request exists until the " +
+        "wallet has booted from one.",
+    )
+  }
+  const live = await resolveWalletProfile({ ...liveProfileRequest, fetchImpl })
+  return assertProfilePolicy(live, liveProfileRequest.network).portal
 }
 
 /**

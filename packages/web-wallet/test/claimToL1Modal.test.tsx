@@ -40,7 +40,7 @@ vi.mock("../src/ui/screening", () => ({
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
-vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({ WITHDRAW_TIP_DISPLAY: "0.1" }))
+vi.mock("../src/features/withdraw/withdrawQuote", () => ({ WITHDRAW_TIP_DISPLAY: "0.1" }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: () => {} }))
 vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))

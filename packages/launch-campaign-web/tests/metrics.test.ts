@@ -25,6 +25,16 @@ describe("metricsBaseUrl", () => {
     expect(metricsBaseUrl()).toBe("https://wallet.staging.zk.money/svc/usage")
   })
 
+  it("requires the explicit production metrics target, independent of Vite build mode", () => {
+    vi.stubEnv("DEV", false)
+    vi.stubEnv("VITE_CAMPAIGN_ENV", "prod")
+    expect(metricsBaseUrl()).toBe("https://wallet.staging.zk.money/svc/usage")
+    vi.stubEnv("VITE_METRICS_ENVIRONMENT", "production")
+    expect(metricsBaseUrl()).toBe("https://wallet.zk.money/svc/usage")
+    vi.stubEnv("DEV", true)
+    expect(metricsBaseUrl()).toBe("https://wallet.staging.zk.money/svc/usage")
+  })
+
   it("honours the explicit override, trailing slash stripped", () => {
     vi.stubEnv("VITE_ZKMONEY_API_URL", "http://localhost:5173/svc/usage/")
     expect(metricsBaseUrl()).toBe("http://localhost:5173/svc/usage")

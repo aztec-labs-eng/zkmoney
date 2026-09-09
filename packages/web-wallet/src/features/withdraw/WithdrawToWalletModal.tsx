@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
@@ -15,18 +16,23 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { shortAddr, usd, usdFigure } from "../../ui/format"
+import { amountError, floorToCents, parseAmount, shortAddr, usd, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
-import { useSwapMinimumAtomic, useWithdrawalQuote, WithdrawalEstimate } from "./withdrawQuote"
+import {
+  swapFloorAtomic,
+  SwapFeeNote,
+  useSwapSimulation,
+  WithdrawalEstimate,
+  withdrawalFeeDisplay,
+  WITHDRAW_TIP_DISPLAY,
+} from "./withdrawQuote"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-
-export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -95,41 +101,50 @@ export function WithdrawToWalletModal({
   }, [phase, handOff])
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
-  const parsed = Number.parseFloat(amount)
-  // A swap route must also leave the escrow something to swap once the tips and the portal's FPC cut
-  // come out, or the plan throws at submit. That floor is per-deployment, so it comes off the
-  // manifest; the flat $1 stays the direct route's own minimum.
-  const swapMinimumAtomic = useSwapMinimumAtomic(receiveAsset)
-  const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
+  const parsed = parseAmount(amount)
+  const receiveOption = withdrawalReceiveAsset(receiveAsset)
   // The typed amount is what lands; the burn is that plus the tip the portal pays the finalizer.
   // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject —
   // and it gates the exact-units comparison below, which would otherwise throw on bad input.
   const charged = chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS)
-  const valid =
-    charged !== undefined && parsed >= 1 && parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic
-  const quote = useWithdrawalQuote({
+  // The burn is `charged`, and the simulation nets the processor tip off its own input — so
+  // simulating the typed amount would subtract that tip a second time and under-state every estimate.
+  const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  const quote = useSwapSimulation({
     receiveAsset,
-    // The burn is `charged`, and the quote nets the processor tip off its own input — so quoting
-    // the typed amount would subtract that tip a second time and under-state every estimate.
-    amountDisplay: charged ?? amount,
-    amountInDecimals: walletAsset?.decimals ?? DEFAULT_DECIMALS,
-    enabled: valid,
+    amountAtomic: chargedAtomic,
+    recipient,
     network: getConfig().network,
   })
+  // A swap route must also leave the escrow something to swap once the tips and the portal's FPC cut
+  // come out, or the plan throws at submit. That floor is priced live, off the relayer's simulated
+  // gas; the flat $1 stays the direct route's own minimum. A swap the simulation cannot price has no
+  // tip to commit to, so it never validates.
+  const swapMinimumAtomic = swapFloorAtomic(quote)
+  const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
+  const swapPriced = receiveOption.direct || quote.fee !== undefined
+  const valid =
+    charged !== undefined &&
+    parsed >= 1 &&
+    parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic &&
+    swapPriced
+  // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
+  const swapCommit =
+    !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
+      ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
+      : undefined
+  const confirmable = receiveOption.direct || swapCommit !== undefined
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent =
     assetsLoaded &&
     valid &&
     parseUnits(charged, DEFAULT_DECIMALS) > (walletAsset?.balanceAtomic ?? 0n)
   const maxAmount = walletAsset
-    ? formatUnits(
-        bigIntMax(walletAsset.balanceAtomic - WITHDRAW_PROCESSOR_TIP, 0n),
-        DEFAULT_DECIMALS,
-      )
+    ? floorToCents(bigIntMax(walletAsset.balanceAtomic - WITHDRAW_PROCESSOR_TIP, 0n), DEFAULT_DECIMALS)
     : "0"
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
-  const receiveOption = withdrawalReceiveAsset(receiveAsset)
+  const feeDisplay = withdrawalFeeDisplay(receiveAsset, quote)
 
   const run = async () => {
     if (!valid) return
@@ -159,10 +174,7 @@ export function WithdrawToWalletModal({
         },
         walletName,
         receiveAsset,
-        // Only a real swap quote is worth persisting — the direct route's "quote" is the input.
-        !receiveOption.direct && quote.status === "ready"
-          ? { amountOut: quote.amountOut, decimals: quote.decimals }
-          : undefined,
+        swapCommit,
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
@@ -225,19 +237,17 @@ export function WithdrawToWalletModal({
           <b>{valid ? usd(parsed) : "$--"}</b>
         </div>
       )}
-      {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip), so the swap
-          route shows it whole; only the processor tip is added on top of the typed amount, the
-          rest comes out of it before the swap. */}
+      {/* Only the processor tip is added on top of the typed amount; a swap route's remaining fees
+          come out of the burn, so its figure carries no leading plus. */}
       <div className="ww-deposit__fact">
         <span>Fee</span>
         <b>
-          {receiveOption.direct
-            ? `+${usdFigure(WITHDRAW_TIP_DISPLAY)}`
-            : swapMinimumAtomic > 0n
-            ? usdFigure(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS))
-            : "$--"}
+          {feeDisplay === undefined
+            ? "$--"
+            : `${receiveOption.direct ? "+" : ""}${usdFigure(feeDisplay)}`}
         </b>
       </div>
+      {!receiveOption.direct && <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />}
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
         <span>Total</span>
@@ -247,106 +257,107 @@ export function WithdrawToWalletModal({
   )
 
   return (
-    <div className="ww-modal-overlay" onClick={dismiss}>
-      <div className="ww-modal ww-deposit-warning ww-fund" onClick={(e) => e.stopPropagation()}>
-        {phase !== "working" && (
-          <>
-            <div className="ww-deposit-warning__close">
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
-            </div>
-            <span className="ww-deposit__connect-icon">
-              <Icon name="tray-withdraw" size={24} color="#fff" />
-            </span>
-            <div>
-              <GradientText size={24} weight={700}>
-                Withdraw
-              </GradientText>
-              <div className="ww-fund__addr">{destination}</div>
-            </div>
-          </>
-        )}
+    <Modal variant="bare" label="Withdraw" className="ww-deposit-warning ww-fund" onClose={phase === "working" ? undefined : onClose}>
+      {phase !== "working" && (
+        <>
+          <div className="ww-deposit-warning__close">
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+          </div>
+          <span className="ww-deposit__connect-icon">
+            <Icon name="tray-withdraw" size={24} color="#fff" />
+          </span>
+          <div>
+            <GradientText size={24} weight={700}>
+              Withdraw
+            </GradientText>
+            <div className="ww-fund__addr">{destination}</div>
+          </div>
+        </>
+      )}
 
-        {phase === "amount" && (
-          <>
-            <div className="ww-fund__fields">
-              <span className="ww-fund__label ww-withdraw__amount-label">
-                Amount
-                <span>
-                  Available: <b>${walletBalance}</b>
-                </span>
+      {phase === "amount" && (
+        <>
+          <div className="ww-fund__fields">
+            <span className="ww-fund__label ww-withdraw__amount-label">
+              Amount
+              <span>
+                Available: <b>${walletBalance}</b>
               </span>
-              <label className="ww-deposit__input ww-fund__amount">
-                <span>
-                  <input
-                    inputMode="decimal"
-                    autoFocus
-                    placeholder={`Minimum ${usdFigure(String(minimum))}`}
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                  <small>${valid ? parsed : 0}</small>
-                </span>
-                <span className="ww-withdraw__amount-side">
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-withdraw__paste"
-                    onClick={() => walletAsset && setAmount(maxAmount)}
-                  >
-                    MAX
-                  </button>
-                  <span className="ww-deposit__pill">{symbol}</span>
-                </span>
-              </label>
-              {overspent && <span className="ww-pay__error">Balance not enough</span>}
-              {breakdown}
-              {!cleared && (
-                <ScreeningNotice
-                  verdict={verdict}
-                  checkingCopy="Checking address…"
-                  blockedFallback="This address can't receive withdrawals."
-                  errorCopy="Couldn't verify this address."
-                  onRetry={rescreen}
+            </span>
+            <label className="ww-deposit__input ww-fund__amount">
+              <span>
+                <input
+                  aria-label="Amount"
+                  inputMode="decimal"
+                  autoFocus
+                  data-autofocus
+                  placeholder={`Minimum ${usdFigure(String(minimum))}`}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
                 />
-              )}
-            </div>
-            <PrimaryGradientButton
-              title="Withdraw money"
-              isDisabled={!valid || overspent || !cleared}
-              onClick={() => setPhase("confirm")}
-              style={{ width: "100%", height: 48 }}
-            />
-          </>
-        )}
-
-        {phase === "confirm" && (
-          <>
-            <div className="ww-fund__fields">
-              {breakdown}
-              {/* Reachable when the balance lands after continue — the CTA is dead without this. */}
-              {overspent && <span className="ww-pay__error">Balance not enough</span>}
-            </div>
-            <PrimaryGradientButton
-              title={ready ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!ready || !valid || overspent}
-              onClick={run}
-              style={{ width: "100%", height: 48 }}
-            />
-          </>
-        )}
-
-        {phase === "working" && (
-          <PayWorking
-            beat={beat}
-            onCancel={
-              stage === "building"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
+                <small>${valid ? parsed : 0}</small>
+              </span>
+              <span className="ww-withdraw__amount-side">
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-withdraw__paste"
+                  onClick={() => walletAsset && setAmount(maxAmount)}
+                >
+                  MAX
+                </button>
+                <span className="ww-deposit__pill">{symbol}</span>
+              </span>
+            </label>
+            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
+            {breakdown}
+            {!cleared && (
+              <ScreeningNotice
+                verdict={verdict}
+                checkingCopy="Checking address…"
+                blockedFallback="This address can't receive withdrawals."
+                errorCopy="Couldn't verify this address."
+                onRetry={rescreen}
+              />
+            )}
+          </div>
+          <PrimaryGradientButton
+            title="Withdraw money"
+            isDisabled={!valid || overspent || !cleared}
+            onClick={() => setPhase("confirm")}
+            style={{ width: "100%", height: 48 }}
           />
-        )}
-      </div>
-    </div>
+        </>
+      )}
+
+      {phase === "confirm" && (
+        <>
+          <div className="ww-fund__fields">
+            {breakdown}
+            {/* Reachable when the balance lands after continue — the CTA is dead without this. */}
+            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+          </div>
+          <PrimaryGradientButton
+            title={ready ? "Confirm Withdrawal" : "Connecting…"}
+            isDisabled={!ready || !valid || overspent || !confirmable}
+            onClick={run}
+            style={{ width: "100%", height: 48 }}
+          />
+        </>
+      )}
+
+      {phase === "working" && (
+        <PayWorking
+          beat={beat}
+          onCancel={
+            stage === "building"
+              ? () => {
+                  cancelled.current = true
+                }
+              : undefined
+          }
+        />
+      )}
+    </Modal>
   )
 }

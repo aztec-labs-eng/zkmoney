@@ -1,0 +1,81 @@
+import type { PrfSlot } from "@obsidion/core/types"
+import type { PasskeyAttachment, PasskeyHint } from "../ceremony/passkeyCeremony.js"
+import type { DevicePosture } from "./devicePosture.js"
+import { LocalPasskeyRequiredError, PhoneRequiredError } from "./passkeyErrors.js"
+
+export type { PrfSlot }
+
+/** Local reads land the account's value in `second`, cross-device reads in `first` (the route table). */
+export const slotForAttachment = (attachment: PasskeyAttachment): PrfSlot =>
+  attachment === "platform" ? "second" : "first"
+
+/** How a roaming hardware key is reached. A phone over QR reports `hybrid` instead. */
+const PHYSICAL_TRANSPORTS: ReadonlySet<string> = new Set(["usb", "nfc", "ble", "smart-card"])
+
+/**
+ * A security key: another device's authenticator that the browser says is reached only over a
+ * physical transport. Everything else is treated as a phone — a list naming a transport this code
+ * does not know, an empty list, no list at all, or a local answer — so a key the browser described
+ * poorly meets the backup gate and is refused rather than quietly exempted.
+ */
+export function isSecurityKey(response: {
+  authenticatorAttachment?: PasskeyAttachment
+  // Required key, possibly-undefined value: only a creation response carries transports, and an
+  // assertion passed here would silently answer "not a key" on a route that holds one.
+  transports: readonly string[] | undefined
+}): boolean {
+  if (response.authenticatorAttachment !== "cross-platform") return false
+  const { transports } = response
+  if (!transports?.length) return false
+  return transports.every((transport) => PHYSICAL_TRANSPORTS.has(transport))
+}
+
+/** A laptop must have been answered by a phone; a phone, at creation, by itself. */
+export function checkRoute(
+  posture: DevicePosture,
+  attachment: PasskeyAttachment | undefined,
+  creating: boolean,
+): void {
+  if (posture === "laptop" && attachment !== "cross-platform") throw new PhoneRequiredError()
+  if (creating && posture === "phone" && attachment !== "platform") {
+    throw new LocalPasskeyRequiredError()
+  }
+}
+
+/** The authenticator class a posture asks for: a phone its own, everything else a phone over the cross-device route. */
+export const requestedAttachment = (posture: DevicePosture): PasskeyAttachment =>
+  posture === "laptop" ? "cross-platform" : "platform"
+
+/** The device's own authenticator, as a transport list names it. */
+const LOCAL_TRANSPORT = "internal"
+
+/**
+ * The transports a ceremony may offer for a recorded credential. A laptop drops the device's own:
+ * the route rule refuses an answer from it, so offering the copy synced to this computer would put
+ * a dead end at the top of the browser's list. Nothing is invented — a list that empties out is
+ * dropped, leaving the browser to offer everything as it does for a credential with no record.
+ */
+export function offerableTransports(
+  posture: DevicePosture,
+  transports?: readonly string[],
+): readonly string[] | undefined {
+  if (!transports?.length) return undefined
+  const offered =
+    posture === "laptop" ? transports.filter((t) => t !== LOCAL_TRANSPORT) : transports
+  return offered.length ? offered : undefined
+}
+
+/**
+ * Steering for the browser sheet, sent only where a consumer asks for it. A laptop may use a phone
+ * over QR or a security key, and a hint leans the sheet towards the route it names — decisively at
+ * creation, which also asks for a cross-device authenticator outright, and as a preference the
+ * browser may overrule at sign-in. None is sent by default, so the browser offers both. Phones send
+ * none either way: their own passkey is the only route the policy accepts there.
+ */
+export function hintsFor(
+  posture: DevicePosture,
+  laptopHints?: readonly PasskeyHint[] | null,
+): readonly PasskeyHint[] | undefined {
+  if (posture !== "laptop" || !laptopHints?.length) return undefined
+  return laptopHints
+}

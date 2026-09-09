@@ -18,9 +18,11 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import { MAX_TAG_LENGTH, TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { BYTES_PER_FIELD, metaCapacity, packMetaFields, unpackMetaFields } from "./metaFields.js"
 
-const BYTES_PER_FIELD = 31
-const META_CAPACITY = TRANSFER_META_LEN * BYTES_PER_FIELD
+export { fieldLikeToFr } from "./metaFields.js"
+
+const META_CAPACITY = metaCapacity(TRANSFER_META_LEN)
 
 const TLV_VERSION = 0x01
 const TYPE_END = 0x00
@@ -69,7 +71,7 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
     const memo = Buffer.from(truncateUtf8(input.memo, TRANSFER_MEMO_MAX_BYTES), "utf8")
     if (memo.length > 0) put(TYPE_MEMO, memo)
   }
-  return packBuffer(buf)
+  return packMetaFields(buf, TRANSFER_META_LEN)
 }
 
 /**
@@ -113,20 +115,8 @@ export function truncateUtf8(value: string, maxBytes: number): string {
  * is dropped, never repaired. Each iteration consumes ≥ 2 bytes, bounding the loop by the buffer.
  */
 export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): TransferMeta {
-  if (!meta || meta.length < TRANSFER_META_LEN) return {}
-  let buf: Buffer
-  try {
-    buf = Buffer.concat(
-      meta.slice(0, TRANSFER_META_LEN).map((f) =>
-        fieldLikeToFr(f)
-          .toBuffer()
-          .subarray(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD),
-      ),
-    )
-  } catch {
-    return {}
-  }
-  if (buf[0] !== TLV_VERSION) return {}
+  const buf = unpackMetaFields(meta, TRANSFER_META_LEN)
+  if (!buf || buf[0] !== TLV_VERSION) return {}
 
   const out: TransferMeta = {}
   let pos = 1
@@ -156,17 +146,6 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
   return out
 }
 
-function packBuffer(buf: Buffer): Fr[] {
-  const meta: Fr[] = []
-  for (let i = 0; i < TRANSFER_META_LEN; i++) {
-    const chunk = buf.subarray(i * BYTES_PER_FIELD, (i + 1) * BYTES_PER_FIELD)
-    meta.push(
-      Fr.fromBuffer(Buffer.concat([Buffer.alloc(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD), chunk])),
-    )
-  }
-  return meta
-}
-
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true })
 
 function decodeText(bytes: Buffer): string | undefined {
@@ -176,13 +155,6 @@ function decodeText(bytes: Buffer): string | undefined {
   } catch {
     return undefined
   }
-}
-
-export function fieldLikeToFr(v: FieldLike): Fr {
-  if (v instanceof Fr) return v
-  if (Buffer.isBuffer(v)) return Fr.fromBuffer(v)
-  if (typeof v === "object") return v.toField()
-  return new Fr(v)
 }
 
 /** Memo bytes that fit in the one field a paylink note escrows (version + memo header). */

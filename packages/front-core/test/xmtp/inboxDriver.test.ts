@@ -44,7 +44,7 @@ interface FakeConversation {
   id: string
   messages: FakeMessage[]
   consent?: "allowed" | "unknown" | "denied"
-  /** Authenticated DM peer address returned by getDmPeerAddress. */
+  /** Authenticated DM peer address returned by getDmPeerAddresses. */
   peerAddress?: string | null
 }
 
@@ -130,10 +130,11 @@ function buildFakeXmtp(opts: {
       counts.messagesAfter++
       return readAfter(conv, sentNs)
     },
-    getDmPeerAddress: async (conv) => {
+    getDmPeerAddresses: async (conv) => {
       const cid = (conv as any).id as string
       const fake = conversations.find((c) => c.id === cid)
-      return fake?.peerAddress ?? "0xpeer"
+      const peer = fake?.peerAddress === undefined ? "0xpeer" : fake.peerAddress
+      return peer ? [peer] : []
     },
     messagesAfterLocal: async (conv, sentNs) => {
       counts.messagesAfterLocal++
@@ -253,7 +254,7 @@ function connectBackMsg(id: string, sentNs: number, uuid = "uuid-1", tag?: strin
   }
 }
 
-type RequestReceiveInput = { content: any; senderXmtpAddress: string | null }
+type RequestReceiveInput = { content: any; senderXmtpAddresses: string[] }
 
 /** Accepting request receiver; call log lives on the vi.fn mock. */
 function acceptingRequestReceiver() {
@@ -276,15 +277,15 @@ function fedRequestIds(receiver: ReturnType<typeof acceptingRequestReceiver>): s
 class FakeConnectBackReceiver implements ConnectBackReceiverLike {
   calls: Array<{
     uuid: string
-    senderXmtpAddress: string | null
+    senderXmtpAddresses: string[]
     ownXmtpAddress?: string | null
     claimedTag?: string | null
   }> = []
-  impl?: (input: { uuid: string; senderXmtpAddress: string | null }) => Promise<ConnectBackStatus>
+  impl?: (input: { uuid: string; senderXmtpAddresses: string[] }) => Promise<ConnectBackStatus>
 
   async process(input: {
     uuid: string
-    senderXmtpAddress: string | null
+    senderXmtpAddresses: string[]
     ownXmtpAddress?: string | null
     claimedTag?: string | null
   }): Promise<ConnectBackStatus> {
@@ -323,7 +324,7 @@ describe("XmtpInboxReceiverDriver", () => {
         },
         messagesAfter: async (_c: any, sentNs: number) =>
           conv.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage),
-        getDmPeerAddress: async () => "0xpeer",
+        getDmPeerAddresses: async () => ["0xpeer"],
       } as unknown as XmtpClientManagerLike
       const requestReceiver: RequestReceiverLike = {
         process: async () => {
@@ -570,8 +571,8 @@ describe("XmtpInboxReceiverDriver", () => {
 
       expect(connectBackReceiver.calls).toHaveLength(1)
       expect(connectBackReceiver.calls[0].uuid).toBe("uuid-1")
-      // Authenticated sender resolved from getDmPeerAddress; own address passed.
-      expect(connectBackReceiver.calls[0].senderXmtpAddress).toBe("0xsender")
+      // Authenticated sender resolved from getDmPeerAddresses; own address passed.
+      expect(connectBackReceiver.calls[0].senderXmtpAddresses).toEqual(["0xsender"])
       expect(connectBackReceiver.calls[0].ownXmtpAddress).toBe("0xself")
       // The following request was processed in the same cycle.
       expect(requestReceiver.process).toHaveBeenCalledTimes(1)
@@ -743,7 +744,7 @@ describe("XmtpInboxReceiverDriver", () => {
           } as any,
         ],
         messagesAfter: async () => [toSdkMessage(requestMsg("m1", 100))],
-        getDmPeerAddress: async () => "0xpeer",
+        getDmPeerAddresses: async () => ["0xpeer"],
       } as unknown as XmtpClientManagerLike
       const receiver = acceptingRequestReceiver()
       const driver = buildDriver({ xmtp, requestReceiver: receiver })
@@ -1508,12 +1509,12 @@ describe("payment-request dispatch", () => {
         },
       ],
     })
-    const calls: Array<{ senderXmtpAddress: string | null }> = []
+    const calls: Array<{ senderXmtpAddresses: string[] }> = []
     const driver = buildDriver({
       xmtp,
       requestReceiver: {
         process: async (input) => {
-          calls.push({ senderXmtpAddress: input.senderXmtpAddress })
+          calls.push({ senderXmtpAddresses: input.senderXmtpAddresses })
           return { status: "accepted", kind: "request" }
         },
       },
@@ -1521,7 +1522,7 @@ describe("payment-request dispatch", () => {
 
     await driver.pollOnce()
 
-    expect(calls).toEqual([{ senderXmtpAddress: "0xAuthedPeer" }])
+    expect(calls).toEqual([{ senderXmtpAddresses: ["0xAuthedPeer"] }])
   })
 
   it("skips kind-less content (old-client kind the schema dropped) and advances the cursor", async () => {

@@ -112,7 +112,7 @@ resource "aws_lambda_function" "api" {
   # Under API Gateway's hard 29s integration timeout. Proof verification (bb.js wasm) is the
   # slowest request and CPU scales with memory.
   timeout     = 28
-  memory_size = 1024
+  memory_size = 2048
 
   environment {
     # Infrastructure-derived config lives here, not in the secret; function env wins over
@@ -120,6 +120,7 @@ resource "aws_lambda_function" "api" {
     variables = merge(
       {
         CAMPAIGN_SECRETS_ARN     = aws_secretsmanager_secret.api.arn
+        CAMPAIGN_ENV             = var.environment
         CAMPAIGN_KMS_KEY_ID      = aws_kms_key.api_crypto.arn
         DATABASE_CONNECTION_MODE = local.database_connection_mode
         OG_IMAGE_BUCKET          = aws_s3_bucket.og_images.bucket

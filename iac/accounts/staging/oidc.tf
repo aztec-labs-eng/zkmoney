@@ -82,7 +82,7 @@ data "aws_iam_policy_document" "plan" {
       "elasticloadbalancing:Describe*",
       "rds:Describe*", "rds:ListTagsForResource",
       "ecs:Describe*", "ecs:List*",
-      "wafv2:Get*", "wafv2:List*",
+      "wafv2:Get*", "wafv2:List*", "wafv2:DescribeManagedRuleGroup",
     ]
     resources = ["*"]
   }
@@ -208,9 +208,12 @@ data "aws_iam_policy_document" "plan" {
     sid     = "LogsRead"
     actions = ["logs:ListTagsForResource"]
     # Both ARN forms: AWS is inconsistent about the trailing `:*` across its own logs API surface.
+    # us-east-1 holds the CloudFront-scoped WAF log groups.
     resources = [
       "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*",
       "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*",
+      "arn:aws:logs:us-east-1:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*",
+      "arn:aws:logs:us-east-1:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*",
     ]
   }
 

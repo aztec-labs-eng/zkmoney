@@ -91,7 +91,7 @@ resource "aws_iam_role_policy" "ci_deploy" {
         Resource = "${aws_s3_bucket.frontend.arn}/*"
       },
       {
-        # cleanup-launch-campaign-preview.yml; canonical root objects remain undeletable by CI.
+        # Expired preview cleanup; canonical root objects remain undeletable by CI.
         Effect   = "Allow"
         Action   = "s3:DeleteObject"
         Resource = "${aws_s3_bucket.frontend.arn}/previews/*"
