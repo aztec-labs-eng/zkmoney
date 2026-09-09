@@ -1,25 +1,31 @@
 # @obsidion/mail-extension
 
-A Chrome Manifest V3 extension that finds invoice email in Gmail, checks the DKIM signature on it, and drafts replies.
+A Chrome Manifest V3 extension that finds invoice email in Gmail, checks the DKIM signature on it,
+and drafts replies.
 
-**It asks for no OAuth scopes and calls no Google API.** It borrows the session of a Gmail tab the user already has open. That is a deliberate product decision, not a shortcut: an app using `gmail.readonly` or `gmail.compose` is subject to Google's OAuth verification and CASA security assessment the moment it is installed domain-wide in a Workspace, and an extension that never touches a Google API is outside all of it.
+**It asks for no OAuth scopes and calls no Google API.** It borrows the session of a Gmail tab the
+user already has open. That is a deliberate product decision, not a shortcut: an app using
+`gmail.readonly` or `gmail.compose` is subject to Google's OAuth verification and CASA security
+assessment the moment it is installed domain-wide in a Workspace, and an extension that never
+touches a Google API is outside all of it.
 
-Several modules make up the extension. This README covers the shared parts: the build, the Gmail session layer, the verifier, the prover seam, and the two seams the other modules plug into.
+Several modules make up the extension. This README covers the shared parts: the build, the Gmail
+session layer, the verifier, the prover seam, and the two seams the other modules plug into.
 
 ## Layout
 
-| Path | What it is |
-| --- | --- |
-| `public/manifest.json` | MV3 manifest. Permissions, the background worker, and the two content scripts. |
-| `src/gmail/session.ts` | The `view=om` endpoint. The only file that knows it exists. |
-| `src/gmail/pageBridge.ts` | Content script in Gmail's own world. Publishes one string. |
-| `src/gmail/content.ts` | Content script in the extension's world. Does the same-origin fetch. |
-| `src/gmail/client.ts` | The service worker's side: asks a Gmail tab, gets bytes back. |
-| `src/verify/` | DKIM verification as a scan processor, over `@obsidion/mail-core`. |
-| `src/prove/` | The prover transport, behind one interface. |
-| `src/invoice/` | Invoice extraction: e-invoice XML, embedded PDF, heuristics. |
-| `src/background/` | The service worker: message protocol, job state, the scan pump, the entry point. |
-| `src/ui/` | The popup. |
+| Path                      | What it is                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| `public/manifest.json`    | MV3 manifest. Permissions, the background worker, and the two content scripts.   |
+| `src/gmail/session.ts`    | The `view=om` endpoint. The only file that knows it exists.                      |
+| `src/gmail/pageBridge.ts` | Content script in Gmail's own world. Publishes one string.                       |
+| `src/gmail/content.ts`    | Content script in the extension's world. Does the same-origin fetch.             |
+| `src/gmail/client.ts`     | The service worker's side: asks a Gmail tab, gets bytes back.                    |
+| `src/verify/`             | DKIM verification as a scan processor, over `@obsidion/mail-core`.               |
+| `src/prove/`              | The prover transport, behind one interface.                                      |
+| `src/invoice/`            | Invoice extraction: e-invoice XML, embedded PDF, heuristics.                     |
+| `src/background/`         | The service worker: message protocol, job state, the scan pump, the entry point. |
+| `src/ui/`                 | The popup.                                                                       |
 
 ## Build
 
@@ -28,7 +34,9 @@ pnpm i
 pnpm --filter @obsidion/mail-extension build
 ```
 
-`dist/` is then loadable: Chrome → `chrome://extensions` → Developer mode → Load unpacked → pick `dist`. `pnpm dev` is the same build under `--watch`; reload the extension from `chrome://extensions` to pick up a rebuild.
+`dist/` is then loadable: Chrome → `chrome://extensions` → Developer mode → Load unpacked → pick
+`dist`. `pnpm dev` is the same build under `--watch`; reload the extension from
+`chrome://extensions` to pick up a rebuild.
 
 ```
 dist/manifest.json
@@ -39,13 +47,22 @@ dist/content/gmail.js
 dist/assets/…
 ```
 
-`publicDir` is off so the manifest is emitted rather than copied, which leaves the popup document free to be a build input. The content scripts are built by a second config (`vite.content.config.ts`, once per `--mode`) because MV3 content scripts are **classic** scripts: no imports, no exports, one self-contained file each. Rollup's `iife` format takes exactly one entry, hence two invocations.
+`publicDir` is off so the manifest is emitted rather than copied, which leaves the popup document
+free to be a build input. The content scripts are built by a second config
+(`vite.content.config.ts`, once per `--mode`) because MV3 content scripts are **classic** scripts:
+no imports, no exports, one self-contained file each. Rollup's `iife` format takes exactly one
+entry, hence two invocations.
 
 ## Getting the delivered bytes
 
 This is the part that matters, and the part that must never be compromised.
 
-**A DKIM signature covers the exact transmitted octets.** Everything a rendered Gmail page shows has been sanitised, link-rewritten and whitespace-normalised. Hash it and `bh=` will not match, so nothing scraped out of the DOM is provable — and worse, a mismatch produced that way is indistinguishable from a sender's mail having actually been tampered with. There is therefore no DOM fallback anywhere in this codebase. If a message's bytes cannot be had, the extension says so and refuses.
+**A DKIM signature covers the exact transmitted octets.** Everything a rendered Gmail page shows has
+been sanitised, link-rewritten and whitespace-normalised. Hash it and `bh=` will not match, so
+nothing scraped out of the DOM is provable — and worse, a mismatch produced that way is
+indistinguishable from a sender's mail having actually been tampered with. There is therefore no DOM
+fallback anywhere in this codebase. If a message's bytes cannot be had, the extension says so and
+refuses.
 
 The bytes come from Gmail's own "Show original" endpoint:
 
@@ -53,15 +70,28 @@ The bytes come from Gmail's own "Show original" endpoint:
 https://mail.google.com/mail/u/<n>?ik=<key>&view=om&permmsgid=<msgid>
 ```
 
-**`view=om` is undocumented.** Google can change or withdraw it without notice, and when that happens this extension stops working. That is a known, accepted risk, and it is confined to one file — `src/gmail/session.ts` holds the URL shape, the account-path rule, the inbox-key rule and the check on what came back. Nothing else in the package knows the endpoint exists.
+**`view=om` is undocumented.** Google can change or withdraw it without notice, and when that
+happens this extension stops working. That is a known, accepted risk, and it is confined to one file
+— `src/gmail/session.ts` holds the URL shape, the account-path rule, the inbox-key rule and the
+check on what came back. Nothing else in the package knows the endpoint exists.
 
 Three pieces are needed and each is found separately:
 
-- **`<n>`, the account.** Read from the tab's own path (`/mail/u/2/`). A path that is not a mailbox is reported as `unexpected-account-path`, never assumed to be account 0 — which would silently read the wrong mailbox on any machine with a second account signed in.
-- **`ik`, the session key.** Page JavaScript, in `GLOBALS`. A content script in the isolated world cannot read page variables, so `pageBridge.ts` runs in Gmail's own world, reads it, and parks it on a `data-` attribute. It takes the position the key has always sat in and falls back to shape; when neither finds it the answer is `no-inbox-key`, which means the page state changed.
-- **`permmsgid`.** Off the thread DOM (`data-message-id`), with the leading `#` stripped. Message ids are identifiers, not signed content, so reading them from the page costs nothing. The bytes those ids name still come from the raw endpoint and nowhere else.
+- **`<n>`, the account.** Read from the tab's own path (`/mail/u/2/`). A path that is not a mailbox
+  is reported as `unexpected-account-path`, never assumed to be account 0 — which would silently
+  read the wrong mailbox on any machine with a second account signed in.
+- **`ik`, the session key.** Page JavaScript, in `GLOBALS`. A content script in the isolated world
+  cannot read page variables, so `pageBridge.ts` runs in Gmail's own world, reads it, and parks it
+  on a `data-` attribute. It takes the position the key has always sat in and falls back to shape;
+  when neither finds it the answer is `no-inbox-key`, which means the page state changed.
+- **`permmsgid`.** Off the thread DOM (`data-message-id`), with the leading `#` stripped. Message
+  ids are identifiers, not signed content, so reading them from the page costs nothing. The bytes
+  those ids name still come from the raw endpoint and nowhere else.
 
-The fetch itself happens in `content.ts`, inside the page, so it is same-origin and carries the user's Gmail cookies without the extension holding a credential of any kind. The response is checked to open with an RFC 5322 header field before it is accepted: a login page, a quota page and an error page all arrive with a 200.
+The fetch itself happens in `content.ts`, inside the page, so it is same-origin and carries the
+user's Gmail cookies without the extension holding a credential of any kind. The response is checked
+to open with an RFC 5322 header field before it is accepted: a login page, a quota page and an error
+page all arrive with a 200.
 
 The bytes cross back to the service worker as base64, because extension messaging is JSON.
 
@@ -69,55 +99,179 @@ The bytes cross back to the service worker as base64, because extension messagin
 
 `SessionFailure` distinguishes them, because only some are the user's to fix:
 
-| Failure | Means |
-| --- | --- |
-| `no-gmail-tab` | No tab open on mail.google.com. Open one. |
-| `unexpected-account-path` | The tab is on Gmail but not on a mailbox path. |
-| `no-inbox-key` | Gmail's page state no longer publishes the key where this looks. The page shape changed. |
-| `not-a-raw-message` | The endpoint answered with something that is not a message. Signed out, rate limited, or `view=om` withdrawn. |
-| `http-error` | The endpoint returned a non-2xx. |
-| `content-script-unreachable` | The Gmail tab did not answer. Usually a tab loaded before the extension was installed; reload it. |
+| Failure                      | Means                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `no-gmail-tab`               | No tab open on mail.google.com. Open one.                                                                     |
+| `unexpected-account-path`    | The tab is on Gmail but not on a mailbox path.                                                                |
+| `no-inbox-key`               | Gmail's page state no longer publishes the key where this looks. The page shape changed.                      |
+| `not-a-raw-message`          | The endpoint answered with something that is not a message. Signed out, rate limited, or `view=om` withdrawn. |
+| `http-error`                 | The endpoint returned a non-2xx.                                                                              |
+| `content-script-unreachable` | The Gmail tab did not answer. Usually a tab loaded before the extension was installed; reload it.             |
 
 ### What it cannot do
 
-There is no session-based mailbox search. `SCAN_START` scans the messages the open Gmail tab is showing and nothing else — no query, no paging. A Gmail search is something the user runs in their own tab.
+There is no session-based mailbox search. `SCAN_START` scans the messages the open Gmail tab is
+showing and nothing else — no query, no paging. A Gmail search is something the user runs in their
+own tab.
 
 ## One verifier
 
-DKIM verification lives in `@obsidion/mail-core`, shared with `@obsidion/invoice-scanner` and `@obsidion/invoice-prover`. This package holds no verifier of its own, and adding one would be the bug that package exists to prevent: the subtleties (header fields consumed bottom-up, the signature's own `b=` emptied at the matching index, folding whitespace around a tag's `=`) are exactly the kind that one implementation gets right and a second does not.
+DKIM verification lives in `@obsidion/mail-core`, shared with `@obsidion/invoice-scanner` and
+`@obsidion/invoice-prover`. This package holds no verifier of its own, and adding one would be the
+bug that package exists to prevent: the subtleties (header fields consumed bottom-up, the
+signature's own `b=` emptied at the matching index, folding whitespace around a tag's `=`) are
+exactly the kind that one implementation gets right and a second does not.
 
-`mail-core` is pure TypeScript. Hashing and RSA arrive through an injected `MailCoreCrypto`, whose default is WebCrypto, so the same verifier runs in this service worker and in Node. DNS is DNS-over-HTTPS through `fetch`, which is why `https://dns.google/*` is in `host_permissions`.
+`mail-core` is pure TypeScript. Hashing and RSA arrive through an injected `MailCoreCrypto`, whose
+default is WebCrypto, so the same verifier runs in this service worker and in Node. DNS is
+DNS-over-HTTPS through `fetch`, which is why `https://dns.google/*` is in `host_permissions`.
 
 ## Proving
 
-`src/prove/` is one interface, `ProverTransport`, and today one implementation of it: `@obsidion/invoice-prover` over HTTP. Local proving in the browser lands as a second implementation beside `remote.ts` and a case in `index.ts`; no caller changes, because no caller knows where proving happens.
-
-The prover is configured at runtime, not baked in:
+`src/prove/` is one interface, `ProverTransport`, and two implementations of it. `remote.ts` posts
+the message to `@obsidion/invoice-prover`. `local.ts` proves it in the browser and sends nothing,
+which is the whole point of the product: the mail never reaches a server.
 
 ```ts
 import { writeProverConfig } from "./prove"
 
+await writeProverConfig({ where: "local" })
 await writeProverConfig({ where: "remote", baseUrl: "https://prover.example", authToken: "…" })
 ```
 
-`prover()` throws when nothing is configured. It never falls back — a caller with no prover must say so rather than prove nothing.
+`prover()` throws when nothing is configured. It never falls back — a caller with no prover must say
+so rather than prove nothing.
+
+### Why local proving needs a tree
+
+The monolithic invoice circuit is 8,976,643 gates. Measured in Chromium against `@aztec/bb.js`
+v5.2.0, ~1.8M is a hard ceiling and it is the wasm32 address space, not the machine: 1,800,718 gates
+proves with 33 MiB of 4096 to spare, 2,001,453 fails, and threads do not move it. So the body scan
+is split into per-chunk leaves and folded with a binary UltraHonk recursion tree
+(`packages/contracts/circuits/invoiceTree`), and `src/prove/tree/` drives it.
+
+A body of `n` chunks costs `n` leaf proofs, `n - 1` folds and one root — 44 proofs for 85 KiB. Peak
+memory is the cost of the largest single circuit and does not move with the body, which is the
+property the whole design buys.
+
+### Where proving can run, measured
+
+| context            | `crossOriginIsolated` | threads    | verdict                |
+| ------------------ | --------------------- | ---------- | ---------------------- |
+| extension page     | true                  | every core | works                  |
+| offscreen document | true                  | every core | works                  |
+| content script     | false                 | 1          | no `SharedArrayBuffer` |
+| service worker     | —                     | —          | no `Worker` at all     |
+
+So proving lives in `prove.html`, which the background worker opens as an offscreen document
+(`src/prove/offscreen/`) and which a developer can also open directly as an extension page. Three
+manifest keys make it possible and all three are load-bearing:
+`cross_origin_embedder_policy: require-corp` and `cross_origin_opener_policy: same-origin` buy
+`SharedArrayBuffer` and therefore threads, and a `content_security_policy.extension_pages` carrying
+`'wasm-unsafe-eval'` is what stops MV3's default CSP blocking `WebAssembly.compile` outright.
+
+### What a browser run costs
+
+Chromium 149, 16 threads, one proof at a time, against the circuits as compiled on 2026-09-09
+(`bb gates`: leaf 1,108,446, leaf_final 1,220,932, node 1,429,541, root 691,313):
+
+```
+leaf        execute 10.2s   prove 17.9s   verify 7.7s
+leaf_final  execute  9.8s   prove 16.1s   verify 9.7s
+node        execute  0.02s  prove 18.0s   verify 7.7s
+```
+
+| body     | proofs | tree time | peak RSS, largest process |
+| -------- | ------ | --------- | ------------------------- |
+| 2 chunks | 3      | 121 s     | 4,698 MiB                 |
+| 5 chunks | 9      | 325 s     | 4,668 MiB                 |
+
+Peak memory is flat across a body 3.9x longer and 3x the proofs, which is the claim the whole design
+buys. Time is linear in the chunk count, so budget minutes and not seconds.
+
+Fewer threads does not buy headroom. The same two-chunk body at 4 threads takes 228 s instead of 121
+s and peaks at 4,434 MiB instead of 4,698 — 1.9x the time for 5.6% of the memory. Peak is the
+circuit's own wasm heap, not per-thread stacks, so a machine that cannot afford ~4.7 GiB cannot be
+rescued by turning threads down. A phone browser is out of scope for the same reason: bb.js caps iOS
+at 1024 MiB.
+
+The first run also downloads the 2^21 CRS, 64 MiB, which bb.js caches in IndexedDB per origin — a
+cold run costs about 25 s more than a warm one. The compiled circuits are bundled as extension
+assets (`dist/circuits/`) rather than fetched, because MV3 forbids remote code and the vk hashes the
+root pins are hashes of those exact files.
+
+### A recursive verification decides nothing at proving time
+
+`verify_proof_with_type` does not check a child proof where it is written. It reduces the child to a
+pairing check and defers it into the parent's own accumulator, so a node proves happily over a child
+that does not verify — measured: handing the interior leaf's proof to the node against the FINAL
+leaf's key produced a proof in 8.8 s, and that proof verified false.
+
+So `orchestrate.ts` verifies every proof where it makes it. Doing it at the top would be cheaper and
+would still catch the lie, but it would report a 44-proof tree as broken instead of naming the
+chunk.
+
+### Running it
+
+```shell
+pnpm test                                     # everything that does not prove
+pnpm test:prove                               # the tree against the compiled circuits, in Node
+PLAYWRIGHT_BROWSERS_PATH=~/.cache/ms-playwright pnpm build && pnpm test:browser
+```
+
+`INVOICE_TREE_DIR` pins the circuits, for both the build and the Node tests — worth setting while
+another lane is recompiling them, because a leaf artifact that changes mid-run changes its vk hash
+and the tree stops folding.
+
+The browser tests serve the built `dist/` over a local origin rather than loading it as an
+extension: Chrome for Testing 149 ignores `--load-extension` headless, with or without
+`--headless=old` or `--disable-features=DisableLoadExtensionCommandLineSwitch`, and
+`chrome://extensions-internals` lists only the component extensions. The isolation headers the
+server sends are read out of the built manifest, so a manifest that stops asking for them makes the
+run fail the way the extension would.
+
+### What does not work yet
+
+The tree proves and folds, and a figure straddling a chunk edge is counted once, by the chunk
+holding its first byte, at its full value — `test/tree/boundary.node.test.ts`.
+
+The root does not prove, and the reasons belong to other lanes: `root/src/main.nr` compiles in zero
+for all three vk hashes, `score::pick` and `verify_dkim` are stubs, and so is the reference scanner.
+`proveRoot` is written and fails by the circuit's own assertion until they land.
+
+The offscreen path (`src/prove/offscreen/client.ts`) is likewise unexercised, because the same
+Chrome limitation means no run here has had a `chrome.offscreen` to call.
 
 ## Surviving service worker termination
 
-Chrome kills an MV3 service worker after ~30 seconds idle, and kills any single event handler that runs longer than 5 minutes. Six things make the chain survive it:
+Chrome kills an MV3 service worker after ~30 seconds idle, and kills any single event handler that
+runs longer than 5 minutes. Six things make the chain survive it:
 
-1. **Nothing important lives in module scope.** The job — the ids listed but not yet fetched, the counters — is in `chrome.storage.local` (`src/background/state.ts`). A worker that starts from scratch reads it back and carries on.
-2. **Work is sliced.** A unit is one listing call or a batch of four raw fetches, and every unit ends with a storage write.
-3. **Those writes are also the keep-alive.** Chrome resets the idle timer on any extension API call. A bare `fetch` does not reset it, so a loop that only fetched would be killed mid-scan.
-4. **A slice hands back before the 5 minute cap**, and a one-minute `chrome.alarms` watchdog picks up whatever is left. Alarms outlive the worker; they are clamped to a ~30 second floor, which is why the alarm is the recovery net and not the pump itself.
-5. **Every unit is idempotent.** A worker killed between writing records and advancing the job refetches that batch on resume. Records are appended keyed by message id, so a redone batch cannot double-count.
-6. **Listeners are registered synchronously at the top level of `index.ts`.** The worker is re-evaluated from scratch on every wake-up, and a listener added a tick later misses the very event that woke it.
+1. **Nothing important lives in module scope.** The job — the ids listed but not yet fetched, the
+   counters — is in `chrome.storage.local` (`src/background/state.ts`). A worker that starts from
+   scratch reads it back and carries on.
+2. **Work is sliced.** A unit is one listing call or a batch of four raw fetches, and every unit
+   ends with a storage write.
+3. **Those writes are also the keep-alive.** Chrome resets the idle timer on any extension API call.
+   A bare `fetch` does not reset it, so a loop that only fetched would be killed mid-scan.
+4. **A slice hands back before the 5 minute cap**, and a one-minute `chrome.alarms` watchdog picks
+   up whatever is left. Alarms outlive the worker; they are clamped to a ~30 second floor, which is
+   why the alarm is the recovery net and not the pump itself.
+5. **Every unit is idempotent.** A worker killed between writing records and advancing the job
+   refetches that batch on resume. Records are appended keyed by message id, so a redone batch
+   cannot double-count.
+6. **Listeners are registered synchronously at the top level of `index.ts`.** The worker is
+   re-evaluated from scratch on every wake-up, and a listener added a tick later misses the very
+   event that woke it.
 
 ## Seams
 
 ### Message processors
 
-Raw bytes never leave the worker — extension messaging is JSON, so handing megabytes per message to the popup would mean re-encoding all of it. Modules act on the bytes in place instead: default-export a `MessageProcessor` from `src/verify/pipeline.ts` or `src/invoice/pipeline.ts` and the scan picks it up.
+Raw bytes never leave the worker — extension messaging is JSON, so handing megabytes per message to
+the popup would mean re-encoding all of it. Modules act on the bytes in place instead:
+default-export a `MessageProcessor` from `src/verify/pipeline.ts` or `src/invoice/pipeline.ts` and
+the scan picks it up.
 
 ```ts
 import type { MessageProcessor } from "../background/pipeline"
@@ -131,11 +285,14 @@ const processor: MessageProcessor = {
 export default processor
 ```
 
-Whatever `process` returns is stored and broadcast as one of the `outputs` on that message's scan record, so it has to survive JSON: `src/verify/pipeline.ts` drops the signed body (megabytes) and the raw tag map (a `Map`, which would cross as `{}`).
+Whatever `process` returns is stored and broadcast as one of the `outputs` on that message's scan
+record, so it has to survive JSON: `src/verify/pipeline.ts` drops the signed body (megabytes) and
+the raw tag map (a `Map`, which would cross as `{}`).
 
 ### Popup
 
-`src/background/messages.ts` holds the whole protocol and both sides import it. `request()` calls the worker and rejects with its error text; `onBackgroundEvent()` subscribes to progress.
+`src/background/messages.ts` holds the whole protocol and both sides import it. `request()` calls
+the worker and rejects with its error text; `onBackgroundEvent()` subscribes to progress.
 
 ```ts
 import { onBackgroundEvent, request } from "../background/messages"
@@ -147,12 +304,19 @@ const stop = onBackgroundEvent((event) => {
 })
 ```
 
-Requests are `SESSION_STATUS`, `SCAN_START`, `SCAN_STATUS`, `SCAN_CANCEL` and `SCAN_RESULTS`. Events are `SCAN_PROGRESS`, `SCAN_RECORD`, `SCAN_DONE` and `SCAN_ERROR`.
+Requests are `SESSION_STATUS`, `SCAN_START`, `SCAN_STATUS`, `SCAN_CANCEL` and `SCAN_RESULTS`. Events
+are `SCAN_PROGRESS`, `SCAN_RECORD`, `SCAN_DONE` and `SCAN_ERROR`.
 
 ## Known gaps
 
-- **`view=om` is unverified against live Gmail from this repo.** The URL shape, the `GLOBALS` position and the `data-message-id` attribute are all read from Gmail's private page structure and none of them is covered by a test that talks to Gmail. `src/gmail/session.test.ts` pins the pure rules; the rest is a live check.
-- Firefox needs a shim. The flow is portable but the calls are not: Firefox exposes the promise-based extension APIs as `browser`, and MV3 there wants `background.scripts` rather than a service worker. `world: "MAIN"` content scripts are also Chrome 111+.
-- Reply drafts are not implemented. Composing through the session would mean driving Gmail's own compose UI, which is a different problem from reading bytes.
+- **`view=om` is unverified against live Gmail from this repo.** The URL shape, the `GLOBALS`
+  position and the `data-message-id` attribute are all read from Gmail's private page structure and
+  none of them is covered by a test that talks to Gmail. `src/gmail/session.test.ts` pins the pure
+  rules; the rest is a live check.
+- Firefox needs a shim. The flow is portable but the calls are not: Firefox exposes the
+  promise-based extension APIs as `browser`, and MV3 there wants `background.scripts` rather than a
+  service worker. `world: "MAIN"` content scripts are also Chrome 111+.
+- Reply drafts are not implemented. Composing through the session would mean driving Gmail's own
+  compose UI, which is a different problem from reading bytes.
 - The popup is not joined to scan results: nothing turns a `ScanRecord` into an `InvoiceRow` yet.
 - Scan records are capped at the most recent 500, to stay well inside the `storage.local` quota.

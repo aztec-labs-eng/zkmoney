@@ -8,7 +8,8 @@
     "build": "rm -rf dist && vite build && vite build --config vite.content.config.ts --mode pageBridge && vite build --config vite.content.config.ts --mode gmail && vite build --config vite.content.config.ts --mode inThread",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:prove": "PROVE=1 vitest run --testTimeout=1800000 test/tree"
   },
   "dependencies": {
     "@obsidion/mail-core": "workspace:*",

@@ -1,0 +1,3 @@
+# Playwright's per-run artefacts from the browser proving suite.
+test-results/
+playwright-report/
