@@ -1,0 +1,8 @@
+[package]
+name = "pdf_text_page"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+pdf_text = { path = "../libs/text" }
