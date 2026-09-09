@@ -127,7 +127,7 @@ The API behaviors use `Managed-CachingDisabled` and `Managed-AllViewerExceptHost
 
 Static behaviors: `/assets/*` uses `Managed-CachingOptimized` (immutable hashed files); everything else uses a policy that honors the object's own `Cache-Control` and otherwise caches for at most a minute, so an upload that forgot its headers cannot pin a stale `index.html` for a day.
 
-Prod has no default hostnames; pass `site_domain` and `invite_domain` when bringing it up (`invite_domain` needs `site_domain`, `-var invite_domain=""` leaves it out). Invite links default to `invite-aws.<env>.zk.money`; generated links follow the API's `INVITE_LINK_BASE_URL` (unset on dev and staging, so they use the path flavor and the invite host is reachable by hand only). Cutting a remaining hostname over is the section below; the `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` spans both hosts.
+Prod defaults only `site_domain`, to `launch.zk.money`; `api_domain`, `cdn_domain`, and `invite_domain` remain unset. Pass any of those remaining hostnames when bringing prod up (`invite_domain` needs `site_domain`, and `-var site_domain=""` opts out of the site default). Invite links default to `invite-aws.<env>.zk.money` in dev and staging; generated links follow the API's `INVITE_LINK_BASE_URL` (unset on dev and staging, so they use the path flavor and the invite host is reachable by hand only). Cutting a remaining hostname over is the section below; the `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` spans both hosts.
 
 ### Differences from the Vercel host
 
