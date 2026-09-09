@@ -470,22 +470,26 @@
 }
 .mx-journal__actions button {
   padding: 4px 10px;
-  border: 1px solid #dadce0;
+  border: 1px solid var(--mx-border-strong);
   border-radius: 999px;
-  background: #fff;
+  background: var(--mx-surface);
+  color: var(--mx-text);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 .mx-journal__actions button:hover {
-  background: #f1f3f4;
+  border-color: var(--mx-accent);
+  color: var(--mx-accent);
 }
 .mx-journal {
-  border-top: 1px solid #ececec;
+  border-top: 1px solid var(--mx-border);
   padding: 6px 0;
+  color: var(--mx-text);
   font-size: 12px;
 }
 .mx-journal summary {
+  color: var(--mx-text);
   cursor: pointer;
 }
 .mx-journal__log {
@@ -494,7 +498,8 @@
   padding: 8px;
   overflow: auto;
   border-radius: 6px;
-  background: #f1f3f4;
+  background: var(--mx-sunken);
+  color: var(--mx-text);
   font: 11px/1.4 ui-monospace, monospace;
   white-space: pre-wrap;
   word-break: break-word;

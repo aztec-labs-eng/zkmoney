@@ -2,41 +2,81 @@
  * The card, in Gmail's own layout.
  *
  * Scoped to one class prefix and never styling a Gmail selector, so nothing here can move the page
- * around it.
+ * around it. Colours go through tokens because Gmail has a dark mode and a card that hardcodes a
+ * white surface renders its own text invisible in it.
  */
 
 .obsidion-invoice-card {
+  --oi-surface: #ffffff;
+  --oi-text: #202124;
+  --oi-muted: #5f6368;
+  --oi-border: #dadce0;
+  --oi-sunken: #f1f3f4;
+  --oi-grey: #9aa0a6;
+  --oi-ok: #1e8e3e;
+  --oi-ok-bg: #f6fbf7;
+  --oi-aged-bg: #f8f9fa;
+  --oi-warn: #e37400;
+  --oi-warn-bg: #fff8f0;
+  --oi-danger: #d93025;
+  --oi-danger-bg: #fdf3f2;
+  --oi-accent: #1a73e8;
+  --oi-accent-hover: #1b66c9;
+  --oi-accent-text: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .obsidion-invoice-card {
+    --oi-surface: #1f1f24;
+    --oi-text: #e8eaed;
+    --oi-muted: #9aa0a6;
+    --oi-border: #3c4043;
+    --oi-sunken: #2a2a30;
+    --oi-grey: #80868b;
+    --oi-ok: #81c995;
+    --oi-ok-bg: #1c2b21;
+    --oi-aged-bg: #26262c;
+    --oi-warn: #fdd663;
+    --oi-warn-bg: #2c2517;
+    --oi-danger: #f28b82;
+    --oi-danger-bg: #2d1f1e;
+    --oi-accent: #8ab4f8;
+    --oi-accent-hover: #aecbfa;
+    --oi-accent-text: #202124;
+  }
+}
+.obsidion-invoice-card {
   font: 13px/1.45 "Google Sans", Roboto, system-ui, sans-serif;
-  color: #202124;
+  color: var(--oi-text);
   margin: 0 0 12px;
   padding: 12px 14px;
-  border: 1px solid #dadce0;
-  border-left: 3px solid #9aa0a6;
+  border: 1px solid var(--oi-border);
+  border-left: 3px solid var(--oi-grey);
   border-radius: 8px;
-  background: #fff;
+  background: var(--oi-surface);
 }
 
 .obsidion-invoice-card[data-state="verified"] {
-  border-left-color: #1e8e3e;
-  background: #f6fbf7;
+  border-left-color: var(--oi-ok);
+  background: var(--oi-ok-bg);
 }
 .obsidion-invoice-card[data-state="expired"] {
-  border-left-color: #1e8e3e;
-  background: #f6fbf7;
+  border-left-color: var(--oi-ok);
+  background: var(--oi-ok-bg);
 }
 /* A rotated key or an unreachable one: grey, because red here would read as an accusation. */
 .obsidion-invoice-card[data-state="aged"] {
-  border-left-color: #9aa0a6;
-  background: #f8f9fa;
+  border-left-color: var(--oi-grey);
+  background: var(--oi-aged-bg);
 }
 .obsidion-invoice-card[data-state="unaligned"] {
-  border-left-color: #e37400;
-  background: #fff8f0;
+  border-left-color: var(--oi-warn);
+  background: var(--oi-warn-bg);
 }
 .obsidion-invoice-card[data-state="unsigned"],
 .obsidion-invoice-card[data-state="unknown"] {
-  border-left-color: #d93025;
-  background: #fdf3f2;
+  border-left-color: var(--oi-danger);
+  background: var(--oi-danger-bg);
 }
 
 .obsidion-invoice-card strong {
@@ -50,7 +90,7 @@
   margin: 10px 0;
 }
 .obsidion-invoice-card dt {
-  color: #5f6368;
+  color: var(--oi-muted);
 }
 .obsidion-invoice-card dd {
   margin: 0;
@@ -59,7 +99,7 @@
 
 .obsidion-invoice-card-note {
   margin: 6px 0 0;
-  color: #5f6368;
+  color: var(--oi-muted);
   font-size: 12px;
 }
 
@@ -67,17 +107,17 @@
   padding: 6px 14px;
   border: 0;
   border-radius: 999px;
-  background: #1a73e8;
-  color: #fff;
+  background: var(--oi-accent);
+  color: var(--oi-accent-text);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
 }
 .obsidion-invoice-card-pay:hover {
-  background: #1b66c9;
+  background: var(--oi-accent-hover);
 }
 .obsidion-invoice-card-pay:disabled {
-  background: #9aa0a6;
+  background: var(--oi-grey);
   cursor: default;
 }
 
@@ -89,7 +129,7 @@
 
 .obsidion-invoice-card summary {
   margin-top: 8px;
-  color: #5f6368;
+  color: var(--oi-muted);
   font-size: 12px;
   cursor: pointer;
 }
@@ -100,8 +140,11 @@
   padding: 8px;
   overflow: auto;
   border-radius: 6px;
-  background: #f1f3f4;
+  background: var(--oi-sunken);
   font: 11px/1.4 ui-monospace, monospace;
   white-space: pre-wrap;
   word-break: break-all;
 }
+}
+
+.obsidion-invoice-card {
