@@ -331,3 +331,32 @@ unconstrained fn awkward_numbers_match_the_reference() {
     assert_eq(sn, 1);
     assert_eq(s[0].minor, 8950);
 }
+
+/// The two places this sweep and `classify.nr` now disagree, pinned as this one behaves.
+///
+/// They are not statements of what is right. They are what the leaf does today, written down so
+/// the divergence in `sweep.nr`'s header is executable: porting the reference's document currency
+/// or its ordered number shapes breaks both, and that is the signal to delete them.
+#[test]
+unconstrained fn a_bare_figure_is_no_candidate_until_the_document_currency_lands() {
+    // `classify.nr` reads this as GBP 2231.46 under a document that names one currency. Here a
+    // figure with no symbol in front and no ISO code behind is never probed at all, so the Xero
+    // shape — a total in a column whose heading carries the only currency mark — is invisible.
+    let t = add(empty(), "Total 2231.46 due on receipt");
+    let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 0);
+}
+
+#[test]
+unconstrained fn a_dot_grouped_figure_reads_as_its_first_group() {
+    // The comma form matches `2`, finds no comma group, and takes the dot as the decimal point, so
+    // two and a half thousand pounds reads as two pounds fifty. The reference's grouped-first
+    // ordering is what fixes it.
+    let mut t = add(empty(), "Gesamtbetrag ");
+    t = byte(t, POUND);
+    t = add(t, "2.500,00");
+    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 1);
+    assert_eq(list[0].minor, 250);
+    assert_eq(list[0].currency, GBP);
+}
