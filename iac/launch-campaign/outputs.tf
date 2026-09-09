@@ -118,6 +118,14 @@ output "api_secret_name" {
   value       = aws_secretsmanager_secret.api.name
 }
 
+output "waf_web_acl_arn" {
+  value = module.waf.web_acl_arn
+}
+
+output "waf_log_group_name" {
+  value = module.waf.log_group_name
+}
+
 output "api_kms_key_arn" {
   description = "The rotated CMK the API encrypts OAuth tokens with (CAMPAIGN_KMS_KEY_ID is set on the function automatically)."
   value       = aws_kms_key.api_crypto.arn

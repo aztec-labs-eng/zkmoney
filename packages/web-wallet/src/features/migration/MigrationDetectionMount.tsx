@@ -13,6 +13,7 @@ import { Modal } from "../../ui/Modal"
  * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
  */
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import {
   checkSpentViaPaylinkService,
   useAccountContext,
@@ -22,11 +23,28 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { IntraRollupMigrationError, PaylinkService } from "@obsidion/sdk"
+import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
-import { probeAccountResiduals } from "./probeAccountResiduals"
+import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
+
+export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
+
+function useProfileRepoint(): boolean {
+  const booted = getConfig().oxideProfile.portal.toLowerCase()
+  const { data } = useQuery({
+    queryKey: ["profile-portal", booted],
+    queryFn: () => fetchLiveProfilePortal(),
+    initialData: booted,
+    staleTime: PROFILE_REPOINT_POLL_MS,
+    refetchInterval: PROFILE_REPOINT_POLL_MS,
+    refetchOnWindowFocus: true,
+    retry: false,
+  })
+  return data.toLowerCase() !== booted
+}
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
   const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
@@ -43,10 +61,12 @@ export function MigrationDetectionMount() {
   const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [migrating, setMigrating] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [phase, setPhase] = useState("")
+  const [scanRevision, setScanRevision] = useState(0)
+  const repointed = useProfileRepoint()
+  const [repointDismissed, setRepointDismissed] = useState(false)
 
-  // Same nullifier read the claim reconciler uses; absent until the asset/contract services exist.
-  // Memoized: it keys the probe effect, and a fresh identity per render would re-run it forever.
   const checkSpent = useMemo(
     () =>
       obsidionWallet && obsidionAccount && tokenService && contractService
@@ -59,13 +79,17 @@ export function MigrationDetectionMount() {
 
   const refresh = useCallback(async () => {
     if (!obsidionWallet || !obsidionAccount) return
+    setRefreshing(true)
     let found: Awaited<ReturnType<typeof probeAccountResiduals>>
     try {
-      found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
+      found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
     } catch (error) {
       console.warn("[migration] re-probe failed:", error)
       return
+    } finally {
+      setRefreshing(false)
     }
+    setScanRevision((n) => n + 1)
     if (!found) {
       setResiduals([])
       return
@@ -73,14 +97,16 @@ export function MigrationDetectionMount() {
     setCurrent(found.current)
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
-  }, [obsidionWallet, obsidionAccount, checkSpent])
+  }, [obsidionWallet, obsidionAccount])
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
     let cancelled = false
     void (async () => {
-      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
-      if (cancelled || !found) return
+      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+      if (cancelled) return
+      setScanRevision((n) => n + 1)
+      if (!found) return
       setCurrent(found.current)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
@@ -88,7 +114,14 @@ export function MigrationDetectionMount() {
     return () => {
       cancelled = true
     }
-  }, [obsidionWallet, obsidionAccount, checkSpent])
+  }, [obsidionWallet, obsidionAccount])
+
+  useEffect(() => {
+    if (!obsidionWallet) return
+    void reconcilePendingPaylinks(obsidionWallet, checkSpent).catch((error) =>
+      console.warn("[migration] paylink reconcile failed:", error),
+    )
+  }, [obsidionWallet, checkSpent, scanRevision])
 
   const migratable = residuals.find((r) => r.balance > 0n)
 
@@ -126,6 +159,27 @@ export function MigrationDetectionMount() {
     }
   }
 
+  if (repointed && !repointDismissed) {
+    return (
+      <div className="ww-modal-overlay" onClick={() => setRepointDismissed(true)}>
+        <div
+          className="ww-modal"
+          data-testid="migration-repoint-modal"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h2>New deployment</h2>
+          <p>A new deployment is live. Reload to migrate your funds.</p>
+          <button type="button" onClick={() => setRepointDismissed(true)}>
+            Later
+          </button>
+          <button type="button" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   if (dismissed || residuals.length === 0) return null
 
   return (
@@ -141,6 +195,7 @@ export function MigrationDetectionMount() {
             {r.balance > 0n ? " · balance" : ""}
             {r.sweptDeposits > 0 ? ` · ${r.sweptDeposits} unclaimed deposit(s)` : ""}
             {r.inTransitDeposits > 0 ? ` · ${r.inTransitDeposits} deposit(s) in transit` : ""}
+            {r.incomplete ? " · deposit check failed" : ""}
             {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
             {r.lockedPaylinks.length > 0
               ? ` · ${r.lockedPaylinks.length} paylink(s) locked until ${lockedUntilLabel(
@@ -158,6 +213,11 @@ export function MigrationDetectionMount() {
         <button type="button" onClick={() => setDismissed(true)} disabled={migrating}>
           Close
         </button>
+        {residuals.some((r) => r.incomplete) ? (
+          <button type="button" onClick={() => void refresh()} disabled={migrating || refreshing}>
+            Retry
+          </button>
+        ) : null}
         {migratable ? (
           <button type="button" onClick={() => void onMigrate()} disabled={migrating}>
             {migrating ? "Migrating…" : "Migrate"}

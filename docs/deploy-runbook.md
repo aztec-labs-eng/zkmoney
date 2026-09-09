@@ -7,7 +7,7 @@ title: Mainnet deploy runbook
 Two deploy jobs for the **mainnet** (chain 1) bring-up, plus one external dependency:
 
 1. **L2 Obsidion contracts** — the full Obsidion contract graph (the fee-payment contracts, the
-   OIDC key registry, ClaimFPC, and the canonical PublicChecks publication), via the unified
+   OIDC key registry, and ClaimFPC), via the unified
    deployer (`pnpm run:deploy:mainnet`). Run locally by a funded operator EOA.
 2. **L1 `OxideAccountFactory`** — NOT a deploy job: oxide owns the factory on every network and
    publishes it in their env-registry manifest. The deploy reads it from there and refuses while
@@ -116,8 +116,7 @@ carries it yet, so the deploy starts fresh — no rotation semantics apply.
 ### 1.3 Deploy
 
 The run always walks the whole contract graph — `sponsorFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
-current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, the canonical
-`PublicChecks` class + instance, and the fee-juice funding steps. There is no per-contract scoping
+current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, and the fee-juice funding steps. There is no per-contract scoping
 and no force flag — the on-chain inventory decides what actually deploys:
 
 ```sh
@@ -218,8 +217,8 @@ Every host of this bundle must provide all of these. The desktop launcher's loop
 | SPA fallback for extension-less paths ONLY | viewer-request function rewrite; `/assets/*` and extensioned paths 404 when missing | `index.html` served as `sqlite3.wasm` → `WebAssembly.compile` rejects `text/html` → PXE boot hangs forever |
 | `Content-Type: application/wasm` on `.wasm` | S3 object metadata, set by the publish script | same PXE boot hang |
 | `/svc/*` proxied same-origin, exact-path allowlist | generic Lambda; route table in SSM `web-wallet/PROXY_ROUTES` | Predicate (no CORS headers) unreachable; analytics cross-origin |
-| No CSP | a strict one bricks wasm proving | wasm eval blocked |
-| Basic auth ahead of everything | same viewer-request function; 401 covers `/svc/*` too | launch gate open |
+| No CSP, except `frame-ancestors <campaign origin>` on `/bridge.html` | a strict one bricks wasm proving; the bridge page carries only the framing directive, from its own response-headers policy | wasm eval blocked, or the campaign cannot frame the bridge |
+| Basic auth ahead of everything, except `/bridge.html` on a host that serves a wallet | same viewer-request function; 401 covers `/svc/*` too; the exemption is path-exact and covers the canonical host and `wallet-pr-<n>` previews, which need it for the same reason | launch gate open, or the campaign's frame gets a 401 it cannot answer |
 | Cache rules | hashed `/assets/*` immutable; `index.html` + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
 | COOP stays `same-origin` exactly | the X OAuth popup relay depends on it (`xAuthRelay.ts`) | onboarding relay breaks |
 
@@ -234,9 +233,16 @@ noncurrent-version expiry — the rollback window), the CloudFront distribution 
 + its KeyValueStore (basic auth), the generic `/svc/*` proxy Lambda (stub zip; the publish script
 rolls the real code — the paylink pattern), a `web-wallet` service-secret IAM namespace, and three
 facts: `web-wallet/{bucket,distribution-id,proxy-function}`. The Route53 A-alias rides the tier's
-`publish_dns` switch.
+`publish_dns` switch. With `web_wallet_campaign_origin` set (staging: the launch campaign's origin;
+prod: null until its alias exists) the canonical distribution also gets a second response-headers
+policy and a `/bridge.html` behavior carrying `frame-ancestors`, and the viewer-request function
+skips basic auth for that path on any host that serves a wallet — the canonical one and the
+`wallet-pr-<n>` previews. The directive names the campaign origin and a subdomain wildcard beside
+it, so a campaign preview can frame the wallet preview it is paired with. The canonical value must
+equal the origin of the `VITE_CAMPAIGN_URL` the wallet build bakes; §3.4 checks the served header
+against it.
 
-**The alias is the passkey RP ID. It is permanent once users onboard against it.**
+**The passkey RP ID is the alias or a registrable-domain suffix of it (staging: `staging.zk.money`, shared with previews and the campaign; production: `wallet.zk.money`). It is permanent once users onboard against it.**
 
 ### 3.3 Bring-up (per tier, one-time)
 
@@ -254,7 +260,9 @@ facts: `web-wallet/{bucket,distribution-id,proxy-function}`. The Route53 A-alias
   same names):
   `WEB_WALLET_{NETWORK,REGISTRY_URL,ACCOUNT_SERVICE_URL,PASSKEY_RP_ID,PREDICATE_VERIFICATION_HASH,PREDICATE_CHAIN,GOOGLE_CLIENT_ID}`
   vars + `WEB_WALLET_{NODE_URL,NODE_API_KEY,L1_RPC_URL}` secrets. The oxide pointer comes from
-  the config profile, not from a build variable. `WEB_WALLET_PASSKEY_RP_ID` must equal the CDN alias.
+  the config profile, not from a build variable. `WEB_WALLET_PASSKEY_RP_ID` must be the CDN alias
+  or a registrable-domain suffix of it (staging: `staging.zk.money`, which the campaign deploy
+  asserts it matches).
 - Backend deltas the wallet needs on prod: browser onboarding (xauth) is wired for both tiers in
   the iac — prod runs `ens_domain = "zk.money"` with redirect
   `https://wallet.zk.money/auth/x/callback`. Two operator steps remain: seed
@@ -278,6 +286,13 @@ minus the passkey/onboarding checks — the RP ID won't match):
   `no-cache`.
 - `curl -sI -u user:pass https://<host>/assets/nope.wasm` → 404, NOT `index.html`.
 - `curl -sI -u user:pass https://<host>/settings` → 200 `text/html` (SPA rewrite).
+- With a campaign origin: `curl -sI https://<host>/bridge.html` → 200 with no credentials,
+  `content-security-policy: frame-ancestors <origin>` equal to the baked `VITE_CAMPAIGN_URL`'s
+  origin, and no `x-frame-options`; `curl -sI https://<host>/` still says `x-frame-options: DENY`;
+  `curl -sI https://wallet-pr-<n>.<zone>/bridge.html` also answers 200 without credentials, since
+  a campaign preview frames its paired wallet preview the same way. Auth is not framing: check the
+  `content-security-policy` on that response separately — an exemption only proves the request is
+  not challenged, never that an iframe can load.
 - `curl -s -u user:pass -X POST https://<host>/svc/predicate/v2/attestation -d '<probe>'` → an
   upstream verdict (the Lambda injected the key).
 - Browser: `crossOriginIsolated === true`; onboarding + one proving flow; the X popup relay; a

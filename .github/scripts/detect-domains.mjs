@@ -96,10 +96,13 @@ export function computeFlags(rawFiles) {
       any(
         "packages/backend/",
         "packages/config-client/",
+        "packages/passkey-web/",
         "packages/core/",
         "packages/sdk/",
         "packages/contracts/",
         "packages/mobile/wallet-mobile/",
+        // The web wallet's CloudFront edge function has a node test in the unit workflow.
+        "iac/modules/backend-tier/modules/web-wallet/function/",
         "packages/front-core/",
         "packages/mobile/obsidion/",
         "packages/mobile/noir/",
@@ -131,7 +134,14 @@ export function computeFlags(rawFiles) {
 
     contracts: all || any("packages/contracts/", "vendor/oxide/noir-projects/"),
 
-    wallet: all || any("packages/web-wallet/", "packages/design-system/", "packages/front-core/"),
+    wallet:
+      all ||
+      any(
+        "packages/web-wallet/",
+        "packages/design-system/",
+        "packages/front-core/",
+        "packages/passkey-web/",
+      ),
 
     // The Electron launcher's fast checks (ci.yml's desktop-checks job: syntax + the
     // electron-free smoke test). Not a pnpm workspace member, so no other suite reaches it;
@@ -192,9 +202,19 @@ export function computeFlags(rawFiles) {
         "packages/front-core/src/oxide/",
       ),
 
-    // Its only @obsidion workspace dep is core (the PRF salt); its tests carry their own
-    // fresh-start migration coverage for both SQL dialects (ci-launch-campaign.yml).
-    launch_campaign: all || any("packages/launch-campaign-web/", "packages/core/"),
+    // Routes core (the PRF salt) and the passkey-web leaf (the passkey ceremony and rules the
+    // campaign runs). Its tests carry their own fresh-start migration coverage for both SQL
+    // dialects (ci-launch-campaign.yml). tests/walletBridge.test.ts proves its bridge message
+    // against the wallet's own validator and fixtures by relative path, so a change there must
+    // run this suite too.
+    launch_campaign:
+      all ||
+      any(
+        "packages/launch-campaign-web/",
+        "packages/core/",
+        "packages/passkey-web/",
+        "packages/web-wallet/src/bridge/",
+      ),
 
     // Any terraform change. Wider than the root CI applies, because `check` validates the
     // account roots too — credential-free, and the only coverage they get.
@@ -224,13 +244,15 @@ function sandboxFlags(all, any, exact) {
     "packages/proving-progress/",
     "vendor/oxide",
   )
-  // The config-client leaf is a runtime dependency of the web wallet: it resolves the profile the
-  // e2e suite boots from, so a leaf-only change has to reach the jobs that exercise that boot.
+  // The config-client and passkey-web leaves are runtime dependencies of the web wallet: one
+  // resolves the profile the e2e suite boots from, the other runs its passkey ceremonies, so a
+  // leaf-only change has to reach the jobs that exercise that boot.
   const web = any(
     "packages/front-core/",
     "packages/web-wallet/",
     "packages/design-system/",
     "packages/config-client/",
+    "packages/passkey-web/",
   )
 
   return {
@@ -284,20 +306,45 @@ function sandboxFlags(all, any, exact) {
 
 // ── IO ───────────────────────────────────────────────────────────────────────────────────
 
+/** Every file in a pull request. paginate() returns the flattened item array, not a response. */
+async function listPullRequestFiles({ github, context }, pull_number) {
+  const items = await github.paginate(github.rest.pulls.listFiles, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    pull_number,
+    per_page: 100,
+  })
+  return items.map((f) => f.filename)
+}
+
 /**
  * pull_request: every file in the PR. push: every file across the whole pushed range — `next`
  * allows rebase merges, which push N commits, and comparing only the tip misses the first N-1.
+ * workflow_dispatch: ci-draft.yml dispatches this workflow on a draft PR's branch, so resolve the
+ * PR at the dispatched SHA and read its files. Without that a `ci-draft` label on a one-line PR
+ * fails every flag open and books the whole suite, macos-15 parity and the infra plan included.
  */
 export async function listChangedFiles({ github, context }) {
   if (context.eventName === "pull_request") {
-    // paginate() returns the flattened item array, not a response object.
-    const items = await github.paginate(github.rest.pulls.listFiles, {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-      pull_number: context.payload.pull_request.number,
-      per_page: 100,
-    })
-    return items.map((f) => f.filename)
+    return listPullRequestFiles({ github, context }, context.payload.pull_request.number)
+  }
+
+  if (context.eventName === "workflow_dispatch") {
+    try {
+      const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        commit_sha: context.sha,
+      })
+      // A stacked PR above this one also contains the SHA; the dispatched ref resolves to this
+      // PR's tip, so the head match picks the right one.
+      const open = prs.find((p) => p.state === "open" && p.head.sha === context.sha)
+      // A dispatch on a branch with no open PR is the manual backstop: run everything.
+      if (open) return listPullRequestFiles({ github, context }, open.number)
+    } catch {
+      // The lookup failed — fall back to the catch-all rather than gate on a partial answer.
+    }
+    return [ALL]
   }
 
   const before = context.payload.before

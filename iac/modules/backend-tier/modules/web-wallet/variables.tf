@@ -15,6 +15,17 @@ variable "preview_wildcard_alias" {
   default     = null
 }
 
+variable "campaign_origin" {
+  description = "Origin of the launch campaign allowed to frame /bridge.html (e.g. \"https://launch.staging.zk.money\"): adds a /bridge.html behavior whose frame-ancestors admits this origin and its *.<host> PR previews, and exempts that path from basic auth on the canonical host and on wallet-pr-<n> preview hosts. Needs exactly one alias. Null = no bridge behavior, everything DENY."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.campaign_origin == null || can(regex("^https://[a-z0-9.-]+(:[0-9]+)?$", var.campaign_origin))
+    error_message = "campaign_origin must be a bare https origin (scheme + host, no path or trailing slash): it is written into a frame-ancestors directive verbatim."
+  }
+}
+
 variable "acm_certificate_arn" {
   description = "ACM cert ARN in us-east-1 (CloudFront requirement). Required when aliases or preview_wildcard_alias is non-empty."
   type        = string

@@ -4,7 +4,7 @@
  */
 import { expect, type Page } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "./chain"
-import { readAccountStorage } from "./browser"
+import { continuePastPhoneSteps, readAccountStorage } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
 // PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
@@ -93,6 +93,7 @@ export async function onboard(
   // Deposit: real passkey ceremony, then the claim chains automatically on the same spinner and
   // the pending step reveals the registration deposit address.
   await page.getByRole("button", { name: /^Deposit/ }).click()
+  await continuePastPhoneSteps(page)
   const depositAddress = await revealedDepositAddress(page)
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.

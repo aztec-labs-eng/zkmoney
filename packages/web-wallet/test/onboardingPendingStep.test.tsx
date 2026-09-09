@@ -18,12 +18,15 @@ const h = vi.hoisted(() => ({
   claimTag: vi.fn(),
   collectOnboardingKeys: vi.fn(),
   reusePasskeyAccount: vi.fn(),
+  resolveHandoff: vi.fn(),
+  adoptHandoff: vi.fn(),
   buildRetrySignDeps: vi.fn(),
   runDetectionTick: vi.fn(),
   buildWebDetectionDeps: vi.fn(),
   createAccount: vi.fn(),
   setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
+  gateHook: () => ({ gate: async () => {}, state: { kind: "idle" }, cancel: () => {} }),
   realNavigation: false,
   useRealLandingStep: false,
   asked: true,
@@ -79,20 +82,44 @@ vi.mock("../src/lib/analytics", () => ({
   failureCode: () => "err",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: h.getAuthService }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: h.getAuthService,
+  peekAuthService: h.getAuthService,
+}))
+// The ceremony gate has its own suite; here it is whatever `h.gateHook` says, a pass-through by
+// default so the step walks never wait at the phone steps.
+vi.mock("../src/features/identity/ceremonyGate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/identity/ceremonyGate")>()),
+  useCeremonyGate: () => {
+    // The real hook re-renders its screen when a gate opens; the stub does the same so a test's
+    // swapped state is picked up.
+    const [, rerender] = React.useReducer((n: number) => n + 1, 0)
+    const hook = h.gateHook()
+    return {
+      ...hook,
+      gate: () => {
+        const pending = hook.gate()
+        rerender()
+        return pending
+      },
+    }
+  },
+}))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about surface + wiring.
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   PrimaryGradientButton: ({
     title,
+    testId,
     onClick,
     isDisabled,
   }: {
     title: string
+    testId?: string
     onClick?: () => void
     isDisabled?: boolean
   }) => (
-    <button disabled={isDisabled} onClick={onClick}>
+    <button data-testid={testId} disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
@@ -221,6 +248,8 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => 
   claimTag: h.claimTag,
   collectOnboardingKeys: h.collectOnboardingKeys,
   reusePasskeyAccount: h.reusePasskeyAccount,
+  resolveHandoff: h.resolveHandoff,
+  adoptHandoff: h.adoptHandoff,
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
@@ -268,7 +297,9 @@ const { LostRegistrationNoticeCard } = await import(
 const { applyIdentityOutcome, getPendingStore } = await import(
   "../src/features/onboarding/webRegistration"
 )
-const { PasskeyMismatchError } = await import("../src/features/onboarding/oxideOnboarding")
+const { NameTakenError, PasskeyMismatchError } = await import(
+  "../src/features/onboarding/oxideOnboarding"
+)
 const realOxideOnboarding = await vi.importActual<
   typeof import("../src/features/onboarding/oxideOnboarding")
 >("../src/features/onboarding/oxideOnboarding")
@@ -289,6 +320,8 @@ const fakeKeys = {
   authProvider: {},
   pubkeyHex: `0x${"22".repeat(64)}`,
 }
+/** What `resolveHandoff` hands to `adoptHandoff`; nothing is read from it here. */
+const fakeResolved = { recovered: {}, msk: fakeKeys.secretKey, slot: "first" }
 const CLAIM = { signature: "0x", nonce: "1", deadline: "4102444800" }
 
 let container: HTMLDivElement
@@ -382,6 +415,7 @@ const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  h.getAuthService.mockReset()
   // The quote must come from the constants here, never from a developer's .env.local.
   vi.stubEnv("VITE_REGISTRATION_MIN", "")
   vi.stubEnv("VITE_REGISTRATION_FEE", "")
@@ -390,6 +424,7 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.realNavigation = false
   h.useRealLandingStep = false
+  h.gateHook = () => ({ gate: async () => {}, state: { kind: "idle" }, cancel: () => {} })
   h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.balance = 0n
@@ -398,6 +433,13 @@ beforeEach(async () => {
   h.createAccount.mockResolvedValue(fakeAccount)
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.reusePasskeyAccount.mockResolvedValue(fakeKeys)
+  h.resolveHandoff.mockResolvedValue(fakeResolved)
+  h.adoptHandoff.mockImplementation(
+    async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+      await beforeCommit?.()
+      return fakeKeys
+    },
+  )
   h.buildRetrySignDeps.mockReturnValue({ sign: true })
   h.runDetectionTick.mockResolvedValue("pending")
   h.buildWebDetectionDeps.mockImplementation(async (_config: unknown, extras = {}) => ({
@@ -415,6 +457,60 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
+describe("pending step — a policy refusal on retry", () => {
+  it("renders the refusal in place with its own retry, never the report modal", async () => {
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    await seedRecord({ broadcast: false, fundedAt: Date.now() })
+    h.reusePasskeyAccount.mockRejectedValueOnce(new PhoneRequiredError())
+    await render("/claim/taga")
+    await click("Retry")
+    const refused = container.querySelector<HTMLElement>('[data-testid="pending-refused"]')
+    expect(refused?.dataset.reason).toBe("PhoneRequiredError")
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.fireEvent).toHaveBeenCalledWith("action_failed", {
+      action: "pending_retry",
+      code: "err",
+    })
+
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pending-retry"]')!.click(),
+    )
+    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-testid="pending-refused"]')).toBeNull()
+  })
+})
+
+describe("pending step — a refusal another attempt cannot fix", () => {
+  it("leaves Log out as the only way on, with no Retry anywhere", async () => {
+    const { RotatedCredentialError } = await import("@obsidion/passkey-web")
+    await seedRecord({ broadcast: false, fundedAt: Date.now(), startTime: Date.now() - 6 * 60_000 })
+    h.reusePasskeyAccount.mockRejectedValueOnce(new RotatedCredentialError())
+    await render("/claim/taga")
+    await click("Retry")
+    const refused = container.querySelector<HTMLElement>('[data-testid="pending-refused"]')
+    expect(refused?.dataset.reason).toBe("RotatedCredentialError")
+    expect(container.querySelector('[data-testid="pending-retry"]')).toBeNull()
+    expect(button("Retry")).toBeUndefined()
+    expect(container.querySelector('[data-testid="pending-log-out"]')).not.toBeNull()
+  })
+
+  it("a record that closes while the retry waits at the phone steps releases the gate", async () => {
+    const cancel = vi.fn()
+    h.gateHook = () => ({
+      gate: () => new Promise<void>(() => {}),
+      state: { kind: "awaiting-action", proceed: () => {} },
+      cancel,
+    })
+    await seedRecord({ broadcast: false, fundedAt: Date.now() })
+    await render("/claim/taga")
+    cancel.mockClear()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { phase: "confirmed" })
+    })
+    expect(cancel).toHaveBeenCalled()
+  })
+})
+
 describe("pending step — the whole surface pins the record's tag", () => {
   it("route handle for another tag feeds nothing: heading, urgency, prefill, and the re-publish target", async () => {
     await seedRecord({
@@ -429,10 +525,12 @@ describe("pending step — the whole surface pins the record's tag", () => {
     expect(container.textContent).not.toContain("tagb")
 
     await click("Retry")
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
-      credentialId: undefined,
-      pubkeyHex: undefined,
-    })
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: undefined, pubkeyHex: undefined },
+      expect.any(Function),
+    )
   })
 })
 
@@ -448,10 +546,12 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
       return "confirmed"
     })
     await click("Retry")
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
-      credentialId: undefined,
-      pubkeyHex: undefined,
-    })
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: undefined, pubkeyHex: undefined },
+      expect.any(Function),
+    )
     expect(h.setObsidionAccount).toHaveBeenCalledWith(fakeAccount)
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     // Confirmed on this leg ends at the identity write + home — finishOnboarding never runs.
@@ -845,6 +945,222 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
+  it("resuming continues the session's own account, even with a previous account's name stored", async () => {
+    // The device entered account A and still holds its named identity; the session pointers and
+    // the proved cache belong to the unfinished account B whose signup is being picked back up.
+    saveWalletIdentity({ handle: "alice", address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
+    const recoverFromCache = vi.fn(async () => ({
+      credentialId: "cred-B",
+      expectedAddress: L2_ADDRESS,
+    }))
+    h.getAuthService.mockReturnValue({ recoverFromCache, clear: vi.fn(), lockOut: vi.fn() })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga?resume=1")
+    await click("landing-signin")
+    await clickDeposit()
+
+    expect(recoverFromCache).toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: "cred-B" },
+      expect.any(Function),
+    )
+    expect(h.createAccount).not.toHaveBeenCalled()
+    // No bounce back to sign-in: that is the loop this closes.
+    expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
+  })
+
+  it("resuming with no key to recover from goes to the sign-in screen rather than minting a second one", async () => {
+    h.getAuthService.mockReturnValue({
+      recoverFromCache: async () => undefined,
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    await render("/claim/taga?resume=1")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+    expect(h.navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
+  })
+
+  it("a name the server refuses returns to the field with the reason, keeping the resume path", async () => {
+    h.getAuthService.mockReturnValue({
+      recoverFromCache: async () => ({ credentialId: "cred-held", expectedAddress: L2_ADDRESS }),
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockRejectedValue(new NameTakenError("reserved", "taga"))
+    await render("/claim/taga?resume=1")
+    await click("landing-signin")
+    await clickDeposit()
+
+    expect(container.textContent).toContain("another account's signup")
+    // Not the retry modal: resubmitting the same name reaches the same refusal.
+    expect(container.textContent).not.toContain("Try again")
+    expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
+  })
+
+  it("a session still holding a key for a recorded passkey reuses that account instead of minting", async () => {
+    h.getAuthService.mockReturnValue({
+      recoverFromCache: async () => ({ credentialId: "cred-held", expectedAddress: L2_ADDRESS }),
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: "cred-held" },
+      expect.any(Function),
+    )
+    expect(container.textContent).toContain("all-set")
+  })
+
+  it("a nameless identity reuses the session's passkey, not the newest root on the browser", async () => {
+    const { setActiveCredentialId, setActiveStorageId } = await import(
+      "../src/platform/storage/activeStorage"
+    )
+    saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
+    setActiveStorageId("s")
+    setActiveCredentialId("cred-bound")
+    h.getAuthService.mockReturnValue({
+      rootCredentialId: async () => "cred-newer",
+      recoverFromCache: async () => undefined,
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: "cred-bound" },
+      expect.any(Function),
+    )
+  })
+
+  it("a nameless identity under a session with no passkey opens the chooser", async () => {
+    const { clearActiveCredentialId, setActiveStorageId } = await import(
+      "../src/platform/storage/activeStorage"
+    )
+    saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
+    setActiveStorageId("s")
+    clearActiveCredentialId()
+    h.getAuthService.mockReturnValue({
+      rootCredentialId: async () => "cred-newer",
+      recoverFromCache: async () => undefined,
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { discover: true },
+      expect.any(Function),
+    )
+  })
+
+  it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(new PhoneRequiredError())
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
+    expect(refused?.dataset.reason).toBe("PhoneRequiredError")
+    expect(container.textContent).toContain("Use your phone")
+    expect(container.textContent).not.toContain("passkey prompt was closed")
+    expect(h.showReportableError).not.toHaveBeenCalled()
+
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await click("Try again")
+    expect(h.createAccount).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain("all-set")
+  })
+
+  it("a refusal another attempt cannot fix hides Deposit and offers Start over", async () => {
+    const { RotatedCredentialError } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(new RotatedCredentialError())
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
+    expect(refused?.dataset.reason).toBe("RotatedCredentialError")
+    expect(container.querySelector('[data-testid="create-retry"]')).toBeNull()
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="create-start-over"]')!.click(),
+    )
+    expect(container.textContent).toContain("landing-signin")
+    expect(container.querySelector('[data-testid="create-refused"]')).toBeNull()
+    // The next attempt starts clean: the refusal that ended the last one hides nothing now.
+    await click("landing-signin")
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+  })
+
+  it("on a laptop the create step shows the phone steps until Continue, and Cancel releases the gate", async () => {
+    const cancel = vi.fn()
+    let opened = false
+    h.gateHook = () => ({
+      gate: () => {
+        opened = true
+        return new Promise<void>(() => {})
+      },
+      state: opened ? { kind: "awaiting-action", proceed: () => {} } : { kind: "idle" },
+      cancel,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    // The source stage answers first (no held key here), then the gate opens.
+    await settleReads()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+    expect(container.textContent).toContain("Get the passkey you signed up with")
+    expect(h.createAccount).not.toHaveBeenCalled()
+
+    await click("Cancel")
+    expect(cancel).toHaveBeenCalled()
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+  })
+
   it("a failed claim after passkey lands on the claim retry modal", async () => {
     h.claimTag.mockRejectedValueOnce(new Error("down"))
     await render("/claim/taga")
@@ -970,6 +1286,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
       recoverPasskey: async () => recovered(),
+      recoverFromCache: async () => undefined,
       commitSecret,
       recordRecoveryMetadata,
     })
@@ -981,6 +1298,8 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       realOxideOnboarding.reusePasskeyAccount(
         { deriveAccountAddress, createObsidionAccount } as never,
         L2_ADDRESS,
+        undefined,
+        async () => {},
       ),
     ).rejects.toBeInstanceOf(PasskeyMismatchError)
     expect(deriveAccountAddress).toHaveBeenCalledTimes(1)
@@ -996,6 +1315,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
       recoverPasskey: async () => recovered(),
+      recoverFromCache: async () => undefined,
       commitSecret,
       recordRecoveryMetadata,
     })
@@ -1008,7 +1328,12 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       createObsidionAccount: vi.fn(async () => fakeAccount),
     }
 
-    const keys = await realOxideOnboarding.reusePasskeyAccount(wallet as never, L2_ADDRESS)
+    const keys = await realOxideOnboarding.reusePasskeyAccount(
+      wallet as never,
+      L2_ADDRESS,
+      undefined,
+      async () => {},
+    )
     expect(keys.account).toBe(fakeAccount)
     expect(commitSecret).toHaveBeenCalledTimes(1)
     expect(recordRecoveryMetadata).toHaveBeenCalledTimes(1)
@@ -1210,6 +1535,7 @@ describe("pending step — a reload with no signed quote left", () => {
 describe("pending step — an expired reservation", () => {
   const auth = {
     clear: vi.fn(),
+    lockOut: vi.fn(),
     rootCredentialId: vi.fn(async () => undefined as string | undefined),
   }
   const expiredTerms = () =>
@@ -1271,7 +1597,7 @@ describe("pending step — an expired reservation", () => {
     await click("Register @taga again")
     expect(getPendingStore().current()).toBeNull()
     expect(getPendingStore().list()[0]?.phase).toBe("failed_taken")
-    expect(auth.clear).toHaveBeenCalledTimes(1)
+    expect(auth.lockOut).toHaveBeenCalledTimes(1)
     expect(loadWalletIdentity()).toBeNull()
     expect(container.textContent).toContain("taken:taga")
     expect(h.runDetectionTick).not.toHaveBeenCalled()
@@ -1296,6 +1622,7 @@ describe("pending step — log out", () => {
 describe("campaign hand-off — the URL's tag and passkey win", () => {
   const auth = {
     clear: vi.fn(),
+    lockOut: vi.fn(),
     rootCredentialId: vi.fn(async () => undefined as string | undefined),
   }
   beforeEach(() => {
@@ -1304,13 +1631,36 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     h.getAuthService.mockReturnValue(auth)
   })
 
-  it("an in-flight record for another tag neither captures the wizard nor survives (no custody)", async () => {
+  it("an in-flight record for another tag does not capture the wizard, and is abandoned only once the hand-off passkey resolves (no custody)", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
     await seedRecord({ tag: "oldtag" })
     await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(container.textContent).toContain("@newtag.zk.money")
     expect(container.textContent).not.toContain("oldtag")
-    expect(getPendingStore().current()).toBeNull()
+    // Nothing has moved yet: a refused or unknown hand-off must leave the old record in place.
+    expect(getPendingStore().current()?.tag).toBe("oldtag")
+
+    // The abandon lands inside adoption's pre-commit step: after the account resolved, before
+    // storage moves to the hand-off's account.
+    let tagBefore: string | undefined
+    let tagAfter: string | undefined
+    h.adoptHandoff.mockImplementationOnce(
+      async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+        tagBefore = getPendingStore().current()?.tag
+        await beforeCommit?.()
+        tagAfter = getPendingStore().current()?.tag
+        return fakeKeys
+      },
+    )
+    await clickDeposit()
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    expect(tagBefore).toBe("oldtag")
+    expect(tagAfter).not.toBe("oldtag")
+    expect(getPendingStore().current()?.tag).not.toBe("oldtag")
   })
 
   it("a funded record for another tag stays tracked, and the wizard still opens on the URL's tag", async () => {
@@ -1321,14 +1671,36 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     expect(getPendingStore().current()?.tag).toBe("oldtag")
   })
 
-  it("a different local identity or root passkey is signed out before the hand-off passkey is used", async () => {
+  it("a different local identity is signed out only once the hand-off passkey resolves", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
     saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
     auth.rootCredentialId.mockResolvedValue("other-cred")
     await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
-    expect(auth.clear).toHaveBeenCalledTimes(1)
-    expect(loadWalletIdentity()).toBeNull()
     expect(container.textContent).toContain("@newtag.zk.money")
+    // Mounting the hand-off clears nothing.
+    expect(loadWalletIdentity()?.handle).toBe("someoneelse")
+    expect(auth.clear).not.toHaveBeenCalled()
+
+    await clickDeposit()
+    expect(loadWalletIdentity()).toBeNull()
+  })
+
+  it("a hand-off that resolves to no wallet leaves the local session untouched", async () => {
+    saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
+    await seedRecord({ tag: "oldtag" })
+    h.resolveHandoff.mockRejectedValueOnce(new Error("No wallet was found for this passkey"))
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await clickDeposit()
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    expect(h.adoptHandoff).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()?.handle).toBe("someoneelse")
+    expect(getPendingStore().current()?.tag).toBe("oldtag")
+    expect(h.claimTag).not.toHaveBeenCalled()
   })
 
   it("the same passkey and tag leave the local session alone", async () => {
@@ -1338,6 +1710,53 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(auth.clear).not.toHaveBeenCalled()
     expect(loadWalletIdentity()?.handle).toBe("newtag")
+  })
+
+  it("a ceremony cancelled before it resolves adopts nothing and displaces nothing", async () => {
+    let release!: (value: unknown) => void
+    h.resolveHandoff.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+    saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
+    await seedRecord({ tag: "oldtag" })
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await clickDeposit()
+    await click("Cancel")
+
+    // WebAuthn has no client-side abort: the ceremony completes anyway, and its result is dropped.
+    // Nothing was written, so the next click asks again.
+    await act(async () => release(fakeResolved))
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(h.adoptHandoff).not.toHaveBeenCalled()
+    expect(h.setObsidionAccount).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()?.handle).toBe("someoneelse")
+    expect(getPendingStore().current()?.tag).toBe("oldtag")
+    expect(h.claimTag).not.toHaveBeenCalled()
+  })
+
+  it("once adoption starts, Cancel is withdrawn and the switch finishes", async () => {
+    let release!: () => void
+    h.adoptHandoff.mockImplementationOnce(
+      async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+        await new Promise<void>((resolve) => (release = resolve))
+        await beforeCommit?.()
+        return fakeKeys
+      },
+    )
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await clickDeposit()
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(container.textContent).toContain("Finishing sign-in")
+    expect(button("Cancel")).toBeUndefined()
+
+    await act(async () => release())
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(h.setObsidionAccount).toHaveBeenCalledTimes(1)
+    expect(h.claimTag).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -1378,10 +1797,13 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(button("I'll do this later")).toBeUndefined()
 
     await clickDeposit()
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
-      credentialId: "cred-1",
-      pubkeyHex: "ab12",
-    })
+    expect(h.resolveHandoff).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      h.config,
+      { credentialId: "cred-1", pubkeyHex: "ab12" },
+      expect.any(Function),
+    )
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("@taga is reserved for you")
@@ -1398,10 +1820,12 @@ describe("deposit terms step — before any passkey prompt", () => {
     await click("I'll do this later")
 
     // The campaign already made the passkey: assert it, never mint a second one.
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
-      credentialId: "cred-1",
-      pubkeyHex: "ab12",
-    })
+    expect(h.resolveHandoff).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      h.config,
+      { credentialId: "cred-1", pubkeyHex: "ab12" },
+      expect.any(Function),
+    )
     expect(h.createAccount).not.toHaveBeenCalled()
     // The tag is claimed on both routes out of the terms; only the deposit is put off.
     expect(h.claimTag).toHaveBeenCalledTimes(1)

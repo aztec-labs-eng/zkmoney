@@ -109,6 +109,10 @@ module "backend_tier" {
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
+  # The launch campaign that may frame the wallet's /bridge.html to hand a key over. Staging's
+  # alias exists; prod stays null until the campaign has a prod alias. Must equal the origin of the
+  # WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md §3.4 checks).
+  web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.staging.zk.money"
 
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
