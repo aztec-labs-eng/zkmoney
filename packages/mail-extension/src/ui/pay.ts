@@ -18,14 +18,20 @@ import {
   type ProveProgressEvent,
 } from "../background/messages"
 
-const el = (id: string) => document.getElementById(id)!
+/** Missing means the page and this script disagree about the markup, which is worth saying. */
+function el(id: string): HTMLElement {
+  const found = document.getElementById(id)
+  if (!found) throw new Error(`pay.html has no #${id}`)
+  return found
+}
 
 async function main(): Promise<void> {
   const id = decodeURIComponent(location.hash.replace(/^#/, ""))
   if (!id) return fail("No message.", "This page is opened from an invoice in Gmail.")
 
+  let verdict: MessageVerdict
   try {
-    const verdict = await request({ type: "VERIFY_MESSAGE", id })
+    verdict = await request({ type: "VERIFY_MESSAGE", id })
     if (!verdict.aligned || !verdict.amount) {
       return fail(
         "This invoice cannot be paid.",
@@ -51,12 +57,20 @@ async function main(): Promise<void> {
     if (verdict.payoutSource === "pdf") add(rows, "Details from", "the attached PDF")
     add(rows, "Signed by", verdict.signingDomain ?? "")
     rows.hidden = false
+  } catch (error) {
+    return fail("Could not read this invoice.", detail(error))
+  }
 
+  // Its own try: a proving surface that fails to wire is not a message that failed to read, and
+  // reporting it as one sends a reader back to the invoice for a fault in this page.
+  try {
     wireProving(id, verdict)
   } catch (error) {
-    fail("Could not read this invoice.", error instanceof Error ? error.message : String(error))
+    el("prove-status").textContent = `Proving is unavailable here: ${detail(error)}`
   }
 }
+
+const detail = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /**
  * The prove step.
