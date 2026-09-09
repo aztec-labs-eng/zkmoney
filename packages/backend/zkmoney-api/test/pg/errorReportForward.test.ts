@@ -12,7 +12,7 @@ const destination = {
   host: "https://posthog.invalid",
   apiKey: "staging-key",
 }
-const ack = () => new Response('{"status":1}', { status: 200 })
+const ack = () => new Response('{"status":"Ok"}', { status: 200 })
 const insert = (environment: string | null = "staging") =>
   pool.query(
     `INSERT INTO error_reports (title, message, detail, report_environment, platform, context, app_version)
@@ -83,7 +83,19 @@ describe("durable error report forwarding", () => {
     expect((await row()).posthog_delivered_at).toBeInstanceOf(Date)
     expect((await row()).posthog_attempts).toBe(2)
   })
+  it.each([1, "Ok"])("acknowledges capture status %s", async (status) => {
+    await insert()
+    const send = vi.fn(async () => new Response(JSON.stringify({ status }), { status: 200 }))
+    const job = new ErrorReportForwarder(pool, destination, send)
+    expect(await job.runOnce()).toBe(1)
+    expect((await row()).posthog_delivered_at).toBeInstanceOf(Date)
+    expect((await row()).posthog_last_error).toBeNull()
+    expect(await job.runOnce()).toBe(0)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
   it.each([
+    [200, '{"status":"1"}'],
+    [200, '{"status":"NoContent"}'],
     [500, '{"status":1}'],
     [429, '{"status":1}'],
     [200, '{"status":0}'],
@@ -98,6 +110,63 @@ describe("durable error report forwarding", () => {
     expect((await row()).posthog_lease_token).toBeNull()
     await job.runOnce()
     expect(send).toHaveBeenCalledTimes(1)
+  })
+  it("prioritizes live reports over a full historical backlog and sends separate batches", async () => {
+    for (let i = 0; i < 50; i++) await insert()
+    await pool.query(
+      "UPDATE error_reports SET posthog_historical = true, posthog_next_attempt_at = now() - interval '1 day'",
+    )
+    const live = (await insert()).rows[0]
+    const send = vi.fn<typeof fetch>(async () => ack())
+    expect(await new ErrorReportForwarder(pool, destination, send).runOnce()).toBe(50)
+    const bodies = send.mock.calls.map((call) => JSON.parse(call[1]!.body as string))
+    expect(bodies).toHaveLength(2)
+    expect(bodies[0].historical_migration).toBe(false)
+    expect(bodies[0].batch.map((event: any) => event.uuid)).toEqual([live.posthog_uuid])
+    expect(bodies[1].historical_migration).toBe(true)
+    expect(bodies[1].batch).toHaveLength(49)
+    expect(bodies[1].batch.some((event: any) => event.uuid === live.posthog_uuid)).toBe(false)
+  })
+  it.each([false, true])(
+    "keeps batch acknowledgements independent when historical=%s fails",
+    async (failedKind) => {
+      await insert()
+      await pool.query("UPDATE error_reports SET posthog_historical = true")
+      await insert()
+      const send = vi.fn<typeof fetch>(async (_url, init) =>
+        JSON.parse(init!.body as string).historical_migration === failedKind
+          ? new Response("unavailable", { status: 503 })
+          : ack(),
+      )
+      expect(await new ErrorReportForwarder(pool, destination, send).runOnce()).toBe(1)
+      const { rows } = await pool.query("SELECT * FROM error_reports ORDER BY id")
+      for (const report of rows) {
+        expect(report.posthog_delivered_at !== null).toBe(report.posthog_historical !== failedKind)
+        expect(report.posthog_last_error).toBe(
+          report.posthog_historical === failedKind ? "http_error" : null,
+        )
+        expect(report.posthog_lease_token).toBeNull()
+      }
+    },
+  )
+  it("allows shutdown to continue when the active database operation fails", async () => {
+    let fail!: (error: Error) => void
+    const connect = vi.spyOn(pool, "connect").mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject
+        }) as any,
+    )
+    try {
+      const job = new ErrorReportForwarder(pool, destination)
+      const active = job.runOnce()
+      const stopped = job.stop()
+      fail(new Error("database unavailable"))
+      await expect(active).rejects.toThrow("database unavailable")
+      await expect(stopped).resolves.toBeUndefined()
+    } finally {
+      connect.mockRestore()
+    }
   })
   it("reuses event identity after an accepted request loses its acknowledgement", async () => {
     await insert()

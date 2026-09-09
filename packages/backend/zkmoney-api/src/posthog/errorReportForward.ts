@@ -28,7 +28,7 @@ export class ErrorReportForwarder {
   start(): void {
     if (this.timer) return
     const tick = () =>
-      void this.runOnce().catch(() => console.error("[error-report-forward] database failure"))
+      void this.runOnce().catch(() => console.error("[error-report-forward] run_failed"))
     this.timer = setInterval(tick, 5_000)
     this.timer.unref?.()
     tick()
@@ -37,7 +37,7 @@ export class ErrorReportForwarder {
   async stop(): Promise<void> {
     clearInterval(this.timer)
     this.timer = undefined
-    await this.active
+    await this.active?.catch(() => {})
   }
 
   runOnce(): Promise<number> {
@@ -57,7 +57,7 @@ export class ErrorReportForwarder {
            AND posthog_next_attempt_at <= now()
            AND (posthog_lease_until IS NULL OR posthog_lease_until <= now())
            AND created_at >= now() - interval '90 days'
-         ORDER BY posthog_next_attempt_at, id LIMIT 50 FOR UPDATE SKIP LOCKED`,
+         ORDER BY posthog_historical, posthog_next_attempt_at, id LIMIT 50 FOR UPDATE SKIP LOCKED`,
         [this.destination.environment],
       )
       for (const row of rows) {
@@ -83,7 +83,15 @@ export class ErrorReportForwarder {
   private async deliver(): Promise<number> {
     const token = randomUUID()
     const rows = await this.claim(token)
-    if (!rows.length) return 0
+    let delivered = 0
+    for (const historical of [false, true]) {
+      const batch = rows.filter((row) => row.posthog_historical === historical)
+      if (batch.length) delivered += await this.deliverBatch(batch, token)
+    }
+    return delivered
+  }
+
+  private async deliverBatch(rows: ClaimedReport[], token: string): Promise<number> {
     let error: string | null = "network_or_timeout"
     try {
       const response = await this.fetchFn(`${this.destination.host}/batch/`, {
@@ -93,14 +101,14 @@ export class ErrorReportForwarder {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           api_key: this.destination.apiKey,
-          historical_migration: rows.some((row) => row.posthog_historical),
+          historical_migration: rows[0].posthog_historical,
           batch: rows.map((row) => row.posthog_payload),
         }),
       })
       if (!response.ok) error = "http_error"
       else {
         const ack = await response.json().catch(() => null)
-        error = ack?.status === 1 ? null : "invalid_acknowledgement"
+        error = ack?.status === 1 || ack?.status === "Ok" ? null : "invalid_acknowledgement"
       }
     } catch {
       // Response bodies and transport errors may contain request data; persist only fixed codes.
@@ -109,8 +117,8 @@ export class ErrorReportForwarder {
       `UPDATE error_reports SET
          posthog_delivered_at = CASE WHEN $2::text IS NULL THEN now() ELSE NULL END,
          posthog_last_error = $2, posthog_lease_token = NULL, posthog_lease_until = NULL
-       WHERE posthog_lease_token = $1`,
-      [token, error],
+       WHERE posthog_lease_token = $1 AND id = ANY($3::bigint[])`,
+      [token, error, rows.map((row) => row.id)],
     )
     if (error)
       console.warn(`[error-report-forward] ${error}; ${rows.length} reports retained for retry`)
