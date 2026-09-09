@@ -331,6 +331,9 @@ fn read_head(store: [u8; SIGNED_MAX_LEN], after: u32) -> PartHead {
         let ct = (pack_window::<HEAD_WIN, 13>(win) == pack_str("content-type:")) & (win[13] == 10);
         let cte = (pack_window::<HEAD_WIN, 26>(win) == pack_str("content-transfer-encoding:"))
             & (win[26] == 10);
+        // Both parameters belong to Content-Type, so the scan tracks whether it is still inside
+        // that field: relaxed canonicalisation is not applied to a part's own headers, but a field
+        // still ends at its line ending.
         let charset = pack_window::<HEAD_WIN, 8>(win) == pack_str("charset=");
         let boundary = pack_window::<HEAD_WIN, 9>(win) == pack_str("boundary=");
         if (win[0] == 13) | (win[0] == 10) {
@@ -346,7 +349,7 @@ fn read_head(store: [u8; SIGNED_MAX_LEN], after: u32) -> PartHead {
             out.cte_found = true;
             out.cte = after + k + 1;
         }
-        if scanning & charset & !out.charset_found {
+        if scanning & in_type & charset & !out.charset_found {
             out.charset_found = true;
             out.charset = after + k + 1;
         }
