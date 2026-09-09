@@ -59,6 +59,10 @@ export const INVOICE_BODY = [
   "</div>",
   "<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the",
   "statutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>",
+  // The destination the circuit's own scan has to find. A UK invoice prints the pair and no IBAN,
+  // and `invoice_destination::finalize` refuses a body that names neither, so a fixture without
+  // one cannot be proved at all.
+  "<p>Sort code: 60-16-13<br>Account number: 31926819<br>Account name: Telcom Ltd</p>",
   "<p>Balance due £760.80. Thank you for your business.</p>",
   "</body></html>",
   "",
