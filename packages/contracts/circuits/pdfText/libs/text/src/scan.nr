@@ -130,6 +130,10 @@ struct Scan {
     font_width: u32,
     size_fx: i64,
     scale_fx: i64,
+    /// One em, `size_fx * scale_fx`. Only `Tf` and `Tm` move it, so carrying it is what makes a
+    /// displacement one multiplication.
+    em_fx: i64,
+    /// Leading, in the pen's own unit.
     lead_fx: i64,
     line_x: i64,
     line_y: i64,
@@ -307,6 +311,7 @@ pub fn show_text(
         font_width: 1,
         size_fx: 0,
         scale_fx: NUM_SCALE,
+        em_fx: 0,
         lead_fx: 0,
         line_x: 0,
         line_y: 0,
@@ -435,22 +440,30 @@ pub fn show_text(
                     s = push_operand(s, 0);
                 }
             }
+
+            // A run starts exactly where the block above opened a string.
+            if (s.mode == M_LIT) | (s.mode == M_HEX) {
+                s = open_run(s);
+            }
         }
 
         // ------------------------------------------------------------------ strings and images
         let mut byte: u8 = 0;
         let mut have = false;
+        let mut closes = false;
 
         if m0 == M_LIT {
-            let (ns, b, h) = literal_byte(s, c, n1);
+            let (ns, b, h, cl) = literal_byte(s, c, n1);
             s = ns;
             byte = b;
             have = h;
+            closes = cl;
         } else if m0 == M_HEX {
-            let (ns, b, h) = hex_byte(s, c);
+            let (ns, b, h, cl) = hex_byte(s, c);
             s = ns;
             byte = b;
             have = h;
+            closes = cl;
         } else if m0 == M_IMG_ID {
             // `ID` standing alone, so image samples spelling one do not end the scan early.
             let prev = cs[if i > 0 { i - 1 } else { 0 }];
@@ -462,6 +475,10 @@ pub fn show_text(
             if alone(prev, c, n1, n2, 69, 73) & (i > 0) {
                 s.mode = M_SKIP_OUT;
             }
+        }
+
+        if closes {
+            s = close_run(s);
         }
 
         if have & s.drawing {
@@ -520,7 +537,7 @@ fn open_literal(mut s: Scan, ret: u8) -> Scan {
     s.esc = 0;
     s.oct = 0;
     s.oct_n = 0;
-    open_run(s, ret)
+    s
 }
 
 fn open_hex(mut s: Scan, ret: u8) -> Scan {
@@ -528,16 +545,16 @@ fn open_hex(mut s: Scan, ret: u8) -> Scan {
     s.ret = ret;
     s.hex_have = false;
     s.hex_hi = 0;
-    open_run(s, ret)
+    s
 }
 
 /// Start a drawn run. A dictionary's strings are never drawn, which is what keeps `<</MCID 0>>`
 /// from painting its own contents onto the page.
-fn open_run(mut s: Scan, ret: u8) -> Scan {
-    s.drawing = (s.hint != H_NONE) & (ret != M_DICT);
+fn open_run(mut s: Scan) -> Scan {
+    s.drawing = (s.hint != H_NONE) & (s.ret != M_DICT);
     if s.drawing {
         if (s.hint == H_QUOTE) & !s.quote_moved {
-            s.line_y -= s.lead_fx * 1_000_000;
+            s.line_y -= s.lead_fx;
             s.pen_x = s.line_x;
             s.next_line = true;
             s.quote_moved = true;
@@ -553,7 +570,7 @@ fn open_run(mut s: Scan, ret: u8) -> Scan {
 /// Close a drawn run: the pen advances by every glyph the run held, mapped or not.
 fn close_run(mut s: Scan) -> Scan {
     if s.drawing {
-        s.pen_x += s.run_width * s.size_fx * s.scale_fx;
+        s.pen_x += s.run_width * s.em_fx;
         s.drawn_to = s.pen_x;
     }
     s.drawing = false;
@@ -567,9 +584,10 @@ fn close_run(mut s: Scan) -> Scan {
 }
 
 /// One byte of a `(...)` string, honouring escapes and nesting.
-fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool) {
+fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool, bool) {
     let mut byte: u8 = 0;
     let mut have = false;
+    let mut closes = false;
 
     if s.esc == 0 {
         if c == 92 {
@@ -582,15 +600,14 @@ fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool) {
             have = true;
         } else if c == 41 {
             s.lit_depth -= 1;
-            if s.lit_depth == 0 {
-                s = close_run(s);
-            } else {
+            closes = s.lit_depth == 0;
+            if !closes {
                 byte = c;
                 have = true;
             }
         } else if c == 0 {
             // The sealed end of the stream. An unterminated string simply stops.
-            s = close_run(s);
+            closes = true;
         } else {
             byte = c;
             have = true;
@@ -623,14 +640,15 @@ fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool) {
             s.esc = 0;
         }
     }
-    (s, byte, have)
+    (s, byte, have, closes)
 }
 
 /// One byte of a `<...>` string. Non-hex bytes are dropped and an odd final nibble is padded, both
 /// of which is what the reference's strip-then-pair does.
-fn hex_byte(mut s: Scan, c: u8) -> (Scan, u8, bool) {
+fn hex_byte(mut s: Scan, c: u8) -> (Scan, u8, bool, bool) {
     let mut byte: u8 = 0;
     let mut have = false;
+    let mut closes = false;
     let (v, ok) = hex_val(c);
 
     if c == 62 {
@@ -638,9 +656,9 @@ fn hex_byte(mut s: Scan, c: u8) -> (Scan, u8, bool) {
             byte = (s.hex_hi * 16) as u8;
             have = true;
         }
-        s = close_run(s);
+        closes = true;
     } else if c == 0 {
-        s = close_run(s);
+        closes = true;
     } else if ok {
         if s.hex_have {
             byte = (s.hex_hi * 16 + v) as u8;
@@ -651,7 +669,7 @@ fn hex_byte(mut s: Scan, c: u8) -> (Scan, u8, bool) {
             s.hex_have = true;
         }
     }
-    (s, byte, have)
+    (s, byte, have, closes)
 }
 
 /// Assemble a glyph code out of string bytes, one or two at a time.
@@ -695,16 +713,15 @@ fn draw_code(
     } else {
         if !s.run_nonempty {
             if s.started {
-                let em = s.size_fx * s.scale_fx;
                 // A run starting well behind the pen was positioned, not continued: the next cell
                 // of a table row, drawn left of where the last one ended. The forward test cannot
                 // see it, the gap being negative, so the cells glue and a currency in a column
                 // header arrives with no word boundary after it. A small step back is the pen's
                 // own error rather than a cell, so the threshold is the same space width.
-                let back = (em > 0) & (s.drawn_to - s.pen_x > SPACE_GAP * em);
+                let back = (s.em_fx > 0) & (s.drawn_to - s.pen_x > SPACE_GAP * s.em_fx);
                 let gap = back
-                    | if em > 0 {
-                        s.pen_x - s.drawn_to > SPACE_GAP * em
+                    | if s.em_fx > 0 {
+                        s.pen_x - s.drawn_to > SPACE_GAP * s.em_fx
                     } else {
                         s.pen_x != s.drawn_to
                     };
@@ -796,7 +813,7 @@ fn close_number(mut s: Scan) -> Scan {
         } else {
             s.num_int as i64
         };
-        s.pen_x -= k * s.size_fx * s.scale_fx;
+        s.pen_x -= k * s.em_fx;
     }
     s.mode = s.ret;
     s
@@ -836,6 +853,11 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
     };
     assert(s.hint == want, "run hint is not the show operator that closes it");
 
+    // The last two operands in the pen's unit. Every positioning operator moves by one or both, so
+    // the chain below scales them once between them.
+    let py = s.ops[0] * 1_000_000;
+    let px = s.ops[1] * 1_000_000;
+
     if op == OP_TF {
         let hit = find_font(
             table,
@@ -861,28 +883,30 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
         let a = if s.ops[5] < 0 { -s.ops[5] } else { s.ops[5] };
         s.scale_fx = if a == 0 { NUM_SCALE } else { a };
         assert(s.scale_fx <= SCALE_FX_MAX, "text matrix scale is outside the pen's range");
-        s.line_x = s.ops[1] * 1_000_000;
-        s.line_y = s.ops[0] * 1_000_000;
+        s.line_x = px;
+        s.line_y = py;
         s.pen_x = s.line_x;
     } else if (op == OP_TD_LOWER) | (op == OP_TD_UPPER) {
         if op == OP_TD_UPPER {
-            s.lead_fx = -s.ops[0];
+            s.lead_fx = -py;
         }
-        s.line_x += s.ops[1] * 1_000_000;
-        s.line_y += s.ops[0] * 1_000_000;
+        s.line_x += px;
+        s.line_y += py;
         s.pen_x = s.line_x;
     } else if op == OP_TL {
-        s.lead_fx = s.ops[0];
+        s.lead_fx = py;
     } else if op == OP_TSTAR {
-        s.line_y -= s.lead_fx * 1_000_000;
+        s.line_y -= s.lead_fx;
         s.pen_x = s.line_x;
         s.next_line = true;
     } else if is_q & !s.quote_moved {
         // `'` and `"` open a line whether or not they had a string to draw.
-        s.line_y -= s.lead_fx * 1_000_000;
+        s.line_y -= s.lead_fx;
         s.pen_x = s.line_x;
         s.next_line = true;
     }
+
+    s.em_fx = s.size_fx * s.scale_fx;
 
     s.ops = [0; 6];
     s.last_name = 0;
