@@ -87,10 +87,15 @@ describe("WebAlphaAuthService transports", () => {
     expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["hybrid"])
   })
 
-  it("a credential this browser never recorded is asked for over none", async () => {
+  it("a credential this browser never recorded is asked for over the cross-device routes", async () => {
     const { service, ceremony } = laptop({ transports: ["hybrid", "internal"] })
     const created = await service.createPasskey("@alice")
     await service.recoverPasskey(created.credentialId)
+    // The key-reading assertion. Never none: an empty list is what lets the browser hand the
+    // ceremony to the copy synced to this computer, which the route rule then refuses.
+    expect(ceremony.assertRequests[0]!.transports).toContain("hybrid")
+    expect(ceremony.assertRequests[0]!.transports).not.toContain("internal")
+    // The pubkey-recovery assertion that follows is left unsteered on purpose.
     expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
   })
 })

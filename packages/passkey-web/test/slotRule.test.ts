@@ -59,10 +59,22 @@ describe("the transports a ceremony offers", () => {
     expect(offerableTransports("phone", ["hybrid", "internal"])).toEqual(["hybrid", "internal"])
   })
 
-  it("nothing left to offer sends nothing, so the browser opens its own list", () => {
-    expect(offerableTransports("laptop", ["internal"])).toBeUndefined()
-    expect(offerableTransports("laptop", [])).toBeUndefined()
-    expect(offerableTransports("laptop", undefined)).toBeUndefined()
+  it("a laptop record naming nothing else falls back to the cross-device set", () => {
+    const crossDevice = ["hybrid", "usb", "nfc", "ble", "smart-card"]
+    expect(offerableTransports("laptop", ["internal"])).toEqual(crossDevice)
+    expect(offerableTransports("laptop", [])).toEqual(crossDevice)
+    expect(offerableTransports("laptop", undefined)).toEqual(crossDevice)
+  })
+
+  it("a laptop never offers the device's own, whatever the record holds", () => {
+    for (const recorded of [["hybrid", "internal"], ["internal"], [], undefined]) {
+      expect(offerableTransports("laptop", recorded)).not.toContain("internal")
+    }
+  })
+
+  it("a phone with no recorded transports sends nothing", () => {
+    expect(offerableTransports("phone", [])).toBeUndefined()
+    expect(offerableTransports("phone", undefined)).toBeUndefined()
   })
 })
 
