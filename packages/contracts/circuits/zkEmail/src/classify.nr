@@ -1,0 +1,1165 @@
+//! Pick the payable total out of the signed body.
+//!
+//! A port of `packages/backend/invoice-scanner/src/mailcore/classify.ts`, which already scores
+//! correctly on real invoices. Port it exactly — the weights, the label list, the window sizes and
+//! the tie-break are all load-bearing, and a redesign here silently breaks agreement with the
+//! reference.
+//!
+//! Completeness of the candidate set is the security property. A prover who could choose which
+//! figures to present would hide the real total and offer a convenient one, so every byte offset is
+//! tested rather than searched.
+//!
+//! The reference reads the body one byte per character, so every symbol and every label byte here
+//! is a single byte and every offset is a byte offset.
+//!
+//! No pass keeps a body-length array of its own. Each carries a window of a few bytes and moves,
+//! because an array that long, written in a loop, costs the compiler tens of gigabytes before it
+//! reaches the first optimisation.
+
+use crate::{BODY_MAX_LEN, MAX_CANDIDATES};
+use poseidon::poseidon2::Poseidon2;
+
+/// Longest label the window scan matches, in bytes ("total amount payable").
+pub global LABEL_MAX_LEN: u32 = 20;
+
+/// How far back a label may sit from the figure it labels.
+pub global LABEL_WINDOW: u32 = 220;
+
+/// How far past a label's end the figure may sit and still be considered labelled by it.
+pub global LABEL_GAP: u32 = 120;
+
+/// How far back emphasis markup counts.
+pub global EMPH_WINDOW: u32 = 120;
+
+/// Cap on how many times a repeated value scores for repetition.
+pub global REPEATS_CAP: u32 = 4;
+
+/// Score weights in hundredths, in feature order: repeats, label, isMax, pairSum, allSum, emph.
+/// The TypeScript reference holds 1.6, 1.4, 1.2, 2.0, 0.6, 0.5. Magnitudes only — the sign of a
+/// feature lives in the feature, which is why `label` is the one that can go negative.
+pub global WEIGHTS: [u32; 6] = [160, 140, 120, 200, 60, 50];
+
+/// Bytes ahead of a figure the label scan actually reads.
+///
+/// A label is at most `LABEL_MAX_LEN` long and must end within `LABEL_GAP` of the figure, so no
+/// usable match starts further back than that sum and `LABEL_WINDOW` never binds.
+global LABEL_SPAN: u32 = if LABEL_GAP + LABEL_MAX_LEN < LABEL_WINDOW {
+    LABEL_GAP + LABEL_MAX_LEN
+} else {
+    LABEL_WINDOW
+};
+
+/// First window index the emphasis test may match at.
+global EMPH_START: u32 = LABEL_SPAN - EMPH_WINDOW;
+
+global NUM_LABELS: u32 = 16;
+
+/// Label lengths, weights and packed bytes, in the reference's order. Order decides ties: the
+/// reference keeps the first label of the longest matching length, so "total amount due" (+3) wins
+/// over the equally long "total before tax" (-2).
+global LABEL_LEN: [u32; NUM_LABELS] = [16, 20, 11, 10, 9, 14, 11, 16, 15, 9, 8, 9, 3, 3, 5, 6];
+global LABEL_WEIGHT: [i32; NUM_LABELS] = [3, 3, 3, 3, 3, 3, 3, -2, -2, -3, -2, -2, -3, -3, 2, 1];
+global LABEL_PACKED: [Field; NUM_LABELS] = [
+    pack_str("total amount due"),
+    pack_str("total amount payable"),
+    pack_str("balance due"),
+    pack_str("amount due"),
+    pack_str("total due"),
+    pack_str("amount payable"),
+    pack_str("grand total"),
+    pack_str("total before tax"),
+    pack_str("total excluding"),
+    pack_str("total tax"),
+    pack_str("subtotal"),
+    pack_str("sub total"),
+    pack_str("vat"),
+    pack_str("tax"),
+    pack_str("total"),
+    pack_str("amount"),
+];
+
+/// Most integer digits a figure may carry, and the most `,ddd` groups behind a 1-3 digit head.
+/// A longer run is not a candidate; nine digits reaches a billion.
+global MAX_WHOLE_DIGITS: u32 = 9;
+global MAX_GROUPS: u32 = 2;
+
+/// ISO-4217 codes packed big-endian.
+global CUR_GBP: Field = 0x474250;
+global CUR_USD: Field = 0x555344;
+global CUR_EUR: Field = 0x455552;
+
+/// Currency symbols as single bytes, the way the reference sees them: '£' and '€' are one byte in
+/// the eight-bit encoding the body is read under, not their UTF-8 sequences.
+global SYM_GBP: u8 = 0xa3;
+global SYM_USD: u8 = 0x24;
+global SYM_EUR: u8 = 0x80;
+
+/// Whitespace a `font-size:` declaration may carry before its number, and decimals an `em` size
+/// may carry. The reference bounds neither; a longer run is not emphasis here.
+global EMPH_WS_MAX: u32 = 2;
+global EMPH_FRAC_MAX: u32 = 3;
+
+/// Longest invoice reference the extractor represents. A longer token yields no reference rather
+/// than a truncated one.
+global REF_MAX_LEN: u32 = 20;
+global REF_CAP: u32 = REF_MAX_LEN + 1;
+
+/// Longest keyword the reference regex opens with ("statement").
+global KEY_MAX_LEN: u32 = 9;
+
+/// Integer features for one candidate, over bounded windows. Every one of these is cheap to
+/// constrain and none of them needs to look outside its window.
+pub struct Features {
+    /// How many candidates share this value, capped at `REPEATS_CAP`.
+    pub repeats: i32,
+    /// Weight of the nearest preceding label within `LABEL_WINDOW`, longest match winning so
+    /// "total before tax" never scores as "total". Positive for "total due"/"amount due"/
+    /// "balance due", negative for "subtotal"/"tax"/"vat".
+    pub label: i32,
+    /// 1 when this is the largest candidate.
+    pub is_max: i32,
+    /// 1 when this equals the sum of two other DISTINCT candidates. Subtotal + tax = total is the
+    /// sharpest signal there is, and a fraudster cannot dodge it without the invoice failing to
+    /// add up.
+    pub pair_sum: i32,
+    /// 1 when this equals the sum of all other distinct candidates.
+    pub all_sum: i32,
+    /// 1 when the figure sits inside <b>/<strong> or a large font-size within `EMPH_WINDOW`.
+    pub emph: i32,
+}
+
+/// What the prover supplies to keep feature extraction bounded.
+///
+/// `candidate_offsets` is a compaction, not a choice: the circuit tests every byte offset for the
+/// start of a currency figure and constrains this list to be exactly the offsets that match, in
+/// strictly increasing order. It exists only so the quadratic feature loops run over
+/// `MAX_CANDIDATES` rather than over `BODY_MAX_LEN`.
+///
+/// A body carrying more than `MAX_CANDIDATES` currency figures has no valid witness: the lockstep
+/// walk below runs off the end of this list and fails, so such an invoice is unprovable rather
+/// than silently scored over a truncated set.
+pub struct ClassifyWitness {
+    pub candidate_offsets: BoundedVec<u32, MAX_CANDIDATES>,
+    /// Poseidon2 over `WEIGHTS`. A tripwire: a lane that edits the weights without regenerating
+    /// the vectors fails here rather than quietly scoring differently.
+    pub weights_hash: Field,
+}
+
+/// One currency figure in the body.
+pub struct Candidate {
+    pub offset: u32,
+    /// Value in minor units.
+    pub minor: Field,
+    /// ISO-4217 code packed big-endian.
+    pub currency: Field,
+}
+
+pub struct Picked {
+    pub amount: Field,
+    pub currency: Field,
+    /// Poseidon2 over the packed invoice reference; zero when the body carries none.
+    pub reference: Field,
+    /// Score gap to the best DIFFERENT amount, in the same hundredths as `WEIGHTS`.
+    pub margin: i32,
+}
+
+/// The scan window, flattened. Reads past `len` give zero, which is not a digit, a symbol or a
+/// label byte, so nothing outside the signed region can start a candidate.
+struct Body {
+    store: [u8; BODY_MAX_LEN],
+    len: u32,
+}
+
+/// Bytes a number match can reach from its first digit: a 1-3 digit head, its `,ddd` groups, the
+/// separator and two decimals.
+global LOOK: u32 = 15;
+
+/// A look-ahead window over the body with every byte already classified.
+///
+/// The sweep shifts it one byte at a time, so each byte is tested once rather than once per shape
+/// that reads it. Byte tests are range comparisons, and they are what the sweep costs.
+struct Look {
+    digit: [bool; LOOK],
+    value: [Field; LOOK],
+    comma: [bool; LOOK],
+    sep: [bool; LOOK],
+}
+
+/// A number match starting at one byte offset.
+struct Num {
+    found: bool,
+    minor: Field,
+    /// First byte past the match, where a trailing currency code would start.
+    after: u32,
+}
+
+global NO_NUM: Num = Num { found: false, minor: 0, after: 0 };
+
+/// The tail of the reference regex — a token and what is known about it — carried backwards
+/// through the `\s*`, separator and keyword stages.
+struct RefHit {
+    ok: bool,
+    /// The token's bytes packed little-endian; injective for runs up to `REF_MAX_LEN`.
+    acc: Field,
+    len: u32,
+    /// The token holds at least one digit, which the reference requires of a real reference.
+    digit: bool,
+}
+
+global NO_REF: RefHit = RefHit { ok: false, acc: 0, len: 0, digit: false };
+
+// ---------------------------------------------------------------------------------------------
+// bytes
+// ---------------------------------------------------------------------------------------------
+
+fn pack_str<let N: u32>(s: str<N>) -> Field {
+    let b = s.as_bytes();
+    let mut p: Field = 0;
+    for i in 0..N {
+        p = p * 256 + b[i] as Field;
+    }
+    p
+}
+
+fn is_digit(c: u8) -> bool {
+    (c >= 48) & (c <= 57)
+}
+
+fn is_alpha(c: u8) -> bool {
+    ((c >= 65) & (c <= 90)) | ((c >= 97) & (c <= 122))
+}
+
+fn is_alnum(c: u8) -> bool {
+    is_digit(c) | is_alpha(c)
+}
+
+fn is_word(c: u8) -> bool {
+    is_alnum(c) | (c == 95)
+}
+
+/// JS `\s` over eight-bit characters: space, the 9..13 control run, and NBSP.
+fn is_space(c: u8) -> bool {
+    (c == 32) | (c == 0xa0) | ((c >= 9) & (c <= 13))
+}
+
+fn is_symbol(c: u8) -> bool {
+    (c == SYM_GBP) | (c == SYM_USD) | (c == SYM_EUR)
+}
+
+fn lower_byte(c: u8) -> u8 {
+    if (c >= 65) & (c <= 90) {
+        c + 32
+    } else {
+        c
+    }
+}
+
+fn body_of(v: BoundedVec<u8, BODY_MAX_LEN>) -> Body {
+    Body { store: v.storage(), len: v.len() }
+}
+
+/// `body[i]`, zero past the end. The array bound folds away wherever `i` is known at compile time,
+/// which is every read on the sweep.
+fn at(b: Body, i: u32) -> u8 {
+    let v = b.store[if i < BODY_MAX_LEN { i } else { 0 }];
+    if (i < BODY_MAX_LEN) & (i < b.len) {
+        v
+    } else {
+        0
+    }
+}
+
+/// `body[i - back]`, zero when that runs off the front. The index is clamped before the
+/// subtraction, so an unsigned wrap is impossible for a witness `i`.
+fn back_at(b: Body, i: u32, back: u32) -> u8 {
+    let ok = i >= back;
+    let v = at(b, (if ok { i } else { back }) - back);
+    if ok {
+        v
+    } else {
+        0
+    }
+}
+
+/// Bytes packed big-endian from `i`, as they are. The currency-code alternation is the one
+/// place the reference matches case-sensitively.
+fn raw_pack_at<let N: u32>(b: Body, i: u32) -> Field {
+    let mut p: Field = 0;
+    for j in 0..N {
+        p = p * 256 + at(b, i + j) as Field;
+    }
+    p
+}
+
+/// The window's first `N` bytes packed big-endian.
+fn pack_low<let N: u32>(low: [u8; KEY_MAX_LEN]) -> Field {
+    let mut p: Field = 0;
+    for j in 0..N {
+        p = p * 256 + low[j] as Field;
+    }
+    p
+}
+
+// ---------------------------------------------------------------------------------------------
+// candidate scan
+// ---------------------------------------------------------------------------------------------
+
+/// `\s?` then a `GBP`/`USD`/`EUR` code on a word boundary, starting at `i`.
+fn code_at(b: Body, i: u32) -> (bool, Field) {
+    let tight = raw_pack_at::<3>(b, i);
+    let spaced = raw_pack_at::<3>(b, i + 1);
+    let ends_tight = !is_word(at(b, i + 3));
+    let ends_spaced = is_space(at(b, i)) & !is_word(at(b, i + 4));
+
+    let mut ok = false;
+    let mut cur: Field = 0;
+    for k in 0..3 {
+        let want = [CUR_GBP, CUR_USD, CUR_EUR][k];
+        if ((tight == want) & ends_tight) | ((spaced == want) & ends_spaced) {
+            ok = true;
+            cur = want;
+        }
+    }
+    (ok, cur)
+}
+
+/// The two digits behind the separator at `p`.
+fn decimals(w: Look, p: u32) -> Field {
+    w.value[p + 1] * 10 + w.value[p + 2]
+}
+
+/// Only one shape can match at a byte, so a hit replaces rather than merges. Where the match ends
+/// is carried out rather than tested here: the code test costs the same wherever it runs, and out
+/// here it runs once per byte instead of once per shape.
+fn keep(out: Num, hit: bool, minor: Field, after: u32) -> Num {
+    if hit {
+        Num { found: true, minor, after }
+    } else {
+        out
+    }
+}
+
+fn look_at(b: Body, anchor: u32) -> Look {
+    let mut w =
+        Look { digit: [false; LOOK], value: [0; LOOK], comma: [false; LOOK], sep: [false; LOOK] };
+    for k in 0..LOOK {
+        let c = at(b, anchor + k);
+        let d = is_digit(c);
+        w.digit[k] = d;
+        w.value[k] = if d { c as Field - 48 } else { 0 };
+        w.comma[k] = c == 44;
+        w.sep[k] = (c == 44) | (c == 46);
+    }
+    w
+}
+
+/// Drop the leading byte and take `c` at the far end, moving the anchor on by one.
+fn look_shift(w: Look, c: u8) -> Look {
+    let mut o = w;
+    for k in 0..(LOOK - 1) {
+        o.digit[k] = w.digit[k + 1];
+        o.value[k] = w.value[k + 1];
+        o.comma[k] = w.comma[k + 1];
+        o.sep[k] = w.sep[k + 1];
+    }
+    let d = is_digit(c);
+    o.digit[LOOK - 1] = d;
+    o.value[LOOK - 1] = if d { c as Field - 48 } else { 0 };
+    o.comma[LOOK - 1] = c == 44;
+    o.sep[LOOK - 1] = (c == 44) | (c == 46);
+    o
+}
+
+/// Parse the reference regex's number at the window's anchor, which sits at body offset `anchor`.
+///
+/// The shape is `\d{1,3}(?:,\d{3})*|\d+` then `[.,]` then exactly two digits. The alternation is
+/// tried comma-form first, and the comma form backtracks: with a maximal run of G groups, either
+/// the separator after group G opens the decimals, or — when it does not — the comma that OPENS
+/// group G is read as the decimal point and that group's first two digits are the decimals. The
+/// fallback cannot itself fail, so two shapes per head length are the whole search.
+fn amount_in(w: Look, anchor: u32) -> Num {
+    let mut out = NO_NUM;
+    let mut run = true;
+    let mut whole: Field = 0;
+
+    for l in 1..(MAX_WHOLE_DIGITS + 1) {
+        // The head is exactly `l` digits, so each length extends the last rather than rereading.
+        run = run & w.digit[l - 1];
+        whole = whole * 10 + w.value[l - 1];
+        let head = run & !w.digit[l];
+
+        if l <= 3 {
+            // `groups[k]`: the first k `,ddd` groups are all there. `value[k]`: the head plus them.
+            let mut groups: [bool; MAX_GROUPS + 2] = [true; MAX_GROUPS + 2];
+            let mut value: [Field; MAX_GROUPS + 2] = [whole; MAX_GROUPS + 2];
+            for k in 1..(MAX_GROUPS + 2) {
+                let p = l + 4 * (k - 1);
+                groups[k] =
+                    groups[k - 1] & w.comma[p] & w.digit[p + 1] & w.digit[p + 2] & w.digit[p + 3];
+                value[k] = value[k - 1] * 1000
+                    + w.value[p + 1] * 100
+                    + w.value[p + 2] * 10
+                    + w.value[p + 3];
+            }
+
+            for g in 0..(MAX_GROUPS + 1) {
+                let widest = head & groups[g] & !groups[g + 1];
+                let p = l + 4 * g;
+                let greedy = w.sep[p] & w.digit[p + 1] & w.digit[p + 2];
+                out = keep(
+                    out,
+                    widest & greedy,
+                    value[g] * 100 + decimals(w, p),
+                    anchor + p + 3,
+                );
+
+                if g >= 1 {
+                    let q = l + 4 * (g - 1);
+                    out = keep(
+                        out,
+                        widest & !greedy,
+                        value[g - 1] * 100 + decimals(w, q),
+                        anchor + q + 3,
+                    );
+                }
+            }
+        } else {
+            let hit = head & w.sep[l] & w.digit[l + 1] & w.digit[l + 2];
+            out = keep(out, hit, whole * 100 + decimals(w, l), anchor + l + 3);
+        }
+    }
+    out
+}
+
+fn amount_at(b: Body, start: u32) -> Num {
+    amount_in(look_at(b, start), start)
+}
+
+fn scan_at(b: Body, offset: u32, here: Num, next: Num, after: Num) -> (bool, Candidate) {
+    let symbol = at(b, offset);
+    let symbol_code = if symbol == SYM_GBP {
+        CUR_GBP
+    } else if symbol == SYM_USD {
+        CUR_USD
+    } else {
+        CUR_EUR
+    };
+
+    // `\s?` is greedy, but a space is never a digit, so the two readings are exclusive.
+    let lead = is_symbol(symbol) & (next.found | (is_space(at(b, offset + 1)) & after.found));
+    let lead_minor = if next.found { next.minor } else { after.minor };
+
+    let prev = back_at(b, offset, 1);
+    let inside_figure = is_digit(prev)
+        | (prev == 44)
+        | is_symbol(prev)
+        | (is_space(prev) & is_symbol(back_at(b, offset, 2)));
+    let (coded, code) = code_at(b, here.after);
+    let trail = here.found & coded & !inside_figure;
+
+    let found = (lead | trail) & (offset < b.len);
+    let minor = if lead { lead_minor } else { here.minor };
+    let currency = if lead { symbol_code } else { code };
+    (
+        found,
+        Candidate {
+            offset,
+            minor: if found { minor } else { 0 },
+            currency: if found { currency } else { 0 },
+        },
+    )
+}
+
+/// Test one byte offset for the start of a currency figure.
+///
+/// Two shapes, matching the reference regex: a leading symbol with an optional space then the
+/// number; or the number followed by an optional space and a `GBP`/`USD`/`EUR` code on a word
+/// boundary. The code form additionally refuses to start inside another figure — behind a digit, a
+/// thousands comma, or a symbol — which is what keeps the every-offset scan from reporting the
+/// tail of one figure as a second figure where the reference's left-to-right scan reports one.
+///
+/// Returned with `found` false and zeroed fields when the offset does not start a figure. Every
+/// offset in `0..body.len()` is tested, which is what makes the candidate set provably complete.
+pub fn scan_candidate(body: BoundedVec<u8, BODY_MAX_LEN>, offset: u32) -> (bool, Candidate) {
+    let b = body_of(body);
+    scan_at(
+        b,
+        offset,
+        amount_at(b, offset),
+        amount_at(b, offset + 1),
+        amount_at(b, offset + 2),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// features
+// ---------------------------------------------------------------------------------------------
+
+fn window_byte(win: [u8; LABEL_SPAN], i: u32) -> u8 {
+    if i < LABEL_SPAN {
+        win[i]
+    } else {
+        0
+    }
+}
+
+fn window_pack<let N: u32>(win: [u8; LABEL_SPAN], p: u32) -> Field {
+    let mut acc: Field = 0;
+    for j in 0..N {
+        acc = acc * 256 + window_byte(win, p + j) as Field;
+    }
+    acc
+}
+
+/// `<b>`, `<strong>`, or a `font-size:` large enough to read as emphasis, starting at `p`.
+fn emphasised_at(win: [u8; LABEL_SPAN], p: u32) -> bool {
+    let mut hit = (window_pack::<3>(win, p) == pack_str("<b>"))
+        | (window_pack::<8>(win, p) == pack_str("<strong>"));
+
+    let declared = window_pack::<10>(win, p) == pack_str("font-size:");
+    for w in 0..(EMPH_WS_MAX + 1) {
+        let mut gap = true;
+        for x in 0..EMPH_WS_MAX {
+            if x < w {
+                gap = gap & is_space(window_byte(win, p + 10 + x));
+            }
+        }
+        let q = p + 10 + w;
+        let c0 = window_byte(win, q);
+        // (?:[3-9]\d|\d{3})px
+        let two = (c0 >= 51)
+            & (c0 <= 57)
+            & is_digit(window_byte(win, q + 1))
+            & (window_pack::<2>(win, q + 2) == pack_str("px"));
+        let three = is_digit(c0)
+            & is_digit(window_byte(win, q + 1))
+            & is_digit(window_byte(win, q + 2))
+            & (window_pack::<2>(win, q + 3) == pack_str("px"));
+        // [1-9](?:\.\d+)?em
+        let lead = (c0 >= 49) & (c0 <= 57);
+        let mut em = lead & (window_pack::<2>(win, q + 1) == pack_str("em"));
+        let dotted = lead & (window_byte(win, q + 1) == 46);
+        for f in 1..(EMPH_FRAC_MAX + 1) {
+            let mut digits = true;
+            for y in 0..EMPH_FRAC_MAX {
+                if y < f {
+                    digits = digits & is_digit(window_byte(win, q + 2 + y));
+                }
+            }
+            em = em | (dotted & digits & (window_pack::<2>(win, q + 2 + f) == pack_str("em")));
+        }
+        hit = hit | (declared & gap & (two | three | em));
+    }
+    hit
+}
+
+/// Features for one candidate against the whole candidate set.
+pub fn features(
+    body: BoundedVec<u8, BODY_MAX_LEN>,
+    candidates: BoundedVec<Candidate, MAX_CANDIDATES>,
+    index: u32,
+) -> Features {
+    let all = candidates.storage();
+    let n = candidates.len();
+    let me = all[index];
+    let mine = me.minor as u64;
+
+    let mut repeats: u32 = 0;
+    let mut is_max = true;
+    let mut distinct_sum: Field = 0;
+    let mut pair_sum = false;
+
+    for p in 0..MAX_CANDIDATES {
+        let live = p < n;
+        let same = all[p].minor == me.minor;
+        if live & same {
+            repeats += 1;
+        }
+        if live {
+            is_max = is_max & ((all[p].minor as u64) <= mine);
+        }
+
+        // The reference sums the DISTINCT other values, so only a value's first appearance counts.
+        let mut first = live;
+        for q in 0..MAX_CANDIDATES {
+            if q < p {
+                first = first & !((q < n) & (all[q].minor == all[p].minor));
+            }
+        }
+        if first & !same {
+            distinct_sum += all[p].minor;
+        }
+
+        // Pairs of distinct OTHER values. Walking every candidate pair rather than the deduped
+        // list only revisits the same value pairs, which cannot change an OR.
+        for q in 0..MAX_CANDIDATES {
+            if q > p {
+                pair_sum = pair_sum
+                    | (
+                        live
+                            & (q < n)
+                            & !same
+                            & (all[q].minor != me.minor)
+                            & (all[p].minor != all[q].minor)
+                            & (all[p].minor + all[q].minor == me.minor)
+                    );
+            }
+        }
+    }
+
+    let b = body_of(body);
+    let mut win: [u8; LABEL_SPAN] = [0; LABEL_SPAN];
+    for k in 0..LABEL_SPAN {
+        win[k] = lower_byte(back_at(b, me.offset + k, LABEL_SPAN));
+    }
+
+    // A label applies when it occurs in the window at all: the reference takes the LAST occurrence
+    // and then checks the gap, and the last occurrence is the one with the smallest gap, so an
+    // occurrence anywhere in `LABEL_SPAN` is exactly an occurrence that would pass.
+    let mut applies: [bool; NUM_LABELS] = [false; NUM_LABELS];
+    for k in 0..LABEL_SPAN {
+        let mut p: Field = 0;
+        for j in 0..LABEL_MAX_LEN {
+            p = p * 256 + window_byte(win, k + j) as Field;
+            for l in 0..NUM_LABELS {
+                if (LABEL_LEN[l] == j + 1)
+                    & (k + LABEL_LEN[l] <= LABEL_SPAN)
+                    & (k + LABEL_LEN[l] >= LABEL_MAX_LEN) {
+                    applies[l] = applies[l] | (p == LABEL_PACKED[l]);
+                }
+            }
+        }
+    }
+    let mut label: i32 = 0;
+    let mut longest: u32 = 0;
+    for l in 0..NUM_LABELS {
+        if applies[l] & (LABEL_LEN[l] > longest) {
+            longest = LABEL_LEN[l];
+            label = LABEL_WEIGHT[l];
+        }
+    }
+
+    let mut emph = false;
+    for p in EMPH_START..LABEL_SPAN {
+        emph = emph | emphasised_at(win, p);
+    }
+
+    Features {
+        repeats: if repeats > REPEATS_CAP {
+            REPEATS_CAP
+        } else {
+            repeats
+        } as i32,
+        label,
+        is_max: is_max as i32,
+        pair_sum: pair_sum as i32,
+        all_sum: (distinct_sum == me.minor) as i32,
+        emph: emph as i32,
+    }
+}
+
+/// Dot product of the features with `WEIGHTS`, in hundredths.
+pub fn score(features: Features) -> i32 {
+    features.repeats * WEIGHTS[0] as i32
+        + features.label * WEIGHTS[1] as i32
+        + features.is_max * WEIGHTS[2] as i32
+        + features.pair_sum * WEIGHTS[3] as i32
+        + features.all_sum * WEIGHTS[4] as i32
+        + features.emph * WEIGHTS[5] as i32
+}
+
+/// Bind the supplied weights hash to the compiled-in weights.
+pub fn assert_weights(weights_hash: Field) {
+    let mut packed: [Field; 6] = [0; 6];
+    for i in 0..6 {
+        packed[i] = WEIGHTS[i] as Field;
+    }
+    assert(weights_hash == Poseidon2::hash(packed, 6), "classifier weights hash mismatch");
+}
+
+// ---------------------------------------------------------------------------------------------
+// invoice reference
+// ---------------------------------------------------------------------------------------------
+
+/// Poseidon2 over the first invoice reference in the body, zero when there is none.
+///
+/// Mirrors `REFERENCE_RE`: an "invoice"/"inv"/"receipt"/"bill"/"statement" keyword on a word
+/// boundary, `\s*`, one of `no.`/`no`/`number`/`#`/`:`, `\s*`, then a token of four or more
+/// `[A-Za-z0-9\-\/_]` opening with an alphanumeric — and, outside the regex, a token holding at
+/// least one digit.
+///
+/// Built right to left, one stage per byte, so `\s*` costs a select instead of a search and stays
+/// unbounded as the reference has it. Alternatives never compete: at most one separator shape can
+/// match at a byte, and a shorter keyword sitting inside a longer one always fails its own
+/// continuation, so first-listed-wins is exact.
+fn find_reference(b: Body) -> Field {
+    let mut low: [u8; KEY_MAX_LEN] = [0; KEY_MAX_LEN]; // lowercased body[i .. i + KEY_MAX_LEN)
+    let mut token = NO_REF;
+    let mut gaps: [RefHit; 6] = [NO_REF; 6]; // the separator stage at i+1 .. i+6
+    let mut keys: [RefHit; 9] = [NO_REF; 9]; // the keyword stage at i+1 .. i+9
+    let mut pending = NO_REF; // a match at i+1, still owed the word boundary in front of it
+    let mut hit = NO_REF;
+
+    for k in 0..BODY_MAX_LEN {
+        let i = BODY_MAX_LEN - 1 - k;
+        let c = at(b, i);
+        for s in 0..(KEY_MAX_LEN - 1) {
+            low[KEY_MAX_LEN - 1 - s] = low[KEY_MAX_LEN - 2 - s];
+        }
+        low[0] = lower_byte(c);
+
+        let word = is_word(c);
+        let space = is_space(c);
+        let member = word | (c == 45) | (c == 47);
+        let len = if member {
+            if token.len < REF_CAP {
+                token.len + 1
+            } else {
+                REF_CAP
+            }
+        } else {
+            0
+        };
+        token = RefHit {
+            ok: word & (c != 95) & (len >= 4) & (len <= REF_MAX_LEN),
+            acc: if member & (len <= REF_MAX_LEN) {
+                token.acc * 256 + c as Field
+            } else {
+                0
+            },
+            len,
+            digit: member & (is_digit(c) | token.digit),
+        };
+
+        let gap = if space { gaps[0] } else { token };
+        let separated = if pack_low::<3>(low) == pack_str("no.") {
+            gaps[2]
+        } else if pack_low::<2>(low) == pack_str("no") {
+            gaps[1]
+        } else if pack_low::<6>(low) == pack_str("number") {
+            gaps[5]
+        } else if (c == 35) | (c == 58) {
+            gaps[0]
+        } else {
+            NO_REF
+        };
+        let key = if space { keys[0] } else { separated };
+
+        let after = if pack_low::<7>(low) == pack_str("invoice") {
+            keys[6]
+        } else if pack_low::<3>(low) == pack_str("inv") {
+            keys[2]
+        } else if pack_low::<7>(low) == pack_str("receipt") {
+            keys[6]
+        } else if pack_low::<4>(low) == pack_str("bill") {
+            keys[3]
+        } else if pack_low::<9>(low) == pack_str("statement") {
+            keys[8]
+        } else {
+            NO_REF
+        };
+
+        // `\b` is settled one byte late, where the byte in front of the keyword is the one in hand.
+        // Sweeping backwards, the last write is the leftmost match, which is the one the
+        // reference's single `match` returns.
+        if pending.ok & !word {
+            hit = pending;
+        }
+        if (i == 0) & after.ok {
+            hit = after;
+        }
+        pending = after;
+
+        for s in 0..5 {
+            gaps[5 - s] = gaps[4 - s];
+        }
+        gaps[0] = gap;
+        for s in 0..8 {
+            keys[8 - s] = keys[7 - s];
+        }
+        keys[0] = key;
+    }
+
+    if hit.digit {
+        Poseidon2::hash([hit.acc, hit.len as Field], 2)
+    } else {
+        0
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// classify
+// ---------------------------------------------------------------------------------------------
+
+/// Score every currency figure in `body` and return the winner.
+pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) -> Picked {
+    assert_weights(witness.weights_hash);
+
+    let b = body_of(body);
+    let offsets = witness.candidate_offsets.storage();
+    let n = witness.candidate_offsets.len();
+    assert(n != 0, "body carries no currency figure");
+
+    // Walk every offset against the witness in lockstep. A figure the witness omits, an offset it
+    // invents and an out-of-order list all break the same equality, and the cursor reaching `n`
+    // is what makes the supplied set the whole set.
+    let mut cursor: u32 = 0;
+    let mut window = look_at(b, 0);
+    let mut here = amount_in(window, 0);
+    window = look_shift(window, at(b, LOOK));
+    let mut next = amount_in(window, 1);
+    window = look_shift(window, at(b, LOOK + 1));
+    let mut after = amount_in(window, 2);
+
+    for i in 0..BODY_MAX_LEN {
+        let (hit, _) = scan_at(b, i, here, next, after);
+        let cued = offsets[if cursor < MAX_CANDIDATES { cursor } else { 0 }];
+        assert(
+            hit == ((cursor < n) & (cued == i)),
+            "candidate offsets are not every currency figure",
+        );
+        cursor += hit as u32;
+
+        here = next;
+        next = after;
+        window = look_shift(window, at(b, i + LOOK + 2));
+        after = amount_in(window, i + 3);
+    }
+    assert(cursor == n, "candidate offsets are not every currency figure");
+
+    let mut list: [Candidate; MAX_CANDIDATES] =
+        [Candidate { offset: 0, minor: 0, currency: 0 }; MAX_CANDIDATES];
+    for j in 0..MAX_CANDIDATES {
+        if j < n {
+            let (_, c) = scan_candidate(body, offsets[j]);
+            list[j] = c;
+        }
+    }
+    let candidates = BoundedVec::from_parts(list, n);
+
+    let mut scores: [i32; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
+    let mut best: u32 = 0;
+    let mut best_score: i32 = 0;
+    let mut seen = false;
+    for j in 0..MAX_CANDIDATES {
+        if j < n {
+            scores[j] = score(features(body, candidates, j));
+            // Strictly greater, so a tie keeps the earlier — and therefore lower — offset.
+            if !seen | (scores[j] > best_score) {
+                best = j;
+                best_score = scores[j];
+                seen = true;
+            }
+        }
+    }
+    let winner = list[best];
+
+    // Against the best DIFFERENT amount: the same figure repeated is agreement, not ambiguity.
+    let mut rival: i32 = 0;
+    let mut rivalled = false;
+    for j in 0..MAX_CANDIDATES {
+        if (j < n) & (list[j].minor != winner.minor) & (!rivalled | (scores[j] > rival)) {
+            rival = scores[j];
+            rivalled = true;
+        }
+    }
+
+    Picked {
+        amount: winner.minor,
+        currency: winner.currency,
+        reference: find_reference(b),
+        margin: best_score - rival,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+mod tests {
+    use crate::{BODY_MAX_LEN, MAX_CANDIDATES};
+    use super::{
+        Candidate, classify, ClassifyWitness, features, Picked, scan_candidate, score, WEIGHTS,
+    };
+    use poseidon::poseidon2::Poseidon2;
+
+    global GBP: Field = 0x474250;
+    global USD: Field = 0x555344;
+    global POUND: u8 = 0xa3;
+
+    fn weights_hash() -> Field {
+        let mut packed: [Field; 6] = [0; 6];
+        for i in 0..6 {
+            packed[i] = WEIGHTS[i] as Field;
+        }
+        Poseidon2::hash(packed, 6)
+    }
+
+    fn text<let N: u32>(s: str<N>) -> BoundedVec<u8, BODY_MAX_LEN> {
+        BoundedVec::from_parts(
+            {
+                let mut a: [u8; BODY_MAX_LEN] = [0; BODY_MAX_LEN];
+                let b = s.as_bytes();
+                for i in 0..N {
+                    a[i] = b[i];
+                }
+                a
+            },
+            N,
+        )
+    }
+
+    fn picked<let N: u32>(body: BoundedVec<u8, BODY_MAX_LEN>, offsets: [u32; N]) -> Picked {
+        classify(
+            body,
+            ClassifyWitness {
+                candidate_offsets: BoundedVec::from_array(offsets),
+                weights_hash: weights_hash(),
+            },
+        )
+    }
+
+    /// The candidates at `offsets`, and what the model scores each of them.
+    fn scored<let N: u32>(
+        body: BoundedVec<u8, BODY_MAX_LEN>,
+        offsets: [u32; N],
+    ) -> ([Candidate; MAX_CANDIDATES], [i32; N]) {
+        let mut list: [Candidate; MAX_CANDIDATES] =
+            [Candidate { offset: 0, minor: 0, currency: 0 }; MAX_CANDIDATES];
+        for j in 0..N {
+            let (hit, c) = scan_candidate(body, offsets[j]);
+            assert(hit, "offset is not a currency figure");
+            list[j] = c;
+        }
+        let all = BoundedVec::from_parts(list, N);
+        let mut out: [i32; N] = [0; N];
+        for j in 0..N {
+            out[j] = score(features(body, all, j));
+        }
+        (list, out)
+    }
+
+    /// The `invoice-nine-figures` vector's canonicalised body, byte for byte. The pound sign is
+    /// 0xa3, the single byte the reference reads it as.
+    fn invoice() -> BoundedVec<u8, BODY_MAX_LEN> {
+        let mut b: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        b.extend_from_array(
+            "<html><body style=\"font-family:Arial,sans-serif\">\r\n<h1>Telcom Ltd</h1>\r\n<p>Invoice #TC-2026-04417</p>\r\n<p>Billing period 1 to 31 March 2026</p>\r\n<table cellpadding=\"6\">\r\n<tr><td>Business broadband, 12 month term</td><td>"
+                .as_bytes(),
+        );
+        b.push(POUND);
+        b.extend_from_array("429.00</td></tr>\r\n<tr><td>Managed router rental</td><td>".as_bytes());
+        b.push(POUND);
+        b.extend_from_array("165.00</td></tr>\r\n<tr><td>Static IP block</td><td>".as_bytes());
+        b.push(POUND);
+        b.extend_from_array("16.00</td></tr>\r\n<tr><td>Out of hours support</td><td>".as_bytes());
+        b.push(POUND);
+        b.extend_from_array("24.00</td></tr>\r\n<tr><td>Subtotal</td><td>".as_bytes());
+        b.push(POUND);
+        b.extend_from_array("634.00</td></tr>\r\n<tr><td>VAT at 20%</td><td>".as_bytes());
+        b.push(POUND);
+        b.extend_from_array(
+            "126.80</td></tr>\r\n<tr><td><strong>Total due</strong></td><td><strong>".as_bytes(),
+        );
+        b.push(POUND);
+        b.extend_from_array(
+            "760.80</strong></td></tr>\r\n</table>\r\n<div style=\"margin-top:18px;padding:12px;border:1px solid #cccccc;background:#f6f6f6\">\r\nAmount due by 14 April 2026: "
+                .as_bytes(),
+        );
+        b.push(POUND);
+        b.extend_from_array(
+            "760.80\r\n</div>\r\n<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the\r\nstatutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>\r\n<p>Balance due "
+                .as_bytes(),
+        );
+        b.push(POUND);
+        b.extend_from_array("760.80. Thank you for your business.</p>\r\n</body></html>\r\n"
+            .as_bytes());
+        b
+    }
+
+    global INVOICE_OFFSETS: [u32; 9] = [220, 277, 328, 383, 426, 472, 542, 697, 913];
+
+    #[test]
+    fn invoice_body_is_the_vector() {
+        let b = invoice();
+        assert_eq(b.len(), 972);
+        assert_eq(b.get(220), POUND);
+        assert_eq(b.get(913), POUND);
+    }
+
+    // Brillig. `classify` sweeps every byte offset, and the constrained backend unrolls that
+    // sweep; `nargo compile` is what proves the sweep holds as constraints.
+    //
+    /// The nine-figure invoice: 760.80 by label, repetition and subtotal + tax, never 634.00 or
+    /// 126.80. Every value here is the reference's own output for this body.
+    #[test]
+    unconstrained fn invoice_picks_the_payable_total() {
+        let p = picked(invoice(), INVOICE_OFFSETS);
+        assert_eq(p.amount, 76080);
+        assert(p.amount != 63400, "picked the subtotal");
+        assert(p.amount != 12680, "picked the tax");
+        assert_eq(p.currency, GBP);
+        // 12.70 for the emphasised "Total due" row against 1.60 for a bare line item.
+        assert_eq(p.margin, 1110);
+        assert(p.reference != 0, "reference TC-2026-04417 not found");
+    }
+
+    /// Every figure in the body scores the way the reference scores it.
+    #[test]
+    fn invoice_features_match_the_reference() {
+        let body = invoice();
+        let (list, scores) = scored(body, INVOICE_OFFSETS);
+        let minors: [Field; 9] = [42900, 16500, 1600, 2400, 63400, 12680, 76080, 76080, 76080];
+        let expect: [i32; 9] = [160, 160, 160, 160, -120, -120, 1270, 1220, 1220];
+        for j in 0..9 {
+            assert_eq(list[j].minor, minors[j]);
+            assert_eq(list[j].currency, GBP);
+            assert_eq(scores[j], expect[j]);
+        }
+
+        let all = BoundedVec::from_parts(list, 9);
+        // The pair signal is subtotal + tax, and only the total carries it.
+        assert_eq(features(body, all, 6).pair_sum, 1);
+        assert_eq(features(body, all, 4).pair_sum, 0);
+        // Longest match wins: the VAT row sits under "Subtotal", not under "total".
+        assert_eq(features(body, all, 5).label, -2);
+        assert_eq(features(body, all, 6).label, 3);
+        // Emphasis is per occurrence: only the <strong> row carries it.
+        assert_eq(features(body, all, 6).emph, 1);
+        assert_eq(features(body, all, 7).emph, 0);
+    }
+
+    /// Dropping a figure from the witness is not a shorter scan, it is an invalid one.
+    #[test(should_fail_with = "candidate offsets are not every currency figure")]
+    unconstrained fn a_hidden_figure_has_no_witness() {
+        let _ = picked(invoice(), [220, 277, 328, 383, 426, 472, 542, 697]);
+    }
+
+    /// More figures than `MAX_CANDIDATES` is unprovable, not scored over a truncated set: the
+    /// witness runs out before the sweep does.
+    #[test(should_fail_with = "candidate offsets are not every currency figure")]
+    unconstrained fn too_many_figures_has_no_witness() {
+        let mut body: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        for _ in 0..(MAX_CANDIDATES + 1) {
+            body.extend_from_array("$1.00 ".as_bytes());
+        }
+        let mut list: [u32; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
+        for j in 0..MAX_CANDIDATES {
+            list[j] = j * 6;
+        }
+        let _ = picked(body, list);
+    }
+
+    #[test(should_fail_with = "classifier weights hash mismatch")]
+    unconstrained fn the_model_is_committed() {
+        let _ = classify(
+            invoice(),
+            ClassifyWitness {
+                candidate_offsets: BoundedVec::from_array(INVOICE_OFFSETS),
+                weights_hash: 1,
+            },
+        );
+    }
+
+    #[test]
+    fn a_trailing_code_is_a_figure() {
+        let (list, _) = scored(text("Total due 1,234.56 USD today"), [10]);
+        assert_eq(list[0].minor, 123456);
+        assert_eq(list[0].currency, USD);
+    }
+
+    /// The every-offset scan must not split one figure into several: the digits inside
+    /// "1,234.56 USD" do not start figures of their own.
+    #[test]
+    fn a_figure_starts_only_at_its_own_front() {
+        let body = text("Total due 1,234.56 USD today");
+        for k in 11..17 {
+            let (hit, _) = scan_candidate(body, k);
+            assert(!hit, "a figure started inside another");
+        }
+    }
+
+    #[test]
+    fn a_bare_number_is_not_a_figure() {
+        let body = text("Invoice no. 12345 dated 12.04.2026");
+        for k in 0..34 {
+            let (hit, _) = scan_candidate(body, k);
+            assert(!hit, "a plain number scored as currency");
+        }
+    }
+
+    /// Shapes the invoice vector does not carry, each checked against the reference's own output:
+    /// thousands grouping, a comma decimal behind a trailing code, and a spaced symbol.
+    #[test]
+    unconstrained fn awkward_numbers_match_the_reference() {
+        let mut grouped: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        grouped.extend_from_array("Grand Total: ".as_bytes());
+        grouped.push(POUND);
+        grouped.extend_from_array("1,234.56 due".as_bytes());
+        let g = picked(grouped, [13]);
+        assert_eq(g.amount, 123456);
+        assert_eq(g.currency, GBP);
+        assert_eq(g.margin, 700);
+
+        // The comma is the decimal point here, and the figure starts inside the digit run.
+        let c = picked(text("Amount due 1.234,56 USD now"), [13]);
+        assert_eq(c.amount, 23456);
+        assert_eq(c.currency, USD);
+        assert_eq(c.margin, 700);
+
+        let mut spaced: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        spaced.extend_from_array("Balance due ".as_bytes());
+        spaced.push(POUND);
+        spaced.extend_from_array(" 89.50 today".as_bytes());
+        let s = picked(spaced, [12]);
+        assert_eq(s.amount, 8950);
+        assert_eq(s.margin, 700);
+    }
+
+    /// The emphasis test is a size threshold, not the presence of a font-size: 28px is not
+    /// emphasis, 38px and 1.5em are, and so is <b>.
+    #[test]
+    fn emphasis_matches_the_reference() {
+        let (_, small) = scored(
+            text(
+                "<div style=\"font-size:28px\">Total due $100.00</div> subtotal $40.00 tax $60.00",
+            ),
+            [38, 61, 72],
+        );
+        assert_eq(small, [960, 580, 580]);
+
+        let (_, large) = scored(
+            text(
+                "<div style=\"font-size: 38px\">Total due $100.00</div> subtotal $40.00 tax $60.00",
+            ),
+            [39, 62, 73],
+        );
+        assert_eq(large, [1010, 630, 630]);
+
+        let (_, mixed) = scored(
+            text("<b>Total due</b> $12.00 and font-size:1.5em $9.00"),
+            [17, 44],
+        );
+        assert_eq(mixed, [750, 630]);
+    }
+
+    /// A reference needs the keyword, the separator and a digit in the token. The token class
+    /// carries '-' and '/'.
+    #[test]
+    unconstrained fn a_reference_needs_a_digit() {
+        let mut slashed: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        slashed.extend_from_array("Invoice no. INV-2026/77 total due ".as_bytes());
+        slashed.push(POUND);
+        slashed.extend_from_array("1,000.00 vat ".as_bytes());
+        slashed.push(POUND);
+        slashed.extend_from_array("200.00 subtotal ".as_bytes());
+        slashed.push(POUND);
+        slashed.extend_from_array("800.00".as_bytes());
+        let p = picked(slashed, [34, 48, 65]);
+        assert_eq(p.amount, 100000);
+        assert_eq(p.currency, GBP);
+        assert_eq(p.margin, 380);
+        assert(p.reference != 0, "INV-2026/77 is a reference");
+
+        let wordy = picked(text("Invoice #NOTANUMBER total due $12.00"), [30]);
+        assert_eq(wordy.reference, 0);
+    }
+}

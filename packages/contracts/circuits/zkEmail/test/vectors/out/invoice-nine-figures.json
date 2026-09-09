@@ -1,0 +1,99 @@
+{
+  "name": "invoice-nine-figures",
+  "pins": "nine currency figures, one payable total: 760.80 by label, repetition and subtotal + tax",
+  "fromDomain": "telcom.example",
+  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOm1pbWUtdmVyc2lvbjpjb250ZW50LXR5cGU7IGJoPXBEMmdMRlJFU3RLUVIzcFkrbmd0MjdiNmdHbFpxUlNxNEQ1RklXUUVhaUU9OyBiPXJWU2lZcEZwYTVvNzVFK3FKMjNybHUvSjc5NU5pUHNreW8ybnM4YW1kUHBqeTRqeUdqaVRzOEdpZDVrSWJMaVhlNzVWT2lWemZzdEdMSVJNek16bXVVUHNzS3pvQ0kyWEFCMFlBSmRqbVZaTXZJVUViQ0dDWXNlYVhoYlByMGxXUStUOHVMcVM1RnowY0RxK1g4WTlPdi9lMVFheGFGanVaOFFoK1FtVGc1YXY0TjFiQjNyQVROUjRUMmJnaTl3cFFmT3pLY3RqNjUyUHhycU43aWx4NjkwWk1CWGFza3Y5SVYzR1ZSMTRsdUg3VlE2SXlTSDlrazlYN0ZQZXBiZVhrbXZTL2hFSXlmL0RxNWVQUHJ0SHp6V0V4VFpVMDRwQ2grSEFEVUJWcTc4cmNDY0FJb1JiRHR5L1loK0VzRWJ5QWszNUNndmFEQ25TMDFBSEtYcEhzUT09DQpGcm9tOiBUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NClRvOiBhY2NvdW50c0BidXllci5leGFtcGxlDQpTdWJqZWN0OiBJbnZvaWNlOiBUQy0yMDI2LTA0NDE3IGZyb20gVGVsY29tDQpEYXRlOiBUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQpNSU1FLVZlcnNpb246IDEuMA0KQ29udGVudC1UeXBlOiB0ZXh0L2h0bWw7IGNoYXJzZXQ9Imlzby04ODU5LTEiDQpDb250ZW50LVRyYW5zZmVyLUVuY29kaW5nOiA4Yml0DQoNCjxodG1sPjxib2R5IHN0eWxlPSJmb250LWZhbWlseTpBcmlhbCxzYW5zLXNlcmlmIj4NCjxoMT5UZWxjb20gTHRkPC9oMT4NCjxwPkludm9pY2UgI1RDLTIwMjYtMDQ0MTc8L3A+DQo8cD5CaWxsaW5nIHBlcmlvZCAxIHRvIDMxIE1hcmNoIDIwMjY8L3A+DQo8dGFibGUgY2VsbHBhZGRpbmc9IjYiPg0KPHRyPjx0ZD5CdXNpbmVzcyBicm9hZGJhbmQsIDEyIG1vbnRoIHRlcm08L3RkPjx0ZD6jNDI5LjAwPC90ZD48L3RyPg0KPHRyPjx0ZD5NYW5hZ2VkIHJvdXRlciByZW50YWw8L3RkPjx0ZD6jMTY1LjAwPC90ZD48L3RyPg0KPHRyPjx0ZD5TdGF0aWMgSVAgYmxvY2s8L3RkPjx0ZD6jMTYuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPk91dCBvZiBob3VycyBzdXBwb3J0PC90ZD48dGQ+ozI0LjAwPC90ZD48L3RyPg0KPHRyPjx0ZD5TdWJ0b3RhbDwvdGQ+PHRkPqM2MzQuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPlZBVCBhdCAyMCU8L3RkPjx0ZD6jMTI2LjgwPC90ZD48L3RyPg0KPHRyPjx0ZD48c3Ryb25nPlRvdGFsIGR1ZTwvc3Ryb25nPjwvdGQ+PHRkPjxzdHJvbmc+ozc2MC44MDwvc3Ryb25nPjwvdGQ+PC90cj4NCjwvdGFibGU+DQo8ZGl2IHN0eWxlPSJtYXJnaW4tdG9wOjE4cHg7cGFkZGluZzoxMnB4O2JvcmRlcjoxcHggc29saWQgI2NjY2NjYztiYWNrZ3JvdW5kOiNmNmY2ZjYiPg0KQW1vdW50IGR1ZSBieSAxNCBBcHJpbCAyMDI2OiCjNzYwLjgwDQo8L2Rpdj4NCjxwPlBheSBieSBiYW5rIHRyYW5zZmVyIHF1b3RpbmcgdGhlIGludm9pY2UgbnVtYmVyLiBMYXRlIHBheW1lbnQgY2FycmllcyBpbnRlcmVzdCBhdCB0aGUNCnN0YXR1dG9yeSByYXRlLiBPdXIgcmVnaXN0ZXJlZCBvZmZpY2UgaXMgNCBXaGFyZiBSb2FkLCBCcmlzdG9sLiBDb21wYW55IG51bWJlciAwOTkxMjg0Ny48L3A+DQo8cD5CYWxhbmNlIGR1ZSCjNzYwLjgwLiBUaGFuayB5b3UgZm9yIHlvdXIgYnVzaW5lc3MuPC9wPg0KPC9ib2R5PjwvaHRtbD4NCg==",
+  "signatures": [
+    {
+      "index": 0,
+      "signingDomain": "telcom.example",
+      "selector": "s2026",
+      "headerCanon": "relaxed",
+      "bodyCanon": "relaxed",
+      "signedHeaders": "ZnJvbTpUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6SW52b2ljZTogVEMtMjAyNi0wNDQxNyBmcm9tIFRlbGNvbQ0KZGF0ZTpUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQptaW1lLXZlcnNpb246MS4wDQpjb250ZW50LXR5cGU6dGV4dC9odG1sOyBjaGFyc2V0PSJpc28tODg1OS0xIg0KZGtpbS1zaWduYXR1cmU6dj0xOyBhPXJzYS1zaGEyNTY7IGM9cmVsYXhlZC9yZWxheGVkOyBkPXRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU6bWltZS12ZXJzaW9uOmNvbnRlbnQtdHlwZTsgYmg9cEQyZ0xGUkVTdEtRUjNwWStuZ3QyN2I2Z0dsWnFSU3E0RDVGSVdRRWFpRT07IGI9",
+      "signature": "rVSiYpFpa5o75E+qJ23rlu/J795NiPskyo2ns8amdPpjy4jyGjiTs8Gid5kIbLiXe75VOiVzfstGLIRMzMzmuUPssKzoCI2XAB0YAJdjmVZMvIUEbCGCYseaXhbPr0lWQ+T8uLqS5Fz0cDq+X8Y9Ov/e1QaxaFjuZ8Qh+QmTg5av4N1bB3rATNR4T2bgi9wpQfOzKctj652PxrqN7ilx690ZMBXaskv9IV3GVR14luH7VQ6IySH9kk9X7FPepbeXkmvS/hEIyf/Dq5ePPrtHzzWExTZU04pCh+HADUBVq78rcCcAIoRbDty/Yh+EsEbyAk35CgvaDCnS01AHKXpHsQ==",
+      "signatureLimbs": [
+        "0x4df90a0bda0c29d2d35007297a47b1",
+        "0x270022845b0edcbf621f84b046f202",
+        "0x3654d38a4287e1c00d4055abbf2b70",
+        "0x1108c9ffc3ab978f3ebb47cf3584c5",
+        "0x21fd924f57ec53dea5b797926bd2fe",
+        "0x4bfd215dc6551d7896e1fb550e88c9",
+        "0x9d8fc6ba8dee2971ebdd193015dab2",
+        "0xd4784f66e08bdc2941f3b329cb63eb",
+        "0xc421f909938396afe0dd5b077ac04c",
+        "0x3abe5fc63d3affded506b16858ee67",
+        "0x16cfaf495643e4fcb8ba92e45cf470",
+        "0x976399564cbc85046c218262c79a5e",
+        "0xcce6b943ecb0ace8088d97001d1800",
+        "0xb8977bbe553a25737ecb462c844ccc",
+        "0xfa63cb88f21a3893b3c1a27799086c",
+        "0xefc9efde4d88fb24ca8da7b3c6a674",
+        "0x54a26291696b9a3be44faa276deb96",
+        "0xad"
+      ],
+      "bodyHash": "pD2gLFREStKQR3pY+ngt27b6gGlZqRSq4D5FIWQEaiE=",
+      "canonicalBody": "PGh0bWw+PGJvZHkgc3R5bGU9ImZvbnQtZmFtaWx5OkFyaWFsLHNhbnMtc2VyaWYiPg0KPGgxPlRlbGNvbSBMdGQ8L2gxPg0KPHA+SW52b2ljZSAjVEMtMjAyNi0wNDQxNzwvcD4NCjxwPkJpbGxpbmcgcGVyaW9kIDEgdG8gMzEgTWFyY2ggMjAyNjwvcD4NCjx0YWJsZSBjZWxscGFkZGluZz0iNiI+DQo8dHI+PHRkPkJ1c2luZXNzIGJyb2FkYmFuZCwgMTIgbW9udGggdGVybTwvdGQ+PHRkPqM0MjkuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPk1hbmFnZWQgcm91dGVyIHJlbnRhbDwvdGQ+PHRkPqMxNjUuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPlN0YXRpYyBJUCBibG9jazwvdGQ+PHRkPqMxNi4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+T3V0IG9mIGhvdXJzIHN1cHBvcnQ8L3RkPjx0ZD6jMjQuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPlN1YnRvdGFsPC90ZD48dGQ+ozYzNC4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+VkFUIGF0IDIwJTwvdGQ+PHRkPqMxMjYuODA8L3RkPjwvdHI+DQo8dHI+PHRkPjxzdHJvbmc+VG90YWwgZHVlPC9zdHJvbmc+PC90ZD48dGQ+PHN0cm9uZz6jNzYwLjgwPC9zdHJvbmc+PC90ZD48L3RyPg0KPC90YWJsZT4NCjxkaXYgc3R5bGU9Im1hcmdpbi10b3A6MThweDtwYWRkaW5nOjEycHg7Ym9yZGVyOjFweCBzb2xpZCAjY2NjY2NjO2JhY2tncm91bmQ6I2Y2ZjZmNiI+DQpBbW91bnQgZHVlIGJ5IDE0IEFwcmlsIDIwMjY6IKM3NjAuODANCjwvZGl2Pg0KPHA+UGF5IGJ5IGJhbmsgdHJhbnNmZXIgcXVvdGluZyB0aGUgaW52b2ljZSBudW1iZXIuIExhdGUgcGF5bWVudCBjYXJyaWVzIGludGVyZXN0IGF0IHRoZQ0Kc3RhdHV0b3J5IHJhdGUuIE91ciByZWdpc3RlcmVkIG9mZmljZSBpcyA0IFdoYXJmIFJvYWQsIEJyaXN0b2wuIENvbXBhbnkgbnVtYmVyIDA5OTEyODQ3LjwvcD4NCjxwPkJhbGFuY2UgZHVlIKM3NjAuODAuIFRoYW5rIHlvdSBmb3IgeW91ciBidXNpbmVzcy48L3A+DQo8L2JvZHk+PC9odG1sPg0K"
+    }
+  ],
+  "publicKey": {
+    "e": 65537,
+    "modulusLimbs": [
+      "0x3334c155afd896fdb8c0279b757a67",
+      "0x8eca3596afd4b363ebafb537c7ffd9",
+      "0x3d06add76e70eae12cb5e02d595b73",
+      "0xbed5759c212867e54d00036851553d",
+      "0x726a11c12890ab602585d349de4e99",
+      "0x52423132f199cb492112cc53dee223",
+      "0x5a4dfe8ccd01835ef76f99d377ec1c",
+      "0x20789ab4e87775f7dbe55f1f765c6b",
+      "0x7ac1458da7941497638511e9156390",
+      "0xe46e8b93cb20975303a3d97d5157ae",
+      "0xeff4ebe8e5a3cc858e5eefaa4cb40b",
+      "0xacf8bdc36bf35bf935926a853f72d7",
+      "0xb4349641a5588dd8bd2e9318444ad3",
+      "0x5cf527d449ac8c35f8a902221d1879",
+      "0xf5a45f22b19278aa731b4510c2ea23",
+      "0xd34f8f60e858cf03bbf3cc8d3ef0b6",
+      "0x478ca1adfa6c9f4f09e08142a31f02",
+      "0xd0"
+    ],
+    "redcLimbs": [
+      "0xe0a0e25179b86d5eada8a873751723",
+      "0x3acbe26530b96f2a683d2e47cfe34e",
+      "0x6b7c3d256b7d267f73444e28867ed1",
+      "0xf09d79e00c0691150078df7d5a26b0",
+      "0xbb9112324c045d126ca9b91009fd8f",
+      "0xff9d40ebaac97290c0b1a3f691d60b",
+      "0xebd9d1f21b2e07af71137cac9a24c1",
+      "0x5ad4626794db1a2f29f7b8c4c8b0fd",
+      "0xe7f4ce88da1758b4d61c99e33ae10f",
+      "0xc5ab747cd976c6850560fc3533a3eb",
+      "0x6c7b13d0d9b00b6aa3f4043650bdfb",
+      "0x7c5a1e49a645c1a9f77c938276c852",
+      "0xf0f4a8f1e64adf19d97c106f57afb",
+      "0x7950a5102ee0469b430c99bb8a7180",
+      "0xfaff009339df6a7471274716f403b4",
+      "0x9ff2028cef03a5053dbe5001abd29b",
+      "0xdd23ce941224119a2f5b9e0acc9ea8",
+      "0x4ea9"
+    ],
+    "spki": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0EeMoa36bJ9PCeCBQqMfAtNPj2DoWM8Du/PMjT7wtvWkXyKxkniqcxtFEMLqI1z1J9RJrIw1+KkCIh0YebQ0lkGlWI3YvS6TGERK06z4vcNr81v5NZJqhT9y1+/06+jlo8yFjl7vqky0C+Rui5PLIJdTA6PZfVFXrnrBRY2nlBSXY4UR6RVjkCB4mrTod3X32+VfH3Zca1pN/ozNAYNe92+Z03fsHFJCMTLxmctJIRLMU97iI3JqEcEokKtgJYXTSd5Omb7VdZwhKGflTQADaFFVPT0GrdducOrhLLXgLVlbc47KNZav1LNj66+1N8f/2TM0wVWv2Jb9uMAnm3V6ZwIDAQAB"
+  },
+  "oracle": {
+    "repair": null,
+    "aligned": true,
+    "signingDomain": "telcom.example",
+    "selector": "s2026",
+    "ok": true,
+    "reason": "verified"
+  },
+  "classify": {
+    "amount": "760.80",
+    "minorUnits": "76080",
+    "currency": "GBP",
+    "margin": 11.1,
+    "candidates": 9,
+    "reference": "TC-2026-04417"
+  }
+}

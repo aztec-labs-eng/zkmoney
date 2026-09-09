@@ -9,12 +9,29 @@ use aztec::{
         traits::{Deserialize, FromField, Packable, Serialize, ToField},
     },
 };
+use paylink_proof_registry::PaylinkProofTierRegistry;
 use poseidon::poseidon2::Poseidon2;
 
 /// `Transfer.meta` width. Every paylink transfer takes a caller-supplied meta: the deposit's carries
 /// the creator's memo and tag to the escrow's `Transfer` event, where a link holder reads it; the
 /// claim and refund legs forward whatever the caller read there, so the payout event carries it too.
 pub global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
+
+/// Proof tiers. The note stores one; PaylinkProofTierRegistry says which circuits it admits, so a
+/// tier gains a proof type or rotates a circuit by a registry write rather than a redeploy.
+pub global TIER_BEARER: Field = 0; // the link is the credential; no proof, no registry
+pub global TIER_EMAIL: Field = 1; // zkJWT identity proof at claim
+pub global TIER_INVOICE: Field = 2; // zkEmail invoice proof at deposit, zkJWT identity at claim
+
+/// Proof slots within a tier. Which proof fills which slot is fixed by the escrow's code; the
+/// registry only decides which circuit may fill it.
+pub global ROLE_IDENTITY: Field = 0;
+pub global ROLE_INVOICE: Field = 1;
+/// Admits the payout provider's webhook-signing key, by `bridge_key_hash`. The proof at this slot
+/// says a transfer exists to the IBAN the invoice printed and names the deposit address that funds
+/// it, so the escrow can pin its recipient to that address. A rotated provider key is a separate
+/// admission, not a silent substitution.
+pub global ROLE_PAYOUT: Field = 2;
 
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
@@ -31,8 +48,87 @@ pub struct PaylinkNote {
     pub data: Field,
     pub refundable_until: Field,
     pub oidc_key_registry: AztecAddress,
-    pub vkey_hash: Field,
+    pub tier: Field,
     pub token_address: AztecAddress,
+}
+
+// =============================================
+// PROOF TIER
+// =============================================
+
+/// Hold a proof's verification key to what `tier` admits at `role`. The caller has already verified
+/// its proof against `vkey_hash`; this is what makes that key one the tier accepts rather than one
+/// the prover chose. The enqueued view reverts the whole transaction, so an inadmissible key fails
+/// the claim it was presented for.
+pub fn assert_tier_admits(
+    proof_registry: AztecAddress,
+    tier: Field,
+    role: Field,
+    vkey_hash: Field,
+    context: &mut PrivateContext,
+) {
+    PaylinkProofTierRegistry::at(proof_registry).assert_vkey(tier, role, vkey_hash).enqueue_view_incognito(
+        context,
+    );
+}
+
+/// The zkEmail invoice circuit's public inputs, in proof order: `now` is its only supplied input,
+/// the rest is its returned InvoiceClaim. This layout is the contract between circuit and escrow.
+#[derive(Eq, Packable, Serialize, Deserialize)]
+pub struct InvoiceProof {
+    pub now: u64,
+    pub payee_domain_hash: Field,
+    pub amount: Field,
+    pub currency: Field,
+    pub reference: Field,
+    pub nullifier: Field,
+    pub signer_key_hash: Field,
+    /// The account printed on the invoice. Equal to the ROLE_PAYOUT proof's `iban_hash` for a
+    /// bank-settled invoice, which is what ties the deposit address the escrow pays to the account
+    /// the payee's own signature asked for.
+    pub iban_hash: Field,
+}
+
+pub fn invoice_public_inputs(invoice: InvoiceProof) -> [Field; 8] {
+    [
+        invoice.now as Field,
+        invoice.payee_domain_hash,
+        invoice.amount,
+        invoice.currency,
+        invoice.reference,
+        invoice.nullifier,
+        invoice.signer_key_hash,
+        invoice.iban_hash,
+    ]
+}
+
+/// The invoice-tier funding check: the key is admitted at `role`, and the escrow holds exactly the
+/// invoiced total in the settlement token's base units. Replaces `assert_tier_admits` at deposit;
+/// the token's scale lives in the registry because a private call cannot read public state.
+pub fn assert_invoice_funding(
+    proof_registry: AztecAddress,
+    tier: Field,
+    role: Field,
+    vkey_hash: Field,
+    token_address: AztecAddress,
+    amount: u128,
+    invoice_minor: Field,
+    context: &mut PrivateContext,
+) {
+    PaylinkProofTierRegistry::at(proof_registry)
+        .assert_invoice_funding(tier, role, vkey_hash, token_address, amount, invoice_minor)
+        .enqueue_view_incognito(context);
+}
+
+/// Burn an invoice so it funds at most one escrow. Escrow addresses are counterfactual and one per
+/// link, so a nullifier pushed inside an escrow silos to that escrow and constrains nothing; the
+/// registry is the only state every escrow shares.
+pub fn consume_invoice(
+    proof_registry: AztecAddress,
+    invoice_nullifier: Field,
+    context: &mut PrivateContext,
+) {
+    PaylinkProofTierRegistry::at(proof_registry).consume_invoice(invoice_nullifier).enqueue(context);
 }
 
 // =============================================

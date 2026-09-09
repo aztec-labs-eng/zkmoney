@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Obsidion Mail",
+  "version": "0.0.1",
+  "description": "Finds invoice email in Gmail, checks its DKIM signature, and drafts replies.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://mail.google.com/*", "https://dns.google/*"],
+  "background": {
+    "service_worker": "background/index.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://mail.google.com/*"],
+      "js": ["content/pageBridge.js"],
+      "world": "MAIN",
+      "run_at": "document_end"
+    },
+    {
+      "matches": ["https://mail.google.com/*"],
+      "js": ["content/gmail.js"],
+      "run_at": "document_end"
+    }
+  ],
+  "action": {
+    "default_title": "Obsidion Mail",
+    "default_popup": "popup.html"
+  }
+}

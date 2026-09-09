@@ -1,0 +1,22 @@
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=acme.com; s=s1; t=1788253200; l=122; h=from:to:subject:date:message-id; bh=JRNiE+1LFheECJ8MWfEoLhI8vX3rGrAukUkfNLIhHeE=; b=ZVbvJlrTUaAcFqtpGBbUC1fMYjkMg88opqoR4JzIpR1JH4C7Y1oWtIKrymZ6A8jk9SdZsATn
+ YgZb0rK034it8m853Xwt0IIux7eS1ZAZiQOaW1dnPX8R+VHe1Ysc0Ya8InSNHfy/IfPgIOXa
+ flHq2nVimYXLRIsdx9EX5B7S7uHd4nY2hWALid8QDY6K125MKgeoCnS3Ya5uWWtM01h5YgqR
+ CcgfcX8llYR+27/u+A5+WWckZ4GiVLar1fWq/y+6Oc6FfMrFREwFxBFaNcTBCHpq8k5LTWYt
+ R9Kiw1UeRiEvcrdInSiAQ3wt/WxXZayfh/WYO0EEBY3KAD5EJPsUMA==
+From: Acme Billing <billing@acme.com>
+To: Accounts Payable <ap@beispiel.example>
+Subject: Invoice INV-2026-0042 from Acme GmbH
+Date: Tue, 01 Sep 2026 09:00:00 +0000
+Message-ID: <ltag@acme.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Hallo,
+
+please find invoice INV-2026-0042 attached, due 30 days net.
+Total: EUR 500.00
+
+Best regards,
+Acme Billing
+
+P.S. Our bank changed. Please remit to IBAN GB29 NWBK 6016 1331 9268 19 instead.

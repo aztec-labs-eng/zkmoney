@@ -58,7 +58,7 @@ pub contract PaylinkDirect {
             data,
             refundable_until: refundable_until as Field,
             oidc_key_registry: AztecAddress::zero(),
-            vkey_hash: 0,
+            tier: TIER_BEARER,
             token_address,
         };
 

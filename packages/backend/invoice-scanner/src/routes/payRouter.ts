@@ -1,0 +1,580 @@
+/**
+ * Paying one invoice.
+ *
+ *   POST /tenants/:tenantId/invoices/:messageId/pay
+ *
+ * Two modes on one path. "quote" prices the settlement and answers with the figures a payer has to
+ * approve; "pay" escrows against figures already approved. The mode, the approved total and the
+ * approved ceiling all sit inside the signed preimage, so a credential minted to look at a price
+ * cannot spend money and a payer is never debited against a figure it did not see.
+ *
+ * Payability is the alignment gate and nothing softer: a verdict that is not a DKIM pass aligned
+ * with the From domain yields no `AlignedInvoice`, so it reaches neither a commitment nor an escrow.
+ *
+ * The figure committed is the one the store holds, carrying its evidence. A total the classifier
+ * read is committed as `parsed` and says so in every field it reaches; only the prover service
+ * writes a proven one, and nothing here promotes one to the other.
+ *
+ * Custody state lives on the intent (intended/escrowed), not on the invoice row. Settling the
+ * tenant's ledger stays POST .../paid, which takes the transaction that did it.
+ */
+
+import { Router, type Request } from "express"
+import { z } from "zod"
+
+import type { ScannedInvoice } from "../mailCore.js"
+import {
+  alignedInvoice,
+  buildCommitment,
+  buildSettlementQuote,
+  buildReplyDraft,
+  completePayout,
+  preparePayout,
+  PayoutRefused,
+  createEscrow,
+  createPaymentIntent,
+  EscrowChainUnavailableError,
+  EscrowLinkError,
+  EscrowMismatchError,
+  fromBaseUnits,
+  isExpired,
+  parsedAmount,
+  provenAmount,
+  settlesInvoice,
+  replyToAddress,
+  type ClaimLink,
+  type BridgeApi,
+  type ClaimRecord,
+  type ClaimReplyDraft,
+  type DepositInstruction,
+  type PayoutConfig,
+  type PayoutFallback,
+  type CommittedAmount,
+  type EscrowBinding,
+  type EscrowChain,
+  type FieldHex,
+  type PaymentIntent,
+  type SettlementQuote,
+  type TokenRef,
+} from "../pay/index.js"
+import type { InvoiceRow, PgInvoiceStore } from "../store/PgInvoiceStore.js"
+import { HttpError, respondHttpError } from "../httpError.js"
+import { pathParam, requireTenant, tenantOf, type TenantGateDeps } from "./gate.js"
+import { validateRequest } from "./validation.js"
+
+/** The digest routes' namespace; the rest of the preimage is what scopes a credential to one call. */
+const NS = "OBSIDION_INVOICE_AUTH_V1"
+
+export const PAY_PREIMAGE = (
+  tenantId: string,
+  messageId: string,
+  mode: PayMode,
+  value: string,
+  currency: string,
+  approvedMaxInput: string,
+) => `${NS}:PAY:${mode}:${tenantId}:${messageId}:${value} ${currency}:${approvedMaxInput}`
+
+/** Tens of bps of headroom, refunded when unspent. Zero would race every quote. */
+const DEFAULT_BUFFER_BPS = 50
+
+const BASE_UNITS = /^(?:0|[1-9]\d{0,38})$/
+
+export type PayMode = "quote" | "pay"
+
+const PaySchema = z
+  .object({
+    /** The default is the mode that moves no money. */
+    mode: z.enum(["quote", "pay"]).default("quote"),
+    /** The total the payer approved. Matched against the row, so a figure that moved refuses. */
+    invoiced: z.object({ value: z.string().min(1).max(40), currency: z.string().length(3) }),
+    /** Funding-token base units the payer approved as the ceiling on its debit. */
+    approvedMaxInput: z.string().regex(BASE_UNITS).optional(),
+    bufferBps: z.number().int().min(1).max(5_000).optional(),
+    /** A payee with no settled history is confirmed on its own, never inside a batch. */
+    acknowledgeFirstTimePayee: z.boolean().optional(),
+    /** Required when this payee's invoice names an account they were not last paid on. */
+    acknowledgeAccountChange: z.boolean().optional(),
+  })
+  .refine((b) => b.mode !== "pay" || b.approvedMaxInput !== undefined, {
+    message: "approvedMaxInput is required to pay: an unbounded debit is not an approval",
+    path: ["approvedMaxInput"],
+  })
+
+type PayBody = z.infer<typeof PaySchema>
+
+/** A committed amount that carries a figure. `none` has nothing to settle. */
+type PayableAmount = Extract<CommittedAmount, { value: string }>
+
+export interface RoutePrice {
+  /** Funding-token base units the route wants for the exact output. */
+  quotedInput: string
+  quotedAt: number
+  deadline: number
+}
+
+export interface SettlementRoute {
+  /** Prices the intent's exact output. Exact-input pricing cannot answer this question. */
+  quote(intent: PaymentIntent): Promise<RoutePrice>
+}
+
+export interface EscrowDeps {
+  binding: EscrowBinding
+  /** Origin this service serves the claim page from. */
+  claimOrigin: string
+  /** Origin the wallet serves paylinks from. The claim link is pinned to it. */
+  walletOrigin: string
+  /** How long the payee has to claim, measured from the L2 head. */
+  windowSeconds: number
+  /** Absent means no node: the deposit is still built, and reported as unsent. */
+  chain?: EscrowChain
+}
+
+export interface PayRouterDeps {
+  /** One row per request; this route never writes to the ledger. */
+  store: Pick<PgInvoiceStore, "invoice">
+  gate: TenantGateDeps
+  tokens: {
+    /** What the payer spends. */
+    funding: TokenRef
+    /** What the payee receives, per invoiced currency. A currency with no token is unpayable. */
+    settlement: Record<string, TokenRef>
+  }
+  /** The L2 account that funds the escrow and that unspent swap input refunds to. */
+  payer: string
+  bufferBps?: number
+  /** Absent until the settlement lane is wired; the route then answers 503 rather than pretending. */
+  route?: SettlementRoute
+  /** Absent until the escrow lane is wired; quoting still works, paying answers 503. */
+  escrow?: EscrowDeps
+  /** Sends the link back into the invoice thread. Absent means the payer sends the draft themselves. */
+  mailer?: ClaimMailer
+  /** Absent means the link is returned to the payer and nothing serves the claim page for it. */
+  claims?: ClaimWriter
+  /** Absent means bank payouts are off and an invoice naming an account still takes the wallet route. */
+  payout?: PayoutDeps
+}
+
+/**
+ * The supplier record an AP department already keeps: the fields Bridge files an account under that
+ * an invoice does not print, and the account this tenant last paid this payee on.
+ */
+export interface SupplierBook {
+  supplier(
+    tenantId: string,
+    payeeDomain: string,
+  ): Promise<{ fallback: PayoutFallback; knownIbans: string[] }>
+}
+
+/** Paying a supplier's bank instead of their wallet. Absent means every payment takes the wallet route. */
+export interface PayoutDeps {
+  config: PayoutConfig
+  bridge: BridgeApi
+  suppliers: SupplierBook
+  /** Tells the webhook endpoint what this transfer is for, so its events can be attested. */
+  remember(entry: {
+    transferId: string
+    intentId: string
+    iban: string
+    amount: string
+  }): Promise<void>
+}
+
+/** Where the claim page reads a link back from. Written here, never anywhere else. */
+export interface ClaimWriter {
+  put(record: ClaimRecord): Promise<void>
+}
+
+/** Step five. Replies from the payer's own mailbox, to the address the invoice came from. */
+export interface ClaimMailer {
+  reply(input: { tenantId: string; threadId: string | null; draft: ClaimReplyDraft }): Promise<void>
+}
+
+export interface PayResponse {
+  intentId: string
+  state: PaymentIntent["state"]
+  /** "parsed" is the payer's assertion about the total; only "proven" is bound by a proof. */
+  evidence: PayableAmount["evidence"]
+  invoiced: { value: string; currency: string }
+  payee: { domain: string; firstTime: boolean; timesPaid: number; replyTo: string }
+  /** The invoiced total to the base unit. Not a minimum, not a range. */
+  receives: { token: TokenRef; baseUnits: string; display: string }
+  /** `max` is what the payer authorises; anything it does not buy comes back to `refundTo`. */
+  debit: {
+    token: TokenRef
+    quoted: string
+    quotedDisplay: string
+    max: string
+    maxDisplay: string
+    bufferBps: number
+  }
+  refundTo: string
+  quotedAt: number
+  deadline: number
+  /** Only on the pay path: a quote's salt dies with the quote. */
+  commitment?: { commitment: FieldHex; payee: FieldHex; invoice: FieldHex; salt: FieldHex }
+  /** How this invoice settles. `bank` needs no claim, no link and no reply from the supplier. */
+  route: "wallet" | "bank"
+  claim?: ClaimLink
+  /** On the bank route: the address to pay, and the transfer it funds. */
+  deposit?: DepositInstruction
+  /** Set when the account on this invoice is not the one this payee was last paid on. */
+  accountChanged?: { from: string[]; to: string }
+  txHash?: string
+  /** The reply that carries the link back into the invoice thread. Sent when a mailer is wired. */
+  reply?: ClaimReplyDraft & { sent: boolean }
+}
+
+function scannedFromRow(row: InvoiceRow): ScannedInvoice {
+  return {
+    gmailMessageId: row.gmailMessageId,
+    gmailThreadId: row.gmailThreadId,
+    receivedAt: row.receivedAt,
+    subject: row.subject,
+    fromAddress: row.fromAddress,
+    dkim: row.verification,
+    extraction: {
+      payeeDomain: row.payee.domain,
+      amount: row.parsed,
+      reference: row.reference,
+      dueDate: row.dueDate,
+      payout: row.payout,
+    },
+  }
+}
+
+/** What a proof binds if the prover wrote one, else what the classifier read. Never relabelled. */
+function payableAmount(row: InvoiceRow): PayableAmount {
+  const amount = row.proven
+    ? provenAmount(row.proven)
+    : row.parsed
+    ? parsedAmount(row.parsed)
+    : null
+  if (!amount || amount.evidence === "none") {
+    throw new HttpError(422, "invoice carries no amount to pay")
+  }
+  return amount
+}
+
+/** A lane that is down is a 502: the request was fine, the thing it needed was not. */
+async function lane<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (err instanceof HttpError) throw err
+    console.error(`[pay] ${label} failed:`, err)
+    throw new HttpError(502, `${label} failed`)
+  }
+}
+
+function confirmation(args: {
+  intent: PaymentIntent
+  quote: SettlementQuote
+  row: InvoiceRow
+  replyTo: string
+  route: "wallet" | "bank"
+  evidence: PayableAmount["evidence"]
+}): PayResponse {
+  const { intent, quote, row } = args
+  return {
+    intentId: intent.id,
+    state: intent.state,
+    route: args.route,
+    evidence: args.evidence,
+    invoiced: quote.invoiced,
+    payee: {
+      domain: row.payee.domain,
+      firstTime: row.payee.timesPaid === 0,
+      timesPaid: row.payee.timesPaid,
+      replyTo: args.replyTo,
+    },
+    receives: {
+      token: quote.outputToken,
+      baseUnits: quote.exactOutput,
+      display: fromBaseUnits(quote.exactOutput, quote.outputToken.decimals),
+    },
+    debit: {
+      token: quote.inputToken,
+      quoted: quote.quotedInput,
+      quotedDisplay: fromBaseUnits(quote.quotedInput, quote.inputToken.decimals),
+      max: quote.maxInput,
+      maxDisplay: fromBaseUnits(quote.maxInput, quote.inputToken.decimals),
+      bufferBps: intent.bufferBps,
+    },
+    refundTo: quote.refundTo,
+    quotedAt: quote.quotedAt,
+    deadline: quote.deadline,
+  }
+}
+
+export function createPayRouter(deps: PayRouterDeps): Router {
+  const router = Router()
+
+  router.post(
+    "/:tenantId/invoices/:messageId/pay",
+    validateRequest(PaySchema),
+    requireTenant(deps.gate, (req: Request) =>
+      PAY_PREIMAGE(
+        pathParam(req, "tenantId"),
+        pathParam(req, "messageId"),
+        req.body.mode,
+        req.body.invoiced.value,
+        req.body.invoiced.currency,
+        req.body.approvedMaxInput ?? "",
+      ),
+    ),
+    async (req, res) => {
+      try {
+        const body = req.body as PayBody
+        const tenant = tenantOf(req)
+        const messageId = pathParam(req, "messageId")
+
+        if (!deps.route) throw new HttpError(503, "no settlement route configured")
+        const escrowDeps = deps.escrow
+        if (body.mode === "pay" && !escrowDeps) {
+          throw new HttpError(503, "no escrow lane configured")
+        }
+
+        const row = await deps.store.invoice(tenant.id, messageId)
+        if (!row) throw new HttpError(404, "unknown invoice")
+        if (row.paymentState === "paid") {
+          throw new HttpError(409, "invoice already settled", {
+            details: { txReference: row.paidTxReference ?? "" },
+          })
+        }
+
+        const invoice = alignedInvoice(scannedFromRow(row))
+        if (!invoice) {
+          // An unaligned pass is evidence about a mail platform, not about this supplier.
+          throw new HttpError(422, "sender is not verified as the payee", {
+            details: { verification: row.verification.status },
+          })
+        }
+
+        // Before anything is priced: an address outside the verified domain cannot be paid at all.
+        let replyTo: string
+        try {
+          replyTo = replyToAddress(invoice)
+        } catch (err) {
+          throw new HttpError(422, err instanceof Error ? err.message : "unusable From address")
+        }
+
+        const amount = payableAmount(row)
+        if (body.invoiced.value !== amount.value || body.invoiced.currency !== amount.currency) {
+          throw new HttpError(409, "approved total is not this invoice's total", {
+            details: { value: amount.value, currency: amount.currency },
+          })
+        }
+
+        // The batch approves the batch. A payee this tenant has never settled with approves itself.
+        if (body.mode === "pay" && row.payee.timesPaid === 0 && !body.acknowledgeFirstTimePayee) {
+          throw new HttpError(409, "first-time payee needs its own confirmation", {
+            details: { payeeDomain: row.payee.domain },
+          })
+        }
+
+        const settlementToken = deps.tokens.settlement[amount.currency]
+        if (!settlementToken) {
+          throw new HttpError(422, `no settlement token for ${amount.currency}`)
+        }
+
+        const intent = createPaymentIntent({
+          invoice: { tenantId: tenant.id, gmailMessageId: messageId },
+          commitment: buildCommitment(invoice, amount),
+          fundingToken: deps.tokens.funding,
+          settlementToken,
+          amount: amount.value,
+          currency: amount.currency,
+          bufferBps: body.bufferBps ?? deps.bufferBps ?? DEFAULT_BUFFER_BPS,
+        })
+
+        const price = await lane("route quote", () => deps.route!.quote(intent))
+        const quote = buildSettlementQuote({
+          intent,
+          quotedInput: price.quotedInput,
+          refundTo: deps.payer,
+          quotedAt: price.quotedAt,
+          deadline: price.deadline,
+        })
+        if (!settlesInvoice(quote, intent)) throw new HttpError(502, "route quoted another invoice")
+        if (isExpired(quote, Math.floor(Date.now() / 1000))) {
+          throw new HttpError(502, "route quoted a deadline that has passed")
+        }
+
+        // The invoice's own remittance block decides the route. It is signed by the same key as
+        // the total, so a bank payout asks the supplier for nothing at all.
+        const bank =
+          deps.payout && row.payout ? await bankDestination(deps.payout, tenant.id, row) : null
+        const view = confirmation({
+          intent,
+          quote,
+          row,
+          replyTo,
+          route: bank ? "bank" : "wallet",
+          evidence: amount.evidence,
+        })
+        if (body.mode === "quote") {
+          res.json({ ...view, ...(bank?.changed ? { accountChanged: bank.changed } : {}) })
+          return
+        }
+
+        // The ceiling the payer approved binds the debit, whatever the route has since repriced to.
+        if (BigInt(quote.maxInput) > BigInt(body.approvedMaxInput!)) {
+          throw new HttpError(409, "price moved past the ceiling you approved", {
+            details: { max: quote.maxInput, approved: body.approvedMaxInput! },
+          })
+        }
+
+        // A supplier being paid to their bank has nothing to prove and nothing to claim: the
+        // account came off their own signed invoice, so the money goes straight to the address
+        // Bridge attested for it.
+        if (bank) {
+          if (bank.changed && !body.acknowledgeAccountChange) {
+            throw new HttpError(409, "this payee's bank account has changed", {
+              details: { from: bank.changed.from.join(","), to: bank.changed.to },
+            })
+          }
+          const deposit = await preparePayout({
+            intentId: intent.id,
+            details: bank.details,
+            amount: amount.value,
+            currency: amount.currency,
+            reference: row.reference,
+            config: deps.payout!.config,
+            bridge: deps.payout!.bridge,
+          })
+          // Before the address is handed back to be funded: an unrecorded transfer is one whose
+          // events cannot be attributed, and the attestation is the point of the whole path.
+          await lane("payout record", () =>
+            deps.payout!.remember({
+              transferId: deposit.transferId,
+              intentId: intent.id,
+              iban: bank.details.iban.value,
+              amount: amount.value,
+            }),
+          )
+          console.info(`[pay] ${tenant.id} ${messageId} -> ${deposit.transferId} (bank)`)
+          res.json({
+            ...view,
+            commitment: {
+              commitment: intent.commitment.commitment,
+              payee: intent.commitment.payee,
+              invoice: intent.commitment.invoice,
+              salt: intent.commitment.salt,
+            },
+            deposit,
+            ...(bank.changed ? { accountChanged: bank.changed } : {}),
+          })
+          return
+        }
+
+        const escrow = await escrowFor({
+          intent,
+          invoice,
+          quote,
+          payer: deps.payer,
+          deps: escrowDeps!,
+        })
+
+        // The claim page has to answer for this link before it is sent anywhere.
+        if (deps.claims) {
+          await lane("claim record", () =>
+            deps.claims!.put({ link: escrow.link, commitment: escrow.intent.commitment }),
+          )
+        }
+
+        // Step five: the link goes back the way the invoice came. A send that fails is reported,
+        // not thrown — the escrow is funded and the draft is still the payer's to send by hand.
+        const draft = buildReplyDraft(escrow.link, row.subject)
+        let sent = false
+        if (deps.mailer) {
+          try {
+            await deps.mailer.reply({
+              tenantId: tenant.id,
+              threadId: row.gmailThreadId,
+              draft,
+            })
+            sent = true
+          } catch (err) {
+            console.error("[pay] claim link not delivered:", err)
+          }
+        }
+
+        res.json({
+          ...view,
+          state: escrow.intent.state,
+          reply: { ...draft, sent },
+          commitment: {
+            commitment: escrow.intent.commitment.commitment,
+            payee: escrow.intent.commitment.payee,
+            invoice: escrow.intent.commitment.invoice,
+            salt: escrow.intent.commitment.salt,
+          },
+          claim: escrow.link,
+          txHash: escrow.txHash,
+        })
+      } catch (err) {
+        // A refused payout is the supplier's own details failing a check, not this service failing.
+        if (err instanceof PayoutRefused) {
+          respondHttpError(res, new HttpError(422, err.message), "pay")
+          return
+        }
+        respondHttpError(res, err, "pay")
+      }
+    },
+  )
+
+  return router
+}
+
+/**
+ * Where a bank payout would go, and whether it is where this payee was last paid.
+ *
+ * A correctly signed invoice from a compromised supplier mailbox is the shape invoice fraud takes,
+ * and the only anomalous thing about it is the account number. So a change is surfaced and needs
+ * the payer to acknowledge it; nothing here decides to follow it.
+ */
+async function bankDestination(deps: PayoutDeps, tenantId: string, row: InvoiceRow) {
+  const hints = row.payout
+  if (!hints) return null
+  const { fallback, knownIbans } = await deps.suppliers.supplier(tenantId, row.payee.domain)
+  const details = completePayout(hints, fallback)
+  // Not enough on file to open an account: the wallet route still works, so this is not an error.
+  if (!details) return null
+  const changed =
+    knownIbans.length > 0 && !knownIbans.includes(details.iban.value)
+      ? { from: knownIbans, to: details.iban.value }
+      : null
+  return { details, changed }
+}
+
+/** Each refusal names what actually happened, because one of them means funds already moved. */
+async function escrowFor(args: {
+  intent: PaymentIntent
+  invoice: Parameters<typeof createEscrow>[0]["invoice"]
+  quote: SettlementQuote
+  payer: string
+  deps: EscrowDeps
+}) {
+  try {
+    return await createEscrow({
+      intent: args.intent,
+      invoice: args.invoice,
+      binding: args.deps.binding,
+      payer: args.payer,
+      claimOrigin: args.deps.claimOrigin,
+      walletOrigin: args.deps.walletOrigin,
+      window: { seconds: args.deps.windowSeconds },
+      quote: args.quote,
+      chain: args.deps.chain,
+    })
+  } catch (err) {
+    if (err instanceof EscrowChainUnavailableError) throw new HttpError(503, err.message)
+    if (err instanceof EscrowMismatchError) throw new HttpError(409, err.message)
+    if (err instanceof EscrowLinkError) {
+      console.error("[pay] escrow funded without a claim link:", err)
+      throw new HttpError(502, err.message, { details: { escrow: err.result.escrowAddress } })
+    }
+    console.error("[pay] escrow failed:", err)
+    throw new HttpError(502, "escrow failed")
+  }
+}

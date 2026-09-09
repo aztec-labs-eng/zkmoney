@@ -1,0 +1,21 @@
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=acme.com; s=s1; t=1788253200; h=from:to:subject:date:message-id; bh=JRNiE+1LFheECJ8MWfEoLhI8vX3rGrAukUkfNLIhHeE=; b=DjpW+iqdfEeBq6L8FJc4zVHyuQYf7jlHUdllCl6MirkhhmtpPff/k2HlXudP7gjbWN4AXZbt
+ t2RhDjl9jWDsNmQ3LkLHatawKuwJSHJJFAOAmj/z8KeTdUAGhTfg+W5q3urcm0tp7JvHFp8F
+ GrAoCobrEmCNiNV/nMwp4Wgq28Iu2PDZ9iub+wEeIV+mVHrzyArKuLO/UkgmUkwvmkBUYehe
+ UZT0G7JgX84bwT2IOmjCu7+F6Jj67RuU+iDT7TSINbKvurPL9XM0/teD9L8zkEtZc/2FttRh
+ mQJY9uIpfTUIm74wjgplioRvRPlXTNNW6NL51E/Shteou6t9Fw2Ldg==
+From: Acme Billing <billing@evil.example>
+From: Acme Billing <billing@acme.com>
+To: Accounts Payable <ap@beispiel.example>
+Subject: Invoice INV-2026-0042 from Acme GmbH
+Date: Tue, 01 Sep 2026 09:00:00 +0000
+Message-ID: <doublefrom@acme.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Hallo,
+
+please find invoice INV-2026-0042 attached, due 30 days net.
+Total: EUR 500.00
+
+Best regards,
+Acme Billing

@@ -1,0 +1,31 @@
+{
+  "name": "@obsidion/invoice-prover",
+  "module": "app.ts",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit",
+    "start": "tsx app.ts",
+    "dev": "tsx watch app.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@obsidion/mail-core": "workspace:*",
+    "@zkpassport/poseidon2": "0.6.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "tsx": "^4.19.3",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.19.6",
+    "vitest": "^3.0.0"
+  },
+  "peerDependencies": {
+    "typescript": "5.7.3"
+  }
+}

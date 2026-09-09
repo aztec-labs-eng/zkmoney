@@ -1,0 +1,155 @@
+/**
+ * invoice-prover — a repaired DKIM-signed invoice in, a zero-knowledge proof of its payable total
+ * out. The scanner finds and describes; the wallet pays; this service proves.
+ *
+ * Four rules govern everything below, and none of them is a preference.
+ *
+ * 1. THE SERVICE IS TRUSTED FOR AVAILABILITY, NEVER FOR CORRECTNESS. It cannot forge a proof
+ *    without the sender's DKIM private key, so the entire range of malicious behaviour available to
+ *    it is: refuse, or prove something true. That is why a missing circuit answers 503 and never a
+ *    result — nobody may later "optimise" this into asserting an answer instead of proving one. A
+ *    figure this service computed and returned would be indistinguishable to the caller from a
+ *    proven one and worth nothing to a verifier.
+ * 2. THE SIGNATURE IS RE-VERIFIED HERE. The caller is the party that benefits from a proof, so its
+ *    word that a message verified is worth nothing. The reference verifier runs again, in this
+ *    process, on the bytes that arrived, and its verdict is the gate.
+ * 3. NOTHING ABOUT A MESSAGE IS LOGGED, at any level: no body, no subject, no address, no header,
+ *    no amount, no fragment of any of them. `src/logging.ts` is the whole logging surface and
+ *    `test/noContentLogging.test.ts` fails a log line that reaches for the payload.
+ * 4. EVERY REQUEST IS BOUNDED — a byte cap on the envelope, a rate limit per viewer IP, and a cap
+ *    on proofs in flight, which is the one that actually protects a CPU-bound host.
+ *
+ * Factory + guarded main (account-service shape): createApp(config) returns the app plus shutdown
+ * and never listens; main() listens only when run directly, which is what keeps it testable.
+ */
+
+import express, { type Express, type NextFunction, type Request, type Response } from "express"
+import cors from "cors"
+import dotenv from "dotenv"
+import { pathToFileURL } from "url"
+
+import { loadConfig, type InvoiceProverConfig } from "./src/config.js"
+import { log } from "./src/logging.js"
+import { bearerGate } from "./src/gating/auth.js"
+import { ConcurrencyGate, createProveLimiter } from "./src/gating/rateLimiting.js"
+import { selectProver, type Prover } from "./src/prover/index.js"
+import { createProveRouter } from "./src/routes/proveRouter.js"
+import type { KeyResolver } from "./src/witness/build.js"
+
+dotenv.config({ path: [".env", "../.env"] })
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
+
+/** FREEZE=true: mutating handlers 503 with no restart. Reads stay live so an operator can look. */
+function freezeGate(frozen: boolean) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (frozen && MUTATING_METHODS.has(req.method)) {
+      res.status(503).json({ error: "service frozen", reason: "frozen" })
+      return
+    }
+    next()
+  }
+}
+
+/** express.json's own refusal, given the same JSON shape as every other refusal here. */
+function bodyLimitGate(err: unknown, _req: Request, res: Response, next: NextFunction): void {
+  if (err && typeof err === "object" && (err as { type?: string }).type === "entity.too.large") {
+    res.status(413).json({ error: "request is too large", reason: "message_too_large" })
+    return
+  }
+  if (err && typeof err === "object" && (err as { type?: string }).type === "entity.parse.failed") {
+    res.status(400).json({ error: "body is not JSON", reason: "invalid_request" })
+    return
+  }
+  next(err)
+}
+
+export interface AppOverrides {
+  /** Injected by the suites so a corpus key is published without a DNS round trip. */
+  resolveKey?: KeyResolver
+  /** Injected by the suites to stand in for a circuit that has not landed. */
+  prover?: Prover
+}
+
+export function createApp(
+  config: InvoiceProverConfig,
+  overrides: AppOverrides = {},
+): { app: Express; prover: Prover; shutdown: () => Promise<void> } {
+  const app: Express = express()
+  // CloudFront → ALB → here, as in account-service: trust both hops so the limiter keys on the
+  // viewer's IP rather than the load balancer's.
+  app.set("trust proxy", 2)
+  app.use(
+    cors({
+      credentials: true,
+      origin: true,
+      methods: ["GET", "POST", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+      exposedHeaders: ["Retry-After"],
+      optionsSuccessStatus: 204,
+    }),
+  )
+  app.use(express.json({ limit: config.maxRequestBytes }))
+  app.use(bodyLimitGate)
+  app.use(freezeGate(config.freeze))
+
+  const prover = overrides.prover ?? selectProver(config)
+  const gate = new ConcurrencyGate(config.maxConcurrentProofs)
+
+  app.use(
+    "/prove",
+    bearerGate(config.authToken, config.IS_TEST_MODE),
+    createProveLimiter(config.rateLimit, config.IS_TEST_MODE),
+    createProveRouter({ config, prover, gate, resolveKey: overrides.resolveKey }),
+  )
+
+  app.get("/health", (_req, res) => {
+    res.json({
+      status: "ok",
+      testMode: config.IS_TEST_MODE,
+      frozen: config.freeze,
+      // Whether a circuit is loaded, not where it is: a path is infrastructure detail.
+      circuit: prover.circuit ? "configured" : "unavailable",
+      inFlight: gate.busy,
+    })
+  })
+
+  return { app, prover, shutdown: async () => {} }
+}
+
+async function main() {
+  console.log("=".repeat(60))
+  console.log("Obsidion invoice-prover")
+  console.log("=".repeat(60))
+
+  const config = loadConfig()
+  const { app, prover } = createApp(config)
+
+  app.listen(config.port, () => {
+    console.log(`\nServer listening on http://localhost:${config.port}`)
+    console.log(`  Circuit: ${prover.circuit ?? "none configured — /prove answers 503"}`)
+    console.log(`  Max concurrent proofs: ${config.maxConcurrentProofs}`)
+    console.log(`  Max request bytes: ${config.maxRequestBytes}`)
+    console.log(`  Test mode: ${config.IS_TEST_MODE}`)
+    console.log("\nEndpoints:")
+    console.log("  GET  /health")
+    console.log("  POST /prove")
+    console.log("\nPress Ctrl+C to stop\n")
+  })
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => {
+      log("shutdown", { signal })
+      process.exit(0)
+    })
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error("Failed to start invoice-prover:", error instanceof Error ? error.message : error)
+    process.exit(1)
+  })
+}
+
+export default createApp

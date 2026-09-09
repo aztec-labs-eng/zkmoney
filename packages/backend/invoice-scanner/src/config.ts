@@ -1,0 +1,207 @@
+/**
+ * invoice-scanner configuration.
+ *
+ * All env: there is no chain-bound half to resolve from a config profile. Secrets (the Google
+ * client secret, the refresh-token encryption key, the admin token) arrive the way every backend
+ * service gets them — SSM SecureStrings loaded into process.env at boot, plain env locally.
+ */
+
+import { loadScanConfig, type ScanConfig } from "./scan/config.js"
+
+export type { ScanConfig }
+
+/**
+ * The one scope this service asks for. RESTRICTED under Google's API user-data policy: public
+ * distribution needs verification plus an annual CASA assessment, a Workspace-internal deployment
+ * needs neither (README, "Scope and verification").
+ */
+export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+
+/** No SERVICE_PORTS entry yet; add one there when this service gets a deployed tier. */
+const DEFAULT_PORT = 8065
+
+/** IS_TEST_MODE stand-in for the at-rest key, so a local run needs no key material. Never a secret. */
+export const INSECURE_TEST_ENCRYPTION_KEY = Buffer.alloc(32, 0x7a)
+
+export interface GoogleOAuthConfig {
+  clientId: string
+  clientSecret: string
+  /** Must match a redirect URI registered on the OAuth client byte for byte. */
+  redirectUri: string
+  scopes: readonly string[]
+}
+
+export interface MailboxConfig {
+  /** Key every token row, scan cursor and digest is filed under. One customer, one tenant. */
+  tenant: string
+  /** The accounts-payable address this tenant connects; sent as `login_hint` at consent. */
+  address: string
+}
+
+export interface InvoiceScannerConfig {
+  port: number
+  /** Opens the admin gate and accepts the fixed dev encryption key (local harness / CI). */
+  IS_TEST_MODE: boolean
+  /** Kill-switch: mutating handlers 503 and no scan pass starts. */
+  freeze: boolean
+  google: GoogleOAuthConfig
+  mailbox: MailboxConfig
+  /** The scan lane's own config, read here so one boot resolves the whole service. */
+  scan: ScanConfig
+  /** Prover service the wallet proves a payment against. This service only points at it. */
+  proverUrl: string
+  /** Bearer the prover's cost gate wants. Null authenticates against a prover in test mode only. */
+  proverAuthToken: string | null
+  /**
+   * The L2 node an exact-output router would price against. Nothing here builds one, so its only
+   * effect is to withhold the fixed-rate quoter: a made-up number offered against a live pool is
+   * worse than a refusal.
+   */
+  l2NodeUrl: string | null
+  /** Origin the wallet serves paylinks from. Every claim link is pinned to it. */
+  walletOrigin: string
+  /** Absent means no bank payouts: a reply carrying an IBAN is refused rather than half-handled. */
+  bridge: BridgeConfig | null
+  /** AES-256-GCM key for refresh tokens at rest, 32 bytes. */
+  tokenEncryptionKey: Buffer
+  /** HMAC key over the OAuth `state` and its PKCE cookie. */
+  oauthStateSecret: string
+  /** Bearer token an operator presents to start, inspect or revoke a connection. */
+  adminToken: string
+}
+
+function requireEnv(env: NodeJS.ProcessEnv, name: string): string {
+  const v = env[name]?.trim()
+  if (!v) throw new Error(`${name} is required`)
+  return v
+}
+
+function parseIntEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name]?.trim()
+  if (!raw) return fallback
+  const v = parseInt(raw, 10)
+  if (!Number.isFinite(v) || v <= 0)
+    throw new Error(`${name} must be a positive integer (got "${raw}")`)
+  return v
+}
+
+/** Bridge, for paying a supplier's bank instead of their wallet. All or nothing: a half-set key
+ *  would fail at the moment a payout was already expected. */
+export interface BridgeConfig {
+  apiKey: string
+  /** Our own Bridge customer id. Suppliers are third parties and have none. */
+  customerId: string
+  baseUrl: string
+  /** PEM the webhook signature verifies against. */
+  webhookPublicKey: string
+  /** The chain and stablecoin the escrow settles in, which is what funds a transfer. */
+  source: { chain: string; currency: string }
+  /** Let a near miss on the account holder name through unattended. Off unless deliberately set. */
+  acceptCloseMatch: boolean
+}
+
+function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
+  const apiKey = env.INVOICE_SCANNER_BRIDGE_API_KEY?.trim()
+  if (!apiKey) return null
+  return {
+    apiKey,
+    customerId: requireEnv(env, "INVOICE_SCANNER_BRIDGE_CUSTOMER_ID"),
+    baseUrl: env.INVOICE_SCANNER_BRIDGE_BASE_URL?.trim() || "https://api.bridge.xyz/v0",
+    webhookPublicKey: requireEnv(env, "INVOICE_SCANNER_BRIDGE_WEBHOOK_PUBLIC_KEY").replace(
+      /\\n/g,
+      "\n",
+    ),
+    source: {
+      chain: env.INVOICE_SCANNER_BRIDGE_SOURCE_CHAIN?.trim() || "ethereum",
+      currency: env.INVOICE_SCANNER_BRIDGE_SOURCE_CURRENCY?.trim() || "usdc",
+    },
+    acceptCloseMatch: env.INVOICE_SCANNER_BRIDGE_ACCEPT_CLOSE_MATCH === "true",
+  }
+}
+
+function requireUrl(env: NodeJS.ProcessEnv, name: string): string {
+  const raw = requireEnv(env, name)
+  try {
+    new URL(raw)
+  } catch {
+    throw new Error(`${name} must be an absolute URL`)
+  }
+  return raw
+}
+
+/** 32 bytes as hex or base64. Anything else is refused rather than stretched into a key. */
+function parseEncryptionKey(raw: string | undefined, isTestMode: boolean): Buffer {
+  const trimmed = raw?.trim()
+  if (!trimmed) {
+    if (isTestMode) return INSECURE_TEST_ENCRYPTION_KEY
+    throw new Error(
+      "INVOICE_SCANNER_TOKEN_ENCRYPTION_KEY is required — refresh tokens are encrypted at rest. " +
+        "Generate: openssl rand -base64 32",
+    )
+  }
+  const key = /^[0-9a-fA-F]{64}$/.test(trimmed)
+    ? Buffer.from(trimmed, "hex")
+    : Buffer.from(trimmed, "base64")
+  if (key.length !== 32) {
+    throw new Error(
+      `INVOICE_SCANNER_TOKEN_ENCRYPTION_KEY must decode to 32 bytes (got ${key.length}) — hex or base64`,
+    )
+  }
+  return key
+}
+
+/**
+ * IS_TEST_MODE makes the admin gate a pass-through and accepts a published encryption key, so on a
+ * deployed tier it is an auth bypass over a mailbox credential. Fail closed: allowed only with
+ * OBSIDION_TIER unset and NODE_ENV unset/test/development, unless ALLOW_TEST_MODE=true says
+ * otherwise.
+ */
+function assertTestModeAllowed(env: NodeJS.ProcessEnv, isTestMode: boolean): void {
+  if (!isTestMode || env.ALLOW_TEST_MODE === "true") return
+  const nodeEnv = env.NODE_ENV
+  const deployed =
+    !!env.OBSIDION_TIER || (!!nodeEnv && nodeEnv !== "test" && nodeEnv !== "development")
+  if (deployed) {
+    const reason = env.OBSIDION_TIER ? `OBSIDION_TIER=${env.OBSIDION_TIER}` : `NODE_ENV=${nodeEnv}`
+    throw new Error(
+      `refusing IS_TEST_MODE=true on ${reason} — it opens the admin gate and accepts a known-value ` +
+        `token encryption key; set ALLOW_TEST_MODE=true for a deliberate override`,
+    )
+  }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): InvoiceScannerConfig {
+  const IS_TEST_MODE = env.IS_TEST_MODE === "true"
+  assertTestModeAllowed(env, IS_TEST_MODE)
+
+  return {
+    port: parseIntEnv(env, "PORT", DEFAULT_PORT),
+    IS_TEST_MODE,
+    freeze: env.FREEZE === "true",
+    google: {
+      clientId: requireEnv(env, "INVOICE_SCANNER_GOOGLE_CLIENT_ID"),
+      clientSecret: requireEnv(env, "INVOICE_SCANNER_GOOGLE_CLIENT_SECRET"),
+      redirectUri: requireUrl(env, "INVOICE_SCANNER_GOOGLE_REDIRECT_URI"),
+      scopes: [GMAIL_READONLY_SCOPE],
+    },
+    mailbox: {
+      tenant: env.INVOICE_SCANNER_TENANT?.trim() || "default",
+      address: requireEnv(env, "INVOICE_SCANNER_MAILBOX"),
+    },
+    scan: loadScanConfig(env),
+    proverUrl: requireUrl(env, "INVOICE_SCANNER_PROVER_URL"),
+    proverAuthToken: env.INVOICE_SCANNER_PROVER_TOKEN?.trim() || null,
+    l2NodeUrl: env.INVOICE_SCANNER_L2_NODE_URL?.trim() || null,
+    walletOrigin: new URL(requireUrl(env, "INVOICE_SCANNER_WALLET_ORIGIN")).origin,
+    bridge: loadBridgeConfig(env),
+    tokenEncryptionKey: parseEncryptionKey(env.INVOICE_SCANNER_TOKEN_ENCRYPTION_KEY, IS_TEST_MODE),
+    // No default: a shared constant would be no secret, and a per-process random one would
+    // invalidate every in-flight consent redirect on restart and across replicas.
+    oauthStateSecret: IS_TEST_MODE
+      ? (env.INVOICE_SCANNER_OAUTH_STATE_SECRET?.trim() ?? "") || "insecure-test-state-secret"
+      : requireEnv(env, "INVOICE_SCANNER_OAUTH_STATE_SECRET"),
+    adminToken: IS_TEST_MODE
+      ? env.INVOICE_SCANNER_ADMIN_TOKEN?.trim() ?? ""
+      : requireEnv(env, "INVOICE_SCANNER_ADMIN_TOKEN"),
+  }
+}

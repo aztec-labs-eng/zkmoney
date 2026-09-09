@@ -1,0 +1,17 @@
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=acme.com; s=s1; t=1788253200; h=from:to:subject:date:message-id; bh=JIJGqwOoK6C8ihC8IJwHSEWaO+0aJ24Q5tmgN422y4U=; b=T2WEdGr7Jd6JjMIWlIwyAdXfYoio1mblAlope4IXdt8wMaW+gJTumJyV+ivdV3PwYFPKrVtS
+ Gl+4Ze8TsF/LxwBcX5CQBuq/1gBJD7lGtxT53y8GwfFOVL7K0gAyaevO6pVCg1WMqtdDGv0B
+ bR5caqDT+QZ3CIwD7EOBRw6m0ZL2Z2kHbExseMZH5BdvYvb4Q9jFfX3tJCa35E+dZX9mjCxI
+ y3CWN3lStZpeX1OQo7jNt9wwXMhfOCHs8vCMZ+eD/kBY4VBKcV1GBeru8J8huij+tGDIPCbP
+ Zk/G1Ic1Z3XxG7B0tZEH8VJYCJmn4vIvBnFEWYon606FN1SyBUCAmw==
+From: Acme Billing <billing@acme.com>
+To: Accounts Payable <ap@beispiel.example>
+Subject: Invoice   INV-2026-0042
+  continued on a folded line
+Date: Tue, 01 Sep 2026 09:00:00 +0000
+Message-ID: <canon-relaxed-simple@acme.com>
+
+Line with trailing spaces   
+Line  with  doubled  spaces
+	tab indented line
+
+

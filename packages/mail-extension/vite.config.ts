@@ -1,0 +1,64 @@
+import { existsSync, readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import react from "@vitejs/plugin-react-swc"
+import { defineConfig, type Plugin } from "vite"
+
+const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+
+const MANIFEST = at("public/manifest.json")
+
+// The popup ships with the UI module. Making it a conditional input keeps the extension buildable
+// (background + manifest only) before that module lands.
+const popup = [at("src/ui/index.html"), at("public/index.html")].find(existsSync)
+
+/**
+ * Puts the two fixed filenames an unpacked extension is loaded by at the root of dist: the manifest
+ * (which Vite would otherwise not see, publicDir being off) and the popup document (which Rollup
+ * names after its path relative to the project root).
+ */
+function extensionLayout(): Plugin {
+  return {
+    name: "extension-layout",
+    apply: "build",
+    // vite:build-html emits the document; the rename has to land after it.
+    enforce: "post",
+    buildStart() {
+      this.addWatchFile(MANIFEST)
+      this.emitFile({ type: "asset", fileName: "manifest.json", source: readFileSync(MANIFEST) })
+    },
+    generateBundle(_options, bundle) {
+      for (const [name, output] of Object.entries(bundle)) {
+        if (output.type !== "asset" || !name.endsWith(".html")) continue
+        delete bundle[name]
+        bundle["popup.html"] = { ...output, fileName: "popup.html" }
+      }
+    },
+  }
+}
+
+export default defineConfig({
+  // Off, so the manifest is emitted rather than copied and public/index.html can be a build input.
+  publicDir: false,
+  plugins: [react(), extensionLayout()],
+  build: {
+    outDir: at("dist"),
+    emptyOutDir: true,
+    target: "esnext",
+    sourcemap: true,
+    // The preload polyfill is an inline script, which the MV3 content security policy blocks.
+    modulePreload: false,
+    rollupOptions: {
+      input: {
+        background: at("src/background/index.ts"),
+        ...(popup ? { popup } : {}),
+      },
+      output: {
+        format: "es",
+        entryFileNames: (chunk) =>
+          chunk.name === "background" ? "background/index.js" : "assets/[name]-[hash].js",
+        chunkFileNames: "assets/[name]-[hash].js",
+        assetFileNames: "assets/[name]-[hash][extname]",
+      },
+    },
+  },
+})

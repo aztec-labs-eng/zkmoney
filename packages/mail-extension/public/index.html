@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Invoices in your mailbox</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: #f6f6f8;
+        /* A popup sizes to its content. Chrome caps it at 800x600, so the list scrolls inside. */
+        min-width: 460px;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #101014;
+        }
+      }
+      #digest-root {
+        min-height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="digest-root"></div>
+    <script type="module" src="/src/ui/entry.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,495 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Invoice scanner</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #161a21; --line: #242a34; --text: #e6e9ef; --dim: #8b93a1;
+    --ok: #3fb950; --warn: #d29922; --bad: #f85149; --accent: #4c8dff;
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+           padding: 18px 24px; border-bottom: 1px solid var(--line) }
+  h1 { font-size: 16px; font-weight: 600; margin: 0 }
+  .grow { flex: 1 }
+  button, a.btn { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+                  border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer;
+                  text-decoration: none }
+  button:hover, a.btn:hover { border-color: var(--accent) }
+  button[disabled] { opacity: .4; cursor: default }
+  .primary { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600 }
+  main { padding: 24px; max-width: 1240px }
+  .summary { display: flex; gap: 28px; margin-bottom: 18px; flex-wrap: wrap; align-items: flex-end }
+  .summary div { font-size: 13px; color: var(--dim) }
+  .summary b { display: block; color: var(--text); font-size: 20px; font-weight: 600 }
+  table { width: 100%; border-collapse: collapse }
+  th { text-align: left; font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+       color: var(--dim); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--line) }
+  td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top }
+  tr:hover td { background: #12161d }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px;
+         border: 1px solid; white-space: nowrap }
+  .t-ok { color: var(--ok); border-color: #1c4426; background: #0d2113 }
+  .t-warn { color: var(--warn); border-color: #4a3711; background: #221a08 }
+  .t-bad { color: var(--bad); border-color: #4d1f1c; background: #24100f }
+  .t-dim { color: var(--dim); border-color: var(--line) }
+  /* Proving is neither good news nor bad: it is work in progress, and it looks like it. */
+  .t-run { color: var(--accent); border-color: #1d3a6b; background: #0c1626;
+           animation: pulse 1.6s ease-in-out infinite }
+  @keyframes pulse { 50% { opacity: .45 } }
+  .amount { font-variant-numeric: tabular-nums; font-size: 15px }
+  /* A proven amount and a parsed one must never look alike. */
+  .proven { color: var(--ok); font-weight: 600 }
+  .proven::after { content: " ✓ proven"; font-size: 10px; font-weight: 400 }
+  .parsed { color: var(--text) }
+  .parsed::after { content: " parsed"; font-size: 10px; color: var(--dim) }
+  .meta { color: var(--dim); font-size: 12px }
+  .subject { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .first { color: var(--warn) }
+  .empty { color: var(--dim); padding: 60px 0; text-align: center }
+  .err { background: #24100f; border: 1px solid #4d1f1c; color: #ffb3ae;
+         padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; white-space: pre-wrap }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+           border-radius: 10px; padding: 0; width: min(760px, calc(100% - 32px)) }
+  dialog::backdrop { background: rgba(4, 6, 10, .72) }
+  .dhead { padding: 16px 20px; border-bottom: 1px solid var(--line) }
+  .dhead h2 { margin: 0; font-size: 15px }
+  .dbody { padding: 4px 20px; max-height: 58vh; overflow: auto }
+  .dfoot { padding: 14px 20px; border-top: 1px solid var(--line); display: flex; gap: 10px;
+           align-items: center; flex-wrap: wrap }
+  .item { padding: 14px 0; border-bottom: 1px solid var(--line) }
+  .item:last-child { border-bottom: none }
+  .line { display: flex; gap: 16px; justify-content: space-between; align-items: baseline }
+  .line span { color: var(--dim); font-size: 12px }
+  .line b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right }
+  .note { color: var(--warn); font-size: 12px; padding: 10px 0 }
+  .ack { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; margin-top: 8px;
+         border: 1px solid #4a3711; background: #221a08; border-radius: 6px; font-size: 12px }
+  .paycell { display: flex; flex-direction: column; gap: 4px; align-items: flex-start }
+</style>
+
+<header>
+  <h1>Invoice scanner</h1>
+  <span class="meta" id="who"></span>
+  <span class="grow"></span>
+  <a class="btn" href="/auth/google/start">Connect Gmail</a>
+  <button id="scan">Scan now</button>
+  <button id="more" title="Step the search window further back and rescan">Search further back</button>
+</header>
+
+<main>
+  <div id="err" class="err" hidden></div>
+  <div class="summary">
+    <div>Invoices<b id="n">–</b></div>
+    <div>Selected total<b id="total">–</b></div>
+    <div>Sender verified<b id="verified">–</b></div>
+    <div>Amount proven<b id="nproven">–</b></div>
+    <button id="paysel" class="primary" disabled>Pay selected</button>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th></th><th>Sender</th><th>Payee</th><th>Subject</th>
+        <th>Amount</th><th>Confidence</th><th>Proof</th><th>Reference</th><th>Pays to</th><th>Received</th><th>Payment</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="empty" class="empty" hidden>Nothing scanned yet. Connect Gmail, then scan.</p>
+</main>
+
+<dialog id="confirm">
+  <div class="dhead">
+    <h2 id="ctitle">Confirm payment</h2>
+    <div class="meta">Each payee is paid the invoiced total exactly. The debit is capped, and
+      whatever the swap does not spend comes back to you.</div>
+  </div>
+  <div class="dbody" id="cbody"></div>
+  <div class="dfoot">
+    <button id="ccancel">Cancel</button>
+    <button id="cgo" class="primary">Pay</button>
+    <span class="grow"></span>
+    <span class="meta" id="cstatus"></span>
+  </div>
+</dialog>
+
+<script type="module">
+  const $ = (id) => document.getElementById(id)
+  const fail = (m) => { $("err").hidden = false; $("err").textContent = m }
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
+  let tenant = null
+  let rows = []
+  /** What this session escrowed, by message id. The row's own paid/unpaid state is the ledger's. */
+  const settled = {}
+  /** The latest proof job seen for a message, so a click shows up before the digest is reloaded. */
+  const jobs = {}
+  const polling = new Set()
+
+  // Five outcomes, never collapsed: an unaligned pass is not the payee's word, and a missing
+  // selector means the mail is merely old while a hash mismatch means treat it as forged.
+  function verdict(v) {
+    if (!v) return ["unknown", "t-dim", ""]
+    if (v.status === "pass" && v.aligned) return ["verified", "t-ok", v.signingDomain]
+    if (v.status === "pass") return ["signed by " + v.signingDomain + ", not the payee", "t-warn", v.signingDomain]
+    if (v.status === "absent") return ["unsigned", "t-dim", ""]
+    if (v.status === "error") return ["error", "t-bad", ""]
+    const old = /selector|expired/i.test(v.reason)
+    return [v.reason, old ? "t-dim" : "t-bad", v.signingDomain ?? ""]
+  }
+
+  const money = (a) => (a ? `${a.currency} ${a.value}` : "—")
+  const amountOf = (r) => r.amount?.proven ?? r.amount?.parsed ?? null
+  const rowOf = (id) => rows.find((r) => r.messageId === id)
+
+  // Money stays exact: decimal strings and BigInt, never a float.
+  const toUnits = (v, dp) => {
+    const [whole, frac = ""] = String(v).split(".")
+    return BigInt(whole + (frac + "0".repeat(dp)).slice(0, dp))
+  }
+  const fromUnits = (units, dp, minPlaces = 0) => {
+    const padded = units.toString().padStart(dp + 1, "0")
+    const frac = (dp ? padded.slice(-dp).replace(/0+$/, "") : "").padEnd(minPlaces, "0")
+    const whole = dp ? padded.slice(0, -dp) : padded
+    return frac ? `${whole}.${frac}` : whole
+  }
+  /**
+   * Adding two currencies states a total that is true of neither, so they stay apart. The total
+   * keeps as many places as the widest invoice in it — a currency's minor unit is not ours to guess.
+   */
+  function byCurrency(entries) {
+    const sums = new Map()
+    let places = 0
+    for (const { value, currency } of entries) {
+      sums.set(currency, (sums.get(currency) ?? 0n) + toUnits(value, 8))
+      places = Math.max(places, (String(value).split(".")[1] ?? "").length)
+    }
+    return [...sums].map(([c, units]) => `${c} ${fromUnits(units, 8, places)}`).join(" · ")
+  }
+  function byToken(entries) {
+    const sums = new Map()
+    for (const { units, token } of entries) {
+      const at = sums.get(token.symbol) ?? { total: 0n, decimals: token.decimals }
+      sums.set(token.symbol, { ...at, total: at.total + BigInt(units) })
+    }
+    return [...sums].map(([symbol, s]) => `${fromUnits(s.total, s.decimals)} ${symbol}`).join(" · ")
+  }
+
+  /** Groups of four, the way a human checks an account against a bank statement. */
+  const formatIban = (iban) => String(iban ?? "").replace(/(.{4})(?=.)/g, "$1 ")
+
+  /** The account printed on the invoice, if it printed one. Signed by the same key as the total. */
+  const bankOf = (r) => r.payout?.iban?.value ?? null
+
+  /** One click pays only a sender whose signature aligns with the From domain. Everything else says why. */
+  function unpayable(r) {
+    const v = r.verification
+    if (!(v?.status === "pass" && v.aligned)) return "the sender is not verified as the payee"
+    if (r.payment?.state === "paid") return "already settled"
+    if (!amountOf(r)) return "no total was read from this invoice"
+    if (settled[r.messageId]?.claim) return "already escrowed"
+    return null
+  }
+
+  const proofOf = (r) => jobs[r.messageId] ?? r.proof ?? null
+
+  /**
+   * The proof, as a control. A total the classifier read and a total a proof binds are different
+   * claims, so this column says which one the amount beside it is, and offers the work when it has
+   * not been done.
+   */
+  function proofCell(r) {
+    const job = proofOf(r)
+    if (r.amount?.proven) return `<span class="tag t-ok">proven</span>`
+    if (job && (job.state === "queued" || job.state === "proving")) {
+      return `<span class="tag t-run">${job.state === "queued" ? "queued" : "proving"}</span>`
+    }
+    const label = job?.state === "failed" ? "Retry" : "Prove"
+    const why = job?.state === "failed" ? `<div class="meta">${esc(job.error ?? "failed")}</div>` : ""
+    return `<button class="prove" data-id="${esc(r.messageId)}">${label}</button>${why}`
+  }
+
+  /** Minutes, not seconds: the server proves in the background and this only watches. */
+  async function watch(messageId, jobId) {
+    if (polling.has(jobId)) return
+    polling.add(jobId)
+    try {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2500))
+        const res = await fetch(`/tenants/${tenant}/proofs/${encodeURIComponent(jobId)}`)
+        if (!res.ok) return fail(`proof ${res.status}: ${await res.text()}`)
+        const { job } = await res.json()
+        jobs[messageId] = job
+        // The amount only flips to proven once the row itself carries it, so a settled job reloads.
+        if (job.state === "proven" || job.state === "failed") return await load()
+        render()
+      }
+    } finally {
+      polling.delete(jobId)
+    }
+  }
+
+  async function prove(messageId) {
+    $("err").hidden = true
+    try {
+      const res = await fetch(`/tenants/${tenant}/invoices/${encodeURIComponent(messageId)}/prove`, {
+        method: "POST",
+      })
+      if (!res.ok) return fail(`prove ${res.status}: ${await res.text()}`)
+      const { job } = await res.json()
+      jobs[messageId] = job
+      render()
+      await watch(messageId, job.jobId)
+    } catch (e) {
+      fail(String(e))
+    }
+  }
+
+  function paymentCell(r) {
+    const done = settled[r.messageId]
+    if (done?.error) return `<div class="tag t-bad">${esc(done.error)}</div>`
+    // The bank route ends here: the account came off the supplier's own signed invoice, so there
+    // is no link to send and nothing for them to claim.
+    if (done?.deposit) {
+      return `<div class="paycell"><span class="tag t-ok">paying ${esc(formatIban(done.deposit.payout.iban))}</span>
+        <span class="meta">${esc(done.deposit.payout.accountName)} · transfer ${esc(done.deposit.transferId)}</span>
+        <span class="meta">via ${esc(done.deposit.toAddress)}</span></div>`
+    }
+    if (done?.claim) {
+      const until = new Date(done.claim.claimableUntil * 1000).toLocaleDateString()
+      return `<div class="paycell"><span class="tag t-ok">${esc(done.state)}</span>
+        <a class="meta" href="${esc(done.claim.url)}" target="_blank" rel="noopener">claim link</a>
+        <span class="meta">${esc(done.claim.replyTo)}, until ${until}</span></div>`
+    }
+    if (done) return `<span class="tag t-ok">${esc(done.state)}</span>`
+    if (r.payment?.state === "paid") return `<span class="tag t-dim">paid</span>`
+    const why = unpayable(r)
+    return why
+      ? `<button disabled title="${esc(why)}">Pay</button>`
+      : `<button class="pay" data-id="${esc(r.messageId)}">Pay</button>`
+  }
+
+  function render() {
+    const body = $("rows")
+    body.innerHTML = ""
+    $("empty").hidden = rows.length > 0
+    $("n").textContent = rows.length
+    $("verified").textContent = rows.filter((r) => r.verification?.status === "pass" && r.verification.aligned).length
+    $("nproven").textContent = rows.filter((r) => r.amount?.proven).length
+
+    for (const r of rows) {
+      const [label, cls, dom] = verdict(r.verification)
+      const amt = amountOf(r)
+      const why = unpayable(r)
+      const tr = document.createElement("tr")
+      tr.innerHTML = `
+        <td><input type="checkbox" data-id="${esc(r.messageId)}" ${why ? "disabled" : ""}
+                   title="${esc(why ?? "select for a batch payment")}"></td>
+        <td><span class="tag ${cls}">${esc(label)}</span></td>
+        <td>${esc(r.payee.domain)}${r.payee.firstTime ? '<div class="meta first">first-time payee</div>' : `<div class="meta">paid ${esc(r.payee.timesPaid)}×</div>`}</td>
+        <td class="subject" title="${esc(r.subject ?? "")}">${r.subject ? esc(r.subject) : "<span class=meta>(no subject)</span>"}</td>
+        <td class="amount ${r.amount?.proven ? "proven" : amt ? "parsed" : "meta"}">${esc(money(amt))}</td>
+        <td class="meta">${r.amount?.parsed ? `margin ${esc(r.amount.parsed.margin)} of ${esc(r.amount.parsed.candidates)} figures` : "—"}</td>
+        <td>${proofCell(r)}</td>
+        <td class="meta">${esc(r.reference ?? "—")}</td>
+        <td class="meta">${bankOf(r) ? esc(formatIban(bankOf(r))) : "a wallet, on claim"}</td>
+        <td class="meta">${new Date(r.receivedAt).toLocaleDateString()}</td>
+        <td>${paymentCell(r)}</td>`
+      body.appendChild(tr)
+    }
+    body.querySelectorAll("input").forEach((el) => el.addEventListener("change", total))
+    body.querySelectorAll("button.pay").forEach((el) =>
+      el.addEventListener("click", () => start([rowOf(el.dataset.id)])))
+    body.querySelectorAll("button.prove").forEach((el) =>
+      el.addEventListener("click", () => prove(el.dataset.id)))
+    // A job queued before this page was opened is still running on the server; pick it back up.
+    for (const r of rows) {
+      const job = proofOf(r)
+      if (job && (job.state === "queued" || job.state === "proving")) watch(r.messageId, job.jobId)
+    }
+    total()
+  }
+
+  const selected = () =>
+    [...document.querySelectorAll("#rows input:checked")].map((el) => rowOf(el.dataset.id))
+
+  function total() {
+    const picked = selected()
+    $("total").textContent = picked.length ? byCurrency(picked.map(amountOf)) : "–"
+    $("paysel").disabled = picked.length === 0
+    $("paysel").textContent = picked.length ? `Pay selected (${picked.length})` : "Pay selected"
+  }
+
+  async function payCall(messageId, body) {
+    const res = await fetch(`/tenants/${tenant}/invoices/${encodeURIComponent(messageId)}/pay`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+    const text = await res.text()
+    let parsed = null
+    try { parsed = JSON.parse(text) } catch {}
+    if (!res.ok) throw new Error(parsed?.error ?? `pay ${res.status}: ${text}`)
+    return parsed
+  }
+
+  const invoicedOf = (r) => {
+    const a = amountOf(r)
+    return { value: a.value, currency: a.currency }
+  }
+
+  /** Nothing is escrowed until the payer has seen the debit, so every payment is priced first. */
+  async function start(items) {
+    $("err").hidden = true
+    const quoted = []
+    for (const row of items) {
+      try {
+        quoted.push({ row, quote: await payCall(row.messageId, { mode: "quote", invoiced: invoicedOf(row) }) })
+      } catch (e) {
+        quoted.push({ row, error: e.message })
+      }
+    }
+    openConfirm(quoted)
+  }
+
+  let pending = []
+
+  function itemHtml({ row, quote, error }) {
+    if (error) {
+      return `<div class="item"><div class="line"><b>${esc(row.payee.domain)}</b></div>
+        <div class="tag t-bad">${esc(error)}</div></div>`
+    }
+    const parsed = quote.evidence === "parsed"
+    const first = quote.payee.firstTime
+    return `<div class="item" data-id="${esc(row.messageId)}">
+      <div class="line"><b>${esc(quote.payee.domain)}</b>
+        <span>${first ? '<span class="tag t-warn">first-time payee</span>' : `paid ${esc(quote.payee.timesPaid)}× before`}</span></div>
+      <div class="line"><span>Invoiced</span><b>${esc(quote.invoiced.currency)} ${esc(quote.invoiced.value)}
+        <span class="${parsed ? "meta" : ""}">${parsed ? "parsed, not proven" : "proven"}</span></b></div>
+      <div class="line"><span>${esc(quote.payee.domain)} receives, exactly</span>
+        <b>${esc(quote.receives.display)} ${esc(quote.receives.token.symbol)}</b></div>
+      <div class="line"><span>You are debited, at most</span>
+        <b>${esc(quote.debit.maxDisplay)} ${esc(quote.debit.token.symbol)}</b></div>
+      <div class="line"><span>Quoted at ${esc(quote.debit.quotedDisplay)} ${esc(quote.debit.token.symbol)}, plus
+        ${esc(quote.debit.bufferBps)} bps of headroom. Unspent input refunds to ${esc(quote.refundTo)}.</span><span></span></div>
+      ${quote.route === "bank"
+        ? `<div class="line"><span>Paid to the account on the invoice</span>
+             <b>${esc(formatIban(quote.deposit?.payout.iban ?? bankOf(row) ?? ""))}</b></div>`
+        : `<div class="line"><span>Claimable only by ${esc(quote.payee.replyTo)}</span><span></span></div>`}
+      ${quote.accountChanged ? `<label class="ack"><input type="checkbox" class="chgbox" data-id="${esc(row.messageId)}">
+        <span>This invoice names a <b>different bank account</b> than the one you last paid
+        ${esc(quote.payee.domain)} on (${esc(quote.accountChanged.from.map(formatIban).join(", "))}).
+        A changed account is how invoice fraud looks. Confirm you checked it by phone.</span></label>` : ""}
+      ${first ? `<label class="ack"><input type="checkbox" class="ackbox" data-id="${esc(row.messageId)}">
+        <span>You have never paid ${esc(quote.payee.domain)}. Confirm this one on its own.</span></label>` : ""}
+    </div>`
+  }
+
+  const ticked = (cls, id) => document.querySelector(`.${cls}[data-id="${CSS.escape(id)}"]`)?.checked
+
+  const included = (item) =>
+    item.quote &&
+    (!item.quote.payee.firstTime || ticked("ackbox", item.row.messageId)) &&
+    (!item.quote.accountChanged || ticked("chgbox", item.row.messageId))
+
+  function refreshFoot() {
+    const go = pending.filter(included)
+    $("cgo").disabled = go.length === 0
+    $("cgo").textContent = go.length > 1 ? `Pay ${go.length} invoices` : "Pay"
+    $("cstatus").innerHTML = go.length
+      ? `Debited at most <b>${esc(byToken(go.map((i) => ({ units: i.quote.debit.max, token: i.quote.debit.token }))))}</b>
+         · payees receive <b>${esc(byToken(go.map((i) => ({ units: i.quote.receives.baseUnits, token: i.quote.receives.token }))))}</b>`
+      : "Nothing selected to pay."
+    $("cnote").hidden = !go.some((i) => i.quote.evidence === "parsed")
+  }
+
+  function openConfirm(quoted) {
+    pending = quoted
+    $("ctitle").textContent = quoted.length > 1 ? `Confirm ${quoted.length} payments` : "Confirm payment"
+    $("cbody").innerHTML =
+      quoted.map(itemHtml).join("") +
+      `<div class="note" id="cnote">These totals were read out of the email body by the classifier.
+       They are parsed, not proven: no proof binds them to the signed message yet. Check each one
+       against the invoice before you pay.</div>`
+    $("cbody")
+      .querySelectorAll(".ackbox, .chgbox")
+      .forEach((el) => el.addEventListener("change", refreshFoot))
+    refreshFoot()
+    $("confirm").showModal()
+  }
+
+  async function confirmPay() {
+    const go = pending.filter(included)
+    $("cgo").disabled = true
+    $("cgo").textContent = "Paying…"
+    for (const { row, quote } of go) {
+      try {
+        // The ceiling the payer just approved, so a price that moved refuses instead of debiting more.
+        const res = await payCall(row.messageId, {
+          mode: "pay",
+          invoiced: invoicedOf(row),
+          approvedMaxInput: quote.debit.max,
+          ...(quote.payee.firstTime ? { acknowledgeFirstTimePayee: true } : {}),
+          ...(quote.accountChanged ? { acknowledgeAccountChange: true } : {}),
+        })
+        settled[row.messageId] = { state: res.state, claim: res.claim, deposit: res.deposit }
+      } catch (e) {
+        settled[row.messageId] = { error: e.message }
+      }
+    }
+    $("confirm").close()
+    render()
+  }
+
+  $("paysel").addEventListener("click", () => start(selected()))
+  $("ccancel").addEventListener("click", () => $("confirm").close())
+  $("cgo").addEventListener("click", () => confirmPay().catch((e) => { $("confirm").close(); fail(String(e)) }))
+
+  async function load() {
+    const health = await fetch("/health").then((r) => r.json())
+    tenant = health.tenant
+    $("who").textContent = `${health.mailbox} · tenant ${tenant}${health.testMode ? " · test mode" : ""}`
+    const res = await fetch(`/tenants/${tenant}/digest`)
+    if (!res.ok) return fail(`digest ${res.status}: ${await res.text()}`)
+    rows = (await res.json()).invoices ?? []
+    render()
+  }
+
+  $("scan").addEventListener("click", async () => {
+    $("scan").disabled = true
+    $("scan").textContent = "Scanning…"
+    try {
+      const res = await fetch(`/tenants/${tenant}/scan`, { method: "POST" })
+      if (!res.ok) fail(`scan ${res.status}: ${await res.text()}`)
+      await load()
+    } catch (e) {
+      fail(String(e))
+    } finally {
+      $("scan").disabled = false
+      $("scan").textContent = "Scan now"
+    }
+  })
+
+  // Each click widens the configured window by another year. A widened search cannot ride the
+  // history cursor, so the server runs a full pass for it.
+  let monthsBack = 0
+  $("more").addEventListener("click", async () => {
+    monthsBack += 12
+    $("more").disabled = true
+    $("more").textContent = `Searching ${monthsBack / 12}y further back…`
+    try {
+      const res = await fetch(`/tenants/${tenant}/scan?months=${monthsBack}`, { method: "POST" })
+      if (!res.ok) fail(`scan ${res.status}: ${await res.text()}`)
+      await load()
+    } catch (e) {
+      fail(String(e))
+    } finally {
+      $("more").disabled = false
+      $("more").textContent = `Search further back (${monthsBack / 12}y)`
+    }
+  })
+
+  load().catch((e) => fail(String(e)))
+</script>
