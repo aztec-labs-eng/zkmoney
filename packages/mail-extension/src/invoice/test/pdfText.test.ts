@@ -170,6 +170,22 @@ describe("line structure from the text matrix", () => {
     expect(down.trim()).toBe("IBAN:\nGB33")
   })
 
+  /* A right-aligned decimal column is drawn as two runs, and a space through a figure loses it. */
+  it("does not space a figure drawn as an integer run and a fraction run", async () => {
+    const text = await read(
+      pdf("BT /F1 12 Tf 1 0 0 1 60 700 Tm (Total due \\243760) Tj 1 0 0 1 300 700 Tm (.80) Tj ET"),
+    )
+    expect(text.trim()).toBe("Total due £760.80")
+  })
+
+  // Two runs of bare digits are two numbers, and joining them invents a figure the page never had.
+  it("still spaces two runs of digits apart", async () => {
+    const text = await read(
+      pdf("BT /F1 12 Tf 1 0 0 1 60 700 Tm (Qty 2) Tj 1 0 0 1 300 700 Tm (429.00) Tj ET"),
+    )
+    expect(text.trim()).toBe("Qty 2 429.00")
+  })
+
   it("opens a line on T* and on the show operators that carry it", async () => {
     const text = await read(pdf("BT /F1 12 Tf 14 TL (one) Tj T* (two) Tj (three) ' ET"))
     expect(text.trim()).toBe("one\ntwo\nthree")
@@ -209,8 +225,10 @@ describe("content a tokeniser can trip over", () => {
   it("skips an inline image and reads the text after it", async () => {
     const samples = "()("
     const text = await read(
-      pdf(`BT /F1 12 Tf (Total due) Tj ET q BI /W 2 /H 2 /BPC 8 ID ${samples} EI Q ` +
-        "BT /F1 12 Tf 1 0 0 1 60 680 Tm (\\243760.80) Tj ET"),
+      pdf(
+        `BT /F1 12 Tf (Total due) Tj ET q BI /W 2 /H 2 /BPC 8 ID ${samples} EI Q ` +
+          "BT /F1 12 Tf 1 0 0 1 60 680 Tm (\\243760.80) Tj ET",
+      ),
     )
     expect(text).toContain("Total due")
     expect(text).toContain("£760.80")
