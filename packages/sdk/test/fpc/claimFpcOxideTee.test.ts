@@ -21,7 +21,13 @@ import { type ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { TxHash, type Capsule } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Address, type Hex } from "viem"
-import { deploySwapEscrowFactory, predictSwapEscrowAddress } from "@oxide/l1-contracts"
+import {
+  deployContract,
+  deploySwapEscrowFactory,
+  predictSwapEscrowAddress,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
+} from "@oxide/l1-contracts"
 import {
   DEFAULT_CONTRACTS,
   SIPABroadcasterContract,
@@ -835,9 +841,16 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       )
       await waitForPaylinkDepositMined(node, params)
 
-      // Only the factory's CREATE2 commitment is under test, so the swap legs are marker addresses.
+      // Swap routes are not executed here, but the constructor requires a deployed price feed.
       const dai = l1Deployment.testToken as Address
       const marker = (byte: string) => `0x${byte.repeat(20)}` as Address
+      const ethUsdFeed = await deployContract(
+        relayerWallet as never,
+        publicClient as never,
+        MockV3AggregatorAbi,
+        MockV3AggregatorBytecode,
+        [8, 3000n * 10n ** 8n],
+      )
       const swapEscrowFactory = await deploySwapEscrowFactory(
         relayerWallet as never,
         publicClient as never,
@@ -848,7 +861,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           weth: marker("ee"),
           router: marker("cc"),
           threePool: marker("dd"),
-          ethUsdFeed: marker("ff"),
+          ethUsdFeed,
         },
       )
       const broadcasterArtifact = await getSipaBroadcasterArtifact()

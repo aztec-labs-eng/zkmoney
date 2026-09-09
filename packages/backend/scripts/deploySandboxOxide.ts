@@ -1309,6 +1309,7 @@ is already set, it skips deployment and only writes config from those supplied a
         OXIDE_RESOLVER_AZTEC_NODE_URL: aztecNodeUrl,
         OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
         OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: outputs.registry,
+        OXIDE_RESOLVER_ADDRESS: outputs.sipaResolver,
         OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: outputs.sipaFactory,
         OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS: outputs.l2SipaBroadcaster,
         OXIDE_RESOLVER_L2_ACCOUNT_SECRET: env(
