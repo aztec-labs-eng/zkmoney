@@ -6,10 +6,10 @@
  * above this interface; only the backend differs, which is the point of the interface.
  */
 
-import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { Barretenberg, deflattenFields, UltraHonkBackend } from "@aztec/bb.js"
 import { Noir } from "@aztec/noir-noir_js"
+import { readCircuit } from "../../circuitSource"
 import { CHILD_TARGET, ROOT_TARGET, VKEY_SIZE } from "../../src/prove/tree/constants"
 import { flattenFields } from "../../src/prove/tree/field"
 import type {
@@ -19,20 +19,16 @@ import type {
   VerificationKey,
 } from "../../src/prove/tree/port"
 
-const CIRCUITS: Record<CircuitId, string> = {
-  leaf: "leaf/target/invoice_leaf.json",
-  leafFinal: "leaf_final/target/invoice_leaf_final.json",
-  node: "node/target/invoice_node.json",
-  root: "root/target/invoice_root.json",
-}
-
 /** Overridable so a run can pin a snapshot while another lane recompiles the tree underneath it. */
 export const TREE_DIR =
   process.env.INVOICE_TREE_DIR ??
   fileURLToPath(new URL("../../../contracts/circuits/invoiceTree/", import.meta.url))
 
+/** The same two places the build reads, in the same order, so both prove the same circuit. */
 export function readArtifact(circuit: CircuitId) {
-  return JSON.parse(readFileSync(`${TREE_DIR.replace(/\/?$/, "/")}${CIRCUITS[circuit]}`, "utf8"))
+  const found = readCircuit(TREE_DIR, circuit)
+  if (!found) throw new Error(`${circuit} is neither compiled nor committed under ${TREE_DIR}`)
+  return JSON.parse(found.json.toString("utf8"))
 }
 
 export async function createNodePort(log: (m: string) => void = () => {}): Promise<ProvingPort> {
