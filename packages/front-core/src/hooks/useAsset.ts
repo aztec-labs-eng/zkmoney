@@ -319,8 +319,8 @@ export const useAsset = (options?: UseAssetOptions) => {
         return {
           // Token's own decimals win, matching createAssetWithBalance so effective
           // decimals don't depend on which path built the asset. The active token's
-          // persisted decimals are refreshed to the live resolver value in
-          // loadAssets; an old-address record keeps its real (possibly 6-dp) scale.
+          // persisted decimals are refreshed to the live resolver value on init (see
+          // refreshStalePersistedTokenDecimals); an old-address record keeps its real (possibly 6-dp) scale.
           ...constAssetParams,
           ...token,
         }

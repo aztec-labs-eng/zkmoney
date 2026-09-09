@@ -228,6 +228,10 @@ describe("PaylinkDirect: deposit flows", () => {
     })
 
     const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
+
+    expect(await receiverTokenService.readBalanceAssumingSynced(recipientAccount)).toBe(
+      balanceAfter,
+    )
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     // The claim `Transfer` carries the memo in its meta, so a wallet rebuilt from chain events
@@ -237,7 +241,6 @@ describe("PaylinkDirect: deposit flows", () => {
       wallet: receiverWallet,
       tokenAddress: token.toString(),
       accountAddress: recipientAccount.getAddress().toString(),
-      readBalance: () => receiverTokenService.readBalanceAssumingSynced(recipientAccount),
     }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
     const claimEvent = events.find((e) => e.txHash === claimTxHash)
     expect(claimEvent?.memo).toBe(memo)
@@ -311,6 +314,8 @@ describe("PaylinkDirect: deposit flows", () => {
     })
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
+
+    expect(await tokenService.readBalanceAssumingSynced(senderAccount)).toBe(balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     // The refund `Transfer` returns the note's memo in its meta.
@@ -319,7 +324,6 @@ describe("PaylinkDirect: deposit flows", () => {
       wallet,
       tokenAddress: token.toString(),
       accountAddress: senderAccount.getAddress().toString(),
-      readBalance: () => tokenService.readBalanceAssumingSynced(senderAccount),
     }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
     expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
     // The refund spent the escrow's single nullifier; a claim now fails.
@@ -472,6 +476,8 @@ describe("PaylinkDirect: deposit flows", () => {
     })
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
+
+    expect(await tokenService.readBalanceAssumingSynced(senderAccount)).toBe(balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     // The refund `Transfer` returns the note's memo in its meta.
@@ -480,7 +486,6 @@ describe("PaylinkDirect: deposit flows", () => {
       wallet,
       tokenAddress: token.toString(),
       accountAddress: senderAccount.getAddress().toString(),
-      readBalance: () => tokenService.readBalanceAssumingSynced(senderAccount),
     }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
     expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
   })

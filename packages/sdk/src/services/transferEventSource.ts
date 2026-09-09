@@ -1,9 +1,8 @@
 /**
- * Chain-native source of the wallet's view of the oxide token: the account-scoped private
- * `Transfer` events (with their `meta` decoded) and the private balance. `ObsidionWallet.getPrivateEvents`
- * syncs PXE first, so each scan is also the note-discovery trigger; `readBalance` deliberately
- * does not sync again, so a scan tick reads events and balance at one anchor. Consumed by
- * front-core's `TransferEventScanner` / `WalletSyncCoordinator`.
+ * Chain-native source of the wallet's incoming `Transfer` events: reads the account-scoped private
+ * events of the oxide token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
+ * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
+ * `TransferEventScanner`.
  */
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -37,19 +36,12 @@ export interface TransferEventSource {
    * operational fault so the tick fails and backs off. Absent means head is authoritative.
    */
   anchorBlock?(): Promise<number>
-  /**
-   * The account's private balance at the PXE's current anchor. Never syncs: called after
-   * `listIncoming` so the balance and the events describe the same block.
-   */
-  readBalance(): Promise<bigint>
 }
 
 export function createTransferEventSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
   accountAddress: string
-  /** `TokenService.readBalanceAssumingSynced` for the same account. */
-  readBalance: () => Promise<bigint>
 }): TransferEventSource {
   const contractAddress = AztecAddress.fromStringUnsafe(deps.tokenAddress)
   const scope = AztecAddress.fromStringUnsafe(deps.accountAddress)
@@ -87,7 +79,6 @@ export function createTransferEventSource(deps: {
         throw err
       }
     },
-    readBalance: deps.readBalance,
     async blockTimestampMs(blockNumber) {
       try {
         const block = await deps.wallet.node.getBlockData(BlockNumber(blockNumber))

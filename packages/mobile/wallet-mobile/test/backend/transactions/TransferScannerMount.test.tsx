@@ -147,7 +147,7 @@ describe("TransferScannerMount", () => {
     expect(mocks.appStateListeners.size).toBe(0)
   })
 
-  it("never starts when there is no tag to scan under", async () => {
+  it("a nameless account still syncs, with the address as its display tag", async () => {
     const identity = await import("../../../src/profile/currentWalletIdentity")
     vi.mocked(identity.hydrateCurrentWalletIdentity).mockResolvedValueOnce({
       tag: "",
@@ -158,6 +158,26 @@ describe("TransferScannerMount", () => {
     render(<TransferScannerMount asyncStorage={asyncStorage} />)
     await settle()
 
-    expect(mocks.scannerStart).not.toHaveBeenCalled()
+    expect(mocks.scannerStart).toHaveBeenCalledWith(
+      expect.objectContaining({ accountTag: "0xAccount" }),
+    )
+  })
+
+  it("wires the balance scope, the read, and both store watches into the coordinator", async () => {
+    const { WalletSyncCoordinator } = await import("@obsidion/front-core")
+    render(<TransferScannerMount asyncStorage={asyncStorage} />)
+    await settle()
+
+    expect(vi.mocked(WalletSyncCoordinator)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        balance: expect.objectContaining({
+          read: expect.any(Function),
+          scope: "sandbox:0xComplete",
+          tokenAddress: "0xToken",
+        }),
+        transactions: expect.anything(),
+        withdrawals: expect.anything(),
+      }),
+    )
   })
 })

@@ -25,7 +25,7 @@ function harness(opts: { head?: () => number; balance?: () => bigint } = {}) {
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
   const scheduler = makeScheduler()
   const coordinator = new WalletSyncCoordinator({
-    source: { headBlock: async () => opts.head?.() ?? 100, listIncoming, readBalance },
+    source: { headBlock: async () => opts.head?.() ?? 100, listIncoming },
     storage: memStorage(),
     transactionStore: {
       hasTxHash: async () => false,
@@ -38,6 +38,7 @@ function harness(opts: { head?: () => number; balance?: () => bigint } = {}) {
     contacts: { findByL2Address: async () => null },
     token: { address: "0xtok", symbol: "DAI", decimals: 18 },
     balance: {
+      read: readBalance,
       store: {
         updateBalance: async (scope, token, balance, anchor) =>
           void writes.push({ scope, token, balance, anchor }),
@@ -85,15 +86,39 @@ describe("WalletSyncCoordinator", () => {
     h.coordinator.stop()
   })
 
-  it("refresh() ticks the active coordinator and is a no-op without one", async () => {
-    await expect(WalletSyncCoordinator.refresh()).resolves.toBeUndefined()
+  it("refresh() ticks the active coordinator", async () => {
     const h = harness()
     await h.coordinator.start(h.ctx)
     await WalletSyncCoordinator.refresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
     h.coordinator.stop()
-    await WalletSyncCoordinator.refresh()
-    expect(h.readBalance).toHaveBeenCalledTimes(2)
+  })
+
+  it("refresh() before any coordinator started settles after the next start's first tick", async () => {
+    let settled = false
+    const early = WalletSyncCoordinator.refresh().then(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(settled).toBe(false)
+
+    const h = harness({ balance: () => 7n })
+    await h.coordinator.start(h.ctx)
+    await early
+    expect(settled).toBe(true)
+    expect(h.writes).toHaveLength(1) // the balance was really read before the caller resumed
+    h.coordinator.stop()
+  })
+
+  it("refresh() with no coordinator ever starting gives up after the wait cap", async () => {
+    let settled = false
+    void WalletSyncCoordinator.refresh().then(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(settled).toBe(true)
   })
 
   it("a new terminal send triggers one debounced refresh; pending progress and receives do not", async () => {

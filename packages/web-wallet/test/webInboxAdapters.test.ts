@@ -74,11 +74,7 @@ function scannerOver(
   storage: IStorageAdapter,
 ): TransferEventScanner {
   return new TransferEventScanner({
-    source: {
-      headBlock: async () => 10,
-      listIncoming: async () => events,
-      readBalance: async () => 0n,
-    },
+    source: { headBlock: async () => 10, listIncoming: async () => events },
     storage,
     transactionStore: txStorage,
     tags,

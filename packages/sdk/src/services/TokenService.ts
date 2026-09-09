@@ -3,7 +3,7 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { decodeFromAbi, type AbiType, type FieldLike } from "@aztec/aztec.js/abi"
+import { decodeFromAbi, type FieldLike } from "@aztec/aztec.js/abi"
 import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
@@ -87,9 +87,6 @@ const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
   name: WALLET_TOKEN_SYMBOL,
   symbol: WALLET_TOKEN_SYMBOL,
 }
-
-/** `balance_of` returns one u128; decoded by hand because the anchor-pinned read bypasses `simulate`. */
-const BALANCE_OF_RETURN: AbiType[] = [{ kind: "integer", sign: "unsigned", width: 128 }]
 
 /**
  * TokenService — user-facing wrapper around the vendored OxideTokenContract
@@ -364,7 +361,7 @@ export class TokenService extends ServiceContractBase {
     const contract = await this.requireBridgeContract()
     const call = await contract.methods.balance_of(from).getFunctionCall()
     const { result } = await this.wallet.executeUtilityAssumingSynced(call, { scopes: [from] })
-    return BigInt(decodeFromAbi(BALANCE_OF_RETURN, result) as bigint)
+    return BigInt(decodeFromAbi(call.returnTypes, result) as bigint)
   }
 
   /**

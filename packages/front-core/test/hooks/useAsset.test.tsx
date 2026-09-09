@@ -514,12 +514,29 @@ describe("useAsset background-connect", () => {
     unmount()
   })
 
-  it("loadAssets resolves without a mounted coordinator and clears its loading flag", async () => {
+  it("loadAssets waits for a coordinator and gives up after the cap when none starts", async () => {
     const { result, unmount } = renderHook()
-    await act(async () => {
-      await result.current.loadAssets()
-    })
-    expect(result.current.assetsLoading).toBe(false)
+    vi.useFakeTimers()
+    try {
+      let settled = false
+      let pending!: Promise<void>
+      await act(async () => {
+        pending = result.current.loadAssets().then(() => {
+          settled = true
+        })
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+      expect(settled).toBe(false)
+      expect(result.current.assetsLoading).toBe(true)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+        await pending
+      })
+      expect(settled).toBe(true)
+      expect(result.current.assetsLoading).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
     unmount()
   })
 

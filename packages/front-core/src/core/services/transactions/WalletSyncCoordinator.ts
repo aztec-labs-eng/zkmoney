@@ -24,10 +24,14 @@ import { logger } from "src/utils/logger"
 const LOG_PREFIX = "[WalletSyncCoordinator]"
 /** Collapses race terminalisations (original + replacement leg) into one refresh. */
 const REFRESH_DEBOUNCE_MS = 500
+/** Longest a `refresh()` issued before any coordinator started will wait for one. */
+const REFRESH_WAIT_MS = 60_000
 
 export interface WalletSyncCoordinatorOptions
   extends Omit<TransferEventScannerOptions, "onSynced"> {
   balance: {
+    /** `TokenService.readBalanceAssumingSynced`: never syncs, so it reads at the tick's anchor. */
+    read: () => Promise<bigint>
     store: {
       updateBalance(scope: string, token: string, balance: bigint, anchor?: number): Promise<void>
     }
@@ -46,10 +50,34 @@ export interface WalletSyncCoordinatorOptions
 export class WalletSyncCoordinator {
   // ponytail: one active coordinator per process (one wallet at a time); key by account if that changes
   private static active: WalletSyncCoordinator | null = null
+  private static pending: { promise: Promise<void>; settle: () => void } | null = null
 
-  /** Sync now through the running coordinator; resolves immediately when none is mounted. */
+  /**
+   * Sync now through the running coordinator. With none mounted yet (cold start, mount still
+   * building) the promise settles after the next `start()` completes its first tick, or after
+   * `REFRESH_WAIT_MS` so a caller's spinner can never hang on a coordinator that never comes.
+   */
   static refresh(): Promise<void> {
-    return WalletSyncCoordinator.active?.tickNow() ?? Promise.resolve()
+    if (WalletSyncCoordinator.active) return WalletSyncCoordinator.active.tickNow()
+    if (!WalletSyncCoordinator.pending) {
+      let resolve!: () => void
+      const promise = new Promise<void>((r) => (resolve = r))
+      const timer = setTimeout(() => WalletSyncCoordinator.settlePending(), REFRESH_WAIT_MS)
+      WalletSyncCoordinator.pending = {
+        promise,
+        settle: () => {
+          clearTimeout(timer)
+          resolve()
+        },
+      }
+    }
+    return WalletSyncCoordinator.pending.promise
+  }
+
+  private static settlePending(): void {
+    const pending = WalletSyncCoordinator.pending
+    WalletSyncCoordinator.pending = null
+    pending?.settle()
   }
 
   private readonly opts: WalletSyncCoordinatorOptions
@@ -65,7 +93,7 @@ export class WalletSyncCoordinator {
     this.scanner = new TransferEventScanner({
       ...scannerOptions,
       onSynced: async (anchor) => {
-        const value = await scannerOptions.source.readBalance()
+        const value = await balance.read()
         await balance.store.updateBalance(balance.scope, balance.tokenAddress, value, anchor)
       },
     })
@@ -88,7 +116,11 @@ export class WalletSyncCoordinator {
         ),
       )
     }
-    await this.scanner.start(context)
+    try {
+      await this.scanner.start(context)
+    } finally {
+      WalletSyncCoordinator.settlePending()
+    }
   }
 
   stop(): void {

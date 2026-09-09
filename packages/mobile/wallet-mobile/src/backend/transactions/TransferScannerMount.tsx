@@ -63,7 +63,7 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
           tokenService.fetchTokenInformation(),
           hydrateCurrentWalletIdentity({ l2Address: accountAddress }),
         ])
-        if (cancelled || !identity.tag) return
+        if (cancelled) return
 
         const contacts = createContactsByL2FromStorage(ContactStorage.get(asyncStorage))
 
@@ -73,7 +73,6 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
             wallet: obsidionWallet,
             tokenAddress: token.address,
             accountAddress,
-            readBalance: () => tokenService.readBalanceAssumingSynced(),
           }),
           storage: asyncStorage,
           transactionStore,
@@ -82,6 +81,7 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
           contacts,
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
           balance: {
+            read: () => tokenService.readBalanceAssumingSynced(),
             store: BalanceStorage.get(asyncStorage),
             scope: balanceScope(
               currentNetwork.type,
@@ -92,7 +92,12 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
           transactions: transactionStore,
           withdrawals: WithdrawalStorage.get(asyncStorage),
         })
-        const context = { accountAddress, accountTag: identity.tag, networkId: rollupAddress }
+        // Nameless accounts still receive; the tag is display-only, so fall back to the address.
+        const context = {
+          accountAddress,
+          accountTag: identity.tag || accountAddress,
+          networkId: rollupAddress,
+        }
         started = { coordinator, context }
         coordinatorRef.current = coordinator
 

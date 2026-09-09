@@ -63,7 +63,6 @@ export function TransferScannerMount(): null {
             wallet: obsidionWallet,
             tokenAddress: token.address,
             accountAddress: identity.address,
-            readBalance: () => tokenService.readBalanceAssumingSynced(),
           }),
           storage: webStorage,
           transactionStore,
@@ -72,6 +71,7 @@ export function TransferScannerMount(): null {
           contacts: createContactsByL2(ContactStorage.get()),
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
           balance: {
+            read: () => tokenService.readBalanceAssumingSynced(),
             store: BalanceStorage.get(webStorage),
             scope: balanceScope(
               currentNetwork.type,

@@ -60,7 +60,6 @@ function harness(opts: {
   const source: TransferEventSource = {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
     listIncoming,
-    readBalance: async () => 0n,
     blockTimestampMs: async (b) => b * 1000,
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
@@ -275,6 +274,38 @@ describe("TransferEventScanner", () => {
     await h.scanner.tickNow()
     await h.scanner.tickNow()
     expect(h.listIncoming).toHaveBeenLastCalledWith(4800 - TRANSFER_SCAN_REORG_MARGIN, 4801)
+    h.scanner.stop()
+  })
+
+  it("an explicit tick waits for the in-flight tick, then runs one shared full pass", async () => {
+    let release: () => void = () => {}
+    let gate: Promise<void> | null = new Promise((r) => (release = r))
+    const h = harness({
+      events: [],
+      list: () => [],
+    })
+    h.listIncoming.mockImplementation(async () => {
+      if (gate) await gate
+      return []
+    })
+    const started = h.scanner.start(h.ctx)
+    await new Promise((r) => setTimeout(r, 0))
+    // The start tick is parked inside listIncoming; two explicit ticks queue behind it.
+    const a = h.scanner.tickNow()
+    const b = h.scanner.tickNow()
+    let settled = 0
+    void a.then(() => settled++)
+    void b.then(() => settled++)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(settled).toBe(0)
+    expect(h.listIncoming.mock.calls.length).toBe(1)
+
+    gate = null
+    release()
+    await Promise.all([started, a, b])
+    expect(settled).toBe(2)
+    // One pass for the parked start tick, one shared pass for both explicit callers.
+    expect(h.listIncoming.mock.calls.length).toBe(2)
     h.scanner.stop()
   })
 

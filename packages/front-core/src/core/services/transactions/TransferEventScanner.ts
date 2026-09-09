@@ -91,7 +91,9 @@ export class TransferEventScanner {
   private readonly now: () => number
   private context: TransferScanContext | undefined
   private running = false
-  private tickInFlight = false
+  private inFlight: Promise<void> | null = null
+  /** Passes started; lets an explicit tick tell whether a pass began after it was requested. */
+  private passes = 0
   private consecutiveFailures = 0
   private timer: unknown
   /** Failed ingest attempts per txHash; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
@@ -124,18 +126,31 @@ export class TransferEventScanner {
   }
 
   /**
-   * Scan once now; coalesces with an in-flight tick. Always a full pass — an explicit tick is a
-   * foreground resume or a pull-to-refresh, where skipping the reorg-margin rescan is exactly the
-   * wrong call. Only the background timer idles down.
+   * Scan once now. Always a full pass — an explicit tick is a foreground resume or a
+   * pull-to-refresh, where skipping the reorg-margin rescan is exactly the wrong call; only the
+   * background timer idles down. A tick already in flight is awaited first, then one more pass
+   * runs (shared by every explicit caller that queued behind it), so the returned promise never
+   * resolves before a pass that started after the request completed.
    */
   async tickNow(): Promise<void> {
     this.idleTicks = IDLE_TICKS_PER_FULL_PASS
+    const wanted = this.passes + 1
+    while (this.inFlight) await this.inFlight
+    if (this.passes >= wanted) return
     return this.runTick()
   }
 
-  private async runTick(): Promise<void> {
-    if (!this.running || !this.context || this.tickInFlight) return
-    this.tickInFlight = true
+  private runTick(): Promise<void> {
+    if (!this.running || !this.context || this.inFlight) return Promise.resolve()
+    this.passes++
+    this.inFlight = this.tick().finally(() => {
+      this.inFlight = null
+    })
+    return this.inFlight
+  }
+
+  private async tick(): Promise<void> {
+    if (!this.context) return
     this.clearTimer()
     const ctx = this.context
     let ok = false
@@ -144,7 +159,6 @@ export class TransferEventScanner {
     } catch (err) {
       logger.warn(`${LOG_PREFIX} scan failed:`, err)
     } finally {
-      this.tickInFlight = false
       this.consecutiveFailures = ok ? 0 : this.consecutiveFailures + 1
       // Reschedule off CURRENT state, not the captured ctx: a restart mid-tick (new context
       // object) must still get its next tick, else the scanner silently stops.
@@ -241,7 +255,10 @@ export class TransferEventScanner {
         // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
         this.ingestAttempts.set(event.txHash, attempts + 1)
         complete = false
-        logger.warn(`${LOG_PREFIX} ingest deferred for ${event.txHash} (attempt ${attempts + 1}):`, err)
+        logger.warn(
+          `${LOG_PREFIX} ingest deferred for ${event.txHash} (attempt ${attempts + 1}):`,
+          err,
+        )
       }
     }
     return complete
