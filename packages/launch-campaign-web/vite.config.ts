@@ -1,11 +1,13 @@
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type PluginOption } from "vite"
+import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
 // served in-process by @hono/vite-dev-server on the same origin.
 export default defineConfig(({ mode }) => ({
   plugins: [
+    metricsBuildPlugin("campaign"),
     react(),
     devServer({
       entry: "src/api/dev.ts",

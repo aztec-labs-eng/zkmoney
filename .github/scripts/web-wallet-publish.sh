@@ -44,6 +44,8 @@ fi
   exit 1
 }
 
+node scripts/metrics/build.mjs "${DIST}/metrics-target.json" "${TARGET}"
+
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 
 read -r BUCKET DIST_ID PROXY_FN < <(

@@ -428,7 +428,7 @@ side that lost; check `/ecs/obsidion-staging-account-service`.
 Same incremental-add shape as account-service. `rds-bootstrap.sh` writes
 `DATABASE_URL`; `seed-secrets.sh` covers the rest of the bundle — it generates
 `ANALYTICS_PEPPER` (the paylink-analytics join-key pepper), `METRICS_KEY`, and
-`POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_API_KEY` (see
+`POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_STAGING_API_KEY` (see
 step 3c). Steps mirror AS-1 → AS-8:
 
 1. **Build the image** — dispatch `deploy-backend-staging` with
@@ -467,13 +467,13 @@ step 3c). Steps mirror AS-1 → AS-8:
    bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
 3c. **(Optional) arm PostHog** — the seeder generates `POSTHOG_PAYLINK_PEPPER`
    unconditionally, so the PostHog dual-write arms on a single
-   value: answer the `zkmoney-api/POSTHOG_API_KEY` prompt with the project API
+   value: answer the `zkmoney-api/POSTHOG_STAGING_API_KEY` prompt with the project API
    key, or leave it empty — forwarding stays off, Postgres is unaffected, and
    the key can be seeded later (`seed-secrets.sh` skips live values, so a
    re-run only fills the gap). The host defaults to PostHog US Cloud; set
    `POSTHOG_HOST` in the task definition to override. Rotating the paylink
    pepper re-keys every exported link id — PostHog paylink funnels break across
-   the rotation; Postgres history is untouched.
+   the rotation; Postgres history is untouched. If staging forwarding was already configured, store its existing token under `POSTHOG_STAGING_API_KEY` before deploying; `POSTHOG_API_KEY` is no longer read. The same rename applies to dev/staging campaign secrets (see the [metrics environment guide](../../docs/analytics/environments.md)).
 4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
    tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
    `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
@@ -495,10 +495,7 @@ step 3c). Steps mirror AS-1 → AS-8:
    `curl https://api.staging.zk.money/health` (DB-backed — a 200 proves
    Postgres is reachable), then POST a test event through the edge and confirm
    the stored `user_agent` is the client's, not "Amazon CloudFront".
-6. **Point the wallet at it** — set the GitHub repo variable
-   `WEB_WALLET_ZKMONEY_API_URL=https://api.staging.zk.money/v1/usage`; the next
-   web-wallet deploy from `next` bakes it in. Unset, the wallet's analytics
-   client is a silent no-op by design.
+6. **Configure the wallet proxy** — deploy with the tier’s `/svc/usage` route and matching ingest key, then verify events through that route. Hosted wallet builds select this path automatically. Follow [Metrics environments](../../docs/analytics/environments.md) for destination checks and rollout steps.
 
 ## Viewing logs
 
