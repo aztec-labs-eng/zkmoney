@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "../support/chain"
-import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
+import {
+  addVirtualAuthenticator,
+  continuePastPhoneSteps,
+  FLOW_TIMEOUT,
+  forwardBrowserProblems,
+} from "../support/browser"
 import { fundRegistrationDeposit } from "../support/l1"
 import {
   expectRegistrationSheet,
@@ -58,6 +63,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await expectRegistrationSheet(page, handle)
   // Real passkey ceremony + PXE boot; the chained claim fails against the blocked route.
   await page.getByRole("button", { name: /^Deposit/ }).click()
+  await continuePastPhoneSteps(page)
   await expect(page.getByText("You're almost in")).toBeVisible({ timeout: 180_000 })
   expect(await pendingRecord(page)).toBeNull()
 
@@ -120,10 +126,19 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   const home = page.getByText("Balance", { exact: true })
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByRole("button", { name: "Unlock with passkey" })
-  await expect(home.or(accountFound).or(unlock).first()).toBeVisible({ timeout: 180_000 })
+  // The /enter lane holds at the phone steps before it can ask for the tag.
+  const phoneSteps = page.getByTestId("phone-steps-continue")
+  await expect(home.or(accountFound).or(unlock).or(phoneSteps).first()).toBeVisible({
+    timeout: 180_000,
+  })
   if (await unlock.isVisible()) {
     await unlock.click()
-  } else if (await accountFound.isVisible()) {
+    await continuePastPhoneSteps(page)
+  } else if (await phoneSteps.isVisible()) {
+    await phoneSteps.click()
+  }
+  await expect(home.or(accountFound).first()).toBeVisible({ timeout: 180_000 })
+  if (await accountFound.isVisible()) {
     await accountFound.fill(handle)
     await page.getByRole("button", { name: "Login" }).click()
   }

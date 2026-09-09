@@ -4,7 +4,7 @@
  * modal's Report button POSTs full diagnostics to /error-reports, and the paylink lifecycle funnel
  * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
  * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
- * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With POSTHOG_API_KEY set, the service dual-writes to PostHog server-side:
+ * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime; paylink rows ship only as a delayed, further-coarsened
  * copy (src/posthog/). Postgres stays authoritative either way.
  *
@@ -49,7 +49,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
 
   const pool = createPool()
 
-  // PostHog dual-write (both silently off without POSTHOG_API_KEY): /events forwards inline
+  // PostHog dual-write (off without a key for this metrics environment): /events forwards inline
   // post-insert; the paylink funnel ships only as the delayed degraded copy, and only when the
   // second pepper is configured.
   const posthog = createPosthogForwarder()

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { collectPageErrors } from "../support/browser"
+import { collectPageErrors, continuePastPhoneSteps } from "../support/browser"
 
 // Wallet routes require a passkey breadcrumb AND a claimed identity (App.tsx
 // gate) — seed both so "/" gets past the identity gate and exercises the full
@@ -40,6 +40,7 @@ test("home boots the PXE against the local stack with no console errors", async 
   await page.goto("/")
   // A seeded identity with no recoverable account lands on /enter, which only
   // renders once the PXE is up (AccountGate) — the boot is what's asserted.
+  await continuePastPhoneSteps(page, 120_000)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await expect(page).toHaveURL(/\/enter$/)
   expect(errors).toEqual([])

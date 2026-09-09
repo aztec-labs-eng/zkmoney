@@ -13,8 +13,12 @@ on:
     branches: [main, next]
     paths:
       - "packages/launch-campaign-web/**"
+      - "scripts/metrics/**"
       - "packages/design-system/**"
+      # campaignAccount.ts runs its passkey ceremony and rules from @obsidion/passkey-web, which
+      # sits on @obsidion/core (the PRF salt).
       - "packages/core/**"
+      - "packages/passkey-web/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
@@ -142,6 +146,8 @@ jobs:
 
       - name: Build
         if: steps.ready.outputs.ready == 'true'
+        env:
+          VITE_METRICS_ENVIRONMENT: ${{ env.TARGET_ENV == 'prod' && 'production' || 'staging' }}
         run: pnpm --filter "$PKG_NAME" build
 
       - name: Assert the environment config is baked in

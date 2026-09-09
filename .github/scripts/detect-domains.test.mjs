@@ -56,6 +56,16 @@ test("the config-client leaf reaches every suite that consumes it", () => {
   assert.equal(flags.sbx_e2e, true)
 })
 
+test("the passkey leaf reaches every suite that consumes it", () => {
+  const flags = computeFlags(["packages/passkey-web/src/policy/slotRule.ts"])
+
+  assert.equal(flags.app, true)
+  assert.equal(flags.wallet, true)
+  assert.equal(flags.launch_campaign, true)
+  assert.equal(flags.sbx_web_wallet, true)
+  assert.equal(flags.sbx_e2e, true)
+})
+
 test("core reaches the launch campaign suite, which takes the PRF salt from it", () => {
   assert.equal(computeFlags(["packages/core/src/constants/index.ts"]).launch_campaign, true)
 })
