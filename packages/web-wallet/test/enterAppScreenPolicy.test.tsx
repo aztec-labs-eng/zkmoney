@@ -1,7 +1,7 @@
 /**
  * /enter under the phone policy: a refusal from the passkey policy, a passkey no anchor names, and
  * any other failure all keep the user on the screen with the reason and a retry. Only a cancelled
- * prompt falls through to /claim.
+ * prompt, or a cancel at the phone steps, falls through to /claim.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -39,6 +39,9 @@ vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
   enterWithPasskey: h.enterWithPasskey,
   confirmTag: vi.fn(),
 }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
+}))
 vi.mock("../src/features/identity/admission", () => ({ checkAdmission: vi.fn() }))
 vi.mock("../src/features/identity/walletIdentity", () => ({ saveWalletIdentity: vi.fn() }))
 vi.mock("../src/features/paylink/claimStash", () => ({ peekClaimStash: () => undefined }))
@@ -70,6 +73,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
+  NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 
 let container: HTMLDivElement
@@ -81,17 +85,28 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 // `isPasskeyPolicyError` is an `instanceof` check.
 const policyErrors = () => import("../src/platform/auth/passkeyErrors")
 
-async function render() {
+async function render(path = "/enter") {
   const { EnterAppScreen } = await import("../src/features/onboarding/EnterAppScreen")
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={["/enter"]}>
+      <MemoryRouter initialEntries={[path]}>
         <EnterAppScreen />
       </MemoryRouter>,
     )
   })
   await flush()
 }
+
+type EnterOptions = { gate: () => Promise<void>; discover?: boolean }
+/** An entry that waits at the gate the way the real one does, then answers `result`. */
+const gatedEntry = (result: unknown) =>
+  h.enterWithPasskey.mockImplementationOnce(
+    async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+      await options.gate()
+      return result
+    },
+  )
+const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 const navigatedToClaim = () =>
   h.navigate.mock.calls.some((call) => (call as unknown[])[0] === "/claim")
@@ -154,6 +169,53 @@ describe("EnterAppScreen refusals", () => {
     expect(refused()?.dataset.reason).toBe("error")
     expect(container.textContent).toContain("Try again")
     expect(navigatedToClaim()).toBe(false)
+  })
+
+  it("on a laptop the phone steps hold the prompt until Continue", async () => {
+    gatedEntry({ entered: false, reason: "unknown" })
+    await render()
+    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(container.textContent).toContain("Open your phone.")
+    expect(refused()).toBeNull()
+
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(byTestId("phone-steps")).toBeNull()
+    expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
+    expect(navigatedToClaim()).toBe(false)
+  })
+
+  it("Cancel at the phone steps returns to /claim with nothing reported", async () => {
+    gatedEntry({ entered: false, reason: "unknown" })
+    await render()
+    await act(async () => byTestId("phone-steps-cancel")!.click())
+    await flush()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+    expect(refused()).toBeNull()
+    expect(navigatedToClaim()).toBe(true)
+  })
+
+  it("leaving the screen at the phone steps navigates nowhere", async () => {
+    gatedEntry({ entered: false, reason: "unknown" })
+    await render()
+    expect(byTestId("phone-steps")).not.toBeNull()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await flush()
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+  })
+
+  it("?choose=1 asks the browser to list every passkey", async () => {
+    h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await render("/enter?choose=1")
+    expect(h.enterWithPasskey).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      undefined,
+      expect.objectContaining({ discover: true }),
+    )
   })
 
   it("a dismissed prompt returns to /claim with nothing reported", async () => {

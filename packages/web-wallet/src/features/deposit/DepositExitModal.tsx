@@ -27,6 +27,10 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
+import { PhoneSteps } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import {
   canManualRegistrationSweep,
@@ -96,6 +100,8 @@ export function DepositExitModal({
 
   const [destination, setDestination] = useState("")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  const [refusal, setRefusal] = useState<RefusalState>()
   const [action, setAction] = useState<ExitAction>(canSweep ? "sweep" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
   const [submitUrl, setSubmitUrl] = useState<string>()
@@ -117,6 +123,7 @@ export function DepositExitModal({
   const submit = async (next: ExitAction) => {
     if (!ready) return
     setAction(next)
+    setRefusal(undefined)
     setPhase("working")
     setStage(undefined)
     setNotice(undefined)
@@ -139,7 +146,7 @@ export function DepositExitModal({
           "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
         )
       }
-      const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address)
+      const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate)
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
@@ -160,8 +167,13 @@ export function DepositExitModal({
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
+      if (isGateCancelled(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
+      if (isPasskeyPolicyError(e)) {
+        setRefusal({ name: e.name, message: e.message })
+        return
+      }
       showReportableError(
         e,
         next === "sweep"
@@ -203,6 +215,14 @@ export function DepositExitModal({
 
       {phase === "form" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {refusal && (
+            <PasskeyRefusal
+              error={refusal}
+              onRetry={() => void submit(action)}
+              testId="deposit-refused"
+              retryTestId="deposit-retry"
+            />
+          )}
           <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
             {canSweep
               ? registration
@@ -279,7 +299,7 @@ export function DepositExitModal({
             />
           </div>
 
-          {canSweep && (
+          {canSweep && !refusal && (
             <PrimaryGradientButton
               title="Sweep now"
               isDisabled={!ready}
@@ -317,7 +337,10 @@ export function DepositExitModal({
         </div>
       )}
 
-      {phase === "working" && (
+      {phase === "working" && gateState.kind === "awaiting-action" && (
+        <PhoneSteps onContinue={gateState.proceed} onCancel={cancelGate} />
+      )}
+      {phase === "working" && gateState.kind !== "awaiting-action" && (
         <div style={{ padding: "24px 0" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Spinner size={20} />

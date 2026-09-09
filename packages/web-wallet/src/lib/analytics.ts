@@ -97,10 +97,7 @@ export type AnalyticsEvent =
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
 /** Absent URL (dev/e2e) disables analytics entirely: fireEvent no-ops. */
-export const analyticsUrl = (import.meta.env.VITE_ZKMONEY_API_URL as string | undefined)?.replace(
-  /\/$/,
-  "",
-)
+export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
 
 /** Build identity, so a funnel regression can be pinned to a deploy. "dev" for un-baked builds. */
 export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev"
@@ -387,6 +384,8 @@ export type FailureCode =
   | "passkey_wrong_device"
   | "passkey_device_bound"
   | "passkey_no_wallet"
+  | "passkey_unsupported_provider"
+  | "passkey_phone_unreachable"
   | "unknown"
 
 /** The passkey policy's refusals, by their stable error names. */
@@ -396,6 +395,9 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   DeviceBoundPasskeyError: "passkey_device_bound",
   NoPrfError: "passkey_no_key_material",
   SingleSaltProviderError: "passkey_no_key_material",
+  UnsupportedProviderError: "passkey_unsupported_provider",
+  PhoneUnreachableError: "passkey_phone_unreachable",
+  RotatedCredentialError: "passkey_no_wallet",
   NoWalletForPasskeyError: "passkey_no_wallet",
   AmbiguousPasskeyError: "passkey_no_wallet",
   PasskeyMismatchError: "passkey_no_wallet",

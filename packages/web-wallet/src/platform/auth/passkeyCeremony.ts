@@ -5,7 +5,7 @@
  * inject a fake and Playwright exercises the real one.
  */
 
-import { parseAuthenticatorDataFlags } from "@obsidion/front-core"
+import { parseAaguid, parseAuthenticatorDataFlags } from "@obsidion/front-core"
 
 /** WebAuthn present at all — absent on old or locked-down browsers. */
 export const passkeysSupported = () =>
@@ -53,6 +53,8 @@ export type PasskeyCreateResult = {
   authenticatorAttachment?: PasskeyAttachment
   /** Undefined when the response carried no readable authenticator data. */
   backupEligible?: boolean
+  /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
+  aaguid?: string
 }
 
 export type PasskeyAssertRequest = {
@@ -279,6 +281,15 @@ function readBackupEligible(authenticatorData: Uint8Array | undefined): boolean 
   }
 }
 
+export function readAaguid(authenticatorData: Uint8Array | undefined): string | undefined {
+  if (!authenticatorData) return undefined
+  try {
+    return parseAaguid(authenticatorData)
+  } catch {
+    return undefined
+  }
+}
+
 function prfInputs(first?: Uint8Array, second?: Uint8Array) {
   if (!first && !second) return undefined
   return {
@@ -361,6 +372,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
       authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
       backupEligible: readBackupEligible(authData),
+      aaguid: readAaguid(authData),
     }
   }
 

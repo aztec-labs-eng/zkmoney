@@ -8,6 +8,7 @@ import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
 import {
   addVirtualAuthenticator,
+  continuePastPhoneSteps,
   forwardBrowserProblems,
   raceErrorModal,
   readAccountStorage,
@@ -196,6 +197,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
     await page.reload()
     await page.getByRole("button", { name: "Unlock with passkey" }).click()
+    await continuePastPhoneSteps(page)
     const modal = page.getByTestId("migration-detected-modal")
     await expect(modal).toBeVisible({ timeout: 240_000 })
     await expect(modal.getByText("Migration detected")).toBeVisible()
@@ -267,6 +269,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // Migrate action now that the balance is gone.
     await page.reload()
     await page.getByRole("button", { name: "Unlock with passkey" }).click()
+    await continuePastPhoneSteps(page)
     await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 240_000 })
     await expect(
       page.getByTestId("migration-detected-modal").getByRole("button", { name: "Migrate" }),

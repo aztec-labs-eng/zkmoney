@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { NoWalletForPasskeyError, isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"
+import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { IosFloorNotice } from "../identity/IosFloorNotice"
+import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { PhoneSteps } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
 import { decodeLink } from "../paylink/sponsoredPaylink"
@@ -19,8 +22,9 @@ import { ConfirmTagModal } from "./steps/ConfirmTagModal"
 import { InvitationStep } from "./steps/InvitationStep"
 
 /**
- * Returning user (/enter): the native passkey prompt opens as soon as the wallet is ready — no
- * page of its own. The assertion re-derives the account and the claim is found on the L1
+ * Returning user (/enter): as soon as the wallet is ready a phone opens the native passkey prompt
+ * and a laptop holds at the phone steps until Continue — no page of its own. The assertion
+ * re-derives the account and the claim is found on the L1
  * Registry; when no claim link supplied the tag, the invitation page asks for the handle
  * again, only to NAME the claim (the chain stores its hash). A cancelled prompt returns to
  * /claim. A refusal from the passkey policy (wrong device, device-bound key, no wallet found for
@@ -50,14 +54,17 @@ export function EnterAppScreen() {
     }
   })
   const [error, setError] = useState<string>()
-  // `reason` is the error's stable name (`"error"` for anything the policy did not raise).
-  const [refusal, setRefusal] = useState<{ reason: string; message: string }>()
+  // `name` is the error's stable name (`"error"` for anything the policy did not raise).
+  const [refusal, setRefusal] = useState<RefusalState>()
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error) => {
     fireEvent("action_failed", { action: "enter", code: failureCode(e) })
-    setRefusal({ reason: e.name, message: e.message })
+    setRefusal({ name: e.name, message: e.message })
   }
   const { busy, run } = useAsyncAction()
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  // `?choose=1`: the user asked for a different passkey, so the browser lists all of them.
+  const discover = params.get("choose") === "1"
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
@@ -86,8 +93,17 @@ export function EnterAppScreen() {
     void run(async () => {
       let result
       try {
-        result = await enterWithPasskey(obsidionWallet!, config, handle || undefined)
+        result = await enterWithPasskey(obsidionWallet!, config, handle || undefined, {
+          gate,
+          discover,
+        })
       } catch (e) {
+        // Backed out before the prompt: the Cancel button navigates itself, and an unmount must not
+        // navigate at all.
+        if (isGateCancelled(e)) {
+          settled = true
+          return
+        }
         // User dismissed the native prompt — back to /claim without an error toast.
         if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError"))
           return
@@ -98,7 +114,7 @@ export function EnterAppScreen() {
         }
         // Reported, but the user stays: /claim would mint a second account for someone who has one.
         setRefusal({
-          reason: "error",
+          name: "error",
           message: "Couldn't check this passkey against the network. Try again.",
         })
         throw e
@@ -150,25 +166,38 @@ export function EnterAppScreen() {
   if (refusal && !confirming) {
     return (
       <InvitationChrome>
-        <div className="ww-invite-spinner" data-testid="enter-refused" data-reason={refusal.reason}>
-          <p role="alert" className="ww-paylink-summary__caption">
-            {refusal.message}
-          </p>
-          <PrimaryGradientButton
-            title="Try again"
-            testId="enter-retry"
-            isLoading={busy}
-            onClick={enter}
-          />
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-invite-pill"
-            data-testid="enter-cancel"
-            onClick={toClaim}
-          >
-            Cancel sign-in
-          </button>
-        </div>
+        <IosFloorNotice />
+        <PasskeyRefusal
+          error={refusal}
+          onRetry={enter}
+          busy={busy}
+          testId="enter-refused"
+          retryTestId="enter-retry"
+          exits={
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-invite-pill"
+              data-testid="enter-cancel"
+              onClick={toClaim}
+            >
+              Cancel sign-in
+            </button>
+          }
+        />
+      </InvitationChrome>
+    )
+  }
+  if (gateState.kind === "awaiting-action" && !confirming) {
+    return (
+      <InvitationChrome>
+        <PhoneSteps
+          onContinue={gateState.proceed}
+          onCancel={() => {
+            cancelGate()
+            toClaim()
+          }}
+          cancelLabel="Cancel sign-in"
+        />
       </InvitationChrome>
     )
   }
@@ -176,6 +205,7 @@ export function EnterAppScreen() {
     return (
       <InvitationChrome>
         <div className="ww-invite-spinner" data-testid="enter-passkey">
+          <IosFloorNotice />
           {claimAmount && (
             <p className="ww-paylink-summary__caption">${claimAmount} is waiting to be claimed.</p>
           )}

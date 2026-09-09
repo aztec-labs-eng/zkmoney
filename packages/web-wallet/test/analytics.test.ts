@@ -289,6 +289,12 @@ describe("failureCode", () => {
   it("accepts non-Error throws", () => {
     expect(failureCode("Google sign-in was cancelled")).toBe("signin_cancelled")
   })
+
+  it("maps a refused passkey manager by the error's name", () => {
+    const err = new Error("Fixture Vault passkeys can't protect a wallet yet.")
+    err.name = "UnsupportedProviderError"
+    expect(failureCode(err)).toBe("passkey_unsupported_provider")
+  })
 })
 
 describe("lapTimer", () => {

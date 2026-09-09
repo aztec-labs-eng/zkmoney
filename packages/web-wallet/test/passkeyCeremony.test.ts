@@ -149,3 +149,52 @@ describe("decodePrfSlot", () => {
     }
   })
 })
+
+describe("BrowserPasskeyCeremony create", () => {
+  const create = vi.fn()
+
+  beforeEach(() => {
+    create.mockReset()
+    Object.defineProperty(navigator, "credentials", {
+      value: { get: vi.fn(), create },
+      configurable: true,
+    })
+    vi.spyOn(document, "hasFocus").mockReturnValue(true)
+  })
+
+  it("reads the manager id and the backup flag from the authenticator data", async () => {
+    const { p256 } = await import("@noble/curves/p256")
+    const raw = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
+    const spkiHeader = Uint8Array.from(
+      Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex"),
+    )
+    const spki = new Uint8Array(spkiHeader.length + raw.length)
+    spki.set(spkiHeader)
+    spki.set(raw, spkiHeader.length)
+    // rpIdHash(32) + flags(1) + counter(4) + AAGUID(16) + credential id length(2).
+    const authData = new Uint8Array(37 + 16 + 2)
+    authData[32] = 0x40 | 0x08 // attested credential data present, backup eligible
+    authData.set(Buffer.from("fbfc3007154e4ecc8c0b6e020557d7bd", "hex"), 37)
+    create.mockResolvedValue({
+      id: "cred-1",
+      authenticatorAttachment: "cross-platform",
+      getClientExtensionResults: () => ({}),
+      response: {
+        getPublicKeyAlgorithm: () => -7,
+        getPublicKey: () => spki.buffer,
+        getAuthenticatorData: () => authData.buffer,
+      },
+    })
+
+    const result = await new BrowserPasskeyCeremony(timing).create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+      prfSecondSalt: new Uint8Array(32),
+    })
+    expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
+    expect(result.backupEligible).toBe(true)
+    expect(result.authenticatorAttachment).toBe("cross-platform")
+  })
+})

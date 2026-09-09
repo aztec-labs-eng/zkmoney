@@ -21,6 +21,12 @@ import { mockOnboarding } from "../../dev/mockOnboarding"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../identity/admission"
+import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { IosFloorNotice } from "../identity/IosFloorNotice"
+import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
+import { PhoneSteps } from "../identity/PhoneSteps"
+import { signOut } from "../identity/signOut"
+import { isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
 import {
   clearWalletIdentity,
   loadWalletIdentity,
@@ -196,8 +202,14 @@ export function OnboardingScreen({
     setAdopting(value)
   }
   const [modalError, setModalError] = useState<string>()
+  // A policy refusal renders as its own state with a retry; anything else is `modalError` text.
+  const [modalRefusal, setModalRefusal] = useState<RefusalState>()
+  const retryRef = useRef<(() => void) | undefined>(undefined)
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
+  // A policy refusal on the pending step's retry, rendered with its own retry.
+  const [pendingRefusal, setPendingRefusal] = useState<RefusalState>()
   const [queuedNote, setQueuedNote] = useState<string>()
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
   const [broadcastInFlight, setBroadcastInFlight] = useState(false)
@@ -356,6 +368,7 @@ export function OnboardingScreen({
     mode: "create" | "enter",
   ) => {
     setModalError(undefined)
+    setModalRefusal(undefined)
     if (keysRef.current) {
       setCreateBusyPhase("claim")
       return claimTagStep()
@@ -373,7 +386,7 @@ export function OnboardingScreen({
       setCreateBusyPhase("claim")
       await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
-      if (gen !== opGen.current) return
+      if (gen !== opGen.current || isGateCancelled(err)) return
       if (keysRef.current) {
         fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
         setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
@@ -383,7 +396,11 @@ export function OnboardingScreen({
           action: mode === "create" ? "create_account" : "enter_passkey",
           code: failureCode(err),
         })
-        setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
+        if (isPasskeyPolicyError(err)) {
+          setModalRefusal({ name: err.name, message: err.message })
+        } else {
+          setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
+        }
       }
     } finally {
       if (gen === opGen.current) {
@@ -405,16 +422,22 @@ export function OnboardingScreen({
     }
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
+    retryRef.current = createAccountStep
     return acquireAndClaim(async () => {
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         const root = await getAuthService()?.rootCredentialId?.()
-        const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, {
-          credentialId: root,
-        })
+        const keys = await reusePasskeyAccount(
+          obsidionWallet,
+          namelessAddress,
+          { credentialId: root },
+          gate,
+        )
         setObsidionAccount(keys.account)
         return keys
       }
+      // Creation is always a ceremony, so it holds at the gate like every other flow.
+      await gate()
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
       return collectOnboardingKeys(account)
     }, "create")
@@ -430,9 +453,10 @@ export function OnboardingScreen({
       setCreateBusyPhase("claim")
       return mockAdvance("allset")
     }
+    retryRef.current = enterPasskeyStep
     return acquireAndClaim(async (gen) => {
       if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-      const resolved = await resolveHandoff(obsidionWallet, config, passkeyHints)
+      const resolved = await resolveHandoff(obsidionWallet, config, passkeyHints, gate)
       // Cancelled while the prompt was up: the ceremony cannot be aborted, but its result can be
       // dropped. Nothing is written yet, so the next click simply asks again. Past this point
       // Cancel is withdrawn: adoption runs to the end or fails on its own.
@@ -555,7 +579,7 @@ export function OnboardingScreen({
 
   /**
    * Terms accepted: the passkey ceremony runs right away (assert the campaign's existing passkey,
-   * or create one), then the claim, then the address. One prompt, no explainer in between; the
+   * or create one), then the claim, then the address. A laptop holds at the phone steps first; the
    * create modal only shows again if the ceremony fails and needs a retry.
    */
   const leaveTerms = (wantsDeposit: boolean) => {
@@ -643,6 +667,7 @@ export function OnboardingScreen({
   const cancelModalOp = () => {
     if (adoptingRef.current) return
     opGen.current++
+    cancelGate()
     setModalBusy(false)
     setCreateBusyPhase("passkey")
   }
@@ -662,6 +687,10 @@ export function OnboardingScreen({
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
   const steerToInvite = (notice?: InviteNotice) => {
+    // Every way back to the invitation leaves no gate waiting behind the closed sheet, and no
+    // refusal from the last attempt hiding the next one's actions.
+    cancelGate()
+    setModalRefusal(undefined)
     setInviteNotice(notice)
     setStep("invite")
     if (pathname.startsWith("/claim")) go("/claim")
@@ -682,8 +711,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    getAuthService()?.clear?.()
-    clearWalletIdentity()
+    signOut({ keepPointers: true })
     clearRegistrationTerms()
     steerToInvite(takenNotice(tag))
   }
@@ -797,23 +825,33 @@ export function OnboardingScreen({
       async () => {
         try {
           setInlineNotice(undefined)
+          setPendingRefusal(undefined)
           if (!keysRef.current) {
             if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
             setBusyStage("passkey")
             let keys: OnboardingKeys
             try {
-              keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints)
+              keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints, gate)
             } catch (err) {
+              if (isGateCancelled(err)) return
               if (err instanceof PasskeyMismatchError) {
                 setInlineNotice(
                   "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
                 )
                 return
               }
-              if (err instanceof Error && err.name === "NotAllowedError") {
+              if (
+                err instanceof Error &&
+                (err.name === "NotAllowedError" || err.name === "AbortError")
+              ) {
                 setInlineNotice(
                   "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
                 )
+                return
+              }
+              if (isPasskeyPolicyError(err)) {
+                fireEvent("action_failed", { action: "pending_retry", code: failureCode(err) })
+                setPendingRefusal({ name: err.name, message: err.message })
                 return
               }
               throw err
@@ -907,6 +945,8 @@ export function OnboardingScreen({
         record.sweptAt - (record.fundedAt ?? record.startTime),
       )
     }
+    // A record that closed while the retry waited at the phone steps needs no ceremony any more.
+    if (record.phase !== "awaiting_deposit") cancelGate()
     if (record.phase === "failed_taken") {
       restartAfterLoss(record.tag)
       return
@@ -1098,7 +1138,7 @@ export function OnboardingScreen({
         >
           {busy ? "Checking…" : "Check again"}
         </button>
-        {retryWarranted && (
+        {retryWarranted && !pendingRefusal && (
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-send-to__link"
@@ -1129,8 +1169,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    getAuthService()?.clear?.()
-    clearWalletIdentity()
+    signOut({ keepPointers: true })
     clearRegistrationTerms()
     steerToInvite()
   }
@@ -1187,6 +1226,26 @@ export function OnboardingScreen({
           }}
           notices={
             <>
+              {step === "create" && <IosFloorNotice />}
+              {step === "create" && modalRefusal && (
+                <PasskeyRefusal
+                  error={modalRefusal}
+                  onRetry={() => retryRef.current?.()}
+                  busy={modalBusy}
+                  testId="create-refused"
+                  retryTestId="create-retry"
+                  exits={
+                    <button
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                      data-testid="create-start-over"
+                      onClick={logOut}
+                    >
+                      Start over
+                    </button>
+                  }
+                />
+              )}
               {step === "create" && modalError && (
                 <p className="ww-invite-modal-error" role="alert">
                   {modalError}
@@ -1202,7 +1261,9 @@ export function OnboardingScreen({
             </>
           }
           actions={
-            termsBusy ? (
+            termsBusy && gateState.kind === "awaiting-action" ? (
+              <PhoneSteps onContinue={gateState.proceed} onCancel={cancelModalOp} />
+            ) : termsBusy ? (
               <OnboardingSpinnerBody
                 label={
                   adopting
@@ -1216,7 +1277,8 @@ export function OnboardingScreen({
                 cancelLabel="Cancel"
                 onCancel={adopting ? undefined : cancelModalOp}
               />
-            ) : (
+            ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : (
+              // A refusal another attempt cannot fix leaves only its exit.
               <div className="ww-deposit-actions">
                 <PrimaryGradientButton
                   title={termsTotal > 0n ? `Deposit ${termsTotalLabel}` : "Deposit"}
@@ -1257,7 +1319,12 @@ export function OnboardingScreen({
           note={pendingBody}
           onClose={gateDismissible ? () => steerToInvite() : undefined}
           payment={
-            openPending && !wrongChain && !reservationExpired && record
+            // One "scan this code" at a time: the deposit address steps aside for the phone steps.
+            openPending &&
+            !wrongChain &&
+            !reservationExpired &&
+            record &&
+            gateState.kind !== "awaiting-action"
               ? {
                   address: record.sipaAddress as Address,
                   token: record.depositToken as Address,
@@ -1276,6 +1343,29 @@ export function OnboardingScreen({
           }
           notices={
             <>
+              {gateState.kind === "awaiting-action" && (
+                <PhoneSteps onContinue={gateState.proceed} onCancel={cancelGate} />
+              )}
+              {pendingRefusal && (
+                <PasskeyRefusal
+                  error={pendingRefusal}
+                  onRetry={() => void retryClaim()}
+                  busy={busy}
+                  testId="pending-refused"
+                  retryTestId="pending-retry"
+                  exits={
+                    <button
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                      data-testid="pending-log-out"
+                      onClick={logOut}
+                      disabled={busy}
+                    >
+                      Log out
+                    </button>
+                  }
+                />
+              )}
               {inlineNotice && <span className="ww-deposit-feedback">{inlineNotice}</span>}
               {queuedNote && <span className="ww-deposit-feedback">{queuedNote}</span>}
             </>
