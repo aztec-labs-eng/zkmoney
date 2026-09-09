@@ -227,6 +227,16 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(ceremony.assertRequests).toHaveLength(3)
   })
 
+  it("refuses to serialize a signature the witness cannot carry, rather than truncating it", async () => {
+    // Every assertion this authenticator gives back carries extension bytes, so no fresh one can
+    // rescue the witness either. A truncated witness would fail on chain with nothing to explain it.
+    const { service } = laptop({ extensionBytes: 10, extensionsAlways: true })
+    const result = await service.createPasskey("@alice")
+    await expect(
+      result.authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
+    ).rejects.toThrow(/witness carries/)
+  })
+
   it("no PRF from create nor the chained assertion is a hard stop, and the next attempt is fresh", async () => {
     const { service, ceremony } = laptop({ prfAtCreate: false, prfAtAssert: false })
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({ name: "NoPrfError" })

@@ -55,6 +55,16 @@ export class WebAuthnAlphaAuthProvider implements AlphaAuthProvider {
 
     const result = await this.signFn(messageHash.toBuffer())
 
+    // Everything the authenticator signed has to fit the witness, or the digest the account
+    // contract rebuilds is not the one that was signed and the signature cannot verify. Refusing
+    // here beats emitting a truncated witness whose only symptom is a failed transaction.
+    if (result.authenticatorData.length !== WITNESS_AUTHENTICATOR_DATA_LEN) {
+      throw new Error(
+        `authenticator data is ${result.authenticatorData.length} bytes; the witness carries ` +
+          `${WITNESS_AUTHENTICATOR_DATA_LEN}, so this signature cannot be verified`,
+      )
+    }
+
     for (let i = 0; i < 64; i++) {
       witness[SIGNATURE_INDEX + i] = new Fr(result.signature[i]!)
     }

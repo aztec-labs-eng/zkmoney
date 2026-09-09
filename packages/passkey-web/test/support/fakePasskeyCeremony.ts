@@ -77,9 +77,12 @@ export type FakeCeremonyOptions = {
    * Bytes of signed extension output appended to the authenticator-data header, as an authenticator
    * that answers a PRF request with `hmac-secret` would. They go in before the signature is made,
    * so the response really is signed over the longer buffer — appending them afterwards would
-   * describe a signature no authenticator produces.
+   * describe a signature no authenticator produces. Only a request carrying PRF salts gets them,
+   * which is the condition a real authenticator applies.
    */
   extensionBytes?: number
+  /** Append them to every assertion, salts or not — an authenticator no witness format can carry. */
+  extensionsAlways?: boolean
 }
 
 /** Deterministic authenticator: real P-256 signatures, PRF from a per-credential secret. */
@@ -141,10 +144,10 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     return out
   }
 
-  private authData(): Uint8Array {
+  private authData(prfRequested = true): Uint8Array {
     const be = this.backupEligible()
     if (be === undefined) return new Uint8Array(20)
-    const extra = this.opts.extensionBytes ?? 0
+    const extra = prfRequested || this.opts.extensionsAlways ? this.opts.extensionBytes ?? 0 : 0
     const buf = crypto.getRandomValues(new Uint8Array(37 + extra))
     // Flags: bit 7 marks extension data present, which is what makes the trailing bytes signed
     // content rather than padding.
@@ -177,7 +180,9 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     const clientDataJSON = new TextEncoder().encode(
       JSON.stringify({ type: "webauthn.get", challenge: bytesToBase64Url(request.challenge) }),
     )
-    const authenticatorData = this.authData()
+    const authenticatorData = this.authData(
+      request.prfFirstSalt !== undefined || request.prfSecondSalt !== undefined,
+    )
     const cdjHash = await sha256(clientDataJSON)
     const payload = new Uint8Array(authenticatorData.length + 32)
     payload.set(authenticatorData, 0)
