@@ -6,19 +6,20 @@
 //! sweep affordable, because the part is a fraction of the body and the sweep is what the body
 //! costs.
 //!
-//! What is proven here is a string match, not a MIME parse. The boundary comes out of the signed
-//! Content-Type header, so the signature fixes it; the part's delimiters are then matched literally
-//! in the signed body. The part's own headers are read for the two facts the decoder needs — the
-//! content is text, and how it is encoded — and both are taken from the FIRST matching field, so
-//! they are functions of the signed bytes rather than things the prover names.
+//! What is proven is a string match, not a MIME parse. The boundary comes out of the signed
+//! Content-Type field, so the signature fixes it, and the part's delimiters are matched literally
+//! against it. A part that is itself a multipart declares the next boundary in its own headers,
+//! which are equally signed, and one level of that is walked because it is the shape a forwarded
+//! invoice has. The part's headers then say whether the content is text, how it is transfer
+//! encoded, and what its characters are, each read at the field's first occurrence so all of them
+//! are functions of the signed bytes rather than things the prover names.
 //!
-//! `start` and `end` are pinned the same way: `start` is the first blank line after the delimiter
-//! and `end` is the first following delimiter, so neither can be walked forward to hide figures
-//! from the scan. `head` is the one genuine choice left. A message carrying two text parts that
-//! name different totals therefore has two provable answers — the classifier's completeness holds
-//! over the part it read, not over the message. Closing that costs a delimiter sweep of the whole
-//! signed body, which is the pass this module exists to avoid; until a message is seen that needs
-//! it, the narrower claim is the one the escrow gets.
+//! Where the content starts and ends is pinned the same way: the first blank line after the
+//! delimiter, and the first delimiter after that, so neither end can be walked inward to hide
+//! figures. WHICH part is read is the one genuine choice left. A message carrying two text parts
+//! that name different totals therefore has two provable answers — the candidate set is complete
+//! over the part that was read, not over the message. Closing that costs a delimiter sweep of the
+//! whole signed body, which is the pass this module exists to avoid.
 
 mod tests;
 
@@ -34,10 +35,20 @@ global BOUNDARY_MIN_LEN: u32 = 8;
 /// Longest part header block the type and encoding scan reads.
 pub global PART_HEAD_MAX_LEN: u32 = 512;
 
-/// Longest transfer-encoded part the decoder accepts. A part cannot outrun the body it sits in, so
-/// raising `SIGNED_MAX_LEN` alone raises this; the decoded text is bounded separately, by
-/// `BODY_MAX_LEN`, and base64 spends four bytes on three.
-pub global PART_MAX_LEN: u32 = SIGNED_MAX_LEN;
+/// Widest encoding of a window's worth of text: base64 spends four bytes on three and breaks lines
+/// every 76 characters. A part longer than this cannot decode into `BODY_MAX_LEN` whatever it
+/// holds.
+global PART_ENCODED_MAX: u32 =
+    (crate::BODY_MAX_LEN + 2) / 3 * 4 + (crate::BODY_MAX_LEN / 57 + 1) * 2;
+
+/// Longest transfer-encoded part the scan reads. A part cannot outrun the body it sits in either,
+/// so this is the tighter of the two bounds and raising `SIGNED_MAX_LEN` on its own does not move
+/// it.
+pub global PART_MAX_LEN: u32 = if PART_ENCODED_MAX < SIGNED_MAX_LEN {
+    PART_ENCODED_MAX
+} else {
+    SIGNED_MAX_LEN
+};
 
 pub global ENC_IDENTITY: u8 = 0;
 pub global ENC_BASE64: u8 = 1;
@@ -104,7 +115,9 @@ pub fn text_part(
 
     // One level of nesting, which is what a forwarded invoice is: multipart/alternative inside
     // multipart/mixed, with the attachment beside it. The inner boundary is declared in the outer
-    // part's own headers, and those are inside the body the signature covers.
+    // part's own headers, and those are inside the body the signature covers. The inner delimiter
+    // is only held to sit after the outer part opens, not before it closes — a delimiter carrying
+    // that boundary anywhere else is still signed bytes, and MIME forbids it appearing there.
     let nested =
         outer.ct_found & matches_at(store, value_at(store, outer.ct), "multipart/".as_bytes());
     assert(!nested | outer.boundary_found, "nested multipart declares no boundary");
