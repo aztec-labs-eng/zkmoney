@@ -1,12 +1,8 @@
 /**
- * Session wiring for historic residual detection: fetch `versions.<v>.history[]`, bind the
- * unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`. Returns
- * null when there is no history or the wallet is locked.
- *
- * Also drives the pending-paylink lane: every still-escrowed historic paylink the probe finds is
- * recorded, and the stored records are reconciled against chain time — first before the manifest
- * is consulted, so a reminder still fires once the retired deployment is delisted, and again after
- * recording, so a link found already expired is announced this boot.
+ * Session wiring for historic residual detection: read the manifest's other same-rollup entries,
+ * bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
+ * Returns null when there is no history or the wallet is locked. Every still-escrowed historic
+ * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -44,11 +40,32 @@ import {
   type HistoricResidualSummary,
 } from "./historicResiduals"
 
+function pendingPaylinkService(checkSpent?: CheckSpent) {
+  const transactions = TransactionStorage.get(webStorage)
+  return {
+    transactions,
+    pendingPaylinks: new PendingPaylinkMigrationService({
+      store: PendingPaylinkMigrationStore.get(webStorage),
+      notificationStore: AppNotificationStore.get(webStorage),
+      accountTransactions: () => transactions.getTransactions(),
+      checkSpent,
+    }),
+  }
+}
+
+const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
+
+export async function reconcilePendingPaylinks(
+  wallet: ObsidionWallet,
+  checkSpent?: CheckSpent,
+): Promise<void> {
+  const sec = await chainSeconds(wallet)
+  if (sec != null) await pendingPaylinkService(checkSpent).pendingPaylinks.reconcile(sec)
+}
+
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
-  /** Nullifier read consulted before a reclaim notice; unset when the session cannot build one. */
-  checkSpent?: CheckSpent,
 ): Promise<{
   current: OxideEnvTuple
   residuals: HistoricResidualSummary[]
@@ -56,18 +73,6 @@ export async function probeAccountResiduals(
   pendingWithdrawals: number
 } | null> {
   const config = getConfig()
-  const transactions = TransactionStorage.get(webStorage)
-  const pendingPaylinks = new PendingPaylinkMigrationService({
-    store: PendingPaylinkMigrationStore.get(webStorage),
-    notificationStore: AppNotificationStore.get(webStorage),
-    accountTransactions: () => transactions.getTransactions(),
-    checkSpent,
-  })
-  // Claim windows are chain timestamps. An unreadable tip leaves records waiting for the next boot
-  // rather than judging them by a wall clock that can run ahead of L2 time.
-  const chainSec = await latestChainSeconds(wallet.node).catch(() => null)
-  if (chainSec != null) await pendingPaylinks.reconcile(chainSec)
-
   const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
@@ -77,6 +82,8 @@ export async function probeAccountResiduals(
     return null
   }
 
+  const { transactions, pendingPaylinks } = pendingPaylinkService()
+  const chainSec = await chainSeconds(wallet)
   const publicClient = l1PublicClient(config)
   const msk = await getAuthService().getSecretKey()
   if (!msk) {
@@ -149,10 +156,9 @@ export async function probeAccountResiduals(
         }),
     },
   })
-  await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
-  if (chainSec != null) await pendingPaylinks.reconcile(chainSec)
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
+  await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
   return {
     current,
     residuals: found.filter((r) => r.hasResiduals),

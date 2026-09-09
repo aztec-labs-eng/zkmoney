@@ -25,7 +25,7 @@ import { IntraRollupMigrationError, PaylinkService } from "@obsidion/sdk"
 import { showReportableError } from "../../errors/errorModal"
 import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
-import { probeAccountResiduals } from "./probeAccountResiduals"
+import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
@@ -45,9 +45,8 @@ export function MigrationDetectionMount() {
   const [migrating, setMigrating] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [phase, setPhase] = useState("")
+  const [scanRevision, setScanRevision] = useState(0)
 
-  // Same nullifier read the claim reconciler uses; absent until the asset/contract services exist.
-  // Memoized: it keys the probe effect, and a fresh identity per render would re-run it forever.
   const checkSpent = useMemo(
     () =>
       obsidionWallet && obsidionAccount && tokenService && contractService
@@ -63,13 +62,14 @@ export function MigrationDetectionMount() {
     setRefreshing(true)
     let found: Awaited<ReturnType<typeof probeAccountResiduals>>
     try {
-      found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
+      found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
     } catch (error) {
       console.warn("[migration] re-probe failed:", error)
       return
     } finally {
       setRefreshing(false)
     }
+    setScanRevision((n) => n + 1)
     if (!found) {
       setResiduals([])
       return
@@ -77,14 +77,16 @@ export function MigrationDetectionMount() {
     setCurrent(found.current)
     setResiduals(found.residuals)
     setPendingWithdrawals(found.pendingWithdrawals)
-  }, [obsidionWallet, obsidionAccount, checkSpent])
+  }, [obsidionWallet, obsidionAccount])
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
     let cancelled = false
     void (async () => {
-      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount, checkSpent)
-      if (cancelled || !found) return
+      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+      if (cancelled) return
+      setScanRevision((n) => n + 1)
+      if (!found) return
       setCurrent(found.current)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
@@ -92,7 +94,14 @@ export function MigrationDetectionMount() {
     return () => {
       cancelled = true
     }
-  }, [obsidionWallet, obsidionAccount, checkSpent])
+  }, [obsidionWallet, obsidionAccount])
+
+  useEffect(() => {
+    if (!obsidionWallet) return
+    void reconcilePendingPaylinks(obsidionWallet, checkSpent).catch((error) =>
+      console.warn("[migration] paylink reconcile failed:", error),
+    )
+  }, [obsidionWallet, checkSpent, scanRevision])
 
   const migratable = residuals.find((r) => r.balance > 0n)
 
