@@ -13,7 +13,9 @@ import {
   classify,
   decimal,
   decimalScore,
+  features,
   payoutInBody,
+  score,
   type PayoutHints,
   type Pick,
 } from "@obsidion/mail-core"
@@ -95,6 +97,24 @@ export async function payoutOf(headers: string, signedBody: string): Promise<Pay
 /** Enough of a page to argue about a score, short enough to read. */
 const PDF_TEXT_MAX = 4000
 
+/**
+ * Every candidate with the features it scored on.
+ *
+ * A pick is a ranking, so "why that figure" is only answerable against the whole list: which figure
+ * carried the label, which one the others added up to, and by how much the winner won.
+ */
+function scores(text: string): string[] {
+  const found = candidates(text)
+  return found.map((c, index) => {
+    const f = features(text, found, index)
+    return (
+      `  ${c.currency} ${decimal(c.cents)}@${c.offset} ` +
+      `repeats ${f.repeats} label ${f.label} max ${f.isMax} ` +
+      `pair ${f.pairSum} all ${f.allSum} emph ${f.emph} = ${decimalScore(score(f))}`
+    )
+  })
+}
+
 export async function parseTrace(headers: string, signedBody: string): Promise<string[]> {
   const parts = signedParts(headers, signedBody)
   const out = parts.map(
@@ -115,6 +135,7 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
       ? "no currency figures in the text"
       : `figures: ${found.map((c) => `${c.currency} ${decimal(c.cents)}`).join(", ")}`,
   )
+  out.push(...scores(text))
   const pick = classify(text)
   out.push(
     pick
@@ -138,8 +159,11 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
         : // With offsets, because two figures at the same value score differently by position and
           // the pick is otherwise impossible to argue with.
           `pdf figures: ${pdfFound.map((c) => `${decimal(c.cents)}@${c.offset}`).join(", ")}`,
+      ...scores(read.text),
       pdfPick
-        ? `pdf picked ${pdfPick.currency} ${decimal(pdfPick.cents)} by ${decimalScore(pdfPick.margin)} over ${pdfPick.candidates} candidates`
+        ? `pdf picked ${pdfPick.currency} ${decimal(pdfPick.cents)} by ${decimalScore(
+            pdfPick.margin,
+          )} over ${pdfPick.candidates} candidates`
         : "pdf: no pick",
       // The page as the classifier reads it. Draw order is the producer's, not the reader's, so a
       // label can land after the figure it labels and the score is unarguable without seeing it.

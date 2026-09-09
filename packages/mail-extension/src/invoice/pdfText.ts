@@ -272,8 +272,8 @@ const winAnsi = (code: number): string =>
   (code === 0x0a || code === 0x0d || code === 0x09
     ? String.fromCharCode(code)
     : code >= 0xa0
-      ? String.fromCharCode(code)
-      : "")
+    ? String.fromCharCode(code)
+    : "")
 
 // Sticky rather than anchored, because a content stream is one long string and matching against a
 // fresh `slice` per token costs a copy of the rest of the page for every number on it.
@@ -317,9 +317,11 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
     return typeof value === "number" ? value : 0
   }
 
-  const place = () => {
-    if (started && (nextLine || y !== lineY)) text += "\n"
-    else if (started && x !== lineX) text += " "
+  const place = (run: string) => {
+    if (started && run !== "") {
+      if (nextLine || y !== lineY) text += "\n"
+      else if (x !== lineX && !splitsAFigure(text, run)) text += " "
+    }
     started = true
     nextLine = false
     lineX = x
@@ -327,14 +329,16 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
   }
 
   const draw = (raw: string) => {
-    place()
+    let run = ""
     for (let i = 0; i + font.width <= raw.length; i += font.width) {
       const code =
         font.width === 1 ? raw.charCodeAt(i) : (raw.charCodeAt(i) << 8) | raw.charCodeAt(i + 1)
       const glyph = font.decode(code)
       if (glyph === "") unmapped += 1
-      text += glyph
+      run += glyph
     }
+    place(run)
+    text += run
   }
 
   while (at < content.length) {
@@ -499,6 +503,21 @@ function array(content: string, start: number): [(string | number)[], number] {
   return [items, at + 1]
 }
 
+/**
+ * Whether a space between these two runs would break a figure in half.
+ *
+ * A decimal column is right-aligned by drawing the integer part and the fraction as separate runs,
+ * and a figure with a space through it is not a figure at all: the scan wants the digits, the
+ * separator and the two decimals in one piece.
+ */
+function splitsAFigure(before: string, after: string): boolean {
+  const last = before.slice(-1)
+  const first = after.slice(0, 1)
+  // Only across the separator. Two runs of bare digits are joined into a figure neither of them
+  // carried, and a figure the page never printed is worse than one it printed and this missed.
+  return (/\d/.test(last) && /[.,]/.test(first)) || (/[.,]/.test(last) && /\d/.test(first))
+}
+
 /** Past a `<< … >>` dictionary, strings inside it included, which can hold either bracket. */
 function skipDictionary(content: string, start: number): number {
   let depth = 0
@@ -537,7 +556,8 @@ function alone(content: string, word: string, start: number): number {
     const found = content.indexOf(word, at)
     if (found === -1) return -1
     const after = content[found + word.length]
-    if (isWhitespace(content[found - 1]) && (after === undefined || isWhitespace(after))) return found
+    if (isWhitespace(content[found - 1]) && (after === undefined || isWhitespace(after)))
+      return found
     at = found + word.length
   }
 }
