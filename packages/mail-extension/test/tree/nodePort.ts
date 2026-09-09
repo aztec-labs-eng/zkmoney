@@ -1,17 +1,17 @@
 /**
  * A `ProvingPort` over the Node build of bb.js.
  *
- * Exists so the tree's logic — the plan, the SHA chain, the claim codec, the fold rules — can be
- * exercised without a browser. The browser port is `src/prove/tree/bbPort.ts` and shares every line
- * above this interface; only the backend differs, which is the point of the interface.
+ * Exists so the leaf side's logic — the plan, the SHA chain, the claim codec, the seam rules — can
+ * be exercised without a browser. The browser port is `src/prove/tree/bbPort.ts` and shares every
+ * line above this interface; only the backend differs, which is the point of the interface.
  */
 
 import { fileURLToPath } from "node:url"
 import { Barretenberg, deflattenFields, UltraHonkBackend } from "@aztec/bb.js"
 import { Noir } from "@aztec/noir-noir_js"
 import { readCircuit } from "../../circuitSource"
-import { CHILD_TARGET, ROOT_TARGET, VKEY_SIZE } from "../../src/prove/tree/constants"
-import { flattenFields } from "../../src/prove/tree/field"
+import { LEAF_TARGET, VKEY_SIZE } from "../../src/prove/tree/constants"
+import { flattenFields, keyCommitment } from "../../src/prove/tree/field"
 import type {
   CircuitId,
   ProvedCircuit,
@@ -19,7 +19,7 @@ import type {
   VerificationKey,
 } from "../../src/prove/tree/port"
 
-/** Overridable so a run can pin a snapshot while another lane recompiles the tree underneath it. */
+/** Overridable so a run can pin a snapshot while another lane recompiles the leaves underneath it. */
 export const TREE_DIR =
   process.env.INVOICE_TREE_DIR ??
   fileURLToPath(new URL("../../../contracts/circuits/invoiceTree/", import.meta.url))
@@ -48,23 +48,21 @@ export async function createNodePort(log: (m: string) => void = () => {}): Promi
     return entry
   }
 
-  const target = (circuit: CircuitId) => (circuit === "root" ? ROOT_TARGET : CHILD_TARGET)
-
   return {
     async vk(circuit) {
       const cached = keys.get(circuit)
       if (cached) return cached
-      const { vkAsFields, vkHash } = await load(circuit).backend.generateRecursiveProofArtifacts(
+      const { vkAsFields } = await load(circuit).backend.generateRecursiveProofArtifacts(
         new Uint8Array(0),
         0,
-        { verifierTarget: target(circuit) },
+        { verifierTarget: LEAF_TARGET },
       )
       if (vkAsFields.length !== VKEY_SIZE) {
         throw new Error(`${circuit} vk is ${vkAsFields.length} fields, expected ${VKEY_SIZE}`)
       }
-      const key = { fields: vkAsFields, hash: vkHash }
+      const key = { fields: vkAsFields, hash: await keyCommitment(api, vkAsFields) }
       keys.set(circuit, key)
-      log(`vk ${circuit} = ${vkHash}`)
+      log(`vk ${circuit} = ${key.hash}`)
       return key
     },
     async prove(circuit, inputs): Promise<ProvedCircuit> {
@@ -73,7 +71,7 @@ export async function createNodePort(log: (m: string) => void = () => {}): Promi
       const { witness } = await noir.execute(inputs as never)
       const executeMs = Date.now() - executeStart
       const proveStart = Date.now()
-      const proof = await backend.generateProof(witness, { verifierTarget: target(circuit) })
+      const proof = await backend.generateProof(witness, { verifierTarget: LEAF_TARGET })
       const proveMs = Date.now() - proveStart
       log(`${circuit}: execute ${executeMs}ms prove ${proveMs}ms`)
       return {
@@ -86,7 +84,7 @@ export async function createNodePort(log: (m: string) => void = () => {}): Promi
     async verify(circuit, proof) {
       return load(circuit).backend.verifyProof(
         { proof: flattenFields(proof.proofFields), publicInputs: proof.publicInputs },
-        { verifierTarget: target(circuit) },
+        { verifierTarget: LEAF_TARGET },
       )
     },
     async dispose() {

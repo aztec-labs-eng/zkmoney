@@ -1,5 +1,5 @@
 /**
- * The tree, proved for real against the compiled circuits.
+ * The leaves, proved for real against the compiled circuits.
  *
  * Node rather than a browser because it is twenty times faster to find a witness bug here; the
  * browser run that the memory ceiling is actually about lives in `test/browser/`.
@@ -7,8 +7,9 @@
 
 import { describe, expect, it } from "vitest"
 import { createNodePort } from "./nodePort"
+import { foldClaims } from "../../src/prove/tree/claim"
 import { CHUNK_BYTES } from "../../src/prove/tree/constants"
-import { proveTree } from "../../src/prove/tree/orchestrate"
+import { proveLeaves } from "../../src/prove/tree/orchestrate"
 import { packDigest } from "../../src/prove/tree/sha256"
 
 const MINUTES = 60_000
@@ -21,27 +22,29 @@ function body(chunks: number, tail = 100): Uint8Array {
   )
 }
 
-describe("proveTree", () => {
+describe("proveLeaves", () => {
   it(
-    "proves two leaves and folds them",
+    "proves two leaves that join",
     async () => {
       const port = await createNodePort((m) => console.log(m))
       try {
-        const report = await proveTree(body(2), port, {
+        const report = await proveLeaves(body(2), port, {
           onProgress: (p) => console.log(`  ${p.done}/${p.total} ${p.stage} ${p.label} ${p.ms}ms`),
         })
         console.log(JSON.stringify(report.timings, null, 2))
-        expect(report.top.claim.chunkCount).toBe(2)
-        expect(report.top.claim.byteLen).toBe(CHUNK_BYTES + 100)
-        expect(report.top.claim.isFinal).toBe(true)
-        expect(report.top.claim.startOffset).toBe(0)
-        expect(report.top.claim.firstIndex).toBe(0)
-        // The tree hashed the body and nothing else. `proveTree` asserts this too; asserting it
-        // here as well is what makes the reference SHA-256 part of the test rather than part of
-        // the code under test.
+        expect(report.leaves).toHaveLength(2)
+        const whole = foldClaims(report.leaves.map((leaf) => leaf.claim))
+        expect(whole.chunkCount).toBe(2)
+        expect(whole.byteLen).toBe(CHUNK_BYTES + 100)
+        expect(whole.isFinal).toBe(true)
+        expect(whole.startOffset).toBe(0)
+        expect(whole.firstIndex).toBe(0)
+        // The leaves hashed the body and nothing else. `proveLeaves` asserts this too; asserting it
+        // here as well is what makes the reference SHA-256 part of the test rather than part of the
+        // code under test.
         const [hi, lo] = packDigest(report.bodyDigest)
-        expect(BigInt(report.top.claim.bodyDigest[0])).toBe(hi)
-        expect(BigInt(report.top.claim.bodyDigest[1])).toBe(lo)
+        expect(BigInt(whole.bodyDigest[0])).toBe(hi)
+        expect(BigInt(whole.bodyDigest[1])).toBe(lo)
       } finally {
         await port.dispose()
       }
@@ -50,16 +53,16 @@ describe("proveTree", () => {
   )
 
   it(
-    "proves a body of one chunk with no fold at all",
+    "proves a body of one chunk with no join at all",
     async () => {
-      // A short body is a single final leaf. `fold` never runs, and the root cannot tell the
-      // difference — which is what makes the tree's shape the prover's business and nobody else's.
+      // A short body is a single final leaf. `fold` never runs, and the escrow cannot tell the
+      // difference — which is what makes the split the prover's business and nobody else's.
       const port = await createNodePort()
       try {
-        const report = await proveTree(body(1, 900), port, {})
-        expect(report.plan.tasks).toHaveLength(1)
-        expect(report.top.claim.chunkCount).toBe(1)
-        expect(report.top.claim.isFinal).toBe(true)
+        const report = await proveLeaves(body(1, 900), port, {})
+        expect(report.leaves).toHaveLength(1)
+        expect(report.leaves[0].claim.chunkCount).toBe(1)
+        expect(report.leaves[0].claim.isFinal).toBe(true)
       } finally {
         await port.dispose()
       }

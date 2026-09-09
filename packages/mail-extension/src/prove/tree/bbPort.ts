@@ -13,15 +13,8 @@
 
 import { Barretenberg, deflattenFields, UltraHonkBackend } from "@aztec/bb.js"
 import { Noir } from "@aztec/noir-noir_js"
-import {
-  assertArtifactAgrees,
-  CHILD_PROOF_SIZE,
-  CHILD_TARGET,
-  ROOT_TARGET,
-  SRS_POINTS,
-  VKEY_SIZE,
-} from "./constants"
-import { flattenFields } from "./field"
+import { assertArtifactAgrees, LEAF_PROOF_SIZE, LEAF_TARGET, SRS_POINTS, VKEY_SIZE } from "./constants"
+import { flattenFields, keyCommitment } from "./field"
 import type { CircuitId, InputMap, ProvedCircuit, ProvingPort, VerificationKey } from "./port"
 
 /** A compiled Noir program, as `nargo` writes it. */
@@ -110,10 +103,7 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
 
   // The mirrored constants against what the compiler emitted, once, before any witness is built.
   // A drifted mirror is otherwise a failed assertion minutes into a proof.
-  const [leaf, node] = await Promise.all([load("leaf"), load("node")])
-  assertArtifactAgrees(leaf.abi, node.abi)
-
-  const targetFor = (circuit: CircuitId) => (circuit === "root" ? ROOT_TARGET : CHILD_TARGET)
+  assertArtifactAgrees((await load("leaf")).abi)
 
   return {
     async vk(circuit) {
@@ -121,16 +111,15 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
       if (cached) return cached
       const { backend } = await load(circuit)
       const started = Date.now()
-      const { vkAsFields, vkHash } = await backend.generateRecursiveProofArtifacts(
-        new Uint8Array(0),
-        0,
-        { verifierTarget: targetFor(circuit) },
-      )
+      const { vkAsFields } = await backend.generateRecursiveProofArtifacts(new Uint8Array(0), 0, {
+        verifierTarget: LEAF_TARGET,
+      })
       if (vkAsFields.length !== VKEY_SIZE) {
         throw new Error(`${circuit} vk is ${vkAsFields.length} fields, expected ${VKEY_SIZE}`)
       }
-      log(`vk ${circuit}: ${vkHash} in ${Date.now() - started}ms`)
-      const key: VerificationKey = { fields: vkAsFields, hash: vkHash }
+      const hash = await keyCommitment(api, vkAsFields)
+      log(`vk ${circuit}: ${hash} in ${Date.now() - started}ms`)
+      const key: VerificationKey = { fields: vkAsFields, hash }
       keys.set(circuit, key)
       return key
     },
@@ -142,17 +131,17 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
       const executeMs = Date.now() - executeStart
 
       const proveStart = Date.now()
-      const proof = await backend.generateProof(witness, { verifierTarget: targetFor(circuit) })
+      const proof = await backend.generateProof(witness, { verifierTarget: LEAF_TARGET })
       const proveMs = Date.now() - proveStart
       log(`prove ${circuit}: execute ${executeMs}ms, prove ${proveMs}ms`)
 
       const proofFields = deflattenFields(proof.proof)
-      // A parent's `ChildProof.proof` is a fixed-length array, and bb refuses a mismatched pairing
-      // with `create_honk_recursion_constraints: ACIR proof size mismatch` from inside the node.
-      // Saying it here names the circuit that produced the wrong length.
-      if (circuit !== "root" && proofFields.length !== CHILD_PROOF_SIZE) {
+      // The escrow's `leaf_proofs` is a fixed-length array, and bb refuses a mismatched pairing with
+      // `create_honk_recursion_constraints: ACIR proof size mismatch` from inside it. Saying it here
+      // names the circuit that produced the wrong length.
+      if (proofFields.length !== LEAF_PROOF_SIZE) {
         throw new Error(
-          `${circuit} proof is ${proofFields.length} fields, expected ${CHILD_PROOF_SIZE}`,
+          `${circuit} proof is ${proofFields.length} fields, expected ${LEAF_PROOF_SIZE}`,
         )
       }
 
@@ -163,7 +152,7 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
       const { backend } = await load(circuit)
       return backend.verifyProof(
         { proof: flattenFields(proof.proofFields), publicInputs: proof.publicInputs },
-        { verifierTarget: targetFor(circuit) },
+        { verifierTarget: LEAF_TARGET },
       )
     },
 

@@ -37,3 +37,22 @@ export function flattenFields(fields: readonly string[]): Uint8Array {
   })
   return out
 }
+
+/** Just enough of `Barretenberg` to hash. Kept structural so this file pulls in no backend. */
+interface Poseidon2 {
+  poseidon2Hash(command: { inputs: Uint8Array[] }): Promise<{ hash: Uint8Array }>
+}
+
+/**
+ * `invoice_claim::recursion::commit` over a verification key — what the escrow's proof-tier
+ * registry admits.
+ *
+ * Not the hash bb hands back beside a recursive proof. The Honk recursion constraint carries that
+ * one and never reads it, so admitting it would constrain nothing; the escrow recomputes this
+ * Poseidon2 in-circuit over the key it actually verifies against.
+ */
+export async function keyCommitment(api: Poseidon2, vkFields: readonly string[]): Promise<string> {
+  const inputs = vkFields.map((field) => flattenFields([field]))
+  const { hash } = await api.poseidon2Hash({ inputs })
+  return toField(`0x${[...hash].map((b) => b.toString(16).padStart(2, "0")).join("")}`)
+}

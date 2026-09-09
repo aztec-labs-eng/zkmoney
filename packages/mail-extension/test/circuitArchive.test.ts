@@ -2,7 +2,7 @@
  * The committed circuits against the ones on this machine.
  *
  * The archive is what a checkout without a matching nargo builds from, so it is the circuit most
- * people will prove against. A recompile that was not packed leaves it describing an older tree,
+ * people will prove against. A recompile that was not packed leaves it describing older leaves,
  * and nothing downstream would say so: a proof would be produced, verify, and be about the wrong
  * constraints. `pnpm build:circuits` compiles and packs together; this is what notices when
  * something else did not.
@@ -35,7 +35,7 @@ describe("the committed circuits", () => {
   it("publish the claim this package mirrors", () => {
     // The drift that cost a day: HALO_FWD and the claim width moved in the circuit and not here,
     // and every leaf witness was refused before proving started.
-    for (const c of ["leaf", "leafFinal", "node"] as TreeCircuit[]) {
+    for (const c of circuits) {
       const fields = archived(c).abi?.return_type?.abi_type?.fields
       expect(fields, `${c} returns a struct`).toBeDefined()
       const flat = fields.reduce(
@@ -52,26 +52,14 @@ describe("the committed circuits", () => {
     }
   })
 
-  it("read the payout destination off the tree, never off the prover", () => {
-    // The destination used to arrive as a root parameter, which made "the escrow paid the account
-    // the invoice named" mean "the account the prover named". It now reaches the root only inside
-    // the folded claim, so a parameter reappearing here is that hole reopening.
-    const root = archived("root")
-    const parameters = (root.abi?.parameters ?? []).map((p: { name: string }) => p.name)
-    expect(parameters).toEqual(["now", "tree", "tree_proof", "dkim_witness", "candidates"])
-
-    const published = (root.abi?.return_type?.abi_type?.fields ?? []).map(
-      (f: { name: string }) => f.name,
-    )
-    expect(published).toEqual([
-      "payee_domain_hash",
-      "amount",
-      "currency",
-      "reference",
-      "nullifier",
-      "signer_key_hash",
-      "iban_hash",
-    ])
+  it("take their bytes from one witness and nothing else", () => {
+    // A leaf's only source of bytes is its window. A second byte-shaped parameter would be bytes
+    // the escrow's seam rules never check, which is how a chunk comes to read what the body does
+    // not contain.
+    for (const c of circuits) {
+      const parameters = (archived(c).abi?.parameters ?? []).map((p: { name: string }) => p.name)
+      expect(parameters, `${c} parameters`).toEqual(["witness"])
+    }
   })
 
   it("match what nargo last compiled, where a compiled copy exists", () => {

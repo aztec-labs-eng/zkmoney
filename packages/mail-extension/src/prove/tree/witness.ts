@@ -1,19 +1,19 @@
-/** Witnesses for the three tree circuits, in the shape `abiEncode` takes. */
+/** Witnesses for the two leaf circuits, and the arguments the escrow's deposit takes. */
 
-import { type RangeClaim, toInputMap } from "./claim"
-import { CAND_CHAIN_SEED, INFLATE_BIT_START, MAX_CANDIDATES, REF_STATE_FIELDS } from "./constants"
+import { type RangeClaim, toPublicInputs } from "./claim"
+import {
+  CAND_CHAIN_SEED,
+  CAND_RECORD_FIELDS,
+  INFLATE_BIT_START,
+  MAX_CANDIDATES,
+  MAX_INVOICE_LEAVES,
+  REF_STATE_FIELDS,
+} from "./constants"
 import { toField, ZERO_FIELD } from "./field"
-import type { InputMap } from "./port"
+import type { InputMap, VerificationKey } from "./port"
 import type { ChunkPlan } from "./plan"
 
-/** The three key hashes every claim carries up the tree, and the root pins at the top. */
-export interface KeySet {
-  leaf: string
-  finalLeaf: string
-  node: string
-}
-
-/** What the leftmost leaf starts from. The root asserts each of these is where the chain began. */
+/** What the leftmost leaf starts from. The escrow asserts each of these is where the chain began. */
 export const CHAIN_START = {
   candChain: toField(CAND_CHAIN_SEED),
   refState: new Array<string>(REF_STATE_FIELDS).fill(ZERO_FIELD),
@@ -27,7 +27,6 @@ export interface LeafInputs {
   candChainIn: string
   refStateIn: string[]
   inflateBitIn: number
-  keys: KeySet
 }
 
 export function leafInputMap(input: LeafInputs): InputMap {
@@ -41,65 +40,69 @@ export function leafInputMap(input: LeafInputs): InputMap {
       cand_chain_in: input.candChainIn,
       ref_state_in: input.refStateIn,
       inflate_bit_in: input.inflateBitIn,
-      leaf_vk_hash: input.keys.leaf,
-      final_leaf_vk_hash: input.keys.finalLeaf,
-      node_vk_hash: input.keys.node,
     },
   }
 }
 
-export interface ChildProof {
+/** One proved leaf, as the escrow takes it: the claim it published and the proof of it. */
+export interface LeafProof {
   claim: RangeClaim
   proofFields: string[]
-  vkey: string[]
-  vkeyHash: string
 }
-
-export function nodeInputMap(left: ChildProof, right: ChildProof): InputMap {
-  return {
-    left: toInputMap(left.claim),
-    left_proof: childProofMap(left),
-    right: toInputMap(right.claim),
-    right_proof: childProofMap(right),
-  }
-}
-
-const childProofMap = (child: ChildProof) => ({
-  vkey: child.vkey,
-  proof: child.proofFields,
-  vkey_hash: child.vkeyHash,
-})
 
 /**
- * Everything the root adds beyond the tree.
+ * Everything the escrow needs beyond the leaves.
  *
- * Both are other lanes' work — the DKIM witness is stubbed in `root/src/dkim_seam.nr` until
- * `zkEmail::dkim` is promoted out of its bin crate, and `candidates` is the list the leaves' chain
- * opens to. The shape is here so the orchestrator is complete when they land, not so it can run
- * today.
+ * Both are other lanes' work — the DKIM witness is stubbed in `invoice_escrow::dkim_seam` until
+ * `zkEmail::dkim` is promoted out of its bin crate, and `candidates` is the flat list the leaves'
+ * chain opens to.
  *
- * There is no payout destination here. The leaves read it out of the signed bytes and `fold`
- * merged their readings, so the root reduces `tree.dest` rather than taking a number from the
- * prover — which is the whole reason `invoice_destination` exists.
+ * There is no payout destination here and no amount. The leaves read both out of the signed bytes
+ * and the escrow's joins merged their readings, so neither is a number this side hands in.
  */
-export interface RootExtras {
+export interface InvoiceExtras {
   /** Seconds. The verifier's clock, which the DKIM key validity window is checked against. */
   now: number
-  dkimWitness: unknown
-  candidates: unknown[]
+  /** `DKIM_WITNESS_FIELDS` fields, `dkim_seam`'s layout. */
+  dkim: string[]
+  /** `MAX_CANDIDATES` records of `CAND_RECORD_FIELDS` fields, flattened. */
+  candidates: string[]
 }
 
-export function rootInputMap(tree: ChildProof, extras: RootExtras): InputMap {
-  // A fixed-length array in the ABI. The root replays only `tree.cand_count` of it and the rest
-  // must be the sealed sentinel, so a short list is an encoding error rather than a smaller set.
-  if (extras.candidates.length !== MAX_CANDIDATES) {
-    throw new Error(`root takes ${MAX_CANDIDATES} candidate slots, got ${extras.candidates.length}`)
+/**
+ * `PaylinkEmail::deposit_with_invoice`'s invoice arguments.
+ *
+ * Slots past the leaf count repeat the last leaf. Every slot costs a recursive verification whether
+ * it is counted or not, and repeating a leaf that already proved is the only padding that verifies.
+ */
+export function invoiceDepositArgs(
+  leaves: LeafProof[],
+  keys: { leaf: VerificationKey; leafFinal: VerificationKey },
+  extras: InvoiceExtras,
+): InputMap {
+  if (leaves.length === 0) throw new Error("an invoice has no leaf")
+  if (leaves.length > MAX_INVOICE_LEAVES) {
+    throw new Error(`${leaves.length} leaves; the escrow verifies ${MAX_INVOICE_LEAVES}`)
   }
+  if (extras.candidates.length !== MAX_CANDIDATES * CAND_RECORD_FIELDS) {
+    throw new Error(
+      `the escrow takes ${MAX_CANDIDATES} candidate slots of ${CAND_RECORD_FIELDS} fields`,
+    )
+  }
+
+  const padding = leaves[leaves.length - 1]
+  const slots = Array.from({ length: MAX_INVOICE_LEAVES }, (_, i) => leaves[i] ?? padding)
+
   return {
     now: extras.now,
-    tree: toInputMap(tree.claim),
-    tree_proof: childProofMap(tree),
-    dkim_witness: extras.dkimWitness,
+    leaf_vkey: keys.leaf.fields,
+    leaf_vkey_hash: keys.leaf.hash,
+    final_leaf_vkey: keys.leafFinal.fields,
+    final_leaf_vkey_hash: keys.leafFinal.hash,
+    leaf_claims: slots.map((slot) => toPublicInputs(slot.claim)),
+    leaf_proofs: slots.map((slot) => slot.proofFields),
+    leaf_count: leaves.length,
+    dkim: extras.dkim,
     candidates: extras.candidates,
   }
 }

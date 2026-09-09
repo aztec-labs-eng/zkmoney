@@ -10,8 +10,9 @@
 
 import { describe, expect, it } from "vitest"
 import { createNodePort } from "./nodePort"
+import { foldClaims } from "../../src/prove/tree/claim"
 import { CHUNK_BYTES } from "../../src/prove/tree/constants"
-import { proveTree } from "../../src/prove/tree/orchestrate"
+import { proveLeaves } from "../../src/prove/tree/orchestrate"
 
 const MINUTES = 60_000
 
@@ -40,12 +41,12 @@ describe("a figure straddling a chunk boundary", () => {
       // different, smaller, still-valid `£1,234.56`, per `amount_in`'s documented backtrack.
       const port = await createNodePort()
       try {
-        const report = await proveTree(bodyWithFigure(CHUNK_BYTES - 6), port, {})
-        const leaves = report.timings.filter((step) => step.circuit.startsWith("leaf"))
-        expect(leaves.map((step) => step.claim.candCount)).toEqual([1, 0])
-        expect(report.top.claim.candCount).toBe(1)
+        const report = await proveLeaves(bodyWithFigure(CHUNK_BYTES - 6), port, {})
+        expect(report.leaves.map((leaf) => leaf.claim.candCount)).toEqual([1, 0])
+        const whole = foldClaims(report.leaves.map((leaf) => leaf.claim))
+        expect(whole.candCount).toBe(1)
         // The figure is worth more than the truncation a leaf without a halo would have matched.
-        expect(BigInt(report.top.claim.maxMinor)).toBe(123456789n)
+        expect(BigInt(whole.maxMinor)).toBe(123456789n)
       } finally {
         await port.dispose()
       }
@@ -61,11 +62,11 @@ describe("a figure straddling a chunk boundary", () => {
       // count as the straddling one above.
       const port = await createNodePort()
       try {
-        const report = await proveTree(bodyWithFigure(CHUNK_BYTES + 80), port, {})
-        const leaves = report.timings.filter((step) => step.circuit.startsWith("leaf"))
-        expect(leaves.map((step) => step.claim.candCount)).toEqual([0, 1])
-        expect(report.top.claim.candCount).toBe(1)
-        expect(BigInt(report.top.claim.maxMinor)).toBe(123456789n)
+        const report = await proveLeaves(bodyWithFigure(CHUNK_BYTES + 80), port, {})
+        expect(report.leaves.map((leaf) => leaf.claim.candCount)).toEqual([0, 1])
+        const whole = foldClaims(report.leaves.map((leaf) => leaf.claim))
+        expect(whole.candCount).toBe(1)
+        expect(BigInt(whole.maxMinor)).toBe(123456789n)
       } finally {
         await port.dispose()
       }

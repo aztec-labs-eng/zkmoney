@@ -48,11 +48,11 @@ window.invoiceProve = {
       onProgress: (p) => record(`${p.done}/${p.total} ${p.stage} ${p.label} ${p.ms}ms`),
     })
     return {
-      claim: report.top.claim,
-      proofFields: report.top.proofFields.length,
+      claim: report.leaves[report.leaves.length - 1].claim,
+      proofFields: report.leaves[0].proofFields.length,
       chunks: report.plan.chunks.length,
-      tasks: report.plan.tasks.length,
-      // The claims are dropped here: a claim is 50 fields and this crosses `page.evaluate`.
+      // The claims are dropped here: a claim is `CLAIM_FIELDS` wide and this crosses
+      // `page.evaluate`.
       timings: report.timings.map(({ claim, ...step }) => ({
         ...step,
         candCount: claim.candCount,

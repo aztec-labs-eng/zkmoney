@@ -20,13 +20,13 @@ import { readPdfText } from "../../src/invoice/pdfText"
 import { parseTrace, payoutOf, pdfParts, totalOf } from "../../src/invoice/total"
 import { DueRefused, ibanHash, pollDueWebhook } from "../../src/pay/dueWebhook"
 import { CHUNK_BYTES } from "../../src/prove/tree/constants"
-import { proveTree } from "../../src/prove/tree/orchestrate"
+import { foldClaims } from "../../src/prove/tree/claim"
+import { proveLeaves } from "../../src/prove/tree/orchestrate"
 import type { ProvingPort } from "../../src/prove/tree/port"
 import { DueUnavailable, openDueLeg, type DueLeg } from "./due.ts"
 import { finalizeDestination, type Destination } from "./join.ts"
 import type { DemoMessage } from "./message.ts"
 import { provePayout } from "./payout.ts"
-import { attemptRoot } from "./root.ts"
 import { hex, kib, Run, secs, type Pin } from "./report.ts"
 
 /** What each step is pinned to do today. `ANY` is for a message the harness did not build. */
@@ -190,7 +190,7 @@ async function drive(
   const tree = await run.step("the tree", pins.tree, async () => {
     const body = new Uint8Array(signature.canonical)
     run.say("plan", `${body.length} bytes, ${Math.ceil(body.length / CHUNK_BYTES)} chunk(s)`)
-    const report = await proveTree(body, port, {
+    const report = await proveLeaves(body, port, {
       onProgress: (p) => run.note(`${p.done}/${p.total} ${p.stage} ${p.label} in ${secs(p.ms)}`),
     })
     for (const step of report.timings) {
@@ -199,9 +199,9 @@ async function drive(
           ` prove ${secs(step.proveMs)} verify ${secs(step.verifyMs)}`,
       )
     }
-    const claim = report.top.claim
+    const claim = foldClaims(report.leaves.map((leaf) => leaf.claim))
     run.say(
-      "top claim",
+      "whole body",
       `chunks ${claim.chunkCount}, bytes ${claim.byteLen}, final ${claim.isFinal}`,
     )
     run.say("body digest", `matches SHA-256 over the ${body.length} signed bytes`)
@@ -209,7 +209,7 @@ async function drive(
       "figures",
       `${claim.candCount} candidate(s), largest ${decimal(BigInt(claim.maxMinor))}`,
     )
-    // `max_minor` is what the root's stubbed scorer publishes as the amount, so it is the figure
+    // `max_minor` is what the escrow's stubbed scorer publishes as the amount, so it is the figure
     // the demo would pay. Whether it is the one the reader offered is the thing to see.
     if (claim.candCount > 0) {
       const largest = BigInt(claim.maxMinor)
@@ -225,16 +225,15 @@ async function drive(
       "destination",
       destination.named ? `${destination.via} ${hex(destination.hash)}` : destination.refusal,
     )
-    // The third thing the root publishes, and the one nothing below it carries: a currency is a
-    // property of a candidate, and the records ride the chain as a commitment until the root opens
-    // it.
-    run.say("currency", "not on a claim: it rides in the candidate records the root replays")
+    // The third thing the escrow publishes, and the one no claim carries: a currency is a property
+    // of a candidate, and the records ride the chain as a commitment until the escrow opens it.
+    run.say("currency", "not on a claim: it rides in the candidate records the escrow replays")
     run.say("proving", secs(report.totalMs))
 
-    // The root is what publishes the amount, the currency and the destination hash together. It
-    // cannot today, and the refusal names the lane that has to close for it to.
-    const root = await attemptRoot(report.top, port, options.now)
-    run.say("root", root.proved ? "proved" : `refused: ${root.refusal}`)
+    // The escrow publishes the amount, the currency and the destination hash together, out of its
+    // own private function. It cannot today: `verify_dkim` and `score::pick` are placeholders.
+    const root = { proved: false as const, refusal: "the escrow's DKIM and scoring seams are stubs" }
+    run.say("escrow", `refused: ${root.refusal}`)
 
     if (claim.candCount === 0) {
       return {
