@@ -34,6 +34,18 @@ export interface RangeClaim {
   leafVkHash: string
   finalLeafVkHash: string
   nodeVkHash: string
+  /** `invoice_destination::DestState`, packed. Appended after the fifty, so no index moved. */
+  dest: DestState
+}
+
+/** Where a range says to pay, one slot per label that names a destination. */
+export interface DestState {
+  iban: string
+  ibanSplit: boolean
+  sort: string
+  sortSplit: boolean
+  account: string
+  accountSplit: boolean
 }
 
 export function fromPublicInputs(fields: readonly string[]): RangeClaim {
@@ -64,6 +76,14 @@ export function fromPublicInputs(fields: readonly string[]): RangeClaim {
     leafVkHash: toField(fields[47]),
     finalLeafVkHash: toField(fields[48]),
     nodeVkHash: toField(fields[49]),
+    dest: {
+      iban: toField(fields[50]),
+      ibanSplit: fieldToBool(fields[51]),
+      sort: toField(fields[52]),
+      sortSplit: fieldToBool(fields[53]),
+      account: toField(fields[54]),
+      accountSplit: fieldToBool(fields[55]),
+    },
   }
 }
 
@@ -96,6 +116,12 @@ export function toPublicInputs(claim: RangeClaim): string[] {
   out[47] = claim.leafVkHash
   out[48] = claim.finalLeafVkHash
   out[49] = claim.nodeVkHash
+  out[50] = claim.dest.iban
+  out[51] = toField(claim.dest.ibanSplit ? 1 : 0)
+  out[52] = claim.dest.sort
+  out[53] = toField(claim.dest.sortSplit ? 1 : 0)
+  out[54] = claim.dest.account
+  out[55] = toField(claim.dest.accountSplit ? 1 : 0)
   return out
 }
 
@@ -123,10 +149,18 @@ export function toInputMap(claim: RangeClaim): Record<string, unknown> {
     leaf_vk_hash: claim.leafVkHash,
     final_leaf_vk_hash: claim.finalLeafVkHash,
     node_vk_hash: claim.nodeVkHash,
+    dest: {
+      iban: claim.dest.iban,
+      iban_split: claim.dest.ibanSplit,
+      sort: claim.dest.sort,
+      sort_split: claim.dest.sortSplit,
+      account: claim.dest.account,
+      account_split: claim.dest.accountSplit,
+    },
   }
 }
 
-/** A claim read out of a proof and written back must be the same 50 fields. */
+/** A claim read out of a proof and written back must be the same fields, in the same order. */
 export function assertRoundTrip(fields: readonly string[]): RangeClaim {
   const claim = fromPublicInputs(fields)
   const back = toPublicInputs(claim)

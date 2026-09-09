@@ -101,16 +101,20 @@ describe("sha256", () => {
 describe("claim codec", () => {
   const fields = Array.from({ length: CLAIM_FIELDS }, (_, i) => `0x${(i + 1).toString(16)}`)
 
+  /** `is_final`, and `DestState`'s three split flags. A bool field cannot carry the index. */
+  const BOOLS = new Set([20, 51, 53, 55])
+
   it("round-trips every field position", () => {
-    // Positions 4..19 are u32 words and 20 is a bool, so the sample has to stay in range there.
-    const sample = fields.map((f, i) => (i === 20 ? "0x1" : f))
+    const sample = fields.map((f, i) => (BOOLS.has(i) ? "0x1" : f))
     const claim = fromPublicInputs(sample)
     expect(toPublicInputs(claim).map(BigInt)).toEqual(sample.map(BigInt))
     expect(assertRoundTrip(sample)).toEqual(claim)
   })
 
   it("refuses a claim of the wrong width", () => {
-    expect(() => fromPublicInputs(fields.slice(1))).toThrow(/49 public inputs/)
+    expect(() => fromPublicInputs(fields.slice(1))).toThrow(
+      new RegExp(`${CLAIM_FIELDS - 1} public inputs`),
+    )
   })
 })
 
