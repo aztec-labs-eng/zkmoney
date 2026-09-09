@@ -175,7 +175,10 @@ export async function buildWitness(
 
   return {
     now,
-    ibanHash: payout ? BigInt(ibanHash(payout.iban.value)) : 0n,
+    // A UK invoice prints a sort code and an account number and no IBAN, so there is nothing here
+    // to bind and the proof carries zero. Such a proof says what the total is and nothing about
+    // where it goes; binding that pair needs its own hash and its own circuit input.
+    ibanHash: payout?.iban ? BigInt(ibanHash(payout.iban.value)) : 0n,
     dkim: {
       header: chosen.preimage.bytes,
       signature: signatureLimbs(Buffer.from(chosen.sig.b, "base64")),
