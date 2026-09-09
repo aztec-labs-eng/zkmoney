@@ -9,7 +9,7 @@ module "waf" {
   count_mode            = var.waf_count_mode
   geo_blocked_countries = module.geo_policy.countries
   geo_blocked_regions   = module.geo_policy.regions
-  geo_enforce           = var.waf_geo_enforce
+  geo_enforce           = var.environment == "prod"
   rate_limit_per_5min   = var.waf_rate_limit_per_5min
   rate_limit_uri_regex  = "^/(api/|invite/)"
   rate_limit_additional_host_path = local.invite_enabled ? {

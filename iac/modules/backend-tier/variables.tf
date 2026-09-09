@@ -209,7 +209,6 @@ variable "web_wallet_waf_count_mode" {
 variable "web_wallet_geo_enforce" {
   description = "Block geo-policy matches on the wallet ACL instead of counting them."
   type        = bool
-  default     = false
 }
 
 variable "web_wallet_proxy_lambda_zip_path" {
