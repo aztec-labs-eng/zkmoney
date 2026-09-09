@@ -183,6 +183,15 @@ own `/domain/sign` replays the campaign's claim while it is in window
 (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
 shared credential is the link.
 
+**Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
+the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
+click posts the passkey's public key and the derived master-key candidate into it (`postMessage`,
+targeted at the wallet origin only) before opening the wallet, so the wallet enters without a second
+passkey prompt. The material never touches this origin's storage or the URL; a reloaded screen has
+none and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
+(`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
+without the page, or one built for another campaign, degrades to the deep link above. So does every WebKit browser (Safari, all of iOS): WebKit gives a cross-origin frame storage keyed on the top-level origin, so the wallet tab never sees the write. Accepted for now.
+
 ## Eligibility
 
 Private proof that a user controls a past zk.money address (category 1) or an Aztec token sale
@@ -452,7 +461,10 @@ endpoints carry Better Auth session auth of their own, so the gate is a pre-laun
 the site, not an access control, and hitting the API domain directly bypasses it by design.
 Local `pnpm dev` runs without the middleware, so nothing gates locally.
 
-Shared invite links stay reachable without credentials even while the gate is on
+Two things stay reachable without credentials while the gate is on. The wallet's admission check,
+`POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it
+cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and
+signature-authenticated. And shared invite links
 (`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
 `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card
 images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers

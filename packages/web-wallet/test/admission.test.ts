@@ -20,6 +20,40 @@ const { clearWalletIdentity, saveWalletIdentity } = await import(
 )
 
 const EOA = "0xE0A0000000000000000000000000000000000001"
+
+/** A tier with a campaign; the gate arms on its own flag, not on the URL. */
+const campaign = (admissionGate = true) => ({
+  campaignUrl: "https://launch.test.invalid",
+  campaignOrigin: "https://launch.test.invalid",
+  admissionGate,
+  rpId: "localhost",
+})
+
+/** The gate is a flag of its own: a campaign URL alone admits everyone, as with no campaign. */
+describe("admissionGateEnabled", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    current.mockReturnValue(null)
+    list.mockReturnValue([])
+  })
+
+  it("is off with a campaign URL and no flag: entry needs no grant", async () => {
+    getConfig.mockReturnValue(campaign(false))
+    const { admissionGateEnabled } = await import("../src/features/identity/admission")
+    expect(admissionGateEnabled()).toBe(false)
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(true)
+    expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
+  })
+
+  it("is on only with the flag", async () => {
+    getConfig.mockReturnValue(campaign(true))
+    const { admissionGateEnabled } = await import("../src/features/identity/admission")
+    expect(admissionGateEnabled()).toBe(true)
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(false)
+  })
+})
 const L2_A = `0x${"aa".repeat(32)}`
 const L2_B = `0x${"bb".repeat(32)}`
 
@@ -27,7 +61,7 @@ const L2_B = `0x${"bb".repeat(32)}`
 describe("admission cache identity pin", () => {
   beforeEach(() => {
     localStorage.clear()
-    getConfig.mockReturnValue({ campaignUrl: "https://launch.test.invalid", rpId: "localhost" })
+    getConfig.mockReturnValue(campaign())
     current.mockReturnValue(null)
     list.mockReturnValue([])
   })
@@ -103,7 +137,7 @@ describe("admission_checked instrumentation", () => {
     localStorage.clear()
     fireEvent.mockClear()
     showReportableError.mockClear()
-    getConfig.mockReturnValue({ campaignUrl: "https://launch.test.invalid", rpId: "localhost" })
+    getConfig.mockReturnValue(campaign())
     current.mockReturnValue(null)
     list.mockReturnValue([])
   })

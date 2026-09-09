@@ -357,6 +357,10 @@ jobs:
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          # Staging must name its campaign; production is exempt until the campaign has a prod
+          # alias (see deploy-web-wallet.yml).
+          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          CAMPAIGN_REQUIRED: ${{ inputs.target != 'prod' }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
@@ -368,6 +372,9 @@ jobs:
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
+          if [ "$CAMPAIGN_REQUIRED" = true ] && [ -z "$V_CAMPAIGN" ]; then
+            missing="$missing WEB_WALLET_CAMPAIGN_URL"
+          fi
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
 
       - uses: actions/checkout@v4
@@ -422,7 +429,18 @@ jobs:
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # The launch campaign (see deploy-web-wallet.yml): a repository variable production would
+          # inherit, so staging only.
+          VITE_CAMPAIGN_URL: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
         run: pnpm --filter @obsidion/web-wallet build
+
+      - name: Assert the campaign origin reached the bridge page
+        env:
+          V_CAMPAIGN: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
+        run: |
+          [ -n "$V_CAMPAIGN" ] || exit 0
+          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
+          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:

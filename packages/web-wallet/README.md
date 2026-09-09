@@ -195,7 +195,7 @@ The CDN implements the serving contract (spelled out in
 `SharedArrayBuffer` → multithreaded bb.js proving; dev/preview get the same pair from
 `vite.config.ts`), the SPA rewrite in a viewer-request CloudFront Function for extension-less
 non-`/assets/` paths only (a missing asset 404s — `index.html` served where `sqlite3.wasm` was
-expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
+expected hangs the PXE boot), no CSP except `frame-ancestors` on `/bridge.html` alone, and per-file-class cache headers set at upload by
 `.github/scripts/web-wallet-publish.sh`.
 
 Every build writes `dist/build-target.json`: the profile pair it was built against and, under
@@ -219,7 +219,8 @@ no proxy.
 ### Who can see the deployment
 
 The whole site — SPA, assets and the `/svc/*` behaviors — sits behind HTTP basic auth in the same
-viewer-request function. The credential lives in the distribution's CloudFront KeyValueStore (key
+viewer-request function, with one exception: `/bridge.html` on the canonical host, the page the
+launch campaign frames, which a frame could never answer a challenge for. The credential lives in the distribution's CloudFront KeyValueStore (key
 `basic-auth`, value `Basic <base64(user:pass)>`; write it with
 `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the
@@ -242,10 +243,13 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key  |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | `https://account.staging.zk.money`                                                                                              |
-| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `wallet.staging.zk.money` — MUST be the CDN alias or a registrable-domain suffix of it (e.g. `staging.zk.money`, which shares passkeys with PR previews); passkeys bind to it permanently |
+| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `staging.zk.money` — MUST be the CDN alias or a registrable-domain suffix of it (`staging.zk.money` shares passkeys with PR previews and with the launch campaign, whose `STAGING_PASSKEY_RP_ID` must equal it); passkeys bind to it permanently |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
+| `WEB_WALLET_CAMPAIGN_URL`                | var    | `VITE_CAMPAIGN_URL`                | `https://launch.staging.zk.money` — the launch campaign: its admission verify call, the hand-off anchor tier, and the one origin `bridge.html` accepts hand-off material from. Its origin must equal the tier's `web_wallet_campaign_origin` in `iac/deployment/environment.tf`. Unset on production until the campaign's prod alias exists |
+
+`VITE_ADMISSION_GATE` is not a deploy setting: the admission gate stays off on every tier until the owner arms it, and a build that sets it to `true` refuses to start without an https `VITE_CAMPAIGN_URL`. For a local campaign pair run the wallet with `VITE_CAMPAIGN_URL=http://localhost:3000`: `pnpm dev` and `pnpm preview` then serve `/bridge.html` with `frame-ancestors http://localhost:3000`, and `pnpm build` emits it as one self-contained file (`scripts/assert-bridge-standalone.mjs` fails the build otherwise). Rehearse the basic-auth exemption with `pnpm build && pnpm preview`: only the built page is exempt as one file, while `pnpm dev` still serves its module behind the gate. `pnpm test:e2e:handoff-bridge` drives the frame from a stub campaign page in Chromium and WebKit. WebKit (Safari, and every browser on iPhone and iPad) keys a cross-origin frame's storage on the exact top-level origin rather than the site, so there the frame's write never reaches the wallet tab and the hand-off falls back to the passkey ceremony; the fast path serves Chromium and Firefox. Accepted: Safari-on-Mac signups are rare enough, and an iPhone's second read is one native tap.
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
 (`resolvePredicateConfig` arms key-less on hash+chain). `VITE_ZKMONEY_API_URL` is pinned to
@@ -296,7 +300,8 @@ dialed at the manifest's own `enclaveUrl`, and test mode fails closed off sandbo
 variables exist — the oxide pointer comes solely from the resolved profile version.
 
 
-Only the CDN alias can onboard. `rpId` has to equal the origin's host, so the raw
+Only the CDN alias can onboard. `rpId` has to be the origin's host or a registrable-domain suffix of
+it (staging uses `staging.zk.money`, shared with the previews and the launch campaign), so the raw
 `*.cloudfront.net` domain fails WebAuthn — and account-service holds exactly ONE
 `OXIDE_ACCOUNT_X_REDIRECT_URI`, so whichever origin owns it is the only one where X sign-in
 completes. Pointing it at the deployed wallet takes local `:5173` out of service, and vice versa;
@@ -311,8 +316,12 @@ deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml
 `deploy-web-wallet-preview.yml` publishes over `workflow_run`). `cleanup-previews.yml` runs daily at 23:55 UTC and removes entire wallet and campaign preview prefixes whose newest S3 object is older than three days, regardless of PR state or labels. It waits behind an active publish for the same preview and rechecks the age before deleting. Rebuilding refreshes the three-day window; the existing 14-day S3 lifecycle remains a fallback. The RP ID is the preview zone (`staging.zk.money`), a
 registrable-domain suffix of every preview host, so one passkey and its account work across all
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
-keeps its own `wallet.staging.zk.money` RP, so its passkeys don't cross into previews unless ops
-also points `WEB_WALLET_PASSKEY_RP_ID` at the zone. X sign-in stays bound to the canonical origin. Google email-claim sign-in uses the bundled Web client ID and requires the exact preview callback URL (`https://wallet-pr-<n>.staging.zk.money/auth/google/callback`) to be registered on that OAuth client; [Google does not allow wildcard redirect URIs](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#redirect-uri-validation). A
+bakes the same `staging.zk.money` (the repository variable), so a passkey made on staging, on a
+preview, or on the launch campaign is one credential everywhere under that zone; production bakes
+its exact alias `wallet.zk.money`. X sign-in stays bound to the canonical origin. Google
+email-claim sign-in uses the bundled Web client ID and requires the exact preview callback URL
+(`https://wallet-pr-<n>.staging.zk.money/auth/google/callback`) to be registered on that OAuth
+client; [Google does not allow wildcard redirect URIs](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#redirect-uri-validation). A
 PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
 label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may

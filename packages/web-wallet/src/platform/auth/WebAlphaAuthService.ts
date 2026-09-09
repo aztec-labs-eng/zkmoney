@@ -20,6 +20,7 @@ import {
   writeCachedMsk,
   type CachedMsk,
 } from "../storage/activeStorage"
+import type { HandoffMaterial } from "../storage/handoffMaterial"
 import {
   type AlphaAuthProvider,
   type AlphaAuthService,
@@ -681,6 +682,40 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
     const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
     return this.recovered(assertion, candidates, pubkey, presigned, record)
+  }
+
+  /**
+   * A recovery result from material the campaign bridge left, with no ceremony: the candidates
+   * the campaign evaluated, a provider for its passkey, and this browser's own record as the
+   * first anchor when it has one. A record for the credential that names another key is the
+   * rotated-credential refusal, the same as after a ceremony. The anchors decide, as always.
+   */
+  async recoverFromHandoffMaterial(material: HandoffMaterial): Promise<RecoverPasskeyResult> {
+    const record = await this.rootRecord(material.credentialId)
+    if (record && !sameHex(record.pubkey, material.pubkeyHex)) throw new RotatedCredentialError()
+    const candidates: RecoverPasskeyResult["candidates"] = {}
+    for (const slot of ["first", "second"] as const) {
+      const hex = material.candidates[slot]
+      if (!hex) continue
+      try {
+        candidates[slot] = Fr.fromHexString(hex)
+      } catch {
+        // A candidate that is not a field element is no candidate.
+      }
+    }
+    if (!candidates.first && !candidates.second) throw new NoPrfError()
+    const pubkey = material.pubkeyHex.replace(/^0x/i, "").toLowerCase()
+    return {
+      authProvider: this.providerFor({ credentialId: material.credentialId, pubkeyHex: pubkey }),
+      credentialId: material.credentialId,
+      pubkey,
+      candidates,
+      preferredSlot: record?.prfSlot ?? "first",
+      hasPersistedSlot: false,
+      candidateSource: "webauthn",
+      expectedAddress: record?.l2Address,
+      authenticatorType: record?.authenticatorType ?? "platform",
+    }
   }
 
   /**

@@ -28,7 +28,12 @@ export default defineConfig({
   // worker Playwright otherwise runs files alphabetically, and "preflight" sorts after most of them.
   projects: [
     { name: "preflight", testMatch: /preflight\/.*\.spec\.ts/ },
-    { name: "wallet", testIgnore: /preflight\//, dependencies: ["preflight"] },
+    // The hand-off bridge has its own config (playwright.bridge.config.ts): two origins, no sandbox.
+    {
+      name: "wallet",
+      testIgnore: [/preflight\//, /handoff-bridge\//],
+      dependencies: ["preflight"],
+    },
   ],
   timeout: 600_000,
   expect: { timeout: 30_000 },
@@ -58,7 +63,7 @@ export default defineConfig({
   },
   webServer: {
     command: `pnpm build && pnpm preview --port ${PORT} --strictPort`,
-    // Fake ingest origin baked into the build so onboarding/consent.spec.ts can observe
+    // Fake ingest origin baked into the build so analytics.spec.ts can observe
     // fireEvent's POSTs via route interception. Nothing listens on it: specs
     // that never grant consent send nothing, and a stray send fails silently.
     // Short EMAIL claim window so paylink.spec.ts can wait out expiry and
@@ -70,7 +75,6 @@ export default defineConfig({
     // gone before Cancel can be offered. It stays strictly below the email window
     // (creation rejects otherwise). paylink.spec.ts mirrors both numbers.
     env: {
-      VITE_METRICS_ENVIRONMENT: "staging",
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
       // Product specs drive Chromium's virtual authenticators, which the hybrid hint is for
       // steering a real sheet away from; the preflight spec exercises the hint on its own.

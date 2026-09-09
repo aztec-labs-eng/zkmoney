@@ -72,9 +72,9 @@ export function clearAdmission(): void {
   localStorage.removeItem(STORAGE_KEY)
 }
 
-/** The admission gate is on only where a campaign exists to answer it. */
+/** The admission gate arms on its own flag; the config refuses the flag without a campaign to ask. */
 export function admissionGateEnabled(): boolean {
-  return Boolean(getConfig().campaignUrl)
+  return getConfig().admissionGate
 }
 
 /**

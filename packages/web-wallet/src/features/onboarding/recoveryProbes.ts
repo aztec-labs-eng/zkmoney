@@ -11,7 +11,7 @@ import {
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "../../platform/auth/passkeyErrors"
-import { admissionGateEnabled, verifyAdmission } from "../identity/admission"
+import { verifyAdmission } from "../identity/admission"
 
 /**
  * The anchors a browser that has never held an account can ask. There is one: the L1 Registry
@@ -51,10 +51,13 @@ export function campaignCandidateProbe(verify = verifyAdmission): CandidateProbe
   }
 }
 
-/** The hand-off's anchors: the Registry, then the campaign's signup record while a campaign exists. */
+/**
+ * The hand-off's anchors: the Registry, then the campaign's signup record wherever a campaign is
+ * configured, whether or not its admission gate is armed.
+ */
 export async function handoffAnchorTiers(config: WebWalletConfig): Promise<AnchorTier[]> {
   const tiers = await recoveryAnchorTiers(config)
-  if (admissionGateEnabled()) tiers.push({ name: "campaign", probes: [campaignCandidateProbe()] })
+  if (config.campaignUrl) tiers.push({ name: "campaign", probes: [campaignCandidateProbe()] })
   return tiers
 }
 

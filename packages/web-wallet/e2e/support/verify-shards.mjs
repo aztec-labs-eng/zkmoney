@@ -25,9 +25,10 @@ function specsUnder(dir, prefix = "") {
 
 /**
  * Specs the sharded config never runs: `preflight/` is a project dependency that Playwright runs
- * ahead of every shard's own specs, so a shard must not claim it as work of its own.
+ * ahead of every shard's own specs, so a shard must not claim it as work of its own, and
+ * `handoff-bridge/` belongs to playwright.bridge.config.ts, which needs two origins and no sandbox.
  */
-const NOT_SHARDED = [/^preflight\//]
+const NOT_SHARDED = [/^preflight\//, /^handoff-bridge\//]
 
 const specs = specsUnder(root).filter((s) => !NOT_SHARDED.some((re) => re.test(s)))
 

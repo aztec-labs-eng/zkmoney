@@ -5,14 +5,16 @@
  * `siwe` plugin, over a locally-held secp256k1 key rather than an injected wallet) and produces the
  * signer `reserveName` uses to call the claim server.
  *
- * The MSK lives in memory only, mirroring the wallet's own "no at-rest MSK" model: nothing about the
- * identity is persisted. Which ceremony runs is the user's explicit choice, as in the wallet's
- * onboarding: "Create account" always mints a new passkey, "Enter with your passkey" asserts a
- * discoverable one under the shared rpId (so a wallet-created passkey enters too).
+ * The MSK lives in memory only: nothing about the identity is persisted on this origin. The one
+ * place it travels is the hand-off bridge (`walletBridge.ts`), which posts it into the wallet
+ * origin's own frame on the user's hand-off click. Which ceremony runs is the user's explicit
+ * choice, as in the wallet's onboarding: "Create account" always mints a new passkey, "Enter with
+ * your passkey" asserts a discoverable one under the shared rpId (so a wallet-created passkey
+ * enters too).
  */
 
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
-import { bytesToHex } from "viem"
+import { bytesToHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { BrowserPasskeyCeremony, type PasskeyCeremony } from "./passkeyCeremony"
 import type { PasskeyHint } from "./handoff"
@@ -37,7 +39,7 @@ import {
  * decision (see `IdentityEntry`). */
 const PASSKEY_HINT_KEY = "lcw.passkey-hint"
 
-function rpId(): string {
+export function rpId(): string {
   // Byte-for-byte the wallet's own rule (`VITE_PASSKEY_RP_ID ?? "localhost"`, web-wallet config/env).
   // The passkey MUST share the wallet's rpId so the wallet re-derives the same credential: "localhost"
   // in dev (rpId ignores the port, so a :3000 credential works on the wallet's :5173), and deploys
@@ -46,7 +48,7 @@ function rpId(): string {
   // suffix of both origins, so no related-origins document is involved). NEVER
   // window.location.hostname (the campaign subdomain), which would bind the credential to a host the
   // wallet can't assert against.
-  return import.meta.env.VITE_PASSKEY_RP_ID || "localhost"
+  return import.meta.env.VITE_PASSKEY_RP_ID ?? "localhost"
 }
 
 export interface CampaignIdentity {
@@ -55,6 +57,11 @@ export interface CampaignIdentity {
    * (`signMessage`, EIP-191) alike. */
   bootstrap: Pick<PrivateKeyAccount, "address" | "sign" | "signMessage">
   passkey: PasskeyHint
+  /** The master-key candidates this ceremony derived, by PRF slot, as the wallet's bridge takes
+   * them. The campaign evaluates the first slot only. */
+  candidates: { first?: Hex; second?: Hex }
+  /** When the ceremony ran, epoch ms: the wallet bounds the hand-off material's age from it. */
+  derivedAt: number
 }
 
 function storedPasskeyHint(): PasskeyHint | null {
@@ -81,6 +88,11 @@ export function passkeyHandoffHint(): PasskeyHint | null {
 
 let cached: CampaignIdentity | undefined
 let ceremony: PasskeyCeremony = new BrowserPasskeyCeremony()
+
+/** The identity this page derived, if it has: a reloaded page has none. */
+export function currentCampaignIdentity(): CampaignIdentity | undefined {
+  return cached
+}
 
 /** Test-only seam: inject a fake ceremony instead of touching `navigator.credentials`. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
@@ -149,7 +161,13 @@ export async function ensureCampaignIdentity(
   const msk = deriveCampaignMsk(prfFirst)
   const bootstrap = deriveCampaignBootstrapKey(msk)
   storePasskeyHint(passkey)
-  cached = { address: bootstrap.address, bootstrap, passkey }
+  cached = {
+    address: bootstrap.address,
+    bootstrap,
+    passkey,
+    candidates: { first: msk },
+    derivedAt: Date.now(),
+  }
   return cached
 }
 

@@ -67,12 +67,24 @@ resource "aws_cloudfront_key_value_store" "auth" {
   comment = "basic-auth credential for ${var.bucket_name}"
 }
 
+# Rendered with the canonical hostname so the one basic-auth exemption (/bridge.html for the
+# campaign's frame) applies on that host alone; with no campaign origin the hostname is empty and
+# nothing is exempt. function/viewer-request.test.mjs exercises the rendered function.
 resource "aws_cloudfront_function" "viewer_request" {
-  name                         = "${var.bucket_name}-viewer-request"
-  runtime                      = "cloudfront-js-2.0"
-  publish                      = true
-  code                         = file("${path.module}/function/viewer-request.js")
+  name    = "${var.bucket_name}-viewer-request"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code = templatefile("${path.module}/function/viewer-request.js", {
+    canonical_hostname = local.canonical_hostname
+  })
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
+
+  lifecycle {
+    precondition {
+      condition     = var.campaign_origin == null || length(var.aliases) == 1
+      error_message = "campaign_origin needs exactly one alias: the basic-auth exemption for /bridge.html is keyed on the canonical hostname."
+    }
+  }
 }
 
 # ─── /svc/* proxy Lambda ─────────────────────────────────────────────────────
@@ -122,7 +134,17 @@ resource "aws_lambda_permission" "svc_proxy_url" {
 # ─── Response headers ────────────────────────────────────────────────────────
 
 # COOP+COEP enable SharedArrayBuffer → threaded bb.js proving; they must be on EVERY response,
-# including the SPA fallback. Deliberately no CSP — a strict one bricks wasm proving.
+# including the SPA fallback. Deliberately no CSP — a strict one bricks wasm proving. The one
+# exception is the bridge policy below: /bridge.html carries `frame-ancestors <campaign origin>`
+# in place of DENY, and nothing else.
+locals {
+  isolation_headers = {
+    "Cross-Origin-Opener-Policy"   = "same-origin"
+    "Cross-Origin-Embedder-Policy" = "require-corp"
+    "Permissions-Policy"           = "camera=(), microphone=(), geolocation=(), payment=()"
+  }
+}
+
 resource "aws_cloudfront_response_headers_policy" "security" {
   name    = "${var.bucket_name}-headers"
   comment = "cross-origin isolation + security headers for ${var.bucket_name}"
@@ -140,20 +162,51 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   }
 
   custom_headers_config {
-    items {
-      header   = "Cross-Origin-Opener-Policy"
-      value    = "same-origin"
-      override = true
+    dynamic "items" {
+      for_each = local.isolation_headers
+      content {
+        header   = items.key
+        value    = items.value
+        override = true
+      }
     }
-    items {
-      header   = "Cross-Origin-Embedder-Policy"
-      value    = "require-corp"
-      override = true
+  }
+}
+
+# The bridge page the launch campaign frames: the same headers as `security` minus DENY, plus the
+# single CSP directive that names the campaign as its one allowed framer. Created only with a
+# campaign origin, and attached only to the /bridge.html behavior of the canonical distribution.
+resource "aws_cloudfront_response_headers_policy" "bridge" {
+  count = var.campaign_origin == null ? 0 : 1
+
+  name    = "${var.bucket_name}-bridge-headers"
+  comment = "frame-ancestors for the campaign hand-off bridge on ${var.bucket_name}"
+
+  security_headers_config {
+    content_type_options { override = true }
+    referrer_policy {
+      referrer_policy = "no-referrer"
+      override        = true
     }
+    content_security_policy {
+      content_security_policy = "frame-ancestors ${var.campaign_origin}"
+      override                = true
+    }
+  }
+
+  custom_headers_config {
     items {
       header   = "Permissions-Policy"
       value    = "camera=(self), microphone=(), geolocation=(), payment=()"
       override = true
+    }
+    dynamic "items" {
+      for_each = local.isolation_headers
+      content {
+        header   = items.key
+        value    = items.value
+        override = true
+      }
     }
   }
 }
@@ -180,6 +233,8 @@ locals {
   proxy_origin_id = "svc-proxy"
   # https://<id>.lambda-url.<region>.on.aws/ -> hostname
   proxy_domain = replace(replace(aws_lambda_function_url.svc_proxy.function_url, "https://", ""), "/", "")
+  # The one host /bridge.html is served ungated on; empty when there is no campaign to frame it.
+  canonical_hostname = var.campaign_origin == null || length(var.aliases) != 1 ? "" : var.aliases[0]
 }
 
 resource "aws_cloudfront_distribution" "this" {
@@ -252,6 +307,29 @@ resource "aws_cloudfront_distribution" "this" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+  }
+
+  # The campaign hand-off bridge: the same S3 object serving as everything else, with the framing
+  # policy in place of DENY. The viewer-request function still runs, so a preview host is still
+  # prefixed and every other host still gated. Absent without a campaign origin.
+  dynamic "ordered_cache_behavior" {
+    for_each = var.campaign_origin == null ? [] : ["/bridge.html"]
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+      cached_methods         = ["GET", "HEAD"]
+      target_origin_id       = local.s3_origin_id
+      viewer_protocol_policy = "redirect-to-https"
+      compress               = true
+
+      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.bridge[0].id
+
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.viewer_request.arn
+      }
     }
   }
 
