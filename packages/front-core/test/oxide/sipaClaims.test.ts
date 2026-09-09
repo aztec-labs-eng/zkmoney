@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   readFundingTransfers: vi.fn(),
   readSipaFundingStatus: vi.fn(),
   readDepositFee: vi.fn(),
+  readDepositSIPAImplementation: vi.fn(),
+  readRegistrationSIPAImplementation: vi.fn(),
   computeStealthRecipientHash: vi.fn(),
   deriveRecoveryAddress: vi.fn(),
   computeSIPAAddress: vi.fn(),
@@ -27,6 +29,8 @@ vi.mock("@obsidion/sdk", () => ({
   readFundingTransfers: mocks.readFundingTransfers,
   readSipaFundingStatus: mocks.readSipaFundingStatus,
   readDepositFee: mocks.readDepositFee,
+  readDepositSIPAImplementation: mocks.readDepositSIPAImplementation,
+  readRegistrationSIPAImplementation: mocks.readRegistrationSIPAImplementation,
 }))
 vi.mock("../../src/core/services/deposits/sipa/sipaAddress", () => ({
   computeSIPAAddress: mocks.computeSIPAAddress,
@@ -52,6 +56,8 @@ const SIPA_B = "0xcccccccccccccccccccccccccccccccccccccccc" as Address
 const SIPA_C = "0xdddddddddddddddddddddddddddddddddddddddd" as Address
 /** Stand-in for the sdk's TX_AMOUNT_CAP — the sdk is mocked, so the funding read decides its own. */
 const CAP = 1_000n
+/** The rollup version's blessed deposit implementation, as the factory pointer reports it. */
+const IMPLEMENTATION = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address
 /** L1 head every run is bounded by — the block a completed scan persists. */
 const HEAD = 11_390_182n
 const RECIPIENT_HEX = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
@@ -61,7 +67,6 @@ const TUPLE = {
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   sipaFactory: "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2",
   pool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
-  depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3",
   portal: "0x7992CD55908B19b60bc46926dEb9B1f1DFb6E0A9",
   rollupVersion: "4127419662",
 } as unknown as OxideEnvTuple
@@ -116,10 +121,7 @@ function makeStore() {
 function makeDeps(store = makeStore()) {
   const tokenService = { claimSweptDeposit: vi.fn(async () => undefined) }
   const deps = {
-    // Only SIPAFactory.depositSIPAImplementation() is read directly off the client (computeSIPAAddress
-    // is mocked), so a single readContract stub satisfies the derivation input.
     publicClient: {
-      readContract: vi.fn(async () => "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4"),
       getBlockNumber: vi.fn(async () => HEAD),
     } as never,
     node: {} as never,
@@ -160,6 +162,7 @@ beforeEach(() => {
   mocks.isL1ToL2MessageReady.mockResolvedValue(true)
   mocks.readDepositMessageKey.mockResolvedValue(fr(`0x${"0a".repeat(32)}`))
   mocks.readDepositFee.mockResolvedValue(100n)
+  mocks.readDepositSIPAImplementation.mockResolvedValue(IMPLEMENTATION)
   mocks.readFundingTransfers.mockResolvedValue([])
 })
 
@@ -437,7 +440,7 @@ describe("syncSipaDeposits", () => {
 
   it("fails fast on a staging-shaped tuple (no SIPA surface)", async () => {
     const { deps } = makeDeps()
-    const tuple = { ...TUPLE, pool: undefined } as unknown as OxideEnvTuple
+    const tuple = { ...TUPLE, sipaFactory: undefined } as unknown as OxideEnvTuple
     await expect(syncSipaDeposits({ ...deps, tuple })).rejects.toThrow(/SIPA surface/)
   })
 
@@ -886,5 +889,40 @@ describe("syncSipaDeposits funding attribution", () => {
     expect(result).toMatchObject({ claimed: 1, failed: 0 })
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed" })
+  })
+})
+
+describe("deposit-implementation memo", () => {
+  /** Distinct factory per case: the memo is module-level and keyed by factory + rollup version. */
+  const withFactory = (sipaFactory: string) => ({ ...TUPLE, sipaFactory }) as OxideEnvTuple
+
+  it("re-reads after a failed read instead of serving the rejection forever", async () => {
+    const first = makeDeps()
+    first.deps.tuple = withFactory("0x1111111111111111111111111111111111111111")
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readDepositSIPAImplementation.mockRejectedValueOnce(new Error("rpc down"))
+
+    await expect(syncSipaDeposits(first.deps)).rejects.toThrow("rpc down")
+
+    const second = makeDeps()
+    second.deps.tuple = first.deps.tuple
+    await expect(syncSipaDeposits(second.deps)).resolves.toMatchObject({ discovered: 1 })
+    expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads once per factory + rollup version across syncs", async () => {
+    const tuple = withFactory("0x2222222222222222222222222222222222222222")
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+
+    const first = makeDeps()
+    first.deps.tuple = tuple
+    await syncSipaDeposits(first.deps)
+    const second = makeDeps()
+    second.deps.tuple = tuple
+    await syncSipaDeposits(second.deps)
+
+    expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(1)
   })
 })

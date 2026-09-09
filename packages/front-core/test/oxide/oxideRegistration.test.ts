@@ -6,6 +6,9 @@
  */
 
 import { describe, expect, it, vi } from "vitest"
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { type Address, type Hex, getAddress, keccak256, recoverAddress, zeroAddress } from "viem"
 import { decodeRegistrationIntentData } from "@oxide/l1-contracts"
 
@@ -35,11 +38,13 @@ import type { RegistrationIntent } from "@obsidion/core/types"
 const MSK = { toString: () => `0x${"ab".repeat(32)}` }
 const REGISTRY = "0x10ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
 const AMR = "0x22ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
+const OTHER_SIPA = "0x44ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
 const FEE_TOKEN = "0x6504692a7e5535ba2786fe4575c2363f7e87b0a4" as Address
 const FACTORY = "0x00000000000000000000000000000000000000f0" as Address
 const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
 const OWNER = "0x00000000000000000000000000000000000000a1" as Address
 const SIPA = "0x00000000000000000000000000000000000000b2" as Address
+const BENEFICIARY = "0x00000000000000000000000000000000000000b5" as Address
 const L2 = `0x${"cd".repeat(32)}` as Hex
 const NO_NAME = `0x${"00".repeat(32)}` as Hex
 
@@ -52,7 +57,8 @@ const RECORD: RegistrationIntent = {
     publicKey: { x: 5n, y: 7n },
     resolverOperator: RESOLVER,
   },
-  beneficiaryId: 1n,
+  fee: 1n,
+  beneficiary: BENEFICIARY,
   recipientCommitment: `0x${"ef".repeat(32)}`,
   namePortalRecipient: `0x${"cd".repeat(32)}`,
 }
@@ -77,8 +83,9 @@ describe("registrationData encoding", () => {
     const data = encodeRegistrationData(RECORD)
     // recordData is `owner` + `nameHash` + the 5 static UserRecord words (publicKey is two) => 7.
     expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 7)
-    // The intent is (bytes recordData, uint256, bytes32, bytes32): 4 head words + a length word + payload.
-    expect(data).toHaveLength(2 + 2 * (32 * 5 + 32 * 7))
+    // The intent is (bytes recordData, uint256 fee, address beneficiary, bytes32 recipient,
+    // bytes32 namePortalRecipient): 5 head words + a length word + payload.
+    expect(data).toHaveLength(2 + 2 * (32 * 6 + 32 * 7))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
@@ -93,23 +100,51 @@ describe("registrationData encoding", () => {
     })
   })
 
-  it("changing the beneficiaryId changes the commitment (a different SIPA address)", () => {
-    const other = registrationCommitment({ ...RECORD, beneficiaryId: 2n })
-    expect(other).not.toBe(registrationCommitment(RECORD))
+  it("changing the fee or the beneficiary changes the commitment (a different SIPA address)", () => {
+    expect(registrationCommitment({ ...RECORD, fee: 2n })).not.toBe(registrationCommitment(RECORD))
+    expect(registrationCommitment({ ...RECORD, beneficiary: OWNER })).not.toBe(
+      registrationCommitment(RECORD),
+    )
   })
 
-  it("consentDigest binds the chain and the AccountMetadataRegistry", () => {
-    const base = consentDigest(RECORD_DATA, 31337, AMR)
-    expect(consentDigest(RECORD_DATA, 31338, AMR)).not.toBe(base)
-    expect(consentDigest(RECORD_DATA, 31337, REGISTRY)).not.toBe(base)
+  it("consentDigest binds the chain, the AccountMetadataRegistry and the settling SIPA", () => {
+    const base = consentDigest(RECORD_DATA, 31337, AMR, SIPA)
+    expect(consentDigest(RECORD_DATA, 31338, AMR, SIPA)).not.toBe(base)
+    expect(consentDigest(RECORD_DATA, 31337, REGISTRY, SIPA)).not.toBe(base)
+    // A second blessed clone carrying the same intent hash cannot spend this consent: the
+    // controller recovers a different signer and rejects it.
+    expect(consentDigest(RECORD_DATA, 31337, AMR, OTHER_SIPA)).not.toBe(base)
+  })
+
+  // A digest the controller does not recover over is unrecoverable at the worst moment: the sweep
+  // reverts with the deposit already paid, and nothing before it can tell. Neither side is typed
+  // against the other, so pin the preimage against the vendored Solidity itself.
+  it("matches the preimage RegistrationController._consentDigest hashes at the oxide pin", () => {
+    const solidity = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../../vendor/oxide/l1-contracts/src/periphery/RegistrationController.sol",
+      ),
+      "utf8",
+    )
+    const body =
+      /function _consentDigest\(([^)]*)\)[\s\S]*?abi\.encode\(([^)]*\)?[^)]*)\)\s*\)/.exec(solidity)
+    expect(body, "_consentDigest not found in the vendored RegistrationController").not.toBeNull()
+    const args = body![2].split(",").map((a) => a.trim())
+    expect(args).toEqual([
+      "recordData",
+      "block.chainid",
+      "NAME_REGISTRY.accountMetadataRegistry()",
+      "sipa",
+    ])
   })
 })
 
 describe("signRegistrationConsent", () => {
   it("is a raw ECDSA over the consent digest, recovering to the bootstrap key", async () => {
-    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR)
+    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR, SIPA)
     const recovered = await recoverAddress({
-      hash: consentDigest(RECORD_DATA, 31337, AMR),
+      hash: consentDigest(RECORD_DATA, 31337, AMR, SIPA),
       signature: sig,
     })
     expect(recovered.toLowerCase()).toBe(deriveBootstrapKey(MSK).address.toLowerCase())
@@ -161,7 +196,6 @@ const DERIVATION: RegistrationDerivation = {
     recoveryAddress: zeroAddress,
     rollupVersion: ENV.rollupVersion,
     depositPool: zeroAddress,
-    depositFeeStore: zeroAddress,
     resweepable: false,
     registration: registrationCommitment(RECORD),
   },
@@ -190,7 +224,8 @@ function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     masterSecret: MSK,
     l2Address: L2,
     accountService: { signDomain },
-    beneficiaryId: 1,
+    beneficiary: BENEFICIARY,
+    scheduleFee: async () => 1n,
     l1,
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
     broadcast,
@@ -253,7 +288,8 @@ describe("startOxideRegistrationSession", () => {
     const rec = store.get(OWNER)!
     expect(rec.phase).toBe("awaiting_deposit")
     expect(rec.sipaAddress).toBe(SIPA)
-    expect(rec.beneficiaryId).toBe(1)
+    expect(rec.fee).toBe("1")
+    expect(rec.beneficiary).toBe(BENEFICIARY)
     expect(rec.broadcast).toBe(true)
   })
 
@@ -324,7 +360,8 @@ function resumeDeps(
     l2Address: L2,
     l1ChainId: 31337,
     sipaAddress: SIPA,
-    beneficiaryId: 1,
+    fee: "1",
+    beneficiary: BENEFICIARY,
     depositToken: FEE_TOKEN,
     broadcast: true,
     phase: "awaiting_deposit",
@@ -338,6 +375,7 @@ function resumeDeps(
     readBalance: vi.fn(async () => 0n),
     readSweeps: vi.fn(async () => []),
     floor: vi.fn(async () => 10n),
+    scheduleFee: vi.fn(async () => 1n),
   }
   const l1 = {
     predictAccountAddress: vi.fn(async () => OWNER),
@@ -355,7 +393,6 @@ function signDepsWith(broadcast: ReturnType<typeof vi.fn>) {
   return async () => ({
     masterSecret: MSK,
     accountService: { signDomain: vi.fn(async () => CLAIM) },
-    beneficiaryId: 1,
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
     broadcast,
   })

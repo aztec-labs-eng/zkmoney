@@ -207,7 +207,8 @@ export default defineConfig(({ mode }) => {
     // ("does not provide an export named 'contentTypeToString'").
     optimizeDeps: {
       exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
-      include: ["@xmtp/proto"],
+      // The lazy module worker needs jsQR's CommonJS entry before its first camera frame.
+      include: ["@xmtp/proto", "jsqr"],
     },
     server: {
       headers: crossOriginIsolation,

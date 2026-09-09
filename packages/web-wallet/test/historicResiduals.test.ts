@@ -105,7 +105,7 @@ describe("probeHistoricResiduals", () => {
       deps({
         publicClient: { getContractEvents } as never,
         sipaDiscovery: {
-          scanRange: { fromBlock: 10n, toBlock: 20n },
+          scanRange: async () => ({ fromBlock: 10n, toBlock: 20n }),
           sources: async () => [
             {
               sipaAddress,
@@ -124,6 +124,29 @@ describe("probeHistoricResiduals", () => {
     expect(getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({ fromBlock: 10n, toBlock: 20n }),
     )
+  })
+
+  it("reports an incomplete probe when the SIPA scan fails, so the modal still shows", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        publicClient: { getContractEvents: async () => Promise.reject(new Error("429")) } as never,
+        sipaDiscovery: {
+          scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
+          sources: async () => [
+            {
+              sipaAddress: "0x" + "77".repeat(20),
+              recipientL2Address: account.getAddress().toString(),
+              messageSecret: "0x01",
+              origin: "broadcaster-note",
+            },
+          ],
+          balance: async () => 0n,
+          claimed: async () => false,
+        },
+      }),
+    )
+    expect(summary).toMatchObject({ incomplete: true, hasResiduals: true, inTransitDeposits: 0 })
   })
 
   it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {

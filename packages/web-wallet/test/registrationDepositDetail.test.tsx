@@ -90,7 +90,6 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     l2Address: `0x${"22".repeat(32)}` as Hex,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
-    beneficiaryId: 1,
     depositToken: TOKEN as Hex,
     broadcast: true,
     phase: "awaiting_deposit",

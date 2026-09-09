@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import { useState } from "react"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 
@@ -72,39 +73,37 @@ export function OneTimeAddressWarning({
   const [dontShowAgain, setDontShowAgain] = useState(false)
 
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal ww-deposit-warning" onClick={(e) => e.stopPropagation()}>
-        <div className="ww-deposit-warning__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-        </div>
-        <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
-          <Icon name="alert-triangle" size={32} color="#fff" />
-        </span>
-        <GradientText size={24} weight={700}>
-          This is a unique
-          <br />
-          one-time address
-        </GradientText>
-        <OneTimeAddressPoints points={oneTimeAddressPoints(symbol)} />
-        <div className="ww-deposit-warning__actions">
-          <label className="ww-deposit-warning__again">
-            <input
-              type="checkbox"
-              checked={dontShowAgain}
-              onChange={(e) => setDontShowAgain(e.target.checked)}
-            />
-            Don't show this again
-          </label>
-          <PrimaryGradientButton
-            title="Got it!"
-            onClick={() => {
-              if (dontShowAgain) hideOneTimeAddressWarning()
-              onGotIt()
-            }}
-            style={{ width: 166, height: 48 }}
-          />
-        </div>
+    <Modal variant="bare" label="One-time deposit address" className="ww-deposit-warning" onClose={onClose}>
+      <div className="ww-deposit-warning__close">
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-    </div>
+      <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
+        <Icon name="alert-triangle" size={32} color="#fff" />
+      </span>
+      <GradientText size={24} weight={700}>
+        This is a unique
+        <br />
+        one-time address
+      </GradientText>
+      <OneTimeAddressPoints points={oneTimeAddressPoints(symbol)} />
+      <div className="ww-deposit-warning__actions">
+        <label className="ww-deposit-warning__again">
+          <input
+            type="checkbox"
+            checked={dontShowAgain}
+            onChange={(e) => setDontShowAgain(e.target.checked)}
+          />
+          Don't show this again
+        </label>
+        <PrimaryGradientButton
+          title="Got it!"
+          onClick={() => {
+            if (dontShowAgain) hideOneTimeAddressWarning()
+            onGotIt()
+          }}
+          style={{ width: 166, height: 48 }}
+        />
+      </div>
+    </Modal>
   )
 }

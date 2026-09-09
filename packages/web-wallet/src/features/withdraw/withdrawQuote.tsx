@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import {
+  DEFAULT_DECIMALS,
   Network,
   SWAP_ON_WITHDRAW_RELAYER_TIP,
   WITHDRAW_PROCESSOR_TIP,
@@ -106,6 +107,23 @@ export function useSwapMinimumAtomic(receiveAsset: WithdrawalReceiveAsset): bigi
   }, [receiveAsset])
 
   return floor
+}
+
+/** The processor tip as a decimal display string — the whole fee a direct DAI withdrawal pays. */
+export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
+
+/**
+ * The all-in fee for a route, as a decimal display string in the burned asset. A direct DAI
+ * withdrawal pays the processor tip alone; a swap route's fee is the whole floor above — processor
+ * tip, FPC cut and relayer tip all come off the burn before the escrow has anything to swap.
+ * Undefined while that floor is still unknown, which is not a figure to round down to the tip.
+ */
+export function withdrawalFeeDisplay(
+  receiveAsset: WithdrawalReceiveAsset,
+  swapMinimumAtomic: bigint,
+): string | undefined {
+  if (withdrawalReceiveAsset(receiveAsset).direct) return WITHDRAW_TIP_DISPLAY
+  return swapMinimumAtomic > 0n ? formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS) : undefined
 }
 
 /** Debounced, stale-safe quote state for one exact source-asset amount. */

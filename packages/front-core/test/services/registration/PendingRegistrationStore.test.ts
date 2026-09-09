@@ -28,7 +28,6 @@ function fallback(
     },
     l1ChainId: 11155111,
     sipaAddress: "0x" + "5a".repeat(20),
-    beneficiaryId: 0,
     depositToken: ("0x" + "bb".repeat(20)) as `0x${string}`,
     broadcast: true,
     phase: "awaiting_deposit",

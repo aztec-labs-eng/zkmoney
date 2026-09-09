@@ -117,7 +117,12 @@ export interface RegistrationDerivationInput {
   owner: Address
   nameHash: Hex
   l2Address: Hex
-  beneficiaryId: number
+  /** The exact fee the registration pays, in the fee token's base units: the signed terms' fee when
+   *  the claim carries terms, else the controller's schedule fee. Committed into the SIPA address;
+   *  the sweep pays exactly this and the controller only checks it. */
+  fee: bigint
+  /** The allowlisted funder the fee goes to. Committed into the SIPA address. */
+  beneficiary: Address
   masterSecret: FieldLike
 }
 
@@ -244,6 +249,9 @@ function assemblePayload(
  * The digest binds the AccountMetadataRegistry the controller resolves at sweep time, so the
  * pointer is read off the NameRegistry here rather than taken from the manifest-built env: signing
  * against a rotated-away registry buys a consent the sweep rejects, after the deposit is paid.
+ *
+ * It also binds this derivation's own SIPA, so the signature settles the registration only from the
+ * address the payer funded.
  */
 async function consentFor(
   masterSecret: FieldLike,
@@ -257,6 +265,7 @@ async function consentFor(
     derivation.recordData,
     env.l1ChainId,
     accountMetadataRegistry,
+    derivation.sipaAddress,
   )
 }
 
@@ -299,13 +308,14 @@ export interface RegistrationDepositReader {
    *  when the claim carries terms, else the contract's immutable schedule; never below the bridge
    *  skim. */
   floor(token: Address, account: string): Promise<bigint>
+  /** The controller's current schedule fee, base units: what a terms-less quote commits. */
+  scheduleFee(): Promise<bigint>
 }
 
 /** What a re-broadcast cycle needs — loaded lazily, only when a tick actually enters that branch. */
 export interface OxideSignDeps {
   masterSecret: FieldLike
   accountService: OxideAccountServiceRoutes
-  beneficiaryId: number
   deriveRegistrationSipa: RegistrationSipaDeriver
   broadcast: RegistrationBroadcaster
   persistStealthScalar?: (scalar: bigint) => Promise<void>
@@ -322,8 +332,12 @@ export interface OxideRegistrationDeps {
   /** The user's Aztec L2 account address, recorded as `UserRecord.l2Address`. */
   l2Address: Hex
   accountService: OxideAccountServiceRoutes
-  /** The allowlisted fee beneficiary to commit into the SIPA (config; sandbox seeds id 1). */
-  beneficiaryId: number
+  /** The allowlisted funder the fee is committed to (config; the sandbox seeds id 1's address). */
+  beneficiary: Address
+  /** The controller's schedule fee, read live: what the intent commits when the claim carries no
+   *  signed terms. Signed terms override it, which is why the claim is requested before the SIPA
+   *  is derived. */
+  scheduleFee: () => Promise<bigint>
   /** The device passkey's P-256 public key — pinned into the record for the later account setup. */
   r1Key?: R1PublicKeyArg
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
@@ -461,12 +475,33 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     }
   }
 
+  // The claim comes first: the fee the intent commits is the signed terms' fee when the claim
+  // carries terms, so the address cannot be derived until the quote is in hand. The claim is
+  // re-requestable and persists nowhere, so nothing is lost if the session dies before the record
+  // is written.
+  deps.onStage?.("claim")
+  const tClaim = Date.now()
+  let claim: NameClaimResponse
+  try {
+    claim = await accountService.signDomain({ nameHash, userAddress: oxideAccount })
+  } catch (err) {
+    // A name reserved or blocked by policy is a real loss; the wait-and-retry 409s (our own device)
+    // propagate typed so the caller retries.
+    if (isNameReserved(err) || isNameBlocked(err)) {
+      return { status: "taken", reason: isNameBlocked(err) ? "blocked" : "reserved" }
+    }
+    throw err
+  }
+  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
+  const fee = claim.terms ? BigInt(claim.terms.fee) : await deps.scheduleFee()
+
   deps.onStage?.("derive")
   const derivation = await deps.deriveRegistrationSipa({
     owner: oxideAccount,
     nameHash,
     l2Address: deps.l2Address,
-    beneficiaryId: deps.beneficiaryId,
+    fee,
+    beneficiary: deps.beneficiary,
     masterSecret: deps.masterSecret,
   })
 
@@ -502,7 +537,8 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       r1Key: deps.r1Key ? { qx: deps.r1Key.qx, qy: deps.r1Key.qy } : undefined,
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
-      beneficiaryId: deps.beneficiaryId,
+      fee: fee.toString(),
+      beneficiary: deps.beneficiary,
       depositToken: env.feeToken,
       broadcast: false,
       phase: "awaiting_deposit",
@@ -516,22 +552,6 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   } catch (err) {
     logger.warn("[oxideRegistration] persistStealthScalar failed (re-derivable):", err)
   }
-
-  deps.onStage?.("claim")
-  const tClaim = Date.now()
-  let claim: NameClaimResponse
-  try {
-    claim = await accountService.signDomain({ nameHash, userAddress: oxideAccount })
-  } catch (err) {
-    // A name reserved or blocked by policy is a real loss; the wait-and-retry 409s (our own device)
-    // propagate typed so the caller retries. A blocked/reserved name drops the record.
-    if (isNameReserved(err) || isNameBlocked(err)) {
-      await pendingStore.remove(oxideAccount).catch(() => {})
-      return { status: "taken", reason: isNameBlocked(err) ? "blocked" : "reserved" }
-    }
-    throw err
-  }
-  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
 
   const consentSig = await consentFor(deps.masterSecret, derivation, env, l1)
   const payload = assemblePayload(derivation, claim, consentSig)
@@ -738,19 +758,29 @@ async function resumeTickBody(
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
 
-  const derivation = await signDeps.deriveRegistrationSipa({
-    owner: account,
-    nameHash,
-    l2Address: record.l2Address,
-    beneficiaryId: record.beneficiaryId,
-    masterSecret: signDeps.masterSecret,
-  })
+  // The record's own committed payment, never a fresh quote: the SIPA address commits to it. A
+  // record written before the intent committed its payment cannot re-derive its address at all,
+  // and takes the same path as a derivation that moved.
+  const committed =
+    record.fee !== undefined && record.beneficiary !== undefined
+      ? { fee: BigInt(record.fee), beneficiary: record.beneficiary as Address }
+      : null
+  const derivation = committed
+    ? await signDeps.deriveRegistrationSipa({
+        owner: account,
+        nameHash,
+        l2Address: record.l2Address,
+        fee: committed.fee,
+        beneficiary: committed.beneficiary,
+        masterSecret: signDeps.masterSecret,
+      })
+    : null
   // A derivation that no longer lands at the recorded SIPA means the system iterated under the
   // record (new derivation scheme, redeployed stack). No backwards compatibility for a CLEAN
   // record: it is removed and the caller falls back to a fresh claim. A record money already
   // touched is never dropped — funds follow the address, so it holds for manual recovery instead
   // of being silently forgotten.
-  if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
+  if (committed === null || derivation === null || !eqAddr(derivation.sipaAddress, record.sipaAddress)) {
     const custodial =
       record.fundedAt !== undefined ||
       record.sweptAt !== undefined ||
@@ -790,6 +820,17 @@ async function resumeTickBody(
       return "taken"
     }
     return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
+  }
+
+  // The re-issued quote must price the fee the address committed to: the sweep pays exactly that
+  // fee and the controller refuses any other, so a payload carrying different terms cannot land.
+  const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
+  if (quotedFee !== committed.fee) {
+    logger.warn("[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting", {
+      committed: committed.fee.toString(),
+      quoted: quotedFee.toString(),
+    })
+    return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
 
   try {

@@ -239,8 +239,9 @@ jobs:
 
       - name: Run Token Service Tests
         if: contains(matrix.shard.groups, 'token')
-        # transferMetaLen needs the downloaded contract artifacts, which ci-unit's codec lane lacks.
-        run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts
+        # transferMetaLen and tokenOperationCall need the downloaded contract artifacts, which
+        # ci-unit's codec lane lacks.
+        run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts tokenOperationCall.test.ts
 
       - name: Run SIPA Recovery Tests
         if: contains(matrix.shard.groups, 'sipa-recovery')

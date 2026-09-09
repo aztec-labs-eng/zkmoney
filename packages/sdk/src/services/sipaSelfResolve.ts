@@ -87,13 +87,17 @@ export class SipaSelfResolver {
     publicClient: PublicClient
     /** The permanent CREATE2 deployer every SIPA address commits to. */
     sipaFactory: Address
+    /** The pool the factory serves this generation's implementations under. */
     depositPool: Address
-    depositFeeStore: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
     const resolution = await this.resolve(args.user, args.day, args.nonce)
     // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
-    const implementation = await readDepositSIPAImplementation(args.publicClient, args.sipaFactory)
+    const implementation = await readDepositSIPAImplementation(
+      args.publicClient,
+      args.sipaFactory,
+      args.depositPool,
+    )
     const intent = buildDepositIntent({
       implementation,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
@@ -103,8 +107,6 @@ export class SipaSelfResolver {
       intentHash: intent.intentHash,
       recoveryAddress: resolution.recoveryAddress.toString() as Address,
       rollupVersion: args.rollupVersion,
-      depositPool: args.depositPool,
-      depositFeeStore: args.depositFeeStore,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     }
     const sipaAddress = await predictSIPA(
@@ -114,8 +116,6 @@ export class SipaSelfResolver {
       sipaArgs.intentHash,
       sipaArgs.recoveryAddress,
       sipaArgs.rollupVersion,
-      sipaArgs.depositPool,
-      sipaArgs.depositFeeStore,
       sipaArgs.resweepable,
     )
     return { sipaAddress, sipaArgs, intent, resolution }

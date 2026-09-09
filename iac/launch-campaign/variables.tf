@@ -73,6 +73,17 @@ variable "site_certificate_arn" {
   default     = null
 }
 
+variable "preview_domain" {
+  description = "Wildcard hostname for staging-backed PR previews (frontend.tf), e.g. *.launch.staging.zk.money. Null enables that default on staging and disables previews elsewhere; an empty string disables it explicitly. A dedicated us-east-1 certificate is issued here."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.preview_domain == null || var.preview_domain == "" || startswith(var.preview_domain, "*.")
+    error_message = "preview_domain must be null, empty, or a wildcard beginning *."
+  }
+}
+
 variable "invite_domain" {
   description = "Hostname of the parallel bare-domain invite host (invite.tf), the AWS flavor of INVITE_LINK_BASE_URL. Null uses the per-env default (dev/staging: invite-aws.<env>.zk.money; none for prod). An empty string skips it. Needs site_domain: the certificate is shared."
   type        = string

@@ -20,6 +20,7 @@ import {
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
+import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -183,6 +184,10 @@ function AccountGate() {
   )
 }
 
+const DemoEmptyBalance = import.meta.env.DEV
+  ? lazy(() => import("./dev/DemoEmptyBalance"))
+  : () => null
+
 /**
  * The asset layer (token service, balances, TEE-signer connect) — mounted only
  * around the wallet + paylink surfaces that consume it. Onboarding stays out of
@@ -199,6 +204,11 @@ function AssetGate({
 }) {
   return (
     <AssetProvider assetOptions={assetOptions}>
+      {import.meta.env.DEV && isDemoMode() && (
+        <Suspense fallback={null}>
+          <DemoEmptyBalance />
+        </Suspense>
+      )}
       {/* L1 address screening for the surfaces below it (withdraw recipient, deposit EOA). */}
       <ScreeningProvider screener={screener}>
         <Outlet />
@@ -310,7 +320,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
               )}
               <PxeBootProvider>
                 <BrowserRouter>
-                  <Routes>
+                  <ScanNavigationProvider><Routes>
                     {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
                 PXE gate on purpose: it renders in a popup that only relays the token to its
                 opener, so booting a PXE there would be a multi-second stall for a window about to
@@ -352,7 +362,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         >
                           {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
                         unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                          <Route element={<SidebarLayout />}>
+                          <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts"]} enablePhoneScan />}>
                             <Route element={<WalletGate />}>
                               <Route index element={<HomeScreen />} />
                               <Route path="activity" element={<ActivityScreen />} />
@@ -383,7 +393,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         <Route path="*" element={<NotFoundScreen />} />
                       </Route>
                     </Route>
-                  </Routes>
+                  </Routes></ScanNavigationProvider>
                 </BrowserRouter>
                 {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
                 <ErrorModalHost />
