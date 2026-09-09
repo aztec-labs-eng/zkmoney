@@ -31,7 +31,7 @@ export function claimRowAmount(
   note: PaylinkNoteView | undefined,
   decimals: number,
 ): { amount: number; hasUnknownAmount: boolean } {
-  return note
+  return note?.amount != null
     ? { amount: Number(note.amount) / 10 ** decimals, hasUnknownAmount: false }
     : { amount: 0, hasUnknownAmount: true }
 }
