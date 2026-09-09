@@ -14,9 +14,12 @@ describe("toContractServiceConfig", () => {
     // Assigning to the core type is the alignment guarantee; typecheck:test is what enforces it.
     const config: ContractServiceConfig = toContractServiceConfig(doc)
 
-    const live = resolveVersion(doc).version
+    const live = resolveVersion(doc)
     expect(config.network).toBe(Network.TESTNET)
-    expect(config.contracts.oidcKeyRegistry?.address).toBe(live.contracts.oidcKeyRegistry!.address)
+    expect(config.configVersion).toBe(live.versionId)
+    expect(config.contracts.oidcKeyRegistry?.address).toBe(
+      live.version.contracts.oidcKeyRegistry!.address,
+    )
   })
 
   it("keeps the keys that name a contract and drops keys the wallet has none for", () => {
@@ -106,6 +109,12 @@ describe("toContractServiceConfig", () => {
     const config = toContractServiceConfig(parsed(), "0.0.1")
     expect(config.contracts.claimFpc).toBeUndefined()
     expect(() => toContractServiceConfig(parsed(), "no-such-version")).toThrow(ConfigProfileError)
+  })
+
+  it("names the requested version, not the live one", () => {
+    const doc = parsed()
+    expect(toContractServiceConfig(doc, "0.0.1").configVersion).toBe("0.0.1")
+    expect(toContractServiceConfig(doc, "0.0.1").configVersion).not.toBe(doc.current)
   })
 })
 

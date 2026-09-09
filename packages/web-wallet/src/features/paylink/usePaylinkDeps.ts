@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   useAccountContext,
   useAssetContext,
@@ -7,7 +7,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { linkEscrowInitHash, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
+import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 
@@ -59,48 +59,71 @@ export function useLinkExitDeps(): PaylinkExitDeps | undefined {
 }
 
 /**
- * Deadline on the whole answer, the enclave connect the read waits for included. The page holds its
- * buttons until this settles, so it must settle.
+ * Deadline for checking withdrawal funding. A timeout is unknown, never an empty voucher.
  */
 const VOUCHER_ANSWER_MS = 12_000
 
 /**
- * Whether this link can be cashed out to Ethereum, answered by the chain: an unclaimed direct link
+ * Whether this link can be cashed out to Ethereum, answered by the chain: an unclaimed link
  * whose escrow still holds a voucher. `uses` is undefined while the read is in flight and 0 when
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
- * The email flavor is excluded — its exit is not a sponsored shape yet.
  */
-export function useLinkVoucher(link: PaymentLink | null | undefined): {
+export function useLinkVoucher(
+  link: PaymentLink | null | undefined,
+  /** `enabled: false` holds the read (answer stays unknown) — for a caller that has another PXE
+   *  registration of the same escrow in flight. */
+  { enabled = true }: { enabled?: boolean } = {},
+): {
   uses: number | undefined
   deps: PaylinkExitDeps | undefined
+  error: string | undefined
+  retry: () => void
 } {
   const deps = useLinkExitDeps()
+  const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
+  // Checking funding requires neither an account nor the signer used for the eventual burn.
+  const readDeps = useMemo(
+    () =>
+      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
+    [obsidionWallet, contractService],
+  )
   const [uses, setUses] = useState<number>()
-  const eligible = !!link && link.status === "unclaimed" && link.flavor === "direct"
+  const [error, setError] = useState<string>()
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  const eligible = !!link && link.status === "unclaimed"
   const fragment = link?.fragment
   useEffect(() => {
-    // The previous link's answer says nothing about this one, and the fragment can change under a
-    // mounted route: holding it would offer a cash-out the new link cannot pay for, or hide one it
-    // can. Back to "no answer yet" until this link's own read settles.
     setUses(undefined)
-    if (!eligible || !deps || !fragment) return
+    setError(undefined)
+    if (!eligible || !enabled || !fragment) return
     let stale = false
-    // A failed read is not the same as a missing voucher, but offering a cash-out that cannot be
-    // paid for is worse than withholding one: both settle on 0.
-    void linkVoucherUses(deps, fragment)
-      .catch(() => 0)
-      .then((n) => !stale && setUses(n))
+    const fail = () => {
+      if (stale) return
+      stale = true
+      setError("We couldn't check Ethereum withdrawal availability. Please try again.")
+    }
+    // The deadline bounds the chain read, not the wallet boot that precedes it.
+    if (!readDeps) return
+    const timer = setTimeout(fail, VOUCHER_ANSWER_MS)
+    void linkVoucherUses(readDeps, fragment).then(
+      (n) => {
+        if (stale) return
+        clearTimeout(timer)
+        setUses(n)
+      },
+      () => {
+        clearTimeout(timer)
+        fail()
+      },
+    )
     return () => {
       stale = true
+      clearTimeout(timer)
     }
-  }, [eligible, deps, fragment])
-  // The enclave may never connect (a degraded manifest), and the read cannot start without it.
-  useEffect(() => {
-    if (!eligible) return
-    const timer = setTimeout(() => setUses((n) => n ?? 0), VOUCHER_ANSWER_MS)
-    return () => clearTimeout(timer)
-  }, [eligible, fragment])
-  return { uses: eligible ? uses : 0, deps }
+  }, [eligible, enabled, readDeps, fragment, attempt])
+  return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
 }
 
 /**
@@ -117,19 +140,26 @@ export function useLinkWithdrawal(
 ): WithdrawalRecord | undefined {
   const { records } = useWithdrawals()
   const fragment = link?.fragment
-  const initHash = useMemo(() => {
+  const identity = useMemo(() => {
     if (!fragment) return undefined
     try {
-      return linkEscrowInitHash(fragment)
+      return linkWithdrawalIdentity(fragment)
     } catch {
       return undefined
     }
   }, [fragment])
   return useMemo(
     () =>
-      initHash
-        ? records.find((r) => r.paylinkInitHash === initHash && r.phase !== "failed")
+      identity
+        ? records.find(
+            (r) =>
+              r.phase !== "failed" &&
+              (r.paylinkId === identity.id ||
+                (!r.paylinkId &&
+                  BigInt(identity.initHash) !== 0n &&
+                  r.paylinkInitHash === identity.initHash)),
+          )
         : undefined,
-    [records, initHash],
+    [records, identity],
   )
 }

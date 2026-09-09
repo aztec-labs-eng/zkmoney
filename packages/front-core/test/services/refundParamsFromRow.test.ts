@@ -63,6 +63,24 @@ describe("refundParamsFromRow", () => {
     expect(params!.taggingSecret!.toString()).toBe(taggingSecret.toString())
   })
 
+  // Decode is stubbed here, so these cover pass-through only; the round trip lives in the SDK.
+  it("passes the link's config version through to the refund params", async () => {
+    const decoded = decodedParams({ configVersion: "0.5.0" })
+    vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue(decoded)
+    const row = baseRow({ paylink: "https://x/#frag", taggingSecret: Fr.random().toString() })
+
+    expect((await refundParamsFromRow(row))!.configVersion).toBe("0.5.0")
+  })
+
+  it("still yields refundable params for a link that names no version", async () => {
+    vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue(decodedParams())
+    const row = baseRow({ paylink: "https://x/#frag", taggingSecret: Fr.random().toString() })
+
+    const params = await refundParamsFromRow(row)
+    expect(params).not.toBeNull()
+    expect(params!.configVersion).toBeUndefined()
+  })
+
   it("returns null when taggingSecret is missing (legacy row) without decoding", async () => {
     const spy = vi.spyOn(PaylinkService, "parsePaylinkUrl")
     const row = baseRow({ paylink: "https://x/#frag", taggingSecret: undefined })

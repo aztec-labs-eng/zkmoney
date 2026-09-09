@@ -13,12 +13,17 @@ on:
     branches: [main, next]
     paths:
       - "packages/launch-campaign-web/**"
+      - "scripts/metrics/**"
       - "packages/design-system/**"
+      # campaignAccount.ts runs its passkey ceremony and rules from @obsidion/passkey-web, which
+      # sits on @obsidion/core (the PRF salt).
       - "packages/core/**"
+      - "packages/passkey-web/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
       - ".github/workflows/deploy-launch-campaign.yml"
+      - ".github/scripts/update-campaign-authorizer.sh"
   workflow_dispatch:
 
 env:
@@ -66,6 +71,7 @@ jobs:
 
       - name: Update Lambda code
         run: |
+          bash .github/scripts/update-campaign-authorizer.sh staging "$PKG_DIR/dist-lambda/api-lambda.zip"
           aws lambda update-function-code --function-name launch-campaign-api-staging \
             --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
           aws lambda update-function-code --function-name launch-campaign-push-worker-staging \
@@ -142,6 +148,8 @@ jobs:
 
       - name: Build
         if: steps.ready.outputs.ready == 'true'
+        env:
+          VITE_METRICS_ENVIRONMENT: ${{ env.TARGET_ENV == 'prod' && 'production' || 'staging' }}
         run: pnpm --filter "$PKG_NAME" build
 
       - name: Assert the environment config is baked in

@@ -1,31 +1,61 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { p256 } from "@noble/curves/p256"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
-import { DOMAIN_SEPARATORS, deriveKeyFromSecret, type IStorageAdapter } from "@obsidion/front-core"
 import {
+  DOMAIN_SEPARATORS,
+  deriveKeyFromSecret,
+  selectRecoveredMsk,
+  type IStorageAdapter,
+} from "@obsidion/front-core"
+import {
+  BrowserPasskeyCeremony,
+  type DevicePosture,
+  NoPrfError,
+  type PasskeyAssertResult,
+  type PasskeyCeremony,
+  type PasskeyHint,
+  type PhoneReach,
+  type PrfCandidates,
+  RotatedCredentialError,
+  candidatePubkeys,
+  candidatesFrom,
+  currentDevicePosture,
+  currentPhoneReach,
+  preferredSlot,
+  recordPasskeyEnvironment,
+  recoverPubkeyFromAssertions,
+  runPasskeyAssertion,
+  runPasskeyCreation,
+} from "@obsidion/passkey-web"
+import {
+  clearActiveCredentialId,
+  clearActiveStorage,
+  clearCachedMsk,
   getActiveCredentialId,
+  getActiveStorageId,
+  readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
   storageIdFromSecret,
+  writeCachedMsk,
+  type CachedMsk,
 } from "../storage/activeStorage"
+import type { HandoffMaterial } from "../storage/handoffMaterial"
 import {
   type AlphaAuthProvider,
   type AlphaAuthService,
   type CommitSecretInput,
-  MSK_PRF_SALT,
+  type PrfSlot,
   type RecoverPasskeyResult,
   type RecoveryMetadata,
   type WebAuthnSignResult,
+  WITNESS_AUTHENTICATOR_DATA_LEN,
   WebAuthnAlphaAuthProvider,
   computeIntentsOnlySignatureHash,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
-import {
-  BrowserPasskeyCeremony,
-  type PasskeyAssertResult,
-  type PasskeyCeremony,
-} from "./passkeyCeremony"
-import { candidatePubkeys, recoverPubkeyFromAssertions } from "./pubkeyRecovery"
+import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
+import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { makeWebauthnSignFn } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
@@ -50,36 +80,95 @@ const toSignResult = (assertion: PasskeyAssertResult): WebAuthnSignResult => ({
   clientDataJSON: assertion.clientDataJSON,
 })
 
+/** The package's PRF candidates as the field elements the wallet's anchors compare. */
+const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({
+  first: prf.first && deriveMskFromPrfOutput(prf.first),
+  second: prf.second && deriveMskFromPrfOutput(prf.second),
+})
+
+/** Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. */
+export type RecoverPasskeyRequest = { credentialId?: string; discover?: boolean }
+
+/** The stored account as a restore compares it: who signs for it and where it lives. */
+export type StoredAccountSnapshot =
+  | { kind: "webauthn"; credentialId: string; pubkey: string; address: string }
+  | { kind: "other" }
+
+/**
+ * Puts a pointer pair back after a write that could not complete. Clearing is the fallback and the
+ * answer for a tab that held no session: a removal frees space rather than needing it, and half a
+ * session on disk is worse than none.
+ */
+function restorePointers(held: { storageId: string | null; credentialId: string | null }): void {
+  try {
+    if (!held.storageId) return clearActiveStorage()
+    // Only what actually moved is written back: the key the store just refused is usually the one
+    // that never changed, and rewriting it would fail the restore for nothing.
+    if (getActiveStorageId() !== held.storageId) setActiveStorageId(held.storageId)
+    if (getActiveCredentialId() === held.credentialId) return
+    if (held.credentialId) setActiveCredentialId(held.credentialId)
+    else clearActiveCredentialId()
+  } catch {
+    clearActiveStorage()
+  }
+}
+
+const hexBytes = (hex: string) => new Uint8Array(Buffer.from(hex.replace(/^0x/i, ""), "hex"))
+const sameHex = (a: string, b: string) =>
+  a.replace(/^0x/i, "").toLowerCase() === b.replace(/^0x/i, "").toLowerCase()
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
   rpId: string
   rpName?: string
   ceremony?: PasskeyCeremony
+  posture?: () => DevicePosture
+  /** Steering for laptop ceremonies; `null` sends none (the e2e build's virtual authenticators). */
+  laptopHints?: readonly PasskeyHint[] | null
+  /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
+  extraProviders?: readonly string[]
 }
 
 /**
  * Browser `AlphaAuthService`: passkey signing + PRF-derived MSK.
  *
- * The browser always applies the WebAuthn-L3 contextualization itself, so a
- * single `eval.first = MSK_PRF_SALT` evaluation yields the canonical value the
- * account is bound to (mobile's dual-salt AAGUID pick is an iOS-native-only
- * concern; the recorded slot is always `"first"` here).
+ * The ceremony sequence and every rule in it (which device may answer, which slot binds, the
+ * backup, PRF and provider gates) come from `@obsidion/passkey-web`; this service adds what only
+ * the wallet knows: its record of the credential, the anchors, the setup signature and the cache.
  *
- * The MSK is held in memory only — there is no at-rest MSK on web. A cold
- * session re-derives it from the passkey (`recoverPasskey` → caller verifies
- * the derived address → `commitSecret`), so `getSecretKey()` returning
- * `undefined` means "locked", exactly like mobile's pre-unlock state.
+ * The MSK is held in memory and, once committed with its passkey, cached in the clear in this
+ * origin's local storage beside the session pointers (an accepted risk: anyone with the browser
+ * profile reads it). A cold session restores it from that cache without a ceremony, but only after
+ * the key is proved against the stored account: the wallet injects an address deriver and an
+ * account reader, and the cached key must re-derive the storage id, derive the recorded address,
+ * and match the stored account's passkey. A cache that fails a check is removed with the pointers
+ * and the service stays locked; a check the wallet cannot run yet leaves the cache for the next
+ * read. Locked, the session re-derives from the passkey (`recoverPasskey` → caller verifies the
+ * derived address → `commitSecret`). `getSecretKey()` returning `undefined` means "locked".
+ * Sign-out removes the cache with the pointers.
  */
 export class WebAlphaAuthService implements AlphaAuthService {
   private readonly ceremony: PasskeyCeremony
   private readonly identityMap: WebPasskeyIdentityMap
-  private readonly rpId: string
+  readonly rpId: string
   private readonly rpName: string
+  private readonly posture: () => DevicePosture
+  private readonly laptopHints: readonly PasskeyHint[] | null | undefined
+  private readonly extraProviders: readonly string[] | undefined
+  private readonly probeEnabled: boolean
+  /** The route the user picked on the steps sheet; every ceremony until the next pick uses it. */
+  private laptopRoute: readonly PasskeyHint[] | undefined
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
   private unlocking?: Promise<void>
+  private restoring?: Promise<void>
+  /** Set by a sign-out's fence: no restore until the next commit, whatever the store still holds. */
+  private restoreSuppressed = false
+  /** Advances on every commit and clear, so a restore that awaited across one installs nothing. */
+  private epoch = 0
+  private deriveAddress?: (msk: Fr) => Promise<string>
+  private readAccount?: () => Promise<StoredAccountSnapshot | null>
   private readonly derivedKeys = new Map<string, Uint8Array>()
 
   constructor(options: WebAlphaAuthServiceOptions) {
@@ -87,10 +176,110 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.identityMap = new WebPasskeyIdentityMap(options.storage, options.rpId)
     this.rpId = options.rpId
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
+    this.posture = options.posture ?? currentDevicePosture
+    this.laptopHints = options.laptopHints
+    this.extraProviders = options.extraProviders
+    this.probeEnabled = options.laptopHints !== null
+  }
+
+  /**
+   * Which authenticator the user said would answer, from the steps sheet. Sent as the browser's UI
+   * hint so its own sheet opens on that device instead of the one it prefers; the route, backup and
+   * provider checks still decide what the answer is worth. A configuration that sends no hints
+   * (the browser tests) keeps sending none.
+   */
+  useLaptopRoute(hints: readonly PasskeyHint[]): void {
+    if (this.laptopHints === null) return
+    this.laptopRoute = hints
+  }
+
+  /** The hints a ceremony sends: the picked route, else whatever the caller configured. */
+  private get hints(): readonly PasskeyHint[] | null | undefined {
+    return this.laptopHints === null ? null : this.laptopRoute ?? this.laptopHints
   }
 
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
   private readonly providerCredential = new WeakMap<AlphaAuthProvider, string>()
+
+  /** The wallet's address derivation; a cache restore proves the key with it. */
+  setAddressDeriver(derive: (msk: Fr) => Promise<string>): void {
+    this.deriveAddress = derive
+  }
+
+  /** The stored account's signer and address; a cache restore checks the key against it. */
+  setAccountReader(read: () => Promise<StoredAccountSnapshot | null>): void {
+    this.readAccount = read
+  }
+
+  /** A signing provider for a known passkey; no ceremony, so the first setup message costs a prompt. */
+  providerFor(passkey: { credentialId: string; pubkeyHex: string }): AlphaAuthProvider {
+    return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId)
+  }
+
+  /** One PRF-reading assertion that also signs the setup message, checked against the route. */
+  private async assertForRecovery(
+    posture: DevicePosture,
+    credentialIds?: string[],
+    transports?: readonly string[],
+  ) {
+    const challenge = await getSetupChallenge()
+    const assertion = await runPasskeyAssertion(this.ceremony, {
+      posture,
+      rpId: this.rpId,
+      challenge: new Uint8Array(challenge),
+      credentialIds,
+      transports,
+      laptopHints: this.hints,
+      observe: async ({ result }) => {
+        // Assertions carry no provider id; the creation record does, when this browser made the
+        // key. The record waits on Client Hints and never holds the ceremony.
+        const known = await this.identityMap.get(result.credentialId)
+        void recordPasskeyEnvironment(
+          { aaguid: known?.prfAaguid, posture },
+          PASSKEY_ENVIRONMENT_KEY,
+        )
+      },
+    })
+    const presigned: Presigned = { challenge, result: toSignResult(assertion) }
+    return { assertion, presigned }
+  }
+
+  /** This browser's record for the credential. A rotated signing credential never derives the key. */
+  private async rootRecord(credentialId: string): Promise<RecoveryMetadata | undefined> {
+    const record = await this.identityMap.get(credentialId)
+    if (record && !record.isMskRoot) throw new RotatedCredentialError()
+    return record
+  }
+
+  /**
+   * Whether this browser can hand a ceremony to a phone. Asked by the screens on laptop posture
+   * before the phone explainer; the ceremonies themselves never ask. Off under the e2e seam, whose
+   * virtual authenticators report no hybrid transport.
+   */
+  async probePhoneReach(): Promise<PhoneReach> {
+    if (!this.probeEnabled) return "unknown"
+    return currentPhoneReach(this.posture())
+  }
+
+  private recovered(
+    assertion: PasskeyAssertResult,
+    candidates: RecoverPasskeyResult["candidates"],
+    pubkey: Uint8Array,
+    presigned: Presigned,
+    record: RecoveryMetadata | undefined,
+  ): RecoverPasskeyResult {
+    return {
+      authProvider: this.buildProvider(pubkey, assertion.credentialId, presigned),
+      credentialId: assertion.credentialId,
+      pubkey: Buffer.from(pubkey).toString("hex"),
+      candidates,
+      preferredSlot: preferredSlot(assertion.authenticatorAttachment, record?.prfSlot),
+      hasPersistedSlot: record?.prfSlot !== undefined,
+      candidateSource: "webauthn",
+      expectedAddress: record?.l2Address,
+      authenticatorType: record?.authenticatorType ?? "platform",
+    }
+  }
 
   private buildProvider(
     pubkey: Uint8Array,
@@ -98,10 +287,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     presigned?: Presigned,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
-    const sign = makeWebauthnSignFn(this.ceremony, this.rpId, credentialId, {
-      prfSalt: MSK_PRF_SALT,
-      onPrf: (prfFirst) => this.absorbPrf(prfFirst),
-    })
+    const sign = makeWebauthnSignFn(this.ceremony, this.rpId, credentialId)
     let held = presigned
     const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
@@ -109,8 +295,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
       async (challenge: Buffer) => {
         if (held && held.challenge.equals(challenge)) {
           const { result } = held
+          // Spent either way: a result the witness cannot carry is dropped rather than kept for a
+          // later attempt that would reach the same verdict.
           held = undefined
-          return result
+          // The witness carries the fixed authenticator-data header and nothing after it. An
+          // authenticator that signed extension output past that header signed a longer message
+          // than the account contract reconstructs, so its signature would not verify. A fresh
+          // assertion sends no PRF salts, so it carries no extension output to trip on.
+          if (result.authenticatorData.length === WITNESS_AUTHENTICATOR_DATA_LEN) return result
         }
         return sign(challenge)
       },
@@ -119,18 +311,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return provider
   }
 
-  /**
-   * Commit the MSK from a signing assertion's PRF output when the session is
-   * locked — so the first signature after a cold load unlocks in the SAME
-   * ceremony (no separate unlock prompt). No-op once unlocked.
-   */
-  private absorbPrf(prfFirst?: Uint8Array): void {
-    if (this.msk || !prfFirst) return
-    this.msk = deriveMskFromPrfOutput(prfFirst)
-    this.derivedKeys.clear()
-  }
-
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
+    if (!this.msk) await this.restoreFromCache()
     if (this.authProvider) return this.authProvider
     const root = await this.identityMap.getMskRoot()
     if (!root) return undefined
@@ -142,7 +324,109 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   async getSecretKey(): Promise<Fr | undefined> {
+    if (!this.msk) await this.restoreFromCache()
     return this.msk
+  }
+
+  /**
+   * Install the cached key without a ceremony, once every check passes. Runs only while locked and
+   * only when the wallet has injected a deriver and an account reader; one restore at a time.
+   */
+  private restoreFromCache(): Promise<void> {
+    if (this.msk || this.restoreSuppressed || !this.deriveAddress || !this.readAccount) {
+      return Promise.resolve()
+    }
+    if (!this.restoring) {
+      const run = this.runRestore().finally(() => {
+        if (this.restoring === run) this.restoring = undefined
+      })
+      this.restoring = run
+    }
+    return this.restoring
+  }
+
+  private async runRestore(): Promise<void> {
+    const cache = readCachedMsk()
+    if (!cache) return
+    const epoch = this.epoch
+    const storageId = getActiveStorageId()
+    const credentialId = getActiveCredentialId()
+    const proof = await this.proveCache(cache, storageId, credentialId)
+    // A commit or a sign-out landed while this restore awaited: it owns the session now.
+    if (this.epoch !== epoch) return
+    if (proof.kind === "unknown") return
+    if (proof.kind === "invalid") {
+      this.dropInvalidCache(cache, storageId, credentialId)
+      return
+    }
+    this.msk = proof.msk
+    this.derivedKeys.clear()
+    this.authProvider = this.buildProvider(hexBytes(proof.record.pubkey), cache.credentialId)
+  }
+
+  /**
+   * Drop a cache that failed its proof. When the failed tuple names the active session
+   * the whole session goes (the account it points at is not this key's); otherwise only the blob
+   * goes. One tab per origin, so a plain removal is enough — no cross-tab compare-and-remove.
+   */
+  private dropInvalidCache(
+    cache: CachedMsk,
+    storageId: string | null,
+    credentialId: string | null,
+  ): void {
+    if (storageId && cache.storageId === storageId && cache.credentialId === credentialId) {
+      clearActiveStorage()
+    } else {
+      // A blob for another session, or one with no session at all: the blob goes, nothing else.
+      clearCachedMsk()
+    }
+  }
+
+  /**
+   * Whether the cache is this session's key for this browser's account. `unknown` is a check that
+   * could not run (the wallet threw), which leaves the cache in place for the next attempt.
+   */
+  private async proveCache(
+    cache: CachedMsk,
+    storageId: string | null,
+    credentialId: string | null,
+  ): Promise<
+    { kind: "valid"; msk: Fr; record: RecoveryMetadata } | { kind: "invalid" } | { kind: "unknown" }
+  > {
+    const { deriveAddress, readAccount } = this
+    if (!deriveAddress || !readAccount) return { kind: "unknown" }
+    if (!storageId || storageId !== cache.storageId || credentialId !== cache.credentialId) {
+      return { kind: "invalid" }
+    }
+    const record = await this.identityMap.get(cache.credentialId)
+    if (!record?.l2Address || !record.isMskRoot) return { kind: "invalid" }
+    let msk: Fr
+    try {
+      msk = Fr.fromHexString(cache.msk)
+    } catch {
+      return { kind: "invalid" }
+    }
+    if ((await storageIdFromSecret(new Uint8Array(msk.toBuffer()))) !== cache.storageId) {
+      return { kind: "invalid" }
+    }
+    let snapshot: StoredAccountSnapshot | null
+    let derived: string
+    try {
+      snapshot = await readAccount()
+      derived = await deriveAddress(msk)
+    } catch {
+      return { kind: "unknown" }
+    }
+    if (
+      snapshot?.kind !== "webauthn" ||
+      snapshot.credentialId !== cache.credentialId ||
+      !sameHex(snapshot.pubkey, record.pubkey) ||
+      !sameHex(derived, record.l2Address) ||
+      !sameHex(derived, snapshot.address)
+    ) {
+      return { kind: "invalid" }
+    }
+    return { kind: "valid", msk, record }
   }
 
   async getDerivedKey(domain: string): Promise<Uint8Array> {
@@ -167,40 +451,40 @@ export class WebAlphaAuthService implements AlphaAuthService {
     credentialId: string
     pubkey: string
     secretKey: Fr
-    prfSlot?: "first" | "second"
+    prfSlot?: PrfSlot
     prfAaguid?: string
     authenticatorType?: "platform" | "security-key"
+    transports?: readonly string[]
   }> {
+    const posture = this.posture()
     updateStatus?.("Creating passkey…")
-    const created = await this.ceremony.create({
+    // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
+    // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
+    // no-backup acknowledgement, which land together with the screen that warns the user.
+    const { created, chained, slot, prfOutput } = await runPasskeyCreation(this.ceremony, {
+      posture,
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
-      prfFirstSalt: MSK_PRF_SALT,
+      laptopHints: this.hints,
+      extraProviders: this.extraProviders,
+      // The chained assertion signs the setup message, so the account's first batch costs no
+      // further prompt.
+      challengeForChained: async () => {
+        updateStatus?.("Reading key material…")
+        return new Uint8Array(await getSetupChallenge())
+      },
+      observe: ({ phase, result }) => {
+        // Only the creation response carries the provider id; a chained assertion must not
+        // overwrite it with unknown. The record waits on Client Hints and never holds the ceremony.
+        if (phase === "created") {
+          void recordPasskeyEnvironment({ aaguid: result.aaguid, posture }, PASSKEY_ENVIRONMENT_KEY)
+        }
+      },
     })
-
-    let prfOutput = created.prfFirst
-    let presigned: Presigned | undefined
-    if (!prfOutput) {
-      // Some authenticators (security keys) only return PRF on assertion. That assertion signs
-      // the setup message, so the account's first batch costs no further prompt.
-      updateStatus?.("Reading key material…")
-      const challenge = await getSetupChallenge()
-      const chained = await this.ceremony.assert({
-        rpId: this.rpId,
-        challenge: new Uint8Array(challenge),
-        credentialIds: [created.credentialId],
-        prfFirstSalt: MSK_PRF_SALT,
-      })
-      prfOutput = chained.prfFirst
-      presigned = { challenge, result: toSignResult(chained) }
-    }
-    if (!prfOutput) {
-      throw new Error(
-        "This passkey provider returned no PRF output; a wallet key cannot be derived. " +
-          "Use a PRF-capable provider (iCloud Keychain, Google Password Manager, YubiKey 5).",
-      )
-    }
+    const presigned: Presigned | undefined = chained
+      ? { challenge: await getSetupChallenge(), result: toSignResult(chained) }
+      : undefined
 
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, presigned)
@@ -210,9 +494,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId: created.credentialId,
       pubkey: Buffer.from(created.pubkey).toString("hex"),
       secretKey,
-      prfSlot: "first",
-      authenticatorType:
-        created.authenticatorAttachment === "cross-platform" ? "security-key" : "platform",
+      prfSlot: slot,
+      prfAaguid: created.aaguid,
+      authenticatorType: "platform",
+      transports: created.transports,
     }
   }
 
@@ -225,13 +510,73 @@ export class WebAlphaAuthService implements AlphaAuthService {
     await this.identityMap.upsert(meta)
   }
 
+  /**
+   * Nothing is held or pointed at until every value the switch needs exists. The pointers go down
+   * first, so every write that follows lands under the new session, and the key is installed only
+   * once they are there. A store that refuses them refuses everything, so that throws and the
+   * previous session stands. The cached key is the one part that may be missing and still leave a
+   * usable session: without it a reload asks for the passkey, which the wallet already knows how
+   * to do. A commit without a passkey (the demo seed) caches nothing and removes a passkey
+   * session's cache and credential pointer.
+   */
   async commitSecret(input: CommitSecretInput): Promise<void> {
+    await this.commit(input)
+  }
+
+  /**
+   * Whether this session's key is on disk. False after a commit whose cache write was refused: the
+   * session is usable in this tab, and the next reload will ask for the passkey.
+   */
+  keyCached(): boolean {
+    const id = getActiveStorageId()
+    return id !== null && readCachedMsk()?.storageId === id
+  }
+
+  /** `stillOwns` lets a ceremony that outlived its session (a commit or clear landed while its
+   * prompt was open) write nothing. The writes are synchronous, so one tab needs no lock. */
+  private async commit(input: CommitSecretInput, stillOwns?: () => boolean): Promise<boolean> {
+    const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
+    const credentialId = this.providerCredential.get(input.authProvider)
+    if (stillOwns && !stillOwns()) return false
+    // The pointers are a few dozen bytes and they belong together: a namespace beside another
+    // session's credential is exactly the drift this guards against. A store that refuses either
+    // one refuses everything, so nothing is installed, what was there is put back, and the caller
+    // hears about it.
+    const held = { storageId: getActiveStorageId(), credentialId: getActiveCredentialId() }
+    try {
+      setActiveStorageId(storageId)
+      if (credentialId) setActiveCredentialId(credentialId)
+      else clearActiveCredentialId()
+    } catch (err) {
+      restorePointers(held)
+      throw err
+    }
+
+    this.epoch++
+    this.restoreSuppressed = false
     this.msk = input.secretKey
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
-    setActiveStorageId(await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer())))
-    const credentialId = this.providerCredential.get(input.authProvider)
-    if (credentialId) setActiveCredentialId(credentialId)
+
+    try {
+      if (credentialId) {
+        writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
+      } else {
+        clearCachedMsk()
+      }
+    } catch (err) {
+      // The cache is the large write and the one a full store refuses. Losing it costs a passkey
+      // prompt on the next reload, not the session: the pointers stay, so this account's namespace
+      // and credential are still what the tab reads and writes. An older session's key must not be
+      // left sitting there, though — it belongs to nobody now.
+      try {
+        clearCachedMsk()
+      } catch {
+        // A store refusing removals as well leaves the stale blob; the next commit overwrites it.
+      }
+      console.warn("key not cached; this browser will ask for the passkey on the next load", err)
+    }
+    return true
   }
 
   isUnlocked(): boolean {
@@ -239,87 +584,80 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Warm-session unlock: re-derive the MSK from the mskRoot passkey (one
-   * assertion) and commit it. The local identity map + OPFS PXE store already
-   * hold the account, so — unlike /enter's cross-device recovery — no L1 claim
-   * lookup or L2 re-register is needed; only the in-memory MSK was lost to the
-   * refresh. No-op when already unlocked. Throws when no mskRoot credential
-   * exists on this device (a fresh browser goes through /enter instead).
+   * Warm-session unlock: re-derive the MSK from the session's passkey (one assertion), verify the
+   * candidate against this browser's own record with `deriveAddress`, and commit it. The local
+   * identity map + OPFS PXE store already hold the account, so — unlike /enter's cross-device
+   * recovery — no L1 lookup or L2 re-register is needed; only the in-memory MSK was lost to the
+   * refresh. Bound to this tab's session credential: a session with no record for it goes through
+   * /enter, never to whichever root is newest on the device. No-op when already unlocked, and a
+   * cache that proves out now costs no ceremony. A session that changed while the prompt was open
+   * (a commit or sign-out here, a logout or account switch elsewhere) keeps the result out:
+   * `SessionChangedError`, and whoever changed it owns the tab.
    */
-  async unlock(): Promise<void> {
+  async unlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
+    await this.restoreFromCache()
     if (this.msk) return
     // Concurrent callers share one ceremony. The unlock gate, a `/link` claim and a re-tapped
     // button can all land within the same window, and a second passkey request while the first
     // is up is exactly what the browser rejects with "A request is already pending."
-    this.unlocking ??= this.runUnlock().finally(() => {
+    this.unlocking ??= this.runUnlock(deriveAddress).finally(() => {
       this.unlocking = undefined
     })
     return this.unlocking
   }
 
-  private async runUnlock(): Promise<void> {
-    // The session's own passkey first: `getMskRoot()` is the newest root on the device, which is
-    // another account's when several share this browser.
-    const credentialId =
-      getActiveCredentialId() ?? (await this.identityMap.getMskRoot())?.credentialId
-    if (!credentialId) throw new Error("no passkey on this device — enter with your passkey first")
+  private async runUnlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
+    const storageId = getActiveStorageId()
+    const credentialId = getActiveCredentialId()
+    const epoch = this.epoch
+    const record = credentialId ? await this.identityMap.get(credentialId) : undefined
+    if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const recovered = await this.recoverPasskey(credentialId)
-    const msk = recovered.candidates.first
-    if (!msk) throw new Error("the passkey returned no key material — cannot unlock")
-    await this.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })
+    const msk = await selectRecoveredMsk(recovered, deriveAddress)
+    const committed = await this.commit(
+      { secretKey: msk, authProvider: recovered.authProvider },
+      () => this.epoch === epoch,
+    )
+    if (!committed) throw new SessionChangedError()
   }
 
-  async recoverPasskey(
-    credentialId?: string,
-    opts?: {
-      /**
-       * Pick the credential's key among a single assertion's recovered
-       * candidates (e.g. against the r1 key onboarding installed on-chain).
-       * Returning undefined falls back to a second assertion — signature
-       * recovery alone yields two valid candidates.
-       */
-      selectPubkey?: (candidates: Uint8Array[], mskCandidate: Fr) => Promise<Uint8Array | undefined>
-    },
-  ): Promise<RecoverPasskeyResult> {
+  /**
+   * One assertion reads both PRF slots and signs the setup message. Nothing is committed here: the
+   * caller derives each candidate's address and lets an anchor pick (`selectRecoveredMsk`, or the
+   * onboarding resolver on a fresh browser). A browser with no record for the credential takes a
+   * second assertion to recover the public key. This browser's own record is checked before the
+   * package's gates: a rotated credential is refused whatever its assertion carried.
+   */
+  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverPasskeyResult> {
+    const posture = this.posture()
+    const asked = typeof request === "string" ? { credentialId: request } : request
     // A recorded root passkey is named to the authenticator, so the browser never asks the user
-    // to pick one; only a fresh device (no record) falls back to the discoverable-credential list.
-    const rootId = credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
+    // to pick one. The chooser (`discover`) and a fresh device (no record) leave the list open, so
+    // the browser's sheet offers every passkey for the relying party.
+    const rootId = asked?.discover
+      ? undefined
+      : asked?.credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
+    // The record for that credential, when this browser holds one: what it says about reaching the
+    // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
     const known = rootId ? await this.identityMap.get(rootId) : undefined
-    const challenge = await getSetupChallenge()
-    const assertion = await this.ceremony.assert({
-      rpId: this.rpId,
-      challenge: new Uint8Array(challenge),
-      credentialIds: rootId ? [rootId] : undefined,
-      prfFirstSalt: MSK_PRF_SALT,
-    })
+    const { assertion, presigned } = await this.assertForRecovery(
+      posture,
+      rootId ? [rootId] : undefined,
+      known?.transports,
+    )
+    const record = await this.rootRecord(assertion.credentialId)
+    const candidates = toFrCandidates(candidatesFrom(assertion))
 
-    const record = known ?? (await this.identityMap.get(assertion.credentialId))
-    if (record && !record.isMskRoot) {
-      throw new Error(
-        "This passkey is a rotated signing credential; its PRF does not reproduce the account key. " +
-          "Recover with the original onboarding passkey.",
-      )
-    }
-    if (!assertion.prfFirst) {
-      throw new Error(
-        "The asserted passkey returned no PRF output; cannot re-derive the wallet key",
-      )
-    }
-
-    // Fresh browser (no local record): the assertion carries no public key.
-    // Recover it from the signature — one signature yields two candidates, so
-    // either the caller's selector disambiguates (no extra prompt) or a second
-    // assertion over a different payload does.
-    let pubkey: Uint8Array | undefined
+    let pubkey: Uint8Array
     if (record) {
       pubkey = new Uint8Array(Buffer.from(record.pubkey, "hex"))
-    } else if (opts?.selectPubkey) {
-      const candidates = (await candidatePubkeys(assertion)).map(
-        (hex) => new Uint8Array(Buffer.from(hex, "hex")),
-      )
-      pubkey = await opts.selectPubkey(candidates, deriveMskFromPrfOutput(assertion.prfFirst))
-    }
-    if (!pubkey) {
+    } else {
+      // Fresh browser: the public key is recovered from two signatures over different challenges.
+      // This one sends no salts, so it reads no key material and nothing about the account depends
+      // on which device answers — the credential is already pinned, and the first assertion decided
+      // the route. It is deliberately left unsteered and unchecked: a laptop holding a synced copy
+      // answers it on the spot, where demanding the phone a second time refuses an answer that was
+      // never going to be wrong.
       const second = await this.ceremony.assert({
         rpId: this.rpId,
         challenge: crypto.getRandomValues(new Uint8Array(32)),
@@ -327,67 +665,106 @@ export class WebAlphaAuthService implements AlphaAuthService {
       })
       pubkey = await recoverPubkeyFromAssertions(assertion, second)
     }
-
-    return {
-      authProvider: this.buildProvider(pubkey, assertion.credentialId, {
-        challenge,
-        result: toSignResult(assertion),
-      }),
-      credentialId: assertion.credentialId,
-      pubkey: Buffer.from(pubkey).toString("hex"),
-      candidates: { first: deriveMskFromPrfOutput(assertion.prfFirst) },
-      preferredSlot: record?.prfSlot ?? "first",
-      hasPersistedSlot: record?.prfSlot !== undefined,
-      candidateSource: "webauthn",
-      expectedAddress: record?.l2Address,
-      authenticatorType: record?.authenticatorType,
-    }
+    return this.recovered(assertion, candidates, pubkey, presigned, record)
   }
 
   /**
    * A passkey another origin of this RP created (the campaign funnel), identified by the hand-off:
-   * one assertion reads the PRF and signs the setup message, and the hinted public key is checked
-   * against that signature before anything is committed. A hint the signature does not match
-   * throws, never selects a key.
+   * one assertion reads both PRF slots and signs the setup message, and the hinted public key is
+   * checked against that signature before anything is committed. A hint the signature does not
+   * match throws, never selects a key. A record this browser already holds for the credential
+   * counts the same as in `recoverPasskey`.
    */
   async adoptKnownPasskey(hint: {
     credentialId: string
     pubkeyHex: string
   }): Promise<RecoverPasskeyResult> {
-    const challenge = await getSetupChallenge()
-    const assertion = await this.ceremony.assert({
-      rpId: this.rpId,
-      challenge: new Uint8Array(challenge),
-      credentialIds: [hint.credentialId],
-      prfFirstSalt: MSK_PRF_SALT,
-    })
-    if (!assertion.prfFirst) {
-      throw new Error(
-        "The asserted passkey returned no PRF output; cannot re-derive the wallet key",
-      )
-    }
+    const posture = this.posture()
+    const { assertion, presigned } = await this.assertForRecovery(posture, [hint.credentialId])
+    const record = await this.rootRecord(assertion.credentialId)
+    const candidates = toFrCandidates(candidatesFrom(assertion))
     const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
     if (!(await candidatePubkeys(assertion)).includes(wanted)) {
       throw new Error("The hand-off's passkey key does not match the passkey that signed")
     }
     const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
+    return this.recovered(assertion, candidates, pubkey, presigned, record)
+  }
+
+  /**
+   * A recovery result from material the campaign bridge left, with no ceremony: the candidates
+   * the campaign evaluated, a provider for its passkey, and this browser's own record as the
+   * first anchor when it has one. A record for the credential that names another key is the
+   * rotated-credential refusal, the same as after a ceremony. The anchors decide, as always.
+   */
+  async recoverFromHandoffMaterial(material: HandoffMaterial): Promise<RecoverPasskeyResult> {
+    const record = await this.rootRecord(material.credentialId)
+    if (record && !sameHex(record.pubkey, material.pubkeyHex)) throw new RotatedCredentialError()
+    const candidates: RecoverPasskeyResult["candidates"] = {}
+    for (const slot of ["first", "second"] as const) {
+      const hex = material.candidates[slot]
+      if (!hex) continue
+      try {
+        candidates[slot] = Fr.fromHexString(hex)
+      } catch {
+        // A candidate that is not a field element is no candidate.
+      }
+    }
+    if (!candidates.first && !candidates.second) throw new NoPrfError()
+    const pubkey = material.pubkeyHex.replace(/^0x/i, "").toLowerCase()
     return {
-      authProvider: this.buildProvider(pubkey, assertion.credentialId, {
-        challenge,
-        result: toSignResult(assertion),
-      }),
-      credentialId: assertion.credentialId,
-      pubkey: wanted,
-      candidates: { first: deriveMskFromPrfOutput(assertion.prfFirst) },
-      preferredSlot: "first",
+      authProvider: this.providerFor({ credentialId: material.credentialId, pubkeyHex: pubkey }),
+      credentialId: material.credentialId,
+      pubkey,
+      candidates,
+      preferredSlot: record?.prfSlot ?? "first",
       hasPersistedSlot: false,
       candidateSource: "webauthn",
+      expectedAddress: record?.l2Address,
+      authenticatorType: record?.authenticatorType ?? "platform",
     }
   }
 
+  /**
+   * A recovery result from the key this session already holds (restored or freshly committed),
+   * under the passkey it is bound to, when that passkey has a record here. One candidate, the
+   * record's address as its anchor; nothing when locked or unbound.
+   */
+  async recoverFromCache(): Promise<RecoverPasskeyResult | undefined> {
+    if (!this.msk) await this.restoreFromCache()
+    const credentialId = getActiveCredentialId()
+    if (!this.msk || !this.authProvider || !credentialId) return undefined
+    const record = await this.rootRecord(credentialId)
+    if (!record?.l2Address) return undefined
+    const slot = record.prfSlot ?? "first"
+    return {
+      authProvider: this.authProvider,
+      credentialId,
+      pubkey: record.pubkey,
+      candidates: { [slot]: this.msk },
+      preferredSlot: slot,
+      hasPersistedSlot: false,
+      candidateSource: "webauthn",
+      expectedAddress: record.l2Address,
+      authenticatorType: record.authenticatorType ?? "platform",
+    }
+  }
+
+  /** Drop the key from memory. A cache that still exists restores it on the next read. */
   clear(): void {
+    this.epoch++
     this.msk = undefined
     this.authProvider = undefined
+    this.restoring = undefined
     this.derivedKeys.clear()
+  }
+
+  /**
+   * A sign-out's fence, at once: the key is gone from memory and no cache restores it until the
+   * next commit, so the tuple's removal can follow under the lock without a read slipping between.
+   */
+  lockOut(): void {
+    this.clear()
+    this.restoreSuppressed = true
   }
 }

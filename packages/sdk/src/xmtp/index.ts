@@ -6,15 +6,6 @@ export {
   type XmtpSignerMaterial,
 } from "./xmtpCrypto.js"
 
-export {
-  buildXmtpBinding,
-  verifyXmtpBinding,
-  XMTP_BINDING_VERSION,
-  XMTP_BINDING_ENVELOPE_LENGTH,
-  type XmtpBindingContext,
-  type BuildXmtpBindingArgs,
-} from "./xmtpBinding.js"
-
 export { ConnectBackCodec, ConnectBackContentTypeId } from "./ConnectBackCodec.js"
 
 export {

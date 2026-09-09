@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test"
+import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test"
 
 /**
  * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
@@ -12,23 +12,61 @@ export const bodyText = async (page: Page) =>
   (await page.locator("body").innerText()).replace(/\s+/g, " ")
 
 /**
- * PRF-capable virtual authenticator over CDP (roadmap U8: Chromium's
- * `hasPrf` works headless) — passkeys with real key derivation, no prompts.
+ * A laptop holds every passkey ceremony at the phone steps until the user presses on; the suite's
+ * default posture is a laptop, so every ceremony trigger is followed by this.
  */
-export async function addVirtualAuthenticator(context: BrowserContext, page: Page): Promise<void> {
+export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Promise<void> {
+  await page.getByTestId("phone-steps-continue").click({ timeout })
+}
+
+/**
+ * After a reload the cached master key normally reopens the wallet with no prompt; a session
+ * without a cache (a wiped one, a mismatch) lands on the unlock screen instead. Wait for either the
+ * unlock button or `settled`, and unlock through the phone steps only when asked.
+ */
+export async function unlockIfLocked(
+  page: Page,
+  settled: Locator,
+  timeout = 120_000,
+): Promise<void> {
+  const unlock = page.getByRole("button", { name: "Unlock with passkey" })
+  await expect(unlock.or(settled).first()).toBeVisible({ timeout })
+  if (await unlock.isVisible()) {
+    await unlock.click()
+    await continuePastPhoneSteps(page)
+  }
+}
+
+/** Which side of the passkey policy a virtual authenticator plays. */
+export type AuthenticatorPosture = "laptop" | "phone"
+
+/**
+ * PRF-capable virtual authenticator over CDP (Chromium's `hasPrf` works headless) — passkeys with
+ * real key derivation, no prompts. A laptop asks another device for its passkey, so the suite's
+ * default is a roaming (`usb`) authenticator, which Chromium reports as `cross-platform` and the
+ * policy therefore takes for a security key; a phone keeps its own, so `internal`. The backup flags
+ * follow from that: a roaming key holds the only copy, a phone's passkey syncs.
+ */
+export async function addVirtualAuthenticator(
+  context: BrowserContext,
+  page: Page,
+  posture: AuthenticatorPosture = "laptop",
+): Promise<void> {
   const cdp = await context.newCDPSession(page)
   await cdp.send("WebAuthn.enable")
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       ctap2Version: "ctap2_1",
-      transport: "internal",
+      transport: posture === "laptop" ? "usb" : "internal",
       hasResidentKey: true,
       hasUserVerification: true,
       isUserVerified: true,
       hasPrf: true,
+      defaultBackupEligibility: posture === "phone",
+      defaultBackupState: posture === "phone",
       automaticPresenceSimulation: true,
-    } as never,
+    },
   })
 }
 

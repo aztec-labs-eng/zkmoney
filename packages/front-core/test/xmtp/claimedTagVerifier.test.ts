@@ -7,6 +7,7 @@ import {
 import { createClaimedTagVerifier } from "../../src/xmtp/tagForwardResolver"
 
 const SENDER = "0xAbCdef0000000000000000000000000000001234"
+const INBOX_KEY = "0x" + "33".repeat(20)
 const L2 = "0x" + "11".repeat(32)
 
 function resolved(
@@ -23,33 +24,34 @@ function resolved(
 }
 
 describe("createClaimedTagVerifier", () => {
-  it("accepts a tag whose published XMTP binding matches the sender", async () => {
+  it("accepts a tag whose bootstrap address is anywhere on the sender's inbox", async () => {
     const verify = createClaimedTagVerifier(async () => resolved())
-    expect(await verify("Bob", SENDER.toLowerCase())).toEqual({ tag: "bob", l2: L2 })
+    expect(await verify("Bob", [SENDER.toLowerCase()])).toEqual({ tag: "bob", l2: L2 })
+    expect(await verify("Bob", [INBOX_KEY, SENDER])).toEqual({ tag: "bob", l2: L2 })
   })
 
-  it("returns null for a binding mismatch, unpublished XMTP, or unknown tag", async () => {
+  it("returns null for a mismatch, an unresolvable peer, or unknown tag", async () => {
     const mismatch = createClaimedTagVerifier(async () =>
       resolved({ xmtpAddress: "0x" + "22".repeat(20) }),
     )
-    expect(await mismatch("bob", SENDER)).toBeNull()
+    expect(await mismatch("bob", [SENDER, INBOX_KEY])).toBeNull()
 
-    const unpublished = createClaimedTagVerifier(async () => resolved({ xmtpAddress: null }))
-    expect(await unpublished("bob", SENDER)).toBeNull()
+    const noPeer = createClaimedTagVerifier(async () => resolved())
+    expect(await noPeer("bob", [])).toBeNull()
 
     const missing = createClaimedTagVerifier(async () => ({ status: "notFound" }))
-    expect(await missing("ghost", SENDER)).toBeNull()
+    expect(await missing("ghost", [SENDER])).toBeNull()
   })
 
   it("maps TagValidationError to null and rethrows transport failures", async () => {
     const invalid = createClaimedTagVerifier(async () => {
       throw new TagValidationError("bad tag")
     })
-    expect(await invalid("BAD!", SENDER)).toBeNull()
+    expect(await invalid("BAD!", [SENDER])).toBeNull()
 
     const down = createClaimedTagVerifier(async () => {
       throw new Error("registry unreachable")
     })
-    await expect(down("bob", SENDER)).rejects.toThrow("registry unreachable")
+    await expect(down("bob", [SENDER])).rejects.toThrow("registry unreachable")
   })
 })

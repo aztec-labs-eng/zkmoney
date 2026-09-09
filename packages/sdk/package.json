@@ -34,7 +34,8 @@
     "test:coverage": "vitest run --coverage scripts/debugInnerHash.test.ts scripts/computeDomainSeparator.test.ts scripts/computeVkeyHash.test.ts",
     "validate:script": "./validate-script.sh run-tests.sh",
     "test:with-validation": "npm run validate:script && ./run-tests.sh",
-    "typecheck:test": "tsc -p tsconfig.test.json"
+    "typecheck:test": "tsc -p tsconfig.test.json",
+    "test:paylink-relayer": "vitest run --config vitest.relayer.config.ts"
   },
   "dependencies": {
     "@aztec/accounts": "v5.2.0",

@@ -1,6 +1,7 @@
 packages:
   - packages/core
   - packages/config-client
+  - packages/passkey-web
   - packages/contracts
   - packages/proving-progress
   - packages/sdk

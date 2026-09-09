@@ -167,6 +167,13 @@ Cross-device reach comes from the **synced passkey** — the same credential re-
 alternative was considered and **not** taken. See [`secret-key.md`](./secret-key.md) for the
 derivation, dual-salt slot pick, supported providers, and cross-device determinism.
 
+On the web the same passkey is read over one of two routes, and for some providers the two routes
+return different PRF values. A laptop therefore only ever reads through the phone (a
+`cross-platform` authenticator over QR) and binds the account to slot `first`; a phone browser uses
+its own passkey and binds to `second`; every read evaluates both and commits only a candidate an
+anchor names — this browser's own record, or the L1 Registry entry registration wrote. See
+[the web policy](./secret-key.md#slot-selection-fail-closed-and-persistence).
+
 ### At rest: the device-local Keychain cache
 
 The PRF-derived MSK is cached at rest in the iOS Keychain via the native `SecureKeys` JSI module

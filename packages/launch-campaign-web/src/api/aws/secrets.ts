@@ -6,6 +6,26 @@ import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-sec
 
 let client: SecretsManagerClient | undefined
 
+/** Read only the requested keys without exposing the document through process.env. */
+export async function readSecretKeys(
+  secretId: string,
+  keys: readonly string[],
+): Promise<Record<string, string>> {
+  client ??= new SecretsManagerClient({})
+  const res = await client.send(new GetSecretValueCommand({ SecretId: secretId }))
+  if (!res.SecretString) throw new Error("Secrets Manager returned no string document")
+  const document: unknown = JSON.parse(res.SecretString)
+  if (!document || typeof document !== "object" || Array.isArray(document)) {
+    throw new Error("Secrets Manager document must be an object")
+  }
+  const values = document as Record<string, unknown>
+  return Object.fromEntries(
+    keys
+      .filter((key) => typeof values[key] === "string")
+      .map((key) => [key, values[key] as string]),
+  )
+}
+
 export async function loadSecretsIntoEnv(secretId: string): Promise<void> {
   client ??= new SecretsManagerClient({})
   const res = await client.send(new GetSecretValueCommand({ SecretId: secretId }))

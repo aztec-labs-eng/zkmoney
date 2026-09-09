@@ -36,6 +36,7 @@ export default defineConfig({
     environment: "node",
     reporters: ["verbose"],
     include: ["test/**/*.test.{js,ts}", "scripts/**/*.test.{js,ts}", "src/**/*.test.{js,ts}"],
+    exclude: ["test/sandbox/**/*.relayer.test.ts"],
     // Integration tests deploy contracts and spin up a real PXE; the default
     // 10s hook/test timeouts trip CI long before setup finishes.
     hookTimeout: 9999999,

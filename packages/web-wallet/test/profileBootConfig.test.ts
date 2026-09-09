@@ -6,7 +6,7 @@
  */
 import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { getConfig, resolveBootConfig } from "../src/config/env"
+import { fetchLiveProfilePortal, getConfig, resolveBootConfig } from "../src/config/env"
 import { analyticsUrl } from "../src/lib/analytics"
 import { F32, PORTAL, sandboxProfile, testnetProfile } from "./fixtures/sandboxProfile"
 
@@ -335,7 +335,11 @@ describe("the baked profile", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const doc = testnetProfile()
     doc.versions["0.0.1"].oxide.manifestUrl = "https://manifest.example/dev.v4.json"
-    const env = { ...PROFILE_ENV, VITE_NETWORK: "testnet", VITE_CONFIG_EXPECTED_PROFILE_ID: "staging-v5" }
+    const env = {
+      ...PROFILE_ENV,
+      VITE_NETWORK: "testnet",
+      VITE_CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
+    }
     await expect(
       resolveBootConfig({ env, fetchImpl: unreachable, bakedProfile: doc }),
     ).rejects.toThrow(/dev or local manifest/)
@@ -396,5 +400,39 @@ describe("degradations", () => {
     expect(result.config.nodeUrl).toBe("http://profile-node.test")
     expect(error).toHaveBeenCalledWith(expect.stringContaining(F32(7)))
     expect(error).toHaveBeenCalledWith(expect.stringContaining(ZKJWT_VKEY_HASH))
+  })
+})
+
+describe("fetchLiveProfilePortal", () => {
+  const NEW_PORTAL = "0x" + "77".repeat(20)
+
+  function repointed() {
+    const doc = sandboxProfile() as Record<string, any>
+    doc.versions["0.0.1"].oxide = { ...doc.versions["0.0.1"].oxide, portal: NEW_PORTAL }
+    return doc
+  }
+
+  it("re-reads the profile with the boot's expectations and returns the portal it pins now", async () => {
+    await boot(PROFILE_ENV, serve(sandboxProfile()))
+    expect(getConfig().oxideProfile.portal).toBe(PORTAL)
+    const live = serve(repointed())
+    await expect(fetchLiveProfilePortal(live)).resolves.toBe(NEW_PORTAL)
+    expect(live).toHaveBeenCalledWith(PROFILE_URL, expect.anything())
+    expect(getConfig().oxideProfile.portal).toBe(PORTAL)
+  })
+
+  it("applies the identity check, so a wrong document never reports a repoint", async () => {
+    await boot(PROFILE_ENV, serve(sandboxProfile()))
+    const wrong = repointed()
+    wrong.profileId = "other"
+    await expect(fetchLiveProfilePortal(serve(wrong))).rejects.toThrow(/identifies as "other"/)
+  })
+
+  it("throws before boot", async () => {
+    vi.resetModules()
+    const fresh = await import("../src/config/env")
+    await expect(fresh.fetchLiveProfilePortal(serve(sandboxProfile()))).rejects.toThrow(
+      /before resolveBootConfig/,
+    )
   })
 })

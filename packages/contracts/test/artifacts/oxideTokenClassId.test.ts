@@ -13,11 +13,9 @@
  * 1. Bump `vendor/oxide` to the new deploy commit.
  * 2. Run `pnpm build-contracts -c oxide_token_contract`.
  * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain.
- * 4. `EXPECTED_CLASS_ID` follows the local build and moves whenever the contract
- *    source does. `LIVE_OXIDE_TOKEN_ADDRESS` follows whichever live deployment
- *    runs the pinned bytecode — repoint it at staging once staging rolls. If the
- *    two diverge with no pending redeploy, investigate (toolchain drift or a
- *    genuine source-level change).
+ * 4. `EXPECTED_CLASS_ID` follows the local build. The on-chain half resolves its address
+ *    from the manifest, so it follows whichever deployment `OXIDE_PORTAL` names. A move can
+ *    come from the contract source or from the toolchain; the id alone does not say which.
  */
 
 import { describe, expect, it } from "vitest"
@@ -27,11 +25,10 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at the namespaced-accounting-effects pin (oxide #619/#622): `effects.nr` prefixes every
-// effect with `ACCOUNTING_EFFECT_IDENTIFIER`, and that source change moves the class id.
-// VERIFY_ONCHAIN_CLASS_ID cannot confirm it yet — the staging cut predates the rework, so the
-// deployed token still runs the previous class.
-const EXPECTED_CLASS_ID = "0x2afdcb5de9a6405140132a57b08a205447cb5a8f69f69c0409112fd214e52f20"
+// Accepted risk: the unconditional test below proves only that the built artifact derives this id.
+// Nothing in CI compares it against a live deployment, so an artifact that does not match the
+// deployed class reaches a release unless somebody runs the second test by hand.
+const EXPECTED_CLASS_ID = "0x08b710ccd76601d79a7ef030ebaaa188e66b4357f193ff6e1a37711eb51b218a"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

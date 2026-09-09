@@ -16,3 +16,30 @@ module "waf_cloudfront" {
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
 }
+
+module "geo_policy" {
+  source = "../lib/geo-policy"
+}
+
+# The wallet front end gets its own ACL: the shared one already blocks, and the SPA's static GETs
+# plus /svc JSON have not been observed under managed rules yet.
+module "waf_web_wallet" {
+  count  = var.enable_web_wallet ? 1 : 0
+  source = "../lib/waf-managed"
+  providers = {
+    aws = aws.us_east_1
+  }
+
+  name  = "${local.name_prefix}-web-wallet"
+  scope = "CLOUDFRONT"
+
+  count_mode           = var.web_wallet_waf_count_mode
+  rate_limit_uri_regex = "^/svc/"
+
+  geo_blocked_countries = module.geo_policy.countries
+  geo_blocked_regions   = module.geo_policy.regions
+  geo_enforce           = var.web_wallet_geo_enforce
+
+  log_retention_days       = 30
+  sampled_requests_enabled = false # Staging viewers send basic-auth; redaction does not cover samples.
+}

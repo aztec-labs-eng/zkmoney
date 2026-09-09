@@ -1,4 +1,4 @@
-import { prepareJwtFromProvider, PublicKeyRegistry } from "@obsidion/sdk"
+import { generateZkJwtProof } from "./generateZkJwtProof"
 import { ZKJWT_PUBLIC_INPUT_COUNT } from "@obsidion/core/constants"
 import type { JwtProvider } from "@obsidion/sdk"
 
@@ -14,7 +14,6 @@ import {
 import { logger } from "src/utils/logger"
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 1 week
-
 
 export interface ZkJwtProgress {
   stage: "preparing-inputs" | "proving" | "caching" | "complete"
@@ -122,40 +121,21 @@ export class ZkJwtService {
       await this.storage.setState("proving")
 
       emit("preparing-inputs")
-      const publicKeyRegistry = new PublicKeyRegistry()
-      const {
-        input: jwtInput,
-        jwk_id,
-        email,
-      } = await prepareJwtFromProvider(jwt, noncePreimage, publicKeyRegistry, provider)
-
-      emit("proving")
-      const result = await this.prover.prove(jwtInput, callerAddress)
-      if (result.publicInputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
-        throw new Error(
-          `zkJWT proof returned ${result.publicInputs.length} public inputs; expected ${ZKJWT_PUBLIC_INPUT_COUNT}`,
-        )
-      }
-
-      emit("caching")
-      // public_inputs layout: [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss]
-      const iatHex = result.publicInputs[4]!
-      const iat = Number(BigInt(iatHex))
-
-      const metadata: ZkJwtCacheMetadata = {
-        hashVersion: ZKJWT_EMAIL_HASH_VERSION,
-        iat,
-        jwkId: jwk_id,
-        issHash: result.publicInputs[6]!,
-        audHash: result.publicInputs[3]!,
-        commitment: result.publicInputs[2]!,
-        callerAddress,
-        cachedAt: Date.now(),
+      const result = await generateZkJwtProof(
+        this.prover,
+        jwt,
         provider,
-        email,
-      }
-
-      await this.storage.saveProofCache(result.proof, result.vkey, result.publicInputs, metadata)
+        noncePreimage,
+        callerAddress,
+        () => emit("proving"),
+      )
+      emit("caching")
+      await this.storage.saveProofCache(
+        result.proof,
+        result.vkey,
+        result.publicInputs,
+        result.metadata,
+      )
       await this.storage.setState("cached")
 
       emit("complete")

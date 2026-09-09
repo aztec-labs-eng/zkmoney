@@ -153,6 +153,7 @@ function makeService() {
     {
       getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })),
       getConfiguredClassId: vi.fn(() => undefined),
+      getConfigVersion: vi.fn(() => "0.5.0"),
     } as any,
     undefined,
     { __fake: "teeSigner" } as any,
@@ -196,6 +197,8 @@ describe("sponsored paylink dispatch — tag sender", () => {
   it("createSponsoredPaylink tags from the creator and hands the escrow tag secret to the link", async () => {
     const { service, sendTx } = makeService()
 
+    // The web wallet encodes this into a link before the tx lands, so it must already be complete.
+    let prepared: Awaited<ReturnType<typeof service.createSponsoredPaylink>> | undefined
     const params = await service.createSponsoredPaylink(
       {
         amount: linkParams.amount,
@@ -208,7 +211,12 @@ describe("sponsored paylink dispatch — tag sender", () => {
         masterSecret: Fr.fromString("0x99"),
       },
       sponsor,
-      { operationId: "op-123" },
+      {
+        operationId: "op-123",
+        onPrepared: (p) => {
+          prepared = p as typeof prepared
+        },
+      },
     )
 
     expect(sendTx).toHaveBeenCalledTimes(1)
@@ -225,6 +233,9 @@ describe("sponsored paylink dispatch — tag sender", () => {
       expect.objectContaining({ creator: USER_ADDR }),
     )
     expect(params.escrowTagSecret).toBe(TAG_SECRET)
+
+    expect(prepared?.configVersion).toBe("0.5.0")
+    expect(params.configVersion).toBe("0.5.0")
   })
 
   it("claimSponsoredPaylink tags the payout from the claimer and registers the link's tag secret", async () => {
@@ -270,16 +281,16 @@ describe("sponsored paylink dispatch — tag sender", () => {
     )
   })
 
-  it("claimSponsoredPaylinkToL1 refuses an email link", async () => {
+  it("claimSponsoredPaylinkToL1 requires a proof for an email link", async () => {
     const { service, sendTx } = makeService()
     await expect(
       service.claimSponsoredPaylinkToL1(
         { ...linkParams, paylinkType: DEFAULT_CONTRACTS.paylinkEmail },
-        EthAddress.ZERO,
+        EthAddress.fromString("0x1111111111111111111111111111111111111111"),
         { processorTip: 0n, proverTip: 0n },
         sponsor,
       ),
-    ).rejects.toThrow(/direct-paylink/)
+    ).rejects.toThrow(/zkProof/)
     expect(sendTx).not.toHaveBeenCalled()
   })
 

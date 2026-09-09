@@ -61,6 +61,7 @@ export interface ServerEnv {
   /** Edge-stamped secret proving a request came through our edge (the Vercel middleware or the
    * CloudFront function); "" disables the check. */
   originSecret: string
+  originSecretPrevious: string | undefined
   /** Shared with account-service, letting this app name the viewer a proxied call is made for so
    * its limiter budgets per visitor rather than per Lambda; "" leaves that keying to the peer. */
   trustedProxyToken: string
@@ -160,6 +161,7 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   // environments must set it: the AWS API origin is publicly resolvable, so nothing else keeps a
   // request that skipped the edge from being believed.
   const originSecret = env.CAMPAIGN_ORIGIN_SECRET?.trim() ?? ""
+  const originSecretPrevious = env.CAMPAIGN_ORIGIN_SECRET_PREVIOUS?.trim() || undefined
   if (deployed && !originSecret) {
     problems.push("CAMPAIGN_ORIGIN_SECRET is required in deployed environments")
   }
@@ -232,6 +234,7 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     authSecret,
     accountServiceUrl,
     originSecret,
+    originSecretPrevious,
     trustedProxyToken,
     entitlementsToken,
     ensDomain,

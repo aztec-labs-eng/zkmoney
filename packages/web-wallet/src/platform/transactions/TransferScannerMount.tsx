@@ -1,11 +1,12 @@
 /**
  * TransferScannerMount — side-effect-only component (inside WalletGate) running the wallet's chain
  * sync: the `WalletSyncCoordinator` that ingests incoming transfers and writes the balance on each
- * synced tick. Independent of XMTP. Exactly one tab scans at a time: the visible tab holds the
- * `transfer-scan` Web Lock while scanning, so two tabs can never interleave TransactionStorage's
- * read-modify-write or advance the shared cursor past each other's rows (browsers without Web
- * Locks fall back to scanning per-tab). Pauses while the tab is hidden; re-acquires on visibility
- * return.
+ * synced tick, and the one-shot rescan that rebuilds withdrawal records this browser never had
+ * from the account's own `Withdraw` events. Independent of XMTP. Exactly one tab scans transfers
+ * at a time: the visible tab holds the `transfer-scan` Web Lock while scanning, so two tabs can
+ * never interleave TransactionStorage's read-modify-write or advance the shared cursor past each
+ * other's rows (browsers without Web Locks fall back to scanning per-tab). Pauses while the tab is
+ * hidden; re-acquires on visibility return.
  *
  * Also owns the request-fulfilment reconciler: receive rows are inserted here, and the reconciler
  * listens to that in-process insert event (plus a store sweep for the receive-before-request
@@ -31,6 +32,7 @@ import {
 } from "@obsidion/front-core"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
 import { createContactsByL2 } from "../xmtp/adapters"
 
@@ -51,6 +53,10 @@ export function TransferScannerMount(): null {
     let disposed = false
     let building = false
     let built: { acquire: () => void; release: () => void } | undefined
+
+    rescanWithdrawals(obsidionWallet, tokenService).catch((err) => {
+      console.warn("[TransferScannerMount] withdrawal rescan failed (retried on next mount)", err)
+    })
 
     const build = async (): Promise<void> => {
       if (disposed || built || building) return

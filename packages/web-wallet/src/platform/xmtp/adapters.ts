@@ -1,6 +1,6 @@
 /**
  * Web implementations of the front-core receiver ports (stage-3 inbox): sender-tag resolution over
- * the Registry binder (always a fresh manifest — the contact cache never vouches for a sender) and
+ * the Registry (always a fresh manifest — the contact cache never vouches for a sender) and
  * store writes over the web singletons (RequestStorage, ContactStorage). Transfer receive is
  * chain-native (`TransferScannerMount`), not an XMTP port.
  */
@@ -67,9 +67,8 @@ export function createContactsByL2(contacts: {
 }
 
 /**
- * Sender-binding lookup for the request receiver: the Registry's published XMTP binding for a tag,
- * always over a fresh manifest. Tag not resolvable / no binding → null (skip); transport throw
- * propagates so the receiver defers.
+ * Sender lookup for the request receiver: a tag's Registry bootstrap address, always over a fresh
+ * manifest. Tag not resolvable → null (skip); transport throw propagates so the receiver defers.
  */
 export function createRequestBindingResolver(
   verify: (tag: string) => Promise<{ xmtpAddress?: string } | null> = verifyTag,
