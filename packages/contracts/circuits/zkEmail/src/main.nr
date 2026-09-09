@@ -1,6 +1,8 @@
 mod dkim;
 mod body;
 mod classify;
+/// Reference vectors the circuit replays. Tests only; nothing in main reaches it.
+mod vectors;
 
 use body::BodyWitness;
 use classify::ClassifyWitness;
