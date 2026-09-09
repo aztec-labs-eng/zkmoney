@@ -682,6 +682,14 @@ fn features_with(
         win[k] = lower_byte(back_at(b, me.offset + k, LABEL_SPAN));
     }
 
+    // A label applies to the FIRST figure after it, so one that ended before the preceding
+    // candidate belongs to the figure in between. Without that, a row heading reaches down its
+    // column and scores every figure printed under it. In window coordinates the cut is a floor
+    // under the end index; the first candidate has none, and reads one byte past the body's front.
+    let previous = all[if index == 0 { 0 } else { index - 1 }].offset;
+    let reach = if index == 0 { me.offset + 1 } else { me.offset - previous };
+    let floor = if reach < LABEL_SPAN { LABEL_SPAN - reach } else { 0 };
+
     // Where each label ENDS, nearest to the figure. A totals block prints its rows one after
     // another, and taking the longest match anywhere in the window let "total tax" reach past its
     // own figure and claim the row below it. The last occurrence is the nearest, and it is also the
@@ -708,7 +716,7 @@ fn features_with(
     let mut longest: u32 = 0;
     for l in 0..NUM_LABELS {
         let ends = nearest[l];
-        if (ends != 0)
+        if (ends > floor)
             & ((ends > closest) | ((ends == closest) & (LABEL_LEN[l] > longest))) {
             closest = ends;
             longest = LABEL_LEN[l];
