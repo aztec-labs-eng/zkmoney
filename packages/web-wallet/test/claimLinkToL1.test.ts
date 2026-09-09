@@ -5,12 +5,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
-import {
-  DEFAULT_CONTRACTS,
-  SWAP_ON_WITHDRAW_RELAYER_TIP,
-  WITHDRAW_PROCESSOR_TIP,
-} from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 
+const RELAYER_TIP = 5n * 10n ** 18n
+const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const SWAP_TUPLE = {
@@ -53,7 +51,11 @@ vi.mock("../src/features/migration/historicTokenContext", () => ({
   historicSponsorTargets: vi.fn(),
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({
+    getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
+  }),
+}))
 vi.mock("../src/lib/analytics", () => ({
   firePaylinkEvent: vi.fn(),
   paylinkPh: async () => "ph",
@@ -138,7 +140,7 @@ describe("claimLinkToL1", () => {
       vi.fn(),
       "Rainbow",
       "USDC",
-      { amountOut: parseUnits("119", 6), decimals: 6 },
+      { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
     )
 
     // The burn recipient is the escrow, never the user's wallet — that stays on the record.
@@ -153,7 +155,7 @@ describe("claimLinkToL1", () => {
     const stored = getWithdrawalStore().get(record.localId)
     expect(stored?.swapOutput).toBe("USDC")
     expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(stored?.swapRelayerTip).toBe(SWAP_ON_WITHDRAW_RELAYER_TIP.toString())
+    expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(stored?.swapFpcFundingCut).toBe("0") // the stubbed portal read
     expect(stored?.swapEstimatedOut).toBe(parseUnits("119", 6).toString())
     expect(stored?.swapOutputDecimals).toBe(6)
@@ -163,9 +165,18 @@ describe("claimLinkToL1", () => {
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     // The stubbed portal cut is 0, so the floor is the two tips.
-    linkParams = { ...link(), amount: WITHDRAW_PROCESSOR_TIP + SWAP_ON_WITHDRAW_RELAYER_TIP }
+    linkParams = { ...link(), amount: WITHDRAW_PROCESSOR_TIP + RELAYER_TIP }
     await expect(
-      claimLinkToL1(deps(), "frag-floor", RECIPIENT, screener, vi.fn(), undefined, "ETH"),
+      claimLinkToL1(
+        deps(),
+        "frag-floor",
+        RECIPIENT,
+        screener,
+        vi.fn(),
+        undefined,
+        "ETH",
+        SWAP_COMMIT,
+      ),
     ).rejects.toThrow(/nothing left to swap/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
     expect(claimToL1).not.toHaveBeenCalled()
@@ -173,7 +184,16 @@ describe("claimLinkToL1", () => {
 
   it("fails before any record exists when the manifest names no factory", async () => {
     await expect(
-      claimLinkToL1(deps(), "frag-nofactory", RECIPIENT, screener, vi.fn(), undefined, "ETH"),
+      claimLinkToL1(
+        deps(),
+        "frag-nofactory",
+        RECIPIENT,
+        screener,
+        vi.fn(),
+        undefined,
+        "ETH",
+        SWAP_COMMIT,
+      ),
     ).rejects.toThrow(/swapEscrowFactory/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })

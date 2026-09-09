@@ -19,7 +19,6 @@ import {
   paylinkVoucherUses,
   type ContractService,
   type ObsidionWallet,
-  type SwapOnWithdrawQuote,
   type TeeSigner,
 } from "@obsidion/sdk"
 import {
@@ -47,6 +46,7 @@ import {
   planSwapLeg,
   publishedBurn,
   swapRecordFields,
+  type SwapCommit,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 
@@ -112,7 +112,7 @@ export function cashOutLink(
   onStage?: (stage: WithdrawStage) => void,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
-  quote?: SwapOnWithdrawQuote,
+  quote?: SwapCommit,
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
@@ -129,7 +129,7 @@ async function cashOutLinkFlow(
   recipient: Address,
   onStage?: (stage: WithdrawStage) => void,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
-  quote?: SwapOnWithdrawQuote,
+  quote?: SwapCommit,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
   const store = getWithdrawalStore()
@@ -148,7 +148,15 @@ async function cashOutLinkFlow(
   if (!tokenAddress) throw new Error("The token isn't available on this network")
   // The escrow is sized off the link's advertised amount; the burn refuses to sign if the note
   // holds anything else, so a tampered link can never strand DAI in an escrow that never executes.
-  const swap = await planSwapLeg(deps.wallet, receiveAsset, recipient, params.amount)
+  // A bearer has no passkey secret; its destination wallet owns escrow recovery.
+  const swap = await planSwapLeg(
+    deps.wallet,
+    receiveAsset,
+    recipient,
+    params.amount,
+    quote,
+    recipient,
+  )
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")

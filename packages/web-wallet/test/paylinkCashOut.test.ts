@@ -30,6 +30,8 @@ const { claimSponsorRail } = vi.hoisted(() => ({
 }))
 vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorRail }))
 
+vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
+
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
 const { planSwapLeg } = vi.hoisted(() => ({
   planSwapLeg: vi.fn(async (_wallet: unknown, receiveAsset: string) =>
@@ -37,7 +39,14 @@ const { planSwapLeg } = vi.hoisted(() => ({
       ? undefined
       : {
           output: receiveAsset,
-          plan: { escrow: `0x${"ee".repeat(20)}`, escrowArgs: { nonce: 7n, relayerTip: 5n } },
+          plan: {
+            escrow: `0x${"ee".repeat(20)}`,
+            escrowArgs: {
+              nonce: `0x${"07".repeat(32)}`,
+              recoveryAddress: `0x${"dd".repeat(20)}`,
+              relayerTip: 5n,
+            },
+          },
           broadcast: { _id: "swap-broadcast" },
           fpcFundingCut: 3n,
         },
@@ -89,9 +98,16 @@ describe("cashOutLink", () => {
   })
 
   it("burns a swap cash-out to the planned escrow, with the deploy broadcast riding the burn", async () => {
-    const quote = { amountOut: 24_500_000n, decimals: 6 as const }
+    const quote = { relayerTip: 5n, amountOut: 24_500_000n, decimals: 6 as const }
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
-    expect(planSwapLeg).toHaveBeenCalledWith(expect.anything(), "USDC", RECIPIENT, ESCROW)
+    expect(planSwapLeg).toHaveBeenCalledWith(
+      expect.anything(),
+      "USDC",
+      RECIPIENT,
+      ESCROW,
+      quote,
+      RECIPIENT,
+    )
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       teeUnsignedInteractions?: unknown[]

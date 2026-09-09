@@ -1,58 +1,74 @@
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type PluginOption } from "vite"
+import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
+import { walletOriginFrom } from "./src/registration/handoff"
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
 // served in-process by @hono/vite-dev-server on the same origin.
-export default defineConfig(({ mode }) => ({
-  plugins: [
-    react(),
-    devServer({
-      entry: "src/api/dev.ts",
-      // The plugin handles every non-excluded request, so exclude-by-inversion: only /api and
-      // /invite/:code reach the backend and everything else stays with Vite. This keeps dev
-      // behavior identical to production routing (unknown /api paths get the API's JSON 404,
-      // never the SPA).
-      exclude: [/^(?!\/(api(\/|\?|$)|invite\/))/],
-      // The invite landing page HTML needs no Vite client injection (it instantly redirects).
-      injectClientScript: false,
-      // The monorepo holds several vite instances (sdk pins its own); the plugin's Plugin type
-      // can resolve against a sibling instance, so pin it to this package's.
-    }) as PluginOption,
-    {
-      // Crawlers require absolute URLs in index.html's OG tags, so its __SITE_ORIGIN__
-      // placeholder is filled at build time from VITE_SITE_ORIGIN (set per deployed
-      // environment, e.g. https://launch.staging.zk.money).
-      name: "og-site-origin",
-      transformIndexHtml: (html: string) =>
-        html.replaceAll(
-          "__SITE_ORIGIN__",
-          (loadEnv(mode, process.cwd(), "VITE_").VITE_SITE_ORIGIN || "http://localhost:3000")
-            .replace(/\/$/, ""),
-        ),
-    },
-  ],
-  // Prefer 3000 (the X OAuth app registers http://localhost:3000/api/auth/callback/twitter, and
-  // BETTER_AUTH_URL defaults to that origin) but fall back to the next free port when it's taken;
-  // everything except the Sign in with X round trip works on the fallback.
-  server: { port: 3000 },
-  // The eligibility prover worker (lib/eligibility/prover/worker.ts) pulls bb.js + noir_js, which
-  // code-split; only the "es" worker format supports that.
-  worker: { format: "es" },
-  // The wasm-carrying prover deps must not be pre-bundled: esbuild rewrites their import.meta.url
-  // base to /node_modules/.vite/deps/, where the sibling .wasm files don't exist, so the dev
-  // server's SPA fallback answers the wasm fetch with index.html (the "Incorrect response MIME
-  // type" proving failure). Excluded, they serve as native ESM from their real paths and the wasm
-  // resolves (and vite dev serves .wasm as application/wasm).
-  optimizeDeps: {
-    exclude: ["@noir-lang/noir_js", "@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb.js"],
-    // CJS deps imported by the excluded packages still need pre-bundling to be importable as ESM.
-    include: [
-      "@aztec/bb.js > pako",
-      "@aztec/bb.js > comlink",
-      "@aztec/bb.js > idb-keyval",
-      "@aztec/bb.js > msgpackr",
-      "@aztec/bb.js > tslib",
+export default defineConfig(({ mode }) => {
+  // The wallet URL names the recipient of the hand-off key material and the deep link's target: a
+  // plain-http or opaque value fails the build, and production may not fall back to the localhost
+  // default the dev pair uses.
+  const env = loadEnv(mode, process.cwd(), "VITE_")
+  if (env.VITE_WALLET_URL) walletOriginFrom(env.VITE_WALLET_URL)
+  else if (env.VITE_CAMPAIGN_ENV === "prod") {
+    throw new Error(
+      "a production build needs VITE_WALLET_URL (https://wallet.zk.money): the hand-off has no default there",
+    )
+  }
+  return {
+    plugins: [
+      metricsBuildPlugin("campaign"),
+      react(),
+      devServer({
+        entry: "src/api/dev.ts",
+        // The plugin handles every non-excluded request, so exclude-by-inversion: only /api and
+        // /invite/:code reach the backend and everything else stays with Vite. This keeps dev
+        // behavior identical to production routing (unknown /api paths get the API's JSON 404,
+        // never the SPA).
+        exclude: [/^(?!\/(api(\/|\?|$)|invite\/))/],
+        // The invite landing page HTML needs no Vite client injection (it instantly redirects).
+        injectClientScript: false,
+        // The monorepo holds several vite instances (sdk pins its own); the plugin's Plugin type
+        // can resolve against a sibling instance, so pin it to this package's.
+      }) as PluginOption,
+      {
+        // Crawlers require absolute URLs in index.html's OG tags, so its __SITE_ORIGIN__
+        // placeholder is filled at build time from VITE_SITE_ORIGIN (a variable of the GitHub
+        // environment the deploy builds in, e.g. https://launch.staging.zk.money).
+        name: "og-site-origin",
+        transformIndexHtml: (html: string) =>
+          html.replaceAll(
+            "__SITE_ORIGIN__",
+            (
+              loadEnv(mode, process.cwd(), "VITE_").VITE_SITE_ORIGIN || "http://localhost:3000"
+            ).replace(/\/$/, ""),
+          ),
+      },
     ],
-  },
-}))
+    // Prefer 3000 (the X OAuth app registers http://localhost:3000/api/auth/callback/twitter, and
+    // BETTER_AUTH_URL defaults to that origin) but fall back to the next free port when it's taken;
+    // everything except the Sign in with X round trip works on the fallback.
+    server: { port: 3000 },
+    // The eligibility prover worker (lib/eligibility/prover/worker.ts) pulls bb.js + noir_js, which
+    // code-split; only the "es" worker format supports that.
+    worker: { format: "es" },
+    // The wasm-carrying prover deps must not be pre-bundled: esbuild rewrites their import.meta.url
+    // base to /node_modules/.vite/deps/, where the sibling .wasm files don't exist, so the dev
+    // server's SPA fallback answers the wasm fetch with index.html (the "Incorrect response MIME
+    // type" proving failure). Excluded, they serve as native ESM from their real paths and the wasm
+    // resolves (and vite dev serves .wasm as application/wasm).
+    optimizeDeps: {
+      exclude: ["@noir-lang/noir_js", "@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb.js"],
+      // CJS deps imported by the excluded packages still need pre-bundling to be importable as ESM.
+      include: [
+        "@aztec/bb.js > pako",
+        "@aztec/bb.js > comlink",
+        "@aztec/bb.js > idb-keyval",
+        "@aztec/bb.js > msgpackr",
+        "@aztec/bb.js > tslib",
+      ],
+    },
+  }
+})

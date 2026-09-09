@@ -64,7 +64,6 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   sipaResolver: "0x8e50100000000000000000000000000000005e12",
   pool: "0x9001000000000000000000000000000000000001",
   registry: "0x1e61000000000000000000000000000000015ada",
-  depositFeeStore: "0xfee500000000000000000000000000000000f0ee",
   subsidyManager: "0x5ab500000000000000000000000000000000d1da",
   withdrawalSubsidyManager: "0x5ab500000000000000000000000000000000d1db",
 }
@@ -775,6 +774,7 @@ export function demoClaimFragments(): { direct: string; email: string } {
       paylinkType: "paylinkDirect",
       amount,
       taggingPublicKey,
+      configVersion: "0.5.0",
     }),
     email: encodePaylinkInline({
       secret: new Fr(0x33n),
@@ -785,6 +785,7 @@ export function demoClaimFragments(): { direct: string; email: string } {
       taggingPublicKey,
       email: "satoshi@gmail.com",
       commitment: new Fr(0x55n),
+      configVersion: "0.5.0",
     }),
   }
 }

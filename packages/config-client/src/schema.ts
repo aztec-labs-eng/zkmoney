@@ -64,6 +64,7 @@ export const PER_INSTANCE_CONTRACTS = [
   "paylinkDirect",
   "paylinkEmail",
   "obsidionAccountAlpha",
+  "obsidionAccountAlphaTest",
 ] as const
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>

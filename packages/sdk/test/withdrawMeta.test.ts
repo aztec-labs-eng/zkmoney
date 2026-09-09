@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
+import { getAddress, type Address, type Hex } from "viem"
+import { WITHDRAW_META_LEN, emptyWithdrawMeta } from "@obsidion/core/constants"
+import { planSwapOnWithdraw } from "../src/oxide/swapOnWithdraw.js"
+import {
+  buildWithdrawMeta,
+  decodeWithdrawMeta,
+  type SwapWithdrawMeta,
+} from "../src/services/withdrawMeta.js"
+import { swapMetaForEscrow } from "../src/services/withdrawEventSource.js"
+
+const CAPACITY = WITHDRAW_META_LEN * 31
+
+/** Test-local mirror of the codec's flatten: 31 bytes per field, big-endian in the low bytes. */
+const packRaw = (bytes: Uint8Array): Fr[] => {
+  const meta: Fr[] = []
+  for (let i = 0; i < WITHDRAW_META_LEN; i++) {
+    const chunk = Buffer.from(bytes.subarray(i * 31, (i + 1) * 31))
+    meta.push(Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), chunk])))
+  }
+  return meta
+}
+
+const SWAP: SwapWithdrawMeta = {
+  output: "USDC",
+  recipient: getAddress(`0x${"b0".repeat(20)}`),
+  factory: getAddress(`0x${"fa".repeat(20)}`),
+  recoveryAddress: getAddress(`0x${"5a".repeat(20)}`),
+  relayerTip: 5n * 10n ** 18n,
+  nonce: `0x${"77".repeat(32)}` as Hex,
+}
+
+/** The stream `buildWithdrawMeta(SWAP)` lays out, as raw bytes. */
+function swapStream(): Uint8Array {
+  const buf = new Uint8Array(CAPACITY)
+  let pos = 0
+  const put = (type: number, value: number[]) => {
+    buf[pos] = type
+    buf[pos + 1] = value.length
+    buf.set(value, pos + 2)
+    pos += 2 + value.length
+  }
+  buf[pos++] = 0x01
+  const hex = (s: string) => [...Buffer.from(s.slice(2), "hex")]
+  put(0x01, [0])
+  put(0x02, hex(SWAP.recipient))
+  put(0x03, hex(SWAP.factory))
+  put(0x04, hex(SWAP.recoveryAddress))
+  put(0x05, hex(`0x${SWAP.relayerTip.toString(16).padStart(64, "0")}`))
+  put(0x06, hex(SWAP.nonce))
+  return buf
+}
+
+describe("withdrawMeta", () => {
+  it("round-trips a swap from Fr[] and bigint[], checksumming the addresses", () => {
+    const meta = buildWithdrawMeta({ swap: SWAP })
+    expect(meta).toHaveLength(WITHDRAW_META_LEN)
+    expect(decodeWithdrawMeta(meta)).toEqual({ swap: SWAP })
+    expect(decodeWithdrawMeta(meta.map((f) => f.toBigInt()))).toEqual({ swap: SWAP })
+    expect(meta).toEqual(packRaw(swapStream()))
+  })
+
+  it("encodes every route", () => {
+    for (const output of ["USDC", "USDT", "ETH"] as const) {
+      expect(
+        decodeWithdrawMeta(buildWithdrawMeta({ swap: { ...SWAP, output } })).swap?.output,
+      ).toBe(output)
+    }
+  })
+
+  it("encodes no swap as a versioned empty stream, and all-zero meta as nothing", () => {
+    const meta = buildWithdrawMeta({})
+    expect(meta[0]!.toBigInt()).toBe(1n << (30n * 8n))
+    expect(meta.slice(1).every((f) => f.isZero())).toBe(true)
+    expect(decodeWithdrawMeta(meta)).toEqual({})
+    expect(decodeWithdrawMeta(emptyWithdrawMeta())).toEqual({})
+    expect(decodeWithdrawMeta(undefined)).toEqual({})
+    expect(decodeWithdrawMeta(meta.slice(0, 3))).toEqual({})
+  })
+
+  it("decodes a swap only when every entry is present and well-formed", () => {
+    const stream = swapStream()
+    const dropEntry = (type: number) => {
+      const bytes = swapStream()
+      let pos = 1
+      while (bytes[pos] !== 0) {
+        const len = bytes[pos + 1]!
+        if (bytes[pos] === type) {
+          bytes.copyWithin(pos, pos + 2 + len)
+          bytes.fill(0, CAPACITY - 2 - len)
+          break
+        }
+        pos += 2 + len
+      }
+      return packRaw(bytes)
+    }
+    for (const type of [0x01, 0x02, 0x03, 0x04, 0x05, 0x06]) {
+      expect(decodeWithdrawMeta(dropEntry(type))).toEqual({})
+    }
+    // Unknown route id, zero address, wrong version.
+    const badRoute = swapStream()
+    badRoute[3] = 9
+    expect(decodeWithdrawMeta(packRaw(badRoute))).toEqual({})
+    const zeroRecipient = swapStream()
+    zeroRecipient.fill(0, 6, 26)
+    expect(decodeWithdrawMeta(packRaw(zeroRecipient))).toEqual({})
+    const badVersion = swapStream()
+    badVersion[0] = 0x02
+    expect(decodeWithdrawMeta(packRaw(badVersion))).toEqual({})
+    expect(decodeWithdrawMeta(packRaw(stream))).toEqual({ swap: SWAP })
+  })
+
+  it("skips an unknown entry type and keeps the first of a duplicate", () => {
+    const bytes = new Uint8Array(CAPACITY)
+    const known = swapStream()
+    bytes[0] = 0x01
+    bytes[1] = 0x7f
+    bytes[2] = 2
+    bytes[3] = 0xaa
+    bytes[4] = 0xbb
+    bytes.set(known.subarray(1, 1 + 3 + 22 * 3 + 34 * 2), 5)
+    let pos = 5 + 3 + 22 * 3 + 34 * 2
+    bytes[pos] = 0x01
+    bytes[pos + 1] = 1
+    bytes[pos + 2] = 2
+    expect(decodeWithdrawMeta(packRaw(bytes))).toEqual({ swap: SWAP })
+  })
+
+  it("refuses to encode a malformed swap", () => {
+    expect(() => buildWithdrawMeta({ swap: { ...SWAP, recipient: "0x12" as Address } })).toThrow(
+      /recipient/,
+    )
+    expect(() => buildWithdrawMeta({ swap: { ...SWAP, nonce: "0x77" as Hex } })).toThrow(/nonce/)
+    expect(() => buildWithdrawMeta({ swap: { ...SWAP, relayerTip: -1n } })).toThrow(/tip/)
+  })
+})
+
+describe("swapMetaForEscrow", () => {
+  const plan = planSwapOnWithdraw({
+    swapEscrowFactory: SWAP.factory,
+    output: SWAP.output,
+    l1Recipient: SWAP.recipient,
+    recoveryAddress: SWAP.recoveryAddress,
+    amount: 100n * 10n ** 18n,
+    processorTip: 0n,
+    proverTip: 0n,
+    fpcFundingCut: 0n,
+    relayerTip: SWAP.relayerTip,
+    nonce: SWAP.nonce,
+  })
+
+  it("keeps the meta whose args derive the escrow the burn paid", () => {
+    expect(swapMetaForEscrow(SWAP, plan.escrow)).toEqual(SWAP)
+    expect(swapMetaForEscrow(SWAP, plan.escrow.toLowerCase() as Address)).toEqual(SWAP)
+  })
+
+  it("drops a meta that does not, and no meta at all", () => {
+    expect(swapMetaForEscrow({ ...SWAP, recipient: SWAP.recoveryAddress }, plan.escrow)).toBe(
+      undefined,
+    )
+    expect(swapMetaForEscrow(SWAP, SWAP.factory)).toBe(undefined)
+    expect(swapMetaForEscrow(undefined, plan.escrow)).toBe(undefined)
+  })
+})

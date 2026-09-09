@@ -27,7 +27,6 @@ import { PXE } from "@aztec/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { ensurePublicChecksPublished } from "./standardContracts.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
@@ -139,9 +138,6 @@ export const setupTest = async (): Promise<TestSetupResult> => {
     await deployMethod.send(deploySendOptions)
   }
 
-  // Paylink deposit/claim call the canonical PublicChecks contract; a fresh sandbox doesn't have it.
-  await ensurePublicChecksPublished(wallet, accounts[0]!.getAddress())
-
   return {
     node,
     pxe: wallet.pxe,
@@ -202,8 +198,6 @@ export const setupAdditionalPXE = async (
 
   // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
-
-  await ensurePublicChecksPublished(wallet, accounts[0]!.getAddress())
 
   return {
     wallet,

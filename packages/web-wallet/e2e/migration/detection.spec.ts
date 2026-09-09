@@ -8,6 +8,7 @@ import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
 import {
   addVirtualAuthenticator,
+  unlockIfLocked,
   forwardBrowserProblems,
   raceErrorModal,
   readAccountStorage,
@@ -170,7 +171,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // Above the deposit-fee floor, in token units, as a real deposit would be.
     await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
     // Drop the wallet's own record so the probe's rediscovery runs from the broadcaster note + L1
-    // alone. In-app navigation only: a full reload locks the wallet behind the passkey prompt.
+    // alone.
     await page.evaluate(() => {
       const id = localStorage.getItem("webwallet.storageId")
       if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
@@ -195,8 +196,8 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
     await page.reload()
-    await page.getByRole("button", { name: "Unlock with passkey" }).click()
     const modal = page.getByTestId("migration-detected-modal")
+    await unlockIfLocked(page, modal, 240_000)
     await expect(modal).toBeVisible({ timeout: 240_000 })
     await expect(modal.getByText("Migration detected")).toBeVisible()
     const shortPortalA = `${portalA.slice(0, 6)}…${portalA.slice(-4)}`
@@ -231,8 +232,8 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(modal.getByText(/· balance/)).toHaveCount(0)
     await modal.getByRole("button", { name: "Close" }).click()
 
-    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal B; what
-    // it forwarded is what the wallet shows. $85 gross less A's processor tip and B's deposit fee
+    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal C; what
+    // it forwarded is what the wallet shows. $85 gross less A's processor tip and C's deposit fee
     // is the floor (a funded subsidy manager can credit some back).
     const sweeps = await l1.getLogs({
       event: parseAbiItem("event Sweep(uint256 index, uint256 amount)"),
@@ -242,8 +243,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const forwarded = sweeps[0]!.args.amount!
     const depositFee = await readDepositFee(
       page,
-      manifestC.deployments.at(-1).depositFeeStore,
-      token,
+      manifestC.deployments.at(-1).depositSIPAImplementation as string,
     )
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
     // The reload restored the Withdraw route the pre-roll burn left the app on.
@@ -267,7 +267,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // The unclaimed SIPA on A keeps the reminder loud: a fresh boot re-detects, without a
     // Migrate action now that the balance is gone.
     await page.reload()
-    await page.getByRole("button", { name: "Unlock with passkey" }).click()
+    await unlockIfLocked(page, page.getByTestId("migration-detected-modal"), 240_000)
     await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 240_000 })
     await expect(
       page.getByTestId("migration-detected-modal").getByRole("button", { name: "Migrate" }),
@@ -346,23 +346,22 @@ async function ethCall(page: import("@playwright/test").Page, to: string, data: 
   return BigInt(result)
 }
 
-/** `DepositFeeStore.depositFee(token)` — the sweep fee the relayer keeps on entry. */
-function readDepositFee(page: import("@playwright/test").Page, feeStore: string, token: string) {
+/** The deposit implementation's `depositFee()` — the sweep fee the relayer keeps on entry. */
+function readDepositFee(page: import("@playwright/test").Page, implementation: string) {
   return ethCall(
     page,
-    feeStore,
+    implementation,
     encodeFunctionData({
       abi: [
         {
           type: "function",
           name: "depositFee",
           stateMutability: "view",
-          inputs: [{ type: "address" }],
+          inputs: [],
           outputs: [{ type: "uint256" }],
         },
       ],
       functionName: "depositFee",
-      args: [token as `0x${string}`],
     }),
   )
 }

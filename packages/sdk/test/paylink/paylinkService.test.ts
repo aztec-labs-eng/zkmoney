@@ -2,7 +2,7 @@ import type { PaylinkWindow } from "@obsidion/core/types"
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
-import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
+import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { readFileSync } from "fs"
@@ -48,6 +48,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         taggingPublicKey: (
           await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
         ).taggingPublicKey,
+        configVersion: "0.5.0",
       }
 
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
@@ -64,6 +65,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(parsed.amount).toBe(params.amount)
       expect(parsed.commitment?.toString()).toBe(params.commitment.toString())
       expect(parsed.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
+      expect(parsed.configVersion).toBe(params.configVersion)
     })
 
     it("throws on a URL with no fragment", async () => {
@@ -223,16 +225,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.window.refundableUntil,
         mockEmailInput.token,
         senderAddress,
-        buildTransferMetaForSend({}),
+        buildPaylinkMemo(undefined),
       ])
     })
 
-    it("passes the memo as the trailing deposit meta", async () => {
+    it("escrows the memo as the trailing deposit arg", async () => {
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
         ...mockEmailInput,
         memo: "hi",
       })
-      expect(args.at(-1)).toEqual(buildTransferMetaForSend({ memo: "hi" }))
+      expect(args.at(-1)).toEqual(buildPaylinkMemo("hi"))
     })
 
     it("should reject a missing sender for email paylink", () => {

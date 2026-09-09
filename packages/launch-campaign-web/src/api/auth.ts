@@ -280,6 +280,9 @@ export function createAuth(config: AuthConfig) {
 export interface CampaignContext {
   /** Where the invite landing page sends humans (the main site). */
   siteUrl: string
+  /** Other origins the site is served from (a parallel host). A visit arriving through one of them,
+   * per the edge's x-forwarded-host, stays there instead of going to siteUrl. */
+  siteOrigins: string[]
   inviteBaseUrl: string
   inviteCookieDomain: string | undefined
   og: OgImageService | null
@@ -349,6 +352,9 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
   })
   const campaign: CampaignContext = {
     siteUrl: env.baseURL,
+    // Exact origins only: the wildcard preview patterns are Better Auth's concern, not somewhere to
+    // send a visitor.
+    siteOrigins: env.trustedOrigins.filter((origin) => !origin.includes("*")),
     inviteBaseUrl: env.inviteBaseUrl,
     inviteCookieDomain: env.inviteCookieDomain,
     og,

@@ -14,18 +14,6 @@
 import { Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
-/**
- * Storage key for the per-account XMTP binding in the OxideAccount KV store
- * (`setData` / `getData`, key-indexed `DataChanged`). Precomputed
- * `keccak256(utf8("OBSIDION_XMTP_BINDING"))` — core is the leaf layer and must
- * not pull a hashing dependency, so the digest is pinned here as a literal and
- * recomputed from the preimage by an sdk test (`xmtpBinding.unit.test.ts`) to
- * guard against drift. The slot is version-free; the envelope VALUE carries the
- * version byte, so bumping the envelope format never orphans the slot.
- */
-export const XMTP_KV_KEY =
-  "0xa2684cf36ba4706c4ba1942d74b2fc793bfe7e67efe35bbf7651f96ada8afe26" as const
-
 // L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
@@ -136,12 +124,16 @@ export function assertProdOxideTuple(
           `(got ${JSON.stringify(tuple.rollupVersion)})`,
       )
     }
-    // a1 / tag resolution reads registry; SIPA + fee wiring reads pool /
-    // depositFeeStore / resolverGatewayUrl / l2SipaBroadcaster; token/portal/l2Token
-    // are the base tuple. All must be well-formed and non-zero on mainnet.
+    // a1 / tag resolution reads registry; SIPA wiring reads pool / resolverGatewayUrl /
+    // l2SipaBroadcaster; token/portal/l2Token are the base tuple. All must be well-formed and
+    // non-zero on mainnet.
+    //
+    // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
+    // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
+    // would reject prod.json rather than describe it. A mainnet manifest without one has no
+    // priceable SIPA rail at all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
     requireNonZeroL1Address(tuple.pool, "pool")
-    requireNonZeroL1Address(tuple.depositFeeStore, "depositFeeStore")
     requireNonZeroL2Address(tuple.l2SipaBroadcaster, "l2SipaBroadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
     requireNonZeroL1Address(tuple.token, "token")
@@ -263,10 +255,11 @@ export function parseDeployment(entry: Record<string, unknown>): {
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
     sipaResolver: optionalString(entry.sipaResolver),
-    depositFeeStore: optionalString(entry.depositFeeStore),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
     pool: optionalString(entry.pool),
+    depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
+    registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
     subsidyManager: optionalString(entry.depositSubsidyManager),
     withdrawalSubsidyManager: optionalString(entry.withdrawalSubsidyManager),
     l2SipaBroadcaster: optionalString(entry.l2SipaBroadcaster),
@@ -276,6 +269,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenNotesRefundVkSha256: optionalString(entry.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactory: optionalString(entry.swapEscrowFactory),
+    operationExecutor: optionalString(entry.operationExecutor),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }

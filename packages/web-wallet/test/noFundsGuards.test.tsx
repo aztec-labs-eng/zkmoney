@@ -69,16 +69,30 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => l1Wallet,
 }))
 // The picker gates the swap routes on the manifest, so the screen tests need a swap-capable tuple
-// to exercise all four outputs.
-vi.mock("../src/config/oxideTuple", () => ({
+// to exercise all four outputs, and a swap route only opens once its relayer tip is simulated.
+const swapControl = vi.hoisted<import("./fixtures/fakeSwapSimulator").FakeSwapControl>(() => ({
+  relayerTip: 3n * 10n ** 18n,
+  calls: [],
+}))
+vi.mock("@obsidion/sdk", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@obsidion/sdk")>()
+  const { fakeSwapSimulator } = await import("./fixtures/fakeSwapSimulator")
+  return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, swapControl) }
+})
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({
+    portal: `0x${"70".repeat(20)}`,
+    token: `0x${"da".repeat(20)}`,
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
+    operationExecutor: `0x${"e0".repeat(20)}`,
   }),
-  // The ETH route probes the recipient for code; a codeless answer keeps the warning silent.
-  l1PublicClient: () => ({ getCode: async () => "0x" }),
+  // The ETH route probes the recipient for code; a codeless answer keeps the warning silent. The
+  // simulation reads the portal's FPC cut off the same client.
+  l1PublicClient: () => ({ getCode: async () => "0x", readContract: async () => 0n }),
 }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545" }),
+  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545", network: "sandbox" }),
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -301,13 +315,13 @@ describe("NewLinkScreen — MAX precision", () => {
     container.remove()
   })
 
-  it("MAX fills the exact balance and it is spendable; the rounded value is not", async () => {
+  it("MAX fills the balance floored to cents and it is spendable; the rounded value is not", async () => {
     const input = container.querySelector("input") as HTMLInputElement
     const buttons = () => Array.from(container.querySelectorAll("button"))
     const cta = () => buttons().find((b) => b.textContent === "Next")!
     const max = buttons().find((b) => b.textContent === "MAX")!
     await act(async () => max.click())
-    expect(input.value).toBe("1.999999999999999999")
+    expect(input.value).toBe("1.99")
     expect(cta().disabled).toBe(false)
     await act(async () => typeInto(input, "2"))
     expect(cta().disabled).toBe(true)

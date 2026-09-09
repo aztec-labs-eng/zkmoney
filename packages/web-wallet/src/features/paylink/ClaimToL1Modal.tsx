@@ -1,8 +1,8 @@
+import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { AddressScreener } from "@obsidion/front-core"
-import type { SwapOnWithdrawQuote } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -17,13 +17,13 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
-import { WITHDRAW_TIP_DISPLAY } from "../withdraw/WithdrawToWalletModal"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import type { WithdrawStage } from "../withdraw/withdrawGateway"
+import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
-  useSwapMinimumAtomic,
-  useWithdrawalQuote,
+  swapFloorAtomic,
+  useSwapSimulation,
+  WITHDRAW_TIP_DISPLAY,
   WithdrawalEstimate,
 } from "../withdraw/withdrawQuote"
 import type { PaymentLink } from "./types"
@@ -36,7 +36,7 @@ export interface ClaimToL1Choice {
   /** DAI burns straight to the recipient; anything else routes through oxide's swap escrow. */
   receiveAsset: WithdrawalReceiveAsset
   /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
-  quote?: SwapOnWithdrawQuote
+  quote?: SwapCommit
 }
 
 /**
@@ -87,18 +87,19 @@ export function ClaimToL1Modal({
 
   const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
-  // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut
-  // come out, or the plan throws at submit. The floor is per-deployment, so it comes off the manifest.
-  const swapMinimumAtomic = useSwapMinimumAtomic(receiveAsset)
-  const belowSwapFloor = !receiveOption.direct && amountAtomic <= swapMinimumAtomic
-  // The burn is the whole escrow; the quote nets the tips off its own input.
-  const quote = useWithdrawalQuote({
+  const quote = useSwapSimulation({
     receiveAsset,
-    amountDisplay: link.amount,
-    amountInDecimals: DEFAULT_DECIMALS,
-    enabled: !belowSwapFloor,
+    amountAtomic,
+    recipient: valid ? getAddress(recipient) : undefined,
     network: config.network,
   })
+  const swapMinimumAtomic = swapFloorAtomic(quote)
+  const belowSwapFloor = !receiveOption.direct && amountAtomic <= swapMinimumAtomic
+  const swapCommit =
+    !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
+      ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
+      : undefined
+  const confirmable = receiveOption.direct || swapCommit !== undefined
 
   const handOff = useCallback(() => {
     if (handedOff.current) return
@@ -110,21 +111,17 @@ export function ClaimToL1Modal({
   useEffect(() => {
     if (phase !== "working") return
     const onSigning = () => setBeat("signing")
+    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
     provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", handOff)
+    provingProgress.on("signing-end", onSigned)
     return () => {
       provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", handOff)
+      provingProgress.off("signing-end", onSigned)
     }
   }, [phase, handOff])
 
-  useEffect(() => {
-    if (stage === "proving") setBeat("proving")
-    if (stage === "submitting") setBeat("submitting")
-  }, [stage])
-
   const run = async () => {
-    if (!ready || belowSwapFloor) return
+    if (!ready || belowSwapFloor || !confirmable) return
     setPhase("working")
     setStage("building")
     setBeat("preparing")
@@ -137,11 +134,7 @@ export function ClaimToL1Modal({
           screener,
           walletName: name,
           receiveAsset,
-          // Only a real swap quote is worth persisting — the direct route's "quote" is the input.
-          quote:
-            !receiveOption.direct && quote.status === "ready"
-              ? { amountOut: quote.amountOut, decimals: quote.decimals }
-              : undefined,
+          quote: swapCommit,
         },
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
@@ -186,197 +179,204 @@ export function ClaimToL1Modal({
     amountAtomic > WITHDRAW_PROCESSOR_TIP ? amountAtomic - WITHDRAW_PROCESSOR_TIP : 0n
 
   return (
-    <div className="ww-modal-overlay" onClick={dismiss}>
-      <div className="ww-modal ww-deposit-warning ww-fund" onClick={(e) => e.stopPropagation()}>
-        {phase !== "working" && (
-          <>
-            <div className="ww-deposit-warning__close">
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+    <Modal
+      variant="bare"
+      label="Withdraw to Ethereum"
+      className="ww-deposit-warning ww-fund"
+      onClose={phase === "working" ? undefined : onClose}
+    >
+      {phase !== "working" && (
+        <>
+          <div className="ww-deposit-warning__close">
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+          </div>
+          <span className="ww-deposit__connect-icon">
+            <Icon name="tray-withdraw" size={24} color="#fff" />
+          </span>
+          <div>
+            <GradientText size={24} weight={700}>
+              Withdraw to Ethereum
+            </GradientText>
+            <div className="ww-fund__addr">
+              {phase === "confirm"
+                ? destination
+                : "The address and amount are public on Ethereum. Arrives in about 15 minutes."}
             </div>
-            <span className="ww-deposit__connect-icon">
-              <Icon name="tray-withdraw" size={24} color="#fff" />
-            </span>
-            <div>
-              <GradientText size={24} weight={700}>
-                Withdraw to Ethereum
-              </GradientText>
-              <div className="ww-fund__addr">
-                {phase === "confirm"
-                  ? destination
-                  : "The address and amount are public on Ethereum. Arrives in about 15 minutes."}
-              </div>
-            </div>
-          </>
-        )}
+          </div>
+        </>
+      )}
 
-        {phase === "recipient" && (
-          <>
-            <div className="ww-deposit__fields">
-              <label className="ww-withdraw__field">
-                <span>Wallet name (optional)</span>
-                <span className="ww-withdraw__box">
-                  <input
-                    placeholder="e.g. Rainbow"
-                    value={walletName}
-                    onChange={(e) => setWalletName(e.target.value)}
-                  />
-                </span>
-              </label>
-              <label className="ww-withdraw__field">
-                <span>Address</span>
-                <span className="ww-withdraw__box">
-                  <input
-                    placeholder="Enter or paste address"
-                    spellCheck={false}
-                    value={recipient}
-                    onChange={(e) => setRecipient(e.target.value)}
-                  />
-                  {recipient ? (
-                    <button
-                      type="button"
-                      className="zkm-btn-reset ww-withdraw__clear"
-                      aria-label="Clear address"
-                      onClick={() => setRecipient("")}
-                    >
-                      <Icon name="x" size={12} />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="zkm-btn-reset ww-withdraw__paste"
-                      onClick={paste}
-                    >
-                      Paste <Icon name="copy" size={12} />
-                    </button>
-                  )}
-                </span>
-              </label>
-              {saved.length > 0 && (
-                <div className="ww-withdraw__saved">
-                  <span className="ww-withdraw__saved-title">Saved wallets</span>
-                  {saved.map((w) => (
-                    <button
-                      key={w.address}
-                      type="button"
-                      className="zkm-btn-reset zkm-pressable ww-withdraw__saved-row"
-                      onClick={() => pick(w)}
-                    >
-                      <Icon name="wallet" size={18} color="var(--text-secondary)" />
-                      <b>{w.name}</b>
-                      <span>{shortAddr(w.address)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {!isDesktopL1SubmitActive() && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-                  onClick={() => {
-                    if (!l1.account) return void l1.connect()
-                    setRecipient(l1.account)
-                    setWalletName((n) => n || l1.walletName || "")
-                  }}
-                >
-                  <span className="ww-deposit__connect-icon">
-                    <img src={connectIcon} alt="" width={24} height={24} />
-                  </span>
-                  <span className="ww-deposit__connect-text">
-                    <b>{l1.account ? "Use your connected wallet" : "Connect your wallet"}</b>
-                    <span>
-                      {l1.account
-                        ? `${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`
-                        : "Use WalletConnect, Rainbow, or MetaMask"}
-                    </span>
-                  </span>
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-                </button>
-              )}
-              {valid && !cleared && (
-                <ScreeningNotice
-                  verdict={verdict}
-                  checkingCopy="Checking address…"
-                  blockedFallback="This address can't receive withdrawals."
-                  errorCopy="Couldn't verify this address."
-                  onRetry={rescreen}
+      {phase === "recipient" && (
+        <>
+          <div className="ww-deposit__fields">
+            <label className="ww-withdraw__field">
+              <span>Wallet name (optional)</span>
+              <span className="ww-withdraw__box">
+                <input
+                  placeholder="e.g. Rainbow"
+                  value={walletName}
+                  onChange={(e) => setWalletName(e.target.value)}
                 />
-              )}
-            </div>
-            <PrimaryGradientButton
-              title="Continue"
-              isDisabled={!valid || !cleared}
-              onClick={() => setPhase("confirm")}
-              style={{ width: "100%", height: 48 }}
-            />
-          </>
-        )}
-
-        {phase === "confirm" && (
-          <>
-            <div className="ww-fund__fields">
-              <div className="ww-deposit__facts">
-                <div className="ww-deposit__fact">
-                  <span>To</span>
-                  <b>{destination}</b>
-                </div>
-                <div className="ww-deposit__fact">
-                  <span>Network</span>
-                  <b>
-                    <img src={ethIcon} alt="" width={16} height={16} />
-                    Ethereum (ERC20)
-                  </b>
-                </div>
-                <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
-                <div className="ww-deposit__fact">
-                  <span>Paylink amount</span>
-                  <b>{usdFigure(link.amount)}</b>
-                </div>
-                {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the
-                    direct route pays the processor tip alone. */}
-                <div className="ww-deposit__fact">
-                  <span>Fee</span>
-                  <b>
-                    {receiveOption.direct
-                      ? `-${usdFigure(WITHDRAW_TIP_DISPLAY)}`
-                      : swapMinimumAtomic > 0n
-                      ? `-${usdFigure(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS))}`
-                      : "$--"}
-                  </b>
-                </div>
-                <hr className="ww-divider" />
-                {receiveOption.direct ? (
-                  <div className="ww-deposit__fact">
-                    <span>You receive</span>
-                    <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
-                  </div>
+              </span>
+            </label>
+            <label className="ww-withdraw__field">
+              <span>Address</span>
+              <span className="ww-withdraw__box">
+                <input
+                  placeholder="Enter or paste address"
+                  spellCheck={false}
+                  value={recipient}
+                  onChange={(e) => setRecipient(e.target.value)}
+                />
+                {recipient ? (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-withdraw__clear"
+                    aria-label="Clear address"
+                    onClick={() => setRecipient("")}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
                 ) : (
-                  <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-withdraw__paste"
+                    onClick={paste}
+                  >
+                    Paste <Icon name="copy" size={12} />
+                  </button>
                 )}
+              </span>
+            </label>
+            {saved.length > 0 && (
+              <div className="ww-withdraw__saved">
+                <span className="ww-withdraw__saved-title">Saved wallets</span>
+                {saved.map((w) => (
+                  <button
+                    key={w.address}
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-withdraw__saved-row"
+                    onClick={() => pick(w)}
+                  >
+                    <Icon name="wallet" size={18} color="var(--text-secondary)" />
+                    <b>{w.name}</b>
+                    <span>{shortAddr(w.address)}</span>
+                  </button>
+                ))}
               </div>
-              {belowSwapFloor && (
-                <span className="ww-pay__error">
-                  This link holds too little to cover the swap fees
+            )}
+            {!isDesktopL1SubmitActive() && (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+                onClick={() => {
+                  if (!l1.account) return void l1.connect()
+                  setRecipient(l1.account)
+                  setWalletName((n) => n || l1.walletName || "")
+                }}
+              >
+                <span className="ww-deposit__connect-icon">
+                  <img src={connectIcon} alt="" width={24} height={24} />
                 </span>
+                <span className="ww-deposit__connect-text">
+                  <b>{l1.account ? "Use your connected wallet" : "Connect your wallet"}</b>
+                  <span>
+                    {l1.account
+                      ? `${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`
+                      : "Use WalletConnect, Rainbow, or MetaMask"}
+                  </span>
+                </span>
+                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+              </button>
+            )}
+            {valid && !cleared && (
+              <ScreeningNotice
+                verdict={verdict}
+                checkingCopy="Checking address…"
+                blockedFallback="This address can't receive withdrawals."
+                errorCopy="Couldn't verify this address."
+                onRetry={rescreen}
+              />
+            )}
+          </div>
+          <PrimaryGradientButton
+            title="Continue"
+            isDisabled={!valid || !cleared}
+            onClick={() => setPhase("confirm")}
+            style={{ width: "100%", height: 48 }}
+          />
+        </>
+      )}
+
+      {phase === "confirm" && (
+        <>
+          <div className="ww-fund__fields">
+            <div className="ww-deposit__facts">
+              <div className="ww-deposit__fact">
+                <span>To</span>
+                <b>{destination}</b>
+              </div>
+              <div className="ww-deposit__fact">
+                <span>Network</span>
+                <b>
+                  <img src={ethIcon} alt="" width={16} height={16} />
+                  Ethereum (ERC20)
+                </b>
+              </div>
+              <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
+              <div className="ww-deposit__fact">
+                <span>Paylink amount</span>
+                <b>{usdFigure(link.amount)}</b>
+              </div>
+              {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the
+                  direct route pays the processor tip alone. */}
+              <div className="ww-deposit__fact">
+                <span>Fee</span>
+                <b>
+                  {receiveOption.direct
+                    ? `-${usdFigure(WITHDRAW_TIP_DISPLAY)}`
+                    : swapMinimumAtomic > 0n
+                    ? `-${usdFigure(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS))}`
+                    : "$--"}
+                </b>
+              </div>
+              <hr className="ww-divider" />
+              {receiveOption.direct ? (
+                <div className="ww-deposit__fact">
+                  <span>You receive</span>
+                  <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
+                </div>
+              ) : (
+                <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
               )}
             </div>
-            <PrimaryGradientButton
-              title={ready ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!ready || belowSwapFloor}
-              onClick={run}
-              style={{ width: "100%", height: 48 }}
-            />
-          </>
-        )}
-
-        {phase === "working" && (
-          <PayWorking
-            beat={beat}
-            onCancel={() => {
-              cancelled.current = true
-            }}
+            {belowSwapFloor && (
+              <span className="ww-pay__error">
+                This link holds too little to cover the swap fees
+              </span>
+            )}
+          </div>
+          <PrimaryGradientButton
+            title={ready ? "Confirm Withdrawal" : "Connecting…"}
+            isDisabled={!ready || belowSwapFloor || !confirmable}
+            onClick={run}
+            style={{ width: "100%", height: 48 }}
           />
-        )}
-      </div>
-    </div>
+        </>
+      )}
+
+      {phase === "working" && (
+        <PayWorking
+          beat={beat}
+          onCancel={
+            stage === "building"
+              ? () => {
+                  cancelled.current = true
+                }
+              : undefined
+          }
+        />
+      )}
+    </Modal>
   )
 }

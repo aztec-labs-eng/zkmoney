@@ -23,8 +23,7 @@ import {
   getSipaBroadcasterArtifact,
   planSwapOnWithdraw,
   readFpcFundingCut,
-  sandboxSwapOnWithdrawQuote,
-  swapInputAmount,
+  SwapOnWithdrawSimulator,
   swapBroadcastCall,
   sendEmptyTxs,
 } from "../../src/index.js"
@@ -150,22 +149,22 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     const deductions = {
       processorTip: 10n ** 17n,
       proverTip: 0n,
-      relayerTip: 5n * 10n ** 18n,
       fpcFundingCut: await readFpcFundingCut(client, portal),
     }
+    const quote = await new SwapOnWithdrawSimulator(client, {
+      swapEscrowFactory: factory,
+      operationExecutor: tuple.operationExecutor as `0x${string}`,
+      token,
+    }).simulate({ output: "USDC", amount, recipient: l1Recipient, deductions })
     const plan = planSwapOnWithdraw({
       swapEscrowFactory: factory,
       output: "USDC",
       l1Recipient,
+      recoveryAddress: l1Recipient,
       amount,
       ...deductions,
+      relayerTip: quote.relayerTip,
     })
-    const quote = await sandboxSwapOnWithdrawQuote(
-      client,
-      factory,
-      "USDC",
-      swapInputAmount(amount, deductions),
-    )
     expect(quote.amountOut).toBeGreaterThan(0n)
     const before = await balance(usdc, l1Recipient)
     const sent = await recipient.paylink.claimSponsoredPaylinkToL1(

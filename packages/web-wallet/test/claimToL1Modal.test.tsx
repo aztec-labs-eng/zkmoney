@@ -18,9 +18,11 @@ vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: vi.fn() }))
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
+const { simulation } = vi.hoisted(() => ({ simulation: vi.fn() }))
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
-  useSwapMinimumAtomic: () => 1n,
-  useWithdrawalQuote: () => ({ status: "ready", amountOut: 123n, decimals: 6 }),
+  WITHDRAW_TIP_DISPLAY: "0.1",
+  swapFloorAtomic: () => 1n,
+  useSwapSimulation: simulation,
   WithdrawalEstimate: () => <span>Swap estimate</span>,
 }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -53,6 +55,11 @@ const click = (text: string) => act(async () => button(text).click())
 
 beforeEach(() => {
   onConfirm.mockReset()
+  simulation.mockReturnValue({
+    status: "ready",
+    fee: { relayerTip: 5n },
+    estimate: { amountOut: 123n, decimals: 6 },
+  })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -88,6 +95,19 @@ async function confirmSheet() {
 }
 
 describe("ClaimToL1Modal receive asset", () => {
+  it("blocks a swap while its fee simulation is unavailable", async () => {
+    simulation.mockReturnValue({ status: "unavailable" })
+    await confirmSheet()
+    await click("DAI")
+    const option = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) =>
+      b.textContent?.includes("USDC"),
+    )!
+    await act(async () => option.click())
+    expect(button("Confirm Withdrawal").disabled).toBe(true)
+    await click("Confirm Withdrawal")
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
   it("preserves swap selection and the confirm-time quote for account-backed claims", async () => {
     await confirmSheet()
     await click("DAI")
@@ -101,7 +121,7 @@ describe("ClaimToL1Modal receive asset", () => {
       expect.objectContaining({
         recipient,
         receiveAsset: "USDC",
-        quote: { amountOut: 123n, decimals: 6 },
+        quote: { relayerTip: 5n, amountOut: 123n, decimals: 6 },
       }),
       expect.any(Function),
     )

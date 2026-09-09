@@ -262,6 +262,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           prfSlot,
           prfAaguid,
           authenticatorType,
+          transports,
         } = await authService.createPasskey(accountName, updateStatus, {
           mode: opts?.mode,
         })
@@ -300,6 +301,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           prfAaguid,
           isMskRoot: true,
           authenticatorType,
+          transports,
         })
         updateStatus("Securing your master key...")
         await authService.commitSecret({ secretKey, authProvider })

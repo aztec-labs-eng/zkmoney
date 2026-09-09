@@ -1,50 +1,30 @@
 import { GradientSpinner } from "@obsidion/web-ds"
-import type { PayStage } from "./contactPay"
 
 /**
- * What the user is waiting on. `preparing` and `signing` are the beats a flow needs them present
- * for; `proving` / `submitting` follow only in a flow that stays on screen through the proof
- * (paylink creation). Send and withdraw hand off to the notification bar at the end of `signing`
- * and never render the last two.
+ * What the user is waiting on. Every flow hands off to the notification bar when the passkey
+ * ceremony ends, so these are the only beats a sheet ever shows; the proof runs behind the row.
  */
-export type PayWorkingBeat = "preparing" | "signing" | "proving" | "submitting"
+export type PayWorkingBeat = "preparing" | "signing"
 
-/** Map the rail's stages onto beats, for a flow that does not track the signing ceremony. */
-export const BEAT_FOR_STAGE: Record<PayStage, PayWorkingBeat> = {
-  resolving: "preparing",
-  proving: "proving",
-  submitting: "submitting",
+const LABEL: Record<PayWorkingBeat, string> = {
+  preparing: "Preparing transaction…",
+  signing: "Confirm with passkey…",
 }
 
-// ponytail: the rail only reports stages, not proof %; beat → fixed bar fill until it does.
-const VIEW: Record<PayWorkingBeat, { label: string; percent?: number }> = {
-  preparing: { label: "Preparing transaction…" },
-  signing: { label: "Confirm with passkey…" },
-  proving: { label: "Keeping transaction private…", percent: 50 },
-  submitting: { label: "Submitting to the network…", percent: 90 },
-}
-
-export function PayWorking({ beat, onCancel }: { beat: PayWorkingBeat; onCancel: () => void }) {
-  const view = VIEW[beat]
+/**
+ * `onCancel` is offered only while the caller can still honour it — each flow checks its cancel flag
+ * once, at its first stage boundary — so a caller withholds it once that gate has passed.
+ */
+export function PayWorking({ beat, onCancel }: { beat: PayWorkingBeat; onCancel?: () => void }) {
   return (
     <div className="ww-pay__working">
-      {view.percent === undefined ? (
-        <GradientSpinner size={32} />
-      ) : (
-        <span className="ww-pay__percent">{view.percent}%</span>
-      )}
-      <span className="ww-pay__stage">{view.label}</span>
-      {view.percent !== undefined && (
-        <div className="ww-pay__bar">
-          <span style={{ width: `${view.percent}%` }} />
-        </div>
-      )}
-      {/* Only the first beat can still be called off — past it the rail has nothing left to check,
-          and the passkey sheet's own dismiss is the way out. */}
+      <GradientSpinner size={32} />
+      <span className="ww-pay__stage">{LABEL[beat]}</span>
+      {/* Past the first beat the passkey sheet's own dismiss is the way out. */}
       <button
         type="button"
         className="zkm-btn-reset ww-pay__cancel"
-        disabled={beat !== "preparing"}
+        disabled={!onCancel || beat !== "preparing"}
         onClick={onCancel}
       >
         Cancel

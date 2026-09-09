@@ -18,7 +18,7 @@ variable "azs" {
 }
 
 variable "service_domain_zone" {
-  description = "Hosted-zone apex where service DNS records live. The zone is provisioned out-of-band; its ID is discovered via data source. Also the wildcard-cert SAN."
+  description = "Hosted-zone apex where service DNS records live. The zone belongs to the account root (iac/accounts/<tier>); its ID is discovered via data source. Also the wildcard-cert SAN."
   type        = string
 }
 
@@ -192,6 +192,23 @@ variable "enable_web_wallet_previews" {
   description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Staging-only by intent — a preview host serves unreviewed PR bundles."
   type        = bool
   default     = false
+}
+
+variable "web_wallet_campaign_origin" {
+  description = "Origin of the launch campaign allowed to frame the wallet's /bridge.html (the hand-off key bridge). Must equal the origin of the VITE_CAMPAIGN_URL the wallet build bakes. Null = no bridge behavior."
+  type        = string
+  default     = null
+}
+
+variable "web_wallet_waf_count_mode" {
+  description = "Count the wallet ACL's managed and rate rules instead of blocking."
+  type        = bool
+  default     = true
+}
+
+variable "web_wallet_geo_enforce" {
+  description = "Block geo-policy matches on the wallet ACL instead of counting them."
+  type        = bool
 }
 
 variable "web_wallet_proxy_lambda_zip_path" {

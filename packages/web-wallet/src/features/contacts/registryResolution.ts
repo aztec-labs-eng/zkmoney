@@ -12,6 +12,7 @@ import {
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 
+import { isDemoMode } from "../../dev/demoFlag"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 
@@ -21,7 +22,6 @@ function resolutionOpts(config: WebWalletConfig, tuple?: OxideEnvTuple) {
     manifestUrl: config.oxideProfile.manifestUrl,
     portal: config.oxideProfile.portal,
     network: config.network,
-    chainId: config.l1ChainId,
     expectedGitSha: config.oxideProfile.expectedGitSha,
     tuple,
   }
@@ -29,12 +29,18 @@ function resolutionOpts(config: WebWalletConfig, tuple?: OxideEnvTuple) {
 
 /** Type-ahead resolution over the cached manifest tuple. */
 export async function resolveTagViaRegistry(tag: string): Promise<RegistryTagResolution> {
+  if (import.meta.env.DEV && isDemoMode()) {
+    return (await import("../../dev/contactDemo")).demoContactResolution(tag, false)
+  }
   const config = getConfig()
   return resolveViaFrontCore(tag, resolutionOpts(config, await getOxideTuple(config)))
 }
 
 /** Commit-time resolution: fresh manifest fetch. */
-export function resolveTagForCommit(tag: string): Promise<RegistryTagResolution> {
+export async function resolveTagForCommit(tag: string): Promise<RegistryTagResolution> {
+  if (import.meta.env.DEV && isDemoMode()) {
+    return (await import("../../dev/contactDemo")).demoContactResolution(tag, true)
+  }
   return resolveViaFrontCore(tag, resolutionOpts(getConfig()))
 }
 

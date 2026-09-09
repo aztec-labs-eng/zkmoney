@@ -1,0 +1,112 @@
+// @vitest-environment node
+/**
+ * `/enter` over the session's own key: no ceremony, the record anchors, and the Registry decides
+ * between a named account and a nameless one.
+ */
+import { Fr } from "@aztec/aztec.js/fields"
+import type { RecoverPasskeyResult } from "@obsidion/sdk"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const h = vi.hoisted(() => ({
+  adoptKnownPasskey: vi.fn(),
+  recoverPasskey: vi.fn(),
+  recoverFromCache: vi.fn(),
+  commitSecret: vi.fn(),
+  recordRecoveryMetadata: vi.fn(),
+  addWebauthnAccount: vi.fn(),
+  readNameOf: vi.fn(),
+}))
+
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({
+    rpId: "localhost",
+    adoptKnownPasskey: h.adoptKnownPasskey,
+    recoverPasskey: h.recoverPasskey,
+    recoverFromCache: h.recoverFromCache,
+    commitSecret: h.commitSecret,
+    recordRecoveryMetadata: h.recordRecoveryMetadata,
+  }),
+}))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({
+    accountFactory: `0x${"11".repeat(20)}`,
+    registry: `0x${"22".repeat(20)}`,
+    ensDomain: "zkmoney.eth",
+  }),
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
+  l1PublicClient: () => ({}),
+}))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
+  createOxideL1Reader: () => ({
+    predictAccountAddress: async () => `0x${"33".repeat(20)}`,
+    readNameOf: h.readNameOf,
+  }),
+}))
+
+const { enterWithPasskey } = await import("../src/features/onboarding/oxideOnboarding")
+
+const msk = Fr.random()
+const ADDR = `0x${"aa".repeat(32)}`
+const account = {
+  getAddress: () => ({ toString: () => ADDR }),
+  getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
+}
+const wallet = {
+  deriveAccountAddress: async (candidate: Fr) => ({
+    toString: () => (candidate.toString() === msk.toString() ? ADDR : "0xother"),
+  }),
+  createObsidionAccount: async () => account,
+} as never
+const config = { rpId: "localhost" } as never
+const gate = vi.fn(async () => {})
+
+const held: RecoverPasskeyResult = {
+  authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] } as never,
+  credentialId: "cred",
+  pubkey: "ab".repeat(64),
+  candidates: { first: msk },
+  preferredSlot: "first",
+  hasPersistedSlot: false,
+  candidateSource: "webauthn",
+  expectedAddress: ADDR,
+  authenticatorType: "platform",
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  h.recoverFromCache.mockResolvedValue(held)
+})
+
+describe("enterWithPasskey from the session's key", () => {
+  it("a zero Registry record is a nameless account, adopted with no ceremony and no gate", async () => {
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    const result = await enterWithPasskey(wallet, config, undefined, { gate, tiers: [] })
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
+    expect(gate).not.toHaveBeenCalled()
+    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+    expect(h.recoverPasskey).not.toHaveBeenCalled()
+    expect(h.commitSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ secretKey: msk, authProvider: held.authProvider }),
+    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
+  })
+
+  it("a Registry record whose name the claim link carries enters at once", async () => {
+    const { composeWireNameHash } = await import("@obsidion/front-core")
+    h.readNameOf.mockResolvedValue(composeWireNameHash("alice", "zkmoney.eth"))
+    const result = await enterWithPasskey(wallet, config, "alice", { gate, tiers: [] })
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
+    expect(gate).not.toHaveBeenCalled()
+  })
+
+  it("the chooser ignores the held key and runs the ceremony behind the gate", async () => {
+    h.recoverPasskey.mockResolvedValue(held)
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    await enterWithPasskey(wallet, config, undefined, { gate, tiers: [], discover: true })
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(h.recoverPasskey).toHaveBeenCalledWith({ discover: true })
+    expect(h.recoverFromCache).not.toHaveBeenCalled()
+  })
+})

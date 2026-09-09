@@ -77,7 +77,11 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
-  buildAccountBatchCall: vi.fn(async () => ({ __fake: "accountCall" })),
+  authorizeSponsoredBatch: vi.fn(async () => ({
+    accountCall: { __fake: "accountCall" },
+    intentHashes: [],
+    combinedAuthWitness: { __fake: "authWitness" },
+  })),
 }))
 
 vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
@@ -149,6 +153,7 @@ function makeService() {
     {
       getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })),
       getConfiguredClassId: vi.fn(() => undefined),
+      getConfigVersion: vi.fn(() => "0.5.0"),
     } as any,
     undefined,
     { __fake: "teeSigner" } as any,
@@ -168,6 +173,7 @@ function makeService() {
 }
 
 const sponsor = {
+  railId: 0,
   fpcAddress: FPC_ADDR,
   fpcArtifact: { __fake: "fpcArtifact" } as any,
   policy: { __fake: "policy" } as any,
@@ -191,6 +197,8 @@ describe("sponsored paylink dispatch — tag sender", () => {
   it("createSponsoredPaylink tags from the creator and hands the escrow tag secret to the link", async () => {
     const { service, sendTx } = makeService()
 
+    // The web wallet encodes this into a link before the tx lands, so it must already be complete.
+    let prepared: Awaited<ReturnType<typeof service.createSponsoredPaylink>> | undefined
     const params = await service.createSponsoredPaylink(
       {
         amount: linkParams.amount,
@@ -203,7 +211,12 @@ describe("sponsored paylink dispatch — tag sender", () => {
         masterSecret: Fr.fromString("0x99"),
       },
       sponsor,
-      { operationId: "op-123" },
+      {
+        operationId: "op-123",
+        onPrepared: (p) => {
+          prepared = p as typeof prepared
+        },
+      },
     )
 
     expect(sendTx).toHaveBeenCalledTimes(1)
@@ -220,6 +233,9 @@ describe("sponsored paylink dispatch — tag sender", () => {
       expect.objectContaining({ creator: USER_ADDR }),
     )
     expect(params.escrowTagSecret).toBe(TAG_SECRET)
+
+    expect(prepared?.configVersion).toBe("0.5.0")
+    expect(params.configVersion).toBe("0.5.0")
   })
 
   it("claimSponsoredPaylink tags the payout from the claimer and registers the link's tag secret", async () => {

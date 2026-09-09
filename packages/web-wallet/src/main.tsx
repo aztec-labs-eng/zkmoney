@@ -5,10 +5,10 @@ import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
 import { demoScenario } from "./dev/demoFlag"
+import { sweepExpiredHandoffMaterial } from "./platform/storage/handoffMaterial"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
-import "../../design-system/fonts/fonts.css"
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 
@@ -41,13 +41,18 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 let bootAttempt: Promise<WebBootConfig> | undefined
 
 /**
- * Profile first, fixtures second: `seedDemo` reads `getConfig()`, which exists only once
- * `resolveBootConfig` has seeded it. Dev-only `?demo=<scenario>` then lands before the first
- * render, so every hook's first read sees a populated wallet. `import.meta.env.DEV` is a
- * build-time literal — production drops the branch and the chunk behind it.
+ * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
+ * `resolveBootConfig` has seeded it, and writes account-scoped keys under the session pointers.
+ * Dev-only `?demo=<scenario>` lands before the first render, so every hook's first read sees a
+ * populated wallet. `import.meta.env.DEV` is a build-time literal — production drops the branch
+ * and the chunk behind it.
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
   const resolved = await resolveBootConfig({ bakedProfile })
+  sweepExpiredHandoffMaterial().catch(() => {
+    // A store or lock the browser refuses: the material stays until a hand-off takes it or a later
+    // boot sweeps it.
+  })
   const scenario = import.meta.env.DEV ? demoScenario() : null
   if (scenario) {
     const { seedDemo } = await import("./dev/seedDemo")
