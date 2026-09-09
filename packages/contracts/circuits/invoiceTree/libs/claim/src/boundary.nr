@@ -60,18 +60,21 @@
 //! plaintext, and this one is unchanged. Measured, at `bb gates` on bb 5.2.0, so the second tree is
 //! costed rather than guessed:
 //!
-//!     HALO_BACK   192     1,465,517     the shipped leaf
-//!     HALO_BACK   8,192   1,602,739     +137,222, so 17.15 gates per added halo byte
+//!     CHUNK_BYTES   HALO_BACK    interior leaf
+//!         4,096          192      1,465,517    the shipped leaf
+//!         4,096        8,192      1,602,739    +137,222, so 17.15 gates per added halo byte
+//!         4,096       32,768      2,026,571    over the 1.8M wasm32 wall on the halo alone
+//!        32,768       32,768      7,656,735    4.25x the wall
 //!
 //! Two commitments cover the halo — `back_halo_commit` over it and `tail_commit` over the bytes the
 //! right neighbour will hold — so a single halo commitment is about 8 gates a byte and a leaf pays
-//! for two. Reaching 32,768 in THIS leaf would add ~558,700 and land the interior leaf at ~2.02M,
-//! over the 1.8M wasm32 wall, for a halo nothing in it reads.
+//! for two. That is what puts row three over: 32 KiB of halo nothing in this leaf reads.
 //!
-//! `CHUNK_BYTES = 32768` is refused by a smaller number still: `partial_sha256_var_interstitial`
-//! measures 72.8 gates a byte here, so hashing a 32 KiB chunk is 2,385,000 gates before a single
-//! byte is scanned. No leaf that hashes 32 KiB proves in a browser, whatever else it does or does
-//! not do.
+//! The last row is a floor, not a figure: `MAX_CHUNK_PROBES` and `MAX_CHUNK_LABELS` were left at
+//! their 4,096-byte values, and a 32 KiB chunk needs both eight times wider. A smaller number
+//! refuses it anyway — `partial_sha256_var_interstitial` measures 72.8 gates a byte, so hashing a
+//! 32 KiB chunk is 2,385,000 before a single byte is scanned. No leaf that hashes 32 KiB proves in
+//! a browser, whatever else it does or does not do.
 //!
 //! What the same numbers say a plaintext leaf costs: a 32,768-byte history that is READ and
 //! committed but never swept and never hashed is ~562,000, and the inflate lane measures 74 gates
