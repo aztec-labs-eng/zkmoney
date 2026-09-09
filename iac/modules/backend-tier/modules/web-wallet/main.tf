@@ -141,7 +141,7 @@ locals {
   isolation_headers = {
     "Cross-Origin-Opener-Policy"   = "same-origin"
     "Cross-Origin-Embedder-Policy" = "require-corp"
-    "Permissions-Policy"           = "camera=(), microphone=(), geolocation=(), payment=()"
+    "Permissions-Policy"           = "camera=(self), microphone=(), geolocation=(), payment=()"
   }
 }
 
@@ -198,11 +198,6 @@ resource "aws_cloudfront_response_headers_policy" "bridge" {
   }
 
   custom_headers_config {
-    items {
-      header   = "Permissions-Policy"
-      value    = "camera=(self), microphone=(), geolocation=(), payment=()"
-      override = true
-    }
     dynamic "items" {
       for_each = local.isolation_headers
       content {

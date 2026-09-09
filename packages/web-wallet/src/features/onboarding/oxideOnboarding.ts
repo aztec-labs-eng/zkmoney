@@ -33,6 +33,7 @@ import {
   type NameClaimResponse,
   type NameTakenReason,
   type OxideRegistrationSessionDeps,
+  type ResolvedMsk,
   type OxideRegistrationStage,
   type OxideSignDeps,
   type RegistrationBroadcaster,
