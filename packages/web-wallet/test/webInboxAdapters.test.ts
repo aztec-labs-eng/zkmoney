@@ -107,7 +107,7 @@ function fakeClient(messages: InboxMessage[]): XmtpClientManagerLike {
     syncAllConversations: async () => ({ numEligible: 1, numSynced: 1 }),
     findConversation: async (id) => (id === "conv-1" ? conv : undefined),
     subscribeAllMessages: async () => () => {},
-    getDmPeerAddress: async () => null,
+    getDmPeerAddresses: async () => [],
   }
 }
 
@@ -287,7 +287,7 @@ describe("createTagForwardResolver", () => {
       l2Address: SENDER_L2,
       rollupId: "aztec-dev",
       sipaStealthPublicKey: { x: 1n, y: 2n },
-      xmtpAddress: null,
+      xmtpAddress: "0x00000000000000000000000000000000000000b0",
     }))
     expect(await resolved.resolveL2("alice", "aztec-dev")).toEqual({ l2Address: SENDER_L2 })
 

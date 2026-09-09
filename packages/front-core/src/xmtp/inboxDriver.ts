@@ -54,7 +54,7 @@ import type { InboxConversation, InboxMessage, XmtpClientManagerLike } from "./t
 export interface ConnectBackReceiverLike {
   process(input: {
     uuid: string
-    senderXmtpAddress: string | null
+    senderXmtpAddresses: string[]
     ownXmtpAddress?: string | null
     claimedTag?: string | null
   }): Promise<ConnectBackStatus>
@@ -68,7 +68,7 @@ export interface ConnectBackReceiverLike {
 export interface RequestReceiverLike {
   process(input: {
     content: AztecPaymentRequestContent
-    senderXmtpAddress: string | null
+    senderXmtpAddresses: string[]
   }): Promise<RequestReceiveStatus>
 }
 
@@ -907,21 +907,21 @@ export class XmtpInboxReceiverDriver {
           continue
         }
 
-        // Resolve the authenticated sender. Async, may be null — the receiver
-        // treats a null sender as a terminal no-add.
-        let senderXmtpAddress: string | null
+        // Resolve the authenticated sender. Empty when unresolvable — the receiver
+        // treats that as a terminal no-add.
+        let senderXmtpAddresses: string[]
         try {
-          senderXmtpAddress = await this.opts.xmtp.getDmPeerAddress(conv)
+          senderXmtpAddresses = await this.opts.xmtp.getDmPeerAddresses(conv)
         } catch (err) {
-          this.warn("getDmPeerAddress threw for connect-back", { convId, msgId: msg.id, err })
-          senderXmtpAddress = null
+          this.warn("getDmPeerAddresses threw for connect-back", { convId, msgId: msg.id, err })
+          senderXmtpAddresses = []
         }
 
         this.info("connect-back received", {
           convId: shortenId(convId),
           msgId: shortenId(msg.id),
           uuid,
-          senderXmtpAddress,
+          senderXmtpAddresses,
           ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
         })
 
@@ -931,7 +931,7 @@ export class XmtpInboxReceiverDriver {
         try {
           cbResult = await this.opts.connectBackReceiver.process({
             uuid,
-            senderXmtpAddress,
+            senderXmtpAddresses,
             ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
             claimedTag,
           })
@@ -952,7 +952,7 @@ export class XmtpInboxReceiverDriver {
           convId: shortenId(convId),
           msgId: shortenId(msg.id),
           uuid,
-          senderXmtpAddress,
+          senderXmtpAddresses,
           result: cbResult,
         })
 
@@ -1006,21 +1006,21 @@ export class XmtpInboxReceiverDriver {
 
         connectBackBudgetRemaining -= 1
 
-        // Authenticated sender for the receiver's binding check; null when unresolvable
+        // Authenticated sender for the receiver's tag check; empty when unresolvable
         // (the receiver then skips the message rather than trusting its content).
-        let requestSender: string | null
+        let requestSenders: string[]
         try {
-          requestSender = await this.opts.xmtp.getDmPeerAddress(conv)
+          requestSenders = await this.opts.xmtp.getDmPeerAddresses(conv)
         } catch (err) {
-          this.warn("getDmPeerAddress threw for payment-request", { convId, msgId: msg.id, err })
-          requestSender = null
+          this.warn("getDmPeerAddresses threw for payment-request", { convId, msgId: msg.id, err })
+          requestSenders = []
         }
 
         let requestResult: RequestReceiveStatus
         try {
           requestResult = await this.opts.requestReceiver.process({
             content: requestContent,
-            senderXmtpAddress: requestSender,
+            senderXmtpAddresses: requestSenders,
           })
         } catch (err) {
           // The receiver never throws; a throw is treated as deferred — hold

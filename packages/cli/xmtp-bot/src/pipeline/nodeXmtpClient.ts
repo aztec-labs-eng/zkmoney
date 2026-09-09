@@ -118,18 +118,17 @@ export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     }
   }
 
-  async getDmPeerAddress(conversation: InboxConversation): Promise<string | null> {
+  async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
     try {
       const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
       const peerInboxId = native.peerInboxId
-      if (!peerInboxId) return null
+      if (!peerInboxId) return []
       const states = await this.client.preferences.getInboxStates([peerInboxId as string])
-      const eth = states?.[0]?.identifiers?.find(
-        (identity) => identity.identifierKind === IDENTIFIER_KIND_ETHEREUM,
-      )
-      return eth?.identifier ?? null
+      return (states?.[0]?.identifiers ?? [])
+        .filter((identity) => identity.identifierKind === IDENTIFIER_KIND_ETHEREUM)
+        .map((identity) => identity.identifier)
     } catch {
-      return null
+      return []
     }
   }
 

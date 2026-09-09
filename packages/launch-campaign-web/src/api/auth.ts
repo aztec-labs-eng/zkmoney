@@ -296,10 +296,12 @@ export interface CampaignContext {
   accountServiceUrl: string
   /** Wire domain the `/api/registration/available` proxy hashes handles against (env.ts). */
   ensDomain: string
-  /** Edge-stamped secret (lib/originTrust.ts) proving a request came through Vercel rather than
+  /** Edge-stamped secret (lib/originTrust.ts) proving a request came through CloudFront or Vercel rather than
    * straight at the public API origin. Required in deployed environments; "" trusts forwarded
    * addresses on their own, which only local dev may do. */
   originSecret: string
+  /** Accepted only during the documented overlap rotation. */
+  originSecretPrevious: string | undefined
   /** Shared with account-service so proxied calls can name the viewer they are made for. */
   trustedProxyToken: string
   /** HMAC key for stored rate-limit keys, derived from the auth secret. */
@@ -364,6 +366,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     accountServiceUrl: env.accountServiceUrl,
     ensDomain: env.ensDomain,
     originSecret: env.originSecret,
+    originSecretPrevious: env.originSecretPrevious,
     trustedProxyToken: env.trustedProxyToken,
     rateLimitPepper: env.authSecret,
     entitlementsToken: env.entitlementsToken,

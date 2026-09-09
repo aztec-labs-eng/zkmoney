@@ -5,6 +5,8 @@
  * (`ZkJwtStorage` refuses a plain adapter).
  */
 import { Fr } from "@aztec/aztec.js/fields"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import type { Address } from "viem"
 import {
   assertJwtEmailMatchesCommitment,
   EmailMismatchError,
@@ -15,6 +17,7 @@ import {
   EncryptedStorageAdapter,
   ZkJwtService,
   ZkJwtStorage,
+  generateZkJwtProof,
   type CachedZkProof,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
@@ -42,6 +45,51 @@ function zkJwtService(): ZkJwtService {
 }
 
 export type EmailClaimStage = "signing-in" | "proving-jwt"
+
+/** Invoke directly from a click: the popup opens before the first await. No account/cache access. */
+export async function obtainEmailL1Proof(
+  recipient: Address,
+  params: PaylinkParams,
+  onStage: (stage: EmailClaimStage) => void,
+  isActive: () => boolean,
+  signal?: AbortSignal,
+): Promise<CachedZkProof> {
+  if (!params.commitment) throw new Error("This email link does not contain its commitment")
+  const clientId = getConfig().googleClientId
+  if (!clientId) throw new Error("Google sign-in is not configured here")
+  const caller = EthAddress.fromString(recipient).toField()
+  const preimage = Fr.random().toBigInt()
+  const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
+  onStage("signing-in")
+  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
+  if (!isActive()) throw new Error("Cancelled")
+  assertJwtEmailMatchesCommitment(jwt, "google", params.commitment, params.email)
+  onStage("proving-jwt")
+  const bundle = await generateZkJwtProof(
+    new WebZkJwtProver(),
+    jwt,
+    "google",
+    preimage,
+    caller.toString(),
+    () => {
+      if (!isActive()) throw new Error("Cancelled")
+    },
+  )
+  if (!isActive()) throw new Error("Cancelled")
+  if (BigInt(bundle.publicInputs[0]!) !== caller.toBigInt()) {
+    throw new Error("Email proof does not match the withdrawal destination")
+  }
+  if (BigInt(bundle.publicInputs[2]!) !== BigInt(params.commitment.toString())) {
+    throw new EmailMismatchError({ lockedTo: params.email })
+  }
+  return {
+    proof: bundle.proof,
+    vkey: bundle.vkey,
+    public_inputs: bundle.publicInputs,
+    email: bundle.metadata.email,
+    provider: "google",
+  }
+}
 
 /**
  * A zkJWT proof bound to `claimerAddress` for this link's email commitment. Cache hit skips OAuth

@@ -76,7 +76,7 @@ export interface WithdrawalRecord {
    */
   cancelReason?: WithdrawalCancelReason
 
-  /** L2 tx hash of the burn `withdraw` call (set at `l2_mined` phase). */
+  /** L2 burn hash, persisted at broadcast when available; receipt recovery may still be pending. */
   l2TxHash?: Hash
 
   /** L2 block number containing the burn tx. */
@@ -111,21 +111,42 @@ export interface WithdrawalRecord {
   swapEscrow?: Address
 
   /**
-   * Wallet randomness the escrow address commits to. With `recipient`, `swapOutput` and
-   * `swapRelayerTip` it rebuilds the factory `deploy` args — the only recovery handle if the
-   * L1-operation broadcast has to be re-sent. Written BEFORE the burn signs.
+   * Wallet randomness the escrow address commits to and the recovery key derives from. Written
+   * BEFORE the burn signs, and carried in the burn's `Withdraw` event so a rescan rebuilds it.
    */
   swapNonce?: Hex
 
+  /**
+   * The escrow's committed recovery signer, derived from the master secret and `swapNonce`. The
+   * recovery re-derives the key and refuses to sign unless it maps back here. Absent on records
+   * written before escrows carried one; those cannot be recovered.
+   */
+  swapRecoveryAddress?: Address
+
+  /**
+   * The `SwapEscrowFactory` the escrow address was derived from. A redeployed factory moves every
+   * CREATE2 address, so a self-run swap or recovery must target this one, not the live tuple's.
+   */
+  swapEscrowFactory?: Address
+
   /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
   swapRelayerTip?: string
+
+  /** L1 tx of the `SwapEscrowExecuted` that paid the recipient (set at `done` on a swap). */
+  swapExecuteTxHash?: Hex
+
+  /** L1 tx of the `recoverERC20` that moved the escrow's DAI to `recoveryTarget`. */
+  recoveryTxHash?: Hex
+
+  /** Where a recovery sent the DAI. */
+  recoveryTarget?: Address
 
   /** `OxidePortal.FPC_FUNDING_CUT` at plan time (DAI base units as string) — the last of the
    *  pre-swap deductions beside `processorTip` and `swapRelayerTip`. */
   swapFpcFundingCut?: string
 
   /** Submit-time quote for the swap output, atomic units of `swapOutput` (bigint as string). An
-   *  estimate, not a fill — the escrow swaps with no min-out. Absent when no quote was available. */
+   *  estimate, not a fill. Absent when no quote was available. */
   swapEstimatedOut?: string
 
   /** Decimal exponent for `swapEstimatedOut`. */
@@ -137,11 +158,19 @@ export interface WithdrawalRecord {
   /** The burn spent a paylink escrow (`claim_to_l1`), not the account balance. */
   source?: "paylink"
 
+  /**
+   * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at
+   * Confirm: no submit-time quote or FPC cut, and `startTime` is the burn's block time.
+   */
+  rebuilt?: boolean
+
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
 
-  /** The escrow a `source: "paylink"` burn spent (`PaylinkParams.initHash`): how the link page finds this record again. */
+  /** Legacy recovery field; zero initialization hashes do not uniquely identify a paylink. */
   paylinkInitHash?: string
+  /** Hash of the escrow reconstruction inputs, used to match a reopened link without storing its secret. */
+  paylinkId?: string
 
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string
@@ -195,12 +224,12 @@ export interface WithdrawalRecord {
   /** ms epoch when the user tapped Confirm. */
   startTime: number
 
-  /** ms epoch when the record reached a terminal phase (`done` or `failed`). */
+  /** ms epoch when the record reached a terminal phase (`done`, `recovered` or `failed`). */
   endTime?: number
 
   /**
    * ms epoch when the record last entered its current post-mine phase
-   * (`l2_mined`/`awaiting_proven`/`finalizing_l1`). The non-terminal `delayed`
+   * (`l2_mined`/`awaiting_proven`/`finalizing_l1`/`swapping`). The non-terminal `delayed`
    * presentation is DERIVED from this + a threshold, so a stall in any
    * post-mine phase surfaces as "taking longer than usual" rather than a false
    * failure. Unset pre-mine.
@@ -219,5 +248,6 @@ export interface WithdrawalRecord {
 /** Phases that stop watching and stamp `endTime`. */
 export const WITHDRAWAL_TERMINAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "done",
+  "recovered",
   "failed",
 ])

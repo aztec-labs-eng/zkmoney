@@ -12,16 +12,24 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { getUserRecord, hasUserRecord, readUserAddress, type K1PointArg } from "@oxide/l1-contracts"
+import {
+  getBootstrapOwner,
+  getUserRecord,
+  hasUserRecord,
+  readUserAddress,
+  type K1PointArg,
+} from "@oxide/l1-contracts"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
 export interface RegistryUserRecord {
-  /**
-   * The recipient's L1 OxideAccount address (resolved from `nameHash`). This is
-   * the KV-store host — the forward XMTP read (`readXmtpBinding`) hangs off it.
-   */
+  /** The recipient's L1 OxideAccount address (resolved from `nameHash`). */
   account: Address
+  /**
+   * The account's bootstrap EOA (`OxideAccount.bootstrapOwner()`). The wallet associates this
+   * address with its XMTP inbox, so it is the recipient's messaging address.
+   */
+  bootstrapOwner: Address
   /** The recipient's Aztec L2 account address (32-byte field element as hex). */
   l2Address: Hex
   /**
@@ -56,9 +64,13 @@ export async function readUserByNameHash(
   const account = await readUserAddress(publicClient, nameRegistry, nameHash)
   if (account.toLowerCase() === ZERO_ADDRESS) return null
   if (!(await hasUserRecord(publicClient, accountMetadataRegistry, account))) return null
-  const record = await getUserRecord(publicClient, accountMetadataRegistry, account)
+  const [record, bootstrapOwner] = await Promise.all([
+    getUserRecord(publicClient, accountMetadataRegistry, account),
+    getBootstrapOwner(publicClient, account),
+  ])
   return {
     account,
+    bootstrapOwner,
     l2Address: record.l2Address,
     sipaStealthPublicKey: record.publicKey,
     rollupVersion: record.rollupVersion,

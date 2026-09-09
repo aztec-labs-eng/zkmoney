@@ -85,12 +85,12 @@ describe("ConnectBackReceiver (serverless)", () => {
 
     const result = await receiver.process({
       uuid: UUID,
-      senderXmtpAddress: SENDER_XMTP,
+      senderXmtpAddresses: [SENDER_XMTP],
       claimedTag: "bob",
     })
 
     expect(result).toEqual({ status: "accepted", added: true })
-    expect(verifyCalls).toEqual([{ tag: "bob", sender: SENDER_XMTP }])
+    expect(verifyCalls).toEqual([{ tag: "bob", sender: [SENDER_XMTP] }])
     expect(contacts.added).toHaveLength(1)
     expect(contacts.added[0]).toMatchObject({
       address: RESOLVED.l2,
@@ -106,7 +106,7 @@ describe("ConnectBackReceiver (serverless)", () => {
 
     const first = await receiver.process({
       uuid: UUID,
-      senderXmtpAddress: SENDER_XMTP,
+      senderXmtpAddresses: [SENDER_XMTP],
       claimedTag: "bob",
     })
     expect(first).toEqual({ status: "accepted", added: true })
@@ -115,7 +115,7 @@ describe("ConnectBackReceiver (serverless)", () => {
 
     const second = await receiver.process({
       uuid: UUID,
-      senderXmtpAddress: SENDER_XMTP,
+      senderXmtpAddresses: [SENDER_XMTP],
       claimedTag: "bob",
     })
     expect(second).toEqual({ status: "accepted", added: false })
@@ -125,7 +125,7 @@ describe("ConnectBackReceiver (serverless)", () => {
   it("no claimed tag → pending handshake, remove, accepted (NOT deferred)", async () => {
     const { receiver, contacts, issued } = build()
 
-    const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
+    const result = await receiver.process({ uuid: UUID, senderXmtpAddresses: [SENDER_XMTP] })
 
     expect(result).toEqual({ status: "accepted", added: true })
     expect(contacts.added).toHaveLength(1)
@@ -149,7 +149,7 @@ describe("ConnectBackReceiver (serverless)", () => {
 
     const first = await receiver.process({
       uuid: UUID,
-      senderXmtpAddress: SENDER_XMTP,
+      senderXmtpAddresses: [SENDER_XMTP],
       claimedTag: "bob",
     })
     expect(first).toEqual({ status: "deferred", reason: "claimed-tag-verifier-unavailable" })
@@ -159,7 +159,7 @@ describe("ConnectBackReceiver (serverless)", () => {
     shouldThrow = false
     const second = await receiver.process({
       uuid: UUID,
-      senderXmtpAddress: SENDER_XMTP,
+      senderXmtpAddresses: [SENDER_XMTP],
       claimedTag: "bob",
     })
     expect(second).toEqual({ status: "accepted", added: true })
@@ -170,7 +170,7 @@ describe("ConnectBackReceiver (serverless)", () => {
   it("edge: unknown UUID / lost local store (reinstall) → no add, accepted", async () => {
     const { receiver, contacts, issued } = build({ record: null })
 
-    const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
+    const result = await receiver.process({ uuid: UUID, senderXmtpAddresses: [SENDER_XMTP] })
 
     expect(result).toEqual({ status: "accepted", added: false })
     expect(contacts.added).toHaveLength(0)
@@ -180,7 +180,7 @@ describe("ConnectBackReceiver (serverless)", () => {
   it("edge: sender null → no add, terminal (accepted), no lookup", async () => {
     const { receiver, contacts, issued } = build()
 
-    const result = await receiver.process({ uuid: UUID, senderXmtpAddress: null })
+    const result = await receiver.process({ uuid: UUID, senderXmtpAddresses: [] })
 
     expect(result).toEqual({ status: "accepted", added: false })
     expect(contacts.added).toHaveLength(0)
@@ -192,7 +192,7 @@ describe("ConnectBackReceiver (serverless)", () => {
 
     const result = await receiver.process({
       uuid: UUID,
-      senderXmtpAddress: OWN_XMTP.toUpperCase(),
+      senderXmtpAddresses: [OWN_XMTP.toUpperCase()],
       ownXmtpAddress: OWN_XMTP,
     })
 
@@ -207,7 +207,7 @@ describe("ConnectBackReceiver (serverless)", () => {
 
     const result = await receiver.process({
       uuid: UUID,
-      senderXmtpAddress: SENDER_XMTP,
+      senderXmtpAddresses: [SENDER_XMTP],
       claimedTag: "bob",
     })
 
@@ -220,7 +220,7 @@ describe("ConnectBackReceiver (serverless)", () => {
     const contacts = new FakeContacts(true)
     const { receiver } = build({ contacts })
 
-    const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
+    const result = await receiver.process({ uuid: UUID, senderXmtpAddresses: [SENDER_XMTP] })
 
     expect(result).toEqual({ status: "accepted", added: true })
     expect(contacts.consentCalls).toEqual([SENDER_XMTP])
@@ -235,7 +235,7 @@ describe("ConnectBackReceiver (serverless)", () => {
     const issued = new FakeIssued(SAMPLE_RECORD)
     const receiver = new ConnectBackReceiver(issued, throwingContacts)
 
-    const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
+    const result = await receiver.process({ uuid: UUID, senderXmtpAddresses: [SENDER_XMTP] })
 
     expect(result).toEqual({ status: "accepted", added: false })
     expect(result.status).not.toBe("deferred")
@@ -251,7 +251,7 @@ describe("ConnectBackReceiver (serverless)", () => {
     }
     const receiver = new ConnectBackReceiver(issued, new FakeContacts())
 
-    const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
+    const result = await receiver.process({ uuid: UUID, senderXmtpAddresses: [SENDER_XMTP] })
     expect(result).toEqual({ status: "deferred", reason: "unexpected-throw" })
   })
 
@@ -262,7 +262,7 @@ describe("ConnectBackReceiver (serverless)", () => {
 
     const result = await receiver.process({
       uuid: UUID,
-      senderXmtpAddress: SENDER_XMTP,
+      senderXmtpAddresses: [SENDER_XMTP],
       claimedTag: "imposter",
     })
 

@@ -58,7 +58,7 @@ variable "zkmoney_api_image_tag" {
 }
 
 variable "zkmoney_api_track_deployed_image" {
-  description = "Reuse the live task-def image (true) vs pin zkmoney_api_image_tag (false). Null takes the per-tier default: staging true (the family exists — CI roll jobs own the image); prod false, because the family is brand-new and the track data source errors until the first backend roll registers it — flip prod's branch in environment.tf to true after that roll. See iac/docs/staging-deploy-runbook.md."
+  description = "Reuse the live task-def image (true) vs pin zkmoney_api_image_tag (false). Null defaults to true in both tiers so CI roll jobs own the image. Set false only when bringing up a brand-new task-def family before any revision exists, then restore image tracking after the first backend roll. See iac/docs/staging-deploy-runbook.md."
   type        = bool
   default     = null
 }

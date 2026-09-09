@@ -59,9 +59,16 @@ engineers who don't need the full harness context.
   mobile app binds the MSK to the slot chosen by the credential's **provider AAGUID**, and a reader
   on another route recovers by evaluating both slots and verifying the derived address. Unrecognized
   providers **fail closed** (wallet creation is refused) rather than risk an unrecoverable wallet.
-- **Supported today:** iCloud Keychain, Google Password Manager, 1Password, recognized FIDO2
-  security keys (YubiKey, iOS 26.4+). **Refused (fail-closed):** everything else — Proton Pass,
-  LastPass, Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … .
+- **Supported today, on mobile and on the web alike:** iCloud Keychain, Google Password Manager,
+  1Password, recognized FIDO2 security keys (YubiKey; iOS 26.4+ on mobile, a laptop's own sheet on
+  the web). **Refused when the provider surfaces an id we have not measured:** Proton Pass, LastPass,
+  Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … . The check runs on the id the
+  provider reports, and an absent or all-zero id is admitted, because iCloud reports zeros on iOS
+  and Chromium zeros every roaming key's — so where a browser withholds the id the provider check is
+  steering rather than a gate, and the backup, PRF and route gates carry the weight.
+- **At rest, the MSK is cached on the device that derived it:** in the iOS Keychain behind
+  biometry, and on the web in the clear in the wallet origin's `localStorage`, proved against the
+  stored account before it is used again (see [Where the MSK lives at rest](#where-the-msk-lives-at-rest)).
 
 ---
 
@@ -138,9 +145,10 @@ and the mobile app keeps a byte-identical copy of that module at
 [`packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/mskPrf.ts)
 because the mobile wrapper cannot share the SDK runtime module; both re-export the constants from
 core and both are checked against the same parity fixture. The launch campaign web app, which
-avoids the Aztec stack, takes the same constant from core through
-[`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts) and pins
-the bytes in its own test.
+avoids the Aztec stack, runs its passkey ceremony and MSK derivation from
+[`@obsidion/passkey-web`](../../packages/passkey-web/README.md) (whose `deriveMskFromPrf` is pinned
+to the SDK's `Fr` derivation by the same fixture) and keeps a hex-pin test of its own as the drift
+guard.
 
 ---
 
@@ -234,11 +242,95 @@ account to its **cross-device** value, and a 1Password account to its **local** 
 different route therefore cannot assume the persisted slot: it evaluates both salts and lets the
 derived address decide ([Recovery](#recovery-verify-before-commit)).
 
-**The web wallet** (`packages/web-wallet`) does not yet follow this model: it evaluates `eval.first`
-only, reads a laptop's local copy, and records `prfSlot: "first"` unconditionally
-(`WebAlphaAuthService.ts`). The change to dual-salt reads, a slot chosen from the ceremony's
-reported `authenticatorAttachment` (local → `second`, cross-device → `first`), and address-verified
-selection is tracked in [ULT-812](https://linear.app/aztec-labs/issue/ULT-812).
+**The web wallet** (`packages/web-wallet`) follows the same model without an AAGUID: the browser
+reports which authenticator class answered a ceremony, and that report picks the slot. A laptop asks
+for a `cross-platform` authenticator (the phone, over QR / hybrid) and binds the account to `first`;
+a phone browser asks for its own `platform` passkey and binds to `second`. Read across the table:
+those are the two cells every other route reproduces in one of its slots (equal for 1Password and
+Google Password Manager; for iCloud Keychain both values appear on every route). Every PRF-reading
+ceremony sends both salts, and a read on any route evaluates both candidates and lets an anchor
+decide (below). The device guess (user agent, Client Hints) only chooses which class to *request*. A
+laptop refuses a local answer on every ceremony. A phone refuses another device's answer at creation,
+so a phone user who picks "use another device" in the sheet gets a loud refusal rather than a wrong
+slot; on a read, a phone accepts whichever route answered and lets the anchor decide.
+
+What the browser can attest is the attachment, the backup-eligible flag and the transports the
+authenticator supports, so what the wallet enforces on a laptop is "an authenticator that is not
+this device, and either backed up or a security key". It cannot prove a phone answered. Laptop
+requests carry no UI hint: both routes the policy accepts — a phone over QR, a security key over USB
+— are offered by the browser's own sheet, and a hint opens it past whichever route it does not name.
+
+A security key is told from a phone at creation by those transports: another device's answer listing
+only physical transports (USB, NFC, Bluetooth, smart card) is a key, skips the backup gate because
+it holds the only copy by design, must still return PRF, and binds `first`, the slot mobile binds,
+so a wallet made on either side opens on the other. Anything less certain — a transport the wallet
+does not know, an empty list, no list at all — counts as a phone and meets the gate. An assertion
+carries no transports, so at sign-in a passkey from another device that cannot be backed up is
+accepted when PRF works and the anchors below decide what, if anything, it opens; the device's own
+answer is still refused. Creation refuses a passkey whose backup flag is unreadable, a provider
+outside the measured set (naming it where the id is known), a provider that returns no PRF at all,
+and a phone-local provider that evaluates only one salt.
+
+Before any of that, a laptop is asked whether this browser can reach another device. A browser that
+reports no route to a phone still starts the ceremony, because it can reach a security key over USB,
+and the steps name the key instead of showing a QR code. Only a browser below the desktop floor
+(Safari before 18, Firefox before 139) is refused outright. These rules, the gates, the
+refusals and the WebAuthn wrapper live in
+[`@obsidion/passkey-web`](../../packages/passkey-web/README.md) (`src/policy/`, `src/ceremony/`),
+which the wallet composes: the wallet keeps its anchors, identity map and key cache and takes the
+ceremony sequence and every decision in it from the package.
+
+### Anchors on the web
+
+A candidate is committed only when exactly one candidate is named by the first anchor tier that
+answers. A browser that already holds the account has its own record (the local identity map:
+credential → L2 address, slot), and that address is authoritative. A browser that has never held it
+has one chain anchor: the L1 Registry record registration wrote for the OxideAccount the
+candidate's bootstrap key predicts, which carries the account's L2 address. The account contract is
+private and never publicly deployed, so nothing on L2 can be looked up, and the L1 account's enrolled
+passkey list is empty for a normally registered account (nothing installs one), so it cannot anchor
+either. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
+answer aborts. In every non-answer nothing is committed and nothing is written. A nameless account
+has no Registry record and therefore opens only on a browser that already holds its record.
+
+A campaign hand-off (`/claim/:handle?entry=passkey`) arrives before the deposit has registered the
+name, so the Registry has no record for either candidate. Its second anchor is the campaign's own
+record of the signup: the campaign signed the user up under the bootstrap key it derived from the same
+passkey, so the wallet asks the campaign's existing admission endpoint about each candidate's key
+(signing with that key, as the admission gate already does), and the one the campaign has seen is the
+account. A Registry record still wins, a campaign that cannot answer (or does not answer within the
+verify's timeout) aborts the flow, and the tier only exists where a campaign is configured. What the
+campaign receives is each candidate's bootstrap address with a possession signature, so it learns the
+sibling's address; it never receives the credential id, the passkey's public key, a PRF output or an L2
+address.
+
+The campaign's own "Use your passkey" runs the same slot rule (`@obsidion/passkey-web`): it derives
+a candidate per PRF slot and anchors the sign-in on its own admission record, signing in as the one
+candidate it has seen and refusing a passkey it has never seen — a wallet-created passkey enters the
+campaign only once the campaign holds a Registry anchor for it.
+
+The hand-off names the passkey with `cred` and `pk` and, once the campaign follows the same slot rule,
+adds `l2` (the L2 address it derived, `0x`-prefixed) and `pv=phone-v1` (the version of this slot rule).
+When `pv` matches and `l2` names one candidate, that candidate is probed first and alone; a hint naming
+neither, or a browser that already holds its own record for the passkey, leaves the set whole, and a
+narrowed pass that anchors nothing is retried over both candidates. The hint orders and narrows; it
+never anchors on its own.
+
+### Real-device results
+
+Pending. The release gate is the matrix below, run on real devices and recorded here with dates and
+OS versions; mandatory cells block release, the Android cell becomes an unsupported combination the
+wallet refuses if it fails.
+
+| Provider · phone OS                 | Create on phone, open on Mac Chrome and Mac Safari over QR | Create on Mac over QR, open in the phone's browser | Mandatory |
+| ----------------------------------- | ---------------------------------------------------------- | -------------------------------------------------- | --------- |
+| iCloud Keychain · iOS 26.x          | —                                                          | —                                                  | yes       |
+| 1Password · iOS 26.x                | —                                                          | —                                                  | yes       |
+| Google Password Manager · Android   | —                                                          | —                                                  | no        |
+
+Also to record: the prompt count on the laptop creation route (whether hybrid `create()` returns PRF
+or the chained assertion runs), and that an iPhone in "request desktop site" mode and an Android
+tablet are refused at creation.
 
 ---
 
@@ -298,13 +390,13 @@ per-credential — the lethal class for a key derived solely from PRF.
    wrong key. This is the mitigation that holds regardless of which class or version is involved.
 3. **OS floors where the version is observable.** The mobile app enforces iOS 18.4. A macOS floor
    for a browser's local read is not enforceable: Safari 26 freezes the reported macOS version, so
-   the web wallet cannot tell a bad-band Mac from a fixed one. The web policy (ULT-812) removes the
-   laptop's local read instead of flooring it.
+   the web wallet cannot tell a bad-band Mac from a fixed one. The web policy removes the laptop's
+   local read instead of flooring it.
 
-> **Practically, today:** the mobile app derives and uses the MSK **on the creating device**, where
-> it is deterministic, and recovers on a fresh phone through the verify-before-commit path. The
-> **web wallet is the cross-device surface** where both layers bite; its single-salt, local-read
-> code is the gap ULT-812 closes.
+> **Practically:** the mobile app derives and uses the MSK **on the creating device**, where it is
+> deterministic, and recovers on a fresh phone through the verify-before-commit path. The web
+> wallet never lets a laptop read its local copy, evaluates both salts on every read, and commits
+> only a candidate an anchor names ([web policy](#slot-selection-fail-closed-and-persistence)).
 
 ---
 
@@ -315,7 +407,7 @@ symptoms; a reader that conflates them will apply the wrong fix.
 
 | #   | Issue                                                | Where it shows                                                                                                                                                                                                                                                       | Symptom                                                                                                                                                                                                                                           | Fix / status                                                                                               | How the wallet handles it                                                                                                               |
 | --- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Reader-side divergence** (Apple `CredRandom` sync) | A Mac reading its synced iCloud copy of a credential minted on iOS 26.x, on macOS 26.0–26.3 or 15.6.1–15.7.4. iPhone-minted, Mac-read only: Mac-minted credentials read on iPhones never diverged (`prf-compat-v2`). One forum report of an iOS 18.6.2 phone reader. | PRF matches **neither** slot; intermittent per credential. Measured in `prf-compat` (7 of 7 affected users, ~88% of in-window recoveries).                                                                                                        | Apple, undocumented. Clean from macOS 26.4 and 15.7.5. Not observable in Safari 26 (frozen version token). | Verify-before-commit refuses the diverged value. Web policy (ULT-812) stops laptops reading locally at all.                             |
+| 1   | **Reader-side divergence** (Apple `CredRandom` sync) | A Mac reading its synced iCloud copy of a credential minted on iOS 26.x, on macOS 26.0–26.3 or 15.6.1–15.7.4. iPhone-minted, Mac-read only: Mac-minted credentials read on iPhones never diverged (`prf-compat-v2`). One forum report of an iOS 18.6.2 phone reader. | PRF matches **neither** slot; intermittent per credential. Measured in `prf-compat` (7 of 7 affected users, ~88% of in-window recoveries).                                                                                                        | Apple, undocumented. Clean from macOS 26.4 and 15.7.5. Not observable in Safari 26 (frozen version token). | Verify-before-commit refuses the diverged value. The web policy stops laptops reading locally at all.                                   |
 | 2   | **Responder-side divergence over hybrid**            | An iPhone on iOS 18.0–18.3 answering a QR / hybrid request.                                                                                                                                                                                                          | The phone returns a different value over hybrid than it returns locally. [Apple thread 764730](https://developer.apple.com/forums/thread/764730); the Safari-initiated side in [thread 774112](https://developer.apple.com/forums/thread/774112). | Fixed in iOS 18.4 / macOS 15.4.                                                                            | The mobile floor is iOS 18.4. Over hybrid the wallet cannot see the phone's version, so verify-before-commit is the backstop.           |
 | 3   | **No PRF at all** (1Password desktop extension)      | 1Password's browser extension on macOS as the authenticator.                                                                                                                                                                                                         | The ceremony succeeds and `prf.results` is absent. Measured in `prf-compat`: 9 of 9 ceremonies, three testers. Not a wrong value — nothing to derive from.                                                                                        | Provider-side; unresolved as of the last measurement. The phone-side 1Password app returns PRF normally.   | Absence is a hard stop: refuse, leave the orphan credential, steer the user to another provider or route. Never treat absence as zeros. |
 
@@ -517,20 +609,48 @@ protects it with **biometry or the device passcode**:
   (`react-native-keys` / `SecureKeys`); see
   [`README.md` › The secret key (MSK)](./README.md#the-secret-key-msk) for the storage attributes.
 
+The web wallet caches the MSK **in the clear** in the wallet origin's `localStorage`
+(`webwallet.msk`, beside the session pointers), an accepted risk: the laptop policy makes every
+re-derivation a phone ceremony, and a refresh, a later tab, or a pasted payment link would otherwise
+cost a QR scan each (the PXE's storage lock admits one tab at a time, so tabs open in turn). What
+bounds it:
+
+- `commitSecret` writes the cache only with the passkey the session was entered with; a commit
+  without a passkey (the demo seed) caches nothing.
+- Before a cached key is handed out, `WebAlphaAuthService` proves it: the cache names the session
+  this tab is bound to, the credential has a breadcrumb with an address, the key re-derives the
+  storage id, and, through a deriver and an account reader the wallet injects, the derived address
+  equals both the breadcrumb's and the stored account's, whose passkey key and credential must also
+  match the breadcrumb. A cache that fails a check is removed with the pointers and the service
+  stays locked, so front-core never registers a key for a cross-wired blob; a check the wallet
+  cannot run yet (the deriver or the account store threw) leaves the cache for the next read.
+- Logout, the wizard's log-out, and a failed proof remove it. There is no browser-wide forget
+  action, and no per-tab binding: `WebStorageAdapter` reads the active pointer on every operation,
+  and nothing reloads a tab when the pointers move. What keeps a key out of another account's
+  namespace is that the PXE's store admits one tab per origin, that a commit moves the pointers and
+  the key together or fails, and that the entry screen replaces the document as soon as recovery
+  lands on a different account. A tab-level binding with a pointer-change reload would be stronger;
+  it is not implemented, and there is no verification case for it.
+- Anyone with the browser profile reads it, and it also derives the L1 bootstrap key. There is no
+  encryption and no biometric gate on the web (owner decision, 2026-09-04).
+
 ---
 
 ## Open risks and caveats
 
+- **The web wallet's cached MSK is plain text in `localStorage`.** Anyone with the browser profile,
+  a same-origin script, or a malicious extension reads the key and its L1 bootstrap key. Accepted
+  by the owner over a passkey-wrapped or WebCrypto-wrapped cache. Logout is the mitigation that
+  exists, and the restore proves the key against the stored account before use.
 - **PRF is the solo root of recovery.** Lose every device/credential that can produce the canonical
   PRF → lose the wallet. There is no escrow today; verify-before-commit catches a _wrong_ PRF but
   not a _lost_ one. There is no on-chain recovery entrypoint
   ([`README.md` › Credential loss](./README.md#credential-loss)).
 - **Layer-2 cross-device divergence is outside our control** — an Apple sync bug, mitigated (not
   fixed) by verify-before-commit, the iOS 18.4 floor, and routing reads to the creating device.
-- **Layer-1 route dependence is unhandled on the web today.** The web wallet reads one salt and
-  reads locally on laptops; a GPM or 1Password account can derive to a different address than the
-  one it was created under, and a bad-band Mac can read a diverged value with no address check.
-  Tracked in [ULT-812](https://linear.app/aztec-labs/issue/ULT-812).
+- **Layer-1 route dependence is handled on the web by binding the slot to the reported route** and
+  anchoring every read; a nameless account, which has no Registry record, is the case with no anchor
+  on a fresh browser and stays openable only where its record is.
 - **Some providers return no PRF at all** (1Password's desktop browser extension, every measured
   ceremony). The wallet must treat absence as a hard stop and steer to another provider, never as a
   value to derive from.
@@ -555,6 +675,8 @@ protects it with **biometry or the device passcode**:
 | `PrfSlot` shared type                                                                          | [`@obsidion/core` types](../../packages/core/src/types/index.ts)                                                                                                                                                                                                                                                      |
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)                                                                                                                                                                                                                 |
 | Create/recover orchestration, commit-after-verify, MSK cache                                   | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)                                                                                                                                                                                                     |
+| Web policy: posture, route and slot rules, backup/PRF/provider gates, refusals and copy, ceremony drivers, WebAuthn wrapper, Aztec-free derivation | [`@obsidion/passkey-web`](../../packages/passkey-web/README.md): `src/policy/` and `src/ceremony/`, composed by the web wallet and the launch campaign; its `deriveMskFromPrf` is pinned to sdk's `deriveMskFromPrfOutput` by the `mskReductionVectors` in [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json) |
+| Web: anchors, plain-text MSK cache, proved restore, session binding                           | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
 | Persisted slot/AAGUID/address (iCloud-synced)                                                  | [`PasskeyIdentityMapStore.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyIdentityMapStore.ts)                                                                                                                                                                                                   |
 | Typed create error + AAGUID→name + steering copy; onboarding catch decision                    | [`passkeyCreateError.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/passkeyCreateError.ts), [`providerSteering.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/providerSteering.ts), [`resolveCreateError.ts`](../../packages/mobile/wallet-mobile/src/onboarding/resolveCreateError.ts) |
 | R10 verify-before-commit selection                                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |

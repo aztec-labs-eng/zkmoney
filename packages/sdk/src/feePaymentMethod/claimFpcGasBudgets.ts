@@ -30,6 +30,7 @@ import {
   registrationGateEffects,
   worstPaylinkClaimMarginal,
   worstPaylinkClaimToL1Marginal,
+  worstPaylinkEmailClaimToL1Marginal,
   worstPaylinkDepositMarginal,
   worstTransferMarginal,
   worstWithdrawMarginal,
@@ -230,6 +231,27 @@ export function deriveClaimFpcGasBudgets(
     teeOpMeasured("sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]"),
   )
 
+  const mPaylinkEmailClaimToL1 = worstPaylinkEmailClaimToL1Marginal(
+    measuredTx("sponsor[authorize_intents,paylink_email.claim]"),
+    measuredTx("sponsor[authorize_intents,paylink_direct.claim]"),
+    base,
+    mAuth,
+  )
+  assertBudgetCovers(
+    "paylink_email.claim_to_l1 (voucher)",
+    mPaylinkEmailClaimToL1,
+    gasSub(
+      measuredTx("sponsor[paylink_email.claim_to_l1,oxide_token.publish_da]"),
+      base,
+      "email exit",
+    ),
+  )
+  assertBudgetCovers(
+    "paylink_email.claim_to_l1 (registered)",
+    mPaylinkEmailClaimToL1,
+    teeOpMeasured("sponsor[authorize_intents,paylink_email.claim_to_l1,oxide_token.publish_da]"),
+  )
+
   return {
     base,
     mAuth,
@@ -242,5 +264,6 @@ export function deriveClaimFpcGasBudgets(
     mPaylinkClaim,
     mPaylinkClaimToL1,
     mPaylinkEmailClaim,
+    mPaylinkEmailClaimToL1,
   }
 }

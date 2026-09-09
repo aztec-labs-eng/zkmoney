@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { generatePrivateKey } from "viem/accounts"
-import { createTestBackend, signInWithSiwe, testSigner } from "./helpers"
+import { createTestBackend, pickName, signInWithSiwe, testSigner } from "./helpers"
 import { CAMPAIGN_SIWE_CHAIN_ID, buildSiweMessage } from "../src/registration/siweMessage"
 
 describe("campaign sign-in (siwe)", () => {
@@ -194,16 +194,20 @@ describe("get-session response minimization", () => {
 })
 
 describe("update-user", () => {
-  it("lets the reserve flow set the handle, but not the server-derived fields", async () => {
+  it("lets the reserve flow set the handle for its own key, but not the server-derived fields", async () => {
     const backend = await createTestBackend()
-    const jar = await signInWithSiwe(backend)
-    const cookie = jar.header()
+    const signer = testSigner()
+    const cookie = (await signInWithSiwe(backend, signer)).header()
 
     const badWrite = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/update-user`, {
         method: "POST",
         headers: { cookie, "content-type": "application/json" },
-        body: JSON.stringify({ handle: "alice", pastZkmoneyUser: true }),
+        body: JSON.stringify({
+          handle: "alice",
+          bootstrapAddress: signer.address,
+          pastZkmoneyUser: true,
+        }),
       }),
     )
     expect(badWrite.status).toBe(400)
@@ -213,20 +217,42 @@ describe("update-user", () => {
     >[]
     expect(users[0].handle).toBeNull()
 
-    // The same write, minus the frozen field, goes through.
-    const ok = await backend.handler(
+    // The same write, minus the frozen field, goes through and answers with the bound user.
+    const ok = await pickName(backend, cookie, "alice", signer.address)
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({ user: expect.objectContaining({ handle: "alice" }) })
+    const updated = backend.db.database.prepare('SELECT * FROM "user"').all() as Record<
+      string,
+      unknown
+    >[]
+    expect(updated[0].handle).toBe("alice")
+  })
+
+  it("400s a handle write that names no bootstrap address", async () => {
+    const backend = await createTestBackend()
+    const cookie = (await signInWithSiwe(backend)).header()
+    const res = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/update-user`, {
         method: "POST",
         headers: { cookie, "content-type": "application/json" },
         body: JSON.stringify({ handle: "alice" }),
       }),
     )
-    expect(ok.status).toBe(200)
-    const updated = backend.db.database.prepare('SELECT * FROM "user"').all() as Record<
+    expect(res.status).toBe(400)
+  })
+
+  it("409s a handle write whose named key the session does not own", async () => {
+    const backend = await createTestBackend()
+    const signer = testSigner()
+    const cookie = (await signInWithSiwe(backend, signer)).header()
+    const stranger = testSigner()
+    const res = await pickName(backend, cookie, "alice", stranger.address)
+    expect(res.status).toBe(409)
+    const users = backend.db.database.prepare('SELECT * FROM "user"').all() as Record<
       string,
       unknown
     >[]
-    expect(updated[0].handle).toBe("alice")
+    expect(users[0].handle).toBeNull()
   })
 })
 

@@ -61,6 +61,7 @@ const manifestOnlyFetch =
 function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractServiceConfig {
   return {
     network: Network.TESTNET,
+    configVersion: "0.5.0",
     contracts: {},
     oxide: PROFILE,
     ...overrides,

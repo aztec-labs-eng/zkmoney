@@ -1,6 +1,6 @@
 # CI deploy identity: GitHub Actions assumes a per-env role via OIDC to push Lambda code and publish
-# the canonical or preview front end. Code-only on purpose: the role can update and invoke the two
-# functions, write the front-end bucket, invalidate the canonical distribution, delete only preview
+# the canonical or preview front end. Code-only: update all three Lambdas, invoke the API's
+# migration task, write the front-end bucket, invalidate the canonical distribution, delete only preview
 # objects, and read SSM facts. CI never touches Terraform state; infrastructure changes stay
 # operator-applied through tf.sh. Two subjects per role cover the default next branch and the
 # `launch-campaign-<env>` GitHub environment used by the front-end jobs. The dev role is currently
@@ -64,12 +64,13 @@ resource "aws_iam_role_policy" "ci_deploy" {
     Version = "2012-10-17"
     Statement = [
       {
-        # Update both functions' code and wait on the rollout (the waiter reads config).
+        # Update the API, push worker and origin authorizer; wait on each rollout.
         Effect = "Allow"
         Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
         Resource = [
           local.api_function_arn,
           aws_lambda_function.push_worker.arn,
+          aws_lambda_function.authorizer.arn,
         ]
       },
       {

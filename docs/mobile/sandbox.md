@@ -69,7 +69,7 @@ Then restart `resolver-service` (it caches a failed init attempt and won't retry
 
 ## Deploy Obsidion Sandbox Registry Contracts
 
-Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`, `oidcKeyRegistry`, `claimFpc`, and the canonical `PublicChecks` publication. The run always walks the whole contract graph, fee-juice funding included — there is no per-contract scoping and no force flag; the on-chain inventory decides what actually deploys.
+Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`, `oidcKeyRegistry`, and `claimFpc`. The run always walks the whole contract graph, fee-juice funding included — there is no per-contract scoping and no force flag; the on-chain inventory decides what actually deploys.
 
 ```sh
 GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
