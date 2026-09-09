@@ -29,7 +29,16 @@ async function main(): Promise<void> {
     const rows = el("rows")
     add(rows, "Payee", verdict.payeeDomain ?? "")
     if (verdict.reference) add(rows, "Reference", verdict.reference)
-    add(rows, "Pays to", verdict.iban ? group(verdict.iban) : "a wallet, on claim")
+    // The destination as the invoice printed it. A UK invoice names the pair and no IBAN, which is
+    // the ordinary case rather than the exception, and reading only the IBAN offered a payer a
+    // wallet for an invoice that had told them exactly where to send the money.
+    if (verdict.iban) add(rows, "Pays to", group(verdict.iban))
+    else if (verdict.ukAccount) {
+      add(rows, "Account", verdict.ukAccount.accountNumber)
+      add(rows, "Sort code", verdict.ukAccount.sortCode)
+    } else add(rows, "Pays to", "a wallet, on claim")
+    if (verdict.accountName) add(rows, "Account name", verdict.accountName)
+    if (verdict.payoutSource === "pdf") add(rows, "Details from", "the attached PDF")
     add(rows, "Signed by", verdict.signingDomain ?? "")
     rows.hidden = false
   } catch (error) {
