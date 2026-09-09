@@ -52,7 +52,11 @@ window.invoiceProve = {
       proofFields: report.top.proofFields.length,
       chunks: report.plan.chunks.length,
       tasks: report.plan.tasks.length,
-      timings: report.timings,
+      // The claims are dropped here: a claim is 50 fields and this crosses `page.evaluate`.
+      timings: report.timings.map(({ claim, ...step }) => ({
+        ...step,
+        candCount: claim.candCount,
+      })),
       totalMs: report.totalMs,
       bodyDigest: Array.from(report.bodyDigest)
         .map((b) => b.toString(16).padStart(2, "0"))

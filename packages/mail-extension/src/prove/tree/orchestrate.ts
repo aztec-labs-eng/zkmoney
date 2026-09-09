@@ -47,6 +47,8 @@ export interface TreeProgress {
 export interface TreeStep {
   circuit: string
   label: string
+  /** What this step published. A leaf's `candCount` is how many figures its own chunk owns. */
+  claim: RangeClaim
   executeMs: number
   proveMs: number
   verifyMs: number
@@ -121,6 +123,7 @@ export async function proveTree(
       timings.push({
         circuit,
         label: `chunk ${chunk.index}`,
+        claim,
         executeMs: result.executeMs,
         proveMs: result.proveMs,
         verifyMs,
@@ -149,6 +152,7 @@ export async function proveTree(
     timings.push({
       circuit: "node",
       label,
+      claim,
       executeMs: result.executeMs,
       proveMs: result.proveMs,
       verifyMs,

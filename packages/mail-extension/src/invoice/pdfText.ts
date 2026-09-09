@@ -37,7 +37,7 @@ export async function readPdfText(pdf: Uint8Array): Promise<string> {
 
   const out: string[] = []
   for (const page of pages(document)) {
-    const fonts = fontMap(document, page)
+    const fonts = await fontMap(document, page)
     const content = await pageContent(document, page)
     if (content !== null) out.push(showText(content, fonts))
   }
@@ -67,22 +67,26 @@ async function pageContent(document: PdfDocument, page: PdfValue): Promise<strin
 }
 
 /** Resource name to glyph decoder for one page. */
-function fontMap(document: PdfDocument, page: PdfValue): Map<string, Decoder> {
+async function fontMap(document: PdfDocument, page: PdfValue): Promise<Map<string, Decoder>> {
   const map = new Map<string, Decoder>()
   const fonts = document.resolve(dictGet(document.resolve(dictGet(page, "Resources")), "Font"))
   if (!isDict(fonts)) return map
   for (const [name, ref] of fonts.entries) {
     const font = document.resolve(ref)
-    if (isDict(font)) map.set(name, decoderFor(document, font))
+    if (isDict(font)) map.set(name, await decoderFor(document, font))
   }
   return map
 }
 
 type Decoder = (code: number) => string
 
-function decoderFor(document: PdfDocument, font: PdfValue): Decoder {
+async function decoderFor(document: PdfDocument, font: PdfValue): Promise<Decoder> {
   const toUnicode = document.resolve(dictGet(font, "ToUnicode"))
-  const cmap = toUnicode?.kind === "stream" ? cmapFrom(toUnicode.raw) : null
+  // Decoded, not raw: producers Flate-compress ToUnicode CMaps, and a subset font names its glyphs
+  // /g0, /g100, so Differences says nothing and the CMap is the only thing that maps a code to a
+  // digit. Reading it compressed maps every glyph to nothing and yields an empty page, silently.
+  const stream = toUnicode?.kind === "stream" ? await decodePdfStream(toUnicode, document) : null
+  const cmap = stream === null ? null : cmapFrom(stream)
   const differences = differenceNames(document, font)
 
   return (code) => {
@@ -94,13 +98,7 @@ function decoderFor(document: PdfDocument, font: PdfValue): Decoder {
   }
 }
 
-/**
- * `/ToUnicode` CMaps, as far as `bfchar` and `bfrange` go.
- *
- * Read from the RAW stream bytes: a ToUnicode CMap is a content stream that may itself be Flate
- * encoded, but every producer seen so far leaves it readable, and treating a compressed one as
- * unreadable costs a font rather than a document.
- */
+/** `/ToUnicode` CMaps, as far as `bfchar` and `bfrange` go. */
 function cmapFrom(raw: Uint8Array): Map<number, string> | null {
   const text = bytesToBinary(raw)
   if (!text.includes("beginbfchar") && !text.includes("beginbfrange")) return null
@@ -141,7 +139,7 @@ function blocks(text: string, open: string, close: string): string[] {
 /** A CMap destination is UTF-16BE, so a surrogate pair is one character. */
 function utf16(hex: string): string {
   let out = ""
-  for (let i = 0; i + 3 < hex.length + 1; i += 4) out += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16))
+  for (let i = 0; i + 4 <= hex.length; i += 4) out += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16))
   return out
 }
 

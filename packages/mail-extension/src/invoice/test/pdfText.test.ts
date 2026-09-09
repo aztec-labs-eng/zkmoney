@@ -63,3 +63,31 @@ describe("reading the total off a PDF page", () => {
     expect(await readPdfText(binaryToBytes("%PDF-1.7\n%%EOF\n"))).toBe("")
   })
 })
+
+describe("a producer that compresses its CMap", () => {
+  const deflate = async (text: string): Promise<Uint8Array> => {
+    const cs = new CompressionStream("deflate")
+    const w = cs.writable.getWriter()
+    void w.write(new TextEncoder().encode(text))
+    void w.close()
+    return new Uint8Array(await new Response(cs.readable).arrayBuffer())
+  }
+
+  // Aspose and most producers Flate the ToUnicode stream. Reading it raw maps every glyph of a
+  // subset font to nothing and yields an empty page with no error.
+  it("still maps glyph codes", async () => {
+    const cmap = "begincmap\n1 beginbfchar\n<01> <00A3>\nendbfchar\nendcmap\n"
+    const packed = await deflate(cmap)
+    let stream = ""
+    for (const b of packed) stream += String.fromCharCode(b)
+    const raw =
+      "%PDF-1.7\n" +
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F9 5 0 R >> >> >>\nendobj\n" +
+      "4 0 obj\n<< /Length 26 >>\nstream\nBT /F9 12 Tf <01> Tj ET\nendstream\nendobj\n" +
+      "5 0 obj\n<< /Type /Font /Subtype /Type3 /ToUnicode 6 0 R >>\nendobj\n" +
+      `6 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n${stream}\nendstream\nendobj\n%%EOF\n`
+    expect(await readPdfText(binaryToBytes(raw))).toContain("£")
+  })
+})
