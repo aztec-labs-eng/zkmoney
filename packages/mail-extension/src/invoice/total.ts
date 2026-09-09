@@ -13,6 +13,7 @@ import {
   classify,
   decimal,
   decimalScore,
+  documentCurrency,
   features,
   payoutInBody,
   score,
@@ -103,6 +104,21 @@ const PDF_TEXT_MAX = 4000
  * A pick is a ranking, so "why that figure" is only answerable against the whole list: which figure
  * carried the label, which one the others added up to, and by how much the winner won.
  */
+/**
+ * The figures, or why there are none.
+ *
+ * A body yields nothing when it names no currency or names two, and that is invisible from the
+ * figure count alone. Offsets are here because two figures at the same value score differently by
+ * position and the pick is otherwise impossible to argue with.
+ */
+function figureLine(text: string): string {
+  const found = candidates(text)
+  const currency = documentCurrency(text)
+  if (!currency) return "no figures: the text names no one currency"
+  if (!found.length) return `no figures, though the text is in ${currency}`
+  return `${currency} figures: ${found.map((c) => `${decimal(c.cents)}@${c.offset}`).join(", ")}`
+}
+
 function scores(text: string): string[] {
   const found = candidates(text)
   return found.map((c, index) => {
@@ -129,12 +145,7 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
   const text = readable(headers, signedBody)
   out.push(`readable text ${text.length} chars`)
 
-  const found = candidates(text)
-  out.push(
-    found.length === 0
-      ? "no currency figures in the text"
-      : `figures: ${found.map((c) => `${c.currency} ${decimal(c.cents)}`).join(", ")}`,
-  )
+  out.push(figureLine(text))
   out.push(...scores(text))
   const pick = classify(text)
   out.push(
@@ -145,7 +156,6 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
 
   for (const pdf of pdfParts(headers, signedBody)) {
     const read = await readPdfText(pdf)
-    const pdfFound = candidates(read.text)
     const pdfPick = classify(read.text)
     out.push(
       `pdf ${pdf.length} bytes -> ${read.pages} page${read.pages === 1 ? "" : "s"}, ` +
@@ -154,11 +164,7 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
         // want different answers: a font this reader cannot follow, against an invoice with no
         // total printed on it.
         `${read.unmapped ? `, ${read.unmapped} glyphs unmapped` : ""}`,
-      pdfFound.length === 0
-        ? "pdf: no currency figures"
-        : // With offsets, because two figures at the same value score differently by position and
-          // the pick is otherwise impossible to argue with.
-          `pdf figures: ${pdfFound.map((c) => `${decimal(c.cents)}@${c.offset}`).join(", ")}`,
+      `pdf ${figureLine(read.text)}`,
       ...scores(read.text),
       pdfPick
         ? `pdf picked ${pdfPick.currency} ${decimal(pdfPick.cents)} by ${decimalScore(
