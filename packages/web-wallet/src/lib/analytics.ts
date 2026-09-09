@@ -61,6 +61,8 @@ export type AnalyticsEvent =
   | "withdraw_finalized"
   // Self-finalize: the user broadcast the portal call themselves instead of waiting on the relayer.
   | "withdrawal_self_finalized"
+  | "withdrawal_swap_executed"
+  | "withdrawal_swap_recovered"
   // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
   // visible (`pooled` separates the instant pool hit from the Generate fallback); the resolve pair
   // times the fallback's derivation and the publish pair the sponsored broadcast behind it. Stage

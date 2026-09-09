@@ -48,9 +48,20 @@ const PHASE_RANK: Record<WithdrawalPhase, number> = {
   l2_mined: 1,
   awaiting_proven: 2,
   finalizing_l1: 3,
-  failed: 4,
-  done: 5,
+  swapping: 4,
+  recoverable: 5,
+  failed: 6,
+  recovered: 7,
+  done: 8,
 }
+
+/** Phases reached only by observing the L1 release; nothing local outranks or unwinds them. */
+const RELEASED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
+  "swapping",
+  "recoverable",
+  "recovered",
+  "done",
+])
 
 function mergeWithdrawalRecords(
   existing: WithdrawalRecord,
@@ -233,8 +244,8 @@ export class WithdrawalStorage {
     if (!existing) {
       throw new Error(`WithdrawalStorage.cancelByLocalId: no record for key ${localId}`)
     }
-    // Late-event guard: a `done` row outranks any cancel.
-    if (existing.phase === "done") return existing
+    // Late-event guard: a released row outranks any cancel.
+    if (RELEASED_PHASES.has(existing.phase)) return existing
     // Idempotence guard: the first cancel wins so a stale pre-submit cancel
     // arriving after a `via-on-chain-race` race-terminal can't clobber the
     // canonical race cancelReason.
@@ -256,7 +267,7 @@ export class WithdrawalStorage {
    * post-mine phase and the receipt poll re-verifies it), clears `endTime`, and
    * bumps `reorgEpoch` so stale forward patches are fenced. `droppedBurn: true`
    * is the reorg exception to never-fails-post-mine: the burn dropped, the
-   * record lands `failed` terminally. Refuses `done` (L1-derived terminal),
+   * record lands `failed` terminally. Refuses every released phase (L1-derived),
    * `failed`, and pre-mine `submitting` — returns the record unchanged.
    *
    * `finalizeTxHash` is dropped: it names a release of the very burn the reorg invalidated, so
@@ -270,7 +281,7 @@ export class WithdrawalStorage {
       throw new Error(`WithdrawalStorage.demote: no record for key ${keyOrHash}`)
     }
     if (
-      existing.phase === "done" ||
+      RELEASED_PHASES.has(existing.phase) ||
       existing.phase === "failed" ||
       existing.phase === "submitting"
     ) {

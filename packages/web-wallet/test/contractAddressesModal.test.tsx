@@ -32,7 +32,8 @@ const TUPLE = {
   token: `0x${"bb".repeat(20)}`,
   l2Token: L2.oxideToken,
   registry: `0x${"cc".repeat(20)}`,
-  depositFeeStore: `0x${"dd".repeat(20)}`,
+  depositSIPAImplementation: `0x${"d1".repeat(20)}`,
+  registrationSIPAImplementation: `0x${"d2".repeat(20)}`,
 }
 const NODE_INFO = {
   protocolContractAddresses: { feeJuice: addr(`0x${"f1".repeat(32)}`) },
@@ -108,10 +109,20 @@ describe("ContractAddressesModal", () => {
     expect(rowValue("oxideToken")).toBe(L2.oxideToken)
     expect(rowValue("claimFpc")).toBe(L2.claimFpc)
     expect(rowValue("portal")).toBe(TUPLE.portal)
-    expect(rowValue("depositFeeStore")).toBe(TUPLE.depositFeeStore)
     expect(rowValue("rollup")).toBe(NODE_INFO.l1ContractAddresses.rollupAddress.toString())
     expect(rowValue("inbox")).toBe(NODE_INFO.l1ContractAddresses.inboxAddress.toString())
     expect(rowValue("feeJuice (L2)")).toBe(NODE_INFO.protocolContractAddresses.feeJuice.toString())
+  })
+
+  it("shows both SIPA implementation addresses as copyable L1 contracts", async () => {
+    h.contractService = fakeService()
+    await mount()
+    for (const label of ["depositSIPAImplementation", "registrationSIPAImplementation"] as const) {
+      expect(rowValue(label)).toBe(TUPLE[label])
+      expect(row(label)?.querySelector(".ww-addresses__chain")?.textContent).toBe("L1")
+      await act(async () => copyButton(label)!.click())
+      expect(writeText).toHaveBeenLastCalledWith(TUPLE[label])
+    }
   })
 
   it("reads the tuple only after the registry client initialized", async () => {

@@ -83,7 +83,6 @@ function registrationRecord(
     l2Address: REG_L2_ADDRESS,
     l1ChainId: 11155111,
     sipaAddress: SIPA_ADDRESS,
-    beneficiaryId: 1,
     depositToken: FEE_TOKEN,
     broadcast: true,
     phase: "awaiting_deposit",

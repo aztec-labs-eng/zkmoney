@@ -13,6 +13,9 @@ import {
   deployNitroValidator,
   deployOxidePortal,
   deployPool,
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
+  deploySIPAImplementations,
   deployRegistrationController,
   deployUnprocessedDepositRefundVerifier,
   OxideAccountFactoryAbi,
@@ -39,6 +42,10 @@ import { deployTestCertManager } from "./deploy_test_cert_manager.js"
 const ONE_ETH = 10n ** 18n
 const CAPS_RATE = ONE_ETH
 const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
+/** The sweep fees the two intent implementations pin — oxide's own defaults, so a harness sweep
+ *  costs what a deployed one does. */
+export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
+export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 
 export interface AztecL1Wiring {
   registry: EthAddress
@@ -112,8 +119,8 @@ export interface DeploymentResultWithNitro {
   /** Where user records live; the NameRegistry holds only the name → owner mapping. */
   accountMetadataRegistry: Address
   /**
-   * The permanent CREATE2 deployer of every SIPA. Any test that deploys a SIPA must deploy through
-   * this one, or the Pool rejects its deposit with `Pool__CallerNotSIPA`.
+   * The permanent CREATE2 deployer of every SIPA, and the registry of blessed implementations it
+   * will clone. A SIPA deployed anywhere else derives a different address, so tests must use it.
    */
   sipaFactory: Address
   /** The CCIP resolution module blessed as the registry's `latestResolver`. */
@@ -123,6 +130,10 @@ export interface DeploymentResultWithNitro {
   /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
   namePortal?: Address
   pool: Address
+  /** Blessed on `sipaFactory` and served under this stack's rollup version. Each pins its own
+   *  `depositFee()`; the harness gives the registration one the heavier fee. */
+  depositSIPAImplementation: Address
+  registrationSIPAImplementation: Address
   portal: OxidePortalContract
   nitroValidatorAddress: Address
   certManagerAddress: Address
@@ -249,6 +260,13 @@ export async function deploySandboxOxidePortalStack(
     owner,
     EthAddress.fromString(nameRegistry),
   )
+  const { depositSIPAImplementation, registrationSIPAImplementation } =
+    await deploySIPAImplementations(walletClient, publicClient, {
+      sipaFactory,
+      depositPool: poolEth.toString() as Address,
+      depositFee: HARNESS_DEPOSIT_FEE,
+      registrationFee: HARNESS_REGISTRATION_FEE,
+    })
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
@@ -290,6 +308,8 @@ export async function deploySandboxOxidePortalStack(
     accountFactory,
     namePortal,
     pool: poolEth.toString() as Address,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,
     certManagerAddress: certManagerEth.toString() as Address,

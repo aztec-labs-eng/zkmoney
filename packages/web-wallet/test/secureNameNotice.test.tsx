@@ -57,7 +57,6 @@ const record = (over: Partial<PendingRegistrationRecord> = {}) => ({
   l2Address: L2_ADDRESS,
   l1ChainId: 11155111,
   sipaAddress: "0x00000000000000000000000000000000000000c3" as Hex,
-  beneficiaryId: 1,
   depositToken: "0x00000000000000000000000000000000000000d4" as Hex,
   broadcast: true,
   phase: "awaiting_deposit" as const,

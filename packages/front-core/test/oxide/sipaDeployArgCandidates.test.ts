@@ -11,14 +11,12 @@ const RECOVERY = "0x1111111111111111111111111111111111111111" as Address
 const deploymentA = {
   sipaFactory: "0x2222222222222222222222222222222222222222" as Address,
   pool: "0x3333333333333333333333333333333333333333" as Address,
-  depositFeeStore: "0x4444444444444444444444444444444444444444" as Address,
   rollupVersion: 7n,
   implementation: "0x5555555555555555555555555555555555555555" as Address,
 }
 const deploymentB = {
   sipaFactory: "0x6666666666666666666666666666666666666666" as Address,
   pool: "0x7777777777777777777777777777777777777777" as Address,
-  depositFeeStore: "0x8888888888888888888888888888888888888888" as Address,
   rollupVersion: 8n,
   implementation: "0x9999999999999999999999999999999999999999" as Address,
 }
@@ -46,7 +44,6 @@ describe("sipaDeployArgCandidates", () => {
       expect(candidate.sipaFactory).toBe(deployment.sipaFactory)
       expect(candidate.args.implementation).toBe(deployment.implementation)
       expect(candidate.args.depositPool).toBe(deployment.pool)
-      expect(candidate.args.depositFeeStore).toBe(deployment.depositFeeStore)
       expect(candidate.args.rollupVersion).toBe(deployment.rollupVersion)
       expect(candidate.args.recoveryAddress).toBe(RECOVERY)
     }

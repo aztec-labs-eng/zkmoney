@@ -73,6 +73,7 @@ import {
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
+import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
@@ -690,29 +691,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const { wallet, node, tokenContract, teeSigner } = sandbox
       const userAddr = user.getAddress()
 
-      const buildTokenOpCall = (op: Operation, capsules: Capsule[]) => {
-        switch (op.kind) {
-          case "transfer":
-            return tokenContract.methods.transfer!(
-              op.from,
-              op.to,
-              op.amount,
-              emptyTransferMeta(),
-              op.authwitNonce ?? 0,
-            ).with({ capsules })
-          case "withdraw":
-            return tokenContract.methods.withdraw!(
-              op.from,
-              op.l1Recipient,
-              op.amount,
-              op.processorTip,
-              op.proverTip,
-              op.authwitNonce ?? 0,
-            ).with({ capsules })
-          default:
-            throw new Error(`unexpected operation kind "${op.kind}"`)
-        }
-      }
+      const buildTokenOpCall = (op: Operation, capsules: Capsule[]) =>
+        buildTokenOperationCall(tokenContract, op, capsules)
 
       // The FPC dispatches the op directly (msg_sender = FPC ≠ from), so each is a delegated
       // spend authorized via the account's intent; the fresh nonce salts the authorize_once hash.

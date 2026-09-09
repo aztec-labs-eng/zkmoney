@@ -228,7 +228,7 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => 
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
-// no L1. The tuple carries pool/depositFeeStore/token/accountMetadataRegistry so the SIPA deriver
+// no L1. The tuple carries pool/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
 // constructs offline.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
@@ -244,7 +244,6 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   oxideEnvFor: vi.fn(async () => ({
     tuple: {
       pool: "0x00000000000000000000000000000000000000e1",
-      depositFeeStore: "0x00000000000000000000000000000000000000e2",
       token: "0x00000000000000000000000000000000000000e3",
       registry: "0x00000000000000000000000000000000000000e4",
       accountMetadataRegistry: "0x00000000000000000000000000000000000000e8",
@@ -310,7 +309,6 @@ function baseRecord(
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
     sipaAddress: "0x00000000000000000000000000000000000000c3",
-    beneficiaryId: 1,
     depositToken: "0x00000000000000000000000000000000000000d4",
     broadcast: true,
     phase: "awaiting_deposit",
@@ -1042,7 +1040,6 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
     expect(typeof deps.deriveRegistrationSipa).toBe("function")
     expect(typeof deps.broadcast).toBe("function")
     expect(deps.accountService).toBeDefined()
-    expect(deps.beneficiaryId).toBe(1)
   })
 
   it("builds against a test-mode account-service too", async () => {

@@ -25,7 +25,7 @@ Every SIPA commits to one value: `intentHash = keccak256(intentData)`. The inten
 4. Moves every token itself per that plan: transfers `fee` to `feeRecipient` (an L1 address) when non-zero, forwards the remainder to `remainderRecipient` (a `bytes32` L2 recipient commitment) through the pool's `relayedDeposit`.
 5. Marks swept. `recoverERC20` and `recoverETH` stay for abandoned deposits.
 
-The clone's immutable `Args` are six 32-byte words: `intentHash`, `recoveryAddress`, `rollupVersion`, `depositPool`, `depositFeeStore`, `resweepable`. Impls never touch tokens; custody stays in the base, so a new intent adds no fund-handling audit surface.
+The clone's immutable `Args` are four 32-byte words: `intentHash`, `recoveryAddress`, `rollupVersion`, `resweepable`. The pool and fee store are constructor immutables on the implementation, so a caller cannot choose them and the implementation is scoped to one deployment version. Impls never touch tokens; custody stays in the base, so a new intent adds no fund-handling audit surface.
 
 The hook:
 
@@ -40,7 +40,7 @@ Each intent is one contract `XxxSIPA is SIPABase` implementing only `_execute`:
 - `RegistrationSIPA`: decode `registrationData` and `proofs = (consentSig, DomainAuth, FeeWaiver)`, verify consent, domain auth, fee-token, and floor, write the registry record and deploy the 4337 account, return `{ fee: REGISTRATION_FEE to beneficiary, remainder to owner }`. The fee pull moves out of `register()` into the base's step 4; `register()` now returns the `Routing` and moves no tokens. `registrationData` is `abi.encode(RegistrationRecord{ nameHash, owner, K1Point, l2Address, resolver, rollupVersion, beneficiaryId, recipientCommitment })` — the record gained `recipientCommitment`, since there is no per-intent immutable to carry the remainder's L2 recipient.
 - Future intents (migration and others): a new `XxxSIPA` plus its `_execute`. Nothing else changes.
 
-`AccountRegistry`: `predictSIPA(implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable)` and the identically-shaped `deploySIPAContract(...)` take the implementation as a parameter. The address is `Clones.predictDeterministicAddressWithImmutableArgs(implementation, abi.encode(Args), bytes32(0), accountRegistry)`.
+`AccountRegistry`: `predictSIPA(implementation, intentHash, recoveryAddress, rollupVersion, resweepable)` and the identically-shaped `deploySIPAContract(...)` take the implementation as a parameter. The address is `Clones.predictDeterministicAddressWithImmutableArgs(implementation, abi.encode(Args), bytes32(0), accountRegistry)`.
 
 **Implementation allowlist.** Because `implementation` is a free parameter, an unaudited SIPA could sweep below the modeled gas floor and farm the deposit subsidy. The registry blesses a set (`isSIPAImplementation`, add-only via the domain owner, seeded with the deposit and registration impls): `deploySIPAContract` is gated to it, and `Pool.relayedDeposit` authenticates its caller against the blessed set (`registry.isRegistrySIPA`) rather than a single cached implementation. `predictSIPA` stays open (pure computation); `register` authenticates its caller specifically against the registration impl.
 
