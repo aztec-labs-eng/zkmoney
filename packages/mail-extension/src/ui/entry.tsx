@@ -15,6 +15,7 @@ import { PREVIEW_ROWS, previewQuote } from "./fixtures"
 import { selectedRows } from "./totals"
 import { useDigestSelection } from "./useDigestSelection"
 import { request, type SessionStatus } from "../background/messages"
+import type { JournalEntry } from "../background/journal"
 import "./digest.css"
 
 function Preview() {
@@ -46,6 +47,65 @@ const EXPLAIN: Record<string, string> = {
     "Gmail answered with something that is not an email. The session may have expired.",
   "http-error": "Gmail refused the request. Try reloading the Gmail tab.",
   "content-script-unreachable": "Reload the Gmail tab so the extension can attach to it.",
+}
+
+/**
+ * What was read from each message this session.
+ *
+ * In memory in the service worker and never the message itself, so closing the browser ends it.
+ * Downloading is a deliberate act because the extracted state carries an account number.
+ */
+function Journal() {
+  const [entries, setEntries] = useState<JournalEntry[]>([])
+  const load = () => void request({ type: "SESSION_LOG" }).then(setEntries)
+  useEffect(load, [])
+
+  if (entries.length === 0) return <p className="mx-empty">No messages read yet this session.</p>
+
+  const download = () => {
+    const blob = new Blob([JSON.stringify(entries, null, 2)], { type: "application/json" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `invoices-${new Date().toISOString().replace(/[:.]/g, "-")}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
+
+  return (
+    <>
+      <div className="mx-journal__actions">
+        <button type="button" onClick={download}>
+          Download {entries.length} read{entries.length === 1 ? "" : "s"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void navigator.clipboard.writeText(JSON.stringify(entries, null, 2))}
+        >
+          Copy
+        </button>
+        <button type="button" onClick={load}>
+          Refresh
+        </button>
+        <button
+          type="button"
+          onClick={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
+        >
+          Clear
+        </button>
+      </div>
+      {entries.map((entry) => (
+        <details key={`${entry.id}-${entry.at}`} className="mx-journal">
+          <summary>
+            {entry.amount ? `${entry.amount.currency} ${entry.amount.value}` : entry.outcome}
+            {" \u00b7 "}
+            {entry.payeeDomain ?? entry.id}
+          </summary>
+          <pre className="mx-journal__log">{[...entry.log, ...entry.parse].join("\n")}</pre>
+        </details>
+      ))}
+    </>
+  )
 }
 
 function Status() {
@@ -84,6 +144,8 @@ function Status() {
           have open.
         </p>
       )}
+
+      <Journal />
     </div>
   )
 }

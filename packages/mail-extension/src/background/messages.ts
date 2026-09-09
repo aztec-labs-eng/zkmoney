@@ -1,3 +1,4 @@
+import type { JournalEntry } from "./journal"
 /** The vocabulary the popup and the service worker share. Both sides import this file. */
 
 import type { SessionFailure } from "../gmail/session"
@@ -110,6 +111,9 @@ export type UiRequest =
   | { type: "SCAN_STATUS" }
   | { type: "SCAN_CANCEL" }
   | { type: "SCAN_RESULTS" }
+  /** What was read from each message this session. In memory only. */
+  | { type: "SESSION_LOG" }
+  | { type: "SESSION_LOG_CLEAR" }
 
 export interface UiResponses {
   SESSION_STATUS: SessionStatus
@@ -119,6 +123,8 @@ export interface UiResponses {
   SCAN_STATUS: ScanProgress | null
   SCAN_CANCEL: ScanProgress | null
   SCAN_RESULTS: ScanRecord[]
+  SESSION_LOG: JournalEntry[]
+  SESSION_LOG_CLEAR: { cleared: true }
 }
 
 export type UiRequestType = UiRequest["type"]

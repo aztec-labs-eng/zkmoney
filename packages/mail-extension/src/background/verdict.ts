@@ -19,6 +19,7 @@ import {
 } from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
+import { record } from "./journal"
 import { extractInvoice } from "../invoice/extract"
 import { parseTrace, payoutOf, totalOf } from "../invoice/total"
 import type { MessageVerdict } from "./messages"
@@ -57,14 +58,14 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
   }
 
   // Only an aligned pass is the supplier's own word, so only then is anything worth reading.
-  if (!aligned || !verification.signedBody) return verdict
+  if (!aligned || !verification.signedBody) return kept(verdict)
   const parse = message ? await parseTrace(message.headers, verification.signedBody) : []
 
   const invoice = await extractInvoice(raw)
   const payout = message ? await payoutOf(message.headers, verification.signedBody) : null
   const total = message ? await totalOf(message.headers, verification.signedBody) : null
 
-  return {
+  return kept({
     ...verdict,
     // The classifier the circuit ports, not the subject-line guess: the card has to show the figure
     // the proof will carry, or a reader confirms one number and pays another.
@@ -77,7 +78,13 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     accountName: payout?.accountName ?? null,
     payoutSource: payout?.source ?? null,
     parse,
-  }
+  })
+}
+
+/** Every verdict the card is given is also journalled, so the popup shows what was actually read. */
+function kept(verdict: MessageVerdict): MessageVerdict {
+  record(verdict, Date.now())
+  return verdict
 }
 
 
