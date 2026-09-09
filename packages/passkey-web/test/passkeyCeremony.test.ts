@@ -171,7 +171,8 @@ describe("BrowserPasskeyCeremony create", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
   })
 
-  it("reads the manager id and the backup flag from the authenticator data", async () => {
+  /** A credential whose response carries the extras a case needs (transports, or none). */
+  async function stubCreate(response: Record<string, unknown> = {}) {
     const { p256 } = await import("@noble/curves/p256")
     const raw = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
     const spkiHeader = hexToBytes("3059301306072a8648ce3d020106082a8648ce3d030107034200")
@@ -190,18 +191,42 @@ describe("BrowserPasskeyCeremony create", () => {
         getPublicKeyAlgorithm: () => -7,
         getPublicKey: () => spki.buffer,
         getAuthenticatorData: () => authData.buffer,
+        ...response,
       },
     })
-
-    const result = await new BrowserPasskeyCeremony(timing).create({
+    return new BrowserPasskeyCeremony(timing).create({
       rpId: "localhost",
       rpName: "zk.money",
       userName: "@alice",
       prfFirstSalt: new Uint8Array(32),
       prfSecondSalt: new Uint8Array(32),
     })
+  }
+
+  it("reads the manager id and the backup flag from the authenticator data", async () => {
+    const result = await stubCreate()
     expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
     expect(result.backupEligible).toBe(true)
     expect(result.authenticatorAttachment).toBe("cross-platform")
+  })
+
+  it("reports the transports the browser lists", async () => {
+    const result = await stubCreate({ getTransports: () => ["usb", "nfc"] })
+    expect(result.transports).toEqual(["usb", "nfc"])
+  })
+
+  it("keeps an empty list, which is not the same as no answer", async () => {
+    const result = await stubCreate({ getTransports: () => [] })
+    expect(result.transports).toEqual([])
+  })
+
+  it("treats an absent or throwing getTransports as no answer", async () => {
+    expect((await stubCreate()).transports).toBeUndefined()
+    const threw = await stubCreate({
+      getTransports: () => {
+        throw new Error("not implemented")
+      },
+    })
+    expect(threw.transports).toBeUndefined()
   })
 })

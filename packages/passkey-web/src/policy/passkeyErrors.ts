@@ -6,10 +6,10 @@
 /** Every refusal the passkey policy raises; a screen stays put and offers a retry on one. */
 export class PasskeyPolicyError extends Error {}
 
-/** A laptop ceremony answered from the laptop's own passkey instead of a phone. */
+/** A laptop ceremony answered from the laptop's own passkey instead of another device. */
 export class PhoneRequiredError extends PasskeyPolicyError {
   constructor() {
-    super("Use your phone for this step: scan the QR code with the phone that holds your passkey.")
+    super("Scan the QR code with the phone that holds your passkey, or plug in your security key.")
     this.name = "PhoneRequiredError"
   }
 }
@@ -44,13 +44,28 @@ export class NoPrfError extends PasskeyPolicyError {
   }
 }
 
-/** The creation response named a manager measured as unable to serve the wallet. */
+/**
+ * The creation response reported a provider outside the measured set. `keyOfferable` keeps the
+ * suggestion honest: a phone's sheet only ever offers its own passkey, so naming a security key
+ * there would send the user after something they cannot pick.
+ */
 export class UnsupportedProviderError extends PasskeyPolicyError {
-  constructor(public readonly providerName: string) {
+  readonly providerName?: string
+
+  constructor(
+    readonly kind: "manager" | "security-key",
+    options: { providerName?: string; keyOfferable?: boolean } = {},
+  ) {
     super(
-      `${providerName} passkeys can't protect a wallet yet. Delete the passkey it just made, then ` +
-        "try again with iCloud Keychain, Google Password Manager, or 1Password.",
+      kind === "security-key"
+        ? "Only YubiKey 5 series security keys can protect a wallet today. The passkey it just " +
+            "made can be removed with YubiKey Manager or another FIDO2 tool, then try again " +
+            "with iCloud Keychain, Google Password Manager, or 1Password."
+        : `${options.providerName ?? "This passkey manager"} can't protect a wallet yet. Delete ` +
+            "the passkey it just made, then try again with iCloud Keychain, Google Password " +
+            `Manager, or 1Password${options.keyOfferable ? ", or a YubiKey 5 security key" : ""}.`,
     )
+    this.providerName = options.providerName
     this.name = "UnsupportedProviderError"
   }
 }

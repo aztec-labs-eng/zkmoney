@@ -49,6 +49,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => {
   const auth = () => ({
     unlock: h.unlock,
     probePhoneReach: h.probePhoneReach,
+    useLaptopRoute: () => {},
     clear: h.clear,
     lockOut: h.clear,
   })
@@ -168,7 +169,7 @@ describe("UnlockGate under the phone policy", () => {
   it("on a laptop the phone steps hold the ceremony until Continue, then unlocks through a closure over the wallet", async () => {
     h.wallet = new FakeWallet()
     await render()
-    expect(container.textContent).toContain("Unlock with the phone that holds your passkey")
+    expect(container.textContent).toContain("Unlock with the passkey you signed up with")
     await clickUnlock()
     expect(byTestId("phone-steps")).not.toBeNull()
     expect(h.probePhoneReach).toHaveBeenCalledTimes(1)
@@ -193,14 +194,29 @@ describe("UnlockGate under the phone policy", () => {
     expect(h.unlock).not.toHaveBeenCalled()
   })
 
-  it("a browser that cannot reach a phone refuses before any QR", async () => {
+  it("a browser below the floor refuses before any ceremony", async () => {
     h.wallet = new FakeWallet()
-    h.probePhoneReach.mockResolvedValue("no-hybrid")
+    h.probePhoneReach.mockResolvedValue("below-floor")
     await render()
     await clickUnlock()
     expect(byTestId("unlock-refused")?.dataset.reason).toBe("PhoneUnreachableError")
     expect(container.textContent).toContain("can't reach your phone")
     expect(h.unlock).not.toHaveBeenCalled()
+  })
+
+  it("a browser that cannot reach a phone offers a security key instead of a QR code", async () => {
+    h.wallet = new FakeWallet()
+    h.probePhoneReach.mockResolvedValue("no-hybrid")
+    await render()
+    await clickUnlock()
+    expect(byTestId("unlock-refused")).toBeNull()
+    const steps = byTestId("phone-steps")!.textContent ?? ""
+    expect(steps).toMatch(/security key/i)
+    // The route this browser lacks may be explained, never given as the instruction.
+    expect(steps).not.toMatch(/scan|QR/i)
+
+    await clickContinue()
+    expect(h.unlock).toHaveBeenCalledTimes(1)
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {

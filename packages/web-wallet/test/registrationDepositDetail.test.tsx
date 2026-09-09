@@ -44,7 +44,7 @@ vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) =
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
+  getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,

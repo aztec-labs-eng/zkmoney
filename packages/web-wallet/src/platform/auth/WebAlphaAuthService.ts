@@ -17,7 +17,6 @@ import {
   type PhoneReach,
   type PrfCandidates,
   RotatedCredentialError,
-  type UnsupportedProvider,
   candidatePubkeys,
   candidatesFrom,
   checkRoute,
@@ -108,8 +107,8 @@ export type WebAlphaAuthServiceOptions = {
   posture?: () => DevicePosture
   /** Steering for laptop ceremonies; `null` sends none (the e2e build's virtual authenticators). */
   laptopHints?: readonly PasskeyHint[] | null
-  /** Managers refused at creation by id; defaults to the measured list. */
-  unsupportedProviders?: readonly UnsupportedProvider[]
+  /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
+  extraProviders?: readonly string[]
 }
 
 /**
@@ -137,8 +136,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly rpName: string
   private readonly posture: () => DevicePosture
   private readonly laptopHints: readonly PasskeyHint[] | null | undefined
-  private readonly unsupportedProviders: readonly UnsupportedProvider[] | undefined
+  private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
+  /** The route the user picked on the steps sheet; every ceremony until the next pick uses it. */
+  private laptopRoute: readonly PasskeyHint[] | undefined
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
@@ -159,8 +160,24 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture
     this.laptopHints = options.laptopHints
-    this.unsupportedProviders = options.unsupportedProviders
+    this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
+  }
+
+  /**
+   * Which authenticator the user said would answer, from the steps sheet. Sent as the browser's UI
+   * hint so its own sheet opens on that device instead of the one it prefers; the route, backup and
+   * provider checks still decide what the answer is worth. A configuration that sends no hints
+   * (the browser tests) keeps sending none.
+   */
+  useLaptopRoute(hints: readonly PasskeyHint[]): void {
+    if (this.laptopHints === null) return
+    this.laptopRoute = hints
+  }
+
+  /** The hints a ceremony sends: the picked route, else whatever the caller configured. */
+  private get hints(): readonly PasskeyHint[] | null | undefined {
+    return this.laptopHints === null ? null : this.laptopRoute ?? this.laptopHints
   }
 
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
@@ -189,7 +206,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       rpId: this.rpId,
       challenge: new Uint8Array(challenge),
       credentialIds,
-      laptopHints: this.laptopHints,
+      laptopHints: this.hints,
       observe: async ({ result }) => {
         // Assertions carry no provider id; the creation record does, when this browser made the
         // key. The record waits on Client Hints and never holds the ceremony.
@@ -411,13 +428,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }> {
     const posture = this.posture()
     updateStatus?.("Creating passkey…")
+    // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
+    // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
+    // no-backup acknowledgement, which land together with the screen that warns the user.
     const { created, chained, slot, prfOutput } = await runPasskeyCreation(this.ceremony, {
       posture,
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
-      laptopHints: this.laptopHints,
-      unsupportedProviders: this.unsupportedProviders,
+      laptopHints: this.hints,
+      extraProviders: this.extraProviders,
       // The chained assertion signs the setup message, so the account's first batch costs no
       // further prompt.
       challengeForChained: async () => {
@@ -576,7 +596,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         rpId: this.rpId,
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         credentialIds: [assertion.credentialId],
-        hints: hintsFor(posture, this.laptopHints),
+        hints: hintsFor(posture, this.hints),
       })
       checkRoute(posture, second.authenticatorAttachment, false)
       pubkey = await recoverPubkeyFromAssertions(assertion, second)

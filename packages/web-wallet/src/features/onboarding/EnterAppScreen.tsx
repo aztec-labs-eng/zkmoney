@@ -199,12 +199,13 @@ export function EnterAppScreen() {
     return (
       <InvitationChrome>
         <PhoneSteps
-          onContinue={gateState.proceed}
+          onChoose={gateState.proceed}
           onCancel={() => {
             cancelGate()
             toClaim()
           }}
           cancelLabel="Cancel sign-in"
+          reach={gateState.reach}
         />
       </InvitationChrome>
     )

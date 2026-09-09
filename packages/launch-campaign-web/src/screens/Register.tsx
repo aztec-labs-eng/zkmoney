@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  type PasskeyHint as WebAuthnHint,
+  type PhoneReach,
   PhoneUnreachableError,
   currentDevicePosture,
   currentPhoneReach,
   isPasskeyPolicyError,
+  mayStartLaptopCeremony,
 } from "@obsidion/passkey-web"
 import iconFeatureAt from "../assets/icon-feature-at.svg"
 import iconInstall from "../assets/icon-install.svg"
@@ -39,7 +42,7 @@ type From = "pick" | "explain"
 type Step =
   | { id: "pick" }
   | { id: "explain" }
-  | { id: "phoneSteps"; from: From }
+  | { id: "phoneSteps"; from: From; reach: PhoneReach }
   | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
@@ -201,17 +204,21 @@ export function Register({ onClose }: { onClose: () => void }) {
     await runComplete()
   }
 
-  /** Runs the ceremony `attempt` names, then reserves; a policy refusal or a cancel is caught. */
-  const runSelectAndReserve = async () => {
+  /**
+   * Runs the ceremony `attempt` names on the route the user picked, then reserves; a policy refusal
+   * or a cancel is caught. A phone picks no route: its own passkey is the only one it can use.
+   */
+  const runSelectAndReserve = async (laptopHints?: readonly WebAuthnHint[]) => {
     const a = attempt.current
     if (!a) return
     setStep({
       id: "busy",
-      label: a.entry === "create" ? "Creating account with passkey…" : "Entering with your passkey…",
+      label:
+        a.entry === "create" ? "Creating account with passkey…" : "Entering with your passkey…",
     })
     ping("campaign_reserve_started")
     try {
-      await selectCampaignIdentity(a.entry, a.handle)
+      await selectCampaignIdentity(a.entry, a.handle, laptopHints)
     } catch (err) {
       onCeremonyError(err, a.from)
       return
@@ -221,7 +228,7 @@ export function Register({ onClose }: { onClose: () => void }) {
 
   /**
    * Every explicit entry click starts here. On a laptop the browser is probed for a phone route and
-   * the steps are shown; the ceremony runs only on "Continue with your phone". On a phone it runs at
+   * the steps are shown; the ceremony runs only on the Continue click. On a phone it runs at
    * once. A probe that resolves after a cancel, or on an unmounted screen, is dropped.
    */
   const beginEntry = async (entry: IdentityEntry, from: From) => {
@@ -241,13 +248,13 @@ export function Register({ onClose }: { onClose: () => void }) {
       reach = "unknown"
     }
     if (!mounted.current || probeToken.current !== token) return
-    if (reach === "no-hybrid" || reach === "below-floor") {
+    if (!mayStartLaptopCeremony(reach)) {
       const err = new PhoneUnreachableError()
       resume.current = () => void beginEntry(entry, from)
       setStep({ id: "refused", reason: { name: err.name, message: err.message }, from })
       return
     }
-    setStep({ id: "phoneSteps", from })
+    setStep({ id: "phoneSteps", from, reach })
   }
 
   const cancelProbe = () => {
@@ -291,7 +298,11 @@ export function Register({ onClose }: { onClose: () => void }) {
     return (
       <Modal onClose={() => setStep({ id: from })}>
         <div className="lcw-sheet-form">
-          <PhoneSteps onContinue={() => void runSelectAndReserve()} onCancel={() => setStep({ id: from })} />
+          <PhoneSteps
+            onChoose={(hint) => void runSelectAndReserve([hint])}
+            onCancel={() => setStep({ id: from })}
+            reach={step.reach}
+          />
         </div>
       </Modal>
     )
@@ -329,7 +340,8 @@ export function Register({ onClose }: { onClose: () => void }) {
             </li>
             <li>
               <img src={iconInstall} alt="" width={20} height={20} />
-              Backed up automatically. Nothing to write down or remember.
+              Synced by your passkey manager, so there&rsquo;s nothing to write down. A security key
+              keeps the only copy.
             </li>
           </ul>
           <IosFloorNotice />
@@ -339,7 +351,10 @@ export function Register({ onClose }: { onClose: () => void }) {
             </GradientButton>
             <p className="lcw-sheet-form__alt">
               Already have an account?{" "}
-              <button className="lcw-textlink" onClick={() => void beginEntry("passkey", "explain")}>
+              <button
+                className="lcw-textlink"
+                onClick={() => void beginEntry("passkey", "explain")}
+              >
                 Show passkeys
               </button>
             </p>
@@ -469,7 +484,10 @@ export function Register({ onClose }: { onClose: () => void }) {
               Tag not available.{" "}
               {/* The holder (no session: expired, cleared, another browser) refreshes it with the
                   same passkey; the claim server only refuses a DIFFERENT key. */}
-              <button className="lcw-field__link" onClick={() => void beginEntry("passkey", "pick")}>
+              <button
+                className="lcw-field__link"
+                onClick={() => void beginEntry("passkey", "pick")}
+              >
                 Yours? Enter with your passkey
               </button>
             </p>

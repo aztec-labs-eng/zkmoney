@@ -19,10 +19,11 @@ export async function sha256(data: Uint8Array): Promise<Uint8Array> {
 /**
  * Which PRF a fake provider returns, by manager and by the route the request took. Mirrors the
  * measured table: the requesting browser applies K once; iCloud and GPM apply K again inside the
- * provider on the local route (GPM also over cross-device), 1Password never does. K is computed
- * here independently of the package's `contextualize` so a defect there cannot cancel out.
+ * provider on the local route (GPM also over cross-device), 1Password never does, and a security
+ * key never does on any route. K is computed here independently of the package's `contextualize`
+ * so a defect there cannot cancel out.
  */
-export type FakeManager = "icloud" | "1password" | "gpm"
+export type FakeManager = "icloud" | "1password" | "gpm" | "security-key"
 export type FakeRoute = "local" | "cross-device"
 
 const K_PREFIX = new TextEncoder().encode("WebAuthn PRF")
@@ -38,6 +39,7 @@ export function contextualiseLocal(x: Uint8Array): Uint8Array {
 function hashesFor(manager: FakeManager, route: FakeRoute): number {
   if (manager === "1password") return route === "local" ? 0 : 1
   if (manager === "gpm") return route === "local" ? 1 : 2
+  // iCloud and a security key: only the browser's own K, whichever route asked.
   return 1
 }
 
@@ -69,6 +71,8 @@ export type FakeCeremonyOptions = {
   createAuthData?: boolean
   /** The provider id the create response reports; absent by default. */
   aaguid?: string
+  /** The transports the create response reports; absent by default, and never on an assertion. */
+  transports?: readonly string[]
 }
 
 /** Deterministic authenticator: real P-256 signatures, PRF from a per-credential secret. */
@@ -150,6 +154,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       authenticatorAttachment: this.attachment(false),
       backupEligible: this.opts.createAuthData ?? true ? this.backupEligible() : undefined,
       ...(this.opts.aaguid ? { aaguid: this.opts.aaguid } : {}),
+      transports: this.opts.transports,
     }
   }
 

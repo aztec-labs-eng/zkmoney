@@ -46,6 +46,13 @@ export type PasskeyCreateResult = {
   backupEligible?: boolean
   /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
   aaguid?: string
+  /**
+   * The transports the client believes this authenticator supports, as it reported them. Undefined
+   * when the browser offers no answer; the policy layer decides what a given list means. Always
+   * present as a key, so a result that carries no transports at all (an assertion) is a type error
+   * where the class is decided.
+   */
+  transports: readonly string[] | undefined
 }
 
 export type PasskeyAssertRequest = {
@@ -272,6 +279,16 @@ function readBackupEligible(authenticatorData: Uint8Array | undefined): boolean 
   }
 }
 
+/** Older browsers declare no `getTransports`, and it may throw; both mean the browser said nothing. */
+function readTransports(response: AuthenticatorAttestationResponse): readonly string[] | undefined {
+  if (typeof response.getTransports !== "function") return undefined
+  try {
+    return response.getTransports()
+  } catch {
+    return undefined
+  }
+}
+
 export function readAaguid(authenticatorData: Uint8Array | undefined): string | undefined {
   if (!authenticatorData) return undefined
   try {
@@ -364,6 +381,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
       backupEligible: readBackupEligible(authData),
       aaguid: readAaguid(authData),
+      transports: readTransports(response),
     }
   }
 

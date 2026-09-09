@@ -9,6 +9,27 @@ export type { PrfSlot }
 export const slotForAttachment = (attachment: PasskeyAttachment): PrfSlot =>
   attachment === "platform" ? "second" : "first"
 
+/** How a roaming hardware key is reached. A phone over QR reports `hybrid` instead. */
+const PHYSICAL_TRANSPORTS: ReadonlySet<string> = new Set(["usb", "nfc", "ble", "smart-card"])
+
+/**
+ * A security key: another device's authenticator that the browser says is reached only over a
+ * physical transport. Everything else is treated as a phone — a list naming a transport this code
+ * does not know, an empty list, no list at all, or a local answer — so a key the browser described
+ * poorly meets the backup gate and is refused rather than quietly exempted.
+ */
+export function isSecurityKey(response: {
+  authenticatorAttachment?: PasskeyAttachment
+  // Required key, possibly-undefined value: only a creation response carries transports, and an
+  // assertion passed here would silently answer "not a key" on a route that holds one.
+  transports: readonly string[] | undefined
+}): boolean {
+  if (response.authenticatorAttachment !== "cross-platform") return false
+  const { transports } = response
+  if (!transports?.length) return false
+  return transports.every((transport) => PHYSICAL_TRANSPORTS.has(transport))
+}
+
 /** A laptop must have been answered by a phone; a phone, at creation, by itself. */
 export function checkRoute(
   posture: DevicePosture,
@@ -25,16 +46,16 @@ export function checkRoute(
 export const requestedAttachment = (posture: DevicePosture): PasskeyAttachment =>
   posture === "laptop" ? "cross-platform" : "platform"
 
-export const DEFAULT_LAPTOP_HINTS: readonly PasskeyHint[] = ["hybrid"]
-
 /**
- * Steering for the browser sheet. Laptops send `laptopHints` (the default steers to a phone;
- * `null` sends none, for virtual authenticators the hint would steer away from); phones send none.
+ * Steering for the browser sheet, sent only where a consumer asks for it. A laptop may use a phone
+ * over QR or a security key, and a hint opens the sheet past whichever route it does not name, so
+ * none is sent by default and the browser offers both. Phones send none: their own passkey is the
+ * only route the policy accepts there.
  */
 export function hintsFor(
   posture: DevicePosture,
   laptopHints?: readonly PasskeyHint[] | null,
 ): readonly PasskeyHint[] | undefined {
-  if (posture !== "laptop" || laptopHints === null) return undefined
-  return laptopHints ?? DEFAULT_LAPTOP_HINTS
+  if (posture !== "laptop" || !laptopHints?.length) return undefined
+  return laptopHints
 }

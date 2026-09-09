@@ -717,7 +717,6 @@ button {
   width: 100%;
 }
 
-
 /* ---- Share card --------------------------------------------------------- */
 
 /* Fixed width + max-width (not min()) because the parent is content-sized; a percentage there
@@ -1223,6 +1222,37 @@ button {
   gap: 16px;
 }
 
+.lcw-phone-steps__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.lcw-phone-steps__hero > svg {
+  width: 77px;
+  height: 88px;
+  color: var(--text-primary);
+}
+
+.lcw-phone-steps__hero-title svg {
+  width: 19px;
+  height: 19px;
+  vertical-align: -3px;
+  margin-right: 7px;
+}
+
+.lcw-phone-steps__hero-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-primary);
+}
+
 .lcw-phone-steps__caption {
   margin: 0;
   font-size: 13px;
@@ -1233,6 +1263,23 @@ button {
 .lcw-phone-steps .lcw-btn-gradient {
   width: 100%;
   margin-top: 4px;
+}
+
+/* The second route: a quieter button, so the phone stays the obvious answer. */
+.lcw-phone-steps__alt {
+  width: 100%;
+  padding: 14px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-full, 9999px);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.lcw-phone-steps__alt:hover {
+  border-color: rgba(255, 255, 255, 0.32);
 }
 
 .lcw-ios-notice {

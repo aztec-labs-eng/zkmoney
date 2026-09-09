@@ -4,8 +4,9 @@ import { addVirtualAuthenticator } from "../support/browser"
 
 /**
  * What Chromium's virtual authenticators report, pinned before any product spec relies on it. The
- * wallet's policy reads three things from a ceremony: the attachment the browser reports, the
- * backup-eligible flag in the authenticator data, and the two PRF results. This spec drives raw
+ * wallet's policy reads four things from a ceremony: the attachment the browser reports, the
+ * transports it lists at creation, the backup-eligible flag in the authenticator data, and the two
+ * PRF results. This spec drives raw
  * WebAuthn calls on the served page (no wallet code) so a Chromium change shows up here, with a
  * one-line cause, rather than as a dozen product specs failing on the same ceremony.
  */
@@ -16,6 +17,8 @@ type Observed = {
   backupState: boolean
   prfFirst: number | null
   prfSecond: number | null
+  /** Creation only: the policy reads these to tell a security key from a phone over QR. */
+  transports?: string[] | null
 }
 
 const SALT_A = Array.from({ length: 32 }, (_, i) => i + 1)
@@ -60,6 +63,8 @@ async function createAndGet(page: Page, hints: string[] | undefined) {
       const attestation = created.response as AuthenticatorAttestationResponse
       const createObserved: Observed = {
         attachment: created.authenticatorAttachment,
+        transports:
+          typeof attestation.getTransports === "function" ? attestation.getTransports() : null,
         ...flagsOf(attestation.getAuthenticatorData()),
         ...prfLengths(created),
       }
@@ -96,11 +101,18 @@ for (const [posture, attachment] of [
     await addVirtualAuthenticator(context, page, posture)
     await page.goto("/claim")
     const observed = await createAndGet(page, undefined)
+    // A roaming key holds the only copy of its credential; a phone's passkey syncs.
+    const backedUp = posture === "phone"
     for (const ceremony of [observed.create, observed.get]) {
       expect(ceremony.attachment).toBe(attachment)
-      expect(ceremony.backupEligible).toBe(true)
-      expect(ceremony.backupState).toBe(true)
+      expect(ceremony.backupEligible).toBe(backedUp)
+      expect(ceremony.backupState).toBe(backedUp)
     }
+    // The whole laptop suite turns on this: the policy classes a roaming authenticator as a
+    // security key only while the browser reports physical transports and nothing else. If
+    // Chromium ever returns an empty list here, every laptop creation fails the backup gate
+    // instead, and this line is the one that says why.
+    expect(observed.create.transports).toEqual(posture === "laptop" ? ["usb"] : ["internal"])
     // Both salts come back from an assertion; creation may or may not evaluate PRF, and when it
     // does each result is exactly 32 bytes. The wallet's chained assertion covers a create that
     // returns none.

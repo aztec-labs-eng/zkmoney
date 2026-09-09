@@ -82,9 +82,26 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(result.pubkey).toHaveLength(128)
     const request = ceremony.creates[0]!
     expect(request.authenticatorAttachment).toBe("cross-platform")
-    expect(request.hints).toEqual(["hybrid"])
+    // No hint: the browser's own sheet offers the phone and the security key alike.
+    expect(request.hints).toBeUndefined()
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
+  })
+
+  it("laptop: sends the route the user picked, so the browser opens on that device", async () => {
+    const { service, ceremony } = laptop()
+    service.useLaptopRoute(["security-key"])
+    await service.createPasskey("@alice")
+    expect(ceremony.creates[0]!.hints).toEqual(["security-key"])
+  })
+
+  it("phone: a picked route changes nothing — its own passkey is the only route it has", async () => {
+    const { service, ceremony } = phone()
+    service.useLaptopRoute(["security-key"])
+    const result = await service.createPasskey("@alice")
+    expect(ceremony.creates[0]!.hints).toBeUndefined()
+    expect(ceremony.creates[0]!.authenticatorAttachment).toBe("platform")
+    expect(result.prfSlot).toBe("second")
   })
 
   it("phone: uses its own passkey and binds the account to slot second", async () => {
@@ -205,7 +222,7 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     const request = ceremony.assertRequests.at(-1)!
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
-    expect(request.hints).toEqual(["hybrid"])
+    expect(request.hints).toBeUndefined()
   })
 
   it("laptop: a locally answered assertion is refused and nothing moves", async () => {
@@ -241,14 +258,44 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     expect(ceremony.assertRequests.at(-1)!.hints).toBeUndefined()
   })
 
-  it("refuses a device-bound passkey at recovery", async () => {
-    const { service, ceremony } = laptop()
+  it("refuses a device-bound passkey at recovery on the device that holds it", async () => {
+    const { service, ceremony } = phone()
     const created = await service.createPasskey("@alice")
     await record(service, created, "0xabc")
     ceremony.opts.backupEligible = false
     await expect(service.recoverPasskey(created.credentialId)).rejects.toMatchObject({
       name: "DeviceBoundPasskeyError",
     })
+  })
+
+  it("creates and opens a wallet on a key that reports no backup from the first ceremony", async () => {
+    // A real key reports no backup at creation too, and usually returns its key material only on
+    // the chained assertion; both are set here so the whole path runs as it would in the field.
+    const { service } = laptop({
+      manager: "security-key",
+      transports: ["usb"],
+      backupEligible: false,
+      prfAtCreate: false,
+    })
+    const restore = stubLocalStorage()
+    try {
+      const created = await service.createPasskey("@alice")
+      expect(created.prfSlot).toBe("first")
+      await record(service, created, "0xabc")
+      const recovered = await service.recoverPasskey(created.credentialId)
+      expect(recovered.candidates.first?.toString()).toBe(created.secretKey.toString())
+
+      // "Opens" has to mean the anchored unlock commits it, not just that candidates came back.
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      await service.unlock(deriveFor(created.secretKey, "0xabc"))
+      expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+    } finally {
+      restore()
+    }
   })
 
   it("fails closed on a rotated (non-MSK-root) credential", async () => {
@@ -338,6 +385,28 @@ describe("WebAlphaAuthService.unlock", () => {
       service.clear()
       await expect(service.unlock(async () => "0xnever")).rejects.toThrow(/does not match/)
       expect(await service.getSecretKey()).toBeUndefined()
+    } finally {
+      restore()
+    }
+  })
+
+  it("a passkey that cannot be backed up and matches no record opens nothing", async () => {
+    const restore = stubLocalStorage()
+    try {
+      // At sign-in another device's answer is exempt from the backup gate, so the anchor is the
+      // only thing standing between it and a committed key. It has to be enough.
+      const { service, ceremony } = laptop()
+      const created = await service.createPasskey("@alice")
+      await record(service, created, "0xacct")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      ceremony.opts.backupEligible = false
+      await expect(service.unlock(async () => "0xnever")).rejects.toThrow(/does not match/)
+      expect(await service.getSecretKey()).toBeUndefined()
+      expect(service.isUnlocked()).toBe(false)
     } finally {
       restore()
     }
@@ -575,13 +644,27 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     ).rejects.toThrow(/does not match/)
   })
 
-  it("adoptKnownPasskey refuses a device-bound passkey", async () => {
-    const { service, ceremony } = laptop()
+  it("adoptKnownPasskey refuses a device-bound passkey on the device that holds it", async () => {
+    const { service, ceremony } = phone()
     const created = await service.createPasskey("@alice")
     ceremony.opts.backupEligible = false
     await expect(
       service.adoptKnownPasskey({ credentialId: created.credentialId, pubkeyHex: created.pubkey }),
     ).rejects.toMatchObject({ name: "DeviceBoundPasskeyError" })
+  })
+
+  it("adoptKnownPasskey accepts a security key, which reports no backup", async () => {
+    const { service } = laptop({
+      manager: "security-key",
+      transports: ["usb"],
+      backupEligible: false,
+    })
+    const created = await service.createPasskey("@alice")
+    const adopted = await service.adoptKnownPasskey({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+    })
+    expect(adopted.candidates.first?.toString()).toBe(created.secretKey.toString())
   })
 
   it("adoptKnownPasskey honours this browser's record: its address anchors, a rotated credential is refused", async () => {
@@ -1187,11 +1270,13 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
     expect(inner.assertRequests[0]!.prfSecondSalt).toBeDefined()
     expect(inner.assertRequests[1]!.prfFirstSalt).toBeUndefined()
     expect(inner.assertRequests[1]!.prfSecondSalt).toBeUndefined()
-    expect(inner.assertRequests[1]!.hints).toEqual(["hybrid"])
+    expect(inner.assertRequests[1]!.hints).toBeUndefined()
   })
 
   it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {
-    for (const gap of [{ prfAtAssert: false }, { backupEligible: false as const }]) {
+    // Another device's answer is exempt from the backup gate, so the gate this ordering has to
+    // beat is the unreadable-flag one.
+    for (const gap of [{ prfAtAssert: false }, { backupEligible: "unknown" as const }]) {
       const { service, ceremony } = laptop()
       const created = await service.createPasskey("@alice")
       await service.recordRecoveryMetadata({

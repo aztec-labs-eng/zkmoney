@@ -42,9 +42,10 @@ export type AuthenticatorPosture = "laptop" | "phone"
 
 /**
  * PRF-capable virtual authenticator over CDP (Chromium's `hasPrf` works headless) — passkeys with
- * real key derivation, no prompts. A laptop asks a phone for its passkey, so the suite's default
- * is a roaming (`usb`) authenticator, which Chromium reports as `cross-platform`; a phone keeps its
- * own, so `internal`. Both are backup-eligible, which the wallet requires of every passkey.
+ * real key derivation, no prompts. A laptop asks another device for its passkey, so the suite's
+ * default is a roaming (`usb`) authenticator, which Chromium reports as `cross-platform` and the
+ * policy therefore takes for a security key; a phone keeps its own, so `internal`. The backup flags
+ * follow from that: a roaming key holds the only copy, a phone's passkey syncs.
  */
 export async function addVirtualAuthenticator(
   context: BrowserContext,
@@ -62,8 +63,8 @@ export async function addVirtualAuthenticator(
       hasUserVerification: true,
       isUserVerified: true,
       hasPrf: true,
-      defaultBackupEligibility: true,
-      defaultBackupState: true,
+      defaultBackupEligibility: posture === "phone",
+      defaultBackupState: posture === "phone",
       automaticPresenceSimulation: true,
     },
   })

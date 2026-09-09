@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
-  DEFAULT_LAPTOP_HINTS,
   checkRoute,
   hintsFor,
+  isSecurityKey,
   requestedAttachment,
   slotForAttachment,
 } from "../src/policy/slotRule.js"
@@ -16,6 +16,35 @@ describe("the slot rule", () => {
   it("asks a phone for its own passkey and a laptop for a phone's", () => {
     expect(requestedAttachment("phone")).toBe("platform")
     expect(requestedAttachment("laptop")).toBe("cross-platform")
+  })
+})
+
+describe("telling a security key from a phone", () => {
+  it("takes another device answering over physical transports only", () => {
+    for (const transports of [["usb"], ["nfc", "usb"], ["ble"], ["smart-card"]]) {
+      expect(isSecurityKey({ authenticatorAttachment: "cross-platform", transports })).toBe(true)
+    }
+  })
+
+  it("treats anything less certain as a phone, so the backup gate still applies", () => {
+    const notKeys = [
+      ["hybrid"],
+      ["hybrid", "internal"],
+      ["usb", "hybrid"],
+      ["usb", "internal"],
+      // A transport this code has never heard of says nothing about how the answer arrived.
+      ["usb", "something-new"],
+      ["something-new"],
+      [],
+    ]
+    for (const transports of notKeys) {
+      expect(isSecurityKey({ authenticatorAttachment: "cross-platform", transports })).toBe(false)
+    }
+    expect(
+      isSecurityKey({ authenticatorAttachment: "cross-platform", transports: undefined }),
+    ).toBe(false)
+    expect(isSecurityKey({ authenticatorAttachment: "platform", transports: ["usb"] })).toBe(false)
+    expect(isSecurityKey({ transports: ["usb"] })).toBe(false)
   })
 })
 
@@ -47,9 +76,9 @@ describe("the route rule", () => {
 })
 
 describe("hints", () => {
-  it("steer a laptop to a phone by default, send none for null, and never steer a phone", () => {
-    expect(hintsFor("laptop")).toBe(DEFAULT_LAPTOP_HINTS)
-    expect(hintsFor("laptop", undefined)).toEqual(["hybrid"])
+  it("are absent by default so a laptop sees both routes, sent only when asked for, never on a phone", () => {
+    expect(hintsFor("laptop")).toBeUndefined()
+    expect(hintsFor("laptop", undefined)).toBeUndefined()
     expect(hintsFor("laptop", null)).toBeUndefined()
     expect(hintsFor("laptop", ["security-key"])).toEqual(["security-key"])
     expect(hintsFor("phone")).toBeUndefined()
