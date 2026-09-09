@@ -62,7 +62,7 @@ function extensionLayout(): Plugin {
       if (absent.length > 0) {
         this.warn(
           `proving is not bundled: ${absent.join(", ")} missing under ${CIRCUIT_DIR}. ` +
-            `Run nargo compile in each of invoiceTree/{leaf,leaf_final,node,root}.`,
+            `Run pnpm build:circuits, then build again.`,
         )
       }
     },
