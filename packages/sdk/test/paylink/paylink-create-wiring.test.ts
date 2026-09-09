@@ -89,7 +89,7 @@ function makeService() {
     wallet,
     sender,
     tokenService,
-    {} as any,
+    { getConfigVersion: () => "0.5.0" } as any,
     undefined,
     teeSignerStub,
   )
@@ -183,6 +183,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
 
     // txHash is read off the `sentTx` result, not txPromise.
     expect(params.txHash).toBe("0xabc")
+    expect(params.configVersion).toBe("0.5.0")
   })
 
   it("passes direct-paylink deposit values as private calldata in ABI order", async () => {
