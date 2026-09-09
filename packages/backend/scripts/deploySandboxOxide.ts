@@ -29,6 +29,8 @@ import {
 import {
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
+  REGISTRATION_FEE,
+  REGISTRATION_MIN,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_REGISTRATION_BENEFICIARY_ID,
   SERVICE_PORTS,
@@ -109,6 +111,21 @@ const DEFAULT_PAYMASTER_SIGNER_KEY =
 const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
 /** Stand-in FPC funder seeded as fee beneficiary 1: anvil account 1, unused by any other sandbox role. */
 const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+
+/** The relayer's cut each registration sweep pays, pinned as an immutable on the RegistrationSIPA. */
+const registrationSweepFee = () =>
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(REGISTRATION_SWEEP_FEE)))
+
+/**
+ * The registration schedule. The RegistrationController takes it as immutables, the account service
+ * signs the same figures into every SignedTerms grant, and the wallet funds the sum of the two, so
+ * one source keeps the three in step. The fee must clear `registrationSweepFee()`, or
+ * `RegistrationController._checkPayment` reverts every sweep.
+ */
+const registrationScheduleMin = () =>
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", String(REGISTRATION_MIN)))
+const registrationScheduleFee = () =>
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", String(REGISTRATION_FEE)))
 const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
@@ -436,8 +453,6 @@ const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
 // Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route
 // volume, below CAPS_GLOBAL_LIMIT, so the router ran dry before the portal ever refused a deposit.
 const SWAP_ROUTER_ETH_LIQUIDITY = (CAPS_GLOBAL_LIMIT * SWAP_ETH_RATE) / ONE_TOKEN
-/** ETH/USD the mock feed answers, 8-decimal Chainlink scale. */
-const SWAP_ETH_USD_PRICE = 3000_00000000n
 
 /**
  * Swap-on-withdraw stack: mock output tokens + a pre-funded MockUniversalRouter stand in for
@@ -787,12 +802,17 @@ async function deploySharedContracts(c: {
   const token = tokenReceipt.contractAddress
   if (!token) throw new Error("TestERC20 deployment returned no contract address")
   // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
-  // adds the real FPC funder later via addBeneficiary. Min/fee default to 0 so sandbox registration is
-  // never floor-blocked; override with OXIDE_SANDBOX_REGISTRATION_{MIN,FEE}.
+  // adds the real FPC funder later via addBeneficiary.
   const domainOwner = privateKeyToAccount(c.domainOwnerKey)
   const domainOwnerAddress = domainOwner.address
-  const registrationMin = BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"))
-  const registrationFee = BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"))
+  const registrationMin = registrationScheduleMin()
+  const registrationFee = registrationScheduleFee()
+  if (registrationFee < registrationSweepFee()) {
+    throw new Error(
+      `registration schedule fee ${registrationFee} is below the registration sweep fee ${registrationSweepFee()}; ` +
+        "every registration sweep would revert with RegistrationController__FeeBelowRelayerFee",
+    )
+  }
   const {
     nameRegistry: registry,
     accountMetadataRegistry,
@@ -993,9 +1013,7 @@ export async function deployLocalOxideSandbox(params: {
       sipaFactory: shared.sipaFactory as Address,
       depositPool: pool.toString() as Address,
       depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
-      registrationFee: BigInt(
-        env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(REGISTRATION_SWEEP_FEE)),
-      ),
+      registrationFee: registrationSweepFee(),
     })
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
@@ -1261,8 +1279,8 @@ is already set, it skips deployment and only writes config from those supplied a
           // quote the same min/fee the controller was deployed with.
           registrationTerms: outputs.registrationController
             ? {
-                min: env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"),
-                fee: env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"),
+                min: String(registrationScheduleMin()),
+                fee: String(registrationScheduleFee()),
               }
             : undefined,
         }),
