@@ -90,3 +90,42 @@ export function looksLikeRfc822(bytes: Uint8Array): boolean {
   // RFC 5322 3.6.8: a field name is printable US-ASCII except colon, and the colon follows it.
   return /^[!-9;-~]+:/.test(line)
 }
+
+/**
+ * The original message out of Gmail's Show Original page.
+ *
+ * `view=om` renders a viewer rather than serving bytes, and the message sits inside a `<pre>`,
+ * HTML-escaped. Only five entities can appear in escaped text, so they are decoded here rather than
+ * through `DOMParser`: this has to be exercised by tests that run outside a browser, and a decoder
+ * whose test path differs from its production path is worse than a small explicit table.
+ *
+ * A mistake cannot produce a wrong answer, only a refusal: the recovered bytes go on to be checked
+ * against the signed `bh=`, so a corrupted byte fails verification rather than passing as something
+ * the supplier did not send.
+ */
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+}
+
+export function unwrapShowOriginal(bytes: Uint8Array): Uint8Array | null {
+  // latin1 end to end, so a byte survives decode -> extract -> charCodeAt unchanged. A UTF-8 decode
+  // would fold any 8-bit byte in the original into a replacement character.
+  const html = new TextDecoder("latin1").decode(bytes)
+  if (!/^\s*<!doctype html|^\s*<html/i.test(html)) return null
+
+  // The largest <pre> is the message; anything else the page renders is dwarfed by it.
+  const blocks = [...html.matchAll(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi)].map((m) => m[1]!)
+  const inner = blocks.sort((a, b) => b.length - a.length)[0]
+  if (!inner) return null
+
+  // `&amp;` last would double-decode `&amp;lt;`; one pass over all five avoids that entirely.
+  const text = inner.replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]!)
+
+  const out = new Uint8Array(text.length)
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i) & 0xff
+  return looksLikeRfc822(out) ? out : null
+}
