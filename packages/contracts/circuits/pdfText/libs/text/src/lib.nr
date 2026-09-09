@@ -75,19 +75,18 @@ mod tests;
 /// which is a field equality with an inverse, and there are on the order of two hundred of them on
 /// every byte.
 ///
-/// Two shapes that read as cheaper and are not, so the next lane does not try them. Shifting a pen
-/// coordinate into an unsigned window to trade the range bound's two signed compares for one costs
-/// 6 gates a byte more than the pair. Carrying the gap threshold beside the em costs 10 gates a
-/// byte more than recomputing it at the one comparison that wants it: a field of `Scan` is paid on
-/// every byte, and the multiplication it saves is paid on the same byte either way.
+/// Three shapes that read as cheaper and are not, so the next lane does not try them. Shifting a
+/// pen coordinate into an unsigned window to trade the range bound's two signed compares for one
+/// costs 6 gates a byte more than the pair. Carrying the gap threshold beside the em costs 10 gates
+/// a byte more than recomputing it at the one comparison that wants it: a field of `Scan` is paid
+/// on every byte, and the multiplication it saves is paid on the same byte either way. And a
+/// 256-entry read prices at about ONE field equality, not the scores a table looks like it saves,
+/// so `scan.nr` tables only the composite classes and a bare `c == 40` stays a comparison; giving
+/// the delimiters one-hot tables of their own measures slower.
 ///
-/// So the two things to do, in order of what they return.
+/// So the thing left to do.
 ///
-/// Classify each byte ONCE, through a 256-entry table read that yields the flags every branch
-/// wants - space, digit, alpha, octal, hex, name byte, delimiter - instead of re-testing the byte
-/// in each. One table read stands in for scores of equalities.
-///
-/// Then split the sweep in two, which is a change inside this crate rather than to any seam. Pass
+/// Split the sweep in two, which is a change inside this crate rather than to any seam. Pass
 /// one is the automaton alone over a state of nine fields, constraining a witness token list to be
 /// exactly the tokens the bytes hold, the way `classify.nr` constrains its probe list. Pass two is
 /// the text engine over that list, where a `Tm` costs its arithmetic once instead of once per byte,
