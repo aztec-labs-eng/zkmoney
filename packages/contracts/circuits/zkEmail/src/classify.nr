@@ -1,9 +1,8 @@
 //! Pick the payable total out of the signed body.
 //!
-//! A port of `packages/backend/invoice-scanner/src/mailcore/classify.ts`, which already scores
-//! correctly on real invoices. Port it exactly — the weights, the label list, the window sizes and
-//! the tie-break are all load-bearing, and a redesign here silently breaks agreement with the
-//! reference.
+//! A port of `packages/mail-core/src/classify.ts`, which already scores correctly on real
+//! invoices. Port it exactly — the weights, the label list, the window sizes and the tie-break are
+//! all load-bearing, and a redesign here silently breaks agreement with the reference.
 //!
 //! Completeness of the candidate set is the security property. A prover who could choose which
 //! figures to present would hide the real total and offer a convenient one, so every byte offset is
@@ -11,6 +10,9 @@
 //! every currency figure meets; the parse itself runs only where that passes. A figure therefore
 //! still has nowhere to hide, and the body-length pass costs a handful of byte comparisons instead
 //! of a backtracking number parse.
+//!
+//! A figure carries no currency of its own. The body names one, once, and every figure in it takes
+//! that: a set that mixed pounds with euros would make `pair_sum` add amounts that cannot be added.
 //!
 //! The reference reads the body one byte per character, so every symbol and every label byte here
 //! is a single byte and every offset is a byte offset.
@@ -60,8 +62,10 @@ global NUM_LABELS: u32 = 26;
 /// Label lengths, weights and packed bytes, in the reference's order. Order decides ties among
 /// labels ending at the same byte: the reference keeps the first of the longest, so
 /// "total amount due" (+3) wins over the equally long "total before tax" (-2).
-global LABEL_LEN: [u32; NUM_LABELS] = [16, 20, 11, 10, 9, 14, 11, 16, 15, 9, 8, 9, 9, 3, 3, 5, 6, 15, 12, 13, 12, 6, 6, 5, 5, 4];
-global LABEL_WEIGHT: [i32; NUM_LABELS] = [3, 3, 3, 3, 3, 3, 3, -2, -2, -3, -2, -2, -2, -3, -3, 2, 1, 3, 3, -2, -3, 2, 2, -2, 2, -3];
+global LABEL_LEN: [u32; NUM_LABELS] =
+    [16, 20, 11, 10, 9, 14, 11, 16, 15, 9, 8, 9, 9, 3, 3, 5, 6, 15, 12, 13, 12, 6, 6, 5, 5, 4];
+global LABEL_WEIGHT: [i32; NUM_LABELS] =
+    [3, 3, 3, 3, 3, 3, 3, -2, -2, -3, -2, -2, -2, -3, -3, 2, 1, 3, 3, -2, -3, 2, 2, -2, 2, -3];
 global LABEL_PACKED: [Field; NUM_LABELS] = [
     pack_str("total amount due"),
     pack_str("total amount payable"),
@@ -91,37 +95,21 @@ global LABEL_PACKED: [Field; NUM_LABELS] = [
     pack_str("mwst"),
 ];
 
-/// Most integer digits a figure may carry, and the most `,ddd` groups behind a 1-3 digit head.
+/// Most integer digits a figure may carry, and the most grouped `ddd` runs behind a 1-3 digit head.
 /// A longer run is not a candidate; nine digits reaches a billion.
 global MAX_WHOLE_DIGITS: u32 = 9;
 global MAX_GROUPS: u32 = 2;
 
-/// Bytes past a figure's first digit that `amount_in` can end at, at the widest and the narrowest:
-/// a plain head or a three digit head with its `,ddd` groups, then the separator and two decimals;
-/// or a single digit and the same three bytes. Derived, so widening either bound moves the
-/// currency-code window with it rather than leaving `could_start` reading the wrong bytes.
-global NUM_MAX_REACH: u32 = if MAX_WHOLE_DIGITS + 3 > 3 + 4 * MAX_GROUPS + 3 {
-    MAX_WHOLE_DIGITS + 3
-} else {
-    3 + 4 * MAX_GROUPS + 3
-};
-global NUM_MIN_REACH: u32 = 1 + 3;
-
-/// Where a trailing currency code may start, measured from the figure's first digit. `code_at`
-/// reads its code at the byte the number ends on or the one after it, so it is the reach plus one.
-global CODE_LO: u32 = NUM_MIN_REACH;
-global CODE_HI: u32 = NUM_MAX_REACH + 1;
-global CODE_N: u32 = CODE_HI - CODE_LO + 1;
-
-/// Bytes ahead of the byte under test that the sweep reads.
-global PROBE_WIN: u32 = CODE_HI + 3;
+/// Bytes ahead of the byte under test that the sweep reads: the widest head `could_start` admits,
+/// then the separator and the two digits behind it.
+global PROBE_WIN: u32 = MAX_WHOLE_DIGITS + 3;
 
 /// Ceiling on offsets `could_start` admits in one body.
 ///
-/// Clear of twice `MAX_CANDIDATES`, so the figure count binds first. The trailing-code form probes
-/// about two offsets per figure — the digit after the decimal point sits inside the NEXT figure's
-/// code window — where the leading-symbol form probes one, and it is the code form that decides
-/// how much room this needs. `a_full_set_of_code_form_figures_is_provable` pins the ratio.
+/// A figure is probed at its own first digit and nowhere else, so the excess over `MAX_CANDIDATES`
+/// is what the near misses need: a run of digits carrying a separator and two more, which the
+/// parse then refuses. Dates are the common one, and `dates_do_not_crowd_out_the_figures` pins a
+/// body that carries one of each.
 pub global MAX_PROBES: u32 = 96;
 
 /// ISO-4217 codes packed big-endian.
@@ -212,9 +200,9 @@ struct Body {
     len: u32,
 }
 
-/// Bytes a number match can reach from its first digit: a 1-3 digit head, its `,ddd` groups, the
-/// separator and two decimals.
-global LOOK: u32 = 15;
+/// Bytes a number match can reach from its first digit: a 1-3 digit head, its grouped `ddd` runs,
+/// the separator, two decimals, and the two the trailing guard reads past them.
+global LOOK: u32 = 3 + 4 * MAX_GROUPS + 3 + 2;
 
 /// A look-ahead window over the body with every byte already classified.
 ///
@@ -224,6 +212,7 @@ struct Look {
     digit: [bool; LOOK],
     value: [Field; LOOK],
     comma: [bool; LOOK],
+    dot: [bool; LOOK],
     sep: [bool; LOOK],
 }
 
@@ -231,11 +220,9 @@ struct Look {
 struct Num {
     found: bool,
     minor: Field,
-    /// First byte past the match, where a trailing currency code would start.
-    after: u32,
 }
 
-global NO_NUM: Num = Num { found: false, minor: 0, after: 0 };
+global NO_NUM: Num = Num { found: false, minor: 0 };
 
 /// The tail of the reference regex — a token and what is known about it — carried backwards
 /// through the `\s*`, separator and keyword stages.
@@ -284,8 +271,9 @@ fn is_space(c: u8) -> bool {
     (c == 32) | (c == 0xa0) | ((c >= 9) & (c <= 13))
 }
 
-fn is_symbol(c: u8) -> bool {
-    (c == SYM_GBP) | (c == SYM_USD) | (c == SYM_EUR)
+/// A separator a figure may carry, whether as a grouping mark or as the decimal point.
+fn is_sep(c: u8) -> bool {
+    (c == 44) | (c == 46)
 }
 
 fn lower_byte(c: u8) -> u8 {
@@ -351,36 +339,84 @@ fn pack_low<let N: u32>(low: [u8; KEY_MAX_LEN]) -> Field {
 // candidate scan
 // ---------------------------------------------------------------------------------------------
 
-/// One of the three ISO-4217 codes, packed big-endian.
-fn is_code(packed: Field) -> bool {
-    (packed == CUR_GBP) | (packed == CUR_USD) | (packed == CUR_EUR)
+/// The currency one offset names, one-hot over [GBP, USD, EUR], all false where it names none.
+///
+/// A symbol names it outright; a code has to sit on a word boundary, so "GBPX" and a hex run
+/// ending in "usd" name nothing. `code` is the three bytes from the offset, packed big-endian and
+/// unfolded, which is the one place the reference matches case-sensitively.
+fn currency_at(here: u8, code: Field, prev: u8, after: u8) -> [bool; 3] {
+    let bounded = !is_word(prev) & !is_word(after);
+    [
+        (here == SYM_GBP) | (bounded & (code == CUR_GBP)),
+        (here == SYM_USD) | (bounded & (code == CUR_USD)),
+        (here == SYM_EUR) | (bounded & (code == CUR_EUR)),
+    ]
+}
+
+/// The one currency a set of sightings names, or zero where it names more or less than one.
+///
+/// Exactly one is a requirement, not an edge case: `pair_sum` adds two figures together, and a set
+/// mixing pounds with euros sums to nothing meaningful. `classify` is where refusing it lives, so
+/// a caller that only wants to know what the body says can ask without being stopped.
+fn settle_currency(seen: [bool; 3]) -> Field {
+    let mut currency: Field = 0;
+    for k in 0..3 {
+        if seen[k] {
+            currency = [CUR_GBP, CUR_USD, CUR_EUR][k];
+        }
+    }
+    if seen[0] as u32 + seen[1] as u32 + seen[2] as u32 == 1 {
+        currency
+    } else {
+        0
+    }
+}
+
+/// The currency every figure in `body` carries, zero when the body names more or less than one.
+/// The spelling the tests read; `classify` collects `currency_at` over its own sweep rather than
+/// walking the body twice.
+pub fn document_currency(body: BoundedVec<u8, BODY_MAX_LEN>) -> Field {
+    let b = body_of(body);
+    let mut seen: [bool; 3] = [false; 3];
+    for i in 0..BODY_MAX_LEN {
+        let named = currency_at(
+            at(b, i),
+            raw_pack_at::<3>(b, i),
+            back_at(b, i, 1),
+            at(b, i + 3),
+        );
+        for k in 0..3 {
+            seen[k] = seen[k] | named[k];
+        }
+    }
+    settle_currency(seen)
 }
 
 /// Bytes a currency figure could start at, from the bytes around one offset.
 ///
-/// Necessary for `scan_at`, and nothing more. The leading form needs a symbol and then a digit,
-/// allowing one space between; the trailing form needs the first digit of a run that is not already
-/// inside a figure, with a currency code near enough behind it to be the one `code_at` would read.
-/// Every offset this refuses is one the parse would refuse, which is what lets the parse be skipped
-/// there without losing a figure.
-fn could_start(here: u8, ahead1: u8, ahead2: u8, prev: u8, code_near: bool) -> bool {
-    let lead = is_symbol(here) & (is_digit(ahead1) | (is_space(ahead1) & is_digit(ahead2)));
-    let trail = is_digit(here) & !is_digit(prev) & (prev != 44) & !is_symbol(prev) & code_near;
-    lead | trail
+/// Necessary for `scan_at`, and nothing more. Every shape reads the whole digit run, then a
+/// separator and two digits, so a run without that behind it is no figure under any of them; the
+/// two guards in front are the regex's lookbehinds. Every offset this refuses is one the parse
+/// would refuse, which is what lets the parse be skipped there without losing a figure.
+fn could_start(
+    digit: [bool; PROBE_WIN],
+    sep: [bool; PROBE_WIN],
+    prev_digit: bool,
+    prev_sep: bool,
+    prev2_digit: bool,
+) -> bool {
+    let mut run = true;
+    let mut shaped = false;
+    for l in 1..(MAX_WHOLE_DIGITS + 1) {
+        run = run & digit[l - 1];
+        shaped = shaped | (run & !digit[l] & sep[l] & digit[l + 1] & digit[l + 2]);
+    }
+    shaped & !prev_digit & !(prev2_digit & prev_sep)
 }
 
 /// The sweep window's three bytes at `p`, packed big-endian.
 fn win_pack3(w: [u8; PROBE_WIN], p: u32) -> Field {
     (w[p] as Field * 256 + w[p + 1] as Field) * 256 + w[p + 2] as Field
-}
-
-/// A currency code starts within `CODE_LO ..= CODE_HI` of `i`.
-fn code_near_at(b: Body, i: u32) -> bool {
-    let mut near = false;
-    for d in 0..CODE_N {
-        near = near | is_code(raw_pack_at::<3>(b, i + CODE_LO + d));
-    }
-    near
 }
 
 /// The offsets `could_start` admits, read straight off the body.
@@ -391,12 +427,20 @@ fn code_near_at(b: Body, i: u32) -> bool {
 unconstrained fn probe_hint(b: Body) -> BoundedVec<u32, MAX_PROBES> {
     let mut out: BoundedVec<u32, MAX_PROBES> = BoundedVec::new();
     for i in 0..BODY_MAX_LEN {
+        let mut digit: [bool; PROBE_WIN] = [false; PROBE_WIN];
+        let mut sep: [bool; PROBE_WIN] = [false; PROBE_WIN];
+        for k in 0..PROBE_WIN {
+            let c = at(b, i + k);
+            digit[k] = is_digit(c);
+            sep[k] = is_sep(c);
+        }
+        let prev = back_at(b, i, 1);
         let could = could_start(
-            at(b, i),
-            at(b, i + 1),
-            at(b, i + 2),
-            back_at(b, i, 1),
-            code_near_at(b, i),
+            digit,
+            sep,
+            is_digit(prev),
+            is_sep(prev),
+            is_digit(back_at(b, i, 2)),
         );
         if could & (out.len() < MAX_PROBES) {
             out.push(i);
@@ -405,174 +449,144 @@ unconstrained fn probe_hint(b: Body) -> BoundedVec<u32, MAX_PROBES> {
     out
 }
 
-/// `\s?` then a `GBP`/`USD`/`EUR` code on a word boundary, starting at `i`.
-fn code_at(b: Body, i: u32) -> (bool, Field) {
-    let tight = raw_pack_at::<3>(b, i);
-    let spaced = raw_pack_at::<3>(b, i + 1);
-    let ends_tight = !is_word(at(b, i + 3));
-    let ends_spaced = is_space(at(b, i)) & !is_word(at(b, i + 4));
-
-    let mut ok = false;
-    let mut cur: Field = 0;
-    for k in 0..3 {
-        let want = [CUR_GBP, CUR_USD, CUR_EUR][k];
-        if ((tight == want) & ends_tight) | ((spaced == want) & ends_spaced) {
-            ok = true;
-            cur = want;
-        }
-    }
-    (ok, cur)
-}
-
 /// The two digits behind the separator at `p`.
 fn decimals(w: Look, p: u32) -> Field {
     w.value[p + 1] * 10 + w.value[p + 2]
 }
 
-/// Only one shape can match at a byte, so a hit replaces rather than merges. Where the match ends
-/// is carried out rather than tested here: the code test costs the same wherever it runs, and out
-/// here it runs once per byte instead of once per shape.
-fn keep(out: Num, hit: bool, minor: Field, after: u32) -> Num {
+/// The regex's trailing guard at `q`: nothing numeric may touch the end of a match.
+///
+/// It is what stops a figure being read out of the front of a longer number, so `1,234.567` is no
+/// figure rather than `1,234.56` with a stray digit behind it.
+fn tail_free(w: Look, q: u32) -> bool {
+    !(w.digit[q] | (w.sep[q] & w.digit[q + 1]))
+}
+
+/// Only one shape can match at a byte, so a hit replaces rather than merges.
+fn keep(out: Num, hit: bool, minor: Field) -> Num {
     if hit {
-        Num { found: true, minor, after }
+        Num { found: true, minor }
     } else {
         out
     }
 }
 
 fn look_at(b: Body, anchor: u32) -> Look {
-    let mut w =
-        Look { digit: [false; LOOK], value: [0; LOOK], comma: [false; LOOK], sep: [false; LOOK] };
+    let mut w = Look {
+        digit: [false; LOOK],
+        value: [0; LOOK],
+        comma: [false; LOOK],
+        dot: [false; LOOK],
+        sep: [false; LOOK],
+    };
     for k in 0..LOOK {
         let c = at(b, anchor + k);
         let d = is_digit(c);
         w.digit[k] = d;
         w.value[k] = if d { c as Field - 48 } else { 0 };
         w.comma[k] = c == 44;
-        w.sep[k] = (c == 44) | (c == 46);
+        w.dot[k] = c == 46;
+        w.sep[k] = w.comma[k] | w.dot[k];
     }
     w
 }
 
-/// Parse the reference regex's number at the window's anchor, which sits at body offset `anchor`.
+/// Parse the reference regex's figure at the window's anchor.
 ///
-/// The shape is `\d{1,3}(?:,\d{3})*|\d+` then `[.,]` then exactly two digits. The alternation is
-/// tried comma-form first, and the comma form backtracks: with a maximal run of G groups, either
-/// the separator after group G opens the decimals, or — when it does not — the comma that OPENS
-/// group G is read as the decimal point and that group's first two digits are the decimals. The
-/// fallback cannot itself fail, so two shapes per head length are the whole search.
-fn amount_in(w: Look, anchor: u32) -> Num {
+/// Three shapes, ordered as the alternation is: `\d{1,3}(?:,\d{3}){1,2}\.\d{2}` for an English
+/// producer, `\d{1,3}(?:\.\d{3}){1,2},\d{2}` for a continental one, and `\d{1,9}[.,]\d{2}` for a
+/// figure written without grouping. The last separator is always the decimal point, and the
+/// grouped shapes are tried first, or `2.500,00` reads as 2.50.
+///
+/// No shape can compete with another, so the search costs one test per shape rather than a
+/// backtrack. Every head is the WHOLE digit run, because a shorter one leaves a digit where the
+/// shape wants a separator, so one head length is viable at an offset; the grouped shapes need
+/// different bytes at the group separator; and a grouped match puts a digit inside the plain
+/// shape's trailing guard.
+fn amount_in(w: Look) -> Num {
     let mut out = NO_NUM;
     let mut run = true;
     let mut whole: Field = 0;
 
     for l in 1..(MAX_WHOLE_DIGITS + 1) {
-        // The head is exactly `l` digits, so each length extends the last rather than rereading.
         run = run & w.digit[l - 1];
         whole = whole * 10 + w.value[l - 1];
         let head = run & !w.digit[l];
 
+        out = keep(
+            out,
+            head & w.sep[l] & w.digit[l + 1] & w.digit[l + 2] & tail_free(w, l + 3),
+            whole * 100 + decimals(w, l),
+        );
+
         if l <= 3 {
-            // `groups[k]`: the first k `,ddd` groups are all there. `value[k]`: the head plus them.
-            let mut groups: [bool; MAX_GROUPS + 2] = [true; MAX_GROUPS + 2];
-            let mut value: [Field; MAX_GROUPS + 2] = [whole; MAX_GROUPS + 2];
-            for k in 1..(MAX_GROUPS + 2) {
+            // `groups[k]`: the first k `ddd` runs are all there under that convention.
+            // `value[k]`: the head plus them.
+            let mut comma_groups: [bool; MAX_GROUPS + 1] = [true; MAX_GROUPS + 1];
+            let mut dot_groups: [bool; MAX_GROUPS + 1] = [true; MAX_GROUPS + 1];
+            let mut value: [Field; MAX_GROUPS + 1] = [whole; MAX_GROUPS + 1];
+            for k in 1..(MAX_GROUPS + 1) {
                 let p = l + 4 * (k - 1);
-                groups[k] =
-                    groups[k - 1] & w.comma[p] & w.digit[p + 1] & w.digit[p + 2] & w.digit[p + 3];
+                let three = w.digit[p + 1] & w.digit[p + 2] & w.digit[p + 3];
+                comma_groups[k] = comma_groups[k - 1] & w.comma[p] & three;
+                dot_groups[k] = dot_groups[k - 1] & w.dot[p] & three;
                 value[k] = value[k - 1] * 1000
                     + w.value[p + 1] * 100
                     + w.value[p + 2] * 10
                     + w.value[p + 3];
             }
 
-            for g in 0..(MAX_GROUPS + 1) {
-                let widest = head & groups[g] & !groups[g + 1];
+            for g in 1..(MAX_GROUPS + 1) {
                 let p = l + 4 * g;
-                let greedy = w.sep[p] & w.digit[p + 1] & w.digit[p + 2];
+                let grouped = (comma_groups[g] & w.dot[p]) | (dot_groups[g] & w.comma[p]);
                 out = keep(
                     out,
-                    widest & greedy,
+                    head & grouped & w.digit[p + 1] & w.digit[p + 2] & tail_free(w, p + 3),
                     value[g] * 100 + decimals(w, p),
-                    anchor + p + 3,
                 );
-
-                if g >= 1 {
-                    let q = l + 4 * (g - 1);
-                    out = keep(
-                        out,
-                        widest & !greedy,
-                        value[g - 1] * 100 + decimals(w, q),
-                        anchor + q + 3,
-                    );
-                }
             }
-        } else {
-            let hit = head & w.sep[l] & w.digit[l + 1] & w.digit[l + 2];
-            out = keep(out, hit, whole * 100 + decimals(w, l), anchor + l + 3);
         }
     }
     out
 }
 
 fn amount_at(b: Body, start: u32) -> Num {
-    amount_in(look_at(b, start), start)
+    amount_in(look_at(b, start))
 }
 
-fn scan_at(b: Body, offset: u32, here: Num, next: Num, after: Num) -> (bool, Candidate) {
-    let symbol = at(b, offset);
-    let symbol_code = if symbol == SYM_GBP {
-        CUR_GBP
-    } else if symbol == SYM_USD {
-        CUR_USD
-    } else {
-        CUR_EUR
-    };
-
-    // `\s?` is greedy, but a space is never a digit, so the two readings are exclusive.
-    let lead = is_symbol(symbol) & (next.found | (is_space(at(b, offset + 1)) & after.found));
-    let lead_minor = if next.found { next.minor } else { after.minor };
-
+fn scan_at(b: Body, offset: u32, num: Num, currency: Field) -> (bool, Candidate) {
     let prev = back_at(b, offset, 1);
-    let inside_figure = is_digit(prev)
-        | (prev == 44)
-        | is_symbol(prev)
-        | (is_space(prev) & is_symbol(back_at(b, offset, 2)));
-    let (coded, code) = code_at(b, here.after);
-    let trail = here.found & coded & !inside_figure;
+    // The regex's two lookbehinds: nothing numeric may touch the front. They keep a date out,
+    // because `02.08.2026` offers `02.08` and the `.2` behind it refuses the match, and they stop
+    // a digit inside a longer number from starting a figure of its own.
+    let clear = !is_digit(prev) & !(is_digit(back_at(b, offset, 2)) & is_sep(prev));
 
-    let found = (lead | trail) & (offset < b.len);
-    let minor = if lead { lead_minor } else { here.minor };
-    let currency = if lead { symbol_code } else { code };
+    let found = num.found & clear & (offset < b.len);
     (
         found,
         Candidate {
             offset,
-            minor: if found { minor } else { 0 },
+            minor: if found { num.minor } else { 0 },
             currency: if found { currency } else { 0 },
         },
     )
 }
 
-/// Test one byte offset for the start of a currency figure.
+/// Test one byte offset for the start of a currency figure, under the currency the document names.
 ///
-/// Two shapes, matching the reference regex: a leading symbol with an optional space then the
-/// number; or the number followed by an optional space and a `GBP`/`USD`/`EUR` code on a word
-/// boundary. The code form additionally refuses to start inside another figure — behind a digit, a
-/// thousands comma, or a symbol — which is what keeps the every-offset scan from reporting the
-/// tail of one figure as a second figure where the reference's left-to-right scan reports one.
+/// No figure carries a mark of its own: the currency is declared once, in a column heading or a
+/// totals row, and every figure under it is bare. So the offset is tested against the number shapes
+/// alone, and `currency` is what `document_currency` read off the whole body.
 ///
 /// Returned with `found` false and zeroed fields when the offset does not start a figure. Every
 /// offset in `0..body.len()` is tested, which is what makes the candidate set provably complete.
-pub fn scan_candidate(body: BoundedVec<u8, BODY_MAX_LEN>, offset: u32) -> (bool, Candidate) {
+pub fn scan_candidate(
+    body: BoundedVec<u8, BODY_MAX_LEN>,
+    offset: u32,
+    currency: Field,
+) -> (bool, Candidate) {
     let b = body_of(body);
-    scan_at(
-        b,
-        offset,
-        amount_at(b, offset),
-        amount_at(b, offset + 1),
-        amount_at(b, offset + 2),
-    )
+    scan_at(b, offset, amount_at(b, offset), currency)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -687,8 +701,16 @@ fn features_with(
     // column and scores every figure printed under it. In window coordinates the cut is a floor
     // under the end index; the first candidate has none, and reads one byte past the body's front.
     let previous = all[if index == 0 { 0 } else { index - 1 }].offset;
-    let reach = if index == 0 { me.offset + 1 } else { me.offset - previous };
-    let floor = if reach < LABEL_SPAN { LABEL_SPAN - reach } else { 0 };
+    let reach = if index == 0 {
+        me.offset + 1
+    } else {
+        me.offset - previous
+    };
+    let floor = if reach < LABEL_SPAN {
+        LABEL_SPAN - reach
+    } else {
+        0
+    };
 
     // Where each label ENDS, nearest to the figure. A totals block prints its rows one after
     // another, and taking the longest match anywhere in the window let "total tax" reach past its
@@ -716,8 +738,7 @@ fn features_with(
     let mut longest: u32 = 0;
     for l in 0..NUM_LABELS {
         let ends = nearest[l];
-        if (ends > floor)
-            & ((ends > closest) | ((ends == closest) & (LABEL_LEN[l] > longest))) {
+        if (ends > floor) & ((ends > closest) | ((ends == closest) & (LABEL_LEN[l] > longest))) {
             closest = ends;
             longest = LABEL_LEN[l];
             label = LABEL_WEIGHT[l];
@@ -929,7 +950,6 @@ pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) ->
     let b = body_of(body);
     let offsets = witness.candidate_offsets.storage();
     let n = witness.candidate_offsets.len();
-    assert(n != 0, "body carries no currency figure");
 
     // Safety: nothing downstream trusts this list. The sweep below constrains it to be exactly the
     // offsets `could_start` admits, in order, and the compaction after that constrains the witness
@@ -941,24 +961,31 @@ pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) ->
     // Walk every offset against that list in lockstep, over a window that shifts rather than being
     // rebuilt, so each byte is classified once. A start the list omits, an offset it invents and an
     // out-of-order list all break the same equality; a body whose starts outrun `MAX_PROBES` has no
-    // witness rather than a truncated one.
+    // witness rather than a truncated one. The currency the whole document is written in rides
+    // along, because it is read off the same bytes and a second pass would classify them again.
     let mut w: [u8; PROBE_WIN] = [0; PROBE_WIN];
+    let mut digit: [bool; PROBE_WIN] = [false; PROBE_WIN];
+    let mut sep: [bool; PROBE_WIN] = [false; PROBE_WIN];
     for k in 0..PROBE_WIN {
-        w[k] = at(b, k);
-    }
-    let mut codes: [bool; CODE_N] = [false; CODE_N];
-    for d in 0..CODE_N {
-        codes[d] = is_code(win_pack3(w, CODE_LO + d));
+        let c = at(b, k);
+        w[k] = c;
+        digit[k] = is_digit(c);
+        sep[k] = is_sep(c);
     }
     let mut cursor: u32 = 0;
     let mut prev: u8 = 0;
+    let mut prev_digit = false;
+    let mut prev_sep = false;
+    let mut prev2_digit = false;
+    let mut named: [bool; 3] = [false; 3];
 
     for i in 0..BODY_MAX_LEN {
-        let mut near = false;
-        for d in 0..CODE_N {
-            near = near | codes[d];
+        let here = currency_at(w[0], win_pack3(w, 0), prev, w[3]);
+        for k in 0..3 {
+            named[k] = named[k] | here[k];
         }
-        let could = could_start(w[0], w[1], w[2], prev, near);
+
+        let could = could_start(digit, sep, prev_digit, prev_sep, prev2_digit);
         let cued = probes[if cursor < MAX_PROBES { cursor } else { 0 }];
         assert(
             could == ((cursor < m) & (cued == i)),
@@ -967,16 +994,26 @@ pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) ->
         cursor += could as u32;
 
         prev = w[0];
+        prev2_digit = prev_digit;
+        prev_digit = digit[0];
+        prev_sep = sep[0];
         for k in 0..(PROBE_WIN - 1) {
             w[k] = w[k + 1];
+            digit[k] = digit[k + 1];
+            sep[k] = sep[k + 1];
         }
-        w[PROBE_WIN - 1] = at(b, i + PROBE_WIN);
-        for d in 0..(CODE_N - 1) {
-            codes[d] = codes[d + 1];
-        }
-        codes[CODE_N - 1] = is_code(win_pack3(w, CODE_HI));
+        let c = at(b, i + PROBE_WIN);
+        w[PROBE_WIN - 1] = c;
+        digit[PROBE_WIN - 1] = is_digit(c);
+        sep[PROBE_WIN - 1] = is_sep(c);
     }
     assert(cursor == m, "body has more currency-figure starts than the scan admits");
+
+    // Settled before the figure count, so a body that names no currency says so rather than
+    // reporting the empty witness that follows from it.
+    let currency = settle_currency(named);
+    assert(currency != 0, "body does not name exactly one currency");
+    assert(n != 0, "body carries no currency figure");
 
     // The parse, at those offsets only, against the witness in the same lockstep. Every offset the
     // parse would accept is probed here, so a figure the witness omits is still found and still
@@ -987,7 +1024,7 @@ pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) ->
     for j in 0..MAX_PROBES {
         let live = j < m;
         let start = if live { probes[j] } else { 0 };
-        let (hit, c) = scan_candidate(body, start);
+        let (hit, c) = scan_candidate(body, start, currency);
         let real = hit & live;
         let slot = if taken < MAX_CANDIDATES { taken } else { 0 };
         // Named before the lockstep, so a body that simply carries too many figures says so
@@ -1050,13 +1087,14 @@ pub fn classify(body: BoundedVec<u8, BODY_MAX_LEN>, witness: ClassifyWitness) ->
 mod tests {
     use crate::{BODY_MAX_LEN, MAX_CANDIDATES};
     use super::{
-        Candidate, classify, ClassifyWitness, features, MAX_PROBES, Picked, scan_candidate, score,
-        WEIGHTS,
+        Candidate, classify, ClassifyWitness, document_currency, features, MAX_PROBES, Picked,
+        scan_candidate, score, WEIGHTS,
     };
     use poseidon::poseidon2::Poseidon2;
 
     global GBP: Field = 0x474250;
     global USD: Field = 0x555344;
+    global EUR: Field = 0x455552;
     global POUND: u8 = 0xa3;
 
     fn weights_hash() -> Field {
@@ -1091,15 +1129,17 @@ mod tests {
         )
     }
 
-    /// The candidates at `offsets`, and what the model scores each of them.
+    /// The candidates at `offsets`, and what the model scores each of them. The currency is passed
+    /// rather than read off the body, so a constrained test does not pay for a body-length pass.
     fn scored<let N: u32>(
         body: BoundedVec<u8, BODY_MAX_LEN>,
         offsets: [u32; N],
+        currency: Field,
     ) -> ([Candidate; MAX_CANDIDATES], [i32; N]) {
         let mut list: [Candidate; MAX_CANDIDATES] =
             [Candidate { offset: 0, minor: 0, currency: 0 }; MAX_CANDIDATES];
         for j in 0..N {
-            let (hit, c) = scan_candidate(body, offsets[j]);
+            let (hit, c) = scan_candidate(body, offsets[j], currency);
             assert(hit, "offset is not a currency figure");
             list[j] = c;
         }
@@ -1149,7 +1189,7 @@ mod tests {
         b
     }
 
-    global INVOICE_OFFSETS: [u32; 9] = [220, 277, 328, 383, 426, 472, 542, 697, 913];
+    global INVOICE_OFFSETS: [u32; 9] = [221, 278, 329, 384, 427, 473, 543, 698, 914];
 
     #[test]
     fn invoice_body_is_the_vector() {
@@ -1171,8 +1211,8 @@ mod tests {
         assert(p.amount != 63400, "picked the subtotal");
         assert(p.amount != 12680, "picked the tax");
         assert_eq(p.currency, GBP);
-        // 12.70 for the emphasised "Total due" row against 1.60 for a bare line item.
-        assert_eq(p.margin, 1110);
+        // 14.70 for the emphasised "Total due" row against 1.60 for a bare line item.
+        assert_eq(p.margin, 1310);
         assert(p.reference != 0, "reference TC-2026-04417 not found");
     }
 
@@ -1202,9 +1242,9 @@ mod tests {
     #[test]
     fn invoice_features_match_the_reference() {
         let body = invoice();
-        let (list, scores) = scored(body, INVOICE_OFFSETS);
+        let (list, scores) = scored(body, INVOICE_OFFSETS, GBP);
         let minors: [Field; 9] = [42900, 16500, 1600, 2400, 63400, 12680, 76080, 76080, 76080];
-        let expect: [i32; 9] = [160, 160, 160, 160, -120, -260, 1270, 1220, 1220];
+        let expect: [i32; 9] = [160, 160, 160, 160, -120, -260, 1470, 1420, 1420];
         for j in 0..9 {
             assert_eq(list[j].minor, minors[j]);
             assert_eq(list[j].currency, GBP);
@@ -1227,7 +1267,7 @@ mod tests {
     /// Dropping a figure from the witness is not a shorter scan, it is an invalid one.
     #[test(should_fail_with = "candidate offsets are not every currency figure")]
     unconstrained fn a_hidden_figure_has_no_witness() {
-        let _ = picked(invoice(), [220, 277, 328, 383, 426, 472, 542, 697]);
+        let _ = picked(invoice(), [221, 278, 329, 384, 427, 473, 543, 698]);
     }
 
     /// More figures than `MAX_CANDIDATES` is unprovable, not scored over a truncated set, and it
@@ -1240,41 +1280,41 @@ mod tests {
         }
         let mut list: [u32; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
         for j in 0..MAX_CANDIDATES {
-            list[j] = j * 6;
+            list[j] = j * 6 + 1;
         }
         let _ = picked(body, list);
     }
 
-    /// A full set of trailing-code figures still has a witness.
+    /// A body of dates and figures still has a witness.
     ///
-    /// The code form probes about twice per figure — the digit after the decimal point sits inside
-    /// the NEXT figure's code window — so `MAX_PROBES` has to clear `2 * MAX_CANDIDATES` for the
-    /// figure count to be the bound that binds. The symbol form probes once per figure, so the
-    /// bound test above would not catch it if it stopped clearing.
+    /// A date is the near miss the probe sweep cannot tell from a figure without parsing it, so
+    /// `MAX_PROBES` has to carry one per figure on top of the figures themselves. The three real
+    /// invoices in the extension's corpus probe 15, 6 and 7 offsets against 15, 3 and 7 figures.
     #[test]
-    unconstrained fn a_full_set_of_code_form_figures_is_provable() {
+    unconstrained fn dates_do_not_crowd_out_the_figures() {
         let mut body: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        body.extend_from_array("$".as_bytes());
         for _ in 0..MAX_CANDIDATES {
-            body.extend_from_array("12.34 GBP, ".as_bytes());
+            body.extend_from_array("02.08.2026 12.34 ".as_bytes());
         }
         let mut list: [u32; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
         for j in 0..MAX_CANDIDATES {
-            list[j] = j * 11;
+            list[j] = j * 17 + 12;
         }
         let _ = picked(body, list);
     }
 
     /// More possible starts than `MAX_PROBES` is unprovable the same way more figures than
-    /// `MAX_CANDIDATES` is. `$0 ` is a start the parse then refuses, so this body carries one
-    /// figure and `MAX_PROBES + 1` starts.
+    /// `MAX_CANDIDATES` is. `1.234 ` is a start the parse then refuses, because the digit behind
+    /// the two decimals puts the match inside a longer number.
     #[test(should_fail_with = "body has more currency-figure starts than the scan admits")]
     unconstrained fn too_many_starts_has_no_witness() {
         let mut body: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
         for _ in 0..(MAX_PROBES + 1) {
-            body.extend_from_array("$0 ".as_bytes());
+            body.extend_from_array("1.234 ".as_bytes());
         }
         body.extend_from_array("$5.00".as_bytes());
-        let _ = picked(body, [(MAX_PROBES + 1) * 3]);
+        let _ = picked(body, [(MAX_PROBES + 1) * 6 + 1]);
     }
 
     #[test(should_fail_with = "classifier weights hash mismatch")]
@@ -1288,9 +1328,48 @@ mod tests {
         );
     }
 
+    /// The one currency the body names, however it names it. Nothing else is a candidate's
+    /// currency, so a figure carrying no mark of its own still knows what it is denominated in.
+    #[test]
+    unconstrained fn the_document_names_the_currency() {
+        assert_eq(document_currency(text("Total due 49.99 EUR")), EUR);
+        assert_eq(document_currency(text("Unit Price $ Amount $")), USD);
+        // Codes sit on a word boundary, so a word that merely contains one names nothing.
+        assert_eq(document_currency(text("EURO rates and $12.00")), USD);
+        // More or less than one is no currency, and `classify` is what refuses the body for it.
+        assert_eq(document_currency(text("10.00 or 12.00")), 0);
+        assert_eq(document_currency(text("$10.00 or 12.00 EUR")), 0);
+    }
+
+    /// Two currencies make every sum below meaningless, so the body has no witness rather than a
+    /// candidate set that adds pounds to dollars.
+    #[test(should_fail_with = "body does not name exactly one currency")]
+    unconstrained fn two_currencies_have_no_witness() {
+        let mut body: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+        body.extend_from_array("Total ".as_bytes());
+        body.push(POUND);
+        body.extend_from_array("10.00 or $12.00".as_bytes());
+        let _ = picked(body, [7]);
+    }
+
+    #[test(should_fail_with = "body does not name exactly one currency")]
+    unconstrained fn a_body_naming_no_currency_has_no_witness() {
+        let _ = picked(text("Total 10.00"), [6]);
+    }
+
+    /// A figure carrying no mark of its own is still a figure. This is the ordinary shape of an
+    /// invoice's totals block: the currency is declared once and every figure under it is bare.
+    #[test]
+    fn a_bare_figure_is_a_figure() {
+        let (list, _) = scored(text("Amount due 2,231.46 Subtotal 1,859.55"), [11, 29], GBP);
+        assert_eq(list[0].minor, 223146);
+        assert_eq(list[1].minor, 185955);
+        assert_eq(list[1].currency, GBP);
+    }
+
     #[test]
     fn a_trailing_code_is_a_figure() {
-        let (list, _) = scored(text("Total due 1,234.56 USD today"), [10]);
+        let (list, _) = scored(text("Total due 1,234.56 USD today"), [10], USD);
         assert_eq(list[0].minor, 123456);
         assert_eq(list[0].currency, USD);
     }
@@ -1301,36 +1380,39 @@ mod tests {
     fn a_figure_starts_only_at_its_own_front() {
         let body = text("Total due 1,234.56 USD today");
         for k in 11..17 {
-            let (hit, _) = scan_candidate(body, k);
+            let (hit, _) = scan_candidate(body, k, USD);
             assert(!hit, "a figure started inside another");
         }
     }
 
+    /// Two decimals behind a separator is the whole shape, so a run without them is no figure and
+    /// a date is not one either: `12.04.2026` offers `12.04` and the `.2` behind it refuses it.
     #[test]
-    fn a_bare_number_is_not_a_figure() {
+    fn an_integer_and_a_date_are_not_figures() {
         let body = text("Invoice no. 12345 dated 12.04.2026");
         for k in 0..34 {
-            let (hit, _) = scan_candidate(body, k);
-            assert(!hit, "a plain number scored as currency");
+            let (hit, _) = scan_candidate(body, k, GBP);
+            assert(!hit, "a number with no decimals scored as a figure");
         }
     }
 
     /// Shapes the invoice vector does not carry, each checked against the reference's own output:
-    /// thousands grouping, a comma decimal behind a trailing code, and a spaced symbol.
+    /// both thousands conventions, and a symbol the figure does not touch.
     #[test]
     unconstrained fn awkward_numbers_match_the_reference() {
         let mut grouped: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
         grouped.extend_from_array("Grand Total: ".as_bytes());
         grouped.push(POUND);
         grouped.extend_from_array("1,234.56 due".as_bytes());
-        let g = picked(grouped, [13]);
+        let g = picked(grouped, [14]);
         assert_eq(g.amount, 123456);
         assert_eq(g.currency, GBP);
         assert_eq(g.margin, 700);
 
-        // The comma is the decimal point here, and the figure starts inside the digit run.
-        let c = picked(text("Amount due 1.234,56 USD now"), [13]);
-        assert_eq(c.amount, 23456);
+        // The last separator is the decimal point, so the dots here group and the comma divides.
+        // Reading the comma alone would call this 234.56, a thousandfold error.
+        let c = picked(text("Amount due 1.234,56 USD now"), [11]);
+        assert_eq(c.amount, 123456);
         assert_eq(c.currency, USD);
         assert_eq(c.margin, 700);
 
@@ -1338,7 +1420,7 @@ mod tests {
         spaced.extend_from_array("Balance due ".as_bytes());
         spaced.push(POUND);
         spaced.extend_from_array(" 89.50 today".as_bytes());
-        let s = picked(spaced, [12]);
+        let s = picked(spaced, [14]);
         assert_eq(s.amount, 8950);
         assert_eq(s.margin, 700);
     }
@@ -1351,23 +1433,26 @@ mod tests {
             text(
                 "<div style=\"font-size:28px\">Total due $100.00</div> subtotal $40.00 tax $60.00",
             ),
-            [38, 61, 72],
+            [39, 62, 73],
+            USD,
         );
-        assert_eq(small, [960, -120, -260]);
+        assert_eq(small, [1160, -120, -260]);
 
         let (_, large) = scored(
             text(
                 "<div style=\"font-size: 38px\">Total due $100.00</div> subtotal $40.00 tax $60.00",
             ),
-            [39, 62, 73],
+            [40, 63, 74],
+            USD,
         );
-        assert_eq(large, [1010, -70, -210]);
+        assert_eq(large, [1210, -70, -210]);
 
         let (_, mixed) = scored(
             text("<b>Total due</b> $12.00 and font-size:1.5em $9.00"),
-            [17, 44],
+            [18, 45],
+            USD,
         );
-        assert_eq(mixed, [750, 630]);
+        assert_eq(mixed, [750, 210]);
     }
 
     /// A reference needs the keyword, the separator and a digit in the token. The token class
@@ -1382,13 +1467,13 @@ mod tests {
         slashed.extend_from_array("200.00 subtotal ".as_bytes());
         slashed.push(POUND);
         slashed.extend_from_array("800.00".as_bytes());
-        let p = picked(slashed, [34, 48, 65]);
+        let p = picked(slashed, [35, 49, 66]);
         assert_eq(p.amount, 100000);
         assert_eq(p.currency, GBP);
-        assert_eq(p.margin, 1080);
+        assert_eq(p.margin, 1280);
         assert(p.reference != 0, "INV-2026/77 is a reference");
 
-        let wordy = picked(text("Invoice #NOTANUMBER total due $12.00"), [30]);
+        let wordy = picked(text("Invoice #NOTANUMBER total due $12.00"), [31]);
         assert_eq(wordy.reference, 0);
     }
 }
