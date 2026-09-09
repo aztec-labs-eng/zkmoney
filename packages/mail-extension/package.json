@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:browser": "playwright test",
-    "test:prove": "PROVE=1 vitest run --testTimeout=1800000 test/tree"
+    "test:prove": "PROVE=1 vitest run --testTimeout=1800000 test/tree",
+    "e2e": "E2E=1 vitest run --testTimeout=5400000 test/e2e"
   },
   "dependencies": {
     "@obsidion/mail-core": "workspace:*",
