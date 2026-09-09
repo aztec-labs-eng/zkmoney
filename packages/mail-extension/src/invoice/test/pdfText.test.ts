@@ -203,6 +203,59 @@ describe("line structure from the text matrix", () => {
   })
 })
 
+/*
+ * Producers that place every glyph themselves, which is what a page laid out by a browser engine
+ * looks like. Every letter arrives behind its own move, so a move alone cannot mean a space: the
+ * page reads as `T a x   I n v o i c e` and a figure spelt `2,2 3 1.4 6` stops being a figure.
+ * What separates a word gap from the next letter is the width of the letter before it.
+ */
+describe("a producer that positions every glyph", () => {
+  // Half an em per glyph, in the 1/2048 glyph space this producer's font matrix declares.
+  const TYPE3 =
+    "<< /Type /Font /Subtype /Type3 /FirstChar 1 /Widths [1024 1024 1024 1024] " +
+    "/FontMatrix [0.00048828125 0 0 -0.00048828125 0 0] " +
+    "/Encoding << /Differences [1 /uni0054 /uni0061 /uni0078 /space] >> >>"
+
+  const glyphs = (moves: [number, string][]): string =>
+    moves.map(([dx, code]) => `${dx} 0 Td <${code}> Tj`).join(" ")
+
+  it("does not read one glyph advance as a space", async () => {
+    // 12 units at 24pt is exactly half an em, which is what each of these glyphs is wide.
+    const content = `BT /F1 24 Tf 1 0 0 1 40 700 Tm <01> Tj ${glyphs([
+      [12, "02"],
+      [12, "03"],
+    ])} ET`
+    expect((await read(pdf(content, TYPE3))).trim()).toBe("Tax")
+  })
+
+  it("still reads a real gap between two cells as a space", async () => {
+    const content = `BT /F1 24 Tf 1 0 0 1 40 700 Tm <01> Tj ${glyphs([[60, "01"]])} ET`
+    expect((await read(pdf(content, TYPE3))).trim()).toBe("T T")
+  })
+
+  // A composite font keeps its widths on its descendant, against the CID rather than the code.
+  it("takes the widths of a composite font from its descendant", async () => {
+    const cmap =
+      "begincmap\n1 beginbfchar\n<0001> <0054>\nendbfchar\n" +
+      "1 beginbfrange\n<0002> <0003> <0061>\nendbfrange\nendcmap\n"
+    const bytes = build([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+      stream("", "BT /F1 20 Tf 1 0 0 1 40 700 Tm <0001> Tj 10 0 Td <0002> Tj 10 0 Td <0003> Tj ET"),
+      "<< /Type /Font /Subtype /Type0 /Encoding /Identity-H /DescendantFonts [7 0 R] " +
+        "/ToUnicode 6 0 R >>",
+      stream("", cmap),
+      "<< /Type /Font /Subtype /CIDFontType2 /DW 1000 /W [1 [500 500 500]] >>",
+    ])
+    expect((await read(bytes)).trim()).toBe("Tab")
+  })
+
+  it("reads a kern smaller than a word gap as no gap at all", async () => {
+    expect((await read(pdf("BT /F1 12 Tf [(To)-80(tal)] TJ ET"))).trim()).toBe("Total")
+  })
+})
+
 describe("content a tokeniser can trip over", () => {
   // Tagged PDFs wrap every paragraph in one of these, and reading `<</MCID 0>>` as a hex string
   // pushes bytes that are not text onto the operand stack.
