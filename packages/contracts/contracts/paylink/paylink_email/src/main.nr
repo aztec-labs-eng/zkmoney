@@ -18,16 +18,27 @@ pub contract PaylinkEmail {
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name).
     // VKEY_SIZE stays 115 after the circuit change (measured: VK length unchanged).
     global VKEY_SIZE: u32 = 115;
+    // PROOF_SIZE is independent of how many public inputs a circuit exposes: bb carries those
+    // beside the proof, not inside it. Measured on bb 5.2.0-nightly.20260807 at verifier_target
+    // noir-recursive, 458 fields at every count from 1 to 20; the no-zk target is 410, so this
+    // constant tracks the target, not the circuit.
     global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
+
+    // How far behind the L2 head an invoice proof's `now` may sit. The proof asserts the DKIM
+    // signature had not expired at that instant; bounding it is what stops a months-old invoice
+    // funding a fresh escrow.
+    global INVOICE_PROOF_MAX_AGE: u64 = 86400;
 
     use std::verify_proof_with_type;
 
     use aztec::public_checks::privately_check_timestamp;
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
-        execute_claim, execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data,
-        PaylinkNote, transfer,
+        assert_invoice_funding, assert_tier_admits, consume_invoice, execute_claim,
+        execute_claim_to_l1, execute_refund, get_note_and_unpack_data, invoice_public_inputs,
+        InvoiceProof, pack_data, PaylinkNote, ROLE_IDENTITY, ROLE_INVOICE, TIER_EMAIL, TIER_INVOICE,
+        transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -49,8 +60,8 @@ pub contract PaylinkEmail {
     #[external("private")]
     fn deposit(
         amount: u128,
+        proof_registry: AztecAddress,
         oidc_key_registry: AztecAddress,
-        vkey_hash: Field,
         emailhash: Field,
         from_claimable: u64,
         until_claimable: u64,
@@ -58,6 +69,7 @@ pub contract PaylinkEmail {
         sender: AztecAddress,
     ) {
         assert(!sender.is_zero(), "sender required");
+        assert(!proof_registry.is_zero(), "proof registry required");
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
@@ -65,13 +77,98 @@ pub contract PaylinkEmail {
             hash: emailhash,
             sender_hash,
             data,
+            proof_registry,
             oidc_key_registry,
-            vkey_hash,
+            tier: TIER_EMAIL,
             token_address,
         };
 
         // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
         // holding the link can discover the note without registering the depositor as a sender.
+        self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
+            MessageDelivery::onchain_constrained().with_sender(self.address),
+        );
+
+        transfer(sender, self.address, amount, token_address, self.context);
+
+        mark_as_initialized_from_private_initializer(self.context, false);
+    }
+
+    /// Fund an escrow from a DKIM-signed invoice. The invoice proof is verified here, at pay time;
+    /// the payee's identity proof is verified at claim time by `claim`. One note carries both
+    /// because it names a tier rather than a circuit, and the tier defines a slot for each.
+    ///
+    /// The proof's public inputs are the zkEmail circuit's, in its order. What this enforces:
+    /// the invoice was signed by a domain organizationally aligned with its From address (the
+    /// circuit), the signing key is one TIER_INVOICE admits at ROLE_INVOICE, the escrow holds
+    /// exactly the invoiced total in the settlement token's base units, the signature had not
+    /// expired within `INVOICE_PROOF_MAX_AGE` of the L2 head, and the invoice has not already
+    /// funded an escrow.
+    ///
+    /// What it does NOT enforce, both open: that `emailhash` is a mailbox at
+    /// `invoice.payee_domain_hash` — the note commits to a full mailbox and the proof to a domain,
+    /// and no circuit here relates them, so the payer chooses who claims; and that
+    /// `invoice.iban_hash` is the account the escrow's recipient actually feeds. The invoice proof
+    /// publishes the hash so a ROLE_PAYOUT proof can be held against it, but nothing verifies one
+    /// here yet. See docs/proposals/paylink-proof-tiers.md.
+    #[external("private")]
+    fn deposit_with_invoice(
+        amount: u128,
+        proof_registry: AztecAddress,
+        oidc_key_registry: AztecAddress,
+        emailhash: Field,
+        from_claimable: u64,
+        until_claimable: u64,
+        token_address: AztecAddress,
+        sender: AztecAddress,
+        invoice_vkey: [Field; VKEY_SIZE],
+        invoice_proof: [Field; PROOF_SIZE],
+        invoice_vkey_hash: Field,
+        invoice: InvoiceProof,
+    ) {
+        assert(!sender.is_zero(), "sender required");
+        assert(!proof_registry.is_zero(), "proof registry required");
+
+        privately_check_timestamp(Comparator.GTE, invoice.now, self.context);
+        privately_check_timestamp(
+            Comparator.LTE,
+            invoice.now + INVOICE_PROOF_MAX_AGE,
+            self.context,
+        );
+
+        verify_proof_with_type(
+            invoice_vkey,
+            invoice_proof,
+            invoice_public_inputs(invoice),
+            invoice_vkey_hash,
+            HONK_IDENTIFIER,
+        );
+
+        assert_invoice_funding(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE,
+            invoice_vkey_hash,
+            token_address,
+            amount,
+            invoice.amount,
+            self.context,
+        );
+        consume_invoice(proof_registry, invoice.nullifier, self.context);
+
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
+        let data = pack_data(amount, from_claimable, until_claimable);
+
+        let paylink_email_note = PaylinkNote {
+            hash: emailhash,
+            sender_hash,
+            data,
+            proof_registry,
+            oidc_key_registry,
+            tier: TIER_INVOICE,
+            token_address,
+        };
+
         self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
@@ -90,8 +187,9 @@ pub contract PaylinkEmail {
     /// Public outputs from the proof (7 fields, h_iss appended at index 6):
     ///   [caller, email_hash, pre_email_hash, aud_hash, iat_as_field, jwk_id, h_iss]
     ///
-    /// The vkey hash and registry address are read from the per-paylink binding set at deposit, so
-    /// a claimer cannot substitute a different circuit or a malicious registry.
+    /// The claimer supplies the verification key its proof was made against; the note supplies the
+    /// tier and the registries. A supplied key the tier does not admit at ROLE_IDENTITY reverts the
+    /// transaction, so substituting a circuit fails and a malicious registry cannot be named.
     ///
     /// `recipient` is the payout target AND the proof binding: the zkJWT proof's `caller` public
     /// input is verified as `recipient`, so a proof cannot be replayed for a different address.
@@ -104,6 +202,7 @@ pub contract PaylinkEmail {
     fn claim(
         zkjwt_vkey: [Field; VKEY_SIZE],
         zkjwt_proof: [Field; PROOF_SIZE],
+        zkjwt_vkey_hash: Field,
         email_hash: Field,
         pre_email_hash: Field,
         aud_hash: Field,
@@ -122,13 +221,20 @@ pub contract PaylinkEmail {
             self.storage.paylink_email_note.get_storage_slot(),
         );
 
-        // Recursively verify the zkJWT proof against the vkey this paylink was bound to at deposit.
         verify_proof_with_type(
             zkjwt_vkey,
             zkjwt_proof,
             [recipient.to_field(), email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
-            note.vkey_hash,
+            zkjwt_vkey_hash,
             HONK_IDENTIFIER,
+        );
+
+        assert_tier_admits(
+            note.proof_registry,
+            note.tier,
+            ROLE_IDENTITY,
+            zkjwt_vkey_hash,
+            self.context,
         );
 
         execute_claim(
@@ -158,6 +264,7 @@ pub contract PaylinkEmail {
     fn claim_to_l1(
         zkjwt_vkey: [Field; VKEY_SIZE],
         zkjwt_proof: [Field; PROOF_SIZE],
+        zkjwt_vkey_hash: Field,
         email_hash: Field,
         pre_email_hash: Field,
         aud_hash: Field,
@@ -181,8 +288,16 @@ pub contract PaylinkEmail {
             zkjwt_vkey,
             zkjwt_proof,
             [l1_recipient.to_field(), email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
-            note.vkey_hash,
+            zkjwt_vkey_hash,
             HONK_IDENTIFIER,
+        );
+
+        assert_tier_admits(
+            note.proof_registry,
+            note.tier,
+            ROLE_IDENTITY,
+            zkjwt_vkey_hash,
+            self.context,
         );
 
         execute_claim_to_l1(

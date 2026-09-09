@@ -1,0 +1,62 @@
+[
+  {
+    "name": "relaxed-relaxed",
+    "pins": "the ordinary path: relaxed header and body canonicalisation",
+    "ok": true,
+    "reason": "verified"
+  },
+  {
+    "name": "relaxed-simple",
+    "pins": "simple body canonicalisation, where trailing whitespace inside a line is signed",
+    "ok": true,
+    "reason": "verified"
+  },
+  {
+    "name": "repeated-header-once-in-h",
+    "pins": "bottom-up consumption: two Received fields, h= names it once, the LAST one is signed",
+    "ok": true,
+    "reason": "verified"
+  },
+  {
+    "name": "absent-header-in-h",
+    "pins": "a name in h= with no instance in the message contributes nothing, not an empty field",
+    "ok": true,
+    "reason": "verified"
+  },
+  {
+    "name": "two-signatures",
+    "pins": "b= is emptied on the signature being verified, not on the first DKIM-Signature field",
+    "ok": true,
+    "reason": "verified"
+  },
+  {
+    "name": "folded-header",
+    "pins": "a value folded across three lines canonicalises to one line under relaxed",
+    "ok": true,
+    "reason": "verified"
+  },
+  {
+    "name": "l-tag",
+    "pins": "an l= body-length limit is rejected outright, since it lets content be appended after signing",
+    "ok": false,
+    "reason": "l= tag rejected"
+  },
+  {
+    "name": "expired-x",
+    "pins": "x= in the past fails before the body is ever hashed",
+    "ok": false,
+    "reason": "signature expired"
+  },
+  {
+    "name": "subdomain-alignment",
+    "pins": "d= on a subdomain of the From domain is organizationally aligned",
+    "ok": true,
+    "reason": "verified"
+  },
+  {
+    "name": "invoice-nine-figures",
+    "pins": "nine currency figures, one payable total: 760.80 by label, repetition and subtotal + tax",
+    "ok": true,
+    "reason": "verified"
+  }
+]

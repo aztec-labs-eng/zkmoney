@@ -1,0 +1,27 @@
+{
+  "name": "@obsidion/mail-core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "fetch-psl": "node scripts/fetch-psl.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.6",
+    "typescript": "5.7.3",
+    "vitest": "^3.0.0"
+  },
+  "peerDependencies": {
+    "typescript": "5.7.3"
+  },
+  "engines": {
+    "node": ">=20.10.0"
+  }
+}

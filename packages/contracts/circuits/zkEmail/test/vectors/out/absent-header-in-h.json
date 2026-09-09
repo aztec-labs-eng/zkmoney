@@ -1,0 +1,92 @@
+{
+  "name": "absent-header-in-h",
+  "pins": "a name in h= with no instance in the message contributes nothing, not an empty field",
+  "fromDomain": "telcom.example",
+  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOnJlcGx5LXRvOnJlcGx5LXRvOyBiaD1NdG15amgwUnNRZzlSUzM1UlFSQTF2azF0N1JGR2JmKzZVQy93Mk0rNlFBPTsgYj1DSkVkNi9iSnhLVk92UnhlcEkyM3Qvc2U1VnRZVDBTTVlTbFZsV1hpL0xZYnVYcWxITUJYdzBzekZPbzFxQWJYWDIrL2pwRXBpdnBxbzRLQjQwQ1hZYzB1aFdxaGFWbmFueWJNbzBkOHhPdnFjQ0FyOTE0QTZkd0NxVHFFSjhTd2REeG9pcm5MRWk1THowR2ZKWndHTkFoZm04RXNrWm9JSXVyN3lQMzZwRVV4cFRZclMrYXhhMCtDUHBpWkEwaVcrK21sUE9IMFY3aWsxSTZtOTdOSTVMMXBuVWRGN0ZlNkZYNDdJZ1A5UXlIZzJmQnc5dEdVcXdFMGNyUFl4eXFXdUJmSi9oaEg1MFJvNlVyOVQxR1ZYWGZkN1pObkpEeC8rYXRRa2Z1MHFhN2dZOU9mZlR2UytyWkdDWjduUmlmb0ZmSm1ETVBrQlBEUE81bTRwdXZrSmc9PQ0KRnJvbTogVGVsY29tIEJpbGxpbmcgPGJpbGxpbmdAdGVsY29tLmV4YW1wbGU+DQpUbzogYWNjb3VudHNAYnV5ZXIuZXhhbXBsZQ0KU3ViamVjdDogTWFyY2ggc3RhdGVtZW50DQpEYXRlOiBUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQoNCllvdXIgTWFyY2ggc3RhdGVtZW50IGlzIGF0dGFjaGVkLg0KVGVsY29tIEx0ZA0K",
+  "signatures": [
+    {
+      "index": 0,
+      "signingDomain": "telcom.example",
+      "selector": "s2026",
+      "headerCanon": "relaxed",
+      "bodyCanon": "relaxed",
+      "signedHeaders": "ZnJvbTpUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOnJlcGx5LXRvOnJlcGx5LXRvOyBiaD1NdG15amgwUnNRZzlSUzM1UlFSQTF2azF0N1JGR2JmKzZVQy93Mk0rNlFBPTsgYj0=",
+      "signature": "CJEd6/bJxKVOvRxepI23t/se5VtYT0SMYSlVlWXi/LYbuXqlHMBXw0szFOo1qAbXX2+/jpEpivpqo4KB40CXYc0uhWqhaVnanybMo0d8xOvqcCAr914A6dwCqTqEJ8SwdDxoirnLEi5Lz0GfJZwGNAhfm8EskZoIIur7yP36pEUxpTYrS+axa0+CPpiZA0iW++mlPOH0V7ik1I6m97NI5L1pnUdF7Fe6FX47IgP9QyHg2fBw9tGUqwE0crPYxyqWuBfJ/hhH50Ro6Ur9T1GVXXfd7ZNnJDx/+atQkfu0qa7gY9OffTvS+rZGCZ7nRifoFfJmDMPkBPDPO5m4puvkJg==",
+      "signatureLimbs": [
+        "0xf2660cc3e404f0cf3b99b8a6ebe426",
+        "0xd39f7d3bd2fab646099ee74627e815",
+        "0x9367243c7ff9ab5091fbb4a9aee063",
+        "0x1847e74468e94afd4f51955d77dded",
+        "0xd194ab013472b3d8c72a96b817c9fe",
+        "0x57ba157e3b2203fd4321e0d9f070f6",
+        "0xb8a4d48ea6f7b348e4bd699d4745ec",
+        "0x4f823e9899034896fbe9a53ce1f457",
+        "0xeafbc8fdfaa44531a5362b4be6b16b",
+        "0x419f259c0634085f9bc12c919a0822",
+        "0x3a8427c4b0743c688ab9cb122e4bcf",
+        "0x477cc4ebea70202bf75e00e9dc02a9",
+        "0x409761cd2e856aa16959da9f26cca3",
+        "0x6d75f6fbf8e91298afa6aa38281e3",
+        "0xb61bb97aa51cc057c34b3314ea35a8",
+        "0xfb1ee55b584f448c6129559565e2fc",
+        "0x911debf6c9c4a54ebd1c5ea48db7b7",
+        "0x8"
+      ],
+      "bodyHash": "Mtmyjh0RsQg9RS35RQRA1vk1t7RFGbf+6UC/w2M+6QA=",
+      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpUZWxjb20gTHRkDQo="
+    }
+  ],
+  "publicKey": {
+    "e": 65537,
+    "modulusLimbs": [
+      "0x3334c155afd896fdb8c0279b757a67",
+      "0x8eca3596afd4b363ebafb537c7ffd9",
+      "0x3d06add76e70eae12cb5e02d595b73",
+      "0xbed5759c212867e54d00036851553d",
+      "0x726a11c12890ab602585d349de4e99",
+      "0x52423132f199cb492112cc53dee223",
+      "0x5a4dfe8ccd01835ef76f99d377ec1c",
+      "0x20789ab4e87775f7dbe55f1f765c6b",
+      "0x7ac1458da7941497638511e9156390",
+      "0xe46e8b93cb20975303a3d97d5157ae",
+      "0xeff4ebe8e5a3cc858e5eefaa4cb40b",
+      "0xacf8bdc36bf35bf935926a853f72d7",
+      "0xb4349641a5588dd8bd2e9318444ad3",
+      "0x5cf527d449ac8c35f8a902221d1879",
+      "0xf5a45f22b19278aa731b4510c2ea23",
+      "0xd34f8f60e858cf03bbf3cc8d3ef0b6",
+      "0x478ca1adfa6c9f4f09e08142a31f02",
+      "0xd0"
+    ],
+    "redcLimbs": [
+      "0xe0a0e25179b86d5eada8a873751723",
+      "0x3acbe26530b96f2a683d2e47cfe34e",
+      "0x6b7c3d256b7d267f73444e28867ed1",
+      "0xf09d79e00c0691150078df7d5a26b0",
+      "0xbb9112324c045d126ca9b91009fd8f",
+      "0xff9d40ebaac97290c0b1a3f691d60b",
+      "0xebd9d1f21b2e07af71137cac9a24c1",
+      "0x5ad4626794db1a2f29f7b8c4c8b0fd",
+      "0xe7f4ce88da1758b4d61c99e33ae10f",
+      "0xc5ab747cd976c6850560fc3533a3eb",
+      "0x6c7b13d0d9b00b6aa3f4043650bdfb",
+      "0x7c5a1e49a645c1a9f77c938276c852",
+      "0xf0f4a8f1e64adf19d97c106f57afb",
+      "0x7950a5102ee0469b430c99bb8a7180",
+      "0xfaff009339df6a7471274716f403b4",
+      "0x9ff2028cef03a5053dbe5001abd29b",
+      "0xdd23ce941224119a2f5b9e0acc9ea8",
+      "0x4ea9"
+    ],
+    "spki": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0EeMoa36bJ9PCeCBQqMfAtNPj2DoWM8Du/PMjT7wtvWkXyKxkniqcxtFEMLqI1z1J9RJrIw1+KkCIh0YebQ0lkGlWI3YvS6TGERK06z4vcNr81v5NZJqhT9y1+/06+jlo8yFjl7vqky0C+Rui5PLIJdTA6PZfVFXrnrBRY2nlBSXY4UR6RVjkCB4mrTod3X32+VfH3Zca1pN/ozNAYNe92+Z03fsHFJCMTLxmctJIRLMU97iI3JqEcEokKtgJYXTSd5Omb7VdZwhKGflTQADaFFVPT0GrdducOrhLLXgLVlbc47KNZav1LNj66+1N8f/2TM0wVWv2Jb9uMAnm3V6ZwIDAQAB"
+  },
+  "oracle": {
+    "repair": null,
+    "aligned": true,
+    "signingDomain": "telcom.example",
+    "selector": "s2026",
+    "ok": true,
+    "reason": "verified"
+  },
+  "classify": null
+}

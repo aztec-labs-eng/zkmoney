@@ -1,0 +1,92 @@
+{
+  "name": "expired-x",
+  "pins": "x= in the past fails before the body is ever hashed",
+  "fromDomain": "telcom.example",
+  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNjk5OTk2NDAwOyB4PTE3MDAwMDAwMDA7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPU10bXlqaDBSc1FnOVJTMzVSUVJBMXZrMXQ3UkZHYmYrNlVDL3cyTSs2UUE9OyBiPVdEZ21KQ05SQmk0dHJLelk5bEIyNlVBdkVRN3NkUy9MblpKc0tkMDM4YjVVc0NHcWUzeFdrWXN4NU42U2RzSU96M2Y5RWtMcTl6S2l5UUpUdWFiRGpBMll3MWNKdVN1cHdwdW9qeFV1bHpkVVVhdjZRem9YTTc2azlwc1NlZmdSc09PNmZzWHZwVEtrYXFpeUV5b09PYWpBbGFJQndYQ0Frd2ZTKy82cmZrb3JNWERnU0cvbDR6TGJUOWlxd0k1eWloeW84U0FMcmVDa1JYM1hvU0E4V05aOTRVRHpsRmZaeFNLNGtrOGhjZEhlcFA1TTdNemdHNjR3dWpzc1FmaEZMTWlZWWVCQ0R2UjlQSkVkNVo3RjRDVTBZZEdaejNnVlNoV09vVUdaMU03K2pzUEQvRUdOSUt1bVVSSnJwOE83eFRvck9ZanpiVHg0UWpTVUwwVk4zZz09DQpGcm9tOiBUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NClRvOiBhY2NvdW50c0BidXllci5leGFtcGxlDQpTdWJqZWN0OiBNYXJjaCBzdGF0ZW1lbnQNCkRhdGU6IFR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCg0KWW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpUZWxjb20gTHRkDQo=",
+  "signatures": [
+    {
+      "index": 0,
+      "signingDomain": "telcom.example",
+      "selector": "s2026",
+      "headerCanon": "relaxed",
+      "bodyCanon": "relaxed",
+      "signedHeaders": "ZnJvbTpUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNjk5OTk2NDAwOyB4PTE3MDAwMDAwMDA7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPU10bXlqaDBSc1FnOVJTMzVSUVJBMXZrMXQ3UkZHYmYrNlVDL3cyTSs2UUE9OyBiPQ==",
+      "signature": "WDgmJCNRBi4trKzY9lB26UAvEQ7sdS/LnZJsKd038b5UsCGqe3xWkYsx5N6SdsIOz3f9EkLq9zKiyQJTuabDjA2Yw1cJuSupwpuojxUulzdUUav6QzoXM76k9psSefgRsOO6fsXvpTKkaqiyEyoOOajAlaIBwXCAkwfS+/6rfkorMXDgSG/l4zLbT9iqwI5yihyo8SALreCkRX3XoSA8WNZ94UDzlFfZxSK4kk8hcdHepP5M7MzgG64wujssQfhFLMiYYeBCDvR9PJEd5Z7F4CU0YdGZz3gVShWOoUGZ1M7+jsPD/EGNIKumURJrp8O7xTorOYjzbTx4QjSUL0VN3g==",
+      "signatureLimbs": [
+        "0x3a2b3988f36d3c784234942f454dde",
+        "0xc3c3fc418d20aba651126ba7c3bbc5",
+        "0xd199cf78154a158ea14199d4cefe8e",
+        "0xe0420ef47d3c911de59ec5e0253461",
+        "0xcce01bae30ba3b2c41f8452cc89861",
+        "0x57d9c522b8924f2171d1dea4fe4cec",
+        "0xe0a4457dd7a1203c58d67de140f394",
+        "0x32db4fd8aac08e728a1ca8f1200bad",
+        "0x7d2fbfeab7e4a2b3170e0486fe5e3",
+        "0xa8b2132a0e39a8c095a201c1708093",
+        "0x9b1279f811b0e3ba7ec5efa532a46a",
+        "0x152e97375451abfa433a1733bea4f6",
+        "0xa6c38c0d98c35709b92ba9c29ba88f",
+        "0xc20ecf77fd1242eaf732a2c90253b9",
+        "0xbe54b021aa7b7c56918b31e4de9276",
+        "0x402f110eec752fcb9d926c29dd37f1",
+        "0x3826242351062e2dacacd8f65076e9",
+        "0x58"
+      ],
+      "bodyHash": "Mtmyjh0RsQg9RS35RQRA1vk1t7RFGbf+6UC/w2M+6QA=",
+      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpUZWxjb20gTHRkDQo="
+    }
+  ],
+  "publicKey": {
+    "e": 65537,
+    "modulusLimbs": [
+      "0x3334c155afd896fdb8c0279b757a67",
+      "0x8eca3596afd4b363ebafb537c7ffd9",
+      "0x3d06add76e70eae12cb5e02d595b73",
+      "0xbed5759c212867e54d00036851553d",
+      "0x726a11c12890ab602585d349de4e99",
+      "0x52423132f199cb492112cc53dee223",
+      "0x5a4dfe8ccd01835ef76f99d377ec1c",
+      "0x20789ab4e87775f7dbe55f1f765c6b",
+      "0x7ac1458da7941497638511e9156390",
+      "0xe46e8b93cb20975303a3d97d5157ae",
+      "0xeff4ebe8e5a3cc858e5eefaa4cb40b",
+      "0xacf8bdc36bf35bf935926a853f72d7",
+      "0xb4349641a5588dd8bd2e9318444ad3",
+      "0x5cf527d449ac8c35f8a902221d1879",
+      "0xf5a45f22b19278aa731b4510c2ea23",
+      "0xd34f8f60e858cf03bbf3cc8d3ef0b6",
+      "0x478ca1adfa6c9f4f09e08142a31f02",
+      "0xd0"
+    ],
+    "redcLimbs": [
+      "0xe0a0e25179b86d5eada8a873751723",
+      "0x3acbe26530b96f2a683d2e47cfe34e",
+      "0x6b7c3d256b7d267f73444e28867ed1",
+      "0xf09d79e00c0691150078df7d5a26b0",
+      "0xbb9112324c045d126ca9b91009fd8f",
+      "0xff9d40ebaac97290c0b1a3f691d60b",
+      "0xebd9d1f21b2e07af71137cac9a24c1",
+      "0x5ad4626794db1a2f29f7b8c4c8b0fd",
+      "0xe7f4ce88da1758b4d61c99e33ae10f",
+      "0xc5ab747cd976c6850560fc3533a3eb",
+      "0x6c7b13d0d9b00b6aa3f4043650bdfb",
+      "0x7c5a1e49a645c1a9f77c938276c852",
+      "0xf0f4a8f1e64adf19d97c106f57afb",
+      "0x7950a5102ee0469b430c99bb8a7180",
+      "0xfaff009339df6a7471274716f403b4",
+      "0x9ff2028cef03a5053dbe5001abd29b",
+      "0xdd23ce941224119a2f5b9e0acc9ea8",
+      "0x4ea9"
+    ],
+    "spki": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0EeMoa36bJ9PCeCBQqMfAtNPj2DoWM8Du/PMjT7wtvWkXyKxkniqcxtFEMLqI1z1J9RJrIw1+KkCIh0YebQ0lkGlWI3YvS6TGERK06z4vcNr81v5NZJqhT9y1+/06+jlo8yFjl7vqky0C+Rui5PLIJdTA6PZfVFXrnrBRY2nlBSXY4UR6RVjkCB4mrTod3X32+VfH3Zca1pN/ozNAYNe92+Z03fsHFJCMTLxmctJIRLMU97iI3JqEcEokKtgJYXTSd5Omb7VdZwhKGflTQADaFFVPT0GrdducOrhLLXgLVlbc47KNZav1LNj66+1N8f/2TM0wVWv2Jb9uMAnm3V6ZwIDAQAB"
+  },
+  "oracle": {
+    "repair": null,
+    "aligned": true,
+    "signingDomain": "telcom.example",
+    "selector": "s2026",
+    "ok": false,
+    "reason": "signature expired"
+  },
+  "classify": null
+}

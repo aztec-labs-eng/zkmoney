@@ -80,14 +80,17 @@ export class PaylinkEmailContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(zkjwt_vkey: array, zkjwt_proof: array, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field, h_iss: field, recipient: struct, authwit_nonce: field) */
-    claim: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike, h_iss: FieldLike, recipient: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(zkjwt_vkey: array, zkjwt_proof: array, zkjwt_vkey_hash: field, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field, h_iss: field, recipient: struct, authwit_nonce: field) */
+    claim: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], zkjwt_vkey_hash: FieldLike, email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike, h_iss: FieldLike, recipient: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** claim_to_l1(zkjwt_vkey: array, zkjwt_proof: array, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field, h_iss: field, l1_recipient: struct, processor_tip: integer, prover_tip: integer) */
-    claim_to_l1: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike, h_iss: FieldLike, l1_recipient: EthAddressLike, processor_tip: (bigint | number), prover_tip: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim_to_l1(zkjwt_vkey: array, zkjwt_proof: array, zkjwt_vkey_hash: field, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field, h_iss: field, l1_recipient: struct, processor_tip: integer, prover_tip: integer) */
+    claim_to_l1: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], zkjwt_vkey_hash: FieldLike, email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike, h_iss: FieldLike, l1_recipient: EthAddressLike, processor_tip: (bigint | number), prover_tip: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit(amount: integer, oidc_key_registry: struct, vkey_hash: field, emailhash: field, from_claimable: integer, until_claimable: integer, token_address: struct, sender: struct) */
-    deposit: ((amount: (bigint | number), oidc_key_registry: AztecAddressLike, vkey_hash: FieldLike, emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, proof_registry: struct, oidc_key_registry: struct, emailhash: field, from_claimable: integer, until_claimable: integer, token_address: struct, sender: struct) */
+    deposit: ((amount: (bigint | number), proof_registry: AztecAddressLike, oidc_key_registry: AztecAddressLike, emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** deposit_with_invoice(amount: integer, proof_registry: struct, oidc_key_registry: struct, emailhash: field, from_claimable: integer, until_claimable: integer, token_address: struct, sender: struct, invoice_vkey: array, invoice_proof: array, invoice_vkey_hash: field, invoice: struct) */
+    deposit_with_invoice: ((amount: (bigint | number), proof_registry: AztecAddressLike, oidc_key_registry: AztecAddressLike, emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, sender: AztecAddressLike, invoice_vkey: FieldLike[], invoice_proof: FieldLike[], invoice_vkey_hash: FieldLike, invoice: { now: (bigint | number), payee_domain_hash: FieldLike, amount: FieldLike, currency: FieldLike, reference: FieldLike, nullifier: FieldLike, signer_key_hash: FieldLike, iban_hash: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

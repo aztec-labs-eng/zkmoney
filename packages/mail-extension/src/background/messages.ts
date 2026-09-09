@@ -1,0 +1,101 @@
+/** The vocabulary the popup and the service worker share. Both sides import this file. */
+
+import type { SessionFailure } from "../gmail/session"
+
+export type ScanPhase = "listing" | "fetching" | "done" | "cancelled" | "error"
+
+export interface ScanProgress {
+  jobId: string
+  phase: ScanPhase
+  discovered: number
+  processed: number
+  failed: number
+  remaining: number
+  startedAt: number
+  updatedAt: number
+  error?: string
+}
+
+/** What one scanned message yielded. Small and JSON-safe; raw bytes never reach here. */
+export interface ScanRecord {
+  id: string
+  threadId: string
+  sizeBytes: number
+  outputs: { processor: string; value: unknown }[]
+  error?: string
+}
+
+/** Whether an open Gmail tab can currently hand over delivered bytes. */
+export interface SessionStatus {
+  ready: boolean
+  /** Named, so "no Gmail tab open" is never shown as "the endpoint changed". */
+  failure?: SessionFailure
+  detail?: string
+  messages: number
+}
+
+export type UiRequest =
+  | { type: "SESSION_STATUS" }
+  | { type: "SCAN_START" }
+  | { type: "SCAN_STATUS" }
+  | { type: "SCAN_CANCEL" }
+  | { type: "SCAN_RESULTS" }
+
+export interface UiResponses {
+  SESSION_STATUS: SessionStatus
+  SCAN_START: ScanProgress
+  SCAN_STATUS: ScanProgress | null
+  SCAN_CANCEL: ScanProgress | null
+  SCAN_RESULTS: ScanRecord[]
+}
+
+export type UiRequestType = UiRequest["type"]
+
+export type UiResult<T extends UiRequestType> =
+  | { ok: true; data: UiResponses[T] }
+  | { ok: false; error: string }
+
+export type BackgroundEvent =
+  | { type: "SCAN_PROGRESS"; progress: ScanProgress }
+  | { type: "SCAN_RECORD"; record: ScanRecord }
+  | { type: "SCAN_DONE"; progress: ScanProgress }
+  | { type: "SCAN_ERROR"; progress: ScanProgress | null; error: string }
+
+/** Ask the service worker to do something. Rejects with the worker's error text. */
+export async function request<T extends UiRequestType>(
+  message: Extract<UiRequest, { type: T }>,
+): Promise<UiResponses[T]> {
+  const result = (await chrome.runtime.sendMessage(message)) as UiResult<T> | undefined
+  if (!result) throw new Error("service worker did not respond")
+  if (!result.ok) throw new Error(result.error)
+  return result.data
+}
+
+export function onBackgroundEvent(listener: (event: BackgroundEvent) => void): () => void {
+  const wrapped = (message: unknown) => {
+    if (isBackgroundEvent(message)) listener(message)
+  }
+  chrome.runtime.onMessage.addListener(wrapped)
+  return () => chrome.runtime.onMessage.removeListener(wrapped)
+}
+
+/** Broadcast. Nothing is listening when the popup is shut, which is not an error. */
+export function emit(event: BackgroundEvent): void {
+  void chrome.runtime.sendMessage(event).catch(() => undefined)
+}
+
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+const EVENT_TYPES = new Set<BackgroundEvent["type"]>([
+  "SCAN_PROGRESS",
+  "SCAN_RECORD",
+  "SCAN_DONE",
+  "SCAN_ERROR",
+])
+
+function isBackgroundEvent(message: unknown): message is BackgroundEvent {
+  const type = (message as BackgroundEvent | undefined)?.type
+  return typeof type === "string" && EVENT_TYPES.has(type)
+}

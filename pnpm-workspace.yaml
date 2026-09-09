@@ -1,6 +1,7 @@
 packages:
   - packages/core
   - packages/config-client
+  - packages/mail-core
   - packages/contracts
   - packages/proving-progress
   - packages/sdk
@@ -8,6 +9,8 @@ packages:
   - packages/backend
   - packages/backend/account-service
   - packages/backend/config-service
+  - packages/backend/invoice-prover
+  - packages/backend/invoice-scanner
   - packages/backend/oidc-jwk-cron
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
@@ -20,6 +23,7 @@ packages:
   - packages/desktop-download-web
   - packages/recovery-kit-web
   - packages/design-system
+  - packages/mail-extension
   # packages/web-wallet-desktop is deliberately NOT a member: it's the Electron launcher
   # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
   # stays out of the pnpm graph (and out of every root `pnpm i`).

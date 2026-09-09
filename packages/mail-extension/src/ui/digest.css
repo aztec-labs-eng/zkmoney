@@ -1,0 +1,463 @@
+/* Digest styling. Restrained on purpose: the only things allowed to shout are the ones that carry
+   risk, which are the caution badges, the new-payee section, and the debit figure. */
+
+:root {
+  --mx-bg: #f6f6f8;
+  --mx-surface: #ffffff;
+  --mx-sunken: #f1f1f5;
+  --mx-border: #e2e2e8;
+  --mx-border-strong: #c6c6d0;
+  --mx-text: #17171c;
+  --mx-muted: #5c5c68;
+  --mx-accent: #2c53c8;
+  --mx-accent-text: #ffffff;
+  --mx-ok: #146c43;
+  --mx-ok-bg: #e7f4ec;
+  --mx-warn: #8a4b00;
+  --mx-warn-bg: #fdf1dd;
+  --mx-warn-border: #e8c48a;
+  --mx-danger: #9c1f1f;
+  --mx-danger-bg: #fbe6e6;
+  --mx-danger-border: #e8a3a3;
+  --mx-unknown: #4b4b57;
+  --mx-unknown-bg: #ececf1;
+  --mx-new: #5b34a8;
+  --mx-new-bg: #f2ecfd;
+  --mx-new-border: #cdb8f2;
+  --mx-radius: 10px;
+  --mx-shadow: 0 1px 2px rgba(18, 18, 30, 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mx-bg: #101014;
+    --mx-surface: #17171d;
+    --mx-sunken: #1d1d24;
+    --mx-border: #2a2a33;
+    --mx-border-strong: #3c3c48;
+    --mx-text: #f0f0f4;
+    --mx-muted: #a0a0ad;
+    --mx-accent: #6d8cf5;
+    --mx-accent-text: #0d1020;
+    --mx-ok: #4ed08a;
+    --mx-ok-bg: #12241a;
+    --mx-warn: #f0b45c;
+    --mx-warn-bg: #2a1e0c;
+    --mx-warn-border: #6a4c17;
+    --mx-danger: #ff8f8f;
+    --mx-danger-bg: #2c1213;
+    --mx-danger-border: #6d2a2a;
+    --mx-unknown: #b3b3c0;
+    --mx-unknown-bg: #23232b;
+    --mx-new: #b79cf5;
+    --mx-new-bg: #1e1730;
+    --mx-new-border: #47356e;
+    --mx-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+}
+
+.mx-digest {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  max-width: 720px;
+  background: var(--mx-bg);
+  color: var(--mx-text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.mx-digest *:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.mx-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Header */
+
+.mx-header {
+  padding: 20px 20px 14px;
+  border-bottom: 1px solid var(--mx-border);
+}
+.mx-header__title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+.mx-header__sub {
+  margin: 4px 0 0;
+  color: var(--mx-muted);
+}
+.mx-header__bulk {
+  margin-top: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--mx-border-strong);
+  border-radius: 999px;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mx-header__bulk:hover:not(:disabled) {
+  border-color: var(--mx-accent);
+  color: var(--mx-accent);
+}
+.mx-header__bulk:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mx-empty {
+  padding: 48px 20px;
+  color: var(--mx-muted);
+  text-align: center;
+}
+
+/* Sections */
+
+.mx-sections {
+  flex: 1;
+  padding: 16px 20px 20px;
+}
+.mx-section + .mx-section {
+  margin-top: 24px;
+}
+.mx-section__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mx-muted);
+}
+.mx-section__lead {
+  margin: 6px 0 0;
+  color: var(--mx-muted);
+}
+
+/* The new-payee group is a container of its own, not a run of rows with a different border. The
+   boundary is the point: everything inside it is unproven. */
+.mx-section--new {
+  padding: 14px;
+  border: 1px solid var(--mx-new-border);
+  border-left: 3px solid var(--mx-new);
+  border-radius: var(--mx-radius);
+  background: var(--mx-new-bg);
+}
+.mx-section--new .mx-section__title {
+  color: var(--mx-new);
+}
+.mx-section--new .mx-section__lead {
+  color: var(--mx-text);
+}
+
+.mx-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Invoice card */
+
+.mx-card {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--mx-border);
+  border-radius: var(--mx-radius);
+  background: var(--mx-surface);
+  box-shadow: var(--mx-shadow);
+}
+.mx-card--selected {
+  border-color: var(--mx-accent);
+  box-shadow: inset 3px 0 0 var(--mx-accent);
+}
+.mx-card--caution {
+  border-color: var(--mx-warn-border);
+}
+.mx-card--danger {
+  border-color: var(--mx-danger-border);
+  background: var(--mx-danger-bg);
+}
+.mx-card__pick {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--mx-accent);
+  cursor: pointer;
+}
+.mx-card__body {
+  flex: 1;
+  min-width: 0;
+}
+.mx-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.mx-card__payee {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.mx-card__amount {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mx-card__meta {
+  margin: 2px 0 8px;
+  color: var(--mx-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mx-card__ref {
+  font-variant-numeric: tabular-nums;
+  color: var(--mx-text);
+}
+.mx-card__sep {
+  margin: 0 6px;
+}
+.mx-card__subject {
+  margin: 8px 0 0;
+  color: var(--mx-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Verification */
+
+.mx-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mx-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.mx-badge__icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.mx-badge--ok {
+  background: var(--mx-ok-bg);
+  color: var(--mx-ok);
+}
+.mx-badge--warn {
+  background: var(--mx-warn-bg);
+  color: var(--mx-warn);
+}
+.mx-badge--danger {
+  background: var(--mx-danger-bg);
+  color: var(--mx-danger);
+}
+.mx-badge--unknown {
+  background: var(--mx-unknown-bg);
+  color: var(--mx-unknown);
+}
+
+.mx-note {
+  margin: 8px 0 0;
+  padding-left: 9px;
+  border-left: 2px solid currentColor;
+  font-size: 13px;
+}
+.mx-note--warn {
+  color: var(--mx-warn);
+}
+.mx-note--danger {
+  color: var(--mx-danger);
+  font-weight: 500;
+}
+.mx-note--unknown {
+  color: var(--mx-unknown);
+}
+
+/* Per-item confirmation */
+
+.mx-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--mx-new-border);
+  border-radius: 8px;
+  background: var(--mx-bg);
+}
+.mx-confirm--done {
+  border-color: var(--mx-ok);
+  background: var(--mx-ok-bg);
+}
+.mx-confirm__title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mx-new);
+}
+.mx-confirm--done .mx-confirm__title {
+  color: var(--mx-ok);
+}
+.mx-confirm__check {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.mx-confirm__check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--mx-ok);
+}
+.mx-confirm__check input:disabled {
+  cursor: default;
+}
+.mx-confirm__check:has(input:disabled) {
+  cursor: default;
+  opacity: 0.65;
+}
+.mx-confirm__hint {
+  margin: 6px 0 0 25px;
+  color: var(--mx-muted);
+  font-size: 12px;
+}
+
+/* Pay panel */
+
+.mx-pay {
+  position: sticky;
+  bottom: 0;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--mx-border);
+  background: var(--mx-surface);
+}
+.mx-pay__idle,
+.mx-pay__quoting {
+  margin: 0 0 12px;
+  color: var(--mx-muted);
+}
+.mx-pay__count {
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+.mx-settle {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--mx-sunken);
+}
+.mx-settle__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.mx-settle__row + .mx-settle__row {
+  margin-top: 6px;
+}
+.mx-settle__row dt {
+  color: var(--mx-muted);
+}
+.mx-settle__row dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* The approved figure and the debited figure carry the same weight. Shrinking either one is how a
+   user ends up surprised by their balance. */
+.mx-settle__figure {
+  font-size: 16px;
+  font-weight: 600;
+}
+.mx-settle__qualifier {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--mx-warn-bg);
+  color: var(--mx-warn);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.mx-settle__row--minor dt,
+.mx-settle__row--minor dd {
+  font-size: 13px;
+  color: var(--mx-muted);
+}
+.mx-settle__note {
+  margin: 0 0 12px;
+  color: var(--mx-muted);
+  font-size: 12px;
+}
+
+.mx-pay__button {
+  display: block;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--mx-accent);
+  color: var(--mx-accent-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mx-pay__button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.mx-pay__button:disabled {
+  background: var(--mx-border-strong);
+  color: var(--mx-surface);
+  cursor: default;
+}
+.mx-pay__blocked {
+  margin: 8px 0 0;
+  color: var(--mx-warn);
+  font-size: 13px;
+}
+
+@media (max-width: 520px) {
+  .mx-header,
+  .mx-sections,
+  .mx-pay {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .mx-section--new {
+    padding: 12px 10px;
+  }
+}

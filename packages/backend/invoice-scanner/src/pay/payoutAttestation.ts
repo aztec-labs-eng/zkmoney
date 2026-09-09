@@ -1,0 +1,213 @@
+/**
+ * Proving that paying address `0xa` pays IBAN `X`.
+ *
+ * The escrow releases to an address. Nothing on chain knows that address is a payout provider's
+ * deposit address for one particular bank account, so without this the last hop is unproven: an
+ * escrow that correctly settles the invoiced total to the wrong address pays the wrong supplier.
+ *
+ * Two signatures close it, and both are RSA-SHA256 over bytes, which is the primitive the invoice
+ * proof already verifies:
+ *
+ * 1. **The invoice**, DKIM-signed by the supplier's domain, says "pay IBAN X". The invoice circuit
+ *    exposes `iban_hash` beside the amount it already proves.
+ * 2. **The webhook**, signed by Bridge over `"{timestamp}.{body}"`, says "transfer T has deposit
+ *    address 0xa and carries reference R". We choose R at create time as
+ *    `H("eip/payout", intent_id, iban_hash)`, so Bridge signs our own binding back to us.
+ *
+ * A circuit recomputes R from `intent_id` and `iban_hash`, finds it in the signed body next to
+ * `0xa`, and exposes both. The escrow then requires the invoice proof's `iban_hash` to equal the
+ * payout proof's, and pins its recipient to `0xa`. Chain closed: the domain that billed named the
+ * account, and the provider signed which address feeds it.
+ *
+ * ## What this proves, and what it does not
+ *
+ * It proves the **instruction**: a transfer exists, addressed to that IBAN, and this is the address
+ * that funds it. It does not prove **settlement** - that Bridge then does what it signed. No
+ * circuit can prove that, because the euro leg happens in a banking system with no witness on
+ * chain. The residual trust is Bridge honouring its own signed statement, and the recourse is that
+ * the statement is signed: it is evidence, not a log line.
+ *
+ * `verifyAttestation` below is the circuit's constraint set, run in TypeScript on the witness. It
+ * decides what is provable, never what is paid.
+ */
+
+import { createHash } from "node:crypto"
+
+import { INTENT_ID_MAX_LEN } from "./claim.js"
+import { domainSeparator, packStringBound, poseidon2, toFieldHex, type FieldHex } from "./fields.js"
+import { verifyWebhook } from "./payout.js"
+
+/** Bounds pinned to the circuit. Widening one changes every commitment under it. */
+export const IBAN_MAX_LEN = 34
+export const ADDRESS_MAX_LEN = 66
+
+const SEP_IBAN = domainSeparator("eip/iban")
+const SEP_PAYOUT = domainSeparator("eip/payout")
+const SEP_ADDRESS = domainSeparator("eip/deposit")
+
+/** What the invoice circuit exposes for the account printed on the invoice. */
+export function ibanHash(iban: string): FieldHex {
+  return toFieldHex(poseidon2([SEP_IBAN, ...packStringBound(iban, IBAN_MAX_LEN, "iban")]))
+}
+
+export function depositAddressHash(address: string): FieldHex {
+  return toFieldHex(
+    poseidon2([SEP_ADDRESS, ...packStringBound(address.toLowerCase(), ADDRESS_MAX_LEN, "address")]),
+  )
+}
+
+/**
+ * The reference the transfer is created with, and therefore the one Bridge signs back. Binding the
+ * intent as well as the account is what stops a transfer created for one invoice from standing in
+ * for another to the same supplier.
+ */
+export function payoutCommitment(intentId: string, iban: string): FieldHex {
+  return toFieldHex(
+    poseidon2([
+      SEP_PAYOUT,
+      ...packStringBound(intentId, INTENT_ID_MAX_LEN, "intent id"),
+      BigInt(ibanHash(iban)),
+    ]),
+  )
+}
+
+/** The event as Bridge delivered it: the bytes, and the header it signed them under. */
+export interface SignedWebhook {
+  /** Exactly the bytes received. Re-serialising a parsed body changes what was signed. */
+  rawBody: string
+  /** `t=…,v0=…`. */
+  signature: string
+}
+
+/** The Bridge event envelope, and the transfer it carries. */
+export interface TransferEvent {
+  event_id?: string
+  event_category?: string
+  event_type?: string
+  event_object?: {
+    id?: string
+    state?: string
+    client_reference_id?: string
+    amount?: string
+    source_deposit_instructions?: { to_address?: string; amount?: string; currency?: string }
+    destination?: { external_account_id?: string; currency?: string; payment_rail?: string }
+  }
+}
+
+export type AttestationRefusal =
+  | "webhook signature did not verify"
+  | "webhook is not a transfer event"
+  | "webhook names another transfer"
+  | "webhook carries no deposit address"
+  | "webhook reference does not bind this invoice to this account"
+  | "webhook is for another amount"
+
+export class AttestationRefused extends Error {
+  constructor(readonly refusal: AttestationRefusal, readonly detail?: string) {
+    super(detail ? `${refusal}: ${detail}` : refusal)
+    this.name = "AttestationRefused"
+  }
+}
+
+/**
+ * The payout circuit's public inputs, in proof order. This layout is the contract between the
+ * circuit and the escrow, so it is declared once, here, and read by both.
+ */
+export interface PayoutPublicInputs {
+  /** Which signing key the webhook verified under. The registry decides which keys a tier admits. */
+  bridgeKeyHash: FieldHex
+  /** Equal to the invoice proof's, which is what ties the two halves together. */
+  ibanHash: FieldHex
+  /** The escrow pins its recipient to this. */
+  depositAddress: string
+  depositAddressHash: FieldHex
+  /** Recomputed in circuit from the intent and the IBAN, then found in the signed bytes. */
+  commitment: FieldHex
+}
+
+export interface Attestation {
+  transferId: string
+  state: string
+  publicInputs: PayoutPublicInputs
+  /** Carried so a reader can recheck the whole thing without the original delivery. */
+  signed: SignedWebhook
+}
+
+export interface AttestationInput {
+  webhook: SignedWebhook
+  /** PEM Bridge signs with. Registered, not supplied per request. */
+  bridgePublicKey: string
+  intentId: string
+  iban: string
+  /** The transfer this attestation is expected to be about. */
+  transferId: string
+  /** The invoiced total, as the transfer was created for. */
+  amount: string
+  nowSeconds: number
+}
+
+/** A key is named by its own bytes, so a rotated key is a different admission in the registry. */
+export function bridgeKeyHash(pem: string): FieldHex {
+  const digest = createHash("sha256").update(pem.replace(/\s+/g, ""), "utf8").digest()
+  // Fold to a field by dropping the top byte, which keeps it below the modulus.
+  return toFieldHex(BigInt(`0x${digest.toString("hex")}`) >> 8n)
+}
+
+/**
+ * The constraint set, on the witness. Every check here is one the circuit performs over the same
+ * signed bytes; nothing is read from anywhere but the body Bridge signed.
+ */
+export function verifyAttestation(input: AttestationInput): Attestation {
+  if (
+    !verifyWebhook({
+      rawBody: input.webhook.rawBody,
+      header: input.webhook.signature,
+      publicKey: input.bridgePublicKey,
+      nowSeconds: input.nowSeconds,
+    })
+  ) {
+    throw new AttestationRefused("webhook signature did not verify")
+  }
+
+  let event: TransferEvent
+  try {
+    event = JSON.parse(input.webhook.rawBody) as TransferEvent
+  } catch {
+    throw new AttestationRefused("webhook is not a transfer event", "unparseable body")
+  }
+
+  const transfer = event.event_object
+  if (event.event_category !== "transfer" || !transfer) {
+    throw new AttestationRefused("webhook is not a transfer event", event.event_category)
+  }
+  if (transfer.id !== input.transferId) {
+    throw new AttestationRefused("webhook names another transfer", transfer.id)
+  }
+
+  const expected = payoutCommitment(input.intentId, input.iban)
+  if (transfer.client_reference_id !== expected) {
+    throw new AttestationRefused(
+      "webhook reference does not bind this invoice to this account",
+      transfer.client_reference_id,
+    )
+  }
+
+  const deposit = transfer.source_deposit_instructions ?? {}
+  if (!deposit.to_address) throw new AttestationRefused("webhook carries no deposit address")
+  if (deposit.amount !== input.amount && transfer.amount !== input.amount) {
+    throw new AttestationRefused("webhook is for another amount", deposit.amount ?? transfer.amount)
+  }
+
+  return {
+    transferId: transfer.id,
+    state: transfer.state ?? "unknown",
+    signed: input.webhook,
+    publicInputs: {
+      bridgeKeyHash: bridgeKeyHash(input.bridgePublicKey),
+      ibanHash: ibanHash(input.iban),
+      depositAddress: deposit.to_address,
+      depositAddressHash: depositAddressHash(deposit.to_address),
+      commitment: expected,
+    },
+  }
+}

@@ -18,7 +18,7 @@ pub contract PaylinkDirect {
     use aztec::public_checks::privately_check_timestamp;
     use paylink_note::{
         execute_claim, execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data,
-        PaylinkNote, transfer,
+        PaylinkNote, TIER_BEARER, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -55,8 +55,9 @@ pub contract PaylinkDirect {
             hash: DIRECT_HASH,
             sender_hash,
             data,
+            proof_registry: AztecAddress::zero(),
             oidc_key_registry: AztecAddress::zero(),
-            vkey_hash: 0,
+            tier: TIER_BEARER,
             token_address,
         };
 

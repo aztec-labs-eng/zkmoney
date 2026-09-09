@@ -1,0 +1,189 @@
+# @obsidion/invoice-prover
+
+A repaired, DKIM-signed invoice goes in; a zero-knowledge proof of its payable total comes out. The
+scanner finds and describes, the wallet pays, **this service proves**.
+
+The proof asserts three things about one message: that the named sender DKIM-signed it, that the
+signing domain is organizationally aligned with the From domain, and that a specific amount is the
+payable total of the signed body — chosen by a classifier over _every_ currency figure in that body.
+
+## Four rules
+
+**1. Trusted for availability, never for correctness.** This service cannot forge a proof without
+the sender's DKIM private key. The entire range of malicious behaviour open to it is: refuse, or
+prove something true. That is why a missing circuit answers `503` and never a result. A figure this
+service computed and returned would be indistinguishable to the caller from a proven one and worth
+nothing to a verifier — so nobody may later "optimise" this into asserting an answer instead of
+proving one.
+
+**2. The signature is re-verified here.** The caller is the party that benefits from a proof, so its
+word that a message verified is worth nothing. `packages/backend/invoice-scanner/src/mailcore` — the
+reference verifier that currently passes fourteen real invoices — runs again, in this process, on
+the bytes that arrived, and its verdict is the gate. It is imported, never restated
+(`src/witness/oracle.ts`), so there is one DKIM verifier and one classifier in the repo.
+
+**3. Nothing about a message is logged**, at any level: no body, no subject, no address, no header,
+no amount, no fragment of any of them. `src/logging.ts` is the whole logging surface.
+`test/noContentLogging.test.ts` enforces it three ways — `console` appears nowhere but the logger
+and the boot banner, no `log()` call site names anything payload-shaped, and a real request runs
+with the console captured and must print nothing that appears in the message.
+
+**4. Every request is bounded** — a byte cap on the envelope, a rate limit per viewer IP, and a cap
+on proofs in flight. The last is the one that actually protects a CPU-bound host; a rate limit only
+spaces the arrivals.
+
+## POST /prove
+
+```jsonc
+{
+  "message": "<base64 or base64url of the repaired message bytes>",
+  "anchors": {
+    // All optional. Each one supplied is checked against the one derived here.
+    "dkimField": { "index": 0, "length": 0 },
+    "fromField": { "index": 0, "length": 0 },
+    "sdid": { "index": 0, "length": 0 },
+    "fromDomain": { "index": 0, "length": 0 },
+    "bodyHashIndex": 0,
+    "expiry": 0,
+    "candidateOffsets": [0]
+  }
+}
+```
+
+**Anchors are a checked hint, never a source of truth.** The scanner already found where the signing
+domain, the From domain and the currency figures sit, and sending them saves no work here: every one
+is re-derived from the message and compared. A service that took the caller's offsets would let the
+caller point the circuit at bytes of its choosing, which is the whole attack candidate-completeness
+exists to close. A mismatch is a `409` naming the field, because it means the scanner and the prover
+are looking at different messages.
+
+On success:
+
+```jsonc
+{
+  "now": 1775553262,
+  "proof": ["0x…"],
+  "publicInputFields": ["0x…"], // positional, as an on-chain verifier reads them
+  "publicInputs": {
+    "now": "0x…",
+    "payeeDomainHash": "0x…",
+    "amount": "0x…",
+    "currency": "0x…",
+    "reference": "0x…",
+    "nullifier": "0x…",
+    "signerKeyHash": "0x…"
+  }
+}
+```
+
+`now` is the service's own clock and is a public input, so the verifier sees the value that was
+actually used. A caller-supplied one would let an expired signature be proved fresh.
+
+### Refusals
+
+| Status | `reason`                                             | What it means                                         |
+| ------ | ---------------------------------------------------- | ----------------------------------------------------- |
+| 400    | `invalid_request` / `invalid_message`                | schema, or a `message` that is not base64             |
+| 409    | `anchor_mismatch` (+ `field`)                        | a supplied offset does not match the message          |
+| 413    | `message_too_large`                                  | over `INVOICE_PROVER_MAX_REQUEST_BYTES`               |
+| 422    | `l= tag rejected`, `signature expired`, …            | the reference verifier's own verdict, verbatim        |
+| 422    | `signing domain is not aligned with the From domain` | a pass that is the platform's word, not the payee's   |
+| 422    | `payable total is ambiguous`                         | under the circuit's `MIN_MARGIN`                      |
+| 422    | `unsatisfiable_witness`                              | the circuit rejected the witness                      |
+| 429    | `rate_limited` / `prover_busy`                       | too many requests, or too many proofs already running |
+| 500    | `prover disagrees with the reference verifier`       | a bug to find, never routed around                    |
+| 503    | `circuit_unavailable`, `circuit_stubbed`, …          | no proof is possible; nothing else is returned        |
+| 504    | `prove_timeout`                                      | the proof outran `INVOICE_PROVER_TIMEOUT_MS`          |
+
+## The circuit seam
+
+`src/prover/index.ts` is the interface the circuit drops into. Until
+`packages/contracts/circuits/zkEmail` stops returning stub values, leave
+`INVOICE_PROVER_CIRCUIT_ARTIFACT` unset: the service still builds the whole witness — so a message
+that could not be proved anyway is refused for _that_ reason — and then answers
+`503 circuit_unavailable`.
+
+Point it at the compiled artifact and `src/prover/bb.ts` takes over, on the same FFI path the
+shipped zkJWT prover uses (`@aztec/noir-noir_js` for witness generation, `@aztec/bb.js` UltraHonk
+for the proof). Those two are loaded by a runtime import rather than declared as dependencies: a
+prover host installs them, a machine that only builds witnesses does not, and there the service
+boots and refuses cleanly. Every way it can go wrong — no artifact, no toolchain, an artifact whose
+ABI is not this circuit, a circuit still asserting against its stub sentinel — comes back as a `503`
+naming which.
+
+Build the circuit with the repo's own toolchain, never a globally installed `nargo`:
+
+```sh
+./scripts/build_contracts.sh -c zkEmail
+```
+
+## Witness
+
+| Circuit struct    | Built by                    | Refereed by                                                  |
+| ----------------- | --------------------------- | ------------------------------------------------------------ |
+| `DkimWitness`     | `src/witness/preimage.ts`   | the RSA check — a preimage that does not verify is discarded |
+| `BodyWitness`     | `src/witness/body.ts`       | the signed `bh=`, hashed over the exact bytes handed on      |
+| `ClassifyWitness` | `src/witness/candidates.ts` | the circuit, which re-derives the set from every byte offset |
+
+`src/witness/preimage.ts` is the one place this package restates the reference instead of calling
+it: the canonicalisation is internal to `mailcore`, and the circuit needs byte offsets only the
+assembler knows. Two rules carry it, and getting either wrong reports **zero** passes on real mail —
+header fields are consumed bottom-up, so a name repeated in `h=` takes the last instance in the
+message first and a name with no instance left contributes nothing; and `b=` is emptied on the
+signature _being verified_, not on the first `DKIM-Signature` field. `test/preimage.test.ts`
+reproduces all eleven preimages the corpus's independent signer produced, byte for byte, and pins
+each rule with its own named case.
+
+`prefix_blocks` is zero and stays zero. Partial SHA-256 can only pre-consume a _prefix_, and only
+the tail reaches the classifier, so every byte moved into the prefix is a byte the candidate scan
+cannot see — and a prover who could pre-hash a chosen prefix would put the real total in it. The
+circuit discharges that obligation on `prefix_blocks == 0`; anything else needs the prefix bound to
+a MIME preamble first.
+
+## Config
+
+Everything is env — there is no config profile to resolve and no database. On a deployed tier the
+secrets arrive as SSM SecureStrings, exactly as account-service loads its own. See `.env.example`.
+
+| Variable                               | Required | Meaning                                                |
+| -------------------------------------- | -------- | ------------------------------------------------------ |
+| `INVOICE_PROVER_AUTH_TOKEN`            | yes      | bearer token for `/prove`                              |
+| `INVOICE_PROVER_CIRCUIT_ARTIFACT`      | no       | compiled zkEmail artifact; unset means 503             |
+| `INVOICE_PROVER_VERIFIER_TARGET`       | no       | passed to bb when the consumer needs a specific target |
+| `INVOICE_PROVER_MAX_REQUEST_BYTES`     | no       | envelope cap, default 1 MiB                            |
+| `INVOICE_PROVER_MAX_CONCURRENT_PROOFS` | no       | proofs in flight, default 2                            |
+| `INVOICE_PROVER_RATE_WINDOW_MS/_MAX`   | no       | per-IP budget, default 10 a minute                     |
+| `INVOICE_PROVER_TIMEOUT_MS`            | no       | wall clock for one proof, default 5 minutes            |
+| `IS_TEST_MODE`, `FREEZE`, `PORT`       | no       | bearer pass-through, kill switch, port 8066            |
+
+`IS_TEST_MODE=true` opens the bearer gate in front of a CPU-bound endpoint, so it is refused on any
+deployed tier (`OBSIDION_TIER` set, or a deployed `NODE_ENV`) unless `ALLOW_TEST_MODE=true` says
+otherwise.
+
+## Run (local)
+
+```sh
+IS_TEST_MODE=true pnpm start
+curl -s localhost:8066/health
+```
+
+## Test
+
+```sh
+pnpm test        # 48 cases, no network and no database
+```
+
+The suites drive the ten committed vectors in
+`packages/contracts/circuits/zkEmail/test/vectors/out/`: synthetic messages signed by an RFC 6376
+signer that shares no code with the reference verifier, each stamped with the reference's verdict
+verbatim. DNS is answered from those vectors' own published key, so nothing here reaches the network
+and no real mail is involved.
+
+## Limits worth knowing
+
+- The circuit's `BODY_MAX_LEN` is 8192 bytes while a real invoice body is ~85 KiB, so a real message
+  is refused for capacity today. The body lane raises it.
+- The classifier runs over the **canonicalised body**, because that is what the circuit scans. A
+  message whose text part is base64 or quoted-printable holds no readable currency figure there at
+  all and is refused for having none — the scanner reads a decoded part, and the two only coincide
+  for bodies delivered as plain 7bit/8bit text.
