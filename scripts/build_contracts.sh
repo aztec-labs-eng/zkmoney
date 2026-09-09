@@ -379,6 +379,12 @@ fi
 
 echo "Compiled contract outputs are available in: $COMPILED_TARGET_DIR"
 
+# Retired contract versions (src/artifacts/vendored/versions.json) compile from their pinned
+# sources into target/ the same way; a targeted build leaves them alone.
+if [[ -z "$TARGET_CONTRACT" ]]; then
+  node "$REPO_ROOT/scripts/build_vendored_artifacts.mjs"
+fi
+
 # 7) Propagate the freshly-built artifacts (JSON + codegen .ts) into
 # packages/contracts/dist/ so workspace consumers (backend, sdk, mobile) pick
 # them up. `getHardcodedArtifact` in src/services/utils.ts imports the JSON

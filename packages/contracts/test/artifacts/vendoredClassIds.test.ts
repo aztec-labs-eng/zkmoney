@@ -6,6 +6,7 @@
  * (all entries but `OXIDE_PORTAL`) and requires its token and broadcaster classes to be vendored
  * or the current build's — the check that says staging's retired lanes are actually servable.
  */
+import { readFileSync } from "node:fs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import {
@@ -26,6 +27,9 @@ import { liveInstanceClassId } from "./liveClassId.js"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 const keys = Object.keys(VENDORED_ARTIFACTS)
+const versions = JSON.parse(
+  readFileSync(new URL("../../src/artifacts/vendored/versions.json", import.meta.url), "utf8"),
+) as { classId: string; family: string; interfaceId: string }[]
 
 describe("vendored artifacts", () => {
   beforeAll(() => {
@@ -36,6 +40,14 @@ describe("vendored artifacts", () => {
   it("has a table keyed by lowercase class ids", () => {
     expect(keys.length).toBeGreaterThan(0)
     for (const key of keys) expect(key).toMatch(/^0x[0-9a-f]{64}$/)
+  })
+
+  it("is generated from versions.json: same class ids, families and interfaces", () => {
+    expect(keys.sort()).toEqual(versions.map((v) => v.classId.toLowerCase()).sort())
+    for (const v of versions) {
+      const entry = VENDORED_ARTIFACTS[v.classId.toLowerCase()]!
+      expect([entry.family, entry.interfaceId], v.classId).toEqual([v.family, v.interfaceId])
+    }
   })
 
   it("computes each entry's class id equal to its key", { timeout: 120_000 }, async () => {

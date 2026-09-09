@@ -1,64 +1,66 @@
 #!/usr/bin/env node
-// Vendors one compiled Noir contract JSON under its computed class id.
+// Adds a retired contract version to src/artifacts/vendored/versions.json.
 //
-//   node scripts/vendor-artifact.mjs <compiled.json> --family <ContractFamily> --interface <id> [--name <short>]
+//   node scripts/vendor-artifact.mjs --sha <commit> --package noir-projects/oxide_token_contract \
+//     --artifact oxide_token_contract-OxideToken.json --family oxideToken --interface oxide-token-v1 \
+//     [--submodule vendor/oxide] [--aztec-version 5.2.0] [--flags "--inliner-aggressiveness 0"] [--note "staging v6"]
 //
-// Copies the JSON and writes its wrapper into src/artifacts/vendored/, then prints the table entry
-// to add to src/artifacts/vendored/index.ts. The key is computed, never typed: the parity test
-// recomputes it from the vendored file.
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
-import { basename, dirname, resolve } from "node:path"
+// Compiles the package at that commit exactly as the build does, records the class id it
+// produced (never typed by hand), and regenerates the wrapper modules and index table.
+import { writeFileSync } from "node:fs"
 import { parseArgs } from "node:util"
-import { fileURLToPath } from "node:url"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import {
+  compileEntry,
+  generateModules,
+  readVersions,
+  VERSIONS_PATH,
+} from "../../../scripts/build_vendored_artifacts.mjs"
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
+const { values } = parseArgs({
   options: {
-    family: { type: "string" },
-    interface: { type: "string" },
-    name: { type: "string" },
-    note: { type: "string", default: "" },
+    "sha": { type: "string" },
+    "package": { type: "string" },
+    "artifact": { type: "string" },
+    "family": { type: "string" },
+    "interface": { type: "string" },
+    "submodule": { type: "string", default: "vendor/oxide" },
+    "aztec-version": { type: "string", default: "5.2.0" },
+    "flags": { type: "string", default: "--inliner-aggressiveness 0" },
+    "note": { type: "string" },
   },
 })
-const [source] = positionals
-if (!source || !values.family || !values.interface) {
-  console.error(
-    "usage: vendor-artifact.mjs <compiled.json> --family <family> --interface <id> [--name <short>] [--note <text>]",
-  )
-  process.exit(2)
+for (const k of ["sha", "package", "artifact", "family", "interface"]) {
+  if (!values[k]) {
+    console.error(`--${k} is required`)
+    process.exit(2)
+  }
 }
 
-const raw = JSON.parse(readFileSync(source, "utf8"))
-const artifact = loadContractArtifact(raw)
-const classId = (await getContractClassFromArtifact(artifact)).id.toString().toLowerCase()
-const short = classId.slice(2, 10)
-const name =
-  values.name ??
-  basename(source)
-    .replace(/[-_]?[A-Z]\w*\.json$|\.json$/, "")
-    .replace(/_contract$/, "")
-const dir = resolve(dirname(fileURLToPath(import.meta.url)), "../src/artifacts/vendored")
-const stem = `${name}-${short}`
-const json = resolve(dir, `${stem}.json`)
-const wrapper = resolve(dir, `${stem}.ts`)
-if (existsSync(json)) {
-  console.error(`${json} already exists — class ${classId} is already vendored`)
+const entry = {
+  classId: "",
+  family: values.family,
+  interfaceId: values.interface,
+  source: {
+    submodule: values.submodule,
+    sha: values.sha,
+    package: values.package,
+    artifact: values.artifact,
+  },
+  aztecVersion: values["aztec-version"],
+  compileFlags: values.flags.split(/\s+/).filter(Boolean),
+  ...(values.note ? { note: values.note } : {}),
+}
+entry.classId = await compileEntry(entry)
+
+const versions = readVersions()
+if (versions.some((e) => e.classId === entry.classId)) {
+  console.error(`class ${entry.classId} is already vendored`)
   process.exit(1)
 }
-copyFileSync(source, json)
-writeFileSync(
-  wrapper,
-  `${
-    values.note ? `// ${values.note}\n` : ""
-  }import artifact from "./${stem}.json" with { type: "json" }\nexport default artifact\n`,
-)
+versions.push(entry)
+writeFileSync(VERSIONS_PATH, `${JSON.stringify(versions, null, 2)}\n`)
+generateModules(versions)
+console.log(`vendored ${values.package} @ ${values.sha.slice(0, 8)} as class ${entry.classId}`)
 console.log(
-  `vendored ${basename(source)} as ${stem}.{json,ts}\n\nadd to src/artifacts/vendored/index.ts:\n`,
+  `add "${entry.interfaceId}" to SUPPORTED_INTERFACE_IDS.${entry.family} if it is new, and an adapter entry when the call shape differs`,
 )
-console.log(`  "${classId}": {
-    family: "${values.family}",
-    interfaceId: "${values.interface}",
-    load: () => import("./${stem}.js"),
-  },`)

@@ -1,0 +1,30 @@
+[
+  {
+    "classId": "0x2afdcb5de9a6405140132a57b08a205447cb5a8f69f69c0409112fd214e52f20",
+    "family": "oxideToken",
+    "interfaceId": "oxide-token-v1",
+    "source": {
+      "submodule": "vendor/oxide",
+      "sha": "741b3907713c0165857de264d351ada6148932a9",
+      "package": "noir-projects/oxide_token_contract",
+      "artifact": "oxide_token_contract-OxideToken.json"
+    },
+    "aztecVersion": "5.2.0",
+    "compileFlags": ["--inliner-aggressiveness", "0"],
+    "note": "staging v3 and v6"
+  },
+  {
+    "classId": "0x1b30d12f7efad3110effba6a034e430756463aed1d46c24aeae95c735333f38c",
+    "family": "sipaBroadcaster",
+    "interfaceId": "sipa-broadcaster-v1",
+    "source": {
+      "submodule": "vendor/oxide",
+      "sha": "741b3907713c0165857de264d351ada6148932a9",
+      "package": "noir-projects/sipa_broadcaster_contract",
+      "artifact": "sipa_broadcaster_contract-SIPABroadcaster.json"
+    },
+    "aztecVersion": "5.2.0",
+    "compileFlags": ["--inliner-aggressiveness", "0"],
+    "note": "staging v3 and v6"
+  }
+]

@@ -18,11 +18,13 @@ The wallet never infers a version from a git sha.
 
 ## The artifact store
 
-`packages/contracts/src/artifacts/vendored/` holds one compiled JSON per retired class id with a wrapper module that imports it, and an index table keyed by lowercase class id with the family, interface id and a dynamic import. Vite emits each artifact as its own chunk; the entry bundle carries none.
+`packages/contracts/src/artifacts/vendored/versions.json` lists every retired version: its class id, family, interface id, and where the source lives (submodule, commit, package, artifact file name), plus the toolchain release and compile flags. Nothing compiled is committed. `scripts/build_vendored_artifacts.mjs`, run at the end of `pnpm build-contracts`, checks the submodule out at that commit in a throwaway worktree, compiles the package, verifies the result's class id equals the entry's, and writes it under `packages/contracts/src/artifacts/target/vendored-<package>-<sha8>/`. That directory is gitignored, cached per entry by the Noir package cache (`.github/scripts/noir-cache.mjs`, keyed on the entry's immutable coordinates), and shipped between CI jobs with the rest of `target/`, so a version is compiled once and then restored.
+
+The script also regenerates the tracked wrapper modules (one two-line JSON import per entry) and `vendored/index.ts`, the table keyed by lowercase class id with the family, interface id and a dynamic import; CI's drift assertion fails when they are stale. Vite emits each artifact as its own chunk; the entry bundle carries none.
 
 The table is reachable only through the `@obsidion/contracts/vendored` subpath. The package index never imports it, and Metro's block list refuses the directory, so a bundler that cannot code-split never inlines it by accident. A composition root opts in: the web wallet calls `registerVendoredArtifacts(VENDORED_ARTIFACTS)` at boot; mobile does not register anything yet, so every retired class resolves as unvendored there.
 
-`test/artifacts/vendoredClassIds.test.ts` recomputes every vendored artifact's class id and fails when it differs from its key. With `VERIFY_ONCHAIN_CLASS_ID=1`, `OXIDE_MANIFEST_URL` and `OXIDE_PORTAL` set, it also walks every retired deployment of that manifest and requires its token and broadcaster classes to be vendored or current.
+`test/artifacts/vendoredClassIds.test.ts` recomputes every vendored artifact's class id and fails when it differs from its key, and checks the table against `versions.json`. With `VERIFY_ONCHAIN_CLASS_ID=1`, `OXIDE_MANIFEST_URL` and `OXIDE_PORTAL` set, it also walks every retired deployment of that manifest and requires its token and broadcaster classes to be vendored or current.
 
 ## Resolution and adapters
 
@@ -42,14 +44,15 @@ An unsupported retired deployment never opens the migration modal and is never r
 
 When an oxide roll or a wallet release retires a class that users may still hold value on:
 
-1. Check out the sources at the retired commit and compile the contract with the flags its deploy used. Oxide contracts compile with `aztec compile --silence-warnings --inliner-aggressiveness 0` on the toolchain oxide's `noir-projects/bootstrap.sh` pins; the class id only matches the chain when the toolchain matches.
-2. From `packages/contracts`, run `node scripts/vendor-artifact.mjs <compiled.json> --family <family> --interface <id>`. It copies the JSON under its computed class id, writes the wrapper, and prints the table entry.
-3. Add the entry to `src/artifacts/vendored/index.ts`, newest first within its family.
-4. If the retired interface differs from any in `SUPPORTED_INTERFACE_IDS`, add the id there and an adapter entry in the family's table. The sdk test asserts every supported id has an adapter.
-5. Run the parity test, and the on-chain variant against the manifest that references the class.
+1. Find the commit whose sources produced the deployed class, and the toolchain release its deploy used. Oxide contracts compile with `--inliner-aggressiveness 0` on the release `noir-projects/bootstrap.sh` pins; the class id only matches the chain when both match. A release that needs a toolchain other than the current one is installed with `VERSION=<v> aztec-up`, on developer machines and in CI's setup step.
+2. From `packages/contracts`, run `node scripts/vendor-artifact.mjs --sha <commit> --package <path inside the submodule> --artifact <compiled file name> --family <family> --interface <id>`. It compiles the package at that commit exactly as the build does, records the class id it produced in `versions.json`, and regenerates the wrappers and the index table.
+3. If the interface id is new, add it to `SUPPORTED_INTERFACE_IDS` in `@obsidion/core/constants` and an adapter entry in the family's table. The sdk test asserts every supported id has an adapter.
+4. Run the parity test, and the on-chain variant against the manifest that references the class.
 
-Remove a vendored artifact only when no manifest entry and no profile version references its class id any more.
+Our own contracts vendor the same way from this repository's history: the submodule field names the checkout (the repository root itself is not a submodule, so a retired paylink escrow needs its release checked out as a worktree by hand and the compiled file recorded; the entry shape is unchanged).
 
-## Why the artifacts are committed
+Remove an entry only when no manifest entry and no profile version references its class id any more.
 
-Retired artifacts are committed rather than fetched at runtime so a retired lane works offline and needs no artifact hosting from oxide. Storing once per class id rather than once per deployment keeps the repo growth to distinct compiles: staging v3 and v6 share one token and one broadcaster class.
+## Why the artifacts are compiled at build time
+
+Compiling from pinned sources keeps the repository free of multi-megabyte artifacts and keeps retired versions on the same footing as the live ones: the same toolchain install, the same cache, the same drift assertion. The version list is the contract; the class id in each entry is what every build proves it can reproduce.

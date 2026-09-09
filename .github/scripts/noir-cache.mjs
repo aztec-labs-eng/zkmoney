@@ -175,16 +175,41 @@ function keyFor(pkgdir, aztecVersion, transformDigest, buildScriptDigest) {
   return h.digest('hex').slice(0, 32);
 }
 
+// Retired contract versions compiled by scripts/build_vendored_artifacts.mjs: one object per
+// entry of versions.json, keyed on its immutable coordinates plus the two scripts that turn
+// them into an artifact. Their output dirs sit under target/ like any other package's.
+const VERSIONS_JSON = 'packages/contracts/src/artifacts/vendored/versions.json';
+
+function vendoredInventory(aztecVersion, buildScriptDigest) {
+  const versionsPath = path.join(repoRoot, VERSIONS_JSON);
+  if (!existsSync(versionsPath)) return [];
+  const vendoredDigest = fileDigest(path.join(repoRoot, 'scripts/build_vendored_artifacts.mjs'));
+  return JSON.parse(readFileSync(versionsPath, 'utf8')).map((e) => {
+    const h = createHash('sha256');
+    h.update(`${KEY_SCHEMA}|aztec=${aztecVersion}|build=${buildScriptDigest}|vendored=${vendoredDigest}|`);
+    h.update(`${e.source.submodule}@${e.source.sha}:${e.source.package}|`);
+    h.update(`toolchain=${e.aztecVersion}|flags=${(e.compileFlags ?? []).join(' ')}|class=${e.classId}|`);
+    return {
+      dir: VERSIONS_JSON,
+      name: `vendored-${path.basename(e.source.package)}-${e.source.sha.slice(0, 8)}`,
+      key: h.digest('hex').slice(0, 32),
+    };
+  });
+}
+
 function inventory() {
   const aztecVersion = process.env.AZTEC_VERSION;
   if (!aztecVersion) throw new Error('AZTEC_VERSION must be set');
   const transformDigest = fileDigest(path.join(repoRoot, 'scripts/transform-artifact.js'));
   const buildScriptDigest = fileDigest(path.join(repoRoot, 'scripts/build_contracts.sh'));
-  return compilablePackages().map((p) => ({
-    dir: path.relative(repoRoot, p),
-    name: path.basename(p),
-    key: keyFor(p, aztecVersion, transformDigest, buildScriptDigest),
-  }));
+  return [
+    ...compilablePackages().map((p) => ({
+      dir: path.relative(repoRoot, p),
+      name: path.basename(p),
+      key: keyFor(p, aztecVersion, transformDigest, buildScriptDigest),
+    })),
+    ...vendoredInventory(aztecVersion, buildScriptDigest),
+  ];
 }
 
 const objectPath = (store, e) => path.join(store, `${e.name}-${e.key}.tar.gz`);
