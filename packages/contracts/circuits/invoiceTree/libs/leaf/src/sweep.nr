@@ -18,6 +18,26 @@
 //!
 //! `label` and `emph` are extracted here because their windows fit inside the leaf. The other four
 //! features are properties of the whole candidate set and belong to the root.
+//!
+//! # WHERE THIS HAS FALLEN BEHIND THE REFERENCE
+//!
+//! The completeness argument needs this sweep and `classify.nr`'s to agree at every owned offset,
+//! and three things moved there and not here.
+//!
+//!   1. CURRENCY IS A PROPERTY OF THE DOCUMENT. `document_currency` sweeps the body for one
+//!      distinct currency and every figure carries it, so a figure written with no symbol and no
+//!      trailing code is a candidate. It is not one here, which is what `code_near` below is still
+//!      for. This is the half that cannot be ported into a leaf unchanged: the currency is global
+//!      to the body, so a leaf reports the marks it saw and the reading folds up the tree the way
+//!      `DestState` does, reducing at the root.
+//!   2. `could_start` collapsed to `shaped & !prev_digit & !(prev2_digit & prev_sep)` — a digit run
+//!      with a separator and two digits behind it — and the symbol lead, `CODE_LO/HI/N` and the
+//!      code window went with it. Strictly cheaper than what is here.
+//!   3. `amount_in` is three ordered shapes tried grouped-first with no backtrack, so a dot-grouped
+//!      `2.500,00` is 250000. The comma-form backtrack below reads it as 250.
+//!
+//! `tests.nr` pins (3) and the bare-figure half of (1) as they behave HERE, so the gap is
+//! executable rather than a note. Both fail when the port lands, which is when they should.
 
 use crate::features;
 use invoice_claim::{
