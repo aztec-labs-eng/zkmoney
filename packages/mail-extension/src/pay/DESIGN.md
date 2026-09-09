@@ -64,7 +64,7 @@ The sink is not trusted. It stores blobs verbatim and hands them over; each one 
 
 Two things about the rule are worth knowing before editing it. The IBAN is found by requiring `"IBAN":"` to occur exactly once, because with two of them a prover would pick the friendlier one. The funding address cannot work that way: a crypto-funded transfer carries the payer's own wallet at `source.details.address` as well, so the key is the whole path `"transferInstructions":{"details":{"address":"`, and `"kind":"disposable_account"` beside it is what says DUE issues the address per transfer rather than keeping it.
 
-This is the third copy of that rule, after the circuit and `packages/backend/invoice-scanner/src/pay/dueAttestation.ts` — which cannot be imported here, because it needs `node:crypto`. Drift between copies produces a proof mismatch and no other symptom, so `dueWebhook.test.ts` asserts this copy against the committed output of a real `nargo execute` rather than against itself. Keep that case passing or the copies have already diverged.
+This is the third copy of that rule, after the circuit and `packages/backend/invoice-scanner/src/pay/dueAttestation.ts`, which cannot be imported here because it needs `node:crypto`. Drift between copies produces a proof mismatch and no other symptom, so `dueWebhook.test.ts` asserts this copy against the committed output of a real `nargo execute` rather than against itself. Keep that case passing or the copies have already diverged.
 
 ## Not done
 
