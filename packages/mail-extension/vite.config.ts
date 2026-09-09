@@ -7,6 +7,19 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 const MANIFEST = at("public/manifest.json")
 
+/**
+ * The compiled invoice tree. Bundled rather than fetched: MV3 forbids remote code, and the vk
+ * hashes the root pins are hashes of these exact files. Absent until the circuits are compiled,
+ * which is why the build tolerates that and the proving page reports it instead.
+ */
+const CIRCUIT_DIR = process.env.INVOICE_TREE_DIR ?? at("../contracts/circuits/invoiceTree")
+const CIRCUITS = [
+  ["circuits/invoice_leaf.json", "leaf/target/invoice_leaf.json"],
+  ["circuits/invoice_leaf_final.json", "leaf_final/target/invoice_leaf_final.json"],
+  ["circuits/invoice_node.json", "node/target/invoice_node.json"],
+  ["circuits/invoice_root.json", "root/target/invoice_root.json"],
+] as const
+
 /** Content-script assets Chrome loads by name. A stylesheet the script injects itself would be
  *  subject to the host page's CSP; one the manifest declares is not. */
 const CONTENT_ASSETS = [["content/inThread.css", at("public/content/inThread.css")]] as const
@@ -33,6 +46,12 @@ function extensionLayout(): Plugin {
         this.addWatchFile(source)
         this.emitFile({ type: "asset", fileName, source: readFileSync(source) })
       }
+      for (const [fileName, relative] of CIRCUITS) {
+        const source = `${CIRCUIT_DIR}/${relative}`
+        if (!existsSync(source)) continue
+        this.addWatchFile(source)
+        this.emitFile({ type: "asset", fileName, source: readFileSync(source) })
+      }
     },
     generateBundle(_options, bundle) {
       for (const [name, output] of Object.entries(bundle)) {
@@ -52,6 +71,13 @@ export default defineConfig({
   // Off, so the manifest is emitted rather than copied and public/index.html can be a build input.
   publicDir: false,
   plugins: [react(), extensionLayout()],
+  // bb.js and the two Noir modules ship their own wasm; pre-bundling them rewrites the
+  // `new URL(..., import.meta.url)` the worker and wasm loaders depend on.
+  optimizeDeps: {
+    exclude: ["@aztec/bb.js", "@aztec/noir-acvm_js", "@aztec/noir-noirc_abi"],
+  },
+  // bb.js spawns its thread pool as module workers.
+  worker: { format: "es" },
   build: {
     outDir: at("dist"),
     emptyOutDir: true,
@@ -64,6 +90,7 @@ export default defineConfig({
         background: at("src/background/index.ts"),
         ...(popup ? { popup } : {}),
         pay: at("public/pay.html"),
+        prove: at("src/prove/page/prove.html"),
       },
       output: {
         format: "es",

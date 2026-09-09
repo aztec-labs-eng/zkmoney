@@ -1,0 +1,140 @@
+/** The tree's shape and codecs, with no proving in sight. */
+
+import { describe, expect, it } from "vitest"
+import {
+  assertRoundTrip,
+  foldFailure,
+  fromPublicInputs,
+  toPublicInputs,
+} from "../../src/prove/tree/claim"
+import {
+  CHUNK_BYTES,
+  CLAIM_FIELDS,
+  HALO_BACK,
+  HALO_FWD,
+  LEAF_WINDOW,
+} from "../../src/prove/tree/constants"
+import { planTree, proofCount } from "../../src/prove/tree/plan"
+import { compressBlocks, digest, SHA256_IV } from "../../src/prove/tree/sha256"
+import { leafWindow } from "../../src/prove/tree/window"
+import { createHash } from "node:crypto"
+
+const bytes = (n: number, seed = 1) =>
+  Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed * 17) % 251)
+
+describe("planTree", () => {
+  it("covers the body with whole chunks and one short tail", () => {
+    const plan = planTree(CHUNK_BYTES * 3 + 7)
+    expect(plan.chunks.map((c) => c.len)).toEqual([CHUNK_BYTES, CHUNK_BYTES, CHUNK_BYTES, 7])
+    expect(plan.chunks.filter((c) => c.final)).toHaveLength(1)
+    expect(plan.chunks[3].final).toBe(true)
+  })
+
+  it("never makes the final chunk a left child, which fold refuses", () => {
+    // Odd chunk counts are where a naive pairing puts the tail on the left.
+    for (const count of [1, 2, 3, 5, 7, 22]) {
+      const plan = planTree(CHUNK_BYTES * (count - 1) + 1)
+      expect(plan.chunks).toHaveLength(count)
+      // planTree runs assertPlanShape, which is where the left-child rule is enforced.
+      expect(plan.tasks).toHaveLength(2 * count - 1)
+      expect(proofCount(plan)).toBe(2 * count)
+    }
+  })
+
+  it("bounds an 85 KiB body at 22 leaves and 21 folds", () => {
+    const plan = planTree(87_040)
+    expect(plan.chunks).toHaveLength(22)
+    expect(plan.tasks.filter((t) => t.kind === "node")).toHaveLength(21)
+    expect(proofCount(plan)).toBe(44)
+  })
+
+  it("refuses an empty body", () => {
+    expect(() => planTree(0)).toThrow(/body is empty/)
+  })
+})
+
+describe("leafWindow", () => {
+  it("is the chunk with its neighbours' bytes on both sides", () => {
+    const body = bytes(CHUNK_BYTES * 2)
+    const plan = planTree(body.length)
+    const window = leafWindow(body, plan.chunks[1])
+    expect(window).toHaveLength(LEAF_WINDOW)
+    expect(Array.from(window.subarray(0, HALO_BACK))).toEqual(
+      Array.from(body.subarray(CHUNK_BYTES - HALO_BACK, CHUNK_BYTES)),
+    )
+    expect(Array.from(window.subarray(HALO_BACK, HALO_BACK + CHUNK_BYTES))).toEqual(
+      Array.from(body.subarray(CHUNK_BYTES)),
+    )
+  })
+
+  it("reads zero off either end of the body, which is what the monolithic scan reads there", () => {
+    const body = bytes(100)
+    const window = leafWindow(body, planTree(body.length).chunks[0])
+    expect(Array.from(window.subarray(0, HALO_BACK))).toEqual(new Array(HALO_BACK).fill(0))
+    expect(Array.from(window.subarray(HALO_BACK + 100, HALO_BACK + 100 + HALO_FWD))).toEqual(
+      new Array(HALO_FWD).fill(0),
+    )
+  })
+})
+
+describe("sha256", () => {
+  it("agrees with the platform over a whole message", () => {
+    for (const n of [0, 1, 63, 64, 65, CHUNK_BYTES, CHUNK_BYTES + 7]) {
+      const body = bytes(n, n)
+      expect(Buffer.from(digest(body)).toString("hex")).toBe(
+        createHash("sha256").update(body).digest("hex"),
+      )
+    }
+  })
+
+  it("chains midstates across a chunk boundary", () => {
+    const body = bytes(CHUNK_BYTES * 2)
+    const once = compressBlocks(SHA256_IV, body)
+    const twice = compressBlocks(
+      compressBlocks(SHA256_IV, body.subarray(0, CHUNK_BYTES)),
+      body.subarray(CHUNK_BYTES),
+    )
+    expect(twice).toEqual(once)
+  })
+})
+
+describe("claim codec", () => {
+  const fields = Array.from({ length: CLAIM_FIELDS }, (_, i) => `0x${(i + 1).toString(16)}`)
+
+  it("round-trips every field position", () => {
+    // Positions 4..19 are u32 words and 20 is a bool, so the sample has to stay in range there.
+    const sample = fields.map((f, i) => (i === 20 ? "0x1" : f))
+    const claim = fromPublicInputs(sample)
+    expect(toPublicInputs(claim).map(BigInt)).toEqual(sample.map(BigInt))
+    expect(assertRoundTrip(sample)).toEqual(claim)
+  })
+
+  it("refuses a claim of the wrong width", () => {
+    expect(() => fromPublicInputs(fields.slice(1))).toThrow(/49 public inputs/)
+  })
+})
+
+describe("foldFailure", () => {
+  const base = fromPublicInputs(
+    Array.from({ length: CLAIM_FIELDS }, (_, i) => (i === 20 ? "0x0" : "0x0")),
+  )
+  const left = { ...base, chunkCount: 1, byteLen: CHUNK_BYTES }
+  const right = { ...base, chunkCount: 1, firstIndex: 1, startOffset: CHUNK_BYTES, byteLen: 9 }
+
+  it("accepts adjacent siblings", () => {
+    expect(foldFailure(left, right)).toBeNull()
+  })
+
+  it("names the assertion for each way a pair can fail", () => {
+    expect(foldFailure({ ...left, isFinal: true }, right)).toMatch(/left child cannot be the final/)
+    expect(foldFailure(left, { ...right, startOffset: 0 })).toMatch(/ranges are not adjacent/)
+    expect(foldFailure(left, { ...right, firstIndex: 5 })).toMatch(/chunk indices are not adjacent/)
+    expect(foldFailure(left, { ...right, headCommit: "0x9" })).toMatch(/forward halo/)
+    expect(foldFailure(left, { ...right, backHaloCommit: "0x9" })).toMatch(/back halo/)
+    expect(foldFailure(left, { ...right, shaStateIn: [1, 0, 0, 0, 0, 0, 0, 0] })).toMatch(
+      /sha state/,
+    )
+    expect(foldFailure(left, { ...right, candChainIn: "0x9" })).toMatch(/candidate chain/)
+    expect(foldFailure(left, { ...right, nodeVkHash: "0x9" })).toMatch(/node key/)
+  })
+})

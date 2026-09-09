@@ -4,49 +4,38 @@
   "version": "0.0.1",
   "description": "Finds invoices in Gmail, checks the sender's DKIM signature, and pays the account the invoice names.",
   "minimum_chrome_version": "116",
-  "permissions": [
-    "storage",
-    "alarms"
-  ],
-  "host_permissions": [
-    "https://mail.google.com/*",
-    "https://dns.google/*"
-  ],
+  "permissions": ["storage", "alarms", "offscreen"],
+  "host_permissions": ["https://mail.google.com/*", "https://dns.google/*"],
+  "cross_origin_embedder_policy": {
+    "value": "require-corp"
+  },
+  "cross_origin_opener_policy": {
+    "value": "same-origin"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'self'"
+  },
   "background": {
     "service_worker": "background/index.js",
     "type": "module"
   },
   "content_scripts": [
     {
-      "matches": [
-        "https://mail.google.com/*"
-      ],
-      "js": [
-        "content/pageBridge.js"
-      ],
+      "matches": ["https://mail.google.com/*"],
+      "js": ["content/pageBridge.js"],
       "world": "MAIN",
       "run_at": "document_end"
     },
     {
-      "matches": [
-        "https://mail.google.com/*"
-      ],
-      "js": [
-        "content/gmail.js"
-      ],
+      "matches": ["https://mail.google.com/*"],
+      "js": ["content/gmail.js"],
       "run_at": "document_end"
     },
     {
-      "matches": [
-        "https://mail.google.com/*"
-      ],
-      "js": [
-        "content/inThread.js"
-      ],
+      "matches": ["https://mail.google.com/*"],
+      "js": ["content/inThread.js"],
       "run_at": "document_end",
-      "css": [
-        "content/inThread.css"
-      ]
+      "css": ["content/inThread.css"]
     }
   ],
   "action": {
