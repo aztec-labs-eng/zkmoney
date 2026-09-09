@@ -7,7 +7,7 @@ cd packages/mail-extension
 pnpm e2e
 ```
 
-Three minutes on a 192-core host: 189 s for both message shapes, of which 130 s is proving, with no network, no credentials and no sandbox. It proves against the committed circuit archives, so a checkout with no `nargo` runs it.
+Three minutes on a 192-core host: 174 s for both message shapes, of which 122 s is the tree (93.6 s for the attached one over two chunks, 28.6 s for the printed one over a single leaf) and 45 s is the two payout proofs. No network, no credentials, no sandbox. It proves against the committed circuit archives, so a checkout with no `nargo` runs it.
 
 The chain it drives is the product's whole claim, in six steps:
 
@@ -73,11 +73,13 @@ pnpm e2e
 
 **2. The invoice.** The extension's own reader, `totalOf` and `payoutOf`, over those signed bytes: text parts first, an attached PDF second, `readPdfText` reconstructing the page from its content stream, and `mail-core`'s classifier picking the payable total out of every currency figure on it. Printed with the margin and with which artifact it came off, so a reader can see the total was chosen over the subtotal and the VAT rather than found by a lucky regex. A reader that finds nothing prints `parseTrace` instead, because "no payable total" has one wording and a dozen causes. This step proves nothing cryptographically. It is the reading the proof has to agree with.
 
-**3. The tree.** `planTree` splits the signed body into 4 KiB chunks, one leaf proof per chunk, folded pairwise to a single claim. Each leaf verifies nothing and reads one window; the fold checks the seams; the top claim carries the SHA-256 of the whole body, the candidate count, the largest figure and the destination state the leaves read. The harness checks the claim covers the body and hashes to the body's own digest, then reduces the destination state with `invoice_destination::finalize`, which is the reduction the root does, and prints the `iban_hash` that comes out.
+**3. The tree.** `planTree` splits the signed body into 4 KiB chunks, one leaf proof per chunk, folded pairwise to a single claim. Each leaf verifies nothing and reads one window; the fold checks the seams; the top claim carries the SHA-256 of the whole body, the candidate count, the largest figure and the destination state the leaves read. The harness checks the claim covers the body and hashes to the body's own digest, then reduces the destination state with `invoice_destination::finalize`, which is the reduction the root does, and prints the `iban_hash` that comes out. It also prints the largest figure against the total the reader offered, because that figure is what the root's stubbed scorer would publish as the amount.
+
+Two of the three numbers the root publishes are therefore already on a claim the tree proved: the amount as `max_minor`, the destination as `dest`. The currency is the third and is on no claim, because a currency belongs to a candidate and the records ride the chain as a commitment until the root replays them.
 
 Then it attempts the root, which is what publishes the amount, the currency and the destination hash together as one claim. **The root refuses today**, and the harness prints the circuit's own assertion rather than skipping the attempt: `body hash does not match bh=` on a body the leaves could read, and `body carries no currency figure` on one they could not.
 
-**4. The transfer.** A `transfer.status_changed` event reaches the sink, and `pollDueWebhook`, the extension's own poller, reads it back and verifies the Ed25519 signature here, against a key the harness holds rather than one the sink offers. The sink is not trusted and does not have to be: it stores blobs.
+**4. The transfer.** A `transfer.status_changed` event reaches the sink, and `pollDueWebhook`, the extension's own poller, reads it back and verifies the Ed25519 signature here, against a key the harness holds rather than one the sink offers. The sink is not trusted and does not have to be: it stores blobs. The amount is then checked against the invoice and labelled as parsed rather than proven, because `"amount"` occurs more than once in a DUE event and no uniqueness rule can read it: that one is a service check on both sides of this seam, here and in `checkDueTransfer`.
 
 **5. The payout proof.** `duePayoutAttest` verifies that same signature *inside the circuit* and reads two fields out of the bytes it verified: the destination IBAN, and the funding address under `transferInstructions`. Both by a uniqueness rule, because the circuit has no JSON parser: a second `"IBAN":"` in a body is a refusal rather than a choice. It publishes `iban_hash`, the packed address and `deposit_address_hash`, which is what the escrow nullifies so one funding address settles one invoice. The harness also checks the circuit and the browser reader read the same account: a disagreement there would mean the extension offering to pay an account no proof can be made about.
 
@@ -99,7 +101,9 @@ the demo invoice, base64 PDF and an empty text body
 tree 159.9 s, wall 172.0 s, peak 6,537 MiB, largest process 5,560 MiB
 ```
 
-Run it with `pnpm build && pnpm test:browser` (`PLAYWRIGHT_BROWSERS_PATH` set if your browsers are not in the default cache). That is the run the tree exists for: peak is the largest single circuit's own wasm heap, and it does not move with the body.
+That is one run, alone on the host. The same test inside a full `pnpm test:browser` measured 192.2 s of proving against a 6,470 MiB peak: the time moves with what else is on the machine, the memory does not. Peak is the largest single circuit's own wasm heap, which is the property the tree exists for.
+
+Run it with `pnpm build && pnpm test:browser`, with `PLAYWRIGHT_BROWSERS_PATH` set if your browsers are not in the default cache.
 
 ## Layout
 
