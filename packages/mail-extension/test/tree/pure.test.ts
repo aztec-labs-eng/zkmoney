@@ -41,11 +41,11 @@ describe("planTree", () => {
     }
   })
 
-  it("bounds an 85 KiB body at 22 leaves and 21 folds", () => {
+  it("bounds an 85 KiB body at 17 leaves and 16 folds", () => {
     const plan = planTree(87_040)
-    expect(plan.chunks).toHaveLength(22)
-    expect(plan.tasks.filter((t) => t.kind === "node")).toHaveLength(21)
-    expect(proofCount(plan)).toBe(44)
+    expect(plan.chunks).toHaveLength(17)
+    expect(plan.tasks.filter((t) => t.kind === "node")).toHaveLength(16)
+    expect(proofCount(plan)).toBe(34)
   })
 
   it("refuses an empty body", () => {

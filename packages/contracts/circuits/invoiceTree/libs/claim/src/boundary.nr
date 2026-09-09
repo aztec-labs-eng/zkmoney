@@ -60,21 +60,19 @@
 //! plaintext, and this one is unchanged. Measured, at `bb gates` on bb 5.2.0, so the second tree is
 //! costed rather than guessed:
 //!
-//!     CHUNK_BYTES   HALO_BACK    interior leaf
-//!         4,096          192      1,465,517    the baseline the other rows widen from
-//!         4,096        8,192      1,602,739    +137,222, so 17.15 gates per added halo byte
-//!         4,096       32,768      2,026,571    over the 1.8M wasm32 wall on the halo alone
-//!        32,768       32,768      7,656,735    4.25x the wall
+//!     HALO_BACK    interior leaf
+//!          192      1,622,178    the halo this file sizes
+//!        8,192      1,759,299    +137,121 over 8,000 bytes, so 17.14 gates per added halo byte
+//!       32,768      ~2,180,000   at that slope, over the 1.8M wasm32 wall on the halo alone
 //!
 //! Two commitments cover the halo — `back_halo_commit` over it and `tail_commit` over the bytes the
 //! right neighbour will hold — so a single halo commitment is about 8 gates a byte and a leaf pays
-//! for two. That is what puts row three over: 32 KiB of halo nothing in this leaf reads.
+//! for two. That is what puts the last row over: 32 KiB of halo nothing in this leaf reads.
 //!
-//! The last row is a floor, not a figure: `MAX_CHUNK_PROBES` and `MAX_CHUNK_LABELS` were left at
-//! their 4,096-byte values, and a 32 KiB chunk needs both eight times wider. A smaller number
-//! refuses it anyway — `partial_sha256_var_interstitial` measures 64.2 gates a byte, so hashing a
-//! 32 KiB chunk is 2,103,000 before a single byte is scanned. No leaf that hashes 32 KiB proves in
-//! a browser, whatever else it does or does not do.
+//! Widening the CHUNK to 32 KiB instead is refused by a cheaper number.
+//! `partial_sha256_var_interstitial` measures 64.15 gates a byte, so hashing a 32 KiB chunk is
+//! 2,103,000 before a single byte is scanned. No leaf that hashes 32 KiB proves in a browser,
+//! whatever else it does or does not do.
 //!
 //! # What a byte of SHA-256 costs, and why that number will not move again
 //!
@@ -148,6 +146,16 @@
 //! window — is closed because a leaf's window is not truncated at its chunk edge, and because a
 //! figure is owned by the chunk holding its first byte rather than by whichever chunk happens to
 //! contain it whole.
+//!
+//! `CHUNK_BYTES` IS A FREE PARAMETER OF THIS ARGUMENT. No step above names it. Step 2 turns on
+//! `fold` and the root making the ranges partition `[0, body_len)`, which is a statement about the
+//! `byte_len` values a claim carries and not about how wide they are; step 5 turns on `HALO_BACK`
+//! covering the 140-byte feature window and `HALO_FWD` covering the destination scan's 71-byte
+//! reach, neither of which moves with the chunk. Changing the chunk width re-places every boundary
+//! at once, and that is the same free move, made everywhere rather than in one place. What the
+//! chunk width does constrain is elsewhere and mechanical: it must be a run of whole SHA blocks,
+//! and `LEAF_WINDOW` must still hold the widest read from the last owned offset — 18 bytes past it
+//! for the candidate scan, 72 for the destination scan, against `HALO_FWD` of 128.
 //!
 //! # What is NOT closed here
 //!

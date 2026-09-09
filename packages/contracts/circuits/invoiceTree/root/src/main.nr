@@ -58,11 +58,11 @@ global MIN_MARGIN: i32 = 100;
 /// door. `test/tree/vk.node.test.ts` in `mail-extension` mirrors these three and compares them
 /// against the compiled circuits, so the drift is named before a proof is attempted.
 global LEAF_VK_HASH: Field =
-    0x26d3240629132f7995295521faf2090e01b833bbbcbe70a7dc8f43c5820f8d74;
+    0x1eba3760c99249ed0fc1b82c1e48920590d54ac088cc5b3efbd02eeb3e8e5da1;
 
 /// Hash of the final-leaf circuit's verification key. Same argument.
 global FINAL_LEAF_VK_HASH: Field =
-    0x0633f5509f182ff40504471517f86e715010534ba30f5b8bb09ad00c0aea896c;
+    0x02477236f31fb88ea32e543d401bb5665e14de7f003b5d3e7a59039d403c2001;
 
 /// Hash of the aggregation node circuit's verification key. Same argument.
 global NODE_VK_HASH: Field =

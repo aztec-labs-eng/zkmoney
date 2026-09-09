@@ -150,7 +150,7 @@ proves with 33 MiB of 4096 to spare, 2,001,453 fails, and threads do not move it
 is split into per-chunk leaves and folded with a binary UltraHonk recursion tree
 (`packages/contracts/circuits/invoiceTree`), and `src/prove/tree/` drives it.
 
-A body of `n` chunks costs `n` leaf proofs, `n - 1` folds and one root — 44 proofs for 85 KiB. Peak
+A body of `n` chunks costs `n` leaf proofs, `n - 1` folds and one root — 34 proofs for 85 KiB. Peak
 memory is the cost of the largest single circuit and does not move with the body, which is the
 property the whole design buys.
 
@@ -172,8 +172,10 @@ manifest keys make it possible and all three are load-bearing:
 
 ### What a browser run costs
 
-Chromium 149, 16 threads, one proof at a time, against the circuits as compiled on 2026-09-09
-(`bb gates`: leaf 1,108,446, leaf_final 1,220,932, node 1,429,541, root 691,313):
+Chromium 149, 16 threads, one proof at a time. The run was taken against circuits measuring leaf
+1,108,446, leaf_final 1,220,932, node 1,429,541 and root 691,313; they now measure 1,622,178,
+1,685,584, 1,430,157 and 691,756, and proving time tracks the gate count closely enough to scale
+these by eye:
 
 ```
 leaf        execute 10.2s   prove 17.9s   verify 7.7s

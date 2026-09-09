@@ -1,6 +1,6 @@
 # Tree topology: what the shape costs, and which changes are open
 
-Measured on a 192-core host, node build, three chunks (8,292 bytes) unless said otherwise. Browser numbers differ in absolute terms and not in proportion.
+Timings measured on a 192-core host, node build, over a body of three chunks — 8,292 bytes, at the 4,096-byte chunk that run used — unless said otherwise. Browser numbers differ in absolute terms and not in proportion. What the table is about is the shape of a run: setup is fixed, and folding's share rises with the tree. Both hold at any chunk width; only the chunk count a given body splits into moves.
 
 ## Where a run goes
 
@@ -20,15 +20,13 @@ Proving is only 46% of the wall. Witness generation is 25% and verification 20%,
 
 ## The wall, and what it forecloses
 
-An interior leaf is 1,465,517 gates and a fold is 1,430,157, against a working ceiling near 1.8M — the wasm32 address space, not the machine. Both sit at about 80% of it.
+An interior leaf is 1,622,178 gates, a final leaf 1,685,584 and a fold 1,430,157, against a ceiling near 1.8M — the wasm32 address space, not the machine. The final leaf is the binding circuit and sits at 94% of it.
 
-That closes the two changes anyone reaches for first.
-
-**Wider chunks.** `partial_sha256_var_interstitial` costs 72.8 gates a byte, so doubling `CHUNK_BYTES` adds ~298,000 gates to hash the extra bytes before a single one is scanned — more than the headroom. `boundary.nr`'s own table has the compiled numbers: 4,096 bytes of chunk with 32 KiB of halo is already 2,026,571, over the wall on halo alone, and a 32 KiB chunk is 7,656,735, four times it.
+**Wider chunks are spent, not open.** `CHUNK_BYTES` is the one lever that pays twice, because a leaf avoided is a leaf proof and the fold above it. It is set at 5,120, the widest the final leaf fits with room to spare: 5,632 — the width at which an eleven-leaf body becomes eight — measures 1,786,934, which is 13,066 under the wall and therefore refused. Widening further means finding gates elsewhere first, and there is a claim on those gates already: classify-parity is costed at 90,858 on the final leaf, which this width does not have room for. `invoice_claim::CHUNK_BYTES` carries the slopes and the trade.
 
 **Wider folds.** A fold's cost is two recursive verifications and little else, so ~715,000 each. Three children is ~2.1M, over the wall. Binary is not a choice the planner made; it is the only arity that fits.
 
-So the folding fraction is not addressable by re-shaping the tree. It moves only when a leaf or a fold gets cheaper.
+So the folding fraction is not addressable by re-shaping the tree. It moves when a leaf or a fold gets cheaper, or when there are fewer of them — which is what the chunk width buys.
 
 ## The three changes that are open
 

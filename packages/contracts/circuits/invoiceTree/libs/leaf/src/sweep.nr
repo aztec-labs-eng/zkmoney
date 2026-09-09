@@ -58,8 +58,12 @@ global STUB_SENTINEL: Field = 0x53545542; // "STUB"
 /// Three per admitted figure, the ratio `zkEmail` carries at whole-body scale (96 probes against 32
 /// figures) and for the same reason: the trailing-code form probes about two offsets per figure,
 /// because the digit after a decimal point sits inside the next figure's code window. A chunk whose
-/// starts outrun this has no witness, and the answer is the same as for `MAX_CHUNK_CANDIDATES` —
-/// split it. Boundary placement is free, so this is liveness, never soundness.
+/// starts outrun this has no witness, so the body is refused rather than scanned in part — liveness,
+/// never soundness.
+///
+/// The corpus keeps the ratio honest: over the bodies the root would admit, the worst chunk probes
+/// 31 offsets at a 5,120-byte chunk and 34 at 6,144, against 31 figures. At 1,830 gates a probe this
+/// is much the cheapest of the three per-slot bounds to widen.
 pub global MAX_CHUNK_PROBES: u32 = 48;
 
 /// Most integer digits a figure may carry, and the most `,ddd` groups behind a 1-3 digit head.
@@ -497,8 +501,9 @@ pub fn sweep_chunk(
 /// carries and what happens to the ones it drops — dropping a live attempt is exactly the bug
 /// above.
 ///
-/// Budget: 279,068 gates under the 1.5M working ceiling once the candidate sweep is in, which is
-/// 68 g/byte at `CHUNK_BYTES = 4096`.
+/// Budget: 114,416 gates to the wall once the candidate sweep is in, which is 22 g/byte over the
+/// chunk against a design costed at 90. It does not fit, and it did not fit at any chunk width this
+/// leaf has had — the gates have to come from somewhere else.
 pub fn scan_reference(
     window: [u8; LEAF_WINDOW],
     byte_len: u32,

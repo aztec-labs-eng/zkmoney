@@ -28,26 +28,67 @@ use refscan::{REF_STATE_FIELDS, REF_STATE_START};
 
 /// Body bytes one leaf owns.
 ///
-/// Measured at this size, with every sweep but the reference scan real: the interior leaf is
-/// 1,429,826 gates and the final leaf 1,482,884, of which the hash is 64.2 and 66.2 gates a byte —
-/// about 263,000 and 271,000. Both are under the 1.5M working ceiling and the tighter of the two
-/// has 317,116 to the 1.8M wall.
+/// The lever on the tree's total cost, and the only one that pays twice: a leaf avoided is a whole
+/// circuit avoided AND the fold above it. So this is set as wide as the wall allows rather than as
+/// narrow as the sweeps are comfortable with.
 ///
-/// That headroom is the reason not to go wider. `sweep::scan_reference` is a placeholder the design
-/// costs at 90 gates a byte, and 369,000 does not fit in what is left; every widening of the chunk
-/// makes the shortfall worse, because the reference scan and the hash are both per-byte. The lever
-/// runs the other way.
+///     bb gates, bb 5.2.0-nightly.20260807, bounds at 48/16/16
+///
+///     CHUNK_BYTES   interior leaf   final leaf   to the 1.8M wall
+///         4,096       1,429,826     1,482,884        317,116
+///         5,120       1,622,178     1,685,584        114,416
+///         5,632             —       1,786,934         13,066
+///
+/// The final leaf is the binding one — it finishes the hash, and `partial_sha256_var_end` is 2 gates
+/// a byte dearer than the interstitial. Sizing against the interior leaf overstates what fits by
+/// about 63,000 gates.
+///
+/// The chunk moves the final leaf 197.95 gates a byte and the interior leaf 187.84, and a fold does
+/// not move with it at all: `invoice_node` is 1,430,157 and the root 691,756 at either width. So the
+/// whole gain of a wider chunk is the leaves and folds it deletes.
+///
+/// 5,632 is where an eleven-leaf body would become an eight-leaf one, and it is measured rather than
+/// projected: 13,066 gates under the wall is not margin, so it is refused. 5,120 makes the same body
+/// nine leaves and keeps 114,416.
+///
+/// THIS WIDTH AND CLASSIFY-PARITY DO NOT BOTH FIT. Bringing the sweep level with `mail-core`'s
+/// classifier is costed at 90,858 gates on the final leaf, which would leave 23,558 here — thinner
+/// than anything else in this tree runs on. Whichever lands second owns the arithmetic, and it is
+/// 197.95 gates a chunk byte: paying parity out of the chunk means about 4,672 bytes, which is ten
+/// leaves for the same body rather than nine, and 4,096 would leave 226,258. Nothing here is broken
+/// by parity landing — 1,776,442 still proves — but the margin stops being one.
 ///
 /// A multiple of 64 because `partial_sha256_var_interstitial` compresses whole blocks and refuses a
 /// length that is not a run of them.
 ///
-/// An 85 KiB body is 87,040 bytes: 21 full chunks and one of 1,024, so 22 leaves, 21 aggregation
-/// nodes, depth 5, and 44 proofs including the root.
-pub global CHUNK_BYTES: u32 = 4096;
+/// `sweep::scan_reference` is still a placeholder the design costs at 90 gates a byte — 461,000 over
+/// a chunk this wide, which does not fit in what is left. It did not fit at 4,096 either. Landing it
+/// means finding those gates elsewhere, not narrowing this back.
+///
+/// An 85 KiB body is 87,040 bytes: 17 chunks exactly, so 17 leaves, 16 aggregation nodes, depth 5,
+/// and 34 proofs including the root.
+pub global CHUNK_BYTES: u32 = 5120;
 
-/// Currency figures one leaf may own. A chunk holding more has no valid witness, and the answer is
-/// to split it — boundary placement is free and changes nothing else, so this is a liveness bound
-/// on the prover, never a soundness one.
+/// Currency figures one leaf may own. A chunk holding more has no valid witness, so such a body is
+/// refused rather than scored over a truncated set: a liveness bound, never a soundness one.
+///
+/// It can never usefully exceed `MAX_CANDIDATES`, because `fold` refuses a body carrying more than
+/// that in total and no admissible body can put more than all of them in one chunk.
+///
+/// KNOWN SHORT OF WHAT REAL INVOICES REACH, AND NOT BY A LITTLE. Swept over 526 bodies built from
+/// the 263-PDF corpus — each document as a base64 attachment, and again with its own extracted text
+/// printed above it — the worst chunk of a body the root would admit holds 31 figures, nearly twice
+/// this.
+///
+/// The chunk width is not what put it there. That 31 is the same at 4,096, 5,120, 5,632 and 6,144: a
+/// real invoice's dense region already sits inside one chunk at any of those widths, and what a
+/// wider chunk absorbs is base64, which yields no figures.
+///
+/// Covering the corpus means 32 — the same as `MAX_CANDIDATES`, since that is the most an admissible
+/// body can put anywhere. At 23,489 a slot, which is `features::local` reading 140 bytes per figure,
+/// that is 375,824 gates, and it does not fit at any chunk width this leaf has had. The per-figure
+/// cost is the blocker, not the chunk, so it is the classify-parity and feature work that has to
+/// answer for it.
 pub global MAX_CHUNK_CANDIDATES: u32 = 16;
 
 /// Currency figures the whole body may hold.
@@ -66,6 +107,13 @@ pub global MAX_CHUNK_CANDIDATES: u32 = 16;
 /// and does nothing about the per-candidate one. 32 leaves the root ~460k under the working
 /// ceiling, which is the same margin the leaves carry. A body with more figures than this is
 /// unprovable rather than scored over a truncated set — `zkEmail`'s rule, at a lower number.
+///
+/// ALREADY SHORT, AND MUCH SHORTER ONCE THE SWEEP CATCHES UP. As `sweep.nr` stands — a figure needs
+/// a symbol lead or a trailing ISO code — 8 of the 526 corpus bodies carry more than 32 figures and
+/// have no witness. `mail-core`'s classifier, which the sweep is being brought level with, also
+/// admits a bare figure against a document-level currency: over the 263 documents it reads a median
+/// of 6, a p90 of 24 and a maximum of 187, and 19 of them carry more than 32. This bound, not the
+/// per-chunk one, is what that work has to answer for.
 pub global MAX_CANDIDATES: u32 = 32;
 
 /// One more than the largest amount the classifier's parse can produce: nine whole digits and two
@@ -77,12 +125,16 @@ pub global MINOR_MAX: Field = 100_000_000_000;
 pub global SHA256_IV: [u32; 8] =
     [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225];
 
-/// Payout labels one chunk may hold.
+/// Payout labels one chunk may hold. A chunk naming more makes the body unprovable rather than
+/// scanned in part, so this is liveness, never soundness.
 ///
-/// Unlike the candidate bound this cannot be worked around by moving a boundary: an interior chunk
-/// is exactly `CHUNK_BYTES`, so a chunk holding more labels than this makes the whole body
-/// unprovable. Sixteen is what a remittance block plus the prose around it comes to; the cost of
-/// raising it is `invoice_destination`'s per-label parse, measured at 11,378 gates.
+/// The one bound with no body-wide cap above it, so it is the one that genuinely scales with
+/// `CHUNK_BYTES` and the one to re-measure before widening the chunk again. Over the corpus bodies
+/// the root would admit, the worst chunk names 11 at every width from 4,096 to 6,144 — a remittance
+/// block and its prose sit inside one chunk at all of them. Counting the bodies the root refuses for
+/// their figure count as well, the worst reaches 15 at 5,120 against 10 at 4,096, which is the shape
+/// a body dense in labels end to end would have. Sixteen holds; a wider chunk is what would stop it
+/// holding. Raising it costs 11,387 gates a slot, which is `invoice_destination`'s per-label parse.
 pub global MAX_CHUNK_LABELS: u32 = 16;
 
 /// Where each block of a serialized claim begins. Named rather than spelled out at every use, so a
