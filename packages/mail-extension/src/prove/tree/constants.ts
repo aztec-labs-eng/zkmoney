@@ -57,8 +57,8 @@ export const INFLATE_BIT_START = 0
  * The values live in `root/src/main.nr` as `LEAF_VK_HASH`, `FINAL_LEAF_VK_HASH` and `NODE_VK_HASH`.
  */
 export const ROOT_ADMITS = {
-  leaf: "0x0ca6f097cdba1d11176a327cf519620a15c53154093c8b89cb90a0c5aa733623",
-  leafFinal: "0x134a01a034e58b2fbeed997bf74f25309e9d4f01397695a525b788b29f8656ba",
+  leaf: "0x26d3240629132f7995295521faf2090e01b833bbbcbe70a7dc8f43c5820f8d74",
+  leafFinal: "0x0633f5509f182ff40504471517f86e715010534ba30f5b8bb09ad00c0aea896c",
   node: "0x1483cc6dd2de0f3c6577253cd65ef8b461e936b64f15c197f22723acb640d57a",
 } as const
 

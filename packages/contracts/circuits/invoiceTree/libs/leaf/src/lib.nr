@@ -12,15 +12,11 @@
 //! # Why there are two leaf circuits over one implementation
 //!
 //! `partial_sha256_var_interstitial` and `partial_sha256_var_end` are separate loops over the whole
-//! chunk, and a single circuit carrying both compiles both. Measured at `CHUNK_BYTES = 4096`, with
-//! the sweeps stubbed:
+//! chunk, and a single circuit carrying both compiles both. Each costs about a quarter of a million
+//! gates over 4,096 bytes — 64.2 and 66.2 gates a byte — so a leaf carrying both would pay half a
+//! million to use one of them.
 //!
-//!     43,980   plumbing alone, neither hash path
-//!     342,227  interstitial only          (298,247 of hashing, 72.8 g/byte)
-//!     423,998  finalisation only          (380,018 of hashing, 92.8 g/byte)
-//!     721,584  both paths compiled
-//!
-//! Paying 380k for a path taken by one chunk in twenty-two is the wrong trade, so `prove_interior`
+//! Paying that for a path taken by one chunk in twenty-two is the wrong trade, so `prove_interior`
 //! and `prove_final` compile separately over the same helpers. Everything but the hash call is
 //! shared, which is what keeps the two leaves' verdicts identical — a second copy of the sweep
 //! would be a way for them to drift, and the completeness argument needs them not to.
@@ -29,18 +25,20 @@
 //!
 //!     bb gates, bb 5.2.0-nightly.20260807, CHUNK_BYTES = 4096
 //!
-//!       302,030   interior, every sweep stubbed
-//!       650,742   + the `could_start` lockstep over 4,096 owned offsets   (348,712, 85 g/byte)
-//!       738,558   + the parse at up to 48 probes                          ( 87,816, 1,830/probe)
-//!     1,108,446   + `label` and `emph` for up to 16 figures               (369,888, 23,118 each)
-//!     1,465,517   + `invoice_destination::scan`                           (357,071)
+//!     1,429,826   interior leaf
+//!     1,482,884   final leaf, whose hash costs 53,058 more
 //!
-//!     1,579,552   the same for the final leaf, whose hash costs 114,035 more
+//! What each sweep adds, stubbing one at a time:
 //!
-//! Both prove, and both are under the 1.8M wall. THE FINAL LEAF IS NOW OVER THE 1.5M WORKING
-//! CEILING, and `sweep::scan_reference` is still a placeholder that the design costed at 90 gates a
-//! byte — another ~369,000 the final leaf has no room for. The lever is `CHUNK_BYTES`, which buys
-//! back both per-byte sweeps and the hash together; `MAX_CHUNK_LABELS` buys back 11,378 a label.
+//!       348,712   the `could_start` lockstep over 4,096 owned offsets   (85 g/byte)
+//!        87,816   the parse at up to 48 probes                          (1,830 a probe)
+//!       369,888   `label` and `emph` for up to 16 figures               (23,118 each)
+//!       357,071   `invoice_destination::scan`
+//!
+//! Both prove, both are under the 1.5M working ceiling, and the final leaf has 317,116 to the 1.8M
+//! wall. `sweep::scan_reference` is still a placeholder that the design costed at 90 gates a byte —
+//! another ~369,000, which does not fit even there. The lever is `CHUNK_BYTES`, which buys back
+//! both per-byte sweeps and the hash together; `MAX_CHUNK_LABELS` buys back 11,378 a label.
 //!
 //! The destination scan is 47 gates a byte over the window plus 11,378 for each label the parse
 //! opens, measured standalone. It is the widest reader in the leaf, and `boundary::HALO_FWD` is
@@ -103,9 +101,8 @@ pub struct LeafWitness {
 
 /// A chunk with more body after it. Compresses whole blocks and chains the midstate on.
 ///
-/// `partial_sha256_var_interstitial` drops a trailing partial block without complaint, so an
-/// interior chunk must be a whole run of them or its last bytes would go unhashed while still being
-/// scanned.
+/// `partial_sha256_var_interstitial` takes whole blocks only — a partial one cannot be compressed
+/// until the padding is known — so an interior chunk is a whole run of them.
 pub fn prove_interior(witness: LeafWitness) -> RangeClaim {
     assert(witness.byte_len == CHUNK_BYTES, "an interior chunk is not a whole block run");
     // Nothing is sealed: an interior chunk has body on both sides of it, so every byte of the

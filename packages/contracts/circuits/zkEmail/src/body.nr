@@ -3,7 +3,7 @@
 //! Partial SHA-256 lets a prefix of the canonicalised body be hashed outside the circuit. It buys
 //! less than it looks like it should: MIME puts attachments AFTER the text part, so the bytes the
 //! classifier needs sit near the front and everything past them still has to be compressed in
-//! circuit. At ~80-100 gates a byte over an ~85 KiB median body that is millions of gates, which is
+//! circuit. At 66.2 gates a byte over an ~85 KiB median body that is millions of gates, which is
 //! why this proof runs server-side.
 
 mod tests;

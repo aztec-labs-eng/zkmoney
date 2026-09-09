@@ -1,354 +1,171 @@
+//! SHA-256 split across circuits: hash a prefix, carry the midstate, finish it somewhere else.
+//!
+//! Every block is read at a compile-time offset. Which blocks count is the only thing a runtime
+//! length decides, and it decides it by selecting states, so no index into the message is ever a
+//! witness. That is what makes the cost per byte the compression's own: `sha256_compression`
+//! measures 61.7 gates a byte on its own and these run at 64.2 (`interstitial`) and 66.2 (`end`).
+
 use crate::tests::test_inputs::PartialHash::DATA;
 use std::hash::sha256_compression;
-use std::runtime::is_unconstrained;
-
-// https://github.com/noir-lang/noir/blob/76eec710ff73e5e45fdddcd41ae2cd74e879cfa5/noir_stdlib/src/hash/sha256.nr#L23
-// Convert 64-byte array to array of 16 u32s
-pub fn msg_u8_to_u32(msg: [u8; BLOCK_SIZE]) -> [u32; 16] {
-    let mut msg32: [u32; 16] = [0; 16];
-
-    for i in 0..16 {
-        let mut msg_field: Field = 0;
-        for j in 0..4 {
-            msg_field = msg_field * 256 + msg[64 - 4 * (i + 1) + j] as Field;
-        }
-        msg32[15 - i] = msg_field as u32;
-    }
-
-    msg32
-}
-
-// https://github.com/noir-lang/noir/blob/76eec710ff73e5e45fdddcd41ae2cd74e879cfa5/noir_stdlib/src/hash/sha256.nr#L38
-unconstrained fn build_msg_block_iter<let N: u32>(
-    msg: [u8; N],
-    message_size: u32,
-    msg_start: u32,
-) -> ([u8; BLOCK_SIZE], u32) {
-    let mut msg_block: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
-    // We insert `BLOCK_SIZE` bytes (or up to the end of the message)
-    let block_input = if msg_start + BLOCK_SIZE > message_size {
-        if message_size < msg_start {
-            // This function is sometimes called with `msg_start` past the end of the message.
-            // In this case we return an empty block and zero pointer to signal that the result should be ignored.
-            0
-        } else {
-            message_size - msg_start
-        }
-    } else {
-        BLOCK_SIZE
-    };
-    for k in 0..block_input {
-        msg_block[k] = msg[msg_start + k];
-    }
-    (msg_block, block_input)
-}
-
-// https://github.com/noir-lang/noir/blob/76eec710ff73e5e45fdddcd41ae2cd74e879cfa5/noir_stdlib/src/hash/sha256.nr#L59
-// Verify the block we are compressing was appropriately constructed
-fn verify_msg_block<let N: u32>(
-    msg: [u8; N],
-    message_size: u32,
-    msg_block: [u8; 64],
-    msg_start: u32,
-) -> u32 {
-    let mut msg_byte_ptr: u32 = 0; // Message byte pointer
-    let mut msg_end = msg_start + BLOCK_SIZE;
-    if msg_end > N {
-        msg_end = N;
-    }
-
-    for k in msg_start..msg_end {
-        if k < message_size {
-            assert_eq(msg_block[msg_byte_ptr], msg[k]);
-            msg_byte_ptr = msg_byte_ptr + 1;
-        }
-    }
-
-    msg_byte_ptr
-}
 
 global BLOCK_SIZE: u32 = 64;
 
-// https://github.com/noir-lang/noir/blob/76eec710ff73e5e45fdddcd41ae2cd74e879cfa5/noir_stdlib/src/hash/sha256.nr#L86-L116
-/**
- * Partially computes a SHA256 hash of a message but does not finalize
- * @notice can be used for post-partial hashing where client proves part of hash and relies on server to finish
- * 
- *
- * @param N: the length of the message to hash.
- *  --- WARNING: N must be divisible by BLOCK_SIZE such that N % BLOCK_SIZE == 0 
- *      otherwise the remaining bytes will not be inputted when computing the initial hash
- * @param msg: the preimage to begin hashing
- * @return the intermediate hash state
- */
-pub fn partial_sha256_var_start<let N: u32>(msg: [u8; N]) -> [u32; 8] {
-    let num_blocks = N / BLOCK_SIZE;
-    let mut msg_block: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
-    let mut h: [u32; 8] = [
-        1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635,
-        1541459225,
-    ]; // Intermediate hash, starting with the canonical initial value
-    let mut msg_byte_ptr = 0; // Pointer into msg_block
-    for i in 0..num_blocks {
-        let msg_start = BLOCK_SIZE * i;
-        let (new_msg_block, new_msg_byte_ptr) = unsafe { build_msg_block_iter(msg, N, msg_start) };
-        if msg_start < N {
-            msg_block = new_msg_block;
-        }
+/// SHA-256 initial state, FIPS 180-4 5.3.3.
+global IV: [u32; 8] =
+    [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225];
 
-        if !is_unconstrained() {
-            // Verify the block we are compressing was appropriately constructed
-            let new_msg_byte_ptr = verify_msg_block(msg, N, msg_block, msg_start);
-            if msg_start < N {
-                msg_byte_ptr = new_msg_byte_ptr;
-            }
-        } else if msg_start < N {
-            msg_byte_ptr = new_msg_byte_ptr;
-        }
+/// The 16 big-endian words of the block at `off`, zero-filled past the end of `msg`.
+///
+/// Brillig proposes the words and one field equality each pins them: a `u32` is 32-bit bounded, so
+/// equality with the four bytes it packs is the whole constraint.
+fn block_words<let N: u32>(msg: [u8; N], off: u32) -> [u32; 16] {
+    // Safety: every word is constrained below against the bytes it packs.
+    let w = unsafe { block_words_hint(msg, off) };
+    for k in 0..16 {
+        assert_eq(w[k] as Field, word_at(msg, off + 4 * k));
+    }
+    w
+}
 
-        // If the block is filled, compress it.
-        // An un-filled block is handled after this loop.
-        if (msg_start < N) & (msg_byte_ptr == BLOCK_SIZE) {
-            h = sha256_compression(msg_u8_to_u32(msg_block), h);
+fn word_at<let N: u32>(msg: [u8; N], o: u32) -> Field {
+    (byte_at(msg, o) as Field) * 16777216
+        + (byte_at(msg, o + 1) as Field) * 65536
+        + (byte_at(msg, o + 2) as Field) * 256
+        + (byte_at(msg, o + 3) as Field)
+}
+
+fn byte_at<let N: u32>(msg: [u8; N], o: u32) -> u8 {
+    if o < N {
+        msg[o]
+    } else {
+        0
+    }
+}
+
+unconstrained fn block_words_hint<let N: u32>(msg: [u8; N], off: u32) -> [u32; 16] {
+    let mut w: [u32; 16] = [0; 16];
+    for k in 0..16 {
+        w[k] = word_at(msg, off + 4 * k) as u32;
+    }
+    w
+}
+
+fn pack_block(b: [u8; BLOCK_SIZE]) -> [u32; 16] {
+    let mut w: [u32; 16] = [0; 16];
+    for k in 0..16 {
+        w[k] = (
+            (b[4 * k] as Field) * 16777216
+                + (b[4 * k + 1] as Field) * 65536
+                + (b[4 * k + 2] as Field) * 256
+                + (b[4 * k + 3] as Field)
+        ) as u32;
+    }
+    w
+}
+
+fn state_bytes(state: [u32; 8]) -> [u8; 32] {
+    let mut out: [u8; 32] = [0; 32];
+    for j in 0..8 {
+        let b: [u8; 4] = (state[j] as Field).to_be_bytes();
+        for k in 0..4 {
+            out[4 * j + k] = b[k];
         }
     }
+    out
+}
 
+/// Begin a hash: compress the whole blocks of `msg` from the canonical initial state.
+///
+/// A trailing partial block is dropped, so `N` should be a multiple of `BLOCK_SIZE` or its last
+/// bytes go unhashed.
+pub fn partial_sha256_var_start<let N: u32>(msg: [u8; N]) -> [u32; 8] {
+    let mut h = IV;
+    for i in 0..N / BLOCK_SIZE {
+        h = sha256_compression(block_words(msg, BLOCK_SIZE * i), h);
+    }
     h
 }
 
-/**
- * Given some state of a partially computed sha256 hash and part of the preimage, continue hashing
- * @notice used for complex/ recursive offloading of post-partial hashing
- *
- * @param N - the maximum length of the message to hash
- * @param h - the intermediate hash state
- * @param msg - the preimage to hash
- * @param message_size - the actual length of the preimage to hash
- * @return the intermediate hash state after compressing in msg to h
- */
+/// Continue a hash: compress `message_size` more bytes into `h` without finishing it.
+///
+/// `message_size` is a whole run of blocks, checked, because a partial block cannot be compressed
+/// until the padding is known.
 pub fn partial_sha256_var_interstitial<let N: u32>(
     mut h: [u32; 8],
     msg: [u8; N],
     message_size: u32,
 ) -> [u32; 8] {
     assert(message_size % BLOCK_SIZE == 0, "Message size must be a multiple of the block size");
-    let num_blocks = N / BLOCK_SIZE;
-    let mut msg_block: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
-    let mut msg_byte_ptr = 0; // Pointer into msg_block
-    for i in 0..num_blocks {
-        let msg_start = BLOCK_SIZE * i;
-        let (new_msg_block, new_msg_byte_ptr) = unsafe { build_msg_block_iter(msg, N, msg_start) };
-        if msg_start < N {
-            msg_block = new_msg_block;
-        }
-
-        if !is_unconstrained() {
-            // Verify the block we are compressing was appropriately constructed
-            let new_msg_byte_ptr = verify_msg_block(msg, N, msg_block, msg_start);
-            if msg_start < N {
-                msg_byte_ptr = new_msg_byte_ptr;
-            }
-        } else if msg_start < N {
-            msg_byte_ptr = new_msg_byte_ptr;
-        }
-
-        // If the block is filled, compress it.
-        // An un-filled block is handled after this loop.
-        if (msg_start < N) & (msg_byte_ptr == BLOCK_SIZE) & (msg_start < message_size) {
-            h = sha256_compression(msg_u8_to_u32(msg_block), h);
+    let full = message_size / BLOCK_SIZE;
+    for i in 0..N / BLOCK_SIZE {
+        let next = sha256_compression(block_words(msg, BLOCK_SIZE * i), h);
+        if i < full {
+            h = next;
         }
     }
-
     h
 }
 
-// https://github.com/noir-lang/noir/blob/76eec710ff73e5e45fdddcd41ae2cd74e879cfa5/noir_stdlib/src/hash/sha256.nr#L85
-/**
- * Given some state of a partially computed sha256 hash and remaining preimage, complete the hash
- * @notice used for traditional partial hashing
- *
- * @param N - the maximum length of the message to hash
- * @param h - the intermediate hash state
- * @param msg - the remaining preimage to hash
- * @param message_size - the size of the remaining preimage
- * @param real_message_size -= the total size of the preimage
- * @return finalized sha256 hash
- */
+/// Finish a hash: compress the last `message_size` bytes into `h` and pad to `real_message_size`.
+///
+/// `real_message_size` is the length of the whole preimage, prefix included, and is what goes in
+/// the padding. Bytes of `msg` past `message_size` are never read into the digest, so the caller
+/// need not zero them.
 pub fn partial_sha256_var_end<let N: u32>(
     mut h: [u32; 8],
     msg: [u8; N],
     message_size: u64,
     real_message_size: u64,
 ) -> [u8; 32] {
-    let message_size = message_size as u32; // noir stdlib uses u64
-    let real_message_size = real_message_size as u32; // noir stdlib uses u64
-    let num_blocks = N / BLOCK_SIZE;
-    let mut msg_block: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
-    let mut msg_byte_ptr = 0; // Pointer into msg_block
-    for i in 0..num_blocks {
-        let msg_start = BLOCK_SIZE * i;
-        let (new_msg_block, new_msg_byte_ptr) =
-            unsafe { build_msg_block_iter(msg, message_size, msg_start) };
-        if msg_start < message_size {
-            msg_block = new_msg_block;
+    let len = message_size as u32;
+    assert(len <= N, "message longer than the buffer");
+    let full = len / BLOCK_SIZE;
+    let rem = len - full * BLOCK_SIZE;
+
+    // Ceiling, so a buffer that is not a whole number of blocks still offers its last bytes as the
+    // partial block. Only whole blocks are ever compressed here: `i < full` implies `i < N / 64`.
+    let mut tail: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
+    for i in 0..(N + BLOCK_SIZE - 1) / BLOCK_SIZE {
+        let next = sha256_compression(block_words(msg, BLOCK_SIZE * i), h);
+        if i < full {
+            h = next;
         }
-
-        if !is_unconstrained() {
-            // Verify the block we are compressing was appropriately constructed
-            let new_msg_byte_ptr = verify_msg_block(msg, message_size, msg_block, msg_start);
-            if msg_start < message_size {
-                msg_byte_ptr = new_msg_byte_ptr;
-            }
-        } else if msg_start < message_size {
-            msg_byte_ptr = new_msg_byte_ptr;
-        }
-
-        // If the block is filled, compress it.
-        // An un-filled block is handled after this loop.
-        if (msg_start < message_size) & (msg_byte_ptr == BLOCK_SIZE) {
-            h = sha256_compression(msg_u8_to_u32(msg_block), h);
-        }
-    }
-
-    let modulo = N % BLOCK_SIZE;
-    // Handle setup of the final msg block.
-    // This case is only hit if the msg is less than the block size,
-    // or our message cannot be evenly split into blocks.
-    if modulo != 0 {
-        let msg_start = BLOCK_SIZE * num_blocks;
-        let (new_msg_block, new_msg_byte_ptr) =
-            unsafe { build_msg_block_iter(msg, message_size, msg_start) };
-
-        if msg_start < message_size {
-            msg_block = new_msg_block;
-        }
-
-        if !is_unconstrained() {
-            let new_msg_byte_ptr = verify_msg_block(msg, message_size, msg_block, msg_start);
-            if msg_start < message_size {
-                msg_byte_ptr = new_msg_byte_ptr;
-            }
-        } else if msg_start < message_size {
-            msg_byte_ptr = new_msg_byte_ptr;
-        }
-    }
-
-    if msg_byte_ptr == BLOCK_SIZE {
-        msg_byte_ptr = 0;
-    }
-
-    // This variable is used to get around the compiler under-constrained check giving a warning.
-    // We want to check against a constant zero, but if it does not come from the circuit inputs
-    // or return values the compiler check will issue a warning.
-    let zero = msg_block[0] - msg_block[0];
-
-    // Pad the rest such that we have a [u32; 2] block at the end representing the length
-    // of the message, and a block of 1 0 ... 0 following the message (i.e. [1 << 7, 0, ..., 0]).
-    msg_block[msg_byte_ptr] = 1 << 7;
-    let last_block = msg_block;
-    msg_byte_ptr = msg_byte_ptr + 1;
-
-    unsafe {
-        let (new_msg_block, new_msg_byte_ptr) = pad_msg_block(msg_block, msg_byte_ptr);
-        msg_block = new_msg_block;
-        if is_unconstrained() {
-            msg_byte_ptr = new_msg_byte_ptr;
-        }
-    }
-
-    if !is_unconstrained() {
-        for i in 0..64 {
-            assert_eq(msg_block[i], last_block[i]);
-        }
-
-        // If i >= 57, there aren't enough bits in the current message block to accomplish this, so
-        // the 1 and 0s fill up the current block, which we then compress accordingly.
-        // Not enough bits (64) to store length. Fill up with zeros.
-        for _i in 57..64 {
-            if msg_byte_ptr <= 63 & msg_byte_ptr >= 57 {
-                assert_eq(msg_block[msg_byte_ptr], zero);
-                msg_byte_ptr += 1;
+        if i == full {
+            for j in 0..BLOCK_SIZE {
+                tail[j] = byte_at(msg, BLOCK_SIZE * i + j);
             }
         }
     }
 
-    if msg_byte_ptr >= 57 {
-        h = sha256_compression(msg_u8_to_u32(msg_block), h);
-
-        msg_byte_ptr = 0;
+    // The padded remainder: message bytes, the 0x80 marker, then zeros.
+    let mut last: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
+    for j in 0..BLOCK_SIZE {
+        last[j] = if j < rem {
+            tail[j]
+        } else if j == rem {
+            0x80
+        } else {
+            0
+        };
     }
 
-    msg_block = unsafe { attach_len_to_msg_block(msg_block, msg_byte_ptr, real_message_size) };
-
-    if !is_unconstrained() {
-        for i in 0..56 {
-            if i < msg_byte_ptr {
-                assert_eq(msg_block[i], last_block[i]);
-            } else {
-                assert_eq(msg_block[i], zero);
-            }
-        }
-
-        let len = 8 * real_message_size;
-        let len_bytes: [u8; 8] = (len as Field).to_be_bytes();
-        for i in 56..64 {
-            assert_eq(msg_block[i], len_bytes[i - 56]);
+    // The length needs the last eight bytes, so a marker at 56 or beyond pushes it into a block of
+    // its own. Both blocks are always compressed and the spare state discarded.
+    let spills = rem >= 56;
+    let len_bytes: [u8; 8] = ((real_message_size as Field) * 8).to_be_bytes();
+    if !spills {
+        for j in 0..8 {
+            last[56 + j] = len_bytes[j];
         }
     }
-
-    hash_final_block(msg_block, h)
-}
-
-unconstrained fn pad_msg_block(
-    mut msg_block: [u8; BLOCK_SIZE],
-    mut msg_byte_ptr: u32,
-) -> ([u8; BLOCK_SIZE], u32) {
-    // If i >= 57, there aren't enough bits in the current message block to accomplish this, so
-    // the 1 and 0s fill up the current block, which we then compress accordingly.
-    if msg_byte_ptr >= 57 {
-        // Not enough bits (64) to store length. Fill up with zeros.
-        for i in msg_byte_ptr..BLOCK_SIZE {
-            msg_block[i] = 0;
-        }
-        (msg_block, BLOCK_SIZE)
-    } else {
-        (msg_block, msg_byte_ptr)
-    }
-}
-
-unconstrained fn attach_len_to_msg_block(
-    mut msg_block: [u8; BLOCK_SIZE],
-    mut msg_byte_ptr: u32,
-    message_size: u32,
-) -> [u8; BLOCK_SIZE] {
-    // We assume that `msg_byte_ptr` is less than 57 because if not then it is reset to zero before calling this function.
-    // In any case, fill blocks up with zeros until the last 64 (i.e. until msg_byte_ptr = 56).
-    for i in msg_byte_ptr..56 {
-        msg_block[i] = 0;
-    }
-
-    let len = 8 * message_size;
-    let len_bytes: [u8; 8] = (len as Field).to_be_bytes();
-    for i in 0..8 {
-        msg_block[56 + i] = len_bytes[i];
-    }
-    msg_block
-}
-
-fn hash_final_block(msg_block: [u8; BLOCK_SIZE], mut state: [u32; 8]) -> [u8; 32] {
-    let mut out_h: [u8; 32] = [0; 32]; // Digest as sequence of bytes
-    // Hash final padded block
-    state = sha256_compression(msg_u8_to_u32(msg_block), state);
-
-    // Return final hash as byte array
+    let mut spill: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
     for j in 0..8 {
-        let h_bytes: [u8; 4] = (state[7 - j] as Field).to_le_bytes();
-        for k in 0..4 {
-            out_h[31 - 4 * j - k] = h_bytes[k];
-        }
+        spill[56 + j] = len_bytes[j];
     }
 
-    out_h
+    let one = sha256_compression(pack_block(last), h);
+    let two = sha256_compression(pack_block(spill), one);
+    state_bytes(if spills { two } else { one })
 }
 
 #[test]
@@ -409,4 +226,85 @@ fn test_partial_hash_interstitial_var() {
     );
     let correct_hash = sha256::sha256_var(DATA, DATA.len() as u64);
     assert_eq(hash, correct_hash);
+}
+
+/// A byte string long enough to span several blocks, deterministic so a failure is reproducible.
+fn sample<let K: u32>() -> [u8; K] {
+    let mut out: [u8; K] = [0; K];
+    for i in 0..K {
+        out[i] = ((i * 37 + 11) % 251) as u8;
+    }
+    out
+}
+
+/// `end` alone, at every tail length that changes which padding branch runs.
+///
+/// The whole range is walked rather than the interesting lengths alone: the marker and the length
+/// field move with `rem`, so every residue is its own case.
+#[test]
+fn end_agrees_with_sha256_var_at_every_length() {
+    let msg: [u8; 192] = sample();
+    for len in 0..193 {
+        let hash = partial_sha256_var_end(IV, msg, len as u64, len as u64);
+        assert_eq(hash, sha256::sha256_var(msg, len as u64));
+    }
+}
+
+/// Bytes past `message_size` must not reach the digest, whatever they are.
+#[test]
+fn end_ignores_bytes_past_the_message() {
+    let clean: [u8; 192] = sample();
+    let mut dirty = clean;
+    for len in 0..192 {
+        for i in len..192 {
+            dirty[i] = 0xFF;
+        }
+        assert_eq(
+            partial_sha256_var_end(IV, dirty, len as u64, len as u64),
+            partial_sha256_var_end(IV, clean, len as u64, len as u64),
+        );
+        dirty = clean;
+    }
+}
+
+/// A split at any block boundary is the same hash as no split at all.
+#[test]
+fn a_split_prefix_hashes_the_same() {
+    let msg: [u8; 256] = sample();
+    for blocks in 0..5 {
+        let cut = blocks * 64;
+        let mut prefix: [u8; 256] = [0; 256];
+        for i in 0..cut {
+            prefix[i] = msg[i];
+        }
+        let state = partial_sha256_var_interstitial(IV, prefix, cut);
+
+        let mut tail: [u8; 256] = [0; 256];
+        for i in 0..256 - cut {
+            tail[i] = msg[cut + i];
+        }
+        for len in 0..257 - cut {
+            let hash = partial_sha256_var_end(state, tail, len as u64, (cut + len) as u64);
+            assert_eq(hash, sha256::sha256_var(msg, (cut + len) as u64));
+        }
+    }
+}
+
+/// `start` is `interstitial` from the canonical initial state.
+#[test]
+fn start_is_interstitial_from_the_iv() {
+    let msg: [u8; 192] = sample();
+    assert_eq(partial_sha256_var_start(msg), partial_sha256_var_interstitial(IV, msg, 192));
+}
+
+/// A buffer that is not a whole number of blocks still offers its last bytes to `end`.
+#[test]
+fn end_handles_a_buffer_that_is_not_whole_blocks() {
+    let msg: [u8; 100] = sample();
+    for len in 0..101 {
+        assert_eq(
+            partial_sha256_var_end(IV, msg, len as u64, len as u64),
+            sha256::sha256_var(msg, len as u64),
+        );
+    }
 }
