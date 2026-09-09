@@ -11,6 +11,7 @@ import { errorText, type SessionStatus, type UiRequest } from "./messages"
 import { RESUME_ALARM, cancelScan, resume, scanStatus, startScan } from "./scan"
 import { readRecords } from "./state"
 import { verdictFor } from "./verdict"
+import { clearJournal, journal } from "./journal"
 
 chrome.runtime.onInstalled.addListener(() => void resume())
 chrome.runtime.onStartup.addListener(() => void resume())
@@ -44,6 +45,11 @@ async function handle(request: UiRequest): Promise<unknown> {
       return cancelScan()
     case "SCAN_RESULTS":
       return readRecords()
+    case "SESSION_LOG":
+      return journal()
+    case "SESSION_LOG_CLEAR":
+      clearJournal()
+      return { cleared: true }
     default:
       throw new Error(`unknown request: ${(request as { type: string }).type}`)
   }
