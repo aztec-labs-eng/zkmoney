@@ -48,6 +48,36 @@
 //! later widening of `MAX_GROUPS`, `LABEL_GAP` or `DEST_REACH` does not silently break the
 //! argument.
 //!
+//! # The LZ77 window is a halo in a different byte space
+//!
+//! An inflate walk's back-reference reaches 32,768 bytes, which is a bounded reach and therefore a
+//! halo by this file's own rule. It is not THIS halo. A back-reference indexes the walk's OUTPUT —
+//! `inflate::verify`'s `p` — and the window a leaf holds is signed body bytes, which are the walk's
+//! INPUT. Widening `HALO_BACK` to 32,768 hands a leaf 32 KiB more of the base64 an attachment is
+//! written in, and hands the walk nothing.
+//!
+//! So a leaf that inflates is a leaf chunked over the plaintext, with its own halo over the
+//! plaintext, and this one is unchanged. Measured, at `bb gates` on bb 5.2.0, so the second tree is
+//! costed rather than guessed:
+//!
+//!     HALO_BACK   192     1,465,517     the shipped leaf
+//!     HALO_BACK   8,192   1,602,739     +137,222, so 17.15 gates per added halo byte
+//!
+//! Two commitments cover the halo — `back_halo_commit` over it and `tail_commit` over the bytes the
+//! right neighbour will hold — so a single halo commitment is about 8 gates a byte and a leaf pays
+//! for two. Reaching 32,768 in THIS leaf would add ~558,700 and land the interior leaf at ~2.02M,
+//! over the 1.8M wasm32 wall, for a halo nothing in it reads.
+//!
+//! `CHUNK_BYTES = 32768` is refused by a smaller number still: `partial_sha256_var_interstitial`
+//! measures 72.8 gates a byte here, so hashing a 32 KiB chunk is 2,385,000 gates before a single
+//! byte is scanned. No leaf that hashes 32 KiB proves in a browser, whatever else it does or does
+//! not do.
+//!
+//! What the same numbers say a plaintext leaf costs: a 32,768-byte history that is READ and
+//! committed but never swept and never hashed is ~562,000, and the inflate lane measures 74 gates
+//! per plaintext byte all-in, so a leaf owning 8,192 plaintext bytes lands near 1.17M. The window
+//! is affordable; paying for it here is not.
+//!
 //! # The completeness argument
 //!
 //! Claim: THERE IS NO WITNESS IN WHICH A CURRENCY FIGURE PRESENT IN THE SIGNED BODY APPEARS IN NO
@@ -102,6 +132,9 @@ use poseidon::poseidon2::Poseidon2;
 
 /// Bytes before its own start a leaf reads. At least `LABEL_SPAN = 140`, the reach of the label
 /// and emphasis features; rounded to three SHA blocks.
+///
+/// Sized from the readers this leaf actually has. An inflate walk's 32,768-byte back-reference is
+/// not one of them, and would not be served by this halo if it were — see the module header.
 pub global HALO_BACK: u32 = 192;
 
 /// Bytes past its own end a leaf reads. At least 71, the reach of the destination scan past the
