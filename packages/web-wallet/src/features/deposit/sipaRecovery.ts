@@ -158,9 +158,22 @@ export async function injectedWalletChannel(
   const publicClient = opts.readClient ?? l1PublicClient(config)
   return {
     target: account,
-    sendTransaction: (to, data) => {
+    sendTransaction: async (to, data) => {
+      const block = await publicClient.getBlock({ blockTag: "latest" })
+      // EIP-7825 caps individual transactions on Ethereum and Sepolia independently of the
+      // block limit. Local/other chains retain their own block limit.
+      const transactionCap = chain.id === 1 || chain.id === 11155111 ? 16_777_216n : block.gasLimit
+      const limit = block.gasLimit < transactionCap ? block.gasLimit : transactionCap
+      // Bound the estimate too: some RPCs otherwise simulate against the larger block limit.
+      // Propagate estimation errors before signing; never let a wallet substitute a fallback.
+      const estimate = await publicClient.estimateGas({ to, data, account, gas: limit })
+      if (estimate > limit) {
+        throw new Error("This transaction exceeds the network's gas limit and cannot be submitted.")
+      }
+      const buffered = (estimate * 120n + 99n) / 100n
+      const gas = buffered < limit ? buffered : limit
       opts.onStage?.("signing")
-      return walletClient.sendTransaction({ to, data, account, chain })
+      return walletClient.sendTransaction({ to, data, account, chain, gas })
     },
     waitForReceipt: async (hash) => {
       opts.onStage?.("confirming")

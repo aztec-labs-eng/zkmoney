@@ -214,6 +214,8 @@ describe("injectedWalletChannel", () => {
     const chain = { id: 11155111 }
     const sendTransaction = vi.fn(async () => HASH)
     const waitForTransactionReceipt = vi.fn(async () => ({ status: "reverted" }))
+    const estimateGas = vi.fn(async () => 1_000_001n)
+    const getBlock = vi.fn(async () => ({ gasLimit: 60_000_000n }))
     l1Clients.getL1Clients.mockResolvedValue({
       walletClient: { sendTransaction },
       account: WALLET,
@@ -222,7 +224,7 @@ describe("injectedWalletChannel", () => {
     const stages: L1ExitStage[] = []
     const channel = await injectedWalletChannel(config, {
       onStage: (s) => stages.push(s),
-      readClient: { waitForTransactionReceipt } as never,
+      readClient: { waitForTransactionReceipt, estimateGas, getBlock } as never,
     })
 
     expect(channel.target).toBe(WALLET)
@@ -232,6 +234,13 @@ describe("injectedWalletChannel", () => {
       data: "0xdeadbeef",
       account: WALLET,
       chain,
+      gas: 1_200_002n,
+    })
+    expect(estimateGas).toHaveBeenCalledWith({
+      to: SIPA,
+      data: "0xdeadbeef",
+      account: WALLET,
+      gas: 16_777_216n,
     })
     // The receipt is the only signal the funds actually moved.
     await expect(channel.waitForReceipt(HASH)).resolves.toBe(false)
@@ -253,6 +262,60 @@ describe("injectedWalletChannel", () => {
     await expect(channel.waitForReceipt(HASH)).resolves.toBe(true)
     expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, WALLET)
   })
+
+  it.each([
+    [11155111, 60_000_000n, 15_000_000n, 16_777_216n],
+    [1, 60_000_000n, 16_777_216n, 16_777_216n],
+    [11155111, 10_000_000n, 9_000_000n, 10_000_000n],
+    [31337, 30_000_000n, 20_000_000n, 24_000_000n],
+  ])(
+    "bounds the margin by chain %s's transaction and block limits",
+    async (chainId, blockLimit, estimate, expected) => {
+      const sendTransaction = vi.fn(async () => HASH)
+      l1Clients.getL1Clients.mockResolvedValue({
+        walletClient: { sendTransaction },
+        account: WALLET,
+        chain: { id: chainId },
+      })
+      const channel = await injectedWalletChannel({ l1ChainId: chainId } as never, {
+        readClient: {
+          getBlock: vi.fn(async () => ({ gasLimit: blockLimit })),
+          estimateGas: vi.fn(async () => estimate),
+        } as never,
+      })
+      await channel.sendTransaction(SIPA, "0xdeadbeef")
+      expect(sendTransaction).toHaveBeenCalledWith(expect.objectContaining({ gas: expected }))
+    },
+  )
+
+  it.each(["revert", "oversized"])(
+    "does not ask the wallet to sign after a %s estimate",
+    async (failure) => {
+      const sendTransaction = vi.fn(async () => HASH)
+      const onStage = vi.fn()
+      const revert = new Error("execution reverted: registration fee exceeds deposit")
+      l1Clients.getL1Clients.mockResolvedValue({
+        walletClient: { sendTransaction },
+        account: WALLET,
+        chain: { id: 11155111 },
+      })
+      const channel = await injectedWalletChannel(config, {
+        onStage,
+        readClient: {
+          getBlock: vi.fn(async () => ({ gasLimit: 60_000_000n })),
+          estimateGas: vi.fn(async () => {
+            if (failure === "revert") throw revert
+            return 21_000_000n
+          }),
+        } as never,
+      })
+      const submission = channel.sendTransaction(SIPA, "0xdeadbeef")
+      if (failure === "revert") await expect(submission).rejects.toBe(revert)
+      else await expect(submission).rejects.toThrow(/exceeds.*gas limit/i)
+      expect(sendTransaction).not.toHaveBeenCalled()
+      expect(onStage).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe("desktopBridgeChannel", () => {
