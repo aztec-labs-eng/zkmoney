@@ -10,6 +10,7 @@ import { GmailSessionError } from "../gmail/session"
 import { errorText, type SessionStatus, type UiRequest } from "./messages"
 import { RESUME_ALARM, cancelScan, resume, scanStatus, startScan } from "./scan"
 import { readRecords } from "./state"
+import { proofFor } from "./prove"
 import { verdictFor } from "./verdict"
 import { clearJournal, journal } from "./journal"
 
@@ -21,7 +22,28 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === RESUME_ALARM) void resume()
 })
 
+/**
+ * Requests this worker answers.
+ *
+ * The listener has to be selective, because everything on this channel reaches it — including the
+ * progress this worker itself broadcasts while a tree runs. Answering one of those with "unknown
+ * request" holds a response channel open for a message nobody is waiting on.
+ */
+const HANDLED = new Set<string>([
+  "SESSION_STATUS",
+  "VERIFY_MESSAGE",
+  "PAY_INVOICE",
+  "PROVE_INVOICE",
+  "SCAN_START",
+  "SCAN_STATUS",
+  "SCAN_CANCEL",
+  "SCAN_RESULTS",
+  "SESSION_LOG",
+  "SESSION_LOG_CLEAR",
+])
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!HANDLED.has((message as { type?: string })?.type ?? "")) return false
   handle(message as UiRequest)
     .then((data) => sendResponse({ ok: true, data }))
     .catch((error: unknown) => sendResponse({ ok: false, error: errorText(error) }))
@@ -37,6 +59,8 @@ async function handle(request: UiRequest): Promise<unknown> {
       return verdictFor(request.id)
     case "PAY_INVOICE":
       return openPayment(request.id)
+    case "PROVE_INVOICE":
+      return proofFor(request.id)
     case "SCAN_START":
       return startScan()
     case "SCAN_STATUS":

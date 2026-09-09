@@ -55,6 +55,9 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     amount: null,
     reference: null,
     iban: null,
+    ukAccount: null,
+    accountName: null,
+    payoutSource: null,
     expiredAt: winner?.expiresAt ? new Date(winner.expiresAt * 1000).toISOString() : null,
   }
 

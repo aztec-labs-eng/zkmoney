@@ -46,7 +46,28 @@
         font-variant-numeric: tabular-nums;
         word-break: break-word;
       }
+      button {
+        font: inherit;
+        padding: 0.55rem 1.1rem;
+        border: 1px solid #1a73e8;
+        border-radius: 6px;
+        background: #1a73e8;
+        color: #fff;
+        cursor: pointer;
+      }
+      button[disabled] {
+        background: #f1f3f4;
+        border-color: #dadce0;
+        color: #5f6368;
+        cursor: default;
+      }
+      .status {
+        color: #5f6368;
+        margin: 0.75rem 0 0;
+        font-variant-numeric: tabular-nums;
+      }
       .todo {
+        margin-top: 2rem;
         padding: 1rem 1.15rem;
         border: 1px solid #f2d492;
         border-left: 3px solid #e37400;
@@ -72,16 +93,26 @@
       <p class="sub" id="sub"></p>
       <dl id="rows" hidden></dl>
 
+      <button id="prove" type="button" hidden>Prove this invoice</button>
+      <p class="status" id="prove-status"></p>
+      <dl id="prove-rows" hidden></dl>
+
       <div class="todo">
-        <h2>What is not wired yet</h2>
+        <h2>What the proof covers, and what it does not</h2>
         <ul>
           <li>
-            <strong>The proof.</strong> The invoice circuit is over the browser's memory ceiling, so
-            nothing here is proven yet. The amount below was read from the signed bytes, not proven
-            against them.
+            <strong>The total is proven.</strong> The signed body is chunked and run through the
+            recursion tree in this browser. Nothing is uploaded.
+          </li>
+          <li>
+            <strong>The signature is checked, not proven.</strong> Binding the total to the
+            supplier's DKIM signature is the root circuit's job, and the root does not prove yet.
+          </li>
+          <li>
+            <strong>The destination is read, not proven.</strong> The account below comes from the
+            signed bytes. Check it against the invoice before paying.
           </li>
           <li><strong>The payout.</strong> No provider credentials are configured in this build.</li>
-          <li><strong>Settlement.</strong> There is no chain configured, so nothing can move.</li>
         </ul>
       </div>
     </main>
