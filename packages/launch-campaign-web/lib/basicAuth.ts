@@ -8,9 +8,11 @@ export type BasicAuthVerdict = "off" | "ok" | "challenge"
 
 /** Paths that must answer without credentials even when the gate is on: link-preview crawlers
  * (Slack, iMessage, X) fetch shared invite links anonymously, and a 401 kills the card. Covers
- * the invite landing page (both mounts) and the card images its og:image can point at. */
+ * the invite landing page (both mounts) and the card images its og:image can point at. The
+ * wallet's admission check posts cross-origin with no credentials and cannot answer a challenge. */
 export function isPublicInvitePath(pathname: string): boolean {
-  if (pathname === "/og.png" || pathname.startsWith("/api/og-images/")) return true
+  if (pathname === "/og.png" || pathname === "/api/admission/verify") return true
+  if (pathname.startsWith("/api/og-images/")) return true
   const invite = pathname.match(/^\/(?:invite|api\/invite-visit)\/([^/]+)$/)
   return invite !== null && INVITE_CODE_RE.test(invite[1])
 }

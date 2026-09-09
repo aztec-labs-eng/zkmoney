@@ -54,6 +54,7 @@ function loadHandler(
     .replace("${mode}", mode)
     .replace("${basic_auth_required}", String(basicAuthRequired))
     .replace("${site_host}", siteHost)
+    .replace("${invite_host}", mode === "invite" ? INVITE_HOST : "")
     .replace("${preview_host_suffix}", previewHostSuffix)
   const cf = {
     kvs: () => ({
@@ -126,6 +127,9 @@ describe("basic auth", () => {
       "/api/og-images/og/alice.png",
       "/invite/k7mv2xq",
       "/api/invite-visit/k7mv2xq",
+      "/api/admission/verify",
+      "/api/admission",
+      "/api/admission/verify/",
       "/invite/k7mv2x",
       "/invite/k7mv2xqz",
       "/invite/aeiouae",

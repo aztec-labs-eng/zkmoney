@@ -22,7 +22,7 @@ function DownloadPage() {
 }
 
 export function App() {
-  const route = useMemo(() => resolveRoute(window.location.pathname), [])
+  const route = useMemo(() => resolveRoute(window.location.pathname, window.location.hostname), [])
 
   return (
     <div className="dlw-page">
