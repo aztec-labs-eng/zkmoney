@@ -69,7 +69,12 @@ import {
   deployPool,
   deploySIPAImplementations,
   deployNamePortal,
-  deployNameRegistryStack,
+  deployNameRegistry,
+  deploySIPAFactory,
+  deployAccountMetadataRegistry,
+  deploySIPAResolver,
+  updateAccountMetadataRegistry,
+  updateResolver,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deployDepositSubsidyManager,
@@ -811,12 +816,27 @@ async function deploySharedContracts(c: {
         "every registration sweep would revert with RegistrationController__FeeBelowRelayerFee",
     )
   }
-  const {
-    nameRegistry: registry,
-    accountMetadataRegistry,
+  const registry = await deployNameRegistry(
+    walletClient,
+    publicClient,
+    deployer.address,
+    domainOwnerAddress,
+  )
+  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, deployer.address)
+  const accountMetadataRegistry = await deployAccountMetadataRegistry(
+    walletClient,
+    publicClient,
+    registry,
+  )
+  const sipaResolver = await deploySIPAResolver(
+    walletClient,
+    publicClient,
+    registry,
     sipaFactory,
-    sipaResolver,
-  } = await deployNameRegistryStack(walletClient, publicClient, verifier, domainOwnerAddress)
+    verifier,
+  )
+  await updateAccountMetadataRegistry(walletClient, publicClient, registry, accountMetadataRegistry)
+  await updateResolver(walletClient, publicClient, registry, sipaResolver)
   // Payment policy, owner consent, and the 4337 account deploy live in the RegistrationController;
   // the registry is registration-agnostic until its owner blesses one via
   // updateRegistrationController. Registration sweeps resolve it live
@@ -836,8 +856,8 @@ async function deploySharedContracts(c: {
     registrationFee,
     domainOwnerAddress,
   )
-  // `updateRegistrationController` is Ownable-gated, and deployNameRegistryStack passes the
-  // deployer as the registry owner (the domain owner only signs name claims).
+  // `updateRegistrationController` is Ownable-gated; the deployer is the registry owner (the
+  // domain owner only signs name claims).
   await updateRegistrationController(
     walletClient as any,
     publicClient as any,

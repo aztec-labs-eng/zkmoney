@@ -5,7 +5,12 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
   deployNamePortal,
-  deployNameRegistryStack,
+  deployNameRegistry,
+  deploySIPAFactory,
+  deployAccountMetadataRegistry,
+  deploySIPAResolver,
+  updateAccountMetadataRegistry,
+  updateResolver,
   updateDomainOwner,
   updateRegistrationController,
   deployFrozenDepositRefundVerifier,
@@ -222,8 +227,32 @@ export async function deploySandboxOxidePortalStack(
     ) as Address
   }
   const reg = options.registration
-  const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } =
-    await deployNameRegistryStack(walletClient, publicClient, account.address, account.address)
+  const nameRegistry = await deployNameRegistry(
+    walletClient,
+    publicClient,
+    account.address,
+    account.address,
+  )
+  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, account.address)
+  const accountMetadataRegistry = await deployAccountMetadataRegistry(
+    walletClient,
+    publicClient,
+    nameRegistry,
+  )
+  const sipaResolver = await deploySIPAResolver(
+    walletClient,
+    publicClient,
+    nameRegistry,
+    sipaFactory,
+    account.address,
+  )
+  await updateAccountMetadataRegistry(
+    walletClient,
+    publicClient,
+    nameRegistry,
+    accountMetadataRegistry,
+  )
+  await updateResolver(walletClient, publicClient, nameRegistry, sipaResolver)
   let namePortal: Address | undefined
   if (reg) {
     // Bound to the NameRegistry and the Aztec Registry it resolves a rollup version's Inbox
