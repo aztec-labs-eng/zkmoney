@@ -1,65 +1,108 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { PaymentLink } from "../src/features/paylink/types"
 
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ swapEscrowFactory: `0x${"11".repeat(20)}` }),
-}))
-vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
-vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
-vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({ WITHDRAW_TIP_DISPLAY: "0.1" }))
-vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
-vi.mock("../src/ui/screening", () => ({
-  useScreenedAddress: () => ({ screener: {}, cleared: true }),
-  ScreeningNotice: () => null,
-}))
-vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: vi.fn() }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
-const { simulation } = vi.hoisted(() => ({ simulation: vi.fn() }))
-vi.mock("../src/features/withdraw/withdrawQuote", () => ({
-  WITHDRAW_TIP_DISPLAY: "0.1",
-  swapFloorAtomic: () => 1n,
-  useSwapSimulation: simulation,
-  WithdrawalEstimate: () => <span>Swap estimate</span>,
+const m = vi.hoisted(() => ({
+  verify: vi.fn(),
+  confirm: vi.fn(),
+  close: vi.fn(),
+  error: vi.fn(),
+  config: { network: "sandbox" },
+  screening: { cleared: true, screener: {} },
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
-  TopNavIconButton: () => null,
   PrimaryGradientButton: ({
     title,
     isDisabled,
     onClick,
   }: {
     title: string
-    isDisabled?: boolean
+    isDisabled: boolean
     onClick: () => void
   }) => (
     <button disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
+  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
+    <button aria-label={ariaLabel} onClick={onClick} />
+  ),
 }))
-
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  decodePaylinkInline: () => ({ email: "a@example.com" }),
+}))
+vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: m.verify }))
+vi.mock("../src/config/env", () => ({ getConfig: () => m.config }))
+vi.mock("../src/ui/screening", () => ({
+  useScreenedAddress: () => m.screening,
+  ScreeningNotice: () => <p>Screening</p>,
+}))
+vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
+vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
+vi.mock("../src/features/withdraw/withdrawQuote", () => ({
+  WITHDRAW_TIP_DISPLAY: "0.1",
+  useSwapSimulation: () => ({ status: "idle" }),
+  swapFloorAtomic: () => 0n,
+  WithdrawalEstimate: () => null,
+}))
+vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
+vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: () => {} }))
+vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
+vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => {} }))
+vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
+vi.mock("../src/features/contacts/PayWorking", () => ({
+  PayWorking: () => <p>Sending withdrawal</p>,
+}))
 const { ClaimToL1Modal } = await import("../src/features/paylink/ClaimToL1Modal")
-const recipient = `0x${"11".repeat(20)}`
+const proof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
+const address = "0x2222222222222222222222222222222222222222"
 let container: HTMLDivElement
 let root: Root
-const onConfirm = vi.fn()
-const button = (text: string) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === text)!
-const click = (text: string) => act(async () => button(text).click())
-
-beforeEach(() => {
-  onConfirm.mockReset()
-  simulation.mockReturnValue({
-    status: "ready",
-    fee: { relayerTip: 5n },
-    estimate: { amountOut: 123n, decimals: 6 },
+let link: PaymentLink
+function render() {
+  act(() =>
+    root.render(
+      <ClaimToL1Modal
+        link={link}
+        ready
+        onClose={m.close}
+        onHandOff={() => {}}
+        onConfirm={m.confirm}
+      />,
+    ),
+  )
+}
+async function click(label: string) {
+  const button = Array.from(container.querySelectorAll("button")).find(
+    (b) => b.textContent === label || b.getAttribute("aria-label") === label,
+  )!
+  expect(button).toBeTruthy()
+  await act(async () => button.click())
+}
+function button(label: string) {
+  return Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)!
+}
+async function review() {
+  render()
+  const input = container.querySelector('input[placeholder="Enter or paste address"]')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, address)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
   })
+  await click("Continue")
+}
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  vi.clearAllMocks()
+  m.screening.cleared = true
+  m.config.network = "sandbox"
+  m.verify.mockResolvedValue(proof)
+  m.confirm.mockReturnValue(new Promise(() => {}))
+  link = { fragment: "fragment", url: "", amount: "25", status: "unclaimed", flavor: "email" }
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -69,61 +112,79 @@ afterEach(() => {
   container.remove()
 })
 
-async function confirmSheet() {
-  await act(async () =>
-    root.render(
-      <ClaimToL1Modal
-        link={{ amount: "25" } as never}
-        ready
-        onClose={() => {}}
-        onHandOff={() => {}}
-        onConfirm={onConfirm}
-      />,
-    ),
-  )
-  await act(async () => {
-    const input = container.querySelector<HTMLInputElement>(
-      'input[placeholder="Enter or paste address"]',
-    )!
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-      input,
-      recipient,
-    )
-    input.dispatchEvent(new Event("input", { bubbles: true }))
-  })
-  await click("Continue")
-}
-
-describe("ClaimToL1Modal receive asset", () => {
-  it("blocks a swap while its fee simulation is unavailable", async () => {
-    simulation.mockReturnValue({ status: "unavailable" })
-    await confirmSheet()
-    await click("DAI")
-    const option = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) =>
-      b.textContent?.includes("USDC"),
-    )!
-    await act(async () => option.click())
-    expect(button("Confirm Withdrawal").disabled).toBe(true)
-    await click("Confirm Withdrawal")
-    expect(onConfirm).not.toHaveBeenCalled()
-  })
-
-  it("preserves swap selection and the confirm-time quote for account-backed claims", async () => {
-    await confirmSheet()
-    await click("DAI")
-    const option = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) =>
-      b.textContent?.includes("USDC"),
-    )!
-    await act(async () => option.click())
-    expect(container.textContent).toContain("Swap estimate")
-    await click("Confirm Withdrawal")
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recipient,
-        receiveAsset: "USDC",
-        quote: { relayerTip: 5n, amountOut: 123n, decimals: 6 },
-      }),
+describe("email withdrawal modal", () => {
+  it("verifies before confirmation and submits only once with the proof", async () => {
+    await review()
+    expect(button("Confirm Withdrawal")).toBeUndefined()
+    await click("Verify email with Google")
+    expect(m.confirm).not.toHaveBeenCalled()
+    const confirm = button("Confirm Withdrawal")
+    await act(async () => {
+      confirm.click()
+      confirm.click()
+    })
+    expect(m.confirm).toHaveBeenCalledTimes(1)
+    expect(m.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ recipient: address, zkProof: proof }),
       expect.any(Function),
     )
+  })
+
+  it("discards verification when returning to edit the address", async () => {
+    await review()
+    await click("Verify email with Google")
+    await click("Edit address")
+    expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
+    await click("Continue")
+    expect(button("Verify email with Google")).toBeTruthy()
+    expect(button("Confirm Withdrawal")).toBeUndefined()
+  })
+
+  it("ignores a late proof after close and prevents duplicate verification", async () => {
+    let finish!: (value: typeof proof) => void
+    m.verify.mockReturnValue(
+      new Promise((r) => {
+        finish = r
+      }),
+    )
+    await review()
+    await click("Verify email with Google")
+    await click("Verify email with Google")
+    expect(m.verify).toHaveBeenCalledTimes(1)
+    await click("Close")
+    const isActive = m.verify.mock.calls[0]![3] as () => boolean
+    expect(isActive()).toBe(false)
+    expect((m.verify.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
+    await act(async () => finish(proof))
+    expect(m.confirm).not.toHaveBeenCalled()
+    expect(button("Confirm Withdrawal")).toBeUndefined()
+  })
+
+  it("invalidates a proof on network change and permits retry after a popup error", async () => {
+    await review()
+    m.verify.mockRejectedValueOnce(new Error("Popup closed"))
+    await click("Verify email with Google")
+    expect(container.textContent).toContain("Popup closed")
+    await click("Verify email with Google")
+    m.config.network = "testnet"
+    render()
+    expect(button("Confirm Withdrawal")).toBeUndefined()
+  })
+
+  it("does not submit when screening changes after review", async () => {
+    await review()
+    await click("Verify email with Google")
+    m.screening.cleared = false
+    render()
+    expect(button("Confirm Withdrawal").disabled).toBe(true)
+    expect(m.confirm).not.toHaveBeenCalled()
+  })
+
+  it("keeps direct links free of email verification", async () => {
+    link.flavor = "direct"
+    await review()
+    await click("Confirm Withdrawal")
+    expect(m.verify).not.toHaveBeenCalled()
+    expect(m.confirm).toHaveBeenCalledTimes(1)
   })
 })

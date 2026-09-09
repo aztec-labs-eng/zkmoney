@@ -841,7 +841,15 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const swapEscrowFactory = await deploySwapEscrowFactory(
         relayerWallet as never,
         publicClient as never,
-        { dai, usdc: marker("aa"), usdt: marker("bb"), weth: marker("ee"), router: marker("cc") },
+        {
+          dai,
+          usdc: marker("aa"),
+          usdt: marker("bb"),
+          weth: marker("ee"),
+          router: marker("cc"),
+          threePool: marker("dd"),
+          ethUsdFeed: marker("ff"),
+        },
       )
       const broadcasterArtifact = await getSipaBroadcasterArtifact()
       const deployed = await SIPABroadcasterContract.deploy(wallet, broadcasterArtifact).send({
@@ -858,6 +866,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const plan = planSwapOnWithdraw({
         swapEscrowFactory,
         output: "ETH",
+        nonce: Fr.random().toString() as `0x${string}`,
+        recoveryAddress: marker("ab"),
         l1Recipient: `0x${"ab".repeat(20)}` as Address,
         amount: PAYLINK_AMOUNT,
         ...tips,

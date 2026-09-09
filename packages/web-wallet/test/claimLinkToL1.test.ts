@@ -22,6 +22,7 @@ const SWAP_TUPLE = {
 const link = () => ({
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   amount: parseUnits("120", 18),
+  initHash: { toString: () => "0x1234" },
   secret: { toString: () => "0xsecret" },
   taggingPublicKey: { toBuffer: () => new Uint8Array() },
   txHash: L2_TX,

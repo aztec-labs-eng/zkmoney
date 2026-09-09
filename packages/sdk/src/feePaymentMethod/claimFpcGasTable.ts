@@ -50,6 +50,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 6816,
     l2Gas: 755900,
   },
+  "sponsor[authorize_intents,paylink_email.claim_to_l1,oxide_token.publish_da]": {
+    daGas: 2208,
+    l2Gas: 787774,
+  },
   "sponsor[authorize_intents,paylink_email.claim,oxide_token.publish_da]": {
     daGas: 3072,
     l2Gas: 972640,
@@ -57,6 +61,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
   "sponsor[authorize_intents,paylink_email.claim]": {
     daGas: 2656,
     l2Gas: 965140,
+  },
+  "sponsor[authorize_intents,paylink_email.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]": {
+    daGas: 6656,
+    l2Gas: 722100,
   },
   "sponsor[authorize_intents,paylink_email.deposit,oxide_token.publish_da]": {
     daGas: 7264,
@@ -81,6 +89,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
   "sponsor[paylink_direct.claim_to_l1,oxide_token.publish_da]": {
     daGas: 1664,
     l2Gas: 530900,
+  },
+  "sponsor[paylink_email.claim_to_l1,oxide_token.publish_da]": {
+    daGas: 1600,
+    l2Gas: 735199,
   },
   "sponsor[sipa_broadcaster.broadcast_sipa]": {
     daGas: 1408,

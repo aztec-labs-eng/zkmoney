@@ -183,7 +183,7 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
         { processorTip: 0n, proverTip: 0n, zkProof },
         sponsor,
       ),
-    ).rejects.toThrow(/not the L1 recipient/)
+    ).rejects.toThrow(/not bound to the withdrawal destination/)
     expect(buildSponsoredTeeOperation).not.toHaveBeenCalled()
   })
 })

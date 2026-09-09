@@ -18,6 +18,7 @@ import {
   giftVoucherInteraction,
 } from "./claimSponsor.js"
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
+import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylink/paylinkL1Claim.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
@@ -1397,14 +1398,20 @@ export class PaylinkService extends ServiceBase {
       teeUnsignedInteractions?: ContractFunctionInteraction[]
     },
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
+    options?: { operationId?: string; zkProof?: PaylinkL1Proof },
   ): Promise<{ txHash: string; blockNumber: number }> {
-    const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
-    const interaction = await this.buildClaimToL1Interaction(
-      prepared.escrow,
-      claimParams.paylinkType as ContractName,
-      { l1Recipient, ...args },
+    const claimArgs = await paylinkL1ClaimArgs(
+      claimParams.paylinkType,
+      l1Recipient,
+      args,
+      options?.zkProof ?? args.zkProof,
     )
+    assert(
+      claimParams.amount > args.processorTip + args.proverTip,
+      "Paylink amount must cover tips",
+    )
+    const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
+    const interaction = prepared.escrow.methods.claim_to_l1!(...claimArgs)
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options, {
       teeUnsignedInteractions: args.teeUnsignedInteractions,
       // The link's amount is plaintext in the URL and sizes any swap escrow the caller planned;

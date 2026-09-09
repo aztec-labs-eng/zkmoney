@@ -20,6 +20,10 @@ higher level architecture see [paylinks.md](paylinks.md).
 
 ## 1. What gets cached
 
+**Web L1 withdrawals do not use this cache.** They call the storage-free `generateZkJwtProof` helper with `EthAddress.toField()` as the caller and a fresh nonce preimage. Google sign-in starts directly from the verification click. The returned proof stays in the active modal attempt's memory and is discarded on address/network/fragment changes, dismissal or completion. This path requires neither an account nor MSK access. The existing OAuth callback's transient localStorage token relay is unchanged; no new persistent proof store is introduced.
+
+`ZkJwtService` wraps the same generation helper with the existing encrypted storage and reuse checks for L2 claims. `ZkJwtStorage` continues to reject unencrypted adapters.
+
 The prover returns, and the cache stores, one bundle per proof (`ZkJwtStorage.ProofBundle`):
 
 ```ts

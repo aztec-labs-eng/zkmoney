@@ -152,7 +152,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
   registry's CloudFront distribution — the registry serves every key publicly and a live record
   carries the claim secret. Re-check, then deploy. Do all of this before dispatching a run that
   creates the bucket and deploys contracts back-to-back (`deploy-new-version` does both).
-- **todo** — Deploy contracts to mainnet through `Deploy new version` (target: prod) or
+- **todo** — Deploy contracts to mainnet through `Deploy zkMoney Version` (target: prod) or
   `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand — the
   full-graph deploy whose manifest-slice envelope the profile publish composes and finalizes as
   the single store write. The deploy refuses at the early manifest gate

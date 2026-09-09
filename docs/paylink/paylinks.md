@@ -36,6 +36,14 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`)
 
 ## 2. Lifecycle
 
+### Web withdrawals to Ethereum
+
+Both direct and email links support withdrawing the escrow directly to an Ethereum address. Signed-in recipients use their registered sponsorship allowance. Visitors need an available voucher on the link; new email links receive the same automatic voucher offer as direct links when the creator has sufficient allowance. Existing links are not retroactively funded. A visitor without a voucher follows the signup route and can then withdraw with registered sponsorship.
+
+Email withdrawal supports Google on web. Enter and screen the Ethereum address, review the fee and net amount, choose **Verify email with Google**, then **Confirm Withdrawal**. The zkJWT caller field is the Ethereum address, so an account-bound proof or a proof for another destination cannot authorize it. Editing the address requires fresh verification. Closing during sign-in or email proving invalidates the attempt; a confirmed transaction remains tracked through L2 mining and Ethereum finalization.
+
+The withdrawal record carries an opaque hash of the paylink reconstruction inputs so reopening the link in the same browser shows its withdrawal status without persisting the bearer secret. Legacy records with a nonzero initialization hash remain discoverable; zero initialization hashes alone cannot distinguish initializerless links. A known broadcast hash survives receipt timeouts and the tracker recovers from the indexed burn. The escrow's claim window, registry checks and single-spend protection still apply. Apple web verification and native mobile paylink withdrawals are outside this flow.
+
 1. **Create** — the sender commits to the recipient identity, deploys the escrow, and funds it in a
    single tx. The deposit uses constrained on-chain delivery and sets the delivery sender to the
    escrow contract.
@@ -157,13 +165,13 @@ single-use note the escrow owns on the FPC's `voucher` rail
 holds the link holds the escrow's keys, so `exitPaylinkWithVoucher` (`paylink/paylinkVoucher.ts`)
 builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to_l1` and nothing
 else: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
-still carries one. The email flavour's exit is not sponsored yet.
+still carries one. Email exits use the same sponsorship with a destination-bound zkJWT proof.
 
-In the web wallet every direct link is vouchered when the creator's allowance covers the gift
+In the web wallet direct and email links are vouchered when the creator's allowance covers the gift
 (`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
 account "Withdraw to Ethereum" beside signup whenever the escrow still holds a use
 (`useLinkVoucher`), held until the page's own status read is over: both reads register the escrow in the PXE, and two registrations of one contract at once corrupt the store. The cash-out takes the same output asset choice as an account holder's withdrawal: a non-DAI output burns to oxide's swap escrow with the deploy broadcast riding the voucher batch (`teeUnsignedInteractions`). The burn is recorded in the same withdrawal store as the wallet's own, with
-provenance `paylink-voucher` and the link's init hash, so the tracker walks it to `done` and
+source `paylink` and the opaque link identity, so the tracker walks it to `done` and
 reopening the link in the same browser shows the withdrawal's progress instead of "already claimed".
 
 Email refunds similarly take `(sender, authwit_nonce)` under

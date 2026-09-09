@@ -10,7 +10,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { TxStatus } from "@aztec/stdlib/tx"
+import { TxStatus, TxExecutionResult } from "@aztec/stdlib/tx"
+import { trackPaylinkSubmission } from "../../../src/core/services/paylink/trackPaylinkSubmission"
 import type { Address, Hex } from "viem"
 import type {
   SwapEscrowReader,
@@ -183,6 +184,74 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
   })
 
   describe("happy path", () => {
+    it.each([TxStatus.DROPPED, TxStatus.PROVEN])(
+      "recovers a terminal unsuccessful paylink receipt %s without waiting for a burn log",
+      async (status) => {
+        const store = await seedStore()
+        await store.create({ ...submittingRecord("w1"), source: "paylink", l2TxHash: L2TX_1 })
+        const node = makeNode(status)
+        vi.mocked(node.getTxReceipt).mockResolvedValue({
+          status,
+          executionResult: TxExecutionResult.REVERTED,
+        } as never)
+        const tracker = WithdrawalTrackingService.get({
+          store,
+          node,
+          finalizationReader: makeReader(),
+          portalContext: PORTAL_CONTEXT,
+          scheduler: NOOP_SCHEDULER,
+        })
+        const active = trackPaylinkSubmission(store, "w1", "operation")
+        try {
+          await tracker.syncOnce()
+          expect(node.getTxReceipt).not.toHaveBeenCalled()
+          expect(store.get("w1")?.phase).toBe("submitting")
+        } finally {
+          await active.stop()
+        }
+        await tracker.syncOnce()
+        expect(store.get("w1")?.phase).toBe("failed")
+        expect(mockFetch).not.toHaveBeenCalled()
+      },
+    )
+
+    it("recovers a broadcast burn after the sender loses its receipt", async () => {
+      const store = await seedStore()
+      await store.create({ ...submittingRecord("w1"), l2TxHash: L2TX_1 })
+      const node = makeNode(TxStatus.PROVEN)
+      vi.mocked(node.getTxReceipt).mockResolvedValue({
+        status: TxStatus.PROVEN,
+        blockNumber: 100,
+      } as never)
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node,
+        finalizationReader: makeReader(),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      mockFetch.mockResolvedValueOnce({ withdrawals: [] })
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("submitting")
+      mockFetch.mockResolvedValueOnce({
+        withdrawals: [
+          {
+            withdrawalId: { toString: () => WID_1 },
+            amount: 1000000n,
+            processorTip: 100n,
+          },
+        ],
+      })
+      await tracker.syncOnce()
+      expect(store.get("w1")).toMatchObject({
+        phase: "finalizing_l1",
+        blockNumber: 100,
+        rawAmount: "1000000",
+        processorTip: "100",
+        withdrawalId: WID_1,
+      })
+    })
+
     it("watch arms, first tick derives + advances to finalizing_l1, next tick reaches done with the L1 link", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))

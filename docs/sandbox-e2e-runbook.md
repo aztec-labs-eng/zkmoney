@@ -12,6 +12,14 @@ The mobile equivalent of this stack is [`mobile/sandbox.md`](mobile/sandbox.md),
 
 ## 1. Prerequisites
 
+### Email paylink withdrawals
+
+Run `CLAIMFPC_GAS_REPORT=1 pnpm test test/fpc/claimFpcPaylinkExit.test.ts` from `packages/sdk` to exercise direct/email voucher creation, account-free email cash-out and registered email withdrawal. Both email burns are finalized through the production finalization builder and real Pool, with exact recipient ERC20 balance deltas asserted. The gas recorder updates the measured table from actual sponsored sends. Run `pnpm test test/paylink/email/l1-claim.test.ts` separately: its recipient PXE enables real proving and tests a genuine proof for address A against destination B through a low-level interaction that bypasses the SDK guard.
+
+For the browser smoke, use a permitted Google account and a client ID accepted by the link's bound registry. Create a vouchered email link, open it in a browser without a zk.money account, enter an Ethereum address, verify with Google and confirm. Observe the withdrawal reach `done` and compare the recipient's ERC20 balance before/after: the delta must equal escrow amount minus tips. Repeat with a signed-in recipient and an unvouchered email link. A mocked OAuth result, successful unit test or L2 burn log alone does not establish Ethereum delivery.
+
+Also check wrong email, popup cancellation, editing the address after verification, closing during proof generation, and reopening the link after mining. Before final confirmation these must not consume the escrow/voucher; after mining the reopened link must show the saved withdrawal. Keep JWTs and proof material out of logs and screenshots. The existing `pnpm test:e2e:payments` suite covers the surrounding direct-paylink and email-refund flows, but does not automate Google login.
+
 | Tool | Why | Check |
 | --- | --- | --- |
 | Foundry (`anvil`, `cast`) | L1, with the P256 precompile at `0x100` — onboarding reverts `AA23` without it | `anvil --version` |
