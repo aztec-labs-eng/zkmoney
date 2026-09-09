@@ -10,7 +10,7 @@ import { GmailSessionError } from "../gmail/session"
 import { errorText, type SessionStatus, type UiRequest } from "./messages"
 import { RESUME_ALARM, cancelScan, resume, scanStatus, startScan } from "./scan"
 import { readRecords } from "./state"
-import { proofFor } from "./prove"
+import { signedBodyFor } from "./prove"
 import { verdictFor } from "./verdict"
 import { clearJournal, journal } from "./journal"
 
@@ -33,7 +33,7 @@ const HANDLED = new Set<string>([
   "SESSION_STATUS",
   "VERIFY_MESSAGE",
   "PAY_INVOICE",
-  "PROVE_INVOICE",
+  "SIGNED_BODY",
   "SCAN_START",
   "SCAN_STATUS",
   "SCAN_CANCEL",
@@ -59,8 +59,8 @@ async function handle(request: UiRequest): Promise<unknown> {
       return verdictFor(request.id)
     case "PAY_INVOICE":
       return openPayment(request.id)
-    case "PROVE_INVOICE":
-      return proofFor(request.id)
+    case "SIGNED_BODY":
+      return signedBodyFor(request.id)
     case "SCAN_START":
       return startScan()
     case "SCAN_STATUS":
