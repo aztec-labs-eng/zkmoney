@@ -6,6 +6,7 @@ import type { DevicePosture, PasskeyCeremony } from "@obsidion/passkey-web"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
+  clearActiveStorage,
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
@@ -750,6 +751,24 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
 describe("WebAlphaAuthService cached key restore", () => {
   const ADDR = `0x${"aa".repeat(32)}`
 
+  /** Pause a restore at address derivation so a commit or sign-out can land first. */
+  function hangDerive(answer: (msk: Fr) => string = () => ADDR) {
+    let release!: () => void
+    let started!: () => void
+    const ready = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    return {
+      ready,
+      derive: (msk: Fr) =>
+        new Promise<string>((resolve) => {
+          release = () => resolve(answer(msk))
+          started()
+        }),
+      release: () => release(),
+    }
+  }
+
   /** A session committed with its passkey, and a second instance over the same storage. */
   async function committed(opts: { address?: string } = {}) {
     const restore = stubLocalStorage()
@@ -981,15 +1000,10 @@ describe("WebAlphaAuthService cached key restore", () => {
   it("a commit that lands during a restore wins, and the cache reflects it", async () => {
     const { restore, fresh, inject, created, ceremony, storage } = await committed()
     try {
-      let release!: () => void
-      inject({
-        derive: (msk) =>
-          new Promise<string>((resolve) => {
-            release = () => resolve(msk.equals(created.secretKey) ? ADDR : "0xother")
-          }),
-      })
+      const hung = hangDerive((msk) => (msk.equals(created.secretKey) ? ADDR : "0xother"))
+      inject({ derive: hung.derive })
       const pending = fresh.getSecretKey()
-      await flush()
+      await hung.ready
       // The user finished a ceremony for another account in this tab meanwhile.
       const other = new WebAlphaAuthService({
         storage,
@@ -1006,7 +1020,7 @@ describe("WebAlphaAuthService cached key restore", () => {
           pubkeyHex: newer.pubkey,
         }),
       })
-      release()
+      hung.release()
       expect((await pending)?.toString()).toBe(newer.secretKey.toString())
       expect(JSON.parse(localStorage.getItem("webwallet.msk")!).msk).toBe(
         newer.secretKey.toString(),
@@ -1019,14 +1033,13 @@ describe("WebAlphaAuthService cached key restore", () => {
   it("a sign-out that lands during a restore leaves the service locked", async () => {
     const { restore, fresh, inject } = await committed()
     try {
-      let release!: () => void
-      inject({ derive: () => new Promise<string>((resolve) => (release = () => resolve(ADDR))) })
+      const hung = hangDerive()
+      inject({ derive: hung.derive })
       const pending = fresh.getSecretKey()
-      await flush()
-      const { clearActiveStorage } = await import("../src/platform/storage/activeStorage")
+      await hung.ready
       fresh.clear()
       clearActiveStorage()
-      release()
+      hung.release()
       expect(await pending).toBeUndefined()
       expect(fresh.isUnlocked()).toBe(false)
       expect(localStorage.getItem("webwallet.msk")).toBeNull()
