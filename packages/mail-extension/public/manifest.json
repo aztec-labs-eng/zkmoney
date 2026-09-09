@@ -5,7 +5,12 @@
   "description": "Finds invoices in Gmail, checks the sender's DKIM signature, and pays the account the invoice names.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "alarms", "offscreen"],
-  "host_permissions": ["https://mail.google.com/*", "https://dns.google/*"],
+  "host_permissions": [
+    "https://mail.google.com/*",
+    "https://dns.google/*",
+    "https://crs.aztec-cdn.foundation/*",
+    "https://crs.aztec-labs.com/*"
+  ],
   "cross_origin_embedder_policy": {
     "value": "require-corp"
   },

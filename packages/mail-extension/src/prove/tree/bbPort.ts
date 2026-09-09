@@ -78,7 +78,19 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
 
   const threads = options.threads ?? navigator.hardwareConcurrency
   log(`bb.js: ${threads} threads, ${SRS_POINTS} SRS points`)
-  const api = await Barretenberg.new({ threads, srsSize: SRS_POINTS, logger: log })
+  const api = await Barretenberg.new({ threads, srsSize: SRS_POINTS, logger: log }).catch(
+    (error: unknown) => {
+      // The setup downloads the CRS from bb.js's own CDN. Chrome refuses a cross-origin fetch an
+      // extension has no host permission for, and reports it as a bare "Failed to fetch" that
+      // names neither the host nor the manifest.
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new Error(
+        /fetch/i.test(detail)
+          ? `${detail} — the CRS download was refused. Check host_permissions covers bb.js's CRS host.`
+          : detail,
+      )
+    },
+  )
 
   const loaded = new Map<CircuitId, { noir: Noir; backend: UltraHonkBackend; abi: unknown }>()
   const keys = new Map<CircuitId, VerificationKey>()
