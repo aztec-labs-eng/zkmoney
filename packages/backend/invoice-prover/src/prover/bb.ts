@@ -109,6 +109,11 @@ const toFields = (proof: Uint8Array): string[] => {
   return fields
 }
 
+/** The circuit's own assert text out of the toolchain's wrapping, or the whole line. */
+function assertionIn(message: string): string {
+  return /Assertion failed: (.+?)(?:\n|$)/.exec(message)?.[1]?.trim() ?? message.split("\n")[0]!
+}
+
 export function bbProver(artifactPath: string, verifierTarget?: string): Prover {
   let loading: Promise<{
     circuit: CompiledCircuit
@@ -165,8 +170,19 @@ export function bbProver(artifactPath: string, verifierTarget?: string): Prover 
             details: { reason: "circuit_stubbed" },
           })
         }
+        // A circuit the toolchain cannot load is the host's problem, not the message's, and 422
+        // would tell a payer their invoice is bad for it. This is what a monolithic circuit does:
+        // acvm_js runs in wasm32, and zkEmail's bytecode is an order of magnitude past the tree's.
+        if (message.includes("Failed to deserialize circuit")) {
+          throw new HttpError(503, "the compiled circuit is too large for this prover", {
+            details: { reason: "circuit_undeserialisable" },
+          })
+        }
+        // Which assertion refused. A Noir assert message is a compile-time string from the
+        // circuit's own source, so it names a constraint and never carries the message's content —
+        // and without it every refusal is the same sentence with no way to tell them apart.
         throw new HttpError(422, "the circuit rejected this message", {
-          details: { reason: "unsatisfiable_witness" },
+          details: { reason: "unsatisfiable_witness", assertion: assertionIn(message) },
         })
       }
 
