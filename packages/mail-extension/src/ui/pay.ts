@@ -5,18 +5,20 @@
  * page that trusted a number handed to it through a URL would be trusting the page it came from.
  * The message id is the only thing that crosses, and it is an identifier, not content.
  *
- * Proving is a second, deliberate act. It runs the signed body through the recursion tree in this
- * browser, takes minutes, and settles the figure — so it is a button rather than something the page
- * starts on load.
+ * Proving happens HERE, in this page, not in the service worker. The worker cannot prove — it has
+ * no `Worker` at all — and MV3 terminates one long before a tree finishes, so relaying a
+ * multi-minute proof through it loses the reply. This page is cross-origin isolated by the
+ * manifest's COEP/COOP keys and lives as long as its tab, which is what a tree needs. The worker is
+ * asked only which bytes the signature covers, which is a DKIM question and its to answer.
+ *
+ * It is a button rather than something the page starts on load: it downloads a 64 MiB CRS and then
+ * takes minutes.
  */
 
 import { formatMinorUnits } from "../pay/money"
-import {
-  request,
-  type InvoiceProof,
-  type MessageVerdict,
-  type ProveProgressEvent,
-} from "../background/messages"
+import { decodeBody } from "../prove/offscreen/protocol"
+import { probe, proveBody } from "../prove/offscreen/host"
+import { request, type MessageVerdict } from "../background/messages"
 
 /** Missing means the page and this script disagree about the markup, which is worth saying. */
 function el(id: string): HTMLElement {
@@ -84,28 +86,61 @@ function wireProving(id: string, verdict: MessageVerdict): void {
   const status = el("prove-status")
   const result = el("prove-rows")
 
-  chrome.runtime.onMessage.addListener((message: unknown) => {
-    const progress = message as ProveProgressEvent
-    if (progress?.type !== "PROVE_PROGRESS" || progress.id !== id) return
-    status.textContent = `${progress.done} of ${progress.total} — ${progress.label}`
-  })
+  const blocked = probe().blocked
+  if (blocked !== null) {
+    status.textContent = `Cannot prove in this page: ${blocked}`
+    return
+  }
 
   button.hidden = false
   button.onclick = () => {
     button.disabled = true
     button.textContent = "Proving…"
-    status.textContent = "Starting the proving document."
-    void request({ type: "PROVE_INVOICE", id })
-      .then((proof) => {
+    status.textContent = "Fetching the bytes the signature covers."
+    void prove(id, status).then(
+      (proof) => {
         button.textContent = "Proved"
         status.textContent = `${(proof.totalMs / 1000).toFixed(1)}s, entirely in this browser.`
         show(result, proof, verdict)
-      })
-      .catch((error: unknown) => {
+      },
+      (error: unknown) => {
         button.disabled = false
         button.textContent = "Prove this invoice"
-        status.textContent = error instanceof Error ? error.message : String(error)
-      })
+        status.textContent = detail(error)
+      },
+    )
+  }
+}
+
+/** What the tree settled about the body. The tree's claim, not the root's. */
+interface InvoiceProof {
+  bytes: number
+  bodyDigest: string
+  candidates: number
+  minorUnits: string
+  proofFields: number
+  totalMs: number
+}
+
+async function prove(id: string, status: HTMLElement): Promise<InvoiceProof> {
+  const signed = await request({ type: "SIGNED_BODY", id })
+  status.textContent = `${signed.bytes} signed bytes. Loading the proving key…`
+
+  const started = Date.now()
+  const report = await proveBody(decodeBody(signed.base64), {
+    log: (message) => (status.textContent = message),
+    onProgress: (p) => (status.textContent = `${p.done} of ${p.total} — ${p.stage} ${p.label}`),
+  })
+  const claim = report.top.claim
+  return {
+    bytes: signed.bytes,
+    // The tree hashes the body it was handed. A digest that is not the signed body's would be a
+    // proof about other bytes, and a reader cannot see that from the figure alone.
+    bodyDigest: claim.bodyDigest.join(""),
+    candidates: claim.candCount,
+    minorUnits: claim.maxMinor,
+    proofFields: report.top.proofFields.length,
+    totalMs: Date.now() - started,
   }
 }
 

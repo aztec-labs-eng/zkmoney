@@ -107,8 +107,8 @@ export type UiRequest =
   | { type: "VERIFY_MESSAGE"; id: string }
   /** Start paying the invoice in that message. */
   | { type: "PAY_INVOICE"; id: string }
-  /** Prove that message's signed body through the recursion tree, here in the browser. */
-  | { type: "PROVE_INVOICE"; id: string }
+  /** The bytes that message's signature covers, for the page that proves them. */
+  | { type: "SIGNED_BODY"; id: string }
   | { type: "SCAN_START" }
   | { type: "SCAN_STATUS" }
   | { type: "SCAN_CANCEL" }
@@ -121,7 +121,7 @@ export interface UiResponses {
   SESSION_STATUS: SessionStatus
   VERIFY_MESSAGE: MessageVerdict
   PAY_INVOICE: { opened: boolean }
-  PROVE_INVOICE: InvoiceProof
+  SIGNED_BODY: SignedBody
   SCAN_START: ScanProgress
   SCAN_STATUS: ScanProgress | null
   SCAN_CANCEL: ScanProgress | null
@@ -130,34 +130,11 @@ export interface UiResponses {
   SESSION_LOG_CLEAR: { cleared: true }
 }
 
-/**
- * What the tree settled about a body, as the payment page shows it.
- *
- * The tree's claim, not the root's. It covers the whole signed body and the figure the classifier
- * picked out of it; binding that figure to the DKIM signature and to the destination account is the
- * root's job, and the root does not prove yet.
- */
-export interface InvoiceProof {
+/** The bytes `bh=` covers, base64 because extension messaging carries JSON and not bytes. */
+export interface SignedBody {
   id: string
-  /** Length of the bytes `bh=` covers. */
   bytes: number
-  /** SHA-256 of those bytes, as the claim carries it. */
-  bodyDigest: string
-  /** Figures the sweep owned across the whole body. */
-  candidates: number
-  /** The figure the tree carries, in the currency's minor units. */
-  minorUnits: string
-  proofFields: number
-  totalMs: number
-}
-
-/** Sent while a tree runs. A tree is minutes of wall time, so silence reads as a dead document. */
-export interface ProveProgressEvent {
-  type: "PROVE_PROGRESS"
-  id: string
-  done: number
-  total: number
-  label: string
+  base64: string
 }
 
 export type UiRequestType = UiRequest["type"]
@@ -171,7 +148,6 @@ export type BackgroundEvent =
   | { type: "SCAN_RECORD"; record: ScanRecord }
   | { type: "SCAN_DONE"; progress: ScanProgress }
   | { type: "SCAN_ERROR"; progress: ScanProgress | null; error: string }
-  | ProveProgressEvent
 
 /** Ask the service worker to do something. Rejects with the worker's error text. */
 export async function request<T extends UiRequestType>(
