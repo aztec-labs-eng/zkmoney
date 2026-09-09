@@ -24,6 +24,10 @@
   border-left-color: #1e8e3e;
   background: #f6fbf7;
 }
+.obsidion-invoice-card-conversation[data-state="expired"] {
+  border-left-color: #1e8e3e;
+  background: #f6fbf7;
+}
 .obsidion-invoice-card-conversation[data-state="unaligned"] {
   border-left-color: #e37400;
   background: #fff8f0;

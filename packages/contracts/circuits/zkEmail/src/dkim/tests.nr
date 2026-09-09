@@ -197,3 +197,87 @@ fn empty_domains_never_align() {
     assert(!domains_aligned(domain("telcom.example"), empty));
     assert(!domains_aligned(empty, empty));
 }
+
+/// Tag scans over a synthetic DKIM-Signature field.
+///
+/// The corpus fixtures are RSA-signed, so a repeated `x=` or `d=` cannot be built as one without
+/// re-signing. These reach `scan_tags` directly and run the checks `verify_dkim` puts on its
+/// result, which is where a repeat has to be caught.
+mod tag_scan {
+    use crate::dkim::{scan_tags, Tags};
+    use crate::HEADER_MAX_LEN;
+    use zkemail::Sequence;
+
+    /// The whole header is the DKIM-Signature field, which is where `verify_dkim` pins it anyway.
+    fn tags_of<let N: u32>(text: str<N>) -> Tags {
+        let header: BoundedVec<u8, HEADER_MAX_LEN> = BoundedVec::from_array(text.as_bytes());
+        scan_tags(header, Sequence { index: 0, length: N })
+    }
+
+    // Restatements of `verify_dkim`'s own asserts, because a repeated tag cannot be built into an
+    // RSA-signed fixture without re-signing. Keep them in step with the asserts they copy.
+    fn check_l(t: Tags) {
+        assert(t.l_count == 0, "l= tag rejected");
+    }
+    fn check_x(t: Tags) {
+        assert(t.x_count * (t.x_count - 1) == 0, "x= tag repeats");
+    }
+    fn check_d(t: Tags) {
+        assert(t.d_count == 1, "d= tag must appear exactly once");
+    }
+
+    #[test]
+    fn single_tags_report_their_value_offsets() {
+        let t = tags_of("dkim-signature:v=1; d=a.example; x=100; s=sel");
+        check_l(t);
+        check_x(t);
+        check_d(t);
+        assert(t.x_value == 35, "x= value offset");
+        assert(t.d_value == 22, "d= value offset");
+    }
+
+    /// Case folding reaches the offsets, not just the counts.
+    #[test]
+    fn uppercase_tags_report_their_value_offsets() {
+        let t = tags_of("dkim-signature:v=1; D=a.example; X=100; s=sel");
+        check_x(t);
+        check_d(t);
+        assert(t.x_value == 35, "X= value offset");
+        assert(t.d_value == 22, "D= value offset");
+    }
+
+    /// No `x=` reports the field end, which `parse_expiry` reads as no expiry.
+    #[test]
+    fn absent_x_reports_the_field_end() {
+        let t = tags_of("dkim-signature:v=1; d=a.example; s=sel");
+        check_x(t);
+        assert(t.x_count == 0, "x= should be absent");
+        assert(t.x_value == 38, "absent x= reports the field end");
+    }
+
+    #[test(should_fail_with = "x= tag repeats")]
+    fn repeated_x_is_rejected() {
+        check_x(tags_of("dkim-signature:v=1; d=a.example; x=100; x=200"));
+    }
+
+    #[test(should_fail_with = "d= tag must appear exactly once")]
+    fn repeated_d_is_rejected() {
+        check_d(tags_of("dkim-signature:v=1; d=a.example; d=b.example"));
+    }
+
+    #[test(should_fail_with = "d= tag must appear exactly once")]
+    fn absent_d_is_rejected() {
+        check_d(tags_of("dkim-signature:v=1; s=sel; x=100"));
+    }
+
+    #[test(should_fail_with = "l= tag rejected")]
+    fn uppercase_l_is_rejected() {
+        check_l(tags_of("dkim-signature:v=1; d=a.example; L=10"));
+    }
+
+    /// A folding CRLF still opens a tag, so `l=` cannot hide behind one.
+    #[test(should_fail_with = "l= tag rejected")]
+    fn l_after_a_fold_is_rejected() {
+        check_l(tags_of("dkim-signature:v=1; d=a.example;\r\n l=10"));
+    }
+}

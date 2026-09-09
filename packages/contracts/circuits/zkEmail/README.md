@@ -61,7 +61,7 @@ a new one. Never point it at a real domain.
 | --- | --- | --- |
 | `src/dkim.nr` | signature, `d=`/`l=`/`x=` parsing, From-domain alignment, key hash, nullifier | `mailcore/dkim.ts` on all ten vectors |
 | `src/body.nr` | partial SHA-256 over prefix state plus tail, `bh=` equality, prefix obligation | `canonicaliseBody` / `bodyHash` in `mailcore/dkim.ts` |
-| `src/classify.nr` | exhaustive candidate scan, six features, dot product, argmax, margin, reference | `mailcore/classify.ts` on `invoice-nine-figures` |
+| `src/classify.nr` | every-offset probe sweep, candidate parse at the probed offsets only, six features, dot product, argmax, margin, reference | `mailcore/classify.ts` on `invoice-nine-figures` |
 
 `BODY_MAX_LEN` is 8192 so the skeleton compiles fast. The median real invoice body is ~85 KiB; the
 body lane raises it. At 80-100 gates a byte that is millions of gates — this proof runs server-side,

@@ -43,7 +43,10 @@
       "js": [
         "content/inThread.js"
       ],
-      "run_at": "document_end"
+      "run_at": "document_end",
+      "css": [
+        "content/inThread.css"
+      ]
     }
   ],
   "action": {

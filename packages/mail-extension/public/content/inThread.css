@@ -1,0 +1,93 @@
+/**
+ * The card, in Gmail's own layout.
+ *
+ * Scoped to one class prefix and never styling a Gmail selector, so nothing here can move the
+ * page around it. The list variant has to sit inside a row's hover toolbar, which is why it is a
+ * bare button rather than a card.
+ */
+
+.obsidion-invoice-card {
+  font: 13px/1.45 "Google Sans", Roboto, system-ui, sans-serif;
+  color: #202124;
+}
+
+.obsidion-invoice-card-conversation {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid #dadce0;
+  border-left: 3px solid #9aa0a6;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.obsidion-invoice-card-conversation[data-state="verified"] {
+  border-left-color: #1e8e3e;
+  background: #f6fbf7;
+}
+.obsidion-invoice-card-conversation[data-state="expired"] {
+  border-left-color: #1e8e3e;
+  background: #f6fbf7;
+}
+.obsidion-invoice-card-conversation[data-state="unaligned"] {
+  border-left-color: #e37400;
+  background: #fff8f0;
+}
+.obsidion-invoice-card-conversation[data-state="unsigned"],
+.obsidion-invoice-card-conversation[data-state="unknown"] {
+  border-left-color: #d93025;
+  background: #fdf3f2;
+}
+
+.obsidion-invoice-card strong {
+  font-weight: 500;
+}
+
+.obsidion-invoice-card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
+  margin: 10px 0;
+}
+.obsidion-invoice-card dt {
+  color: #5f6368;
+}
+.obsidion-invoice-card dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.obsidion-invoice-card-note {
+  margin: 6px 0 0;
+  color: #5f6368;
+  font-size: 12px;
+}
+
+.obsidion-invoice-card-pay {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #1a73e8;
+  color: #fff;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.obsidion-invoice-card-pay:hover {
+  background: #1b66c9;
+}
+.obsidion-invoice-card-pay:disabled {
+  background: #9aa0a6;
+  cursor: default;
+}
+
+/* A list row: the card is the button, sitting with archive and delete in the hover toolbar. */
+.obsidion-invoice-card-list {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+}
+.obsidion-invoice-card-list .obsidion-invoice-card-pay {
+  padding: 2px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}

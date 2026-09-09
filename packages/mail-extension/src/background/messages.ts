@@ -42,6 +42,8 @@ export interface MessageVerdict {
   reference: string | null
   /** The account printed on the invoice, electronic format. Null when it named none. */
   iban: string | null
+  /** The signature verified, but its own `x=` window had closed by this date. */
+  expiredAt: string | null
 }
 
 /** Whether an open Gmail tab can currently hand over delivered bytes. */

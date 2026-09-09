@@ -14,8 +14,10 @@ pub global BODY_MAX_LEN: u32 = 8192;
 /// Largest canonicalised signed header block.
 pub global HEADER_MAX_LEN: u32 = 1024;
 
-/// Ceiling on currency figures in one body. Feature extraction is quadratic in this.
-pub global MAX_CANDIDATES: u32 = 64;
+/// Ceiling on currency figures in one body. A body carrying more has no witness, and says so by
+/// name. Feature extraction is quadratic in this; `classify::MAX_PROBES` has to stay clear of
+/// twice it, because the trailing-code form probes about two offsets per figure.
+pub global MAX_CANDIDATES: u32 = 32;
 
 /// Smallest score gap, in classifier fixed point, between the winner and the best DIFFERENT
 /// amount. Below this the body is too ambiguous to pay from.
