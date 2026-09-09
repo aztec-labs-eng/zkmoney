@@ -35,6 +35,7 @@ import {
   ZKJWT_VKEY_HASH,
   WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   parseEscrowAmount,
   PaylinkWindowClosedError,
@@ -54,11 +55,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import {
-  findHistoricTuple,
-  historicSponsorTargets,
-  historicTokenContext,
-} from "../migration/historicTokenContext"
+import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
@@ -337,6 +334,21 @@ function emitPaylinkStage(
     .catch(() => {})
 }
 
+export type CreatedLink = PaymentLink & { txHash: string }
+
+export interface CreateLinkOptions {
+  email?: string
+  expiryDays?: number
+  memo?: string
+  voucher?: boolean
+  /**
+   * The share link, as soon as it exists — before the passkey prompt, while the deposit has yet to
+   * prove. It opens the same escrow as the landed link, which additionally names the funding tx
+   * (the claim side reads the memo off that tx).
+   */
+  onLink?: (link: PaymentLink) => void
+}
+
 /** The voucher rail's sponsor context, or undefined where this deployment offers no such rail. */
 async function voucherSponsor(deps: SponsoredPaylinkDeps) {
   try {
@@ -388,7 +400,7 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
 
 /**
  * Create a ClaimFPC-sponsored paylink (direct, or email-locked when `email` is
- * set); returns the self-contained share link. `voucher` gifts the link one sponsored transaction
+ * set); resolves once the funding tx lands. `voucher` gifts the link one sponsored transaction
  * out of the creator's allowance (`voucherAvailable` says whether it can); email links never carry
  * one, since their exit is not a sponsored shape yet.
  */
@@ -396,8 +408,8 @@ export function createSponsoredLink(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  opts: { email?: string; expiryDays?: number; memo?: string; voucher?: boolean } = {},
-): Promise<PaymentLink> {
+  opts: CreateLinkOptions = {},
+): Promise<CreatedLink> {
   return runUserFlow(() => createSponsoredLinkFlow(deps, amountDisplay, onStage, opts))
 }
 
@@ -405,8 +417,8 @@ async function createSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   amountDisplay: string,
   onStage?: (stage: CreateStage) => void,
-  opts: { email?: string; expiryDays?: number; memo?: string; voucher?: boolean } = {},
-): Promise<PaymentLink> {
+  opts: CreateLinkOptions = {},
+): Promise<CreatedLink> {
   const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
@@ -434,8 +446,8 @@ async function createSponsoredLinkFlow(
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
-  // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
-  // ceremony that unlocks it runs too late to help. Fail before any funds move.
+  // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
+  // too late to help. Fail before any funds move.
   const masterSecret = await getAuthService().getSecretKey()
   if (!masterSecret) throw new Error("wallet is locked — unlock before creating a paylink")
 
@@ -464,8 +476,17 @@ async function createSponsoredLinkFlow(
     to: email,
     memo,
   })
+  const rowFields = (p: { secret: Fr; initHash: Fr; taggingSecret?: Fr }, url: string) => ({
+    payToEmailSecret: p.secret.toString(),
+    partialAddress: p.initHash.toString(),
+    taggingSecret: p.taggingSecret?.toString(),
+    fromClaimable: Number(windows.fromClaimable),
+    untilClaimable: Number(windows.untilClaimable),
+    refundableUntil: Number(windows.refundableUntil),
+    paylink: url,
+  })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
-  let link: PaymentLink
+  let link: PaymentLink | undefined
   try {
     // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
     // proving marker around it (the fine-grained sheet is the passkey prompt itself).
@@ -484,29 +505,38 @@ async function createSponsoredLinkFlow(
         ...(voucherRail ? { voucher: { railId: voucherRail.railId } } : {}),
       },
       sponsor,
-      // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
-      { operationId: nextOperationId("paylink-create") },
+      {
+        // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
+        operationId: nextOperationId("paylink-create"),
+        // The fragment needs nothing from the funding tx, so the link exists before the passkey
+        // prompt: the pending row carries it from here, and the caller can show it while the
+        // proof runs.
+        onPrepared: async (prepared) => {
+          link = {
+            ...linkShape(encodePaylinkInline(prepared), amount, decimals, flavor, email),
+            memo,
+          }
+          await TxLifecycleService.getInstance().patchPaylinkSynthRow(
+            queueId,
+            rowFields(prepared, link.url),
+          )
+          opts.onLink?.(link)
+        },
+      },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
-    const fragment = encodePaylinkInline(params)
-    link = { ...linkShape(fragment, amount, decimals, flavor, email, params.txHash), memo }
-    await finishPaylinkRow(queueId, params.txHash, {
-      payToEmailSecret: params.secret.toString(),
-      partialAddress: params.initHash.toString(),
-      taggingSecret: params.taggingSecret?.toString(),
-      fromClaimable: Number(windows.fromClaimable),
-      untilClaimable: Number(windows.untilClaimable),
-      refundableUntil: Number(windows.refundableUntil),
-      paylink: link.url,
-    })
+    if (!link) throw new Error("sponsored paylink create never prepared its link")
+    // The row now carries the tx-bearing link.
+    link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
+    await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
   } catch (e) {
     failPaylinkRow(queueId, e)
     throw e
   }
   emitPaylinkStage("created", flavor, deps, params.taggingPublicKey, amount, decimals)
-  return link
+  return { ...link, txHash: params.txHash }
 }
 
 /**
@@ -519,16 +549,17 @@ export function claimSponsoredLink(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
-): Promise<void> {
+): Promise<string> {
   return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
 }
 
+/** Resolves to the claim tx hash. */
 async function claimSponsoredLinkFlow(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
-): Promise<void> {
+): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
@@ -551,12 +582,13 @@ async function claimSponsoredLinkFlow(
     { flavor },
   )
   onStage?.("proving")
+  let txHash: string
   try {
-    const txHash = await svc.claimSponsoredPaylink(params, sponsor, {
+    await patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
+    txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
     })
-    patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
@@ -571,6 +603,7 @@ async function claimSponsoredLinkFlow(
     throw e
   }
   emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
+  return txHash
 }
 
 /** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
@@ -725,13 +758,14 @@ export function recoverSponsoredLink(
 
 /**
  * The escrow refunds the token baked into its note. For a link created on a retired deployment
- * that is the historic l2Token, so the refund runs through that tuple's token service, TEE signer,
- * and FPC; a row without a token, on the current token, or on a delisted one keeps the live deps.
+ * that is the historic l2Token, so the refund runs through that generation's token service, TEE
+ * signer and ClaimFPC; a row without a token, on the current token, or on a delisted one keeps the
+ * live deps.
  */
 export async function refundDepsForRow(
   deps: SponsoredPaylinkDeps,
   row: PaylinkTransaction | null,
-): Promise<{ deps: SponsoredPaylinkDeps; sponsorTargets?: AztecAddress[] }> {
+): Promise<{ deps: SponsoredPaylinkDeps; tuple?: OxideEnvTuple }> {
   const tokenAddress = row?.tokenAddress
   const current = deps.tokenService.tokenAddressOrNull?.toString()
   if (!tokenAddress || !current || tokenAddress.toLowerCase() === current.toLowerCase()) {
@@ -745,7 +779,7 @@ export async function refundDepsForRow(
     return { deps }
   }
   const context = await historicTokenContext(deps.wallet, deps.account, historic)
-  return { deps: { ...deps, ...context }, sponsorTargets: historicSponsorTargets(historic) }
+  return { deps: { ...deps, ...context }, tuple: historic }
 }
 
 async function recoverSponsoredLinkFlow(
@@ -764,9 +798,9 @@ async function recoverSponsoredLinkFlow(
     creatorRowFor(fragment),
     latestChainSeconds(liveDeps.wallet.node),
   ])
-  const { deps, sponsorTargets } = await refundDepsForRow(liveDeps, row)
+  const { deps, tuple } = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { targets: sponsorTargets })
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
@@ -910,16 +944,12 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       NOTE_READ_TIMEOUT_MS,
     )
     const decimals = tokenDecimalsForNetwork(getConfig().network)
-    const memo = await svc
-      .readDepositMeta(params.paylinkType as never, params)
-      .then((d) => d?.memo)
-      .catch(() => undefined)
     return {
       ...link,
       status: "unclaimed",
       amount: formatUnits(note.amount, decimals),
       claimableFrom: note.claimableFrom,
-      memo,
+      memo: note.memo,
     }
   } catch {
     // Note sync failed but nullifier says unclaimed — keep the decoded amount.

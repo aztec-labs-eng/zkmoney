@@ -72,9 +72,9 @@ export function clearAdmission(): void {
   localStorage.removeItem(STORAGE_KEY)
 }
 
-/** The admission gate is on only where a campaign exists to answer it. */
+/** The admission gate arms on its own flag; the config refuses the flag without a campaign to ask. */
 export function admissionGateEnabled(): boolean {
-  return Boolean(getConfig().campaignUrl)
+  return getConfig().admissionGate
 }
 
 /**
@@ -141,6 +141,46 @@ export function reportGateBounce(): void {
   fireEvent("admission_checked", { outcome: "unknown", surface: "gate" })
 }
 
+/** A verify that has not answered by then is treated like an unreachable campaign. */
+const VERIFY_TIMEOUT_MS = 15_000
+
+/**
+ * The campaign's answer for one bootstrap key: the network verify alone, with no cache and no
+ * reporting. `unknown` is a key the campaign never saw; a transport failure or timeout throws.
+ */
+export async function verifyAdmission(bootstrap: PrivateKeyAccount): Promise<AdmissionCheck> {
+  const timestamp = Math.floor(Date.now() / 1000)
+  const signature = await bootstrap.signMessage({
+    message: admissionVerifyPreimage(bootstrap.address, timestamp),
+  })
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), VERIFY_TIMEOUT_MS)
+  // The deadline covers the answer, not just the headers: fetch settles as soon as the status line
+  // arrives, and a body that stalls after it would wait with nothing left to stop it. Aborting
+  // errors the body stream too, so the read ends when the request does.
+  try {
+    const res = await fetch(`${getConfig().campaignUrl.replace(/\/$/, "")}/api/admission/verify`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ address: bootstrap.address, timestamp, signature }),
+      signal: abort.signal,
+    })
+    if (res.status === 404) return { status: "unknown" }
+    if (!res.ok) return { status: "unavailable" }
+    const state = (await res.json()) as { status?: unknown; queuePosition?: unknown }
+    if (state.status === "granted") return { status: "granted" }
+    if (state.status === "queued") {
+      return {
+        status: "queued",
+        queuePosition: typeof state.queuePosition === "number" ? state.queuePosition : null,
+      }
+    }
+    return { status: "unavailable" }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Asks the campaign for this key's admission and caches a grant against `l2Address`, the account
  * the grant is admitting. Call with the unlocked bootstrap account wherever entry is about to be
@@ -156,34 +196,14 @@ export async function checkAdmission(
   if (!admissionGateEnabled()) return { status: "granted" }
   if (hasCachedAdmission(bootstrap.address) && cacheAdmits(l2Address)) return { status: "granted" }
 
-  const timestamp = Math.floor(Date.now() / 1000)
-  const signature = await bootstrap.signMessage({
-    message: admissionVerifyPreimage(bootstrap.address, timestamp),
-  })
   const resolve = (check: AdmissionCheck): AdmissionCheck => {
     fireEvent("admission_checked", { outcome: admissionOutcome(check.status), surface })
     return check
   }
   try {
-    const res = await fetch(`${getConfig().campaignUrl.replace(/\/$/, "")}/api/admission/verify`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ address: bootstrap.address, timestamp, signature }),
-    })
-    if (res.status === 404) return resolve({ status: "unknown" })
-    if (!res.ok) return resolve({ status: "unavailable" })
-    const state = (await res.json()) as { status?: unknown; queuePosition?: unknown }
-    if (state.status === "granted") {
-      cacheAdmission(bootstrap.address, l2Address)
-      return resolve({ status: "granted" })
-    }
-    if (state.status === "queued") {
-      return resolve({
-        status: "queued",
-        queuePosition: typeof state.queuePosition === "number" ? state.queuePosition : null,
-      })
-    }
-    return resolve({ status: "unavailable" })
+    const check = await verifyAdmission(bootstrap)
+    if (check.status === "granted") cacheAdmission(bootstrap.address, l2Address)
+    return resolve(check)
   } catch (err) {
     // The flow still fails closed (queued-style copy), but a transport failure is an operational
     // error, not a clean "queued" — reportable so launch-week triage can tell them apart.

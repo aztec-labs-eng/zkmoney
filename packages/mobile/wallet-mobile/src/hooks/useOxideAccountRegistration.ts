@@ -21,6 +21,7 @@ import {
   createRegistrationDepositReader,
   fetchSignupResolverOperator,
   oxideEnvFromTuple,
+  registrationSipaImplementation,
   resolveOxideAccountFactory,
   resumeOxideRegistration,
   type OxideL1Reader,
@@ -79,15 +80,21 @@ async function loadRegistrationEnv(): Promise<{
     // Mobile has no rail gated on the name message.
     namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
   })
-  if (!tuple.depositFeeStore) {
-    throw new Error("oxide manifest lacks depositFeeStore — the resume tick's deposit reads need it")
+  if (!tuple.sipaFactory || !tuple.pool) {
+    throw new Error(
+      "oxide manifest lacks sipaFactory / pool — the resume tick's deposit reads need them",
+    )
   }
   return {
     env,
     l1: createOxideL1Reader(publicClient),
     deposits: createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: tuple.depositFeeStore as Address,
+      registrationImplementation: await registrationSipaImplementation(
+        publicClient,
+        tuple.sipaFactory as Address,
+        tuple.pool as Address,
+      ),
       registry: env.registry,
     }),
   }

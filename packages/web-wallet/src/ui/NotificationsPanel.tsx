@@ -1,10 +1,12 @@
-import { Icon, Spinner } from "@obsidion/web-ds"
+import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAppNotifications, type AppNotificationEntry } from "@obsidion/front-core"
 import { createExternalState } from "../lib/externalState"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "./format"
+import { Modal } from "./Modal"
+import { usePhoneLayout } from "./usePhoneLayout"
 
 const panelOpen = createExternalState(false)
 
@@ -25,6 +27,7 @@ export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] 
 const ICON: Record<string, string> = {
   "arrow.down.left": "receive",
   "arrow.up.right": "send",
+  "link": "link",
   "checkmark.circle": "check-circle",
   "checkmark.circle.fill": "check-circle",
   "exclamationmark.triangle": "alert-triangle",
@@ -87,6 +90,7 @@ export function freshToasts(
 
 export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
+  const phone = usePhoneLayout()
   const { entries, unreadCount, dismiss, dismissAll } = useAppNotifications(webStorage)
 
   const open = (entry: AppNotificationEntry) => {
@@ -97,8 +101,8 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
     if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
   }
 
-  return (
-    <div className="ww-notifications" role="dialog" aria-label="Notifications">
+  const content = (
+    <>
       <div className="ww-notifications__head">
         <span>Notifications</span>
         <span className="ww-notifications__head-actions">
@@ -112,6 +116,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
               Clear all
             </button>
           )}
+          {phone && <TopNavIconButton icon="x" ariaLabel="Close notifications" onClick={onClose} />}
         </span>
       </div>
       <div className="ww-notifications__list">
@@ -149,6 +154,13 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </div>
-    </div>
+    </>
+  )
+  return phone ? (
+    <Modal variant="bare" label="Notifications" className="ww-notifications" onClose={onClose}>
+      {content}
+    </Modal>
+  ) : (
+    <div className="ww-notifications" role="dialog" aria-label="Notifications">{content}</div>
   )
 }

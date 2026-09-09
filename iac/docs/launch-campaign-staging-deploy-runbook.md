@@ -37,7 +37,7 @@ region = eu-west-2
 sso_session = obsidion
 sso_account_id = 482881544723
 sso_role_name = AdministratorAccess
-region = eu-west-2
+region = us-east-1
 
 [sso-session obsidion]
 sso_start_url = https://ssoins-82598d979aece739.portal.ap-southeast-2.app.aws
@@ -50,27 +50,20 @@ sso_registration_scopes = sso:account:access
 ### 2. Terraform inits
 
 ```sh
-./iac/scripts/tf.sh staging dns init
 ./iac/scripts/tf.sh staging launch-campaign init
 ```
 
-### 3. DNS root
+### 3. The zone
 
-Staging's zone belongs to `iac/accounts/staging`, applied first from its own directory (see its README); this root looks the zone up by name.
-
-```sh
-./iac/scripts/tf.sh staging dns apply
-```
-
-Certificates validate on their own within minutes (the CAA records the apply creates are what allow ACM under the Vercel CNAME).
+Staging's zone belongs to `iac/accounts/staging`, applied first from its own directory (see its README). The campaign root creates its certificates and records in it by name; certificates validate on their own within minutes of the campaign apply (its CAA records are what allow ACM under the Vercel CNAME).
 
 ### 4. Campaign root
 
-Build the Lambda bundles, then everything in one apply with no flags (API + custom domain + CDN + queue + worker + VPC/RDS/bastion). A fresh bring-up takes 10-15 minutes, RDS and CloudFront dominate:
+Build the Lambda bundles, then create the baseline in direct mode (API + custom domain + CDN + queue + worker + VPC/RDS/bastion). The explicit Proxy flags are required only for fresh bring-up; ordinary applies use staging's already-cut-over defaults. A fresh bring-up takes 10-15 minutes, RDS and CloudFront dominate:
 
 ```sh
 cd packages/launch-campaign-web && pnpm build:api-lambda && pnpm build:push-lambda && cd ../..
-./iac/scripts/tf.sh staging launch-campaign apply
+./iac/scripts/tf.sh staging launch-campaign apply -var rds_proxy_enabled=false -var database_connection_mode=direct
 ```
 
 ### 5. Database app role via the bastion

@@ -28,13 +28,14 @@ function sipaTerminalPhase(phase: SIPADepositRecord["phase"]): TerminalBridgePha
 }
 
 /**
- * A withdrawal is terminal only at `done` (L1 release observed) or `failed`
- * (pre-mine local error). A post-mine `delayed` presentation is DERIVED from a
- * non-terminal phase, so it returns null here — no notification fires for it (a
- * false "Withdrawal failed" push on safe on-chain funds is a worse trust hit
- * than a quiet in-app delay).
+ * A withdrawal is terminal only at `done` (L1 payout observed), `recovered` (a swap's DAI
+ * returned by the user) or `failed` (pre-mine local error). A post-mine `delayed` presentation is
+ * DERIVED from a non-terminal phase, so it returns null here — no notification fires for it (a
+ * false "Withdrawal failed" push on safe on-chain funds is a worse trust hit than a quiet in-app
+ * delay). `recoverable` is parked on the user like a SIPA's, and stays quiet the same way.
  */
 function withdrawalTerminalPhase(phase: WithdrawalRecord["phase"]): TerminalBridgePhase | null {
+  if (phase === "recovered") return "done"
   return phase === "done" || phase === "failed" ? phase : null
 }
 
@@ -63,6 +64,7 @@ const WITHDRAWAL_INFLIGHT: Partial<Record<WithdrawalPhase, string>> = {
   l2_mined: "Confirming on Aztec",
   awaiting_proven: "Waiting for proof",
   finalizing_l1: "Releasing on L1",
+  swapping: "Swapping on L1",
 }
 
 function inflightLabel(item: BridgeActivityItem): string | undefined {
@@ -141,6 +143,7 @@ function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
 function titleForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
   if (item.kind === "bridge.withdrawal") {
     const what = item.record.source === "paylink" ? "Paylink withdrawal" : "Withdrawal"
+    if (item.record.phase === "recovered") return `${what} recovered`
     return phase === "done" ? `${what} complete` : `${what} failed`
   }
   if (item.record.phase === "recovered") return "Deposit recovered"
@@ -149,7 +152,7 @@ function titleForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): str
 
 function descriptionForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
   if (phase === "done") {
-    if (item.kind === "bridge.sipaDeposit" && item.record.phase === "recovered") {
+    if (item.record.phase === "recovered") {
       return `${amountLabel(item.record)} returned to your wallet`
     }
     return item.kind === "bridge.withdrawal"

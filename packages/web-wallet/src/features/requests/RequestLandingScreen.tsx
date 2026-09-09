@@ -75,7 +75,7 @@ export function RequestLandingScreen() {
       </div>
     )
   }
-  return hasIdentity ? <SignedInRequest packet={packet} /> : <AccountlessRequest packet={packet} />
+  return hasIdentity ? <SignedInRequest packet={packet} /> : <AccountlessRequest key={fragment} packet={packet} />
 }
 
 /** Validate, then hand off to the existing contact send flow with the request in router state. */
@@ -157,8 +157,12 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   const [payOpen, setPayOpen] = useState(false)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
-  // Single-flight: racing two CCIP resolves would fork the flow across two addresses.
-  const inFlight = useRef(false)
+  // Keep one resolution per packet/attempt, including development effect replay.
+  const inFlight = useRef<{
+    packet: RequestInlinePacket
+    attempt: number
+    result: Promise<PanelState>
+  } | null>(null)
 
   const decimals = packet.tokenDecimals ?? 6
   const amountDisplay = requestAmountDisplay(packet)
@@ -174,47 +178,46 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   }, [])
 
   useEffect(() => {
-    if (inFlight.current) return
-    inFlight.current = true
-    let cancelled = false
-    ;(async () => {
-      try {
-        const config = getConfig()
-        const [rollupAddress, tuple] = await Promise.all([
-          fetchRollupAddress(),
-          getOxideTuple(config),
-        ])
-        if (cancelled) return
-        const problem = validateRequestPacket(packet, {
-          rollupAddress,
-          l2Token: tuple.l2Token,
-          requireTokenAddress: true,
-        })
-        if (problem) {
-          setState({ kind: "problem", problem })
-          return
+    if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
+      const result = (async (): Promise<PanelState> => {
+        try {
+          const config = getConfig()
+          const [rollupAddress, tuple] = await Promise.all([
+            fetchRollupAddress(),
+            getOxideTuple(config),
+          ])
+          const problem = validateRequestPacket(packet, {
+            rollupAddress,
+            l2Token: tuple.l2Token,
+            requireTokenAddress: true,
+          })
+          if (problem) return { kind: "problem", problem }
+          const publicClient = createPublicClient({
+            chain: config.l1Chain,
+            transport: l1Transport(config),
+          }) as PublicClient
+          const resolved = await resolveAccountlessRequest(packet, {
+            tuple,
+            publicClient,
+            resolveRequester: resolveTagForCommit,
+            chainId: config.l1ChainId,
+            network: config.network,
+          })
+          return { kind: "resolved", result: resolved }
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e)
+          // Registry identity failures are final; network/resolve failures retry.
+          return { kind: "error", message, retryable: !message.includes("no longer") }
         }
-        const publicClient = createPublicClient({
-          chain: config.l1Chain,
-          transport: l1Transport(config),
-        }) as PublicClient
-        const result = await resolveAccountlessRequest(packet, {
-          tuple,
-          publicClient,
-          resolveRequester: resolveTagForCommit,
-          chainId: config.l1ChainId,
-          network: config.network,
-        })
-        if (!cancelled) setState({ kind: "resolved", result })
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e)
-        // Registry identity failures are final; network/resolve failures retry.
-        const retryable = !message.includes("no longer")
-        if (!cancelled) setState({ kind: "error", message, retryable })
-      } finally {
-        inFlight.current = false
-      }
-    })()
+      })()
+      inFlight.current = { packet, attempt, result }
+    }
+    // Each effect run observes the shared operation through its own cancellable subscription.
+    let cancelled = false
+    setState({ kind: "loading" })
+    void inFlight.current.result.then((next) => {
+      if (!cancelled) setState(next)
+    })
     return () => {
       cancelled = true
     }

@@ -1,9 +1,9 @@
+import { Modal, useModalFrame } from "../../ui/Modal"
 import type { ReactNode } from "react"
 import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 
 /**
- * The card of one signup step. The screen that owns the step sequence renders the
- * `.ww-modal-overlay` around it. The optional banner is the card's full-bleed header.
+ * One signup step in the shared modal lifecycle. The optional banner spans the card header.
  */
 export function OnboardingCard({
   onClose,
@@ -20,12 +20,9 @@ export function OnboardingCard({
   className?: string
   children: ReactNode
 }) {
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className={["ww-modal", narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")}
-    >
+  const framed = useModalFrame()
+  const cardClass = [narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")
+  const content = <>
       {banner && (
         <div className="ww-invite-banner" role="status">
           <Icon name="shield-check" size={24} color="var(--accent-green)" />
@@ -38,31 +35,41 @@ export function OnboardingCard({
         </div>
       )}
       {children}
+  </>
+  return framed ? (
+    <div className={["ww-modal", cardClass].filter(Boolean).join(" ")} tabIndex={-1}>
+      {content}
     </div>
+  ) : (
+    <Modal variant="bare" label="Account setup" onClose={onClose} className={cardClass}>
+      {content}
+    </Modal>
   )
 }
 
-/** Spinner body shared by the loading states: spinner, label, cancel. */
+/** Spinner body shared by the loading states: spinner, label, and a cancel when the op allows one. */
 export function OnboardingSpinnerBody({
   label,
   onCancel,
   cancelLabel = "Cancel sign-in",
 }: {
   label: string
-  onCancel: () => void
+  onCancel?: () => void
   cancelLabel?: string
 }) {
   return (
     <div className="ww-invite-spinner">
       <GradientSpinner />
       <span className="ww-invite-spinner__label">{label}</span>
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-invite-pill"
-        onClick={onCancel}
-      >
-        {cancelLabel}
-      </button>
+      {onCancel && (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-invite-pill"
+          onClick={onCancel}
+        >
+          {cancelLabel}
+        </button>
+      )}
     </div>
   )
 }

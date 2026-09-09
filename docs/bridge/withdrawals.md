@@ -20,14 +20,14 @@ the sdk's
 ## Oxide source revision
 
 The repository commits `vendor/oxide` as gitlink
-[`5e839cdbfedb7cba359c20efa0324d52ab3af184`](https://github.com/aztec-labs-eng/oxide/tree/5e839cdbfedb7cba359c20efa0324d52ab3af184).
+[`af3f5e94835216ba3340be46fd7a684997fc61f6`](https://github.com/aztec-labs-eng/oxide/tree/af3f5e94835216ba3340be46fd7a684997fc61f6).
 All Oxide contract behavior in this document was checked against that pin, including
-[`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/Pool.sol),
-[`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol),
+[`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/periphery/Pool.sol),
+[`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/core/OxidePortal.sol),
 and
-[`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/Caps.sol).
+[`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/core/Caps.sol).
 The pin also contains
-[`engineering-design-docs/sipa.md`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md).
+[`engineering-design-docs/sipa.md`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/engineering-design-docs/sipa.md).
 Oxide `main` deleted `engineering-design-docs/tipped_withdrawal.md` when it removed strict
 `processWithdrawals` and `RewardFloors`. The copy retained at revision
 [`a1294664791d86a3b5b3e9a9da30e4140908cbfd`](https://github.com/aztec-labs-eng/oxide/tree/a1294664791d86a3b5b3e9a9da30e4140908cbfd)
@@ -58,7 +58,7 @@ by the escrow's own ClaimFPC voucher) passes the same processor tip.
 
 The burn publishes the L1 recipient, amount, both tips, randomness, and enclave signature in the
 per-withdrawal L2 log. Processors use the log and the transaction effect to reconstruct the Portal
-payload and membership data. The hosted processor batches candidates and sends
+payload and membership data. The burn also delivers a private `Withdraw` event to the withdrawer (`from`, `l1_recipient`, `amount`, and a 7-field `meta` passthrough); the wallet reads its own events back to rebuild withdrawal records a device never had (see [Swap-on-withdraw](#swap-on-withdraw)). The hosted processor batches candidates and sends
 `Pool.processWithdrawals*`; the Pool performs reward/subsidy accounting and dispatches each Portal
 operation, while the Portal enforces custody and validity.
 
@@ -70,13 +70,16 @@ The normal successful order is:
 submitting → l2_mined → awaiting_proven → finalizing_l1 → done
 ```
 
-| Phase             | Meaning                                                                                                                                                                        | Authoritative evidence                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| `submitting`      | The user confirmed and the client is validating, signing, proving, or submitting the L2 burn. It is keyed by a local id because an L2 hash may not exist yet.                  | Local operation/proving state.                          |
-| `l2_mined`        | The token `withdraw` burn was included on L2; the record has its L2 tx hash, block number, raw amount, and reorg anchor.                                                       | Mined L2 receipt.                                       |
-| `awaiting_proven` | The burn is mined but its receipt has not yet reached proven/finalized status.                                                                                                 | L2 receipt status below proven.                         |
-| `finalizing_l1`   | The L2 receipt is proven or finalized and the client is polling the L1 Portal for release.                                                                                     | Proven/finalized L2 receipt.                            |
-| `done`            | The Portal reports the withdrawal id spent, which means the L1 release path completed. The L1 release transaction hash is attached only when it can be resolved unambiguously. | `OxidePortal.$isWithdrawalSpent(withdrawalId) == true`. |
+| Phase | Meaning | Authoritative evidence |
+| --- | --- | --- |
+| `submitting` | The user confirmed and the client is validating, signing, proving, or submitting the L2 burn. It is keyed by a local id because an L2 hash may not exist yet. | Local operation/proving state. |
+| `l2_mined` | The token `withdraw` burn was included on L2; the record has its L2 tx hash, block number, raw amount, and reorg anchor. | Mined L2 receipt. |
+| `awaiting_proven` | The burn is mined but its receipt has not yet reached proven/finalized status. | L2 receipt status below proven. |
+| `finalizing_l1` | The L2 receipt is proven or finalized and the client is polling the L1 Portal for release. | Proven/finalized L2 receipt. |
+| `swapping` | Swap-on-withdraw only. The Portal released the DAI to the withdrawal's swap escrow and the client is watching the escrow for a relayer's `SwapEscrowFactory.deploy`. | `$isWithdrawalSpent == true` on a record that burned to an escrow; the escrow still holds DAI. |
+| `recoverable` | Swap-on-withdraw only. The escrow holds DAI its route cannot deliver: a `deployAndExecute` simulation reverts (the fill would miss the slippage floor, or the ETH recipient rejects ETH). `recoverERC20` is the exit. Returns to `swapping` if a later simulation fills. | Escrow DAI balance above zero and `eth_call factory.deployAndExecute(args)` reverting. |
+| `recovered` | Swap-on-withdraw only. The user's `recoverERC20` moved the escrow's DAI to the address they chose. Terminal. | Confirmed recovery receipt, or an emptied deployed escrow with a `SwapEscrowRecovered` log. |
+| `done` | The L1 payout completed: the Portal reports the withdrawal id spent on a direct withdrawal, or the escrow ran its swap on a swap-on-withdraw. The L1 release transaction hash is attached only when it can be resolved unambiguously. | `OxidePortal.$isWithdrawalSpent(withdrawalId) == true`, plus an emptied deployed escrow (`SwapEscrowExecuted`) on a swap. |
 
 The tracker derives the finalization key lazily because the burn's indexed effect can lag its mined
 receipt:
@@ -99,10 +102,7 @@ burn is not `failed`.
 
 ## Delayed does not mean failed
 
-`delayed` is a UI state calculated from the record, not a persisted phase. It applies when a record
-has spent longer than the configured threshold in `l2_mined`, `awaiting_proven`, or `finalizing_l1`;
-the stored phase and watcher remain active. “Check again” performs another chain poll. It must never
-submit a second burn for a canonical post-mine record.
+`delayed` is a UI state calculated from the record, not a persisted phase. It applies when a record has spent longer than the configured threshold in `l2_mined`, `awaiting_proven`, `finalizing_l1`, or `swapping`; the stored phase and watcher remain active. “Check again” performs another chain poll. It must never submit a second burn for a canonical post-mine record.
 
 After the burn is canonical, the user's L2 funds are committed to an L1 exit and any processor can
 finish it. A hosted-relayer outage changes completion time, not validity. Submitting another burn
@@ -127,6 +127,19 @@ Withdrawals whose tip is below a processor's cost may be uneconomic for it. Sand
 SubsidyManagers. This is sandbox configuration, not production behavior. If no hosted batch is
 profitable, the withdrawal is still delayed rather than failed because anyone can finalize it.
 
+## Swap-on-withdraw
+
+A withdrawal that receives USDC, USDT, or ETH withdraws to a counterfactual `SwapEscrow` instead of the recipient.
+The same L2 transaction broadcasts a `SwapEscrowFactory.deployAndExecute(args)` L1 operation for oxide's relayers.
+Once the Portal releases the DAI, `deployAndExecute` swaps and pays `relayerTip` to whoever called and sends funds to the recipient.
+
+If the swap does not get executed by relayers users have 2 options:
+
+- **Run the swap yourself**
+- **Recover the DAI** using the recovery address.
+
+Both need the escrow args the burn committed to, and the recovery key is derived from the wallet secret and the escrow nonce. The wallet writes the args to the local withdrawal record before the burn signs, and also sends them in the burn's `Withdraw.meta` (sdk `withdrawMeta.ts`: route, recipient, factory, recovery address, relayer tip, nonce). A device that lost its records rebuilds them from its own `Withdraw` events (`rebuildWithdrawals` in front-core, run once per page load by the web wallet): every burn becomes an `l2_mined` record the tracker walks forward, and a swap's meta is trusted only when its args derive the escrow the burn actually paid. Rebuilt records carry no submit-time quote or FPC cut, so the detail sheet shows no fee breakdown for them.
+
 ## Enclave co-signature and Portal verification
 
 The user's account authorization and the enclave signature perform different checks. The user
@@ -147,9 +160,9 @@ For a normal withdrawal, the Portal:
 The enclave is a protocol co-signer, not a custodian. It cannot redirect a valid user's withdrawal,
 and it never holds the escrowed ERC-20. Its registration and signing keys are security-sensitive.
 For the current architecture, use the committed Oxide pin's
-[Enclave](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#enclave)
+[Enclave](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/engineering-design-docs/oxide.md#enclave)
 and
-[TEE registration](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#tee-registration)
+[TEE registration](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/engineering-design-docs/oxide.md#tee-registration)
 sections. `docs/bridge/tee-operations.md` predates the current fleet and attestation architecture.
 ULT-639 is marking it RETIRED/STALE, and it must not be used as a current attestation runbook.
 
@@ -174,9 +187,9 @@ bundle allows submission but not redirection: any processor can submit it throug
 the Portal verifies the proof, signature, membership/nullifier constraints, and recipient. These are
 migration and recovery operations, not retries of the ordinary client phase machine. Use the
 committed pin's
-[`IOxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/interfaces/IOxidePortal.sol)
+[`IOxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/core/interfaces/IOxidePortal.sol)
 and
-[`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol)
+[`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/af3f5e94835216ba3340be46fd7a684997fc61f6/l1-contracts/src/core/OxidePortal.sol)
 for the exact witness fields and checks. The
 [`tipped_withdrawal.md` “Oxide-Style Portal” section](https://github.com/aztec-labs-eng/oxide/blob/a1294664791d86a3b5b3e9a9da30e4140908cbfd/engineering-design-docs/tipped_withdrawal.md#oxide-style-portal)
 on the `v4` branch provides historical context. Its separate `refundWithdrawal` path does not exist

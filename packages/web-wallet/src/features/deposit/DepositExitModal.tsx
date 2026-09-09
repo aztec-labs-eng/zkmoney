@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
  * yourself (funds continue into the private balance, the pool tip comes back) or recover
@@ -26,6 +27,10 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { PhoneSteps } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import {
   canManualRegistrationSweep,
@@ -95,9 +100,12 @@ export function DepositExitModal({
 
   const [destination, setDestination] = useState("")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  const [refusal, setRefusal] = useState<RefusalState>()
   const [action, setAction] = useState<ExitAction>(canSweep ? "sweep" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
   const [submitUrl, setSubmitUrl] = useState<string>()
+  const [notice, setNotice] = useState<string>()
   const [txHash, setTxHash] = useState<Hex>()
 
   const typedValid = isAddress(destination)
@@ -115,8 +123,10 @@ export function DepositExitModal({
   const submit = async (next: ExitAction) => {
     if (!ready) return
     setAction(next)
+    setRefusal(undefined)
     setPhase("working")
     setStage(undefined)
+    setNotice(undefined)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
     const opts = {
@@ -136,8 +146,8 @@ export function DepositExitModal({
           "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
         )
       }
-      const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address)
-      return manualRegistrationSweep(reg, { keys, ...opts })
+      const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate)
+      return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
       const hash =
@@ -157,8 +167,13 @@ export function DepositExitModal({
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
+      if (isGateCancelled(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
+      if (isPasskeyPolicyError(e)) {
+        setRefusal({ name: e.name, message: e.message })
+        return
+      }
       showReportableError(
         e,
         next === "sweep"
@@ -183,193 +198,203 @@ export function DepositExitModal({
       : "Recover deposit"
 
   return (
-    <div className="ww-modal-overlay" onClick={phase === "working" ? undefined : onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
-          <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-            {title}
-          </span>
-          {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
-        </div>
-
-        {phase === "form" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {canSweep
-                ? registration
-                  ? REGISTRATION_SWEEP_COPY
-                  : SWEEP_COPY
-                : reason === "unsweepable"
-                ? unsweepableCopy(record)
-                : STUCK_COPY}
-            </p>
-
-            {bridgeMode ? (
-              <>
-                <TextField
-                  label="Ethereum address"
-                  placeholder="0x…"
-                  autoFocus
-                  value={destination}
-                  onChange={setDestination}
-                  error={
-                    destination && !typedValid ? "That isn't a valid Ethereum address" : undefined
-                  }
-                />
-                <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-                  {canSweep
-                    ? "This address receives the network tip, and the funds themselves if you recover instead. Anyone can submit the transaction, but only this address is paid, so check it carefully."
-                    : "The funds will be sent to this address. Anyone can submit the transaction, but only this address receives the deposit, so check it carefully."}
-                </span>
-              </>
-            ) : !l1.account ? (
-              <PrimaryGradientButton
-                title={l1.connecting ? "Connecting…" : "Connect wallet"}
-                isLoading={l1.connecting}
-                onClick={l1.connect}
-              />
-            ) : l1.wrongChain ? (
-              <PrimaryGradientButton
-                title={l1.connecting ? "Switching…" : `Switch to ${config.l1Chain.name}`}
-                buttonStyle="dark"
-                isLoading={l1.connecting}
-                onClick={l1.switchNetwork}
-              />
-            ) : null}
-
-            {target && !cleared && (
-              <ScreeningNotice
-                verdict={verdict}
-                checkingCopy="Checking address…"
-                blockedFallback="This address can't be used here. Use a different one."
-                errorCopy="Couldn't verify this address."
-                onRetry={rescreen}
-              />
-            )}
-
-            <div>
-              <ConfirmationSheetDetailRow label="Amount" value={amount} />
-              {waiting && (
-                <>
-                  <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
-                  <ConfirmationSheetDetailRow
-                    label="Waiting"
-                    value={waitedLabel(Date.now() - record.startTime)}
-                  />
-                </>
-              )}
-              <ConfirmationSheetDetailRow
-                label="Deposit address"
-                value={short(record.sipaAddress)}
-              />
-              <ConfirmationSheetDetailRow label={paidLabel} value={target ? short(target) : "—"} />
-              <ConfirmationSheetDetailRow
-                label="Network"
-                value={l1ChainFor(config.l1ChainId).name}
-              />
-            </div>
-
-            {canSweep && (
-              <PrimaryGradientButton
-                title="Sweep now"
-                isDisabled={!ready}
-                onClick={() => void submit("sweep")}
-              />
-            )}
-            {reason && (
-              <>
-                {canSweep && (
-                  <p
-                    style={{
-                      color: "var(--text-secondary)",
-                      fontSize: 13,
-                      lineHeight: 1.5,
-                      margin: 0,
-                    }}
-                  >
-                    {RECOVER_SECONDARY_COPY}
-                  </p>
-                )}
-                <PrimaryGradientButton
-                  title={
-                    canSweep
-                      ? "Recover to an Ethereum address"
-                      : target
-                      ? `Recover to ${short(target)}`
-                      : "Recover"
-                  }
-                  buttonStyle={canSweep ? "dark" : undefined}
-                  isDisabled={!ready}
-                  onClick={() => void submit("recover")}
-                />
-              </>
-            )}
-          </div>
-        )}
-
-        {phase === "working" && (
-          <div style={{ padding: "24px 0" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <Spinner size={20} />
-              <span style={{ fontSize: 15 }}>
-                {stage ? STAGE_LABEL[action][stage] : "Preparing…"}
-              </span>
-            </div>
-            {stage === "awaiting-browser" && submitUrl && (
-              <p
-                style={{
-                  color: "var(--text-secondary)",
-                  fontSize: 13,
-                  lineHeight: 1.5,
-                  margin: "12px 0 0 32px",
-                }}
-              >
-                A page opened in your regular browser at{" "}
-                <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>. If nothing appeared,{" "}
-                <span
-                  role="button"
-                  onClick={() => copy(submitUrl)}
-                  style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
-                >
-                  {copied ? "copied" : "copy link"}
-                </span>{" "}
-                and open it there yourself.
-              </p>
-            )}
-          </div>
-        )}
-
-        {phase === "done" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ textAlign: "center", padding: "16px 0 0" }}>
-              <DoubleCheckIcon size={40} />
-              <p
-                style={{
-                  color: "var(--text-secondary)",
-                  fontSize: 14,
-                  lineHeight: 1.45,
-                  margin: "12px 0 0",
-                }}
-              >
-                {action === "sweep"
-                  ? registration
-                    ? `Your name is registering, and what is left of ${amount} after the fee is on its way into your private balance.`
-                    : `${amount} is on its way into your private balance. It should arrive within a few minutes.`
-                  : `${amount} sent to ${target ? short(target) : "your wallet"}.`}
-              </p>
-            </div>
-            {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}
-            <PrimaryGradientButton title="Done" onClick={onClose} />
-          </div>
-        )}
+    <Modal variant="bare" label="Deposit recovery" onClose={phase === "working" ? undefined : onClose}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 12,
+        }}
+      >
+        <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
+          {title}
+        </span>
+        {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
       </div>
-    </div>
+
+      {phase === "form" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {refusal && (
+            <PasskeyRefusal
+              error={refusal}
+              onRetry={() => void submit(action)}
+              testId="deposit-refused"
+              retryTestId="deposit-retry"
+            />
+          )}
+          <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+            {canSweep
+              ? registration
+                ? REGISTRATION_SWEEP_COPY
+                : SWEEP_COPY
+              : reason === "unsweepable"
+              ? unsweepableCopy(record)
+              : STUCK_COPY}
+          </p>
+
+          {bridgeMode ? (
+            <>
+              <TextField
+                label="Ethereum address"
+                placeholder="0x…"
+                autoFocus
+                className="ww-autofocus"
+                value={destination}
+                onChange={setDestination}
+                error={
+                  destination && !typedValid ? "That isn't a valid Ethereum address" : undefined
+                }
+              />
+              <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>
+                {canSweep
+                  ? "This address receives the network tip, and the funds themselves if you recover instead. Anyone can submit the transaction, but only this address is paid, so check it carefully."
+                  : "The funds will be sent to this address. Anyone can submit the transaction, but only this address receives the deposit, so check it carefully."}
+              </span>
+            </>
+          ) : !l1.account ? (
+            <PrimaryGradientButton
+              title={l1.connecting ? "Connecting…" : "Connect wallet"}
+              isLoading={l1.connecting}
+              onClick={l1.connect}
+            />
+          ) : l1.wrongChain ? (
+            <PrimaryGradientButton
+              title={l1.connecting ? "Switching…" : `Switch to ${config.l1Chain.name}`}
+              buttonStyle="dark"
+              isLoading={l1.connecting}
+              onClick={l1.switchNetwork}
+            />
+          ) : null}
+
+          {target && !cleared && (
+            <ScreeningNotice
+              verdict={verdict}
+              checkingCopy="Checking address…"
+              blockedFallback="This address can't be used here. Use a different one."
+              errorCopy="Couldn't verify this address."
+              onRetry={rescreen}
+            />
+          )}
+
+          <div>
+            <ConfirmationSheetDetailRow label="Amount" value={amount} />
+            {waiting && (
+              <>
+                <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
+                <ConfirmationSheetDetailRow
+                  label="Waiting"
+                  value={waitedLabel(Date.now() - record.startTime)}
+                />
+              </>
+            )}
+            <ConfirmationSheetDetailRow
+              label="Deposit address"
+              value={short(record.sipaAddress)}
+            />
+            <ConfirmationSheetDetailRow label={paidLabel} value={target ? short(target) : "—"} />
+            <ConfirmationSheetDetailRow
+              label="Network"
+              value={l1ChainFor(config.l1ChainId).name}
+            />
+          </div>
+
+          {canSweep && !refusal && (
+            <PrimaryGradientButton
+              title="Sweep now"
+              isDisabled={!ready}
+              onClick={() => void submit("sweep")}
+            />
+          )}
+          {reason && (
+            <>
+              {canSweep && (
+                <p
+                  style={{
+                    color: "var(--text-secondary)",
+                    fontSize: 13,
+                    lineHeight: 1.5,
+                    margin: 0,
+                  }}
+                >
+                  {RECOVER_SECONDARY_COPY}
+                </p>
+              )}
+              <PrimaryGradientButton
+                title={
+                  canSweep
+                    ? "Recover to an Ethereum address"
+                    : target
+                    ? `Recover to ${short(target)}`
+                    : "Recover"
+                }
+                buttonStyle={canSweep ? "dark" : undefined}
+                isDisabled={!ready}
+                onClick={() => void submit("recover")}
+              />
+            </>
+          )}
+        </div>
+      )}
+
+      {phase === "working" && gateState.kind === "awaiting-action" && (
+        <PhoneSteps onChoose={gateState.proceed} onCancel={cancelGate} reach={gateState.reach} />
+      )}
+      {phase === "working" && gateState.kind !== "awaiting-action" && (
+        <div style={{ padding: "24px 0" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Spinner size={20} />
+            <span style={{ fontSize: 15 }}>
+              {stage ? STAGE_LABEL[action][stage] : notice ?? "Preparing…"}
+            </span>
+          </div>
+          {stage === "awaiting-browser" && submitUrl && (
+            <p
+              style={{
+                color: "var(--text-secondary)",
+                fontSize: 13,
+                lineHeight: 1.5,
+                margin: "12px 0 0 32px",
+              }}
+            >
+              A page opened in your regular browser at{" "}
+              <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>. If nothing appeared,{" "}
+              <span
+                role="button"
+                onClick={() => copy(submitUrl)}
+                style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
+              >
+                {copied ? "copied" : "copy link"}
+              </span>{" "}
+              and open it there yourself.
+            </p>
+          )}
+        </div>
+      )}
+
+      {phase === "done" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ textAlign: "center", padding: "16px 0 0" }}>
+            <DoubleCheckIcon size={40} />
+            <p
+              style={{
+                color: "var(--text-secondary)",
+                fontSize: 14,
+                lineHeight: 1.45,
+                margin: "12px 0 0",
+              }}
+            >
+              {action === "sweep"
+                ? registration
+                  ? `Your name is registering, and what is left of ${amount} after the fee is on its way into your private balance.`
+                  : `${amount} is on its way into your private balance. It should arrive within a few minutes.`
+                : `${amount} sent to ${target ? short(target) : "your wallet"}.`}
+            </p>
+          </div>
+          {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}
+          <PrimaryGradientButton title="Done" onClick={onClose} />
+        </div>
+      )}
+    </Modal>
   )
 }

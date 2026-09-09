@@ -128,7 +128,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         untilClaimable,
         tokenContract.address,
         userAddr,
-        emptyTransferMeta(),
+        0,
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),

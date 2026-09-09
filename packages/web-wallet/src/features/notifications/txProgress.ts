@@ -1,7 +1,7 @@
 /**
- * Live notification row for a send. The pay modal hands off once the passkey ceremony ends, so the
- * proof runs with no UI attached to it — this row is where the user watches the rest, and where a
- * failure surfaces if they have already navigated away.
+ * Live notification row for a send, a paylink claim, or a paylink create. The modal hands off once
+ * the passkey ceremony ends, so the proof runs with no UI attached to it — this row is where the
+ * user watches the rest, and where a failure surfaces if they have already navigated away.
  *
  * Deposits and withdrawals need none of this: both have a stored record, and
  * `BridgeNotificationProducer` mints their live row off the record's phase.
@@ -9,24 +9,78 @@
 import { AppNotificationStore, type CreateAppNotificationInput } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { PayStage } from "../contacts/contactPay"
+import type { ClaimStage } from "../paylink/ClaimLinkModal"
+import type { CreateStage } from "../paylink/types"
 
 // Kept short: the row ellipsizes past roughly thirty characters including the summary.
-const STAGE_TEXT: Record<PayStage, string> = {
+const SEND_STAGE_TEXT: Record<PayStage, string> = {
   resolving: "Preparing",
   proving: "Proving privately",
   submitting: "Submitting",
 }
 
-export interface SendProgressNotification {
-  stage: (stage: PayStage) => void
+const CREATE_STAGE_TEXT: Record<CreateStage, string> = {
+  building: "Preparing",
+  proving: "Proving privately",
+  submitting: "Submitting",
+}
+
+const CLAIM_STAGE_TEXT: Record<ClaimStage, string> = {
+  "signing-in": "Signing in with Google",
+  "proving-jwt": "Proving your email",
+  "building": "Preparing",
+  "proving": "Proving privately",
+  "submitting": "Submitting",
+}
+
+export interface TxProgressNotification<Stage extends string> {
+  stage: (stage: Stage) => void
   done: (txHash: string) => void
   fail: (message: string) => void
 }
 
-/** `summary` is the row's second line once sent — e.g. "$25 to @alice". */
-export function trackSendProgress(summary: string): SendProgressNotification {
+interface RowCopy<Stage extends string> {
+  producer: string
+  stageText: Record<Stage, string>
+  live: string
+  settled: string
+  failed: string
+  icon: string
+}
+
+const SEND: RowCopy<PayStage> = {
+  producer: "send",
+  stageText: SEND_STAGE_TEXT,
+  live: "Sending",
+  settled: "Sent",
+  failed: "Send failed",
+  icon: "arrow.up.right",
+}
+
+const CREATE: RowCopy<CreateStage> = {
+  producer: "paylink-create",
+  stageText: CREATE_STAGE_TEXT,
+  live: "Creating paylink",
+  settled: "Paylink created",
+  failed: "Paylink failed",
+  icon: "link",
+}
+
+const CLAIM: RowCopy<ClaimStage> = {
+  producer: "paylink-claim",
+  stageText: CLAIM_STAGE_TEXT,
+  live: "Receiving",
+  settled: "Received",
+  failed: "Claim failed",
+  icon: "arrow.down.left",
+}
+
+function track<Stage extends string>(
+  copy: RowCopy<Stage>,
+  summary: string,
+): TxProgressNotification<Stage> {
   const store = AppNotificationStore.get(webStorage)
-  const id = `send:${crypto.randomUUID()}`
+  const id = `${copy.producer}:${crypto.randomUUID()}`
   const timestampMs = Date.now()
   const write = (
     patch: Omit<
@@ -35,22 +89,29 @@ export function trackSendProgress(summary: string): SendProgressNotification {
     >,
   ) =>
     void store
-      .upsert({ id, sourceId: id, timestampMs, producer: "send", domain: "transaction", ...patch })
+      .upsert({
+        id,
+        sourceId: id,
+        timestampMs,
+        producer: copy.producer,
+        domain: "transaction",
+        ...patch,
+      })
       .catch(console.warn)
 
   return {
     stage: (stage) =>
       write({
-        title: "Sending",
-        description: `${summary} · ${STAGE_TEXT[stage]}`,
-        systemIcon: "arrow.up.right",
+        title: copy.live,
+        description: `${summary} · ${copy.stageText[stage]}`,
+        systemIcon: copy.icon,
         severity: "info",
         pending: true,
         target: { type: "transfer.pending" },
       }),
     done: (txHash) =>
       write({
-        title: "Sent",
+        title: copy.settled,
         description: summary,
         systemIcon: "checkmark.circle.fill",
         severity: "success",
@@ -58,11 +119,26 @@ export function trackSendProgress(summary: string): SendProgressNotification {
       }),
     fail: (message) =>
       write({
-        title: "Send failed",
+        title: copy.failed,
         description: message,
         systemIcon: "exclamationmark.triangle.fill",
         severity: "error",
         target: { type: "transfer.pending" },
       }),
   }
+}
+
+/** `summary` is the row's second line once sent — e.g. "$25 to @alice". */
+export function trackSendProgress(summary: string): TxProgressNotification<PayStage> {
+  return track(SEND, summary)
+}
+
+/** `summary` is the row's second line once received — e.g. "$25 via paylink". */
+export function trackClaimProgress(summary: string): TxProgressNotification<ClaimStage> {
+  return track(CLAIM, summary)
+}
+
+/** `summary` is the row's second line once created — e.g. "$25 paylink". */
+export function trackCreateProgress(summary: string): TxProgressNotification<CreateStage> {
+  return track(CREATE, summary)
 }

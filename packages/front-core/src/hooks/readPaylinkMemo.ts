@@ -2,9 +2,9 @@ import type { ContractName, PaylinkParams, PaylinkService } from "@obsidion/sdk"
 import { TxLifecycleService } from "src/core"
 
 /**
- * The creator's memo, read off the escrow's funding `Transfer` event, for the claim row. The
- * claimer's own row is written before the scanner sees the claim `Transfer`, so it cannot come from
- * that event. Fail-open: a read that throws never blocks the claim.
+ * The memo escrowed in a paylink's note, for the claim row. The claimer's own row is written before
+ * the scanner sees the claim `Transfer`, so it cannot come from the event. Fail-open: a note read
+ * that throws never blocks the claim.
  */
 export async function readPaylinkMemo(
   service: PaylinkService,
@@ -12,24 +12,29 @@ export async function readPaylinkMemo(
   params: PaylinkParams,
 ): Promise<string | undefined> {
   try {
-    return (await service.readDepositMeta(paylinkType, params))?.memo
+    const note = await service.sync_note(
+      paylinkType,
+      params.secret,
+      params.initHash,
+      params.taggingPublicKey,
+    )
+    return note.memo
   } catch {
     return undefined
   }
 }
 
 /**
- * Lands the memo on an already-written claim row once the event read settles. Call it after the
- * claim has dispatched: the read registers the escrow in PXE, and running it beside the claim's own
- * registration collides in the PXE store. Never awaited; a miss leaves the row memo-less.
+ * Lands the memo on the pre-submit claim row. Await it before the claim dispatches: the claim
+ * nullifies the note this reads, and the read registers the escrow in PXE, which collides with the
+ * claim's own registration when the two run side by side. A miss leaves the row memo-less.
  */
-export function patchClaimRowMemo(
+export async function patchClaimRowMemo(
   service: PaylinkService,
   paylinkType: ContractName,
   params: PaylinkParams,
   queueId: string,
-): void {
-  void readPaylinkMemo(service, paylinkType, params).then((memo) => {
-    if (memo) void TxLifecycleService.getInstance().patchPaylinkSynthRow(queueId, { memo })
-  })
+): Promise<void> {
+  const memo = await readPaylinkMemo(service, paylinkType, params)
+  if (memo) await TxLifecycleService.getInstance().patchPaylinkSynthRow(queueId, { memo })
 }

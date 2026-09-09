@@ -33,15 +33,17 @@ export function loadWalletIdentity(): WalletIdentity | null {
   }
 }
 
-export function saveWalletIdentity(identity: WalletIdentity): void {
+/**
+ * Resolves once the passkey hint is written too; a caller about to leave the page awaits it.
+ * Settled tags only: a pending claim can still lose the name race, and a nameless save must not
+ * disturb a hint from an earlier claim. The session's passkey carries the tag through logout
+ * and account switching, which clear this record.
+ */
+export function saveWalletIdentity(identity: WalletIdentity): Promise<void> {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(identity))
-  // Settled tags only: a pending claim can still lose the name race, and a nameless save must
-  // not disturb a hint from an earlier claim. The session's passkey carries the tag through
-  // logout and account switching, which clear this record.
   const credentialId = getActiveCredentialId()
-  if (!identity.pending && identity.handle && credentialId) {
-    rememberUsertag(getConfig().rpId, credentialId, identity.handle)
-  }
+  if (identity.pending || !identity.handle || !credentialId) return Promise.resolve()
+  return rememberUsertag(getConfig().rpId, credentialId, identity.handle).catch(() => {})
 }
 
 export function clearWalletIdentity(): void {
@@ -55,7 +57,7 @@ export function confirmWalletIdentity(): void {
   const identity = loadWalletIdentity()
   if (!identity?.pending) return
   const { pending: _pending, ...settled } = identity
-  saveWalletIdentity(settled)
+  void saveWalletIdentity(settled)
 }
 
 /** The name race was lost: a pending identity must never be presented as owned. */

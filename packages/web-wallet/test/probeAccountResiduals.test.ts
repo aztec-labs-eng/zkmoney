@@ -1,8 +1,3 @@
-/**
- * The session probe's pending-paylink lane: reconcile runs on chain time before the manifest is
- * consulted (so reminders outlive a delisted deployment), an unreadable tip skips it instead of
- * judging by the wall clock, and the probe's locked rows reach the store.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
@@ -11,6 +6,9 @@ const h = vi.hoisted(() => ({
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
+  derive: vi.fn(),
+  setupSipaDiscovery: vi.fn(),
+  fetchSipaNotes: vi.fn(),
   serviceDeps: [] as unknown[],
 }))
 
@@ -27,15 +25,14 @@ vi.mock("@obsidion/front-core", () => ({
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: "pk" }),
-  deriveRefundableSipaSources: vi.fn(),
-  setupSipaDiscovery: vi.fn(),
+  deriveRefundableSipaSources: h.derive,
+  setupSipaDiscovery: h.setupSipaDiscovery,
 }))
 vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
   getSipaBroadcasterArtifact: async () => ({}),
-  fetchSipaNotes: vi.fn(),
+  fetchSipaNotes: h.fetchSipaNotes,
   isSipaDepositClaimed: vi.fn(),
-  readDepositSIPAImplementation: vi.fn(),
   SIPABroadcasterContract: { at: vi.fn() },
 }))
 vi.mock("../src/config/env", () => ({
@@ -54,7 +51,9 @@ vi.mock("../src/features/migration/historicResiduals", () => ({
   countPendingWithdrawals: () => 0,
 }))
 
-const { probeAccountResiduals } = await import("../src/features/migration/probeAccountResiduals")
+const { probeAccountResiduals, reconcilePendingPaylinks } = await import(
+  "../src/features/migration/probeAccountResiduals"
+)
 
 const wallet = { node: {}, pxe: {} } as never
 const account = {
@@ -79,41 +78,73 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.reconcile.mockResolvedValue([])
   h.recordPending.mockResolvedValue(undefined)
+  h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
+  h.fetchSipaNotes.mockResolvedValue([])
+  h.derive.mockResolvedValue([])
 })
 
 describe("probeAccountResiduals — pending paylinks", () => {
-  it("reconciles on chain time before the manifest is read, even with no retired deployments", async () => {
+  it("never reconciles; with no retired deployments it reads nothing else", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [] })
     await expect(probeAccountResiduals(wallet, account)).resolves.toBeNull()
-    expect(h.reconcile).toHaveBeenCalledWith(1234)
-    expect(h.reconcile.mock.invocationCallOrder[0]).toBeLessThan(
-      h.detect.mock.invocationCallOrder[0]!,
-    )
+    expect(h.reconcile).not.toHaveBeenCalled()
+    expect(h.latestChainSeconds).not.toHaveBeenCalled()
     expect(h.probe).not.toHaveBeenCalled()
     expect(h.recordPending).not.toHaveBeenCalled()
   })
 
-  it("skips reconcile when the tip is unreadable and lets the probe use its own default clock", async () => {
+  it("hands a null clock to the probe when the tip is unreadable", async () => {
     h.latestChainSeconds.mockRejectedValue(new Error("node down"))
     h.detect.mockResolvedValue({ current, historic: [tuple] })
     h.probe.mockResolvedValue([lockedSummary])
     const result = await probeAccountResiduals(wallet, account)
-    expect(h.reconcile).not.toHaveBeenCalled()
     expect(h.probe.mock.calls[0]![0].nowSec).toBeNull()
     expect(result?.residuals).toEqual([lockedSummary])
   })
 
-  it("hands chain time to the probe, records its locked rows, and passes the spent check through", async () => {
+  it("hands chain time to the probe and records its locked rows without reconciling", async () => {
     h.latestChainSeconds.mockResolvedValue(1_700_000_000)
     h.detect.mockResolvedValue({ current, historic: [tuple] })
     h.probe.mockResolvedValue([lockedSummary])
-    const checkSpent = vi.fn()
-    await probeAccountResiduals(wallet, account, checkSpent)
+    await probeAccountResiduals(wallet, account)
     expect(h.probe.mock.calls[0]![0].nowSec).toBe(1_700_000_000)
     expect(h.recordPending).toHaveBeenCalledWith([lockedRow])
-    // Once before the manifest (delisted deployments), once after recording (links found expired).
-    expect(h.reconcile).toHaveBeenCalledTimes(2)
+    expect(h.reconcile).not.toHaveBeenCalled()
+    expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent: undefined })
+  })
+
+  it("reconcilePendingPaylinks reconciles on chain time with the spent check and no probe", async () => {
+    h.latestChainSeconds.mockResolvedValue(42)
+    const checkSpent = vi.fn()
+    await reconcilePendingPaylinks(wallet, checkSpent)
+    expect(h.reconcile).toHaveBeenCalledWith(42)
     expect(h.serviceDeps.at(-1)).toMatchObject({ checkSpent })
+    expect(h.detect).not.toHaveBeenCalled()
+    expect(h.probe).not.toHaveBeenCalled()
+  })
+
+  it("reconcilePendingPaylinks skips reconcile when the tip is unreadable", async () => {
+    h.latestChainSeconds.mockRejectedValue(new Error("node down"))
+    await reconcilePendingPaylinks(wallet, vi.fn())
+    expect(h.reconcile).not.toHaveBeenCalled()
+  })
+})
+
+describe("probeAccountResiduals — historic SIPA derivation", () => {
+  it("derives each retired deployment from its own tuple, never from a chain pointer", async () => {
+    h.latestChainSeconds.mockResolvedValue(1_700_000_000)
+    h.detect.mockResolvedValue({ current, historic: [tuple] })
+    h.probe.mockResolvedValue([lockedSummary])
+    await probeAccountResiduals(wallet, account)
+
+    // The probe hands the discovery seam a per-tuple `sources`; run it as the residual scan would.
+    await h.probe.mock.calls[0]![0].sipaDiscovery.sources(tuple)
+
+    const args = h.derive.mock.calls[0]![0]
+    expect(args.tuple).toBe(tuple)
+    // The tuple names the generation. The derivation must have no way to reach past it for a live
+    // factory read, which could answer for a different pool than these notes were selected under.
+    expect(args).not.toHaveProperty("readSipaImplementation")
   })
 })

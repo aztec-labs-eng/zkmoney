@@ -62,20 +62,7 @@ export function canManualRegistrationSweep(
   )
 }
 
-/**
- * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
- * deposit rail's exit surface routes on this: a registration SIPA's create2 binds the registration
- * intent (registration implementation, non-resweepable), so only the registration sweep can ever
- * move it — the plain deposit sweep fails its address parity check by construction.
- */
-export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
-  const needle = sipaAddress.toLowerCase()
-  return (
-    getPendingStore()
-      .list()
-      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
-  )
-}
+export { registrationRecordForSipa } from "./webRegistration"
 
 /** A blocked verdict throws Predicate's own message, stopping the sweep before signing. */
 export async function assertScreened(
@@ -102,6 +89,8 @@ export interface ManualRegistrationSweepOptions {
   screen?: AddressScreener["screen"]
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** Progress the sweep makes before it reaches a channel stage, such as waiting out a name-claim refusal. */
+  onNotice?: (message: string) => void
 }
 
 /**
@@ -122,11 +111,18 @@ export async function manualRegistrationSweep(
     tuple,
     network: config.network,
   })
+  // The record's committed payment: a record from before the intent committed it cannot re-derive.
+  if (record.fee === undefined || record.beneficiary === undefined) {
+    throw new Error(
+      "This claim predates the committed registration fee, so the sweep was stopped before signing.",
+    )
+  }
   const derivation = await derive({
     owner: record.account as Address,
     nameHash: record.nameHash as Hex,
     l2Address: record.l2Address as Hex,
-    beneficiaryId: record.beneficiaryId,
+    fee: BigInt(record.fee),
+    beneficiary: record.beneficiary as Address,
     masterSecret: opts.keys.secretKey,
   })
   if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) {
@@ -135,7 +131,7 @@ export async function manualRegistrationSweep(
     )
   }
 
-  const claim = await requireNameClaim(record, opts.keys)
+  const claim = await requireNameClaim(record, opts.keys, { onNotice: opts.onNotice })
 
   const balance = await publicClient.readContract({
     address: record.depositToken as Address,
@@ -155,12 +151,14 @@ export async function manualRegistrationSweep(
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
 
-  // The controller binds the AccountMetadataRegistry it resolves at sweep time, not the NameRegistry.
+  // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
+  // the committed SIPA against its own caller, so both are read the same way the sweep will.
   const consentSig = await signRegistrationConsent(
     opts.keys.secretKey,
     derivation.recordData,
     env.l1ChainId,
     await createOxideL1Reader(publicClient).readAccountMetadataRegistry(env.registry),
+    record.sipaAddress as Address,
   )
   const signedTerms: SignedTermsArg = claim.terms
     ? {
@@ -196,7 +194,6 @@ export async function manualRegistrationSweep(
       manifest: {
         sipaFactory: manifest.sipaFactory,
         token: record.depositToken as Address,
-        subsidyManager: manifest.subsidyManager,
       },
     },
   )

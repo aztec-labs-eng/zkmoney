@@ -7,7 +7,9 @@
 
 import type { Hex } from "viem"
 import {
+  claimRefusalReason,
   NameClaimStore,
+  withClaimRetry,
   type NameClaimRecord,
   type NameClaimResponse,
   type PendingRegistrationRecord,
@@ -15,10 +17,30 @@ import {
 import { getConfig } from "../../config/env"
 import { accountServiceFor, type OnboardingKeys } from "./oxideOnboarding"
 
+/** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
+export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
+
+/**
+ * Copy for a refusal the wait ran out on. Each names a hold that ends by itself, on a name nobody
+ * else can claim, so none of them may read as the name being taken.
+ */
+function selfClearingMessage(reason: string | undefined): string | undefined {
+  switch (reason) {
+    case "claim_conflict":
+      return "This name is still reserved to another address on this device. That reservation clears by itself, so try the sweep again in a few minutes."
+    case "claim_inflight":
+    case "claim_superseded":
+      return "A name claim for this device is still going through. Try the sweep again in a moment."
+    default:
+      return undefined
+  }
+}
+
 /** The record's claim, from cache or re-requested; a refreshed claim is re-cached for the subscribe leg. */
 export async function requireNameClaim(
   record: Pick<PendingRegistrationRecord, "account" | "tag" | "nameHash" | "l2Address">,
   keys: Pick<OnboardingKeys, "secretKey">,
+  opts: { onNotice?: (message: string) => void } = {},
 ): Promise<NameClaimRecord> {
   const store = NameClaimStore.get()
   const cached = await store.get(record.l2Address)
@@ -32,11 +54,18 @@ export async function requireNameClaim(
 
   let fresh: NameClaimResponse
   try {
-    fresh = await accountServiceFor(getConfig(), keys).signDomain({
-      nameHash: record.nameHash,
-      userAddress: record.account as Hex,
-    })
+    const accountService = accountServiceFor(getConfig(), keys)
+    fresh = await withClaimRetry(
+      () =>
+        accountService.signDomain({
+          nameHash: record.nameHash,
+          userAddress: record.account as Hex,
+        }),
+      { onWait: () => opts.onNotice?.(CLAIM_WAIT_NOTICE) },
+    )
   } catch (err) {
+    const waitedOut = selfClearingMessage(claimRefusalReason(err))
+    if (waitedOut) throw new Error(waitedOut, { cause: err })
     throw new Error(
       `Couldn't refresh the reservation for this name${
         err instanceof Error ? `: ${err.message}` : ""

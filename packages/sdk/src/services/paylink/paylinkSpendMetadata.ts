@@ -1,6 +1,9 @@
 import { TxHash } from "@aztec/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { deriveMasterFallbackSecretKey, deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
+import {
+  deriveMasterFallbackSecretKey,
+  deriveMasterNullifierHidingSecretKey,
+} from "@aztec/stdlib/keys"
 import { buildPaylinkCompleteAddress, type PaylinkKeyMaterial } from "./paylinkKeys.js"
 import type {
   SpendMetadata,
@@ -18,17 +21,16 @@ import type {
  *
  * @param paylinkInstance - The reconstructed contract instance whose address must
  *                          match `nullified.owner` for the asserted note.
- * @param depositTxHash - The tx hash from `paylinkParams.txHash` — anchors the
- *                        note to its creation event. Overrides
- *                        `nullified.creationTxHash` (which may be `TxHash.zero()`
- *                        if the paylink contract hasn't synced the note yet).
+ * @param depositTxHash - The link's funding tx, when it carries one. Otherwise the note's own
+ *                        `creationTxHash` serves — the token contract emits it for every settled
+ *                        note, and the escrow note is always settled by the time it is spent.
  * @param paylinkKeys - Reconstructed key material. Both the nullifier-hiding key and
  *                      the escape door's fallback key come from `secret`, so every
  *                      path can build complete metadata.
  */
 export function makePaylinkSpendMetadataResolver(
   paylinkInstance: ContractInstanceWithAddress,
-  depositTxHash: TxHash,
+  depositTxHash: TxHash | undefined,
   paylinkKeys: PaylinkKeyMaterial,
 ): SpendMetadataResolver {
   return async (nullified) => {
@@ -41,11 +43,13 @@ export function makePaylinkSpendMetadataResolver(
           `If a paylink flow now spends notes from another owner, compose this resolver with one for that owner.`,
       )
     }
-    return buildPaylinkSpendMetadata({
-      paylinkInstance,
-      creationTxHash: depositTxHash,
-      paylinkKeys,
-    })
+    const creationTxHash = depositTxHash ?? nullified.creationTxHash
+    if (creationTxHash.equals(TxHash.zero())) {
+      throw new Error(
+        "[paylinkSpendMetadataResolver] escrow note has no creation tx: the link carries none and the note is not settled",
+      )
+    }
+    return buildPaylinkSpendMetadata({ paylinkInstance, creationTxHash, paylinkKeys })
   }
 }
 

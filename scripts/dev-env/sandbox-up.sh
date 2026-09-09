@@ -133,6 +133,7 @@ if aztec_up; then
   say "aztec node already on 8080"
 else
   say "starting aztec local network (30-60s)"
+  source "$REPO_ROOT/scripts/dev-env/sandbox-publisher.sh"
   # `aztec start --local-network` always spawns its own bare anvil (aztec.sh), and --l1-rpc-urls
   # only redirects the node, not that spawn. Left on 8545 it races ours: on linux it just fails to
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
@@ -253,7 +254,7 @@ fi
 ENVELOPE_JSON="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
 DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
-# oxide stack deployed above), PublicChecks. Idempotent against the chain, so re-runs self-heal.
+# oxide stack deployed above). Idempotent against the chain, so re-runs self-heal.
 say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
 # The envelope pair makes the deploy emit its manifest slice — the profile generator's input.
 (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \

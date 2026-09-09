@@ -1,3 +1,4 @@
+import { Modal } from "./Modal"
 import { useState, type ReactNode } from "react"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 
@@ -13,17 +14,15 @@ function Sheet({
   children: ReactNode
 }) {
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal ww-modal--create ww-feedback" onClick={(e) => e.stopPropagation()}>
-        <div className="ww-modal__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-        </div>
-        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-          {title}
-        </GradientText>
-        {children}
+    <Modal variant="bare" label={title} className="ww-modal--create ww-feedback" onClose={onClose}>
+      <div className="ww-modal__close">
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-    </div>
+      <GradientText className="ww-feedback__title" gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+        {title}
+      </GradientText>
+      {children}
+    </Modal>
   )
 }
 

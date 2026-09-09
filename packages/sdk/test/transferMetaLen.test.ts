@@ -7,13 +7,13 @@
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { TRANSFER_META_LEN, WITHDRAW_META_LEN } from "@obsidion/core/constants"
 
-async function metaParamLength(artifact: ContractArtifact): Promise<number> {
-  const transfer = artifact.functions.find((f) => f.name === "transfer")
-  expect(transfer, `${artifact.name} has no transfer function`).toBeDefined()
-  const meta = transfer!.parameters.find((p) => p.name === "meta")
-  expect(meta, `${artifact.name}.transfer has no meta parameter`).toBeDefined()
+async function metaParamLength(artifact: ContractArtifact, fn = "transfer"): Promise<number> {
+  const found = artifact.functions.find((f) => f.name === fn)
+  expect(found, `${artifact.name} has no ${fn} function`).toBeDefined()
+  const meta = found!.parameters.find((p) => p.name === "meta")
+  expect(meta, `${artifact.name}.${fn} has no meta parameter`).toBeDefined()
   expect(meta!.type.kind).toBe("array")
   return (meta!.type as unknown as { length: number }).length
 }
@@ -42,5 +42,43 @@ describe("TRANSFER_META_LEN", () => {
   it.each(ARTIFACTS)("matches %s.transfer's meta array length", async (_name, load) => {
     const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
     expect(await metaParamLength(artifact)).toBe(TRANSFER_META_LEN)
+  })
+})
+
+describe("WITHDRAW_META_LEN", () => {
+  it("matches OxideToken.withdraw's meta array length", async () => {
+    const artifact = loadContractArtifact(
+      (await ARTIFACTS[0]![1]()).default as NoirCompiledContract,
+    )
+    expect(await metaParamLength(artifact, "withdraw")).toBe(WITHDRAW_META_LEN)
+  })
+})
+
+const ESCROWS: Array<[string, () => Promise<{ default: unknown }>]> = [
+  [
+    "PaylinkDirect",
+    () =>
+      import(
+        "../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+        {
+          with: { type: "json" },
+        }
+      ),
+  ],
+  [
+    "PaylinkEmail",
+    () =>
+      import("../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json", {
+        with: { type: "json" },
+      }),
+  ],
+]
+
+describe("paylink memo", () => {
+  it.each(ESCROWS)("%s.deposit escrows the memo as one field", async (_name, load) => {
+    const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
+    const deposit = artifact.functions.find((f) => f.name === "deposit")
+    const memo = deposit?.parameters.find((p) => p.name === "memo")
+    expect(memo?.type.kind).toBe("field")
   })
 })

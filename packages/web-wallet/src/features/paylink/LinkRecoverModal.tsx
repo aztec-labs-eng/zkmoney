@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 /**
  * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel an
  * unclaimed link inside its refund window, or reclaim one whose claim window has closed. Nothing to choose — the
@@ -124,67 +125,65 @@ export function LinkRecoverModal({
   }
 
   return (
-    <div className="ww-modal-overlay" onClick={phase === "working" ? undefined : onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
-          <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-            {phase === "done" ? copy.doneTitle : copy.title}
-          </span>
-          {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
-        </div>
-
-        {phase === "form" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {copy.explainer}
-            </p>
-            <div>
-              <ConfirmationSheetDetailRow label="Amount" value={amount} />
-              <ConfirmationSheetDetailRow label="Link created" value={whenLabel(createdMs)} />
-              {windowSec != null && (
-                <ConfirmationSheetDetailRow
-                  label={copy.windowLabel}
-                  value={whenLabel(windowSec * 1000)}
-                />
-              )}
-            </div>
-            <PrimaryGradientButton title={copy.cta} onClick={() => void submit()} />
-          </div>
-        )}
-
-        {phase === "working" && (
-          <div style={{ padding: "24px 0", display: "flex", alignItems: "center", gap: 12 }}>
-            <Spinner size={20} />
-            <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
-          </div>
-        )}
-
-        {phase === "done" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ textAlign: "center", padding: "16px 0 0" }}>
-              <DoubleCheckIcon size={40} />
-              <p
-                style={{
-                  color: "var(--text-secondary)",
-                  fontSize: 14,
-                  lineHeight: 1.45,
-                  margin: "12px 0 0",
-                }}
-              >
-                {`${amount} is back in your balance.`}
-              </p>
-            </div>
-            <PrimaryGradientButton title="Done" onClick={onClose} />
-          </div>
-        )}
+    <Modal variant="bare" label="Recover payment" onClose={phase === "working" ? undefined : onClose}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 12,
+        }}
+      >
+        <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
+          {phase === "done" ? copy.doneTitle : copy.title}
+        </span>
+        {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
       </div>
-    </div>
+
+      {phase === "form" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+            {copy.explainer}
+          </p>
+          <div>
+            <ConfirmationSheetDetailRow label="Amount" value={amount} />
+            <ConfirmationSheetDetailRow label="Link created" value={whenLabel(createdMs)} />
+            {windowSec != null && (
+              <ConfirmationSheetDetailRow
+                label={copy.windowLabel}
+                value={whenLabel(windowSec * 1000)}
+              />
+            )}
+          </div>
+          <PrimaryGradientButton title={copy.cta} onClick={() => void submit()} />
+        </div>
+      )}
+
+      {phase === "working" && (
+        <div style={{ padding: "24px 0", display: "flex", alignItems: "center", gap: 12 }}>
+          <Spinner size={20} />
+          <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
+        </div>
+      )}
+
+      {phase === "done" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ textAlign: "center", padding: "16px 0 0" }}>
+            <DoubleCheckIcon size={40} />
+            <p
+              style={{
+                color: "var(--text-secondary)",
+                fontSize: 14,
+                lineHeight: 1.45,
+                margin: "12px 0 0",
+              }}
+            >
+              {`${amount} is back in your balance.`}
+            </p>
+          </div>
+          <PrimaryGradientButton title="Done" onClick={onClose} />
+        </div>
+      )}
+    </Modal>
   )
 }

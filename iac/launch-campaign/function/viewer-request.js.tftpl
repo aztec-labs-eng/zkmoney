@@ -1,0 +1,133 @@
+// The AWS host's edge, the counterpart of middleware.ts on Vercel. On the site distribution:
+// basic-auth curtain, origin stamp, viewer address, SPA rewrite. Preview mode additionally maps a
+// per-PR host to its S3 prefix. On the invite distribution: the bare-domain invite flavor. Secrets
+// live in KeyValueStore, outside Terraform state.
+import cf from "cloudfront"
+
+const kvs = cf.kvs()
+// "site", "preview" or "invite": which distribution this copy serves.
+const MODE = "${mode}"
+const BASIC_AUTH_REQUIRED = ${basic_auth_required}
+// The site host invite visits belong to; empty in site mode, where the viewer's Host is the site.
+const SITE_HOST = "${site_host}"
+// Match the host-scoped WAF rate rule; the raw CloudFront hostname must not bypass it.
+const INVITE_HOST = "${invite_host}"
+// Preview hostnames are pr-<number>.<suffix>; empty outside preview mode.
+const PREVIEW_HOST_SUFFIX = "${preview_host_suffix}"
+// Same names as lib/originTrust.ts; tests/cloudfront-function.test.ts fails when they drift.
+const ORIGIN_VERIFY_HEADER = "x-campaign-origin-verify"
+const EDGE_VIEWER_IP_HEADER = "x-campaign-viewer-ip"
+// Same shape as isPublicInvitePath in lib/basicAuth.ts: INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH.
+const PUBLIC_INVITE = /^\/(?:invite|api\/invite-visit)\/[bcdfghjkmnpqrstvwxz23456789]{7}$/
+// The invite host's one real path: inviteDomainRewrite in middleware.ts.
+const INVITE_HOST_CODE = /^\/([bcdfghjkmnpqrstvwxz23456789]{7})$/
+
+// The wallet's admission check posts here cross-origin and cannot answer a challenge.
+function isPublicPath(uri) {
+  return (
+    uri === "/og.png" ||
+    uri === "/api/admission/verify" ||
+    uri.startsWith("/api/og-images/") ||
+    PUBLIC_INVITE.test(uri)
+  )
+}
+
+// Behavior selection precedes this function: these paths reach the API origin, the rest S3.
+function isApiPath(uri) {
+  return uri.startsWith("/api/") || uri.startsWith("/invite/")
+}
+
+function unavailable() {
+  return { statusCode: 503, statusDescription: "Service Unavailable" }
+}
+
+function previewPrefix(request) {
+  const host = request.headers.host && request.headers.host.value.toLowerCase()
+  const suffix = "." + PREVIEW_HOST_SUFFIX
+  if (!host || !PREVIEW_HOST_SUFFIX || !host.endsWith(suffix)) return ""
+  const label = host.slice(0, -suffix.length)
+  return /^pr-\d+$/.test(label) ? "/previews/" + label : ""
+}
+
+// A missing key throws; it reads as "".
+async function readKey(key) {
+  try {
+    return await kvs.get(key)
+  } catch (error) {
+    return ""
+  }
+}
+
+// The API believes a viewer address only behind the stamp (lib/originTrust.ts). Unstamped, it would
+// key its per-IP limits on this edge and throttle every viewer as one client, so API traffic fails
+// closed until the key exists.
+async function stampForApi(request, viewerIp, siteHost) {
+  const secret = await readKey("origin-secret")
+  if (!secret) return unavailable()
+  request.headers[ORIGIN_VERIFY_HEADER] = { value: secret }
+  // CloudFront removes a viewer's x-real-ip but appends to its x-forwarded-for, so the address
+  // travels in a header only this function writes. Vercel's geo headers are the API's fallback
+  // when CloudFront cannot place the viewer; a viewer must not be able to supply them.
+  request.headers[EDGE_VIEWER_IP_HEADER] = { value: viewerIp }
+  // The site the viewer is on, so the API keeps them there (requestSiteUrl in src/api/app.ts).
+  request.headers["x-forwarded-host"] = { value: siteHost }
+  delete request.headers["x-forwarded-for"]
+  delete request.headers["x-vercel-ip-country"]
+  delete request.headers["x-vercel-ip-city"]
+  return request
+}
+
+// <invite host>/<code> is the shared invite link; anything else belongs to the site.
+async function inviteHost(event) {
+  const request = event.request
+  const host = request.headers.host && request.headers.host.value.toLowerCase()
+  if (!INVITE_HOST || host !== INVITE_HOST.toLowerCase()) {
+    return { statusCode: 403, statusDescription: "Forbidden" }
+  }
+  const match = INVITE_HOST_CODE.exec(request.uri)
+  if (!match) {
+    return {
+      statusCode: 302,
+      statusDescription: "Found",
+      headers: { location: { value: "https://" + SITE_HOST + request.uri } },
+    }
+  }
+  request.uri = "/invite/" + match[1]
+  return stampForApi(request, event.viewer.ip, SITE_HOST)
+}
+
+async function handler(event) {
+  if (MODE === "invite") return inviteHost(event)
+  const request = event.request
+  const prefix = MODE === "preview" ? previewPrefix(request) : ""
+  if (MODE === "preview" && !prefix) {
+    return { statusCode: 404, statusDescription: "Not Found" }
+  }
+
+  const expected = await readKey("basic-auth")
+  if (!expected && BASIC_AUTH_REQUIRED) return unavailable()
+  if (expected && !isPublicPath(request.uri)) {
+    const authorization = request.headers.authorization
+    if (!authorization || authorization.value !== expected) {
+      return {
+        statusCode: 401,
+        statusDescription: "Unauthorized",
+        headers: {
+          "www-authenticate": { value: 'Basic realm="zk.money launch campaign"' },
+        },
+      }
+    }
+  }
+
+  if (isApiPath(request.uri)) {
+    return stampForApi(request, event.viewer.ip, request.headers.host.value)
+  }
+
+  // Extensionless paths are SPA navigations. No custom_error_response fallback: missing assets
+  // stay 404s.
+  const lastSegment = request.uri.split("/").pop()
+  const staticUri =
+    !request.uri.startsWith("/assets/") && !lastSegment.includes(".") ? "/index.html" : request.uri
+  request.uri = prefix + staticUri
+  return request
+}

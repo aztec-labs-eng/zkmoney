@@ -10,13 +10,14 @@ import {
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { shortAddr, usd } from "../../ui/format"
+import { shortAddr, tokenAmount, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useWithdrawals } from "./useWithdrawals"
-import { WithdrawToWalletModal, WITHDRAW_TIP_DISPLAY } from "./WithdrawToWalletModal"
+import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
+import { useSwapMinimumAtomic, withdrawalFeeDisplay } from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -70,6 +71,10 @@ export function WithdrawScreen() {
   const [done, setDone] = useState<WithdrawalRecord>()
 
   const { walletAsset } = useBalance()
+  // The fee row states the same all-in figure the amount and confirm steps do, so switching the
+  // receive asset here cannot promise the direct route's tip and then charge the swap route's floor.
+  const swapMinimumAtomic = useSwapMinimumAtomic(receiveAsset)
+  const feeDisplay = withdrawalFeeDisplay(receiveAsset, swapMinimumAtomic)
   // Arms the chain watcher and live-updates the open detail sheet as phases advance.
   const { records } = useWithdrawals()
   const saved = useSavedL1Wallets()
@@ -205,7 +210,9 @@ export function WithdrawScreen() {
             <div className="ww-deposit__fact">
               <span>Fee</span>
               <b>
-                {WITHDRAW_TIP_DISPLAY} {walletAsset?.symbol ?? "zkUSD"}
+                {feeDisplay === undefined
+                  ? "--"
+                  : `${tokenAmount(feeDisplay)} ${walletAsset?.symbol ?? "zkUSD"}`}
               </b>
             </div>
           </div>
