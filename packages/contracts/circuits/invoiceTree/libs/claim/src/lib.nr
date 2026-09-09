@@ -237,20 +237,32 @@ pub fn serialize(c: RangeClaim) -> [Field; CLAIM_FIELDS] {
 /// taken from the end it belongs to.
 pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
     assert(left.leaf_vk_hash == right.leaf_vk_hash, "children disagree on the leaf key");
-    assert(left.final_leaf_vk_hash == right.final_leaf_vk_hash, "children disagree on the final leaf key");
+    assert(
+        left.final_leaf_vk_hash == right.final_leaf_vk_hash,
+        "children disagree on the final leaf key",
+    );
     assert(left.node_vk_hash == right.node_vk_hash, "children disagree on the node key");
 
     assert(left.chunk_count != 0, "left covers no chunk");
     assert(right.chunk_count != 0, "right covers no chunk");
-    assert(right.first_index == left.first_index + left.chunk_count, "chunk indices are not adjacent");
+    assert(
+        right.first_index == left.first_index + left.chunk_count,
+        "chunk indices are not adjacent",
+    );
     assert(right.start_offset == left.start_offset + left.byte_len, "ranges are not adjacent");
 
     // Only the last chunk of the body finalises its hash, and it can only ever be the right child.
     assert(!left.is_final, "a left child cannot be the final range");
     assert(left.sha_state_out == right.sha_state_in, "sha state does not chain");
 
-    assert(left.fwd_halo_commit == right.head_commit, "left read a forward halo that is not right's prefix");
-    assert(left.tail_commit == right.back_halo_commit, "right read a back halo that is not left's suffix");
+    assert(
+        left.fwd_halo_commit == right.head_commit,
+        "left read a forward halo that is not right's prefix",
+    );
+    assert(
+        left.tail_commit == right.back_halo_commit,
+        "right read a back halo that is not left's suffix",
+    );
 
     assert(left.cand_chain_out == right.cand_chain_in, "candidate chain does not join");
     let cand_count = left.cand_count + right.cand_count;
@@ -359,12 +371,21 @@ pub fn assert_root_shape(
     assert(claim.sha_state_in == SHA256_IV, "tree does not start at the SHA-256 IV");
     assert(claim.is_final, "tree does not reach the end of the body");
 
-    assert(claim.back_halo_commit == boundary::zero_back_halo(), "first chunk read a non-zero back halo");
-    assert(claim.fwd_halo_commit == boundary::zero_fwd_halo(), "last chunk read a non-zero forward halo");
+    assert(
+        claim.back_halo_commit == boundary::zero_back_halo(),
+        "first chunk read a non-zero back halo",
+    );
+    assert(
+        claim.fwd_halo_commit == boundary::zero_fwd_halo(),
+        "last chunk read a non-zero forward halo",
+    );
 
     assert(claim.cand_chain_in == CAND_CHAIN_SEED, "candidate chain does not start at the seed");
     assert(claim.cand_count != 0, "body carries no currency figure");
-    assert(claim.cand_count <= MAX_CANDIDATES, "body carries more currency figures than MAX_CANDIDATES");
+    assert(
+        claim.cand_count <= MAX_CANDIDATES,
+        "body carries more currency figures than MAX_CANDIDATES",
+    );
 
     assert(claim.ref_state_in == REF_STATE_START, "reference scanner does not start clean");
     assert(

@@ -160,7 +160,8 @@ global HALO_TAG: Field = 0x686f6c61; // "hola"
 /// be presented as a long one.
 pub fn halo_commit<let N: u32>(bytes: [u8; N]) -> Field {
     let fields = (N + PACK_BYTES - 1) / PACK_BYTES;
-    let mut packed: [Field; (N + PACK_BYTES - 1) / PACK_BYTES] = [0; (N + PACK_BYTES - 1) / PACK_BYTES];
+    let mut packed: [Field; (N + PACK_BYTES - 1) / PACK_BYTES] =
+        [0; (N + PACK_BYTES - 1) / PACK_BYTES];
     for i in 0..fields {
         let mut acc: Field = 0;
         for j in 0..PACK_BYTES {
