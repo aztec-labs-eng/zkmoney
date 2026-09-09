@@ -13,6 +13,7 @@ on:
     branches: [main, next]
     paths:
       - "packages/launch-campaign-web/**"
+      - "scripts/metrics/**"
       - "packages/design-system/**"
       - "packages/core/**"
       - "pnpm-lock.yaml"
@@ -142,6 +143,8 @@ jobs:
 
       - name: Build
         if: steps.ready.outputs.ready == 'true'
+        env:
+          VITE_METRICS_ENVIRONMENT: ${{ env.TARGET_ENV == 'prod' && 'production' || 'staging' }}
         run: pnpm --filter "$PKG_NAME" build
 
       - name: Assert the environment config is baked in

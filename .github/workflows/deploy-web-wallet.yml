@@ -32,6 +32,7 @@ on:
     # the tier mutex for a bundle that would be byte-identical.
     paths:
       - packages/web-wallet/**
+      - "scripts/metrics/**"
       - packages/front-core/**
       - packages/design-system/**
       - packages/sdk/**
@@ -235,6 +236,7 @@ jobs:
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: /svc/usage
+          VITE_METRICS_ENVIRONMENT: ${{ env.TARGET == 'prod' && 'production' || 'staging' }}
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}

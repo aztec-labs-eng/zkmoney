@@ -25,7 +25,7 @@ import { claimSponsorContext } from "../onboarding/accountSetup"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { runUserFlow } from "../provingGate"
-import { historicSponsorTargets, historicTokenContext } from "./historicTokenContext"
+import { historicTokenContext } from "./historicTokenContext"
 
 interface MigrationParams {
   wallet: ObsidionWallet
@@ -98,7 +98,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
       claimSponsorContext(
         { wallet: params.wallet, account: params.account, contractService: params.contractService },
         RAIL_REGISTERED,
-        { targets: historicSponsorTargets(params.historic) },
+        { tuple: params.historic },
       ),
     resolveSpendMetadata,
     resolveDepositSpendMetadata,

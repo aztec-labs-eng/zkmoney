@@ -1,4 +1,4 @@
-import { docNav } from "./docs"
+import { docNav, downloadPageHref } from "./docs"
 
 export function DocNav({ currentPath }: { currentPath: string }) {
   return (
@@ -21,7 +21,10 @@ export function DocNav({ currentPath }: { currentPath: string }) {
           </ul>
         </div>
       ))}
-      <a className="dlw-doc-nav__home zkm-type-body-sm" href="/">
+      <a
+        className="dlw-doc-nav__home zkm-type-body-sm"
+        href={downloadPageHref(window.location.hostname)}
+      >
         ← Download zk.money Desktop
       </a>
     </nav>

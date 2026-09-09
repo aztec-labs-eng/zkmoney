@@ -51,6 +51,8 @@ fi
 }
 node packages/web-wallet/scripts/assert-bridge-standalone.mjs standalone
 
+node scripts/metrics/build.mjs "${DIST}/metrics-target.json" "${TARGET}"
+
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 
 read -r BUCKET DIST_ID PROXY_FN < <(
