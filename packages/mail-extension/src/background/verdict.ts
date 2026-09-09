@@ -123,7 +123,8 @@ function trace(raw: Uint8Array, v: Awaited<ReturnType<typeof verifyMessage>>): s
     out.push(
       `[${i}] d=${s.signingDomain ?? "?"} s=${s.selector ?? "?"} a=${s.algorithm ?? "?"}`,
       `[${i}] body hash ${s.bodyHash}${s.repair ? ` after repair "${s.repair}"` : ""}`,
-      `[${i}] alignment ${s.alignment ?? "none"}${s.testingMode ? " (key is t=y, testing)" : ""}`,
+      `[${i}] alignment ${s.alignment ? `${s.alignment.mode}${s.alignment.aligned ? "" : ", NOT aligned"}` : "none"}` +
+        `${s.testingMode ? " (key is t=y, testing)" : ""}`,
       `[${i}] dnssec ${s.dnssecValidated ? "validated" : "unvalidated"}`,
       `[${i}] -> ${s.outcome}: ${s.reason}`,
     )

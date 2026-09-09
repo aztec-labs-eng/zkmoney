@@ -50,7 +50,7 @@ export async function totalOf(headers: string, signedBody: string): Promise<Tota
   if (fromText) return { ...fromText, source: "text" }
 
   for (const pdf of pdfParts(headers, signedBody)) {
-    const pick = classify(await readPdfText(pdf))
+    const pick = classify((await readPdfText(pdf)).text)
     if (pick) return { ...pick, source: "pdf" }
   }
   return null
@@ -79,7 +79,7 @@ export async function payoutOf(headers: string, signedBody: string): Promise<Pay
   if (fromText) return { ...fromText, source: "text" }
 
   for (const pdf of pdfParts(headers, signedBody)) {
-    const found = payoutInBody(await readPdfText(pdf))
+    const found = payoutInBody((await readPdfText(pdf)).text)
     if (found) return { ...found, source: "pdf" }
   }
   return null
@@ -92,6 +92,9 @@ export async function payoutOf(headers: string, signedBody: string): Promise<Pay
  * a transfer encoding left undecoded, an entity that hid the currency symbol, or a body that
  * genuinely prints no figure. Printing the shape is what stops that being a conversation.
  */
+/** Enough of a page to argue about a score, short enough to read. */
+const PDF_TEXT_MAX = 4000
+
 export async function parseTrace(headers: string, signedBody: string): Promise<string[]> {
   const parts = signedParts(headers, signedBody)
   const out = parts.map(
@@ -120,11 +123,27 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
   )
 
   for (const pdf of pdfParts(headers, signedBody)) {
-    const pdfText = await readPdfText(pdf)
-    const pdfFound = candidates(pdfText)
+    const read = await readPdfText(pdf)
+    const pdfFound = candidates(read.text)
+    const pdfPick = classify(read.text)
     out.push(
-      `pdf ${pdf.length} bytes -> ${pdfText.length} chars, ` +
-        `${pdfFound.length} figure${pdfFound.length === 1 ? "" : "s"}`,
+      `pdf ${pdf.length} bytes -> ${read.pages} page${read.pages === 1 ? "" : "s"}, ` +
+        `${read.text.length} chars` +
+        // A page of glyphs no encoding mapped reads as a page with no figures on it, and the two
+        // want different answers: a font this reader cannot follow, against an invoice with no
+        // total printed on it.
+        `${read.unmapped ? `, ${read.unmapped} glyphs unmapped` : ""}`,
+      pdfFound.length === 0
+        ? "pdf: no currency figures"
+        : // With offsets, because two figures at the same value score differently by position and
+          // the pick is otherwise impossible to argue with.
+          `pdf figures: ${pdfFound.map((c) => `${decimal(c.cents)}@${c.offset}`).join(", ")}`,
+      pdfPick
+        ? `pdf picked ${pdfPick.currency} ${decimal(pdfPick.cents)} by ${decimalScore(pdfPick.margin)} over ${pdfPick.candidates} candidates`
+        : "pdf: no pick",
+      // The page as the classifier reads it. Draw order is the producer's, not the reader's, so a
+      // label can land after the figure it labels and the score is unarguable without seeing it.
+      `pdf text: ${JSON.stringify(read.text.slice(0, PDF_TEXT_MAX))}`,
     )
   }
 
