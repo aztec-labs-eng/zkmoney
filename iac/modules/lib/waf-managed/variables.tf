@@ -88,6 +88,32 @@ variable "redacted_headers" {
   }
 }
 
+variable "geo_blocked_countries" {
+  description = "ISO 3166-1 alpha-2 country codes refused with 403 (or counted, see geo_enforce). Empty adds no geo rule."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for c in var.geo_blocked_countries : can(regex("^[A-Z]{2}$", c))])
+    error_message = "geo_blocked_countries must be upper-case two-letter ISO 3166-1 codes."
+  }
+}
+
+variable "geo_blocked_regions" {
+  description = "ISO 3166-2 region codes (<country>-<region>) refused with 403 (or counted, see geo_enforce). Needs geo_blocked_countries: WAF labels regions only while a country statement runs."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for r in var.geo_blocked_regions : can(regex("^[A-Z]{2}-[A-Z0-9]{1,3}$", r))])
+    error_message = "geo_blocked_regions must be ISO 3166-2 codes such as US-NY."
+  }
+}
+
+variable "geo_enforce" {
+  description = "Block geo matches. False counts them, independent of count_mode."
+  type        = bool
+  default     = false
+}
+
 variable "block_anonymous_ips" {
   description = "Apply AWSManagedRulesAnonymousIpList. Blocks Tor exit nodes / hosting providers / known VPN ranges. Worth turning on for prod; can break legit traffic from corporate VPNs in staging."
   type        = bool
