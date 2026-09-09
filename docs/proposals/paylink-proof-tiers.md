@@ -36,7 +36,7 @@ Multiple keys per role exist for rotation overlap: proofs already generated agai
 | --- | --- | --- |
 | `TIER_BEARER` | 0 | none; the link is the credential. `PaylinkDirect` sets the registry to zero and never consults it. |
 | `TIER_EMAIL` | 1 | `ROLE_IDENTITY`: zkJWT, at claim. |
-| `TIER_INVOICE` | 2 | `ROLE_INVOICE`: zkEmail, at deposit. `ROLE_IDENTITY`: **DKIM reply**, at claim. |
+| `TIER_INVOICE` | 2 | `ROLE_INVOICE`: zkEmail, at deposit. `ROLE_IDENTITY`: **DKIM reply**, at claim to L2. `ROLE_PAYOUT`: **payout attestation**, at claim to L1. |
 
 `PaylinkEmail.claim` and `claim_to_l1` serve tiers 1 and 2 with no branch: both read `note.tier` and check the supplied key at `ROLE_IDENTITY`. Tier 2 is the demonstration that a tier can land without a claim-side code change.
 
@@ -78,6 +78,27 @@ See [email-invoice-payments.md](./email-invoice-payments.md) for the reply flow 
 **Currency is unchecked against the token.** The proof publishes an ISO-4217 code; nothing asserts the settlement token denominates it. The token scale in the registry is per-token, so a GBP invoice settled in a USD stable passes. Binding it means keying the scale by `(token, currency)`, which is a registry write, not a redeploy.
 
 **The escrow amount becomes public for tier 2.** `assert_invoice_funding` takes `escrow_amount` as a public call argument. For this tier that reveals nothing new, since the invoice total is already a public input of the proof being checked and the whole point is that the two agree. It is a real difference from tiers 0 and 1, where the amount stays private.
+
+### Claiming to a deterministic L1 address, without the payee
+
+`ROLE_IDENTITY` asks the payee to act: they reply from their own domain, and their domain key releases the escrow. That is the right gate when the payee takes custody on L2, because the party receiving the money consents to receiving it, and `recipient` at index 0 of the reply proof is what stops anyone else redirecting it.
+
+It is the wrong gate for a bank payment, where the payee does nothing and should not have to. A supplier who sent an invoice has already said where the money goes; asking them to prove it again is asking them to adopt a wallet.
+
+So `TIER_INVOICE` fills a second slot. `ROLE_PAYOUT` admits the payout provider's webhook-signing key, and a proof over the bytes that key signed releases the escrow to L1. The destination is not a claim argument: the payout attestation publishes the provider's deposit address alongside the `iban_hash` of the account that address pays out to, and `claim_to_l1` releases to that address and no other. Two proofs, one field:
+
+- `ROLE_INVOICE`, at deposit: this signed invoice says pay `amount` to `iban_hash`.
+- `ROLE_PAYOUT`, at claim: this deposit address funds a transfer to `iban_hash`.
+
+The escrow asserts the two `iban_hash` values are equal, and that equality is the whole authorisation. Paying the deposit address becomes the same act as paying the account the invoice printed, with nobody's word taken for the account at either end. `test/e2e/join.ts` in the mail extension already checks that equality outside a contract, against a `duePayoutAttest` proof that verifies Ed25519 in circuit; this makes it the release condition rather than an observation.
+
+**Nobody chooses the recipient, so anybody may submit.** The front-run pin `ROLE_IDENTITY` needs does not apply here: there is no argument to front-run, because the destination is fixed by the proof. A relayer, the payer's wallet or a stranger can post the transaction and it lands in the same place. That is what makes the flow automatable, and it is a property of binding the destination rather than of trusting the submitter.
+
+**What moves is the trust, and it should be stated plainly.** Under `ROLE_IDENTITY` the payee's own domain key authorises release. Under `ROLE_PAYOUT` the provider's key does, and the payee is not consulted. That is sound exactly as far as the attestation is: it says the provider issued this address, per transfer, for this IBAN. It is a smaller claim than "the payee agreed", and a different one. The two paths coexist on one note rather than replacing each other, which is what the roles model is for: the escrow's own code fixes which proof fills which slot, and the allowlists are reached from separate call sites, so a payout proof presented in the identity slot reaches nothing.
+
+**`bridge_key_hash` is the provider allowlist.** A provider key admitted at `ROLE_PAYOUT` can release any tier-2 escrow whose invoice names an IBAN it issued an address for. Rotation overlap works as it does elsewhere: up to `MAX_VKEYS_PER_ROLE` keys stay admitted while a new one rolls out.
+
+**The currency gap is sharper on this path.** The invoice proof publishes an ISO-4217 code and the payout attestation publishes none, so nothing relates the currency the invoice was denominated in to the currency the transfer settles. Binding it means the attestation publishing a currency too, and the escrow comparing them, which is a circuit change on the provider side rather than a registry write.
 
 ## Measured class-id movement
 
@@ -141,4 +162,5 @@ So the honest claim is not "no more migrations". It is that the migration cost d
 
 - **Governance can retarget a live escrow.** Bumping a tier's generation and writing a different key set makes already-funded escrows accept a different circuit. That is the point of the mechanism and the same trust model `OidcKeyRegistry` already runs under: a proof commits to material, and the contract recomputes what is trusted at claim time.
 - **Invalidating a tier freezes its escrows.** `invalidate_tier` is O(1) and leaves funded escrows unclaimable until the tier is rewritten. They stay **refundable**, because refunds never touch the registry. Pausing behaves the same way. A paused or invalidated registry cannot strand a depositor's money, only delay a claimant's.
+- **A payout release needs no payee.** `ROLE_PAYOUT` moves an escrow on the provider's signature alone, so a compromised provider key redirects every escrow whose invoice names an IBAN it can issue an address for. `ROLE_IDENTITY` escrows are unaffected, being a separate slot with a separate allowlist. The bound is the same one `invalidate_tier` gives everywhere else: freeze the tier, and the deposits stay refundable.
 - **The guardian cannot admit a circuit.** It can rotate the operator, invalidate a tier and pause. A compromised guardian freezes; only a compromised operator can add a key.
