@@ -67,6 +67,14 @@ export interface MessageVerdict {
    */
   raw: { bytes: number; crlf: boolean; text: string; truncated: boolean } | null
   /**
+   * An inbound gateway re-serialised the message, so the signed octets no longer exist.
+   *
+   * Not the same failure as tampering, and reported separately: no repair can help, and telling a
+   * reader their invoice was altered when their own mail gateway rewrote it sends them after the
+   * wrong problem.
+   */
+  rebuilt: boolean
+  /**
    * Every step and what it found, for reading in the card.
    *
    * A verification failure has one outcome and a dozen possible causes, and the difference between

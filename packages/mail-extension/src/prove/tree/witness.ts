@@ -1,0 +1,100 @@
+/** Witnesses for the three tree circuits, in the shape `abiEncode` takes. */
+
+import { type RangeClaim, toInputMap } from "./claim"
+import { CAND_CHAIN_SEED, MAX_CANDIDATES, REF_STATE_FIELDS } from "./constants"
+import { toField, ZERO_FIELD } from "./field"
+import type { InputMap } from "./port"
+import type { ChunkPlan } from "./plan"
+
+/** The three key hashes every claim carries up the tree, and the root pins at the top. */
+export interface KeySet {
+  leaf: string
+  finalLeaf: string
+  node: string
+}
+
+/** What the leftmost leaf starts from. The root asserts each of these is where the chain began. */
+export const CHAIN_START = {
+  candChain: toField(CAND_CHAIN_SEED),
+  refState: new Array<string>(REF_STATE_FIELDS).fill(ZERO_FIELD),
+}
+
+export interface LeafInputs {
+  chunk: ChunkPlan
+  window: Uint8Array
+  shaStateIn: number[]
+  candChainIn: string
+  refStateIn: string[]
+  keys: KeySet
+}
+
+export function leafInputMap(input: LeafInputs): InputMap {
+  return {
+    witness: {
+      window: Array.from(input.window),
+      first_index: input.chunk.index,
+      start_offset: input.chunk.start,
+      byte_len: input.chunk.len,
+      sha_state_in: input.shaStateIn,
+      cand_chain_in: input.candChainIn,
+      ref_state_in: input.refStateIn,
+      leaf_vk_hash: input.keys.leaf,
+      final_leaf_vk_hash: input.keys.finalLeaf,
+      node_vk_hash: input.keys.node,
+    },
+  }
+}
+
+export interface ChildProof {
+  claim: RangeClaim
+  proofFields: string[]
+  vkey: string[]
+  vkeyHash: string
+}
+
+export function nodeInputMap(left: ChildProof, right: ChildProof): InputMap {
+  return {
+    left: toInputMap(left.claim),
+    left_proof: childProofMap(left),
+    right: toInputMap(right.claim),
+    right_proof: childProofMap(right),
+  }
+}
+
+const childProofMap = (child: ChildProof) => ({
+  vkey: child.vkey,
+  proof: child.proofFields,
+  vkey_hash: child.vkeyHash,
+})
+
+/**
+ * Everything the root adds beyond the tree.
+ *
+ * Two of these three are other lanes' work — the DKIM witness is stubbed in
+ * `root/src/dkim_seam.nr` until `zkEmail::dkim` is promoted out of its bin crate, and `candidates`
+ * is empty until the classifier's sweep replaces `libs/leaf/src/sweep.nr`. The shape is here so the
+ * orchestrator is complete when they land, not so it can run today.
+ */
+export interface RootExtras {
+  /** Seconds. The verifier's clock, which the DKIM key validity window is checked against. */
+  now: number
+  dkimWitness: unknown
+  candidates: unknown[]
+  ibanHash: string
+}
+
+export function rootInputMap(tree: ChildProof, extras: RootExtras): InputMap {
+  // A fixed-length array in the ABI. The root replays only `tree.cand_count` of it and the rest
+  // must be the sealed sentinel, so a short list is an encoding error rather than a smaller set.
+  if (extras.candidates.length !== MAX_CANDIDATES) {
+    throw new Error(`root takes ${MAX_CANDIDATES} candidate slots, got ${extras.candidates.length}`)
+  }
+  return {
+    now: extras.now,
+    tree: toInputMap(tree.claim),
+    tree_proof: childProofMap(tree),
+    dkim_witness: extras.dkimWitness,
+    candidates: extras.candidates,
+    iban_hash: extras.ibanHash,
+  }
+}
