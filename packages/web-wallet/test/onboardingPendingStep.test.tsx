@@ -945,6 +945,37 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
+  it("resuming continues the session's own account, even with a previous account's name stored", async () => {
+    // The device entered account A and still holds its named identity; the session pointers and
+    // the proved cache belong to the unfinished account B whose signup is being picked back up.
+    saveWalletIdentity({ handle: "alice", address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
+    const recoverFromCache = vi.fn(async () => ({
+      credentialId: "cred-B",
+      expectedAddress: L2_ADDRESS,
+    }))
+    h.getAuthService.mockReturnValue({ recoverFromCache, clear: vi.fn(), lockOut: vi.fn() })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga?resume=1")
+    await click("landing-signin")
+    await clickDeposit()
+
+    expect(recoverFromCache).toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: "cred-B" },
+      expect.any(Function),
+    )
+    expect(h.createAccount).not.toHaveBeenCalled()
+    // No bounce back to sign-in: that is the loop this closes.
+    expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
+  })
+
   it("resuming with no key to recover from goes to the sign-in screen rather than minting a second one", async () => {
     h.getAuthService.mockReturnValue({
       recoverFromCache: async () => undefined,

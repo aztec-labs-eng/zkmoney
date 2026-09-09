@@ -451,7 +451,16 @@ export function OnboardingScreen({
         if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
       }
-      const cached = identity ? undefined : await getAuthService()?.recoverFromCache?.()
+      // A stored identity normally means this browser has an account already, so a fresh signup
+      // must not adopt a cached key instead. Resuming is the exception: the signup being continued
+      // is the session's own, and an identity left behind by a previous account must not suppress
+      // it. The cache is proved against the account it names before it is handed back.
+      // A stored identity normally means this browser has an account already, so a fresh signup
+      // must not adopt a cached key instead. Resuming is the exception: the signup being continued
+      // is the session's own, and an identity left behind by a previous account must not suppress
+      // it. The cache is proved against the account it names before it is handed back.
+      const cached =
+        identity && !resuming ? undefined : await getAuthService()?.recoverFromCache?.()
       if (cached?.expectedAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         const keys = await reusePasskeyAccount(
@@ -1252,11 +1261,12 @@ export function OnboardingScreen({
     WALLET_TOKEN_SYMBOL,
   )
 
-  const closeStep = step === "claim"
-    ? !modalBusy
-    : step === "pending"
-    ? gateDismissible
-    : (step === "terms" || step === "create") && !termsBusy && gateDismissible
+  const closeStep =
+    step === "claim"
+      ? !modalBusy
+      : step === "pending"
+      ? gateDismissible
+      : (step === "terms" || step === "create") && !termsBusy && gateDismissible
   const modals = step !== "invite" && (
     <ModalFrame label="Account setup" onClose={closeStep ? () => steerToInvite() : undefined}>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
