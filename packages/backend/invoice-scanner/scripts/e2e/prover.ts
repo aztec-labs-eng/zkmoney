@@ -13,10 +13,10 @@
  * signed body — the canonical bytes `bh=` covers — so `amount`, `currency` and `ibanHash` are read
  * from the same signed message the escrow will be built against, not handed in by the caller.
  *
- * `ibanHash` is the one to be careful about. The circuit takes it as an unconstrained private
- * witness and asserts only that it is non-zero, so no arrangement of real components produces a
- * `ibanHash` a verifier could check. `buildWitness` derives one from the signed body; this reads
- * the same bytes independently, and a disagreement between the two would be a real one.
+ * `ibanHash` covers either destination form, the way `invoice_destination::finalize` does: the
+ * IBAN when the body printed one, the hashed UK pair when it printed that instead. This reads the
+ * signed bytes independently of `buildWitness`, so a disagreement between the two would be a real
+ * one.
  */
 
 import type { AddressInfo } from "node:net"
@@ -29,7 +29,7 @@ import { PUBLIC_INPUT_NAMES } from "../../../invoice-prover/src/witness/circuit.
 
 import { classify } from "../../src/mailcore/classify.js"
 import { fromFieldHex } from "../../src/pay/fields.js"
-import { ibanHash } from "../../src/pay/payoutAttestation.js"
+import { destinationHash } from "../../src/pay/payoutAttestation.js"
 import { payoutInBody } from "../../src/pay/payoutDetails.js"
 
 /** What `classify.nr` compares a currency against: three ASCII bytes, big-endian. */
@@ -58,6 +58,8 @@ export function standInProver(): Prover {
       const picked = classify(signed)
       if (!picked) throw new Error("the signed body carries no payable total")
       const payout = payoutInBody(signed)
+      // Either form. The circuit hashes whichever the body printed, and a UK invoice prints no IBAN.
+      const destination = payout ? destinationHash(payout) : null
 
       const inputs: Record<(typeof PUBLIC_INPUT_NAMES)[number], string> = {
         payeeDomainHash: UNCOMPUTED,
@@ -66,7 +68,7 @@ export function standInProver(): Prover {
         reference: UNCOMPUTED,
         nullifier: UNCOMPUTED,
         signerKeyHash: UNCOMPUTED,
-        ibanHash: payout ? hex(fromFieldHex(ibanHash(payout.iban.value))) : UNCOMPUTED,
+        ibanHash: destination ? hex(fromFieldHex(destination)) : UNCOMPUTED,
       }
       return {
         // Empty on purpose: there is nothing here a verifier could check.

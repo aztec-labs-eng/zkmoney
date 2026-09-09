@@ -46,6 +46,8 @@ export interface SettleResponse {
   signingDomain: string
   /** An account named in the reply, which is a CHANGE of destination and needs a payer's decision. */
   proposedIban?: string
+  /** The same, for a reply naming a UK pair. A supplier who prints one prints no IBAN. */
+  proposedAccount?: { accountNumber: string; sortCode: string }
 }
 
 export function createSettleRouter(deps: SettleRouterDeps): Router {
@@ -89,7 +91,10 @@ export function createSettleRouter(deps: SettleRouterDeps): Router {
           signingDomain: authorization.signingDomain,
           // Surfaced, never acted on here. A destination that differs from the invoice's is the
           // shape invoice fraud takes, so it is a payer's decision and not a route's.
-          ...(authorization.payout ? { proposedIban: authorization.payout.iban.value } : {}),
+          ...(authorization.payout?.iban ? { proposedIban: authorization.payout.iban.value } : {}),
+          ...(authorization.payout?.ukAccount
+            ? { proposedAccount: authorization.payout.ukAccount }
+            : {}),
         }
         console.info(`[settle] ${tenant.id} ${intentId} -> ${authorization.claimer}`)
         res.json(body)

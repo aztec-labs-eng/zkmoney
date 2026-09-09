@@ -142,9 +142,11 @@ describe("the candidate hint", () => {
   it("offsets every currency figure in the canonicalised signed body", () => {
     const anchors = candidateAnchors(signedMessage(BODY), 1_760_000_000)
     const canonical = canonicaliseBody(BODY, "simple").toString("latin1")
+    // The offset is the figure's first digit, not its currency mark: a figure need not carry one,
+    // and the document's stated currency covers those that do not.
     expect(anchors?.candidateOffsets).toEqual([
-      canonical.indexOf("£760.80"),
-      canonical.indexOf("£126.80"),
+      canonical.indexOf("760.80"),
+      canonical.indexOf("126.80"),
     ])
   })
 
