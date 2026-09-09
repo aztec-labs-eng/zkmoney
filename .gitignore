@@ -21,6 +21,9 @@ dest
 .tsbuildinfo
 .eslintcache
 *.pem
+# Throwaway signing keys the circuit vector corpora are generated from. Without them the
+# committed vectors cannot be regenerated, and nothing at test time reads them.
+!packages/contracts/circuits/**/test/vectors/*.INSECURE.pem
 *.local.md
 
 # Compound-engineering session artifacts (brainstorms, plans, solutions)
