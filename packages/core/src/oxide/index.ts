@@ -281,6 +281,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenNotesRefundVkSha256: optionalString(entry.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactory: optionalString(entry.swapEscrowFactory),
+    operationExecutor: optionalString(entry.operationExecutor),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }

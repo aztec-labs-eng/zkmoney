@@ -2,18 +2,29 @@
  * The fee row on the withdraw form is the first figure a user sees, and it has to be the one the
  * amount and confirm steps go on to charge. A swap route pays the whole floor — processor tip, the
  * portal's FPC cut and the escrow's relayer tip — so the row must not keep showing the direct
- * route's tip after the receive asset changes. Boundaries come off the tip constants, so retuning
- * a tip cannot leave this passing vacuously.
+ * route's tip after the receive asset changes. The relayer tip is simulated, so the form prices the
+ * route as soon as it is picked, and closes it when the simulation fails.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
-import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
+import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
+const RELAYER_TIP = 3n * 10n ** 18n
 // The mocked portal reads FPC_FUNDING_CUT as 0, so the swap floor is the two tips.
-const SWAP_FLOOR = WITHDRAW_PROCESSOR_TIP + SWAP_ON_WITHDRAW_RELAYER_TIP
+const SWAP_FLOOR = WITHDRAW_PROCESSOR_TIP + RELAYER_TIP
+const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
+const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
+
+vi.mock("@obsidion/sdk", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@obsidion/sdk")>()
+  const { fakeSwapSimulator } = await import("./fixtures/fakeSwapSimulator")
+  return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, control) }
+})
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn(), disconnect: vi.fn() }),
 }))
@@ -28,6 +39,9 @@ vi.mock("../src/features/withdraw/useWithdrawals", () => ({
 vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({
   WithdrawToWalletModal: () => null,
 }))
+vi.mock("../src/features/withdraw/ethRecipientCheck", () => ({
+  useEthRecipientHasCode: () => false,
+}))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({ WithdrawalDetailModal: () => null }))
 vi.mock("../src/ui/screening", () => ({
   ScreeningNotice: () => null,
@@ -41,7 +55,9 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({
     portal: `0x${"70".repeat(20)}`,
+    token: `0x${"da".repeat(20)}`,
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
+    operationExecutor: `0x${"e0".repeat(20)}`,
   }),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
@@ -50,7 +66,9 @@ vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () =>
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
-  PrimaryGradientButton: () => null,
+  PrimaryGradientButton: ({ title, isDisabled }: { title: string; isDisabled?: boolean }) => (
+    <button disabled={isDisabled}>{title}</button>
+  ),
 }))
 
 const { MemoryRouter } = await import("react-router-dom")
@@ -69,11 +87,13 @@ describe("WithdrawScreen — fee row", () => {
     Array.from(container.querySelectorAll(".ww-deposit__fact"))
       .find((fact) => fact.querySelector("span")?.textContent === "Fee")
       ?.querySelector("b")?.textContent
+  const continueButton = () =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Continue")
 
-  // The manifest-derived floor settles asynchronously.
+  // The simulated floor settles asynchronously, behind the quote debounce.
   const settle = () =>
     act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await new Promise((resolve) => setTimeout(resolve, 350))
     })
 
   const click = (el: Element | undefined) =>
@@ -92,7 +112,21 @@ describe("WithdrawScreen — fee row", () => {
     await settle()
   }
 
+  const typeRecipient = async (value: string) => {
+    await act(async () => {
+      const el = container.querySelector(
+        'input[placeholder="Enter or paste address"]',
+      ) as HTMLInputElement
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value)
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await settle()
+  }
+
   beforeEach(async () => {
+    control.relayerTip = RELAYER_TIP
+    control.failure = undefined
+    control.calls.length = 0
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -112,14 +146,40 @@ describe("WithdrawScreen — fee row", () => {
     container.remove()
   })
 
-  it("charges the processor tip alone for the direct DAI route", () => {
+  it("charges the processor tip alone for the direct DAI route, without simulating", () => {
     expect(feeValue()).toBe(`${formatUnits(WITHDRAW_PROCESSOR_TIP, 18)} DAI`)
+    expect(control.calls).toHaveLength(0)
   })
 
-  it("shows the all-in swap floor once a swap route is picked", async () => {
+  it("shows the simulated all-in swap floor once a swap route is picked", async () => {
     await pickReceiveAsset("USDC")
 
     expect(feeValue()).toBe(`${formatUnits(SWAP_FLOOR, 18)} DAI`)
     expect(feeValue()).not.toBe(`${formatUnits(WITHDRAW_PROCESSOR_TIP, 18)} DAI`)
+    expect(container.textContent).toContain("Includes 3 DAI relayer tip for L1 gas")
+    // Priced before any amount exists, on a reference amount, against a placeholder recipient.
+    expect(control.calls[0]!.amount).toBeGreaterThan(SWAP_FLOOR)
+  })
+
+  it("re-prices for the typed recipient, whose account state the gas depends on", async () => {
+    await pickReceiveAsset("USDC")
+    await typeRecipient(RECIPIENT)
+    expect(control.calls.at(-1)!.recipient).toBe(RECIPIENT)
+  })
+
+  it("closes a swap route the simulation cannot price", async () => {
+    control.failure = new Error("eth_estimateGas: execution reverted")
+    await typeRecipient(RECIPIENT)
+    expect(continueButton()?.disabled).toBe(false)
+
+    await pickReceiveAsset("USDT")
+    expect(feeValue()).toBe("--")
+    expect(container.textContent).toContain(SWAP_UNAVAILABLE_COPY)
+    expect(continueButton()?.disabled).toBe(true)
+
+    // DAI is always open.
+    await pickReceiveAsset("DAI")
+    expect(container.textContent).not.toContain(SWAP_UNAVAILABLE_COPY)
+    expect(continueButton()?.disabled).toBe(false)
   })
 })

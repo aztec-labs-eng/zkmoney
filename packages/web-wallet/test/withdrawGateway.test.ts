@@ -5,11 +5,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
-import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { decodeWithdrawMeta, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import { deriveSwapEscrowRecoveryKey } from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
+// The tip a swap commits to is whatever the confirm step's simulation said; the gateway takes it as given.
+const RELAYER_TIP = 3n * 10n ** 18n
+const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 96_000_000n, decimals: 6 }
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const SWAP_TUPLE = {
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
@@ -169,7 +172,15 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
 
   it("burns to the planned escrow with the broadcast riding the same tx", async () => {
     const d = deps()
-    const record = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn(), undefined, "USDC")
+    const record = await submitSponsoredWithdrawal(
+      d,
+      RECIPIENT,
+      "120",
+      vi.fn(),
+      undefined,
+      "USDC",
+      SWAP_COMMIT,
+    )
 
     // The burn recipient is the escrow, never the user's wallet — that stays on the record.
     const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
@@ -181,7 +192,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
 
     expect(record.swapOutput).toBe("USDC")
     expect(record.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(record.swapRelayerTip).toBe(SWAP_ON_WITHDRAW_RELAYER_TIP.toString())
+    expect(record.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(record.phase).toBe("l2_mined")
 
     // The escrow commits to a recovery signer only this wallet can re-derive, and to the factory
@@ -205,7 +216,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         recipient: getAddress(RECIPIENT),
         factory: getAddress(SWAP_TUPLE.swapEscrowFactory),
         recoveryAddress: record.swapRecoveryAddress,
-        relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+        relayerTip: RELAYER_TIP,
         nonce: record.swapNonce,
       },
     })
@@ -217,7 +228,15 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
     )
     const d = deps()
-    const known = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn(), undefined, "USDC")
+    const known = await submitSponsoredWithdrawal(
+      d,
+      RECIPIENT,
+      "120",
+      vi.fn(),
+      undefined,
+      "USDC",
+      SWAP_COMMIT,
+    )
     scannedEvents.mockReturnValue([
       {
         txHash: known.l2TxHash!,
@@ -235,7 +254,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
           recipient: RECIPIENT,
           factory: getAddress(SWAP_TUPLE.swapEscrowFactory),
           recoveryAddress: known.swapRecoveryAddress!,
-          relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+          relayerTip: RELAYER_TIP,
           nonce: known.swapNonce!,
         },
       },
@@ -260,7 +279,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(await rescanWithdrawals(d.wallet, d.tokenService)).toBe(rebuilt)
   })
 
-  it("persists the FPC cut and the confirm-time quote for the detail sheet", async () => {
+  it("persists the FPC cut and the confirm-time simulation for the detail sheet", async () => {
     const record = await submitSponsoredWithdrawal(
       deps(),
       RECIPIENT,
@@ -268,38 +287,27 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       vi.fn(),
       undefined,
       "ETH",
-      {
-        amountOut: parseUnits("0.5", 18),
-        decimals: 18,
-      },
+      { relayerTip: RELAYER_TIP, amountOut: parseUnits("0.5", 18), decimals: 18 },
     )
 
     const stored = getWithdrawalStore().get(record.localId)
     expect(stored?.swapFpcFundingCut).toBe("0") // the stubbed portal read
+    expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(stored?.swapEstimatedOut).toBe(parseUnits("0.5", 18).toString())
     expect(stored?.swapOutputDecimals).toBe(18)
   })
 
-  it("survives a missing quote — the swap fields land, the estimate stays unset", async () => {
-    const record = await submitSponsoredWithdrawal(
-      deps(),
-      RECIPIENT,
-      "120",
-      vi.fn(),
-      undefined,
-      "USDC",
-    )
-
-    const stored = getWithdrawalStore().get(record.localId)
-    expect(stored?.swapFpcFundingCut).toBe("0")
-    expect(stored?.swapEstimatedOut).toBeUndefined()
-    expect(stored?.swapOutputDecimals).toBeUndefined()
+  it("refuses a swap without a simulated tip, before any record exists", async () => {
+    await expect(
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC"),
+    ).rejects.toThrow(/Swap fee unavailable/)
+    expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
   it("fails before any record exists when the manifest names no factory", async () => {
     mockTuple.mockReturnValue({})
     await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "ETH"),
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "ETH", SWAP_COMMIT),
     ).rejects.toThrow(/swapEscrowFactory/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
@@ -307,7 +315,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   it("fails before any record exists while the wallet is locked — no signer, no escrow", async () => {
     mockSecretKey.mockResolvedValueOnce(undefined as never)
     await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC"),
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC", SWAP_COMMIT),
     ).rejects.toThrow(/Unlock your wallet/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
@@ -315,7 +323,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   it("fails before any record exists when the manifest names no broadcaster", async () => {
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, l2SipaBroadcaster: "" })
     await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDT"),
+      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDT", SWAP_COMMIT),
     ).rejects.toThrow(/l2SipaBroadcaster/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })

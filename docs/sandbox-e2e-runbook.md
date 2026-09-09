@@ -138,21 +138,21 @@ Sandbox rates, applied to the **swap input** — not the amount you typed:
 | ETH | swap input × 0.99 × 1/3000 (the mock 3pool, then the mock router at the $3,000 feed stub) |
 | DAI | 1:1, direct withdrawal, no escrow |
 
-The typed amount is not what gets swapped. The wallet withdraws the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its 5 DAI relayer tip — so `swap input = amount − SWAP_ON_WITHDRAW_RELAYER_TIP (5 DAI)`, both tips being flat wallet constants in `packages/core/src/constants/index.ts`. A 100 DAI withdrawal therefore burns 100.1, funds the escrow with 100.0, swaps **95.0**, and quotes 94.05 USDC or 0.03135 ETH. The estimate is already net of fees, which is why it looks about 5% light at this amount and proportionally less on larger ones. 5 DAI is also the route's minimum: below it there is nothing left to swap and the form refuses the amount.
+The typed amount is not what gets swapped. The wallet withdraws the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its relayer tip — so `swap input = amount − relayer tip`. The processor tip is a flat wallet constant (`WITHDRAW_PROCESSOR_TIP` in `packages/core/src/constants/index.ts`); the relayer tip is **simulated per withdrawal**: the wallet runs the exact `OperationExecutor.execute` the relayer will send (escrow funded by a state override), prices its gas the way the relayer does (`eth_estimateGas` +20% +384, base fee ×1.125 + priority fee ×1.2, through the escrow's ETH/USD feed) and commits to 1.5× that break-even (`SWAP_ON_WITHDRAW_TIP_MARGIN_BPS`). The form's fee row shows the resulting floor and the tip inside it ("Includes X DAI relayer tip for L1 gas"), re-simulated every 30 s while a swap route is selected. The escrow's feed on the sandbox answers $3,000, so at anvil gas prices the tip comes to a few DAI; the estimate is already net of every fee, which is why it looks light on small amounts and proportionally less on larger ones. The floor (processor tip + FPC cut + relayer tip) is also the route's minimum: below it there is nothing left to swap and the form refuses the amount, and above it the form warns once the tip exceeds 20% of the amount.
 
-The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1.
+The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1. The record's `swapRelayerTip` is the committed tip and `swapEstimatedOut` the simulated output; the e2e (`e2e/bridge/withdraw-swap.spec.ts`) holds L1 to both — the escrow's DAI transfer to the tip recipient must equal the tip, and the recipient's output gain the estimate.
 
 ### Finishing the swap by hand (fallback)
 
-Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the 5 DAI tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
+Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the committed tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
 
-The relayer can only do that because the sandbox deploy etches a mock ETH/USD feed at the mainnet Chainlink proxy address answering $1 (`etchRelayerPriceFeed` in `deploySandboxOxide.ts`). `l1-operations` enforce a USD gas floor with **no** `--allow-unprofitable` bypass, and the relayer's ChainlinkPriceOracle prices any devnet chain with that mainnet address: without code there every swap operation defers with `evaluation_error`, and at a realistic $3,000 answer the buffered gas price puts the floor (~$180) far above the 5 DAI tip (`unprofitable`). On a stack deployed before the etch existed, the escape hatch below is how a stuck escrow gets finished.
+The relayer can only do that because the sandbox deploy etches a mock ETH/USD feed at the mainnet Chainlink proxy address answering $1 (`etchRelayerPriceFeed` in `deploySandboxOxide.ts`). `l1-operations` enforce a USD gas floor with **no** `--allow-unprofitable` bypass, and the relayer's ChainlinkPriceOracle prices any devnet chain with that mainnet address: without code there every swap operation defers with `evaluation_error`. The wallet prices the tip off the escrow's own feed ($3,000 on the sandbox), so its tip clears the relayer's $1 floor by a wide margin here; on mainnet both read the same Chainlink proxy. A tip below the relayer's floor is deferred as `unprofitable` and re-quoted every poll — it delays the swap, it never fails it, and a self-run (below) still pays out. On a stack deployed before the etch existed, the escape hatch below is how a stuck escrow gets finished.
 
 `deployAndExecute` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production — nothing is stranded, because anyone can run it and keep the tip. In the wallet the same path is the **Run swap manually** button a swap withdrawal's row offers once its escrow has waited five minutes; an escrow whose swap can never fill offers **Recover** instead (see `docs/bridge/withdrawals.md`). The script below is for a sandbox whose browser has no injected L1 wallet.
 
 A no-op tells you the escrow was not funded when you called: `ESCROW_DAI: 0`, no swap, and on the ETH route a negative `SWAP_OUTPUT_DELTA` that is just the gas you spent. Either the release has not landed yet, or the relayer already swept it.
 
-Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapRecoveryAddress`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. Then:
+Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapRecoveryAddress`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. The tip is the record's, not a constant: the escrow address commits to it, so any other value derives a different, unfunded escrow. Then:
 
 ```shell
 cd packages/backend
@@ -161,7 +161,7 @@ pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swap
 
 The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `packages/backend` dependency, not a global binary.
 
-It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
+It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain — and `RELAYER_TIP_PAID: <raw units>`, the DAI the escrow paid the sending account, which is the record's `swapRelayerTip` exactly. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
 
 ### Verify the L1 payout independently
 
@@ -182,7 +182,7 @@ cast logs --from-block 0 --address "$FACTORY" 'SwapEscrowExecuted(address,addres
 cast run <EXECUTION_TX> --rpc-url $RPC | grep -E 'fallback\{value|transfer\('
 ```
 
-The ETH route pays with a plain call, so it emits no log and shows up only in the trace, as `<RECIPIENT>::fallback{value: …}`. The stables show a `Transfer` to the recipient. Either way the DAI leg of the same trace tells you the swap input, which should be your typed amount minus the 5 DAI relayer tip.
+The ETH route pays with a plain call, so it emits no log and shows up only in the trace, as `<RECIPIENT>::fallback{value: …}`. The stables show a `Transfer` to the recipient. Either way the DAI leg of the same trace tells you the swap input, which should be your typed amount minus the record's `swapRelayerTip`, and the DAI `Transfer` from the escrow to the tip recipient is that tip to the wei.
 
 With an idle recipient, the balance reads are then a valid cross-check:
 

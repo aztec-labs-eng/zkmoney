@@ -10,7 +10,7 @@ import type { Fr } from "@aztec/aztec.js/fields"
 import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import type { TxSendResultImmediate } from "@aztec/aztec.js/contracts"
-import type { DEFAULT_CONTRACTS_NAME } from "../constants/index.js"
+import type { DEFAULT_CONTRACTS_NAME, SWAP_ON_WITHDRAW_OUTPUTS } from "../constants/index.js"
 // ── Network ──────────────────────────────────────────────────────────
 
 // Re-export the runtime Network enum so its TYPE is reachable from the
@@ -22,6 +22,11 @@ import type { Network } from "../constants/index.js"
 export type NetworkType = Network
 
 export type NetworkMap<T> = Record<Network, Record<string, T>>
+
+// ── Swap-on-withdraw ─────────────────────────────────────────────────
+
+/** What a swap-on-withdraw delivers on L1 in place of the withdrawn DAI. */
+export type SwapOnWithdrawOutput = (typeof SWAP_ON_WITHDRAW_OUTPUTS)[number]
 
 // ── Contracts ────────────────────────────────────────────────────────
 
@@ -181,6 +186,9 @@ export interface OxideEnvTuple {
   /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
    *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
   swapEscrowFactory?: string
+  /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
+   *  tip is priced by simulating the relayer's exact `execute` call against it. */
+  operationExecutor?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */
