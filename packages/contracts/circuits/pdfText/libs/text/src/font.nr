@@ -8,8 +8,17 @@
 //!
 //! Rows carry bytes in the eight-bit encoding the classifier reads, not code points: `zkEmail`'s
 //! `classify.nr` matches '£' as 0xa3 and '€' as 0x80, which is Windows-1252. The lane that builds
-//! the table projects a CMap's UTF-16 destination into that encoding, and `default_decode` below is
-//! the same projection applied to the codes no table covers.
+//! the table projects a CMap's UTF-16 destination into that encoding, and `WINANSI` below is the
+//! same projection applied to the codes no table covers.
+//!
+//! # What a lookup is allowed to cost
+//!
+//! Every content byte pays for one lookup whether or not it draws, because a circuit takes both
+//! sides of every branch. So a row is shaped for reading rather than for building: it carries its
+//! sort key whole instead of the font and the code that make it, the neighbourhood is two
+//! comparisons rather than four because a slot at or below the code IS the slot the code would sit
+//! after, and the fallback is one table read rather than the dozen byte predicates that spell out
+//! the same map.
 
 use poseidon::poseidon2::Poseidon2;
 
@@ -54,9 +63,9 @@ pub struct FontDef {
 
 /// One code's resolved meaning under one font.
 pub struct GlyphRow {
-    /// Slot in `FontTable::fonts`.
-    pub font: u32,
-    pub code: u32,
+    /// `row_key` of the font slot and the code this row resolves. The key rather than its two
+    /// halves, so a lookup reads one value and compares it once.
+    pub key: u64,
     /// Windows-1252 bytes, zero-padded.
     pub out: [u8; GLYPH_OUT_MAX],
     pub out_len: u32,
@@ -65,7 +74,7 @@ pub struct GlyphRow {
     /// The row supplies `out`. False for a row carrying only a `/Widths` entry, whose code still
     /// decodes through WinAnsi.
     pub has_out: bool,
-    /// Sort key of the following row. `assert_sorted` pins it.
+    /// Key of the following row. `assert_sorted` pins it.
     pub next_key: u64,
 }
 
@@ -74,19 +83,21 @@ pub struct FontTable {
     /// Sorted strictly ascending by `name`. Slots past `font_count` are ignored.
     pub fonts: [FontDef; MAX_FONTS],
     pub font_count: u32,
-    /// Sorted strictly ascending by `(font, code)`. Rows past `row_count` are ignored.
+    /// Sorted strictly ascending by `key`. Rows past `row_count` are ignored.
     pub rows: [GlyphRow; MAX_GLYPH_ROWS],
     pub row_count: u32,
 }
 
 /// Slot value meaning "below every row in the table", which is the one neighbourhood no row can
-/// witness from the left.
+/// witness from the left. Any slot the count does not reach says the same thing.
 pub global SLOT_NONE: u32 = 0xffffffff;
 
 /// A witnessed slot and whether it holds what was asked for.
 pub struct Hit {
     pub found: bool,
     pub slot: u32,
+    /// `fonts[slot].width`, so selecting a font reads the slot once.
+    pub width: u32,
 }
 
 /// One glyph's meaning.
@@ -127,20 +138,22 @@ pub fn assert_sorted(t: FontTable) {
         }
     }
 
+    // One bound covers both halves of a key: under this the high half is a live font slot and the
+    // low half is a two-byte code.
+    let key_limit = t.font_count as u64 * 65536;
     for i in 0..MAX_GLYPH_ROWS {
         let r = t.rows[i];
         if i < t.row_count {
-            assert(r.font < t.font_count, "glyph row names no font");
-            assert(r.code < 65536, "glyph code is wider than two bytes");
+            assert(r.key < key_limit, "glyph row names no font");
             assert(r.out_len <= GLYPH_OUT_MAX, "glyph row decodes to more bytes than it holds");
             assert(r.adv <= ADV_MAX, "glyph advance is outside the pen's range");
             let next = if i + 1 < t.row_count {
-                row_key(t.rows[i + 1].font, t.rows[i + 1].code)
+                t.rows[i + 1].key
             } else {
                 KEY_END
             };
             assert(r.next_key == next, "glyph row does not name its successor");
-            assert(row_key(r.font, r.code) < next, "glyph rows are not sorted by (font, code)");
+            assert(r.key < next, "glyph rows are not sorted by key");
         }
     }
 }
@@ -161,7 +174,7 @@ pub fn table_commit(t: FontTable) -> Field {
     for i in 0..MAX_GLYPH_ROWS {
         let r = t.rows[i];
         let out = r.out[0] as Field * 256 + r.out[1] as Field;
-        let head = (r.font as Field * 65536 + r.code as Field) * 65536 + out;
+        let head = r.key as Field * 65536 + out;
         packed[3 + MAX_FONTS + i] =
             ((head * 4 + r.out_len as Field) * 16384 + r.adv as Field) * 2 + r.has_out as Field;
     }
@@ -175,30 +188,29 @@ global TABLE_TAG: Field = 0x666f6e7473; // "fonts"
 /// `slot` is a hint and nothing trusts it: a hit is checked by equality and a miss by the sorted
 /// neighbourhood, so a wrong hint makes the page unprovable rather than misread.
 pub fn find_font(t: FontTable, name: u64, slot: u32) -> Hit {
-    let none = slot >= MAX_FONTS;
-    let i = if none { 0 } else { slot };
+    let live = slot < t.font_count;
+    let i = if live { slot } else { 0 };
     let f = t.fonts[i];
-    let live = !none & (slot < t.font_count);
-    let found = live & (f.name == name);
-    let below = live & (name < f.next_name) & (f.name < name);
+    let at_or_above = f.name <= name;
+    let inside = live & at_or_above & (name < f.next_name);
     // A name below every font's has no slot to sit above, so it witnesses the first one instead.
-    let ahead = (t.font_count == 0) | (none & (name < f.name));
-    assert(found | below | ahead, "font slot does not witness the name it was asked for");
-    Hit { found, slot: i }
+    let ahead = (t.font_count == 0) | (!live & !at_or_above);
+    assert(inside | ahead, "font slot does not witness the name it was asked for");
+    Hit { found: inside & (f.name == name), slot: i, width: f.width }
 }
 
 /// The same for a glyph code, with the WinAnsi fallback applied where the table has no row.
 pub fn decode(t: FontTable, font: u32, code: u32, slot: u32) -> Glyph {
-    let none = slot >= MAX_GLYPH_ROWS;
-    let i = if none { 0 } else { slot };
+    let live = slot < t.row_count;
+    let i = if live { slot } else { 0 };
     let r = t.rows[i];
-    let live = !none & (slot < t.row_count);
     let key = row_key(font, code);
-    let here = row_key(r.font, r.code);
-    let found = live & (here == key);
-    let below = live & (key < r.next_key) & (here < key);
-    let ahead = (t.row_count == 0) | (none & (key < here));
-    assert(found | below | ahead, "glyph row does not witness the code it was asked for");
+    let at_or_above = r.key <= key;
+    let inside = live & at_or_above & (key < r.next_key);
+    // A code below every row has no slot to sit above, so it witnesses the first one instead.
+    let ahead = (t.row_count == 0) | (!live & !at_or_above);
+    assert(inside | ahead, "glyph row does not witness the code it was asked for");
+    let found = inside & (r.key == key);
 
     let (fb, fb_len) = default_decode(code);
     let take_out = found & r.has_out;
@@ -211,26 +223,41 @@ pub fn decode(t: FontTable, font: u32, code: u32, slot: u32) -> Glyph {
 
 /// WinAnsi, as far as the reference reads it, projected back into its own eight-bit encoding.
 ///
-/// Printable ASCII is itself. The four Windows-1252 codes the reference names are the ones that
-/// carry money: the euro sign, the typographic apostrophe and the two dashes it flattens to a
-/// hyphen. Tab and the two line breaks are structure a producer wrote into the string, and
-/// dropping them runs two labelled lines together. 0xa0 to 0xff is Latin-1 and is itself. A code
-/// above a byte has no eight-bit form and decodes to nothing, which is a composite font whose
+/// A code above a byte has no eight-bit form and draws nothing, which is a composite font whose
 /// `/ToUnicode` the table did not carry.
 pub fn default_decode(code: u32) -> (u8, u32) {
-    let printable = (code >= 0x20) & (code < 0x7f);
-    let latin = (code >= 0xa0) & (code < 0x100);
-    let ws = (code == 0x09) | (code == 0x0a) | (code == 0x0d);
-    let dash = (code == 0x96) | (code == 0x97);
-    let named = (code == 0x80) | (code == 0x92);
-    let itself = printable | latin | ws | named;
-
-    let out = if itself {
-        code as u8
-    } else if dash {
-        0x2d
+    let lo = code as u8;
+    let out = if code == lo as u32 {
+        WINANSI[lo as u32]
     } else {
         0
     };
-    (out, (itself | dash) as u32)
+    // Every code this encoding draws draws a byte of its own, so the table's zero is already the
+    // whole of "draws nothing" and no second table has to say it.
+    (out, (out != 0) as u32)
 }
+
+/// What each of the 256 eight-bit codes draws.
+///
+/// Printable ASCII is itself, and 0xa0 to 0xff is Latin-1. Tab and the two line breaks are
+/// structure a producer wrote into the string, and dropping them runs two labelled lines together.
+/// The four Windows-1252 codes the reference names are the ones that carry money: the euro sign,
+/// the typographic apostrophe, and the en and em dashes it flattens to a hyphen.
+global WINANSI: [u8; 256] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x0a, 0x00, 0x00, 0x0d, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
+    0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f,
+    0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f,
+    0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f,
+    0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f,
+    0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x7b, 0x7c, 0x7d, 0x7e, 0x00,
+    0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x92, 0x00, 0x00, 0x00, 0x2d, 0x2d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad, 0xae, 0xaf,
+    0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf,
+    0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xcb, 0xcc, 0xcd, 0xce, 0xcf,
+    0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xdb, 0xdc, 0xdd, 0xde, 0xdf,
+    0xe0, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xeb, 0xec, 0xed, 0xee, 0xef,
+    0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff,
+];
