@@ -35,7 +35,7 @@ fn pick<let N: u32>(body: BoundedVec<u8, BODY_MAX_LEN>, offsets: [u32; N]) -> Pi
 
 /// pair sum carries the total
 ///
-/// The reference picks GBP 760.80 by 1280 over 3.
+/// The reference picks GBP 760.80 by 2140 over 3.
 global PAIR_SUM_CARRIES_THE_TOTAL: [u8; 53] = [
     83, 117, 98, 116, 111, 116, 97, 108, 32, 163, 54, 51, 52, 46, 48, 48,
     10, 84, 111, 116, 97, 108, 32, 84, 97, 120, 32, 163, 49, 50, 54, 46,
@@ -48,7 +48,7 @@ unconstrained fn pair_sum_carries_the_total() {
     let p = pick(body_of(PAIR_SUM_CARRIES_THE_TOTAL), [10, 28, 46]);
     assert_eq(p.amount, 76080);
     assert_eq(p.currency, 0x474250);
-    assert_eq(p.margin, 1280);
+    assert_eq(p.margin, 2140);
 }
 
 /// nearest label wins
@@ -69,7 +69,7 @@ unconstrained fn nearest_label_wins() {
 
 /// a label stops at the figure between
 ///
-/// The reference picks GBP 10.00 by 300 over 2.
+/// The reference picks GBP 10.00 by 1160 over 2.
 global A_LABEL_STOPS_AT_THE_FIGURE_BETWEEN: [u8; 28] = [
     65, 109, 111, 117, 110, 116, 32, 100, 117, 101, 32, 163, 49, 48, 46, 48,
     48, 32, 97, 110, 100, 32, 50, 48, 46, 48, 48, 10,
@@ -80,12 +80,12 @@ unconstrained fn a_label_stops_at_the_figure_between() {
     let p = pick(body_of(A_LABEL_STOPS_AT_THE_FIGURE_BETWEEN), [12, 22]);
     assert_eq(p.amount, 1000);
     assert_eq(p.currency, 0x474250);
-    assert_eq(p.margin, 300);
+    assert_eq(p.margin, 1160);
 }
 
 /// bare figures under the document currency
 ///
-/// The reference picks GBP 2231.46 by 1440 over 4.
+/// The reference picks GBP 2231.46 by 2300 over 4.
 global BARE_FIGURES_UNDER_THE_DOCUMENT_CURRENCY: [u8; 71] = [
     65, 109, 111, 117, 110, 116, 32, 100, 117, 101, 32, 163, 50, 44, 50, 51,
     49, 46, 52, 54, 10, 83, 117, 98, 116, 111, 116, 97, 108, 32, 49, 44,
@@ -99,12 +99,12 @@ unconstrained fn bare_figures_under_the_document_currency() {
     let p = pick(body_of(BARE_FIGURES_UNDER_THE_DOCUMENT_CURRENCY), [12, 30, 49, 62]);
     assert_eq(p.amount, 223146);
     assert_eq(p.currency, 0x474250);
-    assert_eq(p.margin, 1440);
+    assert_eq(p.margin, 2300);
 }
 
 /// german grouping
 ///
-/// The reference picks EUR 2500.00 by 1280 over 3.
+/// The reference picks EUR 2500.00 by 2140 over 3.
 global GERMAN_GROUPING: [u8; 72] = [
     82, 101, 99, 104, 110, 117, 110, 103, 115, 98, 101, 116, 114, 97, 103, 32,
     50, 46, 53, 48, 48, 44, 48, 48, 32, 69, 85, 82, 10, 90, 119, 105,
@@ -118,24 +118,43 @@ unconstrained fn german_grouping() {
     let p = pick(body_of(GERMAN_GROUPING), [16, 43, 65]);
     assert_eq(p.amount, 250000);
     assert_eq(p.currency, 0x455552);
-    assert_eq(p.margin, 1280);
+    assert_eq(p.margin, 2140);
 }
 
-/// arithmetic outranks the label
+/// a named payable outranks arithmetic
 ///
-/// The reference picks GBP 360.00 by 100 over 4.
-global ARITHMETIC_OUTRANKS_THE_LABEL: [u8; 46] = [
+/// The reference picks GBP 50.00 by 760 over 4.
+global A_NAMED_PAYABLE_OUTRANKS_ARITHMETIC: [u8; 46] = [
     65, 109, 111, 117, 110, 116, 32, 100, 117, 101, 32, 163, 53, 48, 46, 48,
     48, 10, 78, 101, 116, 32, 51, 48, 48, 46, 48, 48, 10, 86, 65, 84,
     32, 54, 48, 46, 48, 48, 10, 51, 54, 48, 46, 48, 48, 10,
 ];
 
 #[test]
-unconstrained fn arithmetic_outranks_the_label() {
-    let p = pick(body_of(ARITHMETIC_OUTRANKS_THE_LABEL), [12, 22, 33, 39]);
-    assert_eq(p.amount, 36000);
+unconstrained fn a_named_payable_outranks_arithmetic() {
+    let p = pick(body_of(A_NAMED_PAYABLE_OUTRANKS_ARITHMETIC), [12, 22, 33, 39]);
+    assert_eq(p.amount, 5000);
     assert_eq(p.currency, 0x474250);
-    assert_eq(p.margin, 100);
+    assert_eq(p.margin, 760);
+}
+
+/// a prepayment leaves the named remainder
+///
+/// The reference picks EUR 502.63 by 420 over 3.
+global A_PREPAYMENT_LEAVES_THE_NAMED_REMAINDER: [u8; 76] = [
+    66, 114, 117, 116, 116, 111, 115, 117, 109, 109, 101, 32, 49, 56, 46, 51,
+    49, 48, 44, 54, 51, 32, 69, 85, 82, 10, 69, 114, 104, 97, 108, 116,
+    101, 110, 101, 32, 65, 110, 122, 97, 104, 108, 117, 110, 103, 101, 110, 32,
+    45, 49, 55, 56, 48, 56, 44, 48, 48, 10, 90, 97, 104, 108, 98, 101,
+    116, 114, 97, 103, 32, 53, 48, 50, 44, 54, 51, 10,
+];
+
+#[test]
+unconstrained fn a_prepayment_leaves_the_named_remainder() {
+    let p = pick(body_of(A_PREPAYMENT_LEAVES_THE_NAMED_REMAINDER), [12, 49, 69]);
+    assert_eq(p.amount, 50263);
+    assert_eq(p.currency, 0x455552);
+    assert_eq(p.margin, 420);
 }
 
 /// is max with no label
@@ -173,7 +192,7 @@ unconstrained fn repeats_outweigh_a_single_larger() {
 
 /// trailing iso code
 ///
-/// The reference picks EUR 49.99 by 540 over 2.
+/// The reference picks EUR 49.99 by 1400 over 2.
 global TRAILING_ISO_CODE: [u8; 39] = [
     65, 109, 111, 117, 110, 116, 32, 100, 117, 101, 32, 52, 57, 46, 57, 57,
     32, 69, 85, 82, 10, 68, 101, 108, 105, 118, 101, 114, 121, 32, 52, 46,
@@ -185,7 +204,7 @@ unconstrained fn trailing_iso_code() {
     let p = pick(body_of(TRAILING_ISO_CODE), [11, 30]);
     assert_eq(p.amount, 4999);
     assert_eq(p.currency, 0x455552);
-    assert_eq(p.margin, 540);
+    assert_eq(p.margin, 1400);
 }
 
 /// negative labels only

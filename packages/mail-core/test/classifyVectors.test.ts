@@ -58,8 +58,14 @@ const CORPUS: readonly (readonly [string, string])[] = [
     "german_grouping",
     "Rechnungsbetrag 2.500,00 EUR\nZwischensumme 2.100,84\nUmsatzsteuer 399,16\n",
   ],
-  // The ordering the model rests on: the figure the body adds up to, over the figure it labels.
-  ["arithmetic_outranks_the_label", "Amount due \xa350.00\nNet 300.00\nVAT 60.00\n360.00\n"],
+  // The ordering the model rests on: the figure the body NAMES, over the figure its sums point at.
+  ["a_named_payable_outranks_arithmetic", "Amount due \xa350.00\nNet 300.00\nVAT 60.00\n360.00\n"],
+  // The same ordering on a real prepayment shape: the gross is the maximum and the sum, and the
+  // buyer owes the remainder the document names.
+  [
+    "a_prepayment_leaves_the_named_remainder",
+    "Bruttosumme 18.310,63 EUR\nErhaltene Anzahlungen -17808,00\nZahlbetrag 502,63\n",
+  ],
   // is_max alone, with every label neutral.
   ["is_max_with_no_label", "Line one \xa35.00\nLine two \xa37.50\n"],
   // repeats: the same amount three times outscores a larger one seen once.

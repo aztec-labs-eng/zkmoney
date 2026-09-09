@@ -11,11 +11,13 @@
  * `classify.nr` scores the same features over the same bytes and has to reach the same figure, so
  * everything here is integer arithmetic in the units that circuit uses.
  *
- * Arithmetic outranks vocabulary, and that ordering is what the weights encode. An invoice's own
- * sums are language- and template-independent and cannot be faked without the document failing to
- * add up, where the label vocabulary is open-ended and loses to every new template. So a figure
- * that is the largest AND the sum of two others clears the best-labelled rival by `MIN_MARGIN` on
- * its own, and labels only decide what the sums leave tied.
+ * Arithmetic and vocabulary answer different questions, and the weights encode which question is
+ * being asked. An invoice's own sums identify its GROSS: `pairSum` finds subtotal + tax, `isMax`
+ * finds the biggest figure, and neither is what a buyer owes once anything has been prepaid. Only
+ * the label distinguishes them, because only the label carries the document's own statement of
+ * what a figure is. So a figure the document NAMES as the payable — "amount due", "Zahlbetrag",
+ * "solde à payer" — outranks every arithmetic signal combined, and the weaker labels below that
+ * tier stay tie-breakers over sums that agree with each other.
  *
  * Weights are hand-set until there is a labelled corpus to fit them on.
  */
@@ -103,7 +105,17 @@ export const LABEL_GAP = 120
 /** How far back emphasis markup counts. */
 export const EMPH_WINDOW = 120
 
-/** Vocabulary is the tie-breaker, not the ranking. Order decides a tie between labels of one length. */
+/**
+ * What a label says a figure is. Weight `NAMES_THE_PAYABLE` means the document named the payable.
+ *
+ * A shorter label sitting inside a longer phrase that contradicts it is the failure this table has
+ * to survive: "Gesamtbetrag der Zuschläge" is a total of SURCHARGES, not a payable, and "Total
+ * incl. VAT" is a gross, not a tax. Both are handled by carrying the longer phrase as its own
+ * entry — `labelScore` prefers the match that ends nearest the figure and, on a tie, the longest —
+ * so no separate negation pass is needed.
+ *
+ * Order decides a tie between labels of one length.
+ */
 export const LABELS: readonly (readonly [string, number])[] = [
   ["total amount due", 3],
   ["total amount payable", 3],
@@ -122,8 +134,7 @@ export const LABELS: readonly (readonly [string, number])[] = [
   ["tax", -3],
   ["total", 2],
   ["amount", 1],
-  // German, appended so a length tie still resolves to the English label above it. The arithmetic
-  // decides the pick on a German invoice either way; these only break the ties it leaves.
+  // German, appended so a length tie still resolves to the English label above it.
   ["rechnungsbetrag", 3],
   ["gesamtbetrag", 3],
   ["zwischensumme", -2],
@@ -133,7 +144,37 @@ export const LABELS: readonly (readonly [string, number])[] = [
   ["netto", -2],
   ["summe", 2],
   ["mwst", -3],
+  // Names for the payable itself, and the phrases that contradict a shorter label inside them.
+  // Appended rather than interleaved: both kinds win on where they end and how long they are, so
+  // their position in this list never decides anything, and the circuit's table stays append-only.
+  ["residual", 3],
+  ["zu zahlender betrag", 3],
+  ["zu zahlen", 3],
+  ["zahlbetrag", 3],
+  ["restbetrag", 3],
+  ["offener betrag", 3],
+  ["solde à payer", 3],
+  ["solde a payer", 3],
+  ["net à payer", 3],
+  ["net a payer", 3],
+  ["reste à payer", 3],
+  ["reste a payer", 3],
+  ["montant dû", 3],
+  ["gesamtbetrag der zuschläge", -2],
+  ["gesamtbetrag der abschläge", -2],
+  ["erhaltene anzahlungen", -3],
+  ["anzahlung", -3],
+  ["incl. vat", 2],
+  ["incl vat", 2],
+  ["including vat", 2],
+  ["incl. tax", 2],
+  ["including tax", 2],
+  ["inkl. mwst", 2],
+  ["inkl mwst", 2],
 ]
+
+/** The label weight that means "the document called this figure the payable". */
+export const NAMES_THE_PAYABLE = 3
 
 /**
  * The weight of the label this figure carries, or zero.
@@ -188,6 +229,8 @@ export interface Features {
   /** Every other distinct amount adds up to this one. */
   allSum: number
   emph: number
+  /** The document does not describe this figure, it names it as the one still owed. */
+  named: number
 }
 
 export const REPEATS_CAP = 4
@@ -195,8 +238,9 @@ export const REPEATS_CAP = 4
 /**
  * Weights in hundredths, which is the unit the model scores in.
  *
- * `isMax` plus `pairSum` is 520 against the 420 the best label carries, so a figure the invoice's
- * own arithmetic points at wins by `MIN_MARGIN` over a rival that only reads well.
+ * `named` is set by `NAMED_FLOOR`: a figure the document names as the payable outranks every
+ * arithmetic signal a rival can carry at once. Everything else stays a tie-breaker, so sums still
+ * decide between figures the document says nothing about.
  *
  * Hundredths and not decimals because the circuit scores these features in i32 and both
  * implementations pick from the same list. The weights admit exact relations, so two candidates
@@ -213,7 +257,26 @@ export const WEIGHTS: Readonly<Features> = {
   pairSum: 400,
   allSum: 60,
   emph: 50,
+  named: 860,
 }
+
+/**
+ * Smallest `named` weight that puts a named payable above any rival's arithmetic.
+ *
+ * The most a figure can score without being named is every arithmetic feature at once; a named one
+ * already carries `NAMES_THE_PAYABLE` label weight towards that. `weightsAreSound` holds the
+ * relation against the table above, so re-tuning any other weight fails a test rather than quietly
+ * handing the ranking back to the sums.
+ */
+export const NAMED_FLOOR =
+  WEIGHTS.repeats * REPEATS_CAP +
+  WEIGHTS.isMax +
+  WEIGHTS.pairSum +
+  WEIGHTS.allSum +
+  WEIGHTS.emph -
+  WEIGHTS.label * NAMES_THE_PAYABLE
+
+export const weightsAreSound = (): boolean => WEIGHTS.named > NAMED_FLOOR
 
 const FEATURE_KEYS = Object.keys(WEIGHTS) as (keyof Features)[]
 
@@ -244,16 +307,18 @@ function shared(found: Candidate[]): Shared {
 function featuresWith(body: string, found: Candidate[], index: number, set: Shared): Features {
   const me = found[index]!
   const others = set.distinct.filter((v) => v !== me.cents)
-  // Subtotal + tax = total is the sharpest signal here, and a fraudster cannot dodge it
-  // without making the invoice fail to add up.
+  // Subtotal + tax = total, which a fraudster cannot dodge without making the invoice fail to add
+  // up. It identifies the gross, so it ranks the figures no label speaks for.
   const pairSum = others.some((a, i) => others.slice(i + 1).some((b) => a + b === me.cents))
+  const label = labelScore(body, me.offset, found[index - 1]?.offset ?? -1)
   return {
     repeats: Math.min(set.counts.get(me.cents) ?? 1, REPEATS_CAP),
-    label: labelScore(body, me.offset, found[index - 1]?.offset ?? -1),
+    label,
     isMax: me.cents === set.max ? 1 : 0,
     pairSum: pairSum ? 1 : 0,
     allSum: others.reduce((a, b) => a + b, 0n) === me.cents ? 1 : 0,
     emph: emphasised(body, me.offset),
+    named: label >= NAMES_THE_PAYABLE ? 1 : 0,
   }
 }
 
