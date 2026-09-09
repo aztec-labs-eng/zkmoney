@@ -12,12 +12,12 @@
  * proven one it is supposed to equal.
  */
 
-import { classify, decimal, payoutInBody, reference, verifyMessage } from "@obsidion/mail-core"
+import { decimal, reference, verifyMessage } from "@obsidion/mail-core"
 import type { Canonicalization } from "@obsidion/mail-core"
 import { canonicaliseBody } from "@obsidion/mail-core/node"
 
-import { leafParts, parseMessage } from "../../src/invoice/mime"
 import { readPdfText } from "../../src/invoice/pdfText"
+import { parseTrace, payoutOf, pdfParts, totalOf } from "../../src/invoice/total"
 import { DueRefused, ibanHash, pollDueWebhook } from "../../src/pay/dueWebhook"
 import { CHUNK_BYTES } from "../../src/prove/tree/constants"
 import { proveTree } from "../../src/prove/tree/orchestrate"
@@ -127,43 +127,46 @@ async function drive(
   if (!signature) return finish(run)
 
   // ---- 2: the invoice --------------------------------------------------------------------------
-  // Read out of the SIGNED bytes and never the delivered ones: a relay may write to a body after
-  // signing, and an amount read from what it wrote is an amount nobody signed.
   const invoice = await run.step("the invoice", pins.invoice, async () => {
-    const parts = leafParts(parseMessage(signedMessage(message.raw, signature.signedBody)))
-    const pdf = parts.find((part) => part.mediaType === "application/pdf")
-    let text: string
-    if (pdf) {
-      const read = await readPdfText(pdf.body)
-      run.say("attachment", `${pdf.filename ?? "unnamed"}, ${kib(pdf.body.length)}`)
+    const headers = headerBlock(message.raw)
+    const body = signature.signedBody
+
+    // The extension's own reader, not a lookalike: text parts first, an attached PDF second, and
+    // the same two refusals in front of both.
+    let printed = body
+    for (const pdf of pdfParts(headers, body)) {
+      const read = await readPdfText(pdf)
       run.say(
-        "pdf text",
-        `${read.pages} page(s), ${read.text.length} chars, ${read.unmapped} unmapped`,
+        "attachment",
+        `${kib(pdf.length)}, ${read.pages} page(s), ${read.text.length} chars,` +
+          ` ${read.unmapped} unmapped`,
       )
-      text = read.text
-    } else {
-      const body = parts.find((part) => part.mediaType.startsWith("text/"))
-      if (!body) throw new Error("the signed body carries neither a PDF part nor a text one")
-      run.say("text part", `${body.mediaType}, ${body.body.length} bytes`)
-      text = Buffer.from(body.body).toString("latin1")
+      printed = read.text
     }
 
-    const pick = classify(text)
-    const payout = payoutInBody(text)
+    const total = await totalOf(headers, body)
+    const payout = await payoutOf(headers, body)
     run.say(
       "total",
-      pick ? `${pick.currency} ${decimal(pick.cents)}, margin ${pick.margin}` : "none",
+      total
+        ? `${total.currency} ${decimal(total.cents)} off the ${total.source}, margin ${
+            total.margin
+          }`
+        : "none",
     )
-    run.say("reference", reference(text) ?? "none")
-    run.say("destination", payout?.iban?.value ?? "none")
+    run.say("reference", reference(printed) ?? "none")
+    run.say("destination", payout?.iban ? `${payout.iban.value} off the ${payout.source}` : "none")
     run.say("account name", payout?.accountName ?? "none")
 
-    if (!pick) throw new Error("the invoice carries no payable total")
-    if (!payout?.iban) throw new Error("the invoice carries no IBAN")
+    if (!total || !payout?.iban) {
+      // What the reader saw, since "no total" has a dozen causes and one wording.
+      for (const line of await parseTrace(headers, body)) run.note(line)
+      throw new Error(total ? "the invoice names no IBAN" : "the invoice carries no payable total")
+    }
     return {
       outcome: "PASS" as const,
-      detail: `${pick.currency} ${decimal(pick.cents)} to ${payout.iban.value}`,
-      value: { cents: pick.cents, currency: pick.currency, iban: payout.iban.value },
+      detail: `${total.currency} ${decimal(total.cents)} to ${payout.iban.value}`,
+      value: { cents: total.cents, currency: total.currency, iban: payout.iban.value },
     }
   })
   if (!invoice) return finish(run)
@@ -359,13 +362,12 @@ function finish(run: Run): Run {
 }
 
 /**
- * The message as its signature covers it: the delivered headers, and the body whose hash matched
- * `bh=`. Where a gateway edited the body in transit the two differ, and everything downstream has
- * to read the second.
+ * The delivered header block, which is what the reader takes beside the signed body. The body is
+ * never the delivered one: a relay may write to it after signing, and a figure read from what it
+ * wrote is a figure nobody signed.
  */
-function signedMessage(raw: Uint8Array, signedBody: string): Uint8Array {
+function headerBlock(raw: Uint8Array): string {
   const text = Buffer.from(raw).toString("latin1")
-  const split = /(\r?\n)(\r?\n)/.exec(text)
-  const headers = split ? text.slice(0, split.index + split[1].length) : text
-  return Uint8Array.from(Buffer.from(`${headers}\r\n${signedBody}`, "latin1"))
+  const split = /\r?\n\r?\n/.exec(text)
+  return split ? text.slice(0, split.index) : text
 }
