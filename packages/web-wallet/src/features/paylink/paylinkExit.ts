@@ -50,6 +50,7 @@ import {
   publishedBurn,
   swapRecordFields,
   type SwapCommit,
+  type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 
@@ -119,14 +120,33 @@ export function cashOutLink(
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
+  swap?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
   const run = runUserFlow(() =>
-    cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote, zkProof),
+    cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
   ).finally(() => inFlight.delete(fragment))
   inFlight.set(fragment, run)
   return run
+}
+
+/**
+ * The swap leg of a bearer cash-out. The escrow is sized off the link's advertised amount; the burn
+ * refuses to sign if the note holds anything else, so a tampered link can never strand DAI in an
+ * escrow that never executes. A bearer has no passkey secret; its destination wallet owns escrow
+ * recovery.
+ */
+export function planCashOutSwap(
+  deps: Pick<PaylinkExitDeps, "wallet">,
+  fragment: string,
+  recipient: Address,
+  receiveAsset: WithdrawalReceiveAsset,
+  quote?: SwapCommit,
+): Promise<SwapLeg | undefined> {
+  const { amount } = decodePaylinkInline(fragment)
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient)
 }
 
 async function cashOutLinkFlow(
@@ -137,6 +157,7 @@ async function cashOutLinkFlow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  planned?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
   const network = getConfig().network
@@ -157,17 +178,7 @@ async function cashOutLinkFlow(
   }
   const tokenAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
   if (!tokenAddress) throw new Error("The token isn't available on this network")
-  // The escrow is sized off the link's advertised amount; the burn refuses to sign if the note
-  // holds anything else, so a tampered link can never strand DAI in an escrow that never executes.
-  // A bearer has no passkey secret; its destination wallet owns escrow recovery.
-  const swap = await planSwapLeg(
-    deps.wallet,
-    receiveAsset,
-    recipient,
-    params.amount,
-    quote,
-    recipient,
-  )
+  const swap = planned ?? (await planCashOutSwap(deps, fragment, recipient, receiveAsset, quote))
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")

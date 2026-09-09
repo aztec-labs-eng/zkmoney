@@ -20,7 +20,7 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
+import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
   swapFloorAtomic,
   useSwapSimulation,
@@ -40,6 +40,8 @@ export interface ClaimToL1Choice {
   /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
   quote?: SwapCommit
   zkProof?: PaylinkL1Proof
+  /** Email swap route: the leg the proof was bound to, planned before verification. */
+  swap?: SwapLeg
 }
 
 /**
@@ -48,6 +50,10 @@ export interface ClaimToL1Choice {
  * is the whole escrow, so there is no amount step; the fees come out of it. The passkey ceremony is the last
  * beat needing the user: past it the modal closes and pops the notification panel, where the
  * withdrawal record's live row carries the proof (mirrors `WithdrawToWalletModal`).
+ *
+ * An email link's zkJWT proof names the burn destination, and on a swap route that is the escrow,
+ * whose address the plan fixes. So the swap leg is planned here, before the Google popup, once per
+ * address and asset, and the burn pays the tip that plan was quoted on.
  */
 export function ClaimToL1Modal({
   link,
@@ -55,6 +61,7 @@ export function ClaimToL1Modal({
   onClose,
   onHandOff,
   onConfirm,
+  planSwap,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -67,6 +74,12 @@ export function ClaimToL1Modal({
   onHandOff: () => void
   /** Run the burn; the caller owns the promise so it outlives this modal. Resolves once mined. */
   onConfirm: (choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) => Promise<unknown>
+  /** Plan the swap leg an email link binds its proof to. */
+  planSwap: (
+    recipient: Address,
+    receiveAsset: WithdrawalReceiveAsset,
+    quote: SwapCommit,
+  ) => Promise<SwapLeg | undefined>
 }) {
   const config = getConfig()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -86,6 +99,8 @@ export function ClaimToL1Modal({
   const [emailStage, setEmailStage] = useState<EmailClaimStage>()
   const [emailError, setEmailError] = useState<string>()
   const [zkProof, setZkProof] = useState<PaylinkL1Proof>()
+  const planned = useRef(false)
+  const [swapLeg, setSwapLeg] = useState<{ leg: SwapLeg; quote: SwapCommit }>()
   const isEmail = link.flavor === "email"
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
@@ -98,6 +113,8 @@ export function ClaimToL1Modal({
     emailAbort.current?.abort()
     attempt.current++
     verifying.current = false
+    planned.current = false
+    setSwapLeg(undefined)
     setZkProof(undefined)
     setEmailStage(undefined)
     setEmailError(undefined)
@@ -105,11 +122,12 @@ export function ClaimToL1Modal({
       attempt.current++
       emailAbort.current?.abort()
     }
-  }, [recipient, link.fragment, config.network, config.nodeUrl, config.l1ChainId])
+  }, [recipient, receiveAsset, link.fragment, config.network, config.nodeUrl, config.l1ChainId])
 
   const verifyEmail = async () => {
     if (
       !ready ||
+      !confirmable ||
       !valid ||
       !cleared ||
       link.status !== "unclaimed" ||
@@ -128,7 +146,7 @@ export function ClaimToL1Modal({
     try {
       const params = decodePaylinkInline(link.fragment)
       const proof = await obtainEmailL1Proof(
-        getAddress(recipient),
+        swapLeg?.leg.plan.escrow ?? getAddress(recipient),
         { ...params, email: params.email ?? link.email },
         (s) => {
           if (isActive()) setEmailStage(s)
@@ -165,7 +183,37 @@ export function ClaimToL1Modal({
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
       : undefined
-  const confirmable = receiveOption.direct || swapCommit !== undefined
+  const confirmable =
+    receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)
+
+  // A failed plan stays failed until the address or asset changes: re-planning on every quote
+  // refresh would loop on a persistent error.
+  useEffect(() => {
+    if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
+    if (!swapCommit || belowSwapFloor) return
+    planned.current = true
+    const owned = attempt.current
+    const commit = swapCommit
+    planSwap(getAddress(recipient), receiveAsset, commit)
+      .then((leg) => {
+        if (attempt.current === owned && leg) setSwapLeg({ leg, quote: commit })
+      })
+      .catch((e) => {
+        if (attempt.current === owned)
+          setEmailError(e instanceof Error ? e.message : "Swap unavailable")
+      })
+  }, [
+    isEmail,
+    receiveOption.direct,
+    ready,
+    valid,
+    cleared,
+    swapCommit,
+    belowSwapFloor,
+    recipient,
+    receiveAsset,
+    planSwap,
+  ])
 
   const handOff = useCallback(() => {
     if (handedOff.current) return
@@ -212,8 +260,9 @@ export function ClaimToL1Modal({
           screener,
           walletName: name,
           receiveAsset,
-          quote: swapCommit,
+          quote: swapLeg?.quote ?? swapCommit,
           zkProof,
+          swap: swapLeg?.leg,
         },
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
@@ -416,9 +465,7 @@ export function ClaimToL1Modal({
                   Ethereum (ERC20)
                 </b>
               </div>
-              {!isEmail && (
-                <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
-              )}
+              <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
               <div className="ww-deposit__fact">
                 <span>Paylink amount</span>
                 <b>{link.amount ? usdFigure(link.amount) : "…"}</b>
