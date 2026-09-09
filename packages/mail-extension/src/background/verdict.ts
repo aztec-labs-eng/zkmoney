@@ -7,7 +7,13 @@
  * card's whole job is to say what the supplier signed.
  */
 
-import { isVerifiedSender, payoutInBody, split, verifyMessage } from "@obsidion/mail-core"
+import {
+  isVerifiedSender,
+  payoutInBody,
+  repairCandidates,
+  split,
+  verifyMessage,
+} from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
 import { extractInvoice } from "../invoice/extract"
@@ -82,6 +88,11 @@ function trace(raw: Uint8Array, v: Awaited<ReturnType<typeof verifyMessage>>): s
     `body ${message?.body.length ?? 0} bytes, ${message?.body.includes("\r\n") ? "CRLF" : "LF"}`,
     `from ${v.fromAddress ?? "?"} (${v.fromDomain ?? "no domain"})`,
     `${v.signatures.length} DKIM-Signature header${v.signatures.length === 1 ? "" : "s"}`,
+    // Which reconstructions were even built. A gateway this module does not recognise shows up
+    // here as "none" alone, which is a different problem from one whose strip missed by a byte.
+    `repairs tried: ${repairCandidates(message?.body ?? "")
+      .map((r) => r.name)
+      .join(", ")}`,
   ]
   for (const [i, s] of v.signatures.entries()) {
     out.push(
