@@ -26,7 +26,7 @@ resource "aws_cloudfront_distribution" "invite" {
   enabled         = true
   is_ipv6_enabled = true
   http_version    = "http2and3"
-  comment         = "Parallel launch-campaign invite host (${var.environment})"
+  comment         = "launch-campaign invite host (${var.environment})"
   aliases         = [local.invite_domain]
   price_class     = "PriceClass_100"
 

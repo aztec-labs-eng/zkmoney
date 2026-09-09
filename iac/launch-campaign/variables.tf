@@ -85,7 +85,7 @@ variable "preview_domain" {
 }
 
 variable "invite_domain" {
-  description = "Hostname of the parallel bare-domain invite host (invite.tf), the AWS flavor of INVITE_LINK_BASE_URL. Null uses the per-env default (dev/staging: invite-aws.<env>.zk.money; none for prod). An empty string skips it. Needs site_domain: the certificate is shared."
+  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel; none for prod). An empty string skips it. Needs site_domain: the certificate is shared."
   type        = string
   default     = null
 }
