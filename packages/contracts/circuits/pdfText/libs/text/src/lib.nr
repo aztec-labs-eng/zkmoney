@@ -48,6 +48,8 @@
 //!     through WinAnsi, so 0x00 to 0x1f draw nothing. Every producer writes `Tf` first.
 
 pub mod font;
+pub mod scan;
+pub mod stream;
 
 /// Content-stream bytes one proof covers.
 ///
