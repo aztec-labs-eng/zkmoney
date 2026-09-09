@@ -58,6 +58,29 @@ unconstrained fn the_text_part_is_cut_at_the_signed_boundary() {
     assert_eq(bytes[16], 0);
 }
 
+/// The shape a forwarded invoice actually has: multipart/alternative inside multipart/mixed, with
+/// the attachment beside it. The inner boundary comes out of the outer part's own signed headers.
+#[test]
+unconstrained fn a_nested_multipart_reaches_its_text_part() {
+    let mut body: BoundedVec<u8, SIGNED_MAX_LEN> = BoundedVec::new();
+    body.extend_from_array(DELIMITER);
+    body.extend_from_array(
+        "\r\nContent-Type: multipart/alternative; boundary=\"=_Alt_5c8e2d0a1b\"\r\n\r\n--=_Alt_5c8e2d0a1b\r\nContent-Type: text/plain\r\n\r\nTotal due 760.80 GBP\r\n--=_Alt_5c8e2d0a1b--\r\n"
+            .as_bytes(),
+    );
+    body.extend_from_array(DELIMITER);
+    body.extend_from_array(
+        "\r\nContent-Type: application/pdf; name=\"invoice.pdf\"\r\n\r\nJVBERi0xLjQK\r\n".as_bytes(),
+    );
+    body.extend_from_array(DELIMITER);
+    body.extend_from_array("--\r\n".as_bytes());
+
+    let part = text_part(signed_header(), body);
+    assert_eq(part.bytes.len(), 20);
+    assert_eq(part.encoding, ENC_IDENTITY);
+    assert(!part.html, "the alternative's first branch is text/plain");
+}
+
 /// Quoted-printable and a charset that is not UTF-8 are read off the part's own headers.
 #[test]
 unconstrained fn the_encoding_comes_from_the_part_headers() {
@@ -139,7 +162,10 @@ unconstrained fn a_boundary_in_another_field_is_not_the_boundary() {
     let header = header_of(
         "subject:Invoice boundary=\"decoy\"\r\ncontent-type:multipart/mixed; boundary=\"=_Part_9f2a1c7b4e8d\"\r\n",
     );
-    let part = text_part(header, body_with("Content-Type: text/plain\r\n\r\nTotal due\r\n"));
+    let part = text_part(
+        header,
+        body_with("Content-Type: text/plain\r\n\r\nTotal due\r\n"),
+    );
     assert_eq(part.encoding, ENC_IDENTITY);
     assert_eq(part.bytes.len(), 9);
 }
@@ -149,5 +175,8 @@ unconstrained fn a_boundary_in_another_field_is_not_the_boundary() {
 #[test(should_fail_with = "the signed headers carry no Content-Type")]
 unconstrained fn an_unsigned_content_type_scopes_nothing() {
     let header = header_of("from:billing@telcom.example\r\nsubject:Invoice\r\n");
-    let _ = text_part(header, body_with("Content-Type: text/plain\r\n\r\nTotal due\r\n"));
+    let _ = text_part(
+        header,
+        body_with("Content-Type: text/plain\r\n\r\nTotal due\r\n"),
+    );
 }
