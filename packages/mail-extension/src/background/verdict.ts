@@ -8,17 +8,20 @@
  */
 
 import {
+  classify,
+  decimal,
   isVerifiedSender,
   parseMessage,
   payoutInBody,
   repairCandidates,
   split,
+  textParts,
   verifyMessage,
   wasRebuilt,
 } from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
-import { extractInvoice } from "../invoice/extract"
+import { extractInvoice, htmlToText } from "../invoice/extract"
 import type { MessageVerdict } from "./messages"
 
 /** Outcomes where a signature verified. Alignment is a separate question, asked separately. */
@@ -26,6 +29,7 @@ const VERIFIED = new Set(["verified-and-aligned", "verified-but-unaligned"])
 
 export async function verdictFor(id: string): Promise<MessageVerdict> {
   const raw = await getRawMessage(id)
+  const message = split(raw)
   // A mailbox holds invoices older than any signer's x= window, and refusing them unread reports
   // "not verified" for mail that verifies fine. Expiry is reported instead, on the card.
   const verification = await verifyMessage(raw, { allowExpired: true })
@@ -57,16 +61,28 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
 
   const invoice = await extractInvoice(raw)
   const payout = payoutInBody(verification.signedBody)
+  const total = classify(readable(verification.signedBody, message))
 
   return {
     ...verdict,
-    amount:
-      invoice?.totalAmount && invoice.currency
-        ? { value: invoice.totalAmount, currency: invoice.currency }
-        : null,
+    // The classifier the circuit ports, not the subject-line guess: the card has to show the figure
+    // the proof will carry, or a reader confirms one number and pays another.
+    amount: total ? { value: decimal(total.cents), currency: total.currency } : null,
     reference: invoice?.reference ?? null,
     iban: payout?.iban.value ?? null,
   }
+}
+
+/**
+ * The signed body as the classifier reads it: transfer-decoded, then tags and entities resolved.
+ *
+ * `&pound;760.80` carries no 0xa3 byte, so an HTML body handed over raw scores nothing at all.
+ */
+function readable(signedBody: string, message: { headers: string } | null): string {
+  if (message === null) return ""
+  return textParts({ headers: message.headers, body: signedBody })
+    .parts.map(htmlToText)
+    .join("\n")
 }
 
 /** Big enough for a real invoice's headers and HTML, small enough to cross extension messaging. */

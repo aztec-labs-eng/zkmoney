@@ -151,7 +151,7 @@ function textBody(leaves: MimePart[]): string | null {
 /** The named entities beyond XML's five that a money-bearing HTML body actually uses. */
 const HTML_ENTITIES: Record<string, string> = { nbsp: " ", euro: "€", pound: "£", yen: "¥" }
 
-function htmlToText(html: string): string {
+export function htmlToText(html: string): string {
   return decodeXmlEntities(
     html
       .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")
