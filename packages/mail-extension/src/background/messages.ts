@@ -49,6 +49,8 @@ export interface MessageVerdict {
    * selector is age, an unmatched hash is tampering, and a reader must never read one as the other.
    */
   outcome: string
+  /** The gateway repair that reproduced the signed body, or null when none was needed or matched. */
+  repair: string | null
 }
 
 /** Whether an open Gmail tab can currently hand over delivered bytes. */

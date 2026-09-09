@@ -5,6 +5,9 @@
  * server with a standing grant does, and this has neither. It reads the one message on screen, and
  * only while it is on screen.
  *
+ * The conversation view only. A list row does not carry enough to decide a payment on, and a Pay
+ * button beside fifty of them invites paying the wrong one.
+ *
  * Gmail never reloads, so nothing here can run once at `document_end` and be finished. A
  * MutationObserver re-reconciles on every DOM settle, and a card keyed by message id is placed at
  * most once per message. Reconciliation is idempotent by construction: the card's presence in the
@@ -43,13 +46,13 @@ async function mount(site: MessageSite): Promise<void> {
   if (!anchor) return
 
   const card = document.createElement("div")
-  card.className = `${CARD} ${CARD}-${site.view}`
+  card.className = CARD
   card.dataset.state = "checking"
-  card.textContent = site.view === "list" ? "…" : "Checking this invoice's signature…"
+  card.textContent = "Checking this invoice's signature…"
   anchor.parent.insertBefore(card, anchor.before)
 
   try {
-    render(card, await verify(site.id), site)
+    render(card, await verify(site.id))
   } catch (error) {
     fail(card, error instanceof Error ? error.message : String(error))
   }
@@ -67,21 +70,21 @@ function fail(card: HTMLElement, detail: string): void {
  * Four states, never collapsed into two. An unaligned pass is a fact about a mail platform rather
  * than about the supplier, and "not an invoice" is not a verification failure.
  */
-function render(card: HTMLElement, verdict: MessageVerdict, site: MessageSite): void {
+function render(card: HTMLElement, verdict: MessageVerdict): void {
   card.textContent = ""
-
-  // A list row has no room for an argument. It shows a button when there is one, and nothing at
-  // all otherwise: fifty rows of "not an invoice" is noise, not information.
-  if (site.view === "list") {
-    if (verdict.signed && verdict.aligned && verdict.amount) card.appendChild(payButton(verdict))
-    else card.remove()
-    return
-  }
 
   if (!verdict.signed) {
     const said = UNSIGNED[verdict.outcome]
     card.dataset.state = said?.state ?? "unsigned"
-    card.appendChild(line(said?.title ?? "Not verified", said?.detail ?? verdict.reason))
+    // An unrecognised gateway and a forgery both fail the hash, and only one is alarming. Say which
+    // this looks like rather than leaving the reader to assume the worse one.
+    const detail =
+      verdict.outcome === "hash-mismatch" && !verdict.repair
+        ? `${
+            said!.detail
+          } No known gateway edit reproduced the signed body, so this may also be a mail gateway this extension does not recognise.`
+        : said?.detail ?? verdict.reason
+    card.appendChild(line(said?.title ?? "Not verified", detail))
     return
   }
   if (!verdict.aligned) {

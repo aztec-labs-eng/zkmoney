@@ -34,6 +34,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     payeeDomain: verification.fromDomain,
     reason: verification.reason,
     outcome: verification.outcome,
+    repair: verification.repair ?? null,
     amount: null,
     reference: null,
     iban: null,

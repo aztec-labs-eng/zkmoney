@@ -108,7 +108,8 @@ const ENTITIES: Record<string, string> = {
   "&lt;": "<",
   "&gt;": ">",
   "&quot;": '"',
-  "&#39;": "'",
+  "&apos;": "'",
+  "&nbsp;": "\u00a0",
 }
 
 export function unwrapShowOriginal(bytes: Uint8Array): Uint8Array | null {
@@ -122,10 +123,40 @@ export function unwrapShowOriginal(bytes: Uint8Array): Uint8Array | null {
   const inner = blocks.sort((a, b) => b.length - a.length)[0]
   if (!inner) return null
 
-  // `&amp;` last would double-decode `&amp;lt;`; one pass over all five avoids that entirely.
-  const text = inner.replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]!)
+  // One pass, named and numeric together: decoding `&amp;` separately would turn `&amp;lt;` into a
+  // `<` the signer never wrote. An entity this does not know is left alone, which fails the body
+  // hash rather than silently substituting the wrong byte.
+  const text = inner.replace(
+    /&(?:amp|lt|gt|quot|apos|nbsp|#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6}));/g,
+    (entity, dec: string | undefined, hex: string | undefined) => {
+      if (dec !== undefined) return String.fromCodePoint(Number(dec))
+      if (hex !== undefined) return String.fromCodePoint(parseInt(hex, 16))
+      return ENTITIES[entity] ?? entity
+    },
+  )
 
   const out = new Uint8Array(text.length)
   for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i) & 0xff
   return looksLikeRfc822(out) ? out : null
+}
+
+/**
+ * Links on the Show Original page that might serve the message itself.
+ *
+ * Scraping the rendered `<pre>` round-trips the bytes through HTML, and DKIM is defined over exact
+ * octets, so every entity Gmail escapes is a chance to hand the verifier something the signer never
+ * sent. The page offers the real file through a Download Original link; following it removes the
+ * whole class of question. The link's exact shape is Gmail's private business, so this does not
+ * pattern-match one — it returns every plausible candidate and lets `looksLikeRfc822` be the judge.
+ */
+export function downloadLinks(html: string, current: string): string[] {
+  const seen = new Set<string>()
+  for (const [, raw] of html.matchAll(/<a\b[^>]*?href="([^"]+)"/gi)) {
+    const href = raw.replace(/&amp;/g, "&")
+    // Same-view links are the page we already have; anything cross-origin is not Gmail's own file.
+    if (!/[?&]view=/.test(href) || href === current) continue
+    if (/^https?:/i.test(href) && !href.startsWith("https://mail.google.com/")) continue
+    seen.add(href)
+  }
+  return [...seen].slice(0, 3)
 }
