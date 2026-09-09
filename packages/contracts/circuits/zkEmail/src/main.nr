@@ -1,5 +1,7 @@
 mod dkim;
 mod body;
+mod part;
+mod decode;
 mod classify;
 /// Reference vectors the circuit replays. Tests only; nothing in main reaches it.
 mod vectors;
@@ -7,10 +9,19 @@ mod vectors;
 use body::BodyWitness;
 use classify::ClassifyWitness;
 use dkim::DkimWitness;
+use invoice_destination::scan::DEST_MAX_PROBES;
 
-/// Largest canonicalised body the scan covers. The median real invoice body is ~85 KiB; this is
-/// deliberately smaller so the skeleton compiles quickly, and the body lane raises it once the
-/// scan is real.
+/// Largest canonicalised body the signature covers.
+///
+/// Whole-body work is the SHA-256 that reproduces `bh=`, at 68 gates a byte, so this is the bound
+/// a bigger message moves and the one to raise for a median real invoice, which runs ~85 KiB.
+pub global SIGNED_MAX_LEN: u32 = 8192;
+
+/// Largest decoded text the classifier scans.
+///
+/// This is one text part of the body, not the body: `part` scopes the window and `decode` turns it
+/// into one byte per character. The classifier's per-byte work is an order of magnitude over the
+/// body hash's, so it is this bound and not `SIGNED_MAX_LEN` that a proof's size turns on.
 pub global BODY_MAX_LEN: u32 = 8192;
 
 /// Largest canonicalised signed header block.
@@ -24,10 +35,6 @@ pub global MAX_CANDIDATES: u32 = 32;
 /// Smallest score gap, in classifier fixed point, between the winner and the best DIFFERENT
 /// amount. Below this the body is too ambiguous to pay from.
 pub global MIN_MARGIN: i32 = 100;
-
-/// Longest IBAN `iban_hash` covers. Fixes the packed field count, so widening it moves every hash
-/// under it on both sides of the seam.
-pub global IBAN_MAX_LEN: u32 = 34;
 
 /// What the proof asserts about one DKIM-signed invoice.
 ///
@@ -47,12 +54,10 @@ pub struct InvoiceClaim {
     pub nullifier: Field,
     /// Poseidon2 over the signer's RSA modulus and Barrett parameter.
     pub signer_key_hash: Field,
-    /// Poseidon2 over the IBAN printed on the invoice, as
-    /// [H("eip/iban"), byte length, the UTF-8 bytes packed little-endian 31 to a field and
-    /// zero-padded to IBAN_MAX_LEN]. The payout proof exposes the same value over the account its
-    /// provider signed for, and the escrow requires the two to agree — that is what makes paying a
-    /// deposit address the same act as paying this account. Byte-for-byte the `ibanHash` in
-    /// invoice-scanner's `pay/payoutAttestation.ts`.
+    /// The account the invoice printed, read from the signed bytes under its own label by
+    /// `invoice_destination`. The payout proof exposes the same value over the account its provider
+    /// signed for, and the escrow requires the two to agree — that is what makes paying a deposit
+    /// address the same act as paying this account.
     pub iban_hash: Field,
 }
 
@@ -63,24 +68,30 @@ pub struct InvoiceClaim {
 ///              organizationally aligned with the From domain, and the signature has not expired
 ///              at `now`;
 ///   `body`     the scanned bytes are the ones the signature's `bh=` covers;
+///   `part`     the window is one text part of those bytes, cut at delimiters carrying the
+///              boundary the signed Content-Type declares;
+///   `decode`   that part read under the transfer and character tables its own headers name;
 ///   `classify` `amount` is the highest-scoring currency figure in those bytes, over a candidate
 ///              set proven to hold every currency figure they contain.
 ///
-/// `now` is the only supplied public input. `iban_hash` is supplied privately and is NOT yet
-/// derived from the signed bytes — see `assert_iban_hash_bound`.
+/// One more, `invoice_destination`, reads the payout account out of the same decoded text under its
+/// printed label, and refuses text that names more than one. It reads what `classify` reads, so the
+/// total and the account it is paid to come off one page. `now` is the only supplied public input.
 fn main(
     now: pub u64,
     dkim_witness: DkimWitness,
     body_witness: BodyWitness,
     classify_witness: ClassifyWitness,
-    iban_hash: Field,
 ) -> pub InvoiceClaim {
     let verified = dkim::verify_dkim(dkim_witness, now);
     let scanned = body::verify_body(body_witness, verified.body_hash);
-    let picked = classify::classify(scanned, classify_witness);
+    let text = decode::decode(part::text_part(dkim_witness.header, scanned));
+    let picked = classify::classify(text, classify_witness);
 
     assert(picked.margin >= MIN_MARGIN, "payable total is ambiguous");
-    assert_iban_hash_bound(iban_hash);
+    let destination = invoice_destination::scan::scan::<BODY_MAX_LEN, 0, BODY_MAX_LEN, DEST_MAX_PROBES>(
+        text.storage(),
+    );
 
     InvoiceClaim {
         payee_domain_hash: verified.payee_domain_hash,
@@ -89,45 +100,11 @@ fn main(
         reference: picked.reference,
         nullifier: verified.nullifier,
         signer_key_hash: verified.signer_key_hash,
-        iban_hash,
+        iban_hash: invoice_destination::finalize(destination),
     }
-}
-
-/// Placeholder binding for `iban_hash`, and the marker for the gap it stands in.
-///
-/// The hash is a prover-chosen witness, so all this holds is that one was supplied — nothing ties
-/// it to the bytes the signature covers, and the escrow's payout check is therefore no stronger
-/// than the prover until it does. The body lane replaces this whole function with an extraction of
-/// the IBAN from the scanned body under its printed label, hashed to the layout `InvoiceClaim`
-/// documents.
-fn assert_iban_hash_bound(iban_hash: Field) {
-    assert(iban_hash != 0, "iban_hash is not bound to the signed body");
 }
 
 /// Sentinel a stub compares witness data against, so the assertion fails at execution and the
 /// optimiser cannot fold it away at compile time. Every stub is passed a value from its own
 /// witness; the lane deletes the assertion along with the placeholder body.
 pub global STUB_SENTINEL: Field = 0x53545542; // "STUB"
-
-/// The `iban_hash` layout, pinned against the service that already computes it.
-///
-/// `ibanHash` in invoice-scanner's `pay/payoutAttestation.ts` is poseidon2 over the "eip/iban" tag
-/// then `packStringBound`: the byte length, then the UTF-8 bytes little-endian 31 to a field,
-/// zero-padded to a count fixed by IBAN_MAX_LEN rather than by the value. Two sides packing the
-/// same string into different slots produce two numbers the escrow reports as a proof mismatch, so
-/// the extraction lane builds against this vector rather than rediscovering it.
-#[test]
-fn test_iban_hash_layout_matches_the_service() {
-    // The bound, not the value, fixes the field count.
-    assert_eq((IBAN_MAX_LEN + 30) / 31, 2);
-
-    let separator = 0x6e6162692f706965; // "eip/iban", packed the same way, as one field
-    // "GB33BUKB20201555555555"
-    let length = 22;
-    let packed = [0x3535353535353535353130323032424b554233334247, 0];
-
-    assert_eq(
-        poseidon::poseidon2::Poseidon2::hash([separator, length, packed[0], packed[1]], 4),
-        0x0cdb71961b3d82f7c9f928bbdb583c3da1a655c86cf7d6441dbea4d6ca7ff70d,
-    );
-}
