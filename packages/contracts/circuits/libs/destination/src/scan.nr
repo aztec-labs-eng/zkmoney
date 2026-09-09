@@ -1,0 +1,334 @@
+//! Finding every label in a window of the signed body that names where to pay, and reading it.
+//!
+//! A port of the destination half of `packages/mail-core/src/payout.ts`, which already reads a
+//! remittance block correctly on real invoices. What is ported is the shape of a match, not the
+//! regex engine: this recognises a SUPERSET of what `payoutInBody` matches, which is the safe
+//! direction. A label this admits and the reference does not costs a refusal; a label the reference
+//! admits and this does not would let a second printed account go unseen, and the whole point of
+//! the scan is that it cannot.
+//!
+//! Where it is deliberately wider than the reference: the line-start and mid-line forms are one
+//! rule, `[^A-Za-z]` before the label, so a qualifier like `Beneficiary ` needs no case of its own;
+//! the gap is any run of `[ \t:=]` rather than that alternation; and the optional `number`/`no.`/`#`
+//! is admitted after an `account` label in the IBAN slot as well as the account-number one.
+//!
+//! Where it is narrower, and each is a bound rather than a rule: the gap after a label runs to
+//! `GAP_MAX` bytes, the space inside `sort code` to `SORT_GAP_MAX`, and the run an IBAN is read out
+//! of to `IBAN_RAW_MAX`, which is the reference's own cap.
+//!
+//! # Completeness
+//!
+//! `could_label` is tested at EVERY owned offset, and it is necessary for every match `read_at`
+//! could make, so the parse is skipped only where no label could start. The offsets it admits are
+//! supplied as an unconstrained hint and then constrained in lockstep to be exactly those offsets
+//! in order, which is what makes a prover unable to drop one. A window with more label starts than
+//! `DEST_MAX_PROBES` has no witness rather than a truncated scan.
+
+use crate::bytes::{is_alnum, is_alpha, is_blank, is_digit, lower, upper};
+use crate::hash::pack_le;
+use crate::iban::iban_of;
+use crate::{DEST_NONE, DestState, IBAN_MAX_LEN, UK_ACCOUNT_LEN, UK_SORT_LEN, merge};
+
+/// Bytes from a label's first byte that a match can reach: the label, an optional `number`, the
+/// gap, the widest value, and the byte after it that ends a digit run.
+///
+/// This is also the forward halo a leaf of the recursion tree must read past its own chunk, and
+/// `invoice_claim::boundary::HALO_FWD` is sized against it.
+pub global DEST_REACH: u32 = 72;
+
+/// Label starts one window may hold. A window naming more has no witness, and the answer is to
+/// scan a smaller one — this is a liveness bound on the prover, never a soundness one.
+pub global DEST_MAX_PROBES: u32 = 32;
+
+/// Bytes of `[ \t:=]` a label may be separated from its value by.
+global GAP_MAX: u32 = 4;
+
+/// Blanks admitted between a label and an `account number`-style qualifier, and inside `sort code`.
+global TRAIL_GAP_MAX: u32 = 2;
+global SORT_GAP_MAX: u32 = 2;
+
+/// The reference's own cap on the raw run an IBAN is read out of: `[A-Z0-9][A-Z0-9 \t-]{13,48}`.
+global IBAN_RAW_MAX: u32 = 49;
+
+/// The three lowered bytes every label opens with. Cheap enough to test at every offset, and
+/// necessary for all of `iban`, `account`, `acct`, `acc`, `a/c`, `sort code` and `sortcode`.
+global W_IBA: Field = 0x696261;
+global W_ACC: Field = 0x616363;
+global W_A_C: Field = 0x612f63;
+global W_SOR: Field = 0x736f72;
+
+/// Bytes a label could start at, from the byte before it and the three from it.
+pub fn could_label(prev: u8, c0: u8, c1: u8, c2: u8) -> bool {
+    let head = (lower(c0) as Field * 256 + lower(c1) as Field) * 256 + lower(c2) as Field;
+    // One rule for both of the reference's anchors: a label never continues a word.
+    !is_alpha(prev)
+        & ((head == W_IBA) | (head == W_ACC) | (head == W_A_C) | (head == W_SOR))
+}
+
+/// Read every payout label the owned offsets of `window` start, and reduce them to one state.
+///
+/// `own_start ..< own_end` are the offsets this call is answerable for. The monolithic circuit owns
+/// its whole body; a leaf of the tree owns its chunk and reads its halos, so a label straddling a
+/// chunk edge is read once, whole, by the chunk holding its first byte.
+pub fn scan<let N: u32>(window: [u8; N], own_start: u32, own_end: u32) -> DestState {
+    // Safety: nothing downstream trusts this list. The lockstep below constrains it to be exactly
+    // the offsets `could_label` admits, in order.
+    let probed = unsafe { probe_hint(window, own_start, own_end) };
+    let probes = probed.storage();
+    let m = probed.len();
+
+    let mut prev: u8 = 0;
+    let mut c0 = at(window, 0);
+    let mut c1 = at(window, 1);
+    let mut c2 = at(window, 2);
+    let mut cursor: u32 = 0;
+
+    for i in 0..N {
+        let owned = (i >= own_start) & (i < own_end);
+        let could = owned & could_label(prev, c0, c1, c2);
+        let cued = probes[if cursor < DEST_MAX_PROBES { cursor } else { 0 }];
+        assert(
+            could == ((cursor < m) & (cued == i)),
+            "signed body holds more payout labels than the scan admits",
+        );
+        cursor += could as u32;
+
+        prev = c0;
+        c0 = c1;
+        c1 = c2;
+        c2 = at(window, i + 3);
+    }
+    assert(cursor == m, "signed body holds more payout labels than the scan admits");
+
+    let mut state = DEST_NONE;
+    for j in 0..DEST_MAX_PROBES {
+        let live = j < m;
+        let start = if live { probes[j] } else { 0 };
+        let mut reach: [u8; DEST_REACH] = [0; DEST_REACH];
+        for k in 0..DEST_REACH {
+            reach[k] = at(window, start + k);
+        }
+        let reading = read_at(reach);
+        state = merge(state, if live { reading } else { DEST_NONE });
+    }
+    state
+}
+
+unconstrained fn probe_hint<let N: u32>(
+    window: [u8; N],
+    own_start: u32,
+    own_end: u32,
+) -> BoundedVec<u32, DEST_MAX_PROBES> {
+    let mut out: BoundedVec<u32, DEST_MAX_PROBES> = BoundedVec::new();
+    for i in 0..N {
+        let owned = (i >= own_start) & (i < own_end);
+        let could = owned
+            & could_label(back(window, i), at(window, i), at(window, i + 1), at(window, i + 2));
+        if could & (out.len() < DEST_MAX_PROBES) {
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// What one label start says, or `DEST_NONE` when the bytes after it are not a destination.
+///
+/// Every slot is read: the same word opens an IBAN on a European invoice and eight digits on a
+/// British one, and each parser rejects the other's value rather than either label having to guess.
+fn read_at(w: [u8; DEST_REACH]) -> DestState {
+    let iban_label = word_at(w, 0, "iban".as_bytes());
+    let account_label = word_at(w, 0, "account".as_bytes());
+    let acct_label = word_at(w, 0, "acct".as_bytes());
+    let acc_label = word_at(w, 0, "acc".as_bytes());
+    let a_c_label = word_at(w, 0, "a/c".as_bytes());
+    let (sort_label, sort_label_end) = sort_label_end(w);
+
+    let (iban_named, iban_end) = if iban_label {
+        (true, 4)
+    } else if account_label {
+        (true, 7)
+    } else {
+        (false, 0)
+    };
+    // The longest of the account alternation, which is the one the reference's ordering reaches.
+    let (number_named, number_end) = if account_label {
+        (true, 7)
+    } else if acct_label {
+        (true, 4)
+    } else if acc_label {
+        (true, 3)
+    } else if a_c_label {
+        (true, 3)
+    } else {
+        (false, 0)
+    };
+
+    let (iban_gap, iban_value) = value_start(w, iban_end, !iban_label);
+    let (number_gap, number_value) = value_start(w, number_end, true);
+    let (sort_gap, sort_value) = value_start(w, sort_label_end, false);
+
+    DestState {
+        iban: if iban_named & iban_gap { read_iban(w, iban_value) } else { 0 },
+        iban_split: false,
+        sort: if sort_label & sort_gap { read_sort(w, sort_value) } else { 0 },
+        sort_split: false,
+        account: if number_named & number_gap { read_account(w, number_value) } else { 0 },
+        account_split: false,
+    }
+}
+
+/// `sort[ \t]*code`, and where it ends.
+fn sort_label_end(w: [u8; DEST_REACH]) -> (bool, u32) {
+    let head = word_at(w, 0, "sort".as_bytes());
+    let mut q: u32 = 4;
+    for _ in 0..SORT_GAP_MAX {
+        q = if is_blank(at(w, q)) { q + 1 } else { q };
+    }
+    (head & word_at(w, q, "code".as_bytes()), q + 4)
+}
+
+/// Where a label's value begins, and whether anything separated the two.
+///
+/// The reference introduces a value with a colon, an equals sign or a run of blanks, and admits an
+/// optional `number`/`no`/`no.`/`#` in front of that. Something has to be there: `quoting your
+/// account number in the reference` introduces nothing.
+fn value_start(w: [u8; DEST_REACH], label_end: u32, trailing: bool) -> (bool, u32) {
+    let mut q = label_end;
+    for _ in 0..TRAIL_GAP_MAX {
+        q = if is_blank(at(w, q)) { q + 1 } else { q };
+    }
+    let after_word = if word_at(w, q, "number".as_bytes()) {
+        q + 6
+    } else if word_at(w, q, "no.".as_bytes()) {
+        q + 3
+    } else if word_at(w, q, "no".as_bytes()) {
+        q + 2
+    } else if at(w, q) == 35 {
+        q + 1
+    } else {
+        label_end
+    };
+
+    let mut p = if trailing { after_word } else { label_end };
+    let mut taken: u32 = 0;
+    for _ in 0..GAP_MAX {
+        let c = at(w, p);
+        let gap = is_blank(c) | (c == 58) | (c == 61);
+        p = if gap { p + 1 } else { p };
+        taken = if gap { taken + 1 } else { taken };
+    }
+    (taken != 0, p)
+}
+
+/// The IBAN at the head of the run beginning at `v`, as `iban_hash`, or zero.
+///
+/// `ibanPrefix`'s packing: the run's blanks and hyphens are dropped and its letters upper-cased,
+/// and the country's own length then says where the number ends.
+fn read_iban(w: [u8; DEST_REACH], v: u32) -> Field {
+    let mut chars: [u8; IBAN_MAX_LEN] = [0; IBAN_MAX_LEN];
+    let mut count: u32 = 0;
+    // The reference's value class opens on `[A-Z0-9]`, so a run led by a separator is no run.
+    let mut ended = !is_alnum(at(w, v));
+
+    for k in 0..IBAN_RAW_MAX {
+        let c = at(w, v + k);
+        let keep = is_alnum(c);
+        ended = ended | !(keep | is_blank(c) | (c == 45));
+        let take = keep & !ended & (count < IBAN_MAX_LEN);
+        let slot = if take { count } else { 0 };
+        let held = chars[slot];
+        chars[slot] = if take { upper(c) } else { held };
+        count = if take { count + 1 } else { count };
+    }
+
+    iban_of(chars, count)
+}
+
+/// `\d{2}[ \t-]?\d{2}[ \t-]?\d{2}(?!\d)`, hyphenated the way it is printed and checked.
+fn read_sort(w: [u8; DEST_REACH], v: u32) -> Field {
+    let a0 = at(w, v);
+    let a1 = at(w, v + 1);
+    let mut p = v + 2;
+    p = if separated(at(w, p)) { p + 1 } else { p };
+    let b0 = at(w, p);
+    let b1 = at(w, p + 1);
+    let mut q = p + 2;
+    q = if separated(at(w, q)) { q + 1 } else { q };
+    let c0 = at(w, q);
+    let c1 = at(w, q + 1);
+
+    let ok = is_digit(a0)
+        & is_digit(a1)
+        & is_digit(b0)
+        & is_digit(b1)
+        & is_digit(c0)
+        & is_digit(c1)
+        & !is_digit(at(w, q + 2));
+
+    let text: [u8; UK_SORT_LEN] = [a0, a1, 45, b0, b1, 45, c0, c1];
+    if ok {
+        pack_le(text)[0]
+    } else {
+        0
+    }
+}
+
+fn separated(c: u8) -> bool {
+    is_blank(c) | (c == 45)
+}
+
+/// `\d{6,8}(?!\d)`, padded to eight the way the banks pad it.
+fn read_account(w: [u8; DEST_REACH], v: u32) -> Field {
+    let mut run: u32 = 0;
+    let mut ended = false;
+    for k in 0..(UK_ACCOUNT_LEN + 1) {
+        ended = ended | !is_digit(at(w, v + k));
+        run = if ended { run } else { run + 1 };
+    }
+    let ok = (run >= 6) & (run <= UK_ACCOUNT_LEN);
+
+    let pad = UK_ACCOUNT_LEN - (if ok { run } else { UK_ACCOUNT_LEN });
+    let mut text: [u8; UK_ACCOUNT_LEN] = [48; UK_ACCOUNT_LEN];
+    for k in 0..UK_ACCOUNT_LEN {
+        let inside = k < run;
+        let slot = if inside { pad + k } else { 0 };
+        let held = text[slot];
+        text[slot] = if inside { at(w, v + k) } else { held };
+    }
+
+    if ok {
+        pack_le(text)[0]
+    } else {
+        0
+    }
+}
+
+fn word_at<let W: u32>(w: [u8; DEST_REACH], from: u32, word: [u8; W]) -> bool {
+    let mut ok = true;
+    for j in 0..W {
+        ok = ok & (lower(at(w, from + j)) == word[j]);
+    }
+    ok
+}
+
+/// `window[i]`, zero past either end. The scan's own bound is what keeps a read inside the bytes
+/// the signature covers; off the end the monolithic body reads zero, and so does this.
+fn at<let N: u32>(window: [u8; N], i: u32) -> u8 {
+    let inside = i < N;
+    let v = window[if inside { i } else { 0 }];
+    if inside {
+        v
+    } else {
+        0
+    }
+}
+
+fn back<let N: u32>(window: [u8; N], i: u32) -> u8 {
+    let inside = i != 0;
+    let v = window[if inside { i - 1 } else { 0 }];
+    if inside {
+        v
+    } else {
+        0
+    }
+}

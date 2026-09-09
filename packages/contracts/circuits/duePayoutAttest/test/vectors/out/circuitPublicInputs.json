@@ -1,5 +1,5 @@
 {
-  "note": "Emitted by `aztec-nargo execute` on test/vectors/Prover.toml. A real circuit run, not a restated constant.",
+  "note": "Emitted by `nargo execute` on the Prover.toml that test/vectors/generate.ts writes. A real circuit run over a crypto-funded body carrying two addresses, not a restated constant.",
   "dueKeyHash": "0x0f48d332083f0d5505d3c2ba8619f035822e3be2b159dfcbb9ecf00c306f3f62",
   "ibanHash": "0x25e702fbabdc50820331db210dec66c390a1cc68aef59ac9164517b053cb4945",
   "addressLength": 42,

@@ -20,6 +20,14 @@
 //! byte of a value must be ASCII alphanumeric, so a `\"` escape cannot move the closing quote - a
 //! backslash is not in the charset.
 //!
+//! The funding address needs more than a key, because a crypto-funded transfer carries two of
+//! them: `data.source.details.address` is the payer's own wallet and `data.transferInstructions
+//! .details.address` is the address that funds this one transfer. Both spell `"address":"`, so the
+//! uniqueness rule alone can only refuse. The key here is therefore the whole path down from
+//! `transferInstructions`, which occurs once, and the prover has no more freedom than before: a
+//! path literal cannot be forged inside a string value, because a `"` inside one is written `\"`
+//! and the backslash breaks the match.
+//!
 //! `"amount"` and `"id"` occur more than once in a DUE event, so neither the amount nor the
 //! transfer id can be read this way. They are not proven here; the service checks them.
 //!
@@ -34,12 +42,18 @@
 
 use bignum::bignum::BigNum;
 use ed25519::{compress, ed25519_verify};
-use edwards_bignum::ScalarField;
 use edwards_bignum::ed25519::Ed25519;
+use edwards_bignum::ScalarField;
 use poseidon::poseidon2::Poseidon2;
 
-/// The longest webhook body this proves over. A real DUE transfer event minifies to ~900 bytes.
-pub global BODY_MAX_LEN: u32 = 1024;
+/// The longest webhook body this proves over.
+///
+/// A delivered `transfer.status_changed` event runs to 1130 bytes on the fiat path and about 1050
+/// on the crypto one, measured on real deliveries in
+/// `packages/backend/invoice-scanner/test/fixtures/due/deliveredEvents.json`. The headroom above
+/// that is for the free-text fields a supplier controls - the SEPA remittance line, the company
+/// name carried twice - which a real invoice fills far more than a sandbox one does.
+pub global BODY_MAX_LEN: u32 = 2048;
 
 /// Bounds shared with the service. Widening one changes the verifying key.
 pub global IBAN_MAX_LEN: u32 = 34;
@@ -60,8 +74,35 @@ global QUOTE: u8 = 0x22;
 
 /// `"IBAN":"`, opening quote included so the key cannot match the tail of a longer name.
 global IBAN_KEY: [u8; 8] = [0x22, 0x49, 0x42, 0x41, 0x4e, 0x22, 0x3a, 0x22];
-/// `"address":"`, which for the same reason does not match inside `"bankAddress":"`.
-global ADDRESS_KEY: [u8; 11] = [0x22, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x22, 0x3a, 0x22];
+
+/// `"transferInstructions":{"details":{"address":"`, the path down to the funding address.
+///
+/// The bare `"address":"` names the payer's own wallet as readily as the funding one. The path
+/// names only the second, and it stays a single literal because DUE serialises a `details` object
+/// with its keys in byte order, so `address` opens one.
+global INSTRUCTION_ADDRESS_KEY: [u8; 46] = [
+    0x22, 0x74, 0x72, 0x61, 0x6e, 0x73, 0x66, 0x65, 0x72, 0x49, 0x6e, 0x73, 0x74, 0x72, 0x75, 0x63,
+    0x74, 0x69, 0x6f, 0x6e, 0x73, 0x22, 0x3a, 0x7b, 0x22, 0x64, 0x65, 0x74, 0x61, 0x69, 0x6c, 0x73,
+    0x22, 0x3a, 0x7b, 0x22, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x22, 0x3a, 0x22,
+];
+
+/// `"kind":"disposable_account"`.
+///
+/// DUE issues a disposable account per transfer, which is what makes `deposit_address_hash` a
+/// replay bound. Under any other kind the address is one DUE keeps, and nullifying it would burn
+/// an account rather than a transfer.
+global DISPOSABLE_KIND: [u8; 27] = [
+    0x22, 0x6b, 0x69, 0x6e, 0x64, 0x22, 0x3a, 0x22, 0x64, 0x69, 0x73, 0x70, 0x6f, 0x73, 0x61, 0x62,
+    0x6c, 0x65, 0x5f, 0x61, 0x63, 0x63, 0x6f, 0x75, 0x6e, 0x74, 0x22,
+];
+
+/// How far past the path key the kind may sit and still be inside the same instruction object.
+///
+/// A body with two instruction objects, one holding the address and the other the kind, would
+/// otherwise satisfy both scans. The span is the object's own width - the path key, a bounded
+/// address, and the `schema` beside it - and not the body's, which is what makes it a containment
+/// check without a brace matcher.
+global INSTRUCTIONS_SPAN: u32 = 160;
 
 /// `0x`, the prefix an EVM funding address must carry once lowercased.
 global ZERO: u8 = 0x30;
@@ -96,10 +137,19 @@ fn main(
         "webhook signature did not verify",
     );
 
-    let (iban, iban_len) = sole_value::<8, IBAN_MAX_LEN>(body, IBAN_KEY);
+    let (iban, iban_len) =
+        sole_value::<8, IBAN_MAX_LEN, _>(body, IBAN_KEY, "the body does not name exactly one IBAN");
     let iban_fields: [Field; IBAN_FIELDS] = pack_le(iban);
 
-    let (raw_address, address_len) = sole_value::<11, ADDRESS_MAX_LEN>(body, ADDRESS_KEY);
+    let address_at = sole_offset(
+        body,
+        INSTRUCTION_ADDRESS_KEY,
+        "the body does not name exactly one funding address",
+    );
+    let (raw_address, address_len) =
+        value_at::<ADDRESS_MAX_LEN>(body, address_at + INSTRUCTION_ADDRESS_KEY.len());
+    assert_disposable(body, address_at);
+
     let mut address_bytes = raw_address;
     for i in 0..ADDRESS_MAX_LEN {
         address_bytes[i] = to_lower(raw_address[i]);
@@ -138,8 +188,26 @@ fn hash_key(pubkey: Ed25519) -> Field {
     Poseidon2::hash([SEP_KEY, fields[0], fields[1]], 1 + KEY_FIELDS)
 }
 
+/// That the address just read funds one transfer rather than sitting in an account DUE keeps.
+fn assert_disposable(body: BoundedVec<u8, BODY_MAX_LEN>, address_at: u32) {
+    let kind_at = sole_offset(
+        body,
+        DISPOSABLE_KIND,
+        "the body does not name exactly one disposable account",
+    );
+    assert(kind_at > address_at, "the funding address is not under the disposable account");
+    assert(
+        kind_at < address_at + INSTRUCTIONS_SPAN,
+        "the funding address is not under the disposable account",
+    );
+}
+
 /// Where `key` occurs, when it occurs exactly once. Two occurrences would let the prover choose.
-fn sole_offset<let K: u32>(body: BoundedVec<u8, BODY_MAX_LEN>, key: [u8; K]) -> u32 {
+fn sole_offset<let K: u32, let M: u32>(
+    body: BoundedVec<u8, BODY_MAX_LEN>,
+    key: [u8; K],
+    refusal: str<M>,
+) -> u32 {
     let len = body.len();
     let mut count = 0;
     let mut at = 0;
@@ -160,19 +228,24 @@ fn sole_offset<let K: u32>(body: BoundedVec<u8, BODY_MAX_LEN>, key: [u8; K]) -> 
         }
     }
 
-    assert(count == 1, "key does not occur exactly once in the signed body");
+    assert(count == 1, refusal);
     at
 }
 
-/// The bytes between `key` and the next quote, and how many there are.
+/// The value under `key`, when `key` occurs exactly once.
+fn sole_value<let K: u32, let MAX: u32, let M: u32>(
+    body: BoundedVec<u8, BODY_MAX_LEN>,
+    key: [u8; K],
+    refusal: str<M>,
+) -> ([u8; MAX], u32) {
+    value_at(body, sole_offset(body, key, refusal) + K)
+}
+
+/// The bytes from `at` up to the next quote, and how many there are.
 ///
 /// Every byte is ASCII alphanumeric. That is what makes the closing quote the real end of the
 /// value: a backslash cannot appear, so no escape can carry a quote into the middle of one.
-fn sole_value<let K: u32, let MAX: u32>(
-    body: BoundedVec<u8, BODY_MAX_LEN>,
-    key: [u8; K],
-) -> ([u8; MAX], u32) {
-    let at = sole_offset(body, key) + K;
+fn value_at<let MAX: u32>(body: BoundedVec<u8, BODY_MAX_LEN>, at: u32) -> ([u8; MAX], u32) {
     let len = body.len();
 
     let mut bytes: [u8; MAX] = [0; MAX];

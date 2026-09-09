@@ -10,8 +10,8 @@
  *
  * The load-bearing thing it settles: DUE's published example event omits `transferInstructions`,
  * and the whole payout design needs it, because that is where the funding address lives. It is
- * there. The design holds. Two constants around it do not yet fit real traffic, and the cases at
- * the bottom pin both so they cannot be forgotten.
+ * there. The design holds. The cases at the bottom are the two places real traffic contradicted a
+ * constant, kept as the shape of a delivered event rather than as a note about a past bound.
  */
 
 import { readFileSync } from "node:fs"
@@ -24,11 +24,14 @@ import {
   ADDRESS_KEY,
   BODY_MAX_LEN,
   DISPOSABLE_ACCOUNT,
+  DISPOSABLE_KIND,
   DUE_SIGNATURE_HEADER,
   DueAttestationRefused,
   IBAN_KEY,
+  INSTRUCTION_ADDRESS_KEY,
   TRANSFER_EVENT,
   dueKeyHash,
+  readDueFields,
   verifyDueAttestation,
   verifyDueWebhook,
 } from "../src/pay/dueAttestation.js"
@@ -77,14 +80,16 @@ const funded = captured.cryptoTransfers.reduce((a, b) =>
 )
 
 /**
- * What DUE would sign for a transfer, measured rather than guessed: the envelope cost comes from a
- * real delivery, and `breakdown` is dropped because no delivered event carries it.
+ * What DUE would sign for a transfer, measured rather than guessed: the envelope comes from a real
+ * delivery, and `breakdown` is dropped because no delivered event carries it.
+ *
+ * The bytes are unsigned, so nothing here calls `verifyDueAttestation`. What they are good for is
+ * the part of the rule that reads a body: key counts, and which of two addresses the path finds.
  */
-function deliveredBodyBytes(transfer: CryptoTransfer): number {
+function deliveredBody(transfer: CryptoTransfer): string {
   const { breakdown: _dropped, ...data } = transfer
-  const envelope = Buffer.byteLength(settled.rawBody, "utf8")
-  const carried = Buffer.byteLength(JSON.stringify(JSON.parse(settled.rawBody).data), "utf8")
-  return envelope - carried + Buffer.byteLength(JSON.stringify(data), "utf8")
+  const envelope = JSON.parse(settled.rawBody)
+  return JSON.stringify({ ...envelope, data })
 }
 
 const refusalOf = (fn: () => unknown) => {
@@ -162,7 +167,7 @@ describe("what the delivered body carries", () => {
   })
 
   it("puts the funding address under transferInstructions once one is issued", () => {
-    const body = JSON.stringify({ type: TRANSFER_EVENT, data: funded })
+    const body = deliveredBody(funded)
     expect(funded.transferInstructions.kind).toBe(DISPOSABLE_ACCOUNT)
     expect(funded.transferInstructions.details?.address).toMatch(/^0x[0-9a-fA-F]{40}$/)
     // The payee's account is still the only IBAN, so the uniqueness rule still reads it.
@@ -171,10 +176,37 @@ describe("what the delivered body carries", () => {
   })
 })
 
-describe("where real traffic does not fit the constants", () => {
-  // Both cases fail the moment someone widens the bound or narrows the key, which is the point.
-  it("runs past the length the circuit proves over", () => {
-    expect(Buffer.byteLength(settled.rawBody, "utf8")).toBeGreaterThan(BODY_MAX_LEN)
+describe("what the constants have to cover", () => {
+  // Both cases fail the moment someone narrows a bound back, which is the point.
+  it("fits inside the length the circuit proves over, on both funding paths", () => {
+    expect(Buffer.byteLength(settled.rawBody, "utf8")).toBeLessThanOrEqual(BODY_MAX_LEN)
+    for (const transfer of captured.cryptoTransfers) {
+      expect(Buffer.byteLength(deliveredBody(transfer), "utf8")).toBeLessThanOrEqual(BODY_MAX_LEN)
+    }
+  })
+
+  it("carries two address keys, which is why the funding one is read by path", () => {
+    // The payer's wallet sits at source.details.address, the funding address at
+    // transferInstructions.details.address. Both answer ADDRESS_KEY; only one answers the path.
+    const body = deliveredBody(funded)
+    expect(funded.source.details?.address).toMatch(/^0x[0-9a-fA-F]{40}$/)
+    expect(funded.source.details?.address).not.toBe(funded.transferInstructions.details?.address)
+    expect(occurrences(body, ADDRESS_KEY)).toBe(2)
+    expect(occurrences(body, INSTRUCTION_ADDRESS_KEY)).toBe(1)
+    expect(occurrences(body, DISPOSABLE_KIND)).toBe(1)
+  })
+
+  it("reads the funding address and not the payer's own wallet", () => {
+    for (const transfer of captured.cryptoTransfers) {
+      const read = readDueFields(deliveredBody(transfer))
+      expect(read.address).toBe(transfer.transferInstructions.details?.address)
+      expect(read.address).not.toBe(transfer.source.details?.address)
+      expect(read.iban).toBe(transfer.destination.details?.IBAN)
+    }
+  })
+
+  it("refuses a fiat-funded transfer, which has no per-transfer address to pin", () => {
+    // Every captured delivery is fiat-funded. The refusal is the shape of the transfer, not a bound.
     expect(
       refusalOf(() =>
         verifyDueAttestation({
@@ -183,19 +215,6 @@ describe("where real traffic does not fit the constants", () => {
           iban: captured.recipientIban,
         }),
       ),
-    ).toBe("webhook is over the provable length")
-  })
-
-  it("runs past it on the crypto path too, once the payee has a full company name", () => {
-    expect(deliveredBodyBytes(funded)).toBeGreaterThan(BODY_MAX_LEN)
-  })
-
-  it("carries a second address key, so the key alone cannot pick the funding one", () => {
-    // The sender wallet sits at source.details.address, the funding address at
-    // transferInstructions.details.address. Both match ADDRESS_KEY, so the scan refuses.
-    const body = JSON.stringify({ type: TRANSFER_EVENT, data: funded })
-    expect(funded.source.details?.address).toMatch(/^0x[0-9a-fA-F]{40}$/)
-    expect(occurrences(body, ADDRESS_KEY)).toBe(2)
-    expect(funded.source.details?.address).not.toBe(funded.transferInstructions.details?.address)
+    ).toBe("webhook carries no funding address")
   })
 })

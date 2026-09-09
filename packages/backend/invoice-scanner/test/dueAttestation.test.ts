@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest"
 import { toFieldHex, type FieldHex } from "../src/pay/fields.js"
 import { depositAddressHash, ibanHash } from "../src/pay/payoutAttestation.js"
 import {
+  ADDRESS_KEY,
   BODY_MAX_LEN,
   DueAttestationRefused,
   checkDueTransfer,
@@ -168,8 +169,21 @@ describe("reading a field out of the signed bytes", () => {
   })
 
   it("refuses a transfer with no funding address to pin", () => {
-    expect(refusalOf(() => attest("no funding address"))).toBe(
-      "webhook carries no funding address",
+    expect(refusalOf(() => attest("no funding address"))).toBe("webhook carries no funding address")
+  })
+
+  it("reads the funding address past the payer's own wallet", () => {
+    // A crypto-funded transfer answers `"address":"` twice and the path once, which is the whole
+    // reason the path exists: the first answer is the payer's wallet.
+    const { body } = vector("valid")
+    expect(body.split(ADDRESS_KEY).length - 1).toBe(2)
+    expect(attest("valid").publicInputs.depositAddress).toBe(expected.address)
+  })
+
+  it("refuses an address DUE keeps rather than issues per transfer", () => {
+    // Nullifying a treasury address would burn the account instead of the transfer.
+    expect(refusalOf(() => attest("an address DUE keeps"))).toBe(
+      "webhook funds no disposable account",
     )
   })
 

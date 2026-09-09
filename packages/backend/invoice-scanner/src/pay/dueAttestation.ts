@@ -31,6 +31,15 @@
  * match for `"address":`, and each value is charset-checked, so a `\"` escape cannot smuggle a
  * quote into the middle of one.
  *
+ * The funding address takes a path rather than a key, because a crypto-funded transfer carries two
+ * addresses: `data.source.details.address` is the payer's own wallet and
+ * `data.transferInstructions.details.address` funds this one transfer. A rule keyed on
+ * `"address":` alone finds both and can only refuse, which is what kept the crypto path unprovable.
+ * The path is one literal because DUE serialises a `details` object with its keys in byte order,
+ * and it cannot be forged inside a string value: a `"` written into one is `\"`, and the backslash
+ * breaks the match. `"kind":"disposable_account"` beside it is what says the address is issued per
+ * transfer, which is the claim `depositAddressHash` makes when the escrow nullifies it.
+ *
  * The functions below scan the raw bytes for the same reason, rather than calling `JSON.parse`. A
  * parser would accept a body with two IBANs that the circuit rejects, and the two sides would
  * disagree about what is provable. `JSON.parse` is used only for the reported metadata, which is
@@ -65,8 +74,14 @@ import {
 } from "./fields.js"
 import { ADDRESS_MAX_LEN, IBAN_MAX_LEN, depositAddressHash, ibanHash } from "./payoutAttestation.js"
 
-/** Bounds pinned to the circuit. Widening one changes the circuit's size and its verifying key. */
-export const BODY_MAX_LEN = 1024
+/**
+ * Bounds pinned to the circuit. Widening one changes the circuit's size and its verifying key.
+ *
+ * A delivered `transfer.status_changed` event runs to 1130 bytes on the fiat path and about 1050
+ * on the crypto one, measured on the real deliveries in `test/fixtures/due/deliveredEvents.json`.
+ * The headroom above that is for the free-text fields a supplier controls.
+ */
+export const BODY_MAX_LEN = 2048
 
 /** Raw Ed25519 public keys are 32 bytes; the PEM is a DER wrapper around exactly those. */
 export const PUBLIC_KEY_BYTES = 32
@@ -76,13 +91,24 @@ const SEP_KEY = domainSeparator("eip/due/key")
 
 /** The keys the circuit scans for, opening quote included so `bankAddress` is not an `address`. */
 export const IBAN_KEY = '"IBAN":"'
+
+/** Not a rule on its own: a crypto-funded transfer answers it twice. It opens the path below. */
 export const ADDRESS_KEY = '"address":"'
+
+/** The path down to the funding address, which is the one occurrence there is. */
+export const INSTRUCTION_ADDRESS_KEY = `"transferInstructions":{"details":{${ADDRESS_KEY}`
+
+/** How far past the path key the kind may sit and still be inside the same instruction object. */
+export const INSTRUCTIONS_SPAN = 160
 
 export const DUE_SIGNATURE_HEADER = "x-webhook-signature"
 
 /** The event type that carries a transfer, and the instruction kind that carries a funding address. */
 export const TRANSFER_EVENT = "transfer.status_changed"
 export const DISPOSABLE_ACCOUNT = "disposable_account"
+
+/** The kind, as the circuit scans for it. Under any other kind the address is one DUE keeps. */
+export const DISPOSABLE_KIND = `"kind":"${DISPOSABLE_ACCOUNT}"`
 
 /** The event as DUE delivered it: the bytes, and the hex signature over exactly those bytes. */
 export interface SignedDueWebhook {
@@ -120,9 +146,8 @@ export interface DueTransferSide {
   label?: string
   memo?: string
   /**
-   * The account this side names. A crypto side carries `address` - the sender's own wallet, not a
-   * funding address - so a body can hold two `"address":` keys and `ADDRESS_KEY` alone cannot pick
-   * out the one under `transferInstructions`.
+   * The account this side names. A crypto side carries `address`, the payer's own wallet, which is
+   * the second `"address":` key in a body and the reason the funding address is read by path.
    */
   details?: { schema?: string; IBAN?: string; address?: string }
 }
@@ -134,6 +159,7 @@ export type DueAttestationRefusal =
   | "webhook carries more than one IBAN"
   | "webhook carries no funding address"
   | "webhook carries more than one funding address"
+  | "webhook funds no disposable account"
   | "webhook names another account"
 
 export class DueAttestationRefused extends Error {
@@ -233,19 +259,13 @@ export function verifyDueWebhook(args: {
   }
 }
 
-/**
- * The one value under `key`, or a refusal. Exactly one occurrence, ending at the closing quote,
- * every byte of the value in `charset`. The charset is what stops a `\"` escape from moving the
- * closing quote: a backslash is in no charset here.
- */
-function soleValue(
+/** Where `key` occurs, when it occurs exactly once. Two occurrences would let the prover choose. */
+function soleOffset(
   body: string,
   key: string,
-  charset: RegExp,
-  maxLen: number,
   absent: DueAttestationRefusal,
   repeated: DueAttestationRefusal,
-): string {
+): number {
   let count = 0
   let at = -1
   for (let i = body.indexOf(key); i !== -1; i = body.indexOf(key, i + 1)) {
@@ -254,11 +274,24 @@ function soleValue(
   }
   if (count === 0) throw new DueAttestationRefused(absent)
   if (count > 1) throw new DueAttestationRefused(repeated, `${count} occurrences`)
+  return at
+}
 
-  const start = at + key.length
-  const end = body.indexOf('"', start)
+/**
+ * The value starting at `at`, ending at the closing quote, every byte of it in `charset`. The
+ * charset is what stops a `\"` escape from moving the closing quote: a backslash is in no charset
+ * here.
+ */
+function valueAt(
+  body: string,
+  at: number,
+  charset: RegExp,
+  maxLen: number,
+  absent: DueAttestationRefusal,
+): string {
+  const end = body.indexOf('"', at)
   if (end === -1) throw new DueAttestationRefused(absent, "value is unterminated")
-  const value = body.slice(start, end)
+  const value = body.slice(at, end)
   if (value.length === 0 || value.length > maxLen || !charset.test(value)) {
     throw new DueAttestationRefused(absent, `value is not readable: ${JSON.stringify(value)}`)
   }
@@ -288,26 +321,10 @@ export function verifyDueAttestation(input: DueAttestationInput): DueAttestation
     throw new DueAttestationRefused("webhook signature did not verify")
   }
 
-  const signedIban = soleValue(
-    body,
-    IBAN_KEY,
-    /^[0-9A-Za-z]+$/,
-    IBAN_MAX_LEN,
-    "webhook carries no IBAN",
-    "webhook carries more than one IBAN",
-  )
+  const { iban: signedIban, address } = readDueFields(body)
   if (signedIban.toUpperCase() !== input.iban.toUpperCase()) {
     throw new DueAttestationRefused("webhook names another account", signedIban)
   }
-
-  const address = soleValue(
-    body,
-    ADDRESS_KEY,
-    /^0[xX][0-9a-fA-F]+$/,
-    ADDRESS_MAX_LEN,
-    "webhook carries no funding address",
-    "webhook carries more than one funding address",
-  )
 
   return {
     signed: input.webhook,
@@ -319,6 +336,51 @@ export function verifyDueAttestation(input: DueAttestationInput): DueAttestation
       depositAddressHash: depositAddressHash(address),
     },
   }
+}
+
+/** The two values the circuit reads out of a body. Separate from the signature, so a body that was
+ * never signed can still be checked against the rule. */
+export function readDueFields(body: string): { iban: string; address: string } {
+  const iban = valueAt(
+    body,
+    soleOffset(body, IBAN_KEY, "webhook carries no IBAN", "webhook carries more than one IBAN") +
+      IBAN_KEY.length,
+    /^[0-9A-Za-z]+$/,
+    IBAN_MAX_LEN,
+    "webhook carries no IBAN",
+  )
+
+  const addressAt = soleOffset(
+    body,
+    INSTRUCTION_ADDRESS_KEY,
+    "webhook carries no funding address",
+    "webhook carries more than one funding address",
+  )
+  const address = valueAt(
+    body,
+    addressAt + INSTRUCTION_ADDRESS_KEY.length,
+    /^0[xX][0-9a-fA-F]+$/,
+    ADDRESS_MAX_LEN,
+    "webhook carries no funding address",
+  )
+
+  // The address is a replay bound only while DUE issues one per transfer. The span is the
+  // instruction object's own width, so a kind belonging to some other object does not answer for
+  // this one.
+  const kindAt = soleOffset(
+    body,
+    DISPOSABLE_KIND,
+    "webhook funds no disposable account",
+    "webhook funds no disposable account",
+  )
+  if (kindAt <= addressAt || kindAt >= addressAt + INSTRUCTIONS_SPAN) {
+    throw new DueAttestationRefused(
+      "webhook funds no disposable account",
+      `kind is ${kindAt - addressAt} bytes from the funding address`,
+    )
+  }
+
+  return { iban, address }
 }
 
 /** Parsed, not proven. Never read this to decide where money goes. */

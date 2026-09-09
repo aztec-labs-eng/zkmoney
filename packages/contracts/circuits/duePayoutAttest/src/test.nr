@@ -2,10 +2,39 @@
 //! tested on their own here and the full statement is tested against real signed vectors from
 //! `packages/backend/invoice-scanner/test/dueAttestation.test.ts`.
 
-use super::{BODY_MAX_LEN, IBAN_MAX_LEN, ADDRESS_MAX_LEN, sole_offset, sole_value, pack_le, to_lower};
+use super::{
+    ADDRESS_MAX_LEN, assert_disposable, BODY_MAX_LEN, IBAN_MAX_LEN, INSTRUCTION_ADDRESS_KEY,
+    pack_le, sole_offset, sole_value, to_lower, value_at,
+};
 
 global IBAN_KEY: [u8; 8] = [0x22, 0x49, 0x42, 0x41, 0x4e, 0x22, 0x3a, 0x22];
+global IBAN_REFUSAL: str<39> = "the body does not name exactly one IBAN";
 global ADDRESS_KEY: [u8; 11] = [0x22, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x22, 0x3a, 0x22];
+
+/// The instruction block DUE serialises for a crypto-funded transfer, and the payer's own wallet
+/// above it. Both spell `"address":"`, which is the whole reason the key is a path.
+fn two_addresses<let N: u32>(instructions: [u8; N]) -> BoundedVec<u8, BODY_MAX_LEN> {
+    let mut vec: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+    vec.extend_from_array(
+        "{\"source\":{\"details\":{\"address\":\"0xdeadBeef00000000000000000000000000000001\",\"schema\":\"evm\"}},"
+            .as_bytes(),
+    );
+    vec.extend_from_array(instructions);
+    vec.extend_from_array("}".as_bytes());
+    vec
+}
+
+global FUNDING: [u8; 134] = "\"transferInstructions\":{\"details\":{\"address\":\"0x497aCEa602Ef2C0f80a229F963a2335fA4A6AAbF\",\"schema\":\"evm\"},\"kind\":\"disposable_account\"}"
+    .as_bytes();
+
+/// The refusal `main` passes, so a case here fails the way the statement does.
+fn address_offset(vec: BoundedVec<u8, BODY_MAX_LEN>) -> u32 {
+    sole_offset(
+        vec,
+        INSTRUCTION_ADDRESS_KEY,
+        "the body does not name exactly one funding address",
+    )
+}
 
 fn body<let N: u32>(bytes: [u8; N]) -> BoundedVec<u8, BODY_MAX_LEN> {
     let mut vec: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
@@ -26,9 +55,9 @@ fn text<let N: u32, let MAX: u32>(bytes: [u8; N]) -> [u8; MAX] {
 // in a real event, whose first byte is `{`, but losing it means the loop is off by one everywhere.
 fn finds_a_key_at_offset_zero() {
     let vec = body("\"IBAN\":\"DE89370400440532013000\"".as_bytes());
-    assert(sole_offset(vec, IBAN_KEY) == 0);
+    assert(sole_offset(vec, IBAN_KEY, IBAN_REFUSAL) == 0);
 
-    let (value, len) = sole_value::<8, IBAN_MAX_LEN>(vec, IBAN_KEY);
+    let (value, len) = sole_value::<8, IBAN_MAX_LEN, _>(vec, IBAN_KEY, IBAN_REFUSAL);
     assert(len == 22);
     assert(value == text("DE89370400440532013000".as_bytes()));
 }
@@ -36,16 +65,15 @@ fn finds_a_key_at_offset_zero() {
 #[test]
 fn finds_a_key_at_the_end_of_the_body() {
     let vec = body("{\"a\":1,\"IBAN\":\"GB33BUKB20201555555555\"}".as_bytes());
-    let (value, len) = sole_value::<8, IBAN_MAX_LEN>(vec, IBAN_KEY);
+    let (value, len) = sole_value::<8, IBAN_MAX_LEN, _>(vec, IBAN_KEY, IBAN_REFUSAL);
     assert(len == 22);
     assert(value == text("GB33BUKB20201555555555".as_bytes()));
 }
 
 #[test]
 fn reads_the_funding_address() {
-    let vec =
-        body("{\"details\":{\"schema\":\"evm\",\"address\":\"0x2Fdb8B341f6c26Ee\"}}".as_bytes());
-    let (value, len) = sole_value::<11, ADDRESS_MAX_LEN>(vec, ADDRESS_KEY);
+    let vec = body("{\"details\":{\"schema\":\"evm\",\"address\":\"0x2Fdb8B341f6c26Ee\"}}".as_bytes());
+    let (value, len) = sole_value::<11, ADDRESS_MAX_LEN, _>(vec, ADDRESS_KEY, "no sole address");
     assert(len == 18);
     assert(value == text("0x2Fdb8B341f6c26Ee".as_bytes()));
 }
@@ -57,21 +85,21 @@ fn does_not_match_inside_a_longer_name() {
     let vec = body(
         "{\"bankAddress\":\"Frankfurt\",\"address\":\"0xabc123\"}".as_bytes(),
     );
-    let (value, len) = sole_value::<11, ADDRESS_MAX_LEN>(vec, ADDRESS_KEY);
+    let (value, len) = sole_value::<11, ADDRESS_MAX_LEN, _>(vec, ADDRESS_KEY, "no sole address");
     assert(len == 8);
     assert(value == text("0xabc123".as_bytes()));
 }
 
-#[test(should_fail_with = "key does not occur exactly once in the signed body")]
+#[test(should_fail_with = "the body does not name exactly one IBAN")]
 fn refuses_a_second_occurrence() {
     let vec = body("{\"IBAN\":\"DE89\",\"x\":{\"IBAN\":\"FR14\"}}".as_bytes());
-    let _ = sole_value::<8, IBAN_MAX_LEN>(vec, IBAN_KEY);
+    let _ = sole_value::<8, IBAN_MAX_LEN, _>(vec, IBAN_KEY, IBAN_REFUSAL);
 }
 
-#[test(should_fail_with = "key does not occur exactly once in the signed body")]
+#[test(should_fail_with = "the body does not name exactly one IBAN")]
 fn refuses_a_missing_key() {
     let vec = body("{\"schema\":\"bank_us\"}".as_bytes());
-    let _ = sole_value::<8, IBAN_MAX_LEN>(vec, IBAN_KEY);
+    let _ = sole_value::<8, IBAN_MAX_LEN, _>(vec, IBAN_KEY, IBAN_REFUSAL);
 }
 
 #[test(should_fail_with = "value has a byte outside the charset")]
@@ -79,27 +107,31 @@ fn refuses_a_missing_key() {
 // alphanumeric, so the charset check is what closes that.
 fn refuses_an_escape_in_the_value() {
     let vec = body("{\"IBAN\":\"DE89\\\"evil\"}".as_bytes());
-    let _ = sole_value::<8, IBAN_MAX_LEN>(vec, IBAN_KEY);
+    let _ = sole_value::<8, IBAN_MAX_LEN, _>(vec, IBAN_KEY, IBAN_REFUSAL);
 }
 
 #[test(should_fail_with = "value is empty")]
 fn refuses_an_empty_value() {
     let vec = body("{\"IBAN\":\"\"}".as_bytes());
-    let _ = sole_value::<8, IBAN_MAX_LEN>(vec, IBAN_KEY);
+    let _ = sole_value::<8, IBAN_MAX_LEN, _>(vec, IBAN_KEY, IBAN_REFUSAL);
 }
 
 #[test(should_fail_with = "value is not terminated within its bound")]
 fn refuses_a_value_over_its_bound() {
     // 35 alphanumeric bytes with the bound at 34.
-    let vec = body("{\"IBAN\":\"AAAAAAAAAABBBBBBBBBBCCCCCCCCCCDDDDD\"}".as_bytes());
-    let _ = sole_value::<8, IBAN_MAX_LEN>(vec, IBAN_KEY);
+    let vec = body(
+        "{\"IBAN\":\"AAAAAAAAAABBBBBBBBBBCCCCCCCCCCDDDDD\"}".as_bytes(),
+    );
+    let _ = sole_value::<8, IBAN_MAX_LEN, _>(vec, IBAN_KEY, IBAN_REFUSAL);
 }
 
 #[test]
 // A value that exactly fills the bound still terminates, so the bound is usable to its last byte.
 fn accepts_a_value_that_fills_the_bound() {
-    let vec = body("{\"IBAN\":\"AAAAAAAAAABBBBBBBBBBCCCCCCCCCCDDDD\"}".as_bytes());
-    let (_, len) = sole_value::<8, IBAN_MAX_LEN>(vec, IBAN_KEY);
+    let vec = body(
+        "{\"IBAN\":\"AAAAAAAAAABBBBBBBBBBCCCCCCCCCCDDDD\"}".as_bytes(),
+    );
+    let (_, len) = sole_value::<8, IBAN_MAX_LEN, _>(vec, IBAN_KEY, IBAN_REFUSAL);
     assert(len == 34);
 }
 
@@ -126,4 +158,50 @@ fn lowercases_only_ascii_upper() {
     assert(to_lower(0x5a) == 0x7a);
     assert(to_lower(0x30) == 0x30);
     assert(to_lower(0x7a) == 0x7a);
+}
+
+#[test]
+// Two `"address":"` keys, one answer. The path key reads the funding address and walks past the
+// payer's own wallet, which is what the bare key could only refuse over.
+fn reads_the_funding_address_past_the_senders_own() {
+    let vec = two_addresses(FUNDING);
+    let at = address_offset(vec);
+    let (value, len) = value_at::<ADDRESS_MAX_LEN>(vec, at + INSTRUCTION_ADDRESS_KEY.len());
+    assert(len == 42);
+    assert(value == text("0x497aCEa602Ef2C0f80a229F963a2335fA4A6AAbF".as_bytes()));
+    assert_disposable(vec, at);
+}
+
+#[test(should_fail_with = "the body does not name exactly one disposable account")]
+// A kind DUE keeps an address under rather than issuing one per transfer. Nullifying that address
+// would burn the account, so the read is refused before it becomes a replay bound.
+fn refuses_an_address_under_another_kind() {
+    let vec = two_addresses(
+        "\"transferInstructions\":{\"details\":{\"address\":\"0x497aCEa602Ef2C0f80a229F963a2335fA4A6AAbF\",\"schema\":\"evm\"},\"kind\":\"treasury\"}"
+            .as_bytes(),
+    );
+    assert_disposable(vec, address_offset(vec));
+}
+
+#[test(should_fail_with = "the funding address is not under the disposable account")]
+// One object holds the address and another holds the kind. Both scans find their key exactly once,
+// and the pair still is not a disposable account.
+fn refuses_a_kind_outside_the_instruction_object() {
+    let mut vec: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+    vec.extend_from_array(
+        "{\"transferInstructions\":{\"details\":{\"address\":\"0x497aCEa602Ef2C0f80a229F963a2335fA4A6AAbF\",\"schema\":\"evm\"}},\"pad\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"other\":{\"kind\":\"disposable_account\"}}"
+            .as_bytes(),
+    );
+    assert_disposable(vec, address_offset(vec));
+}
+
+#[test(should_fail_with = "the body does not name exactly one funding address")]
+// The fiat path carries no funding address at all: `transferInstructions.details` holds a bank
+// account, so the path key matches nothing and there is nothing to pin.
+fn refuses_a_transfer_with_no_funding_address() {
+    let vec = two_addresses(
+        "\"transferInstructions\":{\"details\":{\"accountNumber\":\"000026346\",\"schema\":\"bank_uk\"},\"kind\":\"details\"}"
+            .as_bytes(),
+    );
+    let _ = address_offset(vec);
 }
