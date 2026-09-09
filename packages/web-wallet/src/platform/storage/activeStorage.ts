@@ -19,7 +19,7 @@ const MSK_KEY = "webwallet.msk"
 const SESSION_LOCK = "webwallet.session"
 const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 
-/** The whole tuple: the browser-wide forget removes it under the session lock. */
+/** The whole tuple, for a caller that has to treat the session as one thing. */
 export const SESSION_TUPLE_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY, MSK_KEY]
 
 const store = () => (typeof localStorage === "undefined" ? undefined : localStorage)
