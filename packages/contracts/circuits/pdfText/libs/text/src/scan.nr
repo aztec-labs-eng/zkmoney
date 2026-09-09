@@ -905,7 +905,7 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
         );
         if hit.found {
             s.font = hit.slot;
-            s.font_width = table.fonts[hit.slot].width;
+            s.font_width = hit.width;
         }
         s.size_fx = s.op0;
         assert(
