@@ -6,11 +6,11 @@ Local prerequisites: `psql`, `jq`, and the SSM [Session Manager plugin](https://
 
 ## Day-to-day
 
-CI does all of this on every push to `next` that touches the campaign paths (`deploy-launch-campaign.yml`; needs the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret pointed at the `ci_deploy_role_arn` output). The manual equivalents, from `packages/launch-campaign-web`:
+CI deploys code, runs migrations and publishes the site on relevant pushes to `next` (`deploy-launch-campaign.yml`; needs `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` pointed at `ci_deploy_role_arn`). Secrets and infrastructure remain operator-managed. The manual commands, from `packages/launch-campaign-web`:
 
-- **Backend code**: `pnpm deploy:backend staging` builds both bundles, updates both Lambdas, and runs the migrations. `pnpm db:migrate:aws staging` reruns migrations alone.
-- **Front end**: `pnpm deploy:frontend staging` pulls the staging env, builds, deploys `--prebuilt --target=staging`, and aliases the deployment to launch.staging.zk.money.
-- **Secrets**: edit `.env.secrets.staging`, then `pnpm secrets:push staging` (fills the API and push-worker secrets and recycles both Lambdas).
+- **Backend code**: `pnpm deploy:backend staging` builds both bundles, updates the API, push worker and origin authorizer, and runs migrations. `pnpm db:migrate:aws staging` reruns migrations alone.
+- **Front end**: `pnpm build:frontend staging` then `pnpm publish:frontend staging` builds with the GitHub environment's variables and publishes the canonical AWS site.
+- **Secrets**: edit `.env.secrets.staging`, then `pnpm secrets:push staging` (fills API/worker secrets and waits for API, authorizer and worker configuration updates).
 - **Infra changes**: build the bundles (`pnpm build:api-lambda && pnpm build:push-lambda`; Terraform reads the zips), then from the repo root `./iac/scripts/tf.sh staging launch-campaign apply`.
 - **API logs**: `AWS_PROFILE=zkmoney-staging aws logs tail /aws/lambda/launch-campaign-api-staging --since 15m --follow`
 - **Ad-hoc psql**: `pnpm db:tunnel staging` opens the bastion tunnel (leave it running), then psql against `127.0.0.1:15432`.
@@ -92,16 +92,17 @@ SQL
 echo "DATABASE_URL=postgres://campaign_app:$APP_PW@$(./iac/scripts/tf.sh staging launch-campaign output -raw rds_address):5432/launch_campaign?sslmode=no-verify"
 ```
 
-**Put the echoed `DATABASE_URL=` line into `.env.secrets.staging`** alongside the rest of the staging secrets (key list: the README's API-secret section; the basic auth pair lives only in the Vercel staging env, the API ignores it).
+**Put the echoed `DATABASE_URL=` line into `.env.secrets.staging`** alongside the rest of the staging secrets (key list: the README's API-secret section; the basic-auth value lives in CloudFront KVS, not the API secret).
 
 ### 6. Secrets, migrations, front end
 
-One-time Vercel setup first: the staging custom environment needs `CAMPAIGN_API_ORIGIN=https://api.launch.staging.zk.money`, `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and `VITE_ENABLE_DEV_TOOLS=true` (`vercel env ls staging` to check). Then, from `packages/launch-campaign-web`:
+Configure the staging GitHub environment and CloudFront KVS as described in the [AWS front-end README](../launch-campaign/README.md#the-aws-front-end). Populate the API secret including `CAMPAIGN_ORIGIN_SECRET`, and set the matching KVS `origin-secret`; credentials belong on the edge, not in the browser build. Then, from `packages/launch-campaign-web`:
 
 ```sh
 pnpm secrets:push staging
 pnpm db:migrate:aws staging
-pnpm deploy:frontend staging
+pnpm build:frontend staging
+pnpm publish:frontend staging
 ```
 
 Migrations answer `{"applied":[...]}` with the migration filenames; a second run returning `{"applied":[]}` confirms the app role and connection are solid.
