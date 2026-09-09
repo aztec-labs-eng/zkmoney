@@ -8,7 +8,13 @@
  * document alone ever offers.
  */
 
-import { classify, textParts, type Pick } from "@obsidion/mail-core"
+import {
+  classify,
+  payoutInBody,
+  textParts,
+  type PayoutHints,
+  type Pick,
+} from "@obsidion/mail-core"
 import { binaryToBytes } from "./bytes"
 import { htmlToText } from "./extract"
 import { leafParts, parseMessage } from "./mime"
@@ -19,11 +25,15 @@ export interface Total extends Pick {
   source: "text" | "pdf"
 }
 
-export async function totalOf(headers: string, signedBody: string): Promise<Total | null> {
-  const text = textParts({ headers, body: signedBody })
+/** The signed text parts, transfer-decoded with tags and entities resolved. */
+function readable(headers: string, signedBody: string): string {
+  return textParts({ headers, body: signedBody })
     .parts.map(htmlToText)
     .join("\n")
-  const fromText = classify(text)
+}
+
+export async function totalOf(headers: string, signedBody: string): Promise<Total | null> {
+  const fromText = classify(readable(headers, signedBody))
   if (fromText) return { ...fromText, source: "text" }
 
   for (const pdf of pdfParts(headers, signedBody)) {
@@ -39,4 +49,26 @@ export function pdfParts(headers: string, signedBody: string): Uint8Array[] {
   return leafParts(parsed)
     .filter((part) => part.mediaType === "application/pdf")
     .map((part) => part.body)
+}
+
+export interface Payout extends PayoutHints {
+  /** Which artifact named the destination. */
+  source: "text" | "pdf"
+}
+
+/**
+ * Where the invoice says to pay, from the text parts first and an attached PDF second.
+ *
+ * A UK invoice usually prints its remittance block on the document and not in the covering mail,
+ * so the PDF is the ordinary case here rather than the fallback it is for the total.
+ */
+export async function payoutOf(headers: string, signedBody: string): Promise<Payout | null> {
+  const fromText = payoutInBody(readable(headers, signedBody))
+  if (fromText) return { ...fromText, source: "text" }
+
+  for (const pdf of pdfParts(headers, signedBody)) {
+    const found = payoutInBody(await readPdfText(pdf))
+    if (found) return { ...found, source: "pdf" }
+  }
+  return null
 }

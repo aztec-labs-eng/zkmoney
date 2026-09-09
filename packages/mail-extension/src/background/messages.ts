@@ -42,6 +42,11 @@ export interface MessageVerdict {
   reference: string | null
   /** The account printed on the invoice, electronic format. Null when it named none. */
   iban: string | null
+  /** What a UK invoice prints instead of an IBAN, and what Faster Payments takes. */
+  ukAccount: { accountNumber: string; sortCode: string } | null
+  /** The account holder. A provider verifies the real owner against this, so a wrong one refuses. */
+  accountName: string | null
+  payoutSource: "text" | "pdf" | null
   /** The signature verified, but its own `x=` window had closed by this date. */
   expiredAt: string | null
   /**

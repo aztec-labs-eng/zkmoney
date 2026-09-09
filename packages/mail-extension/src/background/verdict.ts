@@ -12,7 +12,6 @@ import {
   decimal,
   isVerifiedSender,
   parseMessage,
-  payoutInBody,
   repairCandidates,
   split,
   verifyMessage,
@@ -21,7 +20,7 @@ import {
 
 import { getRawMessage } from "../gmail/client"
 import { extractInvoice } from "../invoice/extract"
-import { totalOf } from "../invoice/total"
+import { payoutOf, totalOf } from "../invoice/total"
 import type { MessageVerdict } from "./messages"
 
 /** Outcomes where a signature verified. Alignment is a separate question, asked separately. */
@@ -60,7 +59,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
   if (!aligned || !verification.signedBody) return verdict
 
   const invoice = await extractInvoice(raw)
-  const payout = payoutInBody(verification.signedBody)
+  const payout = message ? await payoutOf(message.headers, verification.signedBody) : null
   const total = message ? await totalOf(message.headers, verification.signedBody) : null
 
   return {
@@ -71,7 +70,10 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
       ? { value: decimal(total.cents), currency: total.currency, source: total.source }
       : null,
     reference: invoice?.reference ?? null,
-    iban: payout?.iban.value ?? null,
+    iban: payout?.iban?.value ?? null,
+    ukAccount: payout?.ukAccount ?? null,
+    accountName: payout?.accountName ?? null,
+    payoutSource: payout?.source ?? null,
   }
 }
 
