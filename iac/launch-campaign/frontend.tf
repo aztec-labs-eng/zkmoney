@@ -59,6 +59,22 @@ resource "aws_s3_bucket_lifecycle_configuration" "frontend" {
       noncurrent_days = 30
     }
   }
+
+
+  # PR bundles are disposable. The close-time workflow removes them promptly; this catches failed
+  # cleanup runs and abandoned prefixes without touching the canonical bundle at the bucket root.
+  rule {
+    id     = "expire-previews"
+    status = "Enabled"
+
+    filter {
+      prefix = "previews/"
+    }
+
+    expiration {
+      days = 14
+    }
+  }
 }
 
 resource "aws_cloudfront_origin_access_control" "frontend" {
@@ -81,7 +97,10 @@ data "aws_iam_policy_document" "frontend_bucket" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.frontend.arn]
+      values = concat(
+        [aws_cloudfront_distribution.frontend.arn],
+        local.preview_enabled ? [aws_cloudfront_distribution.frontend_preview[0].arn] : [],
+      )
     }
   }
 
@@ -98,7 +117,10 @@ data "aws_iam_policy_document" "frontend_bucket" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.frontend.arn]
+      values = concat(
+        [aws_cloudfront_distribution.frontend.arn],
+        local.preview_enabled ? [aws_cloudfront_distribution.frontend_preview[0].arn] : [],
+      )
     }
   }
 }
@@ -125,6 +147,21 @@ resource "aws_cloudfront_function" "frontend_viewer_request" {
     mode                = "site"
     basic_auth_required = var.basic_auth_required
     site_host           = ""
+    preview_host_suffix = ""
+  })
+  key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
+}
+
+resource "aws_cloudfront_function" "frontend_preview_viewer_request" {
+  count   = local.preview_enabled ? 1 : 0
+  name    = "${local.frontend_name}-preview-viewer-request"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code = templatefile("${path.module}/function/viewer-request.js.tftpl", {
+    mode                = "preview"
+    basic_auth_required = var.basic_auth_required
+    site_host           = ""
+    preview_host_suffix = local.preview_host_zone
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
 }
@@ -285,14 +322,124 @@ resource "aws_cloudfront_distribution" "frontend" {
   }
 }
 
+# One staging-only distribution serves every PR hostname. The viewer-request function maps
+# pr-<number>.<preview zone> to previews/pr-<number>/ in the same private bucket, while /api/* and
+# /invite/* use staging's already-deployed API. No per-PR Terraform or CloudFront update is needed.
+resource "aws_cloudfront_distribution" "frontend_preview" {
+  count = local.preview_enabled ? 1 : 0
+
+  enabled             = true
+  is_ipv6_enabled     = true
+  http_version        = "http2and3"
+  comment             = "Launch-campaign PR previews (${var.environment})"
+  aliases             = [local.preview_domain]
+  default_root_object = "index.html"
+  price_class         = "PriceClass_100"
+
+  origin {
+    domain_name              = aws_s3_bucket.frontend.bucket_regional_domain_name
+    origin_id                = local.frontend_origin_id
+    origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
+  }
+
+  origin {
+    domain_name = local.api_origin_domain
+    origin_id   = local.api_origin_id
+
+    custom_origin_config {
+      http_port                = 80
+      https_port               = 443
+      origin_protocol_policy   = "https-only"
+      origin_ssl_protocols     = ["TLSv1.2"]
+      origin_keepalive_timeout = 5
+      origin_read_timeout      = 30
+    }
+  }
+
+  default_cache_behavior {
+    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+    cached_methods         = ["GET", "HEAD"]
+    target_origin_id       = local.frontend_origin_id
+    viewer_protocol_policy = "redirect-to-https"
+    compress               = true
+    cache_policy_id        = aws_cloudfront_cache_policy.frontend_html.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.frontend_preview_viewer_request[0].arn
+    }
+  }
+
+  ordered_cache_behavior {
+    path_pattern           = "/assets/*"
+    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+    cached_methods         = ["GET", "HEAD"]
+    target_origin_id       = local.frontend_origin_id
+    viewer_protocol_policy = "redirect-to-https"
+    compress               = true
+    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.frontend_preview_viewer_request[0].arn
+    }
+  }
+
+  ordered_cache_behavior {
+    path_pattern             = "/api/*"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods           = ["GET", "HEAD"]
+    target_origin_id         = local.api_origin_id
+    viewer_protocol_policy   = "redirect-to-https"
+    compress                 = true
+    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.api.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.frontend_preview_viewer_request[0].arn
+    }
+  }
+
+  ordered_cache_behavior {
+    path_pattern             = "/invite/*"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS"]
+    cached_methods           = ["GET", "HEAD"]
+    target_origin_id         = local.api_origin_id
+    viewer_protocol_policy   = "redirect-to-https"
+    compress                 = true
+    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.api.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.frontend_preview_viewer_request[0].arn
+    }
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  viewer_certificate {
+    acm_certificate_arn      = aws_acm_certificate_validation.preview[0].certificate_arn
+    ssl_support_method       = "sni-only"
+    minimum_protocol_version = "TLSv1.2_2021"
+  }
+}
+
 # The facts bus, campaign flavor of iac/deployment/ssm-facts.tf: what publish-frontend.ts needs to
 # know, resolved from SSM by CI and operators alike instead of being fed in by hand. Non-secret.
 locals {
   frontend_facts = {
-    "frontend/bucket"                 = aws_s3_bucket.frontend.id
-    "frontend/distribution-id"        = aws_cloudfront_distribution.frontend.id
-    "frontend/site-url"               = "https://${local.site_host}"
-    "frontend/invite-distribution-id" = local.invite_enabled ? aws_cloudfront_distribution.invite[0].id : "NONE"
+    "frontend/bucket"                  = aws_s3_bucket.frontend.id
+    "frontend/distribution-id"         = aws_cloudfront_distribution.frontend.id
+    "frontend/site-url"                = "https://${local.site_host}"
+    "frontend/invite-distribution-id"  = local.invite_enabled ? aws_cloudfront_distribution.invite[0].id : "NONE"
+    "frontend/preview-distribution-id" = local.preview_enabled ? aws_cloudfront_distribution.frontend_preview[0].id : "NONE"
+    "frontend/preview-host-zone"       = local.preview_enabled ? local.preview_host_zone : "NONE"
   }
 }
 

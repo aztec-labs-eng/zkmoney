@@ -32,7 +32,8 @@
   },
   "include": [
     "src",
-    "test"
+    "test",
+    "scripts/ui-capture/fixtures"
   ],
   "exclude": [
     "node_modules",

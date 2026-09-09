@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   ContactStorage,
+  normalizeTag,
   useInlineAddContact,
   type ContactRow,
   type InlineAddedContact,
@@ -36,6 +37,26 @@ export function useInlineContactSearch(
   query: string,
   refreshContacts: () => Promise<void>,
 ) {
+  const [verifying, setVerifying] = useState(false)
+  const [verificationError, setVerificationError] = useState("")
+  const saving = useRef(false)
+  const generation = useRef(0)
+  const savedGeneration = useRef<number | undefined>(undefined)
+  const mounted = useRef(false)
+  const currentQuery = useRef(query)
+  if (currentQuery.current !== query) {
+    currentQuery.current = query
+    generation.current += 1
+  }
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      generation.current += 1
+    }
+  }, [])
+  useEffect(() => setVerificationError(""), [query])
+
   const ownTag = loadWalletIdentity()?.handle
   const inline = useInlineAddContact({
     addContact,
@@ -62,23 +83,39 @@ export function useInlineContactSearch(
   }, [query, contacts, inline.resolveTag])
 
   const save = async (tag: string): Promise<InlineAddedContact | null> => {
-    let fresh
+    if (saving.current || normalizeTag(currentQuery.current) !== tag) return null
+    saving.current = true
+    const request = generation.current
+    savedGeneration.current = request
+    const active = () => mounted.current && generation.current === request
+    setVerifying(true)
+    setVerificationError("")
     try {
-      fresh = await resolveTagForCommit(tag)
+      const fresh = await resolveTagForCommit(tag)
+      if (!active()) return null
+      if (!freshResolutionConfirms(inline.lastResolved, tag, fresh)) {
+        setVerificationError("Contact details changed. Check the result and try again.")
+        await inline.resolveTag(tag)
+        return null
+      }
+      return await inline.saveResolvedTag(tag)
     } catch {
+      if (active()) setVerificationError("Couldn't verify this contact. Try adding it again.")
       return null
+    } finally {
+      saving.current = false
+      if (mounted.current) setVerifying(false)
     }
-    if (!freshResolutionConfirms(inline.lastResolved, tag, fresh)) {
-      await inline.resolveTag(tag)
-      return null
-    }
-    return inline.saveResolvedTag(tag)
   }
 
   return {
     panel: inlinePanelState(contacts, query, inline.lastResolved, ownTag),
-    isSaving: inline.isSaving,
-    saveError: inline.saveError,
+    isSaving: verifying || inline.isSaving,
+    saveError:
+      verificationError || (savedGeneration.current === generation.current ? inline.saveError : ""),
+    cancel: () => {
+      generation.current += 1
+    },
     save,
   }
 }

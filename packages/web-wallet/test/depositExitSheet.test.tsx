@@ -213,7 +213,6 @@ describe("DepositExitModal — registration-backed deposit", () => {
     l2Address: stuck.recipientL2Address as Hex,
     l1ChainId: 11155111,
     sipaAddress: stuck.sipaAddress,
-    beneficiaryId: 1,
     depositToken: "0x00000000000000000000000000000000000000d4" as Hex,
     broadcast: true,
     phase: "awaiting_deposit",

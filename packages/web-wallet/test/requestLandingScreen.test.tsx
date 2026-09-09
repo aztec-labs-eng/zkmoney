@@ -1,6 +1,6 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 
@@ -81,6 +81,11 @@ declare global {
 describe("RequestLandingScreen accountless landing", () => {
   let container: HTMLDivElement
   let root: Root
+  let navigate: NavigateFunction
+  function RouterControls() {
+    navigate = useNavigate()
+    return null
+  }
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -95,17 +100,19 @@ describe("RequestLandingScreen accountless landing", () => {
     container.remove()
   })
 
-  async function render(fragment: string) {
+  async function render(fragment: string, strict = false) {
     await act(async () => {
-      root.render(
+      const tree = (
         <MemoryRouter initialEntries={[`/request#${fragment}`]}>
+          <RouterControls />
           <Routes>
             <Route path="/request" element={<RequestLandingScreen />}>
               <Route index element={<div>signup</div>} />
             </Route>
           </Routes>
-        </MemoryRouter>,
+        </MemoryRouter>
       )
+      root.render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree)
     })
   }
 
@@ -141,6 +148,81 @@ describe("RequestLandingScreen accountless landing", () => {
     expect(button("Pay with an external wallet").textContent).toContain("Pay $1.50 with fee")
     await click("Pay with an external wallet")
     expect(container.textContent).toContain("pay-sheet")
+  })
+
+  it("reuses one resolve across StrictMode replay and lets the live subscriber finish", async () => {
+    let finish!: (result: unknown) => void
+    resolve.mockReturnValue(new Promise((done) => { finish = done }))
+    await render(fragmentFor(), true)
+    expect(resolve).toHaveBeenCalledTimes(1)
+    await act(async () => finish({
+      sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n,
+      paymentUri: `ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}&uint256=1500000`,
+    }))
+    expect(button("Pay with an external wallet").disabled).toBe(false)
+    expect(button("Pay with an external wallet").textContent).toContain("Pay $1.50 with fee")
+  })
+
+  it("starts one new operation for retry after failure under StrictMode", async () => {
+    resolve.mockRejectedValueOnce(new Error("RPC unavailable"))
+    let finish!: (result: unknown) => void
+    resolve.mockImplementationOnce(() => new Promise((done) => { finish = done }))
+    await render(fragmentFor(), true)
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain("RPC unavailable")
+    await click("Try again")
+    expect(resolve).toHaveBeenCalledTimes(2)
+    expect(button("Pay with an external wallet").disabled).toBe(true)
+    await act(async () => finish({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n, paymentUri: "ethereum:capture" }))
+    expect(button("Pay with an external wallet").disabled).toBe(false)
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(["resolve", "reject"])("ignores a stale %s after an in-flight fragment replacement", async (outcome) => {
+    let finishOld!: (result: unknown) => void
+    let rejectOld!: (error: Error) => void
+    resolve.mockImplementationOnce(() => new Promise((done, fail) => { finishOld = done; rejectOld = fail }))
+    resolve.mockResolvedValueOnce({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 2_500_000n, paymentUri: "ethereum:new" })
+    await render(fragmentFor(), true)
+    const nextId = `0x${"0b".repeat(32)}`
+    await act(async () => navigate(`/request#${fragmentFor({ requestId: nextId, amountAtomic: 2_000_000n })}`))
+    expect(resolve).toHaveBeenCalledTimes(2)
+    expect(resolve.mock.calls[1][0].requestId).toBe(nextId)
+    expect(button("Pay with an external wallet").textContent).toContain("Pay $2.50 with fee")
+    await act(async () => {
+      if (outcome === "reject") rejectOld(new Error("stale failure"))
+      else finishOld({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n, paymentUri: "ethereum:old" })
+    })
+    expect(container.textContent).not.toContain("stale failure")
+    expect(button("Pay with an external wallet").textContent).toContain("Pay $2.50 with fee")
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not reopen a previous packet's payment sheet after the fragment changes", async () => {
+    resolve.mockResolvedValue({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n, paymentUri: "ethereum:capture" })
+    await render(fragmentFor(), true)
+    await click("Pay with an external wallet")
+    expect(container.textContent).toContain("pay-sheet")
+    await act(async () => navigate(`/request#${fragmentFor({ requestId: `0x${"0c".repeat(32)}` })}`))
+    expect(container.textContent).not.toContain("pay-sheet")
+    expect(button("Pay with an external wallet").disabled).toBe(false)
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it("leaves an unmounted landing untouched when its resolution settles", async () => {
+    let finish!: (result: unknown) => void
+    resolve.mockImplementation(() => new Promise((done) => { finish = done }))
+    await render(fragmentFor(), true)
+    await act(async () => root.render(<div>Left the request</div>))
+    await act(async () => finish({ sipaAddress: SIPA, feeAtomic: 500_000n, grossAtomic: 1_500_000n, paymentUri: "ethereum:capture" }))
+    expect(container.textContent).toBe("Left the request")
+    expect(resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps packet guards ahead of address resolution under StrictMode", async () => {
+    await render(fragmentFor({ expiresAt: Date.now() - 1000 }), true)
+    expect(container.textContent).toContain("This payment request has expired")
+    expect(resolve).not.toHaveBeenCalled()
   })
 
   it("hands the fragment to the signup outlet, to be replayed once there is an identity", async () => {

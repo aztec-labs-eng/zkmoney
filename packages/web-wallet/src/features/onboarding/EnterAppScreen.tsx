@@ -235,7 +235,7 @@ export function EnterAppScreen() {
         onUnlock={() => {}}
         onCancelSignIn={toClaim}
       />
-      <div className="ww-modal-overlay">
+      <>
         <ConfirmTagModal
           initialHandle={handle}
           error={error}
@@ -246,7 +246,7 @@ export function EnterAppScreen() {
           }}
           onClose={toClaim}
         />
-      </div>
+      </>
     </InvitationChrome>
   )
 }

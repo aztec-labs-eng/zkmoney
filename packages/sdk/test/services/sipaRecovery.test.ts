@@ -24,7 +24,7 @@ import { createEthereumChain } from "@aztec/ethereum/chain"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import { deployDepositFeeStore, encodeDeploySIPA } from "@oxide/l1-contracts"
+import { encodeDeploySIPA } from "@oxide/l1-contracts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
@@ -56,7 +56,6 @@ describe("SIPA recoverERC20 on the real L1 stack", () => {
   let node: AztecNode
   let stack: SandboxTeePortalStack
   let extendedClient: ExtendedViemWalletClient
-  let feeStore: Address
   let rollupVersion: bigint
   /** The user's stealth keypair — the shipped recovery-key derivation runs off this. */
   let stealth: { scalar: bigint; publicKey: SipaK1Point }
@@ -72,7 +71,6 @@ describe("SIPA recoverERC20 on the real L1 stack", () => {
       publicClient: stack.publicClient,
       sipaFactory: stack.l1Deployment.sipaFactory as Address,
       depositPool: stack.l1Deployment.pool as Address,
-      depositFeeStore: feeStore,
       rollupVersion,
     })
   }
@@ -117,8 +115,6 @@ describe("SIPA recoverERC20 on the real L1 stack", () => {
       MIGRATION_RELAYER_KEY,
       createEthereumChain([L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
     )
-    feeStore = (await deployDepositFeeStore(extendedClient)).toString() as Address
-
     const scalar = Fr.random().toBigInt()
     const point = secp256k1.ProjectivePoint.BASE.multiply(scalar).toAffine()
     stealth = { scalar, publicKey: { x: point.x, y: point.y } }

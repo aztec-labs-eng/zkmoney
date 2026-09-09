@@ -5,6 +5,7 @@ import {
   cacheControl,
   contentType,
   planPublish,
+  previewKeyPrefix,
 } from "../scripts/lib/frontend-publish"
 
 describe("github environment names", () => {
@@ -31,6 +32,13 @@ describe("frontend publish plan", () => {
     expect(cacheControl("index.html")).toBe("no-cache, no-store, must-revalidate")
     expect(cacheControl("push-sw.js")).toBe("no-cache, must-revalidate")
     expect(cacheControl("og.png")).toBe("no-cache, must-revalidate")
+  })
+
+  it("maps only staging PR handles into the preview prefix", () => {
+    expect(previewKeyPrefix(undefined, "staging")).toBe("")
+    expect(previewKeyPrefix("pr-1482", "staging")).toBe("previews/pr-1482/")
+    expect(() => previewKeyPrefix("pr-1482", "prod")).toThrow(/staging-only/)
+    expect(() => previewKeyPrefix("../../root", "staging")).toThrow(/pr-<number>/)
   })
 
   it("uploads assets, then the root, then index.html alone, and invalidates only the root", () => {

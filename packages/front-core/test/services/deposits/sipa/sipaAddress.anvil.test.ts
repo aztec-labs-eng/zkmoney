@@ -55,8 +55,6 @@ const REGISTRY_ABI = [
 const BASE = {
   recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
   rollupVersion: 4127419662n,
-  depositPool: EthAddress.fromString("0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"),
-  depositFeeStore: EthAddress.fromString("0x6f94c6c6014199ae899e086ec75b6a2245371ce3"),
 }
 
 // A representative record, so the registration `intentHash` is a real keccak256(registrationData).
@@ -67,7 +65,8 @@ const RECORD: RegistrationRecord = {
   l2Address: `0x${"cd".repeat(32)}`,
   resolver: "0x00000000000000000000000000000000000000e0",
   rollupVersion: BASE.rollupVersion,
-  beneficiaryId: 1n,
+  fee: 1n,
+  beneficiary: "0x00000000000000000000000000000000000000b5",
   recipientCommitment: `0x${"ef".repeat(32)}`,
   namePortalRecipient: `0x${"00".repeat(32)}`,
 }
@@ -88,14 +87,12 @@ function cloneInitCode(implementation: Address, args: Hex): Hex {
   )
 }
 
-/** abi.encode(SIPA.Args) — the six intent-shape words, `intentHash` first. */
+/** abi.encode(SIPA.Args) — the four intent-shape words, `intentHash` first. */
 function abiEncodedArgs(intentHash: Buffer, resweepable: boolean): Hex {
-  return encodeAbiParameters(parseAbiParameters("bytes32, address, uint256, address, address, bool"), [
+  return encodeAbiParameters(parseAbiParameters("bytes32, address, uint256, bool"), [
     `0x${intentHash.toString("hex")}` as Hex,
     BASE.recoveryAddress.toString() as `0x${string}`,
     BASE.rollupVersion,
-    BASE.depositPool.toString() as `0x${string}`,
-    BASE.depositFeeStore.toString() as `0x${string}`,
     resweepable,
   ])
 }

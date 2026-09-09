@@ -253,7 +253,7 @@ fi
 ENVELOPE_JSON="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
 DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
-# oxide stack deployed above), PublicChecks. Idempotent against the chain, so re-runs self-heal.
+# oxide stack deployed above). Idempotent against the chain, so re-runs self-heal.
 say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
 # The envelope pair makes the deploy emit its manifest slice — the profile generator's input.
 (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \

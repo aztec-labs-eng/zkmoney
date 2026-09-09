@@ -1,3 +1,4 @@
+import { ModalFrame } from "../../ui/Modal"
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
@@ -244,7 +245,8 @@ export function OnboardingScreen({
           l2Address: `0x${"22".repeat(32)}` as Hex,
           l1ChainId: config.l1ChainId,
           sipaAddress: `0x${"0".repeat(38)}c3`,
-          beneficiaryId: 1,
+          fee: "0",
+          beneficiary: `0x${"0".repeat(38)}b5`,
           depositToken: `0x${"0".repeat(38)}d4`,
           broadcast: true,
           phase: mock.depositPhase,
@@ -1219,8 +1221,13 @@ export function OnboardingScreen({
     WALLET_TOKEN_SYMBOL,
   )
 
+  const closeStep = step === "claim"
+    ? !modalBusy
+    : step === "pending"
+    ? gateDismissible
+    : (step === "terms" || step === "create") && !termsBusy && gateDismissible
   const modals = step !== "invite" && (
-    <div className="ww-modal-overlay">
+    <ModalFrame label="Account setup" onClose={closeStep ? () => steerToInvite() : undefined}>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") && (
@@ -1428,7 +1435,7 @@ export function OnboardingScreen({
           }
         />
       )}
-    </div>
+    </ModalFrame>
   )
 
   // The invitation page stays as the backdrop behind every modal step.

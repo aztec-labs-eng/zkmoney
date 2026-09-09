@@ -12,7 +12,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
-import type { WithdrawalFinalizationReader, WithdrawalPortalContext } from "@obsidion/sdk"
+import type {
+  SwapEscrowReader,
+  WithdrawalFinalizationReader,
+  WithdrawalPortalContext,
+} from "@obsidion/sdk"
 
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
@@ -20,6 +24,9 @@ import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalS
 import {
   WithdrawalTrackingService,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
+  SWAP_STUCK_THRESHOLD_MS,
+  canRecoverSwap,
+  canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
   type WithdrawalTrackerNode,
@@ -29,6 +36,7 @@ import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 const mockFetch = vi.hoisted(() => vi.fn())
 vi.mock("@obsidion/sdk", () => ({
   fetchWithdrawalsWithIds: mockFetch,
+  swapRouteForOutput: (output: string) => ({ USDC: 0, USDT: 1, ETH: 2 }[output]),
 }))
 
 const RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678" as Address
@@ -71,6 +79,33 @@ function makeReader(
     isSpent: vi.fn(async () => false),
     resolveL1TxHash: vi.fn(async () => undefined),
     ...overrides,
+  }
+}
+
+const ESCROW = `0x${"e5".repeat(20)}` as Address
+const FACTORY = `0x${"fa".repeat(20)}` as Address
+const EXEC_TX = ("0x" + "5e".repeat(32)) as Hex
+
+/** A funded escrow whose swap fills: the state right after the release. */
+function makeEscrowReader(overrides: Partial<SwapEscrowReader> = {}): SwapEscrowReader {
+  return {
+    daiBalance: vi.fn(async () => 95n * 10n ** 18n),
+    isDeployed: vi.fn(async () => false),
+    deploySimulates: vi.fn(async () => true),
+    executedTxHash: vi.fn(async () => undefined),
+    recoveredTxHash: vi.fn(async () => undefined),
+    ...overrides,
+  }
+}
+
+function swapFields(): Partial<WithdrawalRecord> {
+  return {
+    swapOutput: "USDC",
+    swapEscrow: ESCROW,
+    swapEscrowFactory: FACTORY,
+    swapNonce: ("0x" + "77".repeat(32)) as Hex,
+    swapRecoveryAddress: `0x${"5a".repeat(20)}` as Address,
+    swapRelayerTip: "5000000000000000000",
   }
 }
 
@@ -658,6 +693,235 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
 
       await tracker.syncOnce()
       expect(store.get("w1")?.phase).toBe("finalizing_l1")
+    })
+  })
+  describe("swap leg", () => {
+    /** A swap record released to its escrow, tracked with `reader`; returns the tracker. */
+    async function releasedSwap(
+      store: WithdrawalStorage,
+      reader: SwapEscrowReader,
+      fields: Partial<WithdrawalRecord> = swapFields(),
+    ) {
+      await store.create({ ...submittingRecord("w1"), ...fields })
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
+        portalContext: PORTAL_CONTEXT,
+        swapEscrowReader: reader,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce() // derive + proven → finalizing_l1
+      await tracker.syncOnce() // released
+      return tracker
+    }
+
+    it("a release funds the escrow: the record parks at swapping, and a fillable deploy keeps it there", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader()
+      const tracker = await releasedSwap(store, reader)
+
+      expect(store.get("w1")?.phase).toBe("swapping")
+      expect(store.get("w1")?.phaseEnteredAt).toBeGreaterThan(0)
+      expect(reader.deploySimulates).toHaveBeenCalledWith(
+        FACTORY,
+        expect.objectContaining({ route: 0, recipient: RECIPIENT, nonce: swapFields().swapNonce }),
+      )
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("swapping")
+    })
+
+    it("without an escrow reader a swap record settles done at the release, like a direct one", async () => {
+      const store = await seedStore()
+      await store.create({ ...submittingRecord("w1"), ...swapFields() })
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("done")
+    })
+
+    it("an emptied, deployed escrow means the swap ran: done, with the executed tx", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader()
+      const tracker = await releasedSwap(store, reader)
+
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+      await tracker.syncOnce()
+
+      const done = store.get("w1")!
+      expect(done.phase).toBe("done")
+      expect(done.swapExecuteTxHash).toBe(EXEC_TX)
+      expect(done.endTime).toBeGreaterThan(0)
+      expect(reader.executedTxHash).toHaveBeenCalledWith(FACTORY, ESCROW)
+    })
+
+    it("an empty escrow with no code is a release not yet visible: the tick defers", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ daiBalance: vi.fn(async () => 0n) })
+      await releasedSwap(store, reader)
+      expect(store.get("w1")?.phase).toBe("swapping")
+      expect(reader.deploySimulates).not.toHaveBeenCalled()
+    })
+
+    it("a funded escrow whose deploy reverts is recoverable", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      await releasedSwap(store, reader)
+      expect(store.get("w1")?.phase).toBe("recoverable")
+    })
+
+    it("a recoverable escrow whose deploy fills again goes back to swapping", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const tracker = await releasedSwap(store, reader)
+      expect(store.get("w1")?.phase).toBe("recoverable")
+      ;(reader.deploySimulates as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("swapping")
+    })
+
+    it("a recoverable escrow emptied by a recovery is recovered, from the escrow's log", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const tracker = await releasedSwap(store, reader)
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      ;(reader.recoveredTxHash as ReturnType<typeof vi.fn>).mockResolvedValue({
+        txHash: EXEC_TX,
+        target: RECIPIENT,
+      })
+      await tracker.syncOnce()
+      const recovered = store.get("w1")!
+      expect(recovered.phase).toBe("recovered")
+      expect(recovered.recoveryTxHash).toBe(EXEC_TX)
+      expect(recovered.recoveryTarget).toBe(RECIPIENT)
+      expect(recovered.endTime).toBeGreaterThan(0)
+      expect(reader.recoveredTxHash).toHaveBeenCalledWith(ESCROW)
+    })
+
+    it("a recoverable escrow emptied with no log of either kind settles done", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const tracker = await releasedSwap(store, reader)
+
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(store.get("w1")?.swapExecuteTxHash).toBeUndefined()
+    })
+
+    it("a failed executed-log read defers the verdict to the next tick", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const tracker = await releasedSwap(store, reader)
+
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+        new Error("rpc down"),
+      )
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("recoverable")
+      expect(warnSpy).toHaveBeenCalled()
+      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(store.get("w1")?.swapExecuteTxHash).toBe(EXEC_TX)
+    })
+
+    it("a recoverable escrow emptied by an execution after all is done", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const tracker = await releasedSwap(store, reader)
+
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(store.get("w1")?.swapExecuteTxHash).toBe(EXEC_TX)
+    })
+
+    it("a record without a recovery address cannot be simulated: it waits on a relayer", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const { swapRecoveryAddress: _omitted, ...legacy } = swapFields()
+      await releasedSwap(store, reader, legacy)
+      expect(store.get("w1")?.phase).toBe("swapping")
+      expect(reader.deploySimulates).not.toHaveBeenCalled()
+    })
+
+    it("a reader failure leaves the phase untouched and retries next tick", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader()
+      const tracker = await releasedSwap(store, reader)
+
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("rpc down"))
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("swapping")
+      expect(warnSpy).toHaveBeenCalled()
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("done")
+    })
+
+    it("terminal recovered records are not ticked", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
+      const tracker = await releasedSwap(store, reader)
+      await store.patch(L2TX_1, { phase: "recovered", recoveryTxHash: EXEC_TX })
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockClear()
+      await tracker.syncOnce()
+      expect(reader.daiBalance).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("canSelfExecuteSwap / canRecoverSwap", () => {
+    const now = 1_700_000_000_000
+    const swapping = (): WithdrawalRecord => ({
+      ...submittingRecord("w1"),
+      ...swapFields(),
+      l2TxHash: L2TX_1,
+      phase: "swapping",
+      phaseEnteredAt: now - SWAP_STUCK_THRESHOLD_MS,
+    })
+
+    it("offers the self-run once a swapping record has waited out the relayer's budget", () => {
+      expect(canSelfExecuteSwap(swapping(), now)).toBe(true)
+      expect(canSelfExecuteSwap({ ...swapping(), phaseEnteredAt: now - 1000 }, now)).toBe(false)
+    })
+
+    it("withholds the self-run while one is in flight, and from records that cannot rebuild args", () => {
+      expect(canSelfExecuteSwap({ ...swapping(), swapExecuteTxHash: EXEC_TX }, now)).toBe(false)
+      expect(canSelfExecuteSwap({ ...swapping(), swapRecoveryAddress: undefined }, now)).toBe(false)
+      expect(canSelfExecuteSwap({ ...swapping(), phase: "finalizing_l1" }, now)).toBe(false)
+    })
+
+    it("offers recovery on a parked recoverable record with args", () => {
+      expect(canRecoverSwap({ ...swapping(), phase: "recoverable" })).toBe(true)
+      expect(canRecoverSwap({ ...swapping(), phase: "recoverable", swapNonce: undefined })).toBe(
+        false,
+      )
+      expect(canRecoverSwap(swapping())).toBe(false)
+    })
+
+    it("a swapping record is delayed on the same derivation as the other post-mine phases", () => {
+      expect(isWithdrawalDelayed(swapping(), now, SWAP_STUCK_THRESHOLD_MS)).toBe(true)
+      expect(isWithdrawalDelayed({ ...swapping(), phase: "recoverable" }, now, 0)).toBe(false)
     })
   })
 })
