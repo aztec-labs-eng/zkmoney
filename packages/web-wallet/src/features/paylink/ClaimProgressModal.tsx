@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react"
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   swapWithdrawalAmounts,
   withdrawalAmounts,
@@ -62,10 +64,18 @@ export function ClaimProgressModal({
   // Only a finished swap delivered the output asset; every other settled phase holds or moved the
   // DAI the portal released, so that is the asset and amount those sheets name.
   const asset = withdrawalReceiveAsset(delivered && record.swapOutput ? record.swapOutput : "DAI")
+  // A swap escrow holds the burn net of every pre-swap deduction (processor tip, FPC cut, relayer
+  // tip); until those are all on the record there is no honest figure to show.
+  const heldInEscrow =
+    swap && !delivered
+      ? swap.feeKnown
+        ? usdFigure(formatUnits(swap.swapInputAtomic, DEFAULT_DECIMALS))
+        : "—"
+      : undefined
   const received =
     delivered && swap?.estimate
       ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
-      : usdFigure(withdrawalAmounts(record).netDisplay)
+      : heldInEscrow ?? usdFigure(withdrawalAmounts(record).netDisplay)
   const destination = recovered && record.recoveryTarget ? record.recoveryTarget : record.recipient
   const l1Hash = delivered
     ? record.swapExecuteTxHash ?? record.finalizeTxHash
