@@ -33,6 +33,13 @@ jobs:
             build_core: true
             run: cd packages/config-client && pnpm test && pnpm typecheck:test
 
+          # ── Browser passkey policy ───────────────────────────────────────
+          # The leaf the web wallet runs its passkey rules from (the launch campaign is the next
+          # consumer). Its isolation test reads the built dist, so the lane builds first.
+          - name: passkey-web
+            build_core: true
+            run: cd packages/passkey-web && pnpm build && pnpm test && pnpm typecheck:test
+
           - name: config-service-host
             build_core: true
             # `build` is this package's typecheck (tsc --noEmit) — the sandbox-profile generator has
@@ -70,6 +77,14 @@ jobs:
             needs_oxide: true
             build_core: true
             run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
+
+          # ── PRF → MSK derivation ─────────────────────────────────────────
+          # The sdk's Fr derivation and passkey-web's bigint derivation are pinned to the same
+          # vectors in scripts/fixtures/mskPrfParity.json; this side asserts the real Fr.
+          - name: sdk-msk-prf
+            needs_oxide: true
+            build_core: true
+            run: cd packages/sdk && CI=true pnpm exec vitest run scripts/mskPrf.test.ts scripts/mskPrfReduction.test.ts
 
           # ── Routing ──────────────────────────────────────────────────────
           # A routing rule that stops firing looks exactly like a passing suite.

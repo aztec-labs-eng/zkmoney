@@ -12,7 +12,7 @@ import { selectRecoveredMsk } from "@obsidion/front-core"
 import { MSK_PRF_SALT, contextualize } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
-import type { DevicePosture } from "../src/platform/auth/devicePosture"
+import type { DevicePosture } from "@obsidion/passkey-web"
 import {
   FakePasskeyCeremony,
   type FakeManager,

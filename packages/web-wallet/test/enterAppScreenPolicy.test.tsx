@@ -83,7 +83,7 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 // The module registry is reset per test, so the errors come from the same registry as the screen:
 // `isPasskeyPolicyError` is an `instanceof` check.
-const policyErrors = () => import("../src/platform/auth/passkeyErrors")
+const policyErrors = () => import("@obsidion/passkey-web")
 
 async function render(path = "/enter") {
   const { EnterAppScreen } = await import("../src/features/onboarding/EnterAppScreen")

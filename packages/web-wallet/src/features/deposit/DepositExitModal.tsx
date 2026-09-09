@@ -29,7 +29,7 @@ import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
-import { isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
+import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import {

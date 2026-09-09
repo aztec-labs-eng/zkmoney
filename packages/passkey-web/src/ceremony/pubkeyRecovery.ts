@@ -1,5 +1,6 @@
 import { p256 } from "@noble/curves/p256"
-import type { PasskeyAssertResult } from "./passkeyCeremony"
+import { bytesToHex, hexToBytes } from "./bytes.js"
+import type { PasskeyAssertResult } from "./passkeyCeremony.js"
 
 /**
  * Recover a credential's P-256 public key from its assertions, for the
@@ -32,7 +33,7 @@ export async function candidatePubkeys(assertion: PasskeyAssertResult): Promise<
   for (const recoveryBit of [0, 1]) {
     try {
       const point = signature.addRecoveryBit(recoveryBit).recoverPublicKey(digest)
-      candidates.push(Buffer.from(point.toRawBytes(false).slice(1)).toString("hex"))
+      candidates.push(bytesToHex(point.toRawBytes(false).slice(1)))
     } catch {
       // A recovery bit can be invalid for a given r — skip it.
     }
@@ -54,5 +55,5 @@ export async function recoverPubkeyFromAssertions(
         "assertions must come from the same credential over different payloads",
     )
   }
-  return new Uint8Array(Buffer.from(shared[0]!, "hex"))
+  return hexToBytes(shared[0]!)
 }

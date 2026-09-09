@@ -59,7 +59,7 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
-import { NoPrfError, PasskeyPolicyError } from "../../platform/auth/passkeyErrors"
+import { NoPrfError, PasskeyPolicyError } from "@obsidion/passkey-web"
 import type { CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"

@@ -7,7 +7,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GateState } from "../src/features/identity/ceremonyGate"
-import type { DevicePosture } from "../src/platform/auth/devicePosture"
+import type { DevicePosture } from "@obsidion/passkey-web"
 
 declare global {
   // eslint-disable-next-line no-var

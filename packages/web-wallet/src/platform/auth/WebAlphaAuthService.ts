@@ -8,6 +8,29 @@ import {
   type IStorageAdapter,
 } from "@obsidion/front-core"
 import {
+  BrowserPasskeyCeremony,
+  type DevicePosture,
+  NoPrfError,
+  type PasskeyAssertResult,
+  type PasskeyCeremony,
+  type PasskeyHint,
+  type PhoneReach,
+  type PrfCandidates,
+  RotatedCredentialError,
+  type UnsupportedProvider,
+  candidatePubkeys,
+  candidatesFrom,
+  checkRoute,
+  currentDevicePosture,
+  currentPhoneReach,
+  hintsFor,
+  preferredSlot,
+  recordPasskeyEnvironment,
+  recoverPubkeyFromAssertions,
+  runPasskeyAssertion,
+  runPasskeyCreation,
+} from "@obsidion/passkey-web"
+import {
   clearActiveCredentialId,
   clearActiveStorage,
   clearCachedMsk,
@@ -25,39 +48,16 @@ import {
   type AlphaAuthProvider,
   type AlphaAuthService,
   type CommitSecretInput,
-  MSK_PRF_SALT,
   type PrfSlot,
   type RecoverPasskeyResult,
   type RecoveryMetadata,
   type WebAuthnSignResult,
   WebAuthnAlphaAuthProvider,
   computeIntentsOnlySignatureHash,
-  contextualize,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
-import { currentDevicePosture, type DevicePosture } from "./devicePosture"
-import { currentPhoneReach, type PhoneReach } from "./passkeyCapabilities"
-import { recordPasskeyEnvironment } from "./passkeyEnvironment"
-import {
-  BrowserPasskeyCeremony,
-  type PasskeyAssertResult,
-  type PasskeyAttachment,
-  type PasskeyCeremony,
-  type PasskeyHint,
-} from "./passkeyCeremony"
-import {
-  DeviceBoundPasskeyError,
-  LocalPasskeyRequiredError,
-  NoPasskeySessionError,
-  NoPrfError,
-  PhoneRequiredError,
-  RotatedCredentialError,
-  SessionChangedError,
-  SingleSaltProviderError,
-  UnsupportedProviderError,
-} from "./passkeyErrors"
-import { type UnsupportedProvider, unsupportedProviderFor } from "./passkeyProviders"
-import { candidatePubkeys, recoverPubkeyFromAssertions } from "./pubkeyRecovery"
+import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
+import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { makeWebauthnSignFn } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
@@ -82,39 +82,11 @@ const toSignResult = (assertion: PasskeyAssertResult): WebAuthnSignResult => ({
   clientDataJSON: assertion.clientDataJSON,
 })
 
-/** What one ceremony attested. Fields are never mixed across two ceremonies. */
-type Evidence = {
-  backupEligible?: boolean
-  prfFirst?: Uint8Array
-  prfSecond?: Uint8Array
-}
-
-const evidenceOf = (r: Evidence): Evidence => ({
-  backupEligible: r.backupEligible,
-  prfFirst: r.prfFirst,
-  prfSecond: r.prfSecond,
+/** The package's PRF candidates as the field elements the wallet's anchors compare. */
+const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({
+  first: prf.first && deriveMskFromPrfOutput(prf.first),
+  second: prf.second && deriveMskFromPrfOutput(prf.second),
 })
-
-const prfOf = (e: Evidence, slot: PrfSlot) => (slot === "first" ? e.prfFirst : e.prfSecond)
-
-/** Readable flags and the slot this route binds to; anything less and an assertion has to stand in. */
-const isComplete = (e: Evidence, slot: PrfSlot) =>
-  e.backupEligible !== undefined && prfOf(e, slot) !== undefined
-
-/** Local reads land the account's value in `second`, cross-device reads in `first` (the route table). */
-const slotFor = (attachment: PasskeyAttachment): PrfSlot =>
-  attachment === "platform" ? "second" : "first"
-
-const deriveSafe = (out?: Uint8Array): Fr | undefined => {
-  if (!out) return undefined
-  try {
-    return deriveMskFromPrfOutput(out)
-  } catch {
-    return undefined
-  }
-}
-
-const DEFAULT_LAPTOP_HINTS: readonly PasskeyHint[] = ["hybrid"]
 
 /** Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. */
 export type RecoverPasskeyRequest = { credentialId?: string; discover?: boolean }
@@ -143,9 +115,9 @@ export type WebAlphaAuthServiceOptions = {
 /**
  * Browser `AlphaAuthService`: passkey signing + PRF-derived MSK.
  *
- * A laptop asks a phone for the passkey (`cross-platform`); a phone uses its own (`platform`).
- * Every PRF ceremony sends both salts, and the attachment the browser reports picks the slot the
- * account is bound to. Reads on another route evaluate both slots and let an anchor decide.
+ * The ceremony sequence and every rule in it (which device may answer, which slot binds, the
+ * backup, PRF and provider gates) come from `@obsidion/passkey-web`; this service adds what only
+ * the wallet knows: its record of the credential, the anchors, the setup signature and the cache.
  *
  * The MSK is held in memory and, once committed with its passkey, cached in the clear in this
  * origin's local storage beside the session pointers (an accepted risk: anyone with the browser
@@ -164,7 +136,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   readonly rpId: string
   private readonly rpName: string
   private readonly posture: () => DevicePosture
-  private readonly laptopHints: readonly PasskeyHint[] | undefined
+  private readonly laptopHints: readonly PasskeyHint[] | null | undefined
   private readonly unsupportedProviders: readonly UnsupportedProvider[] | undefined
   private readonly probeEnabled: boolean
 
@@ -178,7 +150,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private epoch = 0
   private deriveAddress?: (msk: Fr) => Promise<string>
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
-  private secondSalt?: Promise<Uint8Array>
   private readonly derivedKeys = new Map<string, Uint8Array>()
 
   constructor(options: WebAlphaAuthServiceOptions) {
@@ -187,8 +158,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.rpId = options.rpId
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture
-    this.laptopHints =
-      options.laptopHints === null ? undefined : options.laptopHints ?? DEFAULT_LAPTOP_HINTS
+    this.laptopHints = options.laptopHints
     this.unsupportedProviders = options.unsupportedProviders
     this.probeEnabled = options.laptopHints !== null
   }
@@ -211,41 +181,25 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId)
   }
 
-  private async salts() {
-    this.secondSalt ??= contextualize(MSK_PRF_SALT)
-    return { prfFirstSalt: MSK_PRF_SALT, prfSecondSalt: await this.secondSalt }
-  }
-
-  private hintsFor(posture: DevicePosture) {
-    return posture === "laptop" ? this.laptopHints : undefined
-  }
-
-  /** A laptop must have been answered by a phone; a phone, at creation, by itself. */
-  private checkRoute(
-    posture: DevicePosture,
-    attachment: PasskeyAttachment | undefined,
-    creating: boolean,
-  ) {
-    if (posture === "laptop" && attachment !== "cross-platform") throw new PhoneRequiredError()
-    if (creating && posture === "phone" && attachment !== "platform") {
-      throw new LocalPasskeyRequiredError()
-    }
-  }
-
   /** One PRF-reading assertion that also signs the setup message, checked against the route. */
   private async assertForRecovery(posture: DevicePosture, credentialIds?: string[]) {
     const challenge = await getSetupChallenge()
-    const assertion = await this.ceremony.assert({
+    const assertion = await runPasskeyAssertion(this.ceremony, {
+      posture,
       rpId: this.rpId,
       challenge: new Uint8Array(challenge),
       credentialIds,
-      hints: this.hintsFor(posture),
-      ...(await this.salts()),
+      laptopHints: this.laptopHints,
+      observe: async ({ result }) => {
+        // Assertions carry no provider id; the creation record does, when this browser made the
+        // key. The record waits on Client Hints and never holds the ceremony.
+        const known = await this.identityMap.get(result.credentialId)
+        void recordPasskeyEnvironment(
+          { aaguid: known?.prfAaguid, posture },
+          PASSKEY_ENVIRONMENT_KEY,
+        )
+      },
     })
-    // Assertions carry no provider id; the creation record does, when this browser made the key.
-    const known = await this.identityMap.get(assertion.credentialId)
-    void recordPasskeyEnvironment({ aaguid: known?.prfAaguid, posture })
-    this.checkRoute(posture, assertion.authenticatorAttachment, false)
     const presigned: Presigned = { challenge, result: toSignResult(assertion) }
     return { assertion, presigned }
   }
@@ -267,17 +221,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return currentPhoneReach(this.posture())
   }
 
-  /** Both candidate keys from one assertion. Refuses what no anchor could rescue. */
-  private candidatesFrom(assertion: PasskeyAssertResult): RecoverPasskeyResult["candidates"] {
-    if (assertion.backupEligible !== true) throw new DeviceBoundPasskeyError()
-    const candidates = {
-      first: deriveSafe(assertion.prfFirst),
-      second: deriveSafe(assertion.prfSecond),
-    }
-    if (!candidates.first && !candidates.second) throw new NoPrfError()
-    return candidates
-  }
-
   private recovered(
     assertion: PasskeyAssertResult,
     candidates: RecoverPasskeyResult["candidates"],
@@ -290,9 +233,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId: assertion.credentialId,
       pubkey: Buffer.from(pubkey).toString("hex"),
       candidates,
-      preferredSlot:
-        record?.prfSlot ??
-        (assertion.authenticatorAttachment ? slotFor(assertion.authenticatorAttachment) : "first"),
+      preferredSlot: preferredSlot(assertion.authenticatorAttachment, record?.prfSlot),
       hasPersistedSlot: record?.prfSlot !== undefined,
       candidateSource: "webauthn",
       expectedAddress: record?.l2Address,
@@ -469,50 +410,31 @@ export class WebAlphaAuthService implements AlphaAuthService {
     authenticatorType?: "platform" | "security-key"
   }> {
     const posture = this.posture()
-    const hints = this.hintsFor(posture)
     updateStatus?.("Creating passkey…")
-    const created = await this.ceremony.create({
+    const { created, chained, slot, prfOutput } = await runPasskeyCreation(this.ceremony, {
+      posture,
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
-      authenticatorAttachment: posture === "laptop" ? "cross-platform" : "platform",
-      hints,
-      ...(await this.salts()),
+      laptopHints: this.laptopHints,
+      unsupportedProviders: this.unsupportedProviders,
+      // The chained assertion signs the setup message, so the account's first batch costs no
+      // further prompt.
+      challengeForChained: async () => {
+        updateStatus?.("Reading key material…")
+        return new Uint8Array(await getSetupChallenge())
+      },
+      observe: ({ phase, result }) => {
+        // Only the creation response carries the provider id; a chained assertion must not
+        // overwrite it with unknown. The record waits on Client Hints and never holds the ceremony.
+        if (phase === "created") {
+          void recordPasskeyEnvironment({ aaguid: result.aaguid, posture }, PASSKEY_ENVIRONMENT_KEY)
+        }
+      },
     })
-    void recordPasskeyEnvironment({ aaguid: created.aaguid, posture })
-    this.checkRoute(posture, created.authenticatorAttachment, true)
-    // Only the creation response carries the provider id; the chained assertion below does not.
-    const unsupported = unsupportedProviderFor(created.aaguid, this.unsupportedProviders)
-    if (unsupported) throw new UnsupportedProviderError(unsupported.name)
-    const slot = slotFor(created.authenticatorAttachment!)
-
-    let evidence = evidenceOf(created)
-    let presigned: Presigned | undefined
-    if (!isComplete(evidence, slot)) {
-      // Some providers only return PRF on an assertion, some evaluate one salt at creation, and
-      // some responses carry no readable flags. The assertion has to stand on its own: nothing
-      // from the create result is kept. It signs the setup message, so the account's first batch
-      // costs no further prompt.
-      updateStatus?.("Reading key material…")
-      const challenge = await getSetupChallenge()
-      const chained = await this.ceremony.assert({
-        rpId: this.rpId,
-        challenge: new Uint8Array(challenge),
-        credentialIds: [created.credentialId],
-        hints,
-        ...(await this.salts()),
-      })
-      this.checkRoute(posture, chained.authenticatorAttachment, true)
-      evidence = evidenceOf(chained)
-      presigned = { challenge, result: toSignResult(chained) }
-    }
-
-    if (evidence.backupEligible !== true) throw new DeviceBoundPasskeyError()
-    const prfOutput = prfOf(evidence, slot)
-    if (!prfOutput) {
-      const other = slot === "first" ? evidence.prfSecond : evidence.prfFirst
-      throw other ? new SingleSaltProviderError() : new NoPrfError()
-    }
+    const presigned: Presigned | undefined = chained
+      ? { challenge: await getSetupChallenge(), result: toSignResult(chained) }
+      : undefined
 
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, presigned)
@@ -626,7 +548,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * One assertion reads both PRF slots and signs the setup message. Nothing is committed here: the
    * caller derives each candidate's address and lets an anchor pick (`selectRecoveredMsk`, or the
    * onboarding resolver on a fresh browser). A browser with no record for the credential takes a
-   * second assertion to recover the public key.
+   * second assertion to recover the public key. This browser's own record is checked before the
+   * package's gates: a rotated credential is refused whatever its assertion carried.
    */
   async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverPasskeyResult> {
     const posture = this.posture()
@@ -642,7 +565,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       rootId ? [rootId] : undefined,
     )
     const record = await this.rootRecord(assertion.credentialId)
-    const candidates = this.candidatesFrom(assertion)
+    const candidates = toFrCandidates(candidatesFrom(assertion))
 
     let pubkey: Uint8Array
     if (record) {
@@ -653,9 +576,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
         rpId: this.rpId,
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         credentialIds: [assertion.credentialId],
-        hints: this.hintsFor(posture),
+        hints: hintsFor(posture, this.laptopHints),
       })
-      this.checkRoute(posture, second.authenticatorAttachment, false)
+      checkRoute(posture, second.authenticatorAttachment, false)
       pubkey = await recoverPubkeyFromAssertions(assertion, second)
     }
     return this.recovered(assertion, candidates, pubkey, presigned, record)
@@ -675,7 +598,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const posture = this.posture()
     const { assertion, presigned } = await this.assertForRecovery(posture, [hint.credentialId])
     const record = await this.rootRecord(assertion.credentialId)
-    const candidates = this.candidatesFrom(assertion)
+    const candidates = toFrCandidates(candidatesFrom(assertion))
     const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
     if (!(await candidatePubkeys(assertion)).includes(wanted)) {
       throw new Error("The hand-off's passkey key does not match the passkey that signed")

@@ -241,7 +241,7 @@ describe("RegistrationDepositDetailModal", () => {
   })
 
   it("a policy refusal on the manual sweep renders in place with a retry", async () => {
-    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     gatedRecovery(() => {
       throw new PhoneRequiredError()
     })
@@ -259,7 +259,7 @@ describe("RegistrationDepositDetailModal", () => {
   })
 
   it("a refusal another attempt cannot fix hides the sweep link and offers no retry", async () => {
-    const { RotatedCredentialError } = await import("../src/platform/auth/passkeyErrors")
+    const { RotatedCredentialError } = await import("@obsidion/passkey-web")
     gatedRecovery(() => {
       throw new RotatedCredentialError()
     })

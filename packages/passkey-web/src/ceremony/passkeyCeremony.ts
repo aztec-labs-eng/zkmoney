@@ -1,11 +1,12 @@
 /**
  * Thin WebAuthn ceremony seam. `BrowserPasskeyCeremony` is the only module
- * that touches `navigator.credentials`; everything above it (the auth
- * service, signing, pubkey recovery) takes the interface so unit tests can
- * inject a fake and Playwright exercises the real one.
+ * that touches `navigator.credentials`; everything above it (the drivers,
+ * signing, pubkey recovery) takes the interface so unit tests can inject a
+ * fake and Playwright exercises the real one.
  */
 
-import { parseAaguid, parseAuthenticatorDataFlags } from "@obsidion/front-core"
+import { parseAaguid, parseAuthenticatorDataFlags } from "./authenticatorData.js"
+import { base64UrlToBytes } from "./bytes.js"
 
 /**
  * WebAuthn and Web Locks present at all — absent on old or locked-down browsers. The session store
@@ -15,21 +16,6 @@ export const passkeysSupported = () =>
   typeof window !== "undefined" &&
   typeof window.PublicKeyCredential !== "undefined" &&
   typeof (navigator as Navigator & { locks?: LockManager }).locks?.request === "function"
-
-export function bytesToBase64Url(bytes: Uint8Array): string {
-  let bin = ""
-  for (const b of bytes) bin += String.fromCharCode(b)
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-}
-
-export function base64UrlToBytes(value: string): Uint8Array {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/")
-  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4)
-  const bin = atob(padded)
-  const out = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return out
-}
 
 /** The authenticator class the browser reports on a completed ceremony. */
 export type PasskeyAttachment = "platform" | "cross-platform"

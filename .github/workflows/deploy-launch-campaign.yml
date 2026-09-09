@@ -16,6 +16,7 @@ on:
       - "scripts/metrics/**"
       - "packages/design-system/**"
       - "packages/core/**"
+      - "packages/passkey-web/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"

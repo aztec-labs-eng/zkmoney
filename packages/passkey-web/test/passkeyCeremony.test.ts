@@ -1,9 +1,12 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { hexToBytes } from "../src/ceremony/bytes.js"
 import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
   decodePrfSlot,
-} from "../src/platform/auth/passkeyCeremony"
+  passkeysSupported,
+} from "../src/ceremony/passkeyCeremony.js"
 
 function fakeAssertionCredential(id = "cred-1") {
   return {
@@ -38,6 +41,12 @@ function wedged() {
       options.signal!.addEventListener("abort", () => reject(options.signal!.reason))
     })
 }
+
+describe("passkeysSupported", () => {
+  it("needs WebAuthn and Web Locks, which the setup file stubs under jsdom", () => {
+    expect(passkeysSupported()).toBe(true)
+  })
+})
 
 describe("BrowserPasskeyCeremony tab slot", () => {
   const get = vi.fn()
@@ -165,16 +174,14 @@ describe("BrowserPasskeyCeremony create", () => {
   it("reads the manager id and the backup flag from the authenticator data", async () => {
     const { p256 } = await import("@noble/curves/p256")
     const raw = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
-    const spkiHeader = Uint8Array.from(
-      Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex"),
-    )
+    const spkiHeader = hexToBytes("3059301306072a8648ce3d020106082a8648ce3d030107034200")
     const spki = new Uint8Array(spkiHeader.length + raw.length)
     spki.set(spkiHeader)
     spki.set(raw, spkiHeader.length)
     // rpIdHash(32) + flags(1) + counter(4) + AAGUID(16) + credential id length(2).
     const authData = new Uint8Array(37 + 16 + 2)
     authData[32] = 0x40 | 0x08 // attested credential data present, backup eligible
-    authData.set(Buffer.from("fbfc3007154e4ecc8c0b6e020557d7bd", "hex"), 37)
+    authData.set(hexToBytes("fbfc3007154e4ecc8c0b6e020557d7bd"), 37)
     create.mockResolvedValue({
       id: "cred-1",
       authenticatorAttachment: "cross-platform",

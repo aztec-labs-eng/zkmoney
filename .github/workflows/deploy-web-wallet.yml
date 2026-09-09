@@ -38,6 +38,7 @@ on:
       - packages/sdk/**
       - packages/core/**
       - packages/config-client/**
+      - packages/passkey-web/**
       - packages/proving-progress/**
       - packages/contracts/**
       - pnpm-lock.yaml
