@@ -6,10 +6,16 @@ import { beforeAll, describe, expect, it, vi } from "vitest"
 import { CURRENT_INTERFACE_IDS, SUPPORTED_INTERFACE_IDS } from "@obsidion/core/constants"
 import { registerVendoredArtifacts, resetVendoredArtifacts } from "@obsidion/contracts"
 import { VENDORED_ARTIFACTS } from "@obsidion/contracts/vendored"
-import { OXIDE_TOKEN_ADAPTERS, SIPA_BROADCASTER_ADAPTERS } from "./adapters/index.js"
+import {
+  CLAIM_FPC_ADAPTERS,
+  OXIDE_TOKEN_ADAPTERS,
+  PAYLINK_ESCROW_ADAPTERS,
+  SIPA_BROADCASTER_ADAPTERS,
+} from "./adapters/index.js"
 import {
   currentClassId,
   resolveContractVersion,
+  resolveDeployedVersion,
   resolveOxideTupleVersions,
 } from "./contractVersions.js"
 import { registerVendoredInstance } from "./registerVendoredInstance.js"
@@ -103,6 +109,51 @@ describe("adapter tables", () => {
     expect(Object.keys(SIPA_BROADCASTER_ADAPTERS).sort()).toEqual(
       [...SUPPORTED_INTERFACE_IDS.sipaBroadcaster].sort(),
     )
+    expect(Object.keys(CLAIM_FPC_ADAPTERS).sort()).toEqual(
+      [...SUPPORTED_INTERFACE_IDS.claimFpc].sort(),
+    )
+    expect(Object.keys(PAYLINK_ESCROW_ADAPTERS).sort()).toEqual(
+      [...SUPPORTED_INTERFACE_IDS.paylinkDirect, ...SUPPORTED_INTERFACE_IDS.paylinkEmail].sort(),
+    )
+  })
+})
+
+describe("resolveDeployedVersion", () => {
+  const deployed = (classId: string) => ({
+    getContract: vi.fn(async () => ({ currentContractClassId: { toString: () => classId } })),
+  })
+  const address = { toString: () => "0x" + "22".repeat(32) } as never
+
+  it("resolves a retired class from the chain to its vendored version", async () => {
+    const r = await resolveDeployedVersion("oxideToken", deployed(RETIRED_TOKEN), address)
+    expect(r.supported && r.interfaceId).toBe("oxide-token-v1")
+  })
+
+  it("resolves this build's own class to the current interface", async () => {
+    const r = await resolveDeployedVersion(
+      "oxideToken",
+      deployed(await currentClassId("oxideToken")),
+      address,
+    )
+    expect(r.supported && r.interfaceId).toBe(CURRENT_INTERFACE_IDS.oxideToken)
+  })
+
+  it("is unsupported for a class this build does not carry, and for an undeployed address", async () => {
+    expect(
+      await resolveDeployedVersion("oxideToken", deployed(UNKNOWN_CLASS), address),
+    ).toMatchObject({
+      supported: false,
+      reason: "no-artifact",
+    })
+    const empty = { getContract: vi.fn(async () => undefined) }
+    expect(await resolveDeployedVersion("oxideToken", empty, address)).toMatchObject({
+      supported: false,
+    })
+  })
+
+  it("refuses a vendored class of another family", async () => {
+    const r = await resolveDeployedVersion("sipaBroadcaster", deployed(RETIRED_TOKEN), address)
+    expect(r.supported).toBe(false)
   })
 })
 

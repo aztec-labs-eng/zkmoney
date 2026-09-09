@@ -803,13 +803,13 @@ export class TokenService extends ServiceContractBase {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
         railId: sponsor.railId,
+        interfaceId: sponsor.interfaceId,
         policy: sponsor.policy,
         user,
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [transferOp],
-        buildOperationCall: (op, capsules) =>
-          buildTokenOperationCall(tokenContract, op, capsules),
+        buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // `transfer` matches by address or the `ByAny` entry — no class witness needed.
@@ -940,13 +940,13 @@ export class TokenService extends ServiceContractBase {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
         railId: sponsor.railId,
+        interfaceId: sponsor.interfaceId,
         policy: sponsor.policy,
         user,
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [withdrawOp],
-        buildOperationCall: (op, capsules) =>
-          buildTokenOperationCall(tokenContract, op, capsules),
+        buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.

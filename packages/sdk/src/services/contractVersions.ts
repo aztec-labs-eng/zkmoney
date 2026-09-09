@@ -6,8 +6,10 @@
  */
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   type ContractFamily,
+  CURRENT_INTERFACE_IDS,
   DEFAULT_CONTRACTS,
   OXIDE_TUPLE_FAMILIES,
   SUPPORTED_INTERFACE_IDS,
@@ -102,6 +104,26 @@ export async function resolveContractVersion(
     return { supported: true, family, classId, interfaceId, loadArtifact: CURRENT_ARTIFACT[family] }
   }
   return { supported: false, family, reason: "no-artifact", classId, interfaceId }
+}
+
+/** The version a deployed instance runs, from its on-chain class: vendored, this build's own, or unsupported. */
+export async function resolveDeployedVersion(
+  family: ContractFamily,
+  node: {
+    getContract(
+      address: AztecAddress,
+    ): Promise<{ currentContractClassId: { toString(): string } } | undefined>
+  },
+  address: AztecAddress,
+): Promise<ContractVersionResolution> {
+  const instance = await node.getContract(address)
+  if (!instance) return { supported: false, family, reason: "no-artifact" }
+  const classId = instance.currentContractClassId.toString().toLowerCase()
+  const vendored = vendoredVersion(classId)
+  if (vendored?.family === family) {
+    return resolveContractVersion(family, { classId, interfaceId: vendored.interfaceId })
+  }
+  return resolveContractVersion(family, { classId, interfaceId: CURRENT_INTERFACE_IDS[family] })
 }
 
 export interface OxideTupleVersions {

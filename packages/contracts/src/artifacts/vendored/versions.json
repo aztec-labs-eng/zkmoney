@@ -26,5 +26,75 @@
     "aztecVersion": "5.2.0",
     "compileFlags": ["--inliner-aggressiveness", "0"],
     "note": "staging v3 and v6"
+  },
+  {
+    "classId": "0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69",
+    "family": "claimFpc",
+    "interfaceId": "claim-fpc-v1",
+    "source": {
+      "submodule": ".",
+      "sha": "2566521e560bfe8c87d0251fdb3bf10064fbdd14",
+      "package": "packages/contracts/contracts/fee_paying/claim_fpc",
+      "artifact": "claim_fpc-ClaimFPC.json"
+    },
+    "aztecVersion": "5.2.0",
+    "compileFlags": [],
+    "note": "profile 0.1.0 to 0.5.0"
+  },
+  {
+    "classId": "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
+    "family": "paylinkDirect",
+    "interfaceId": "paylink-direct-v1",
+    "source": {
+      "submodule": ".",
+      "sha": "2566521e560bfe8c87d0251fdb3bf10064fbdd14",
+      "package": "packages/contracts/contracts/paylink/paylink_direct",
+      "artifact": "paylink_direct-PaylinkDirect.json"
+    },
+    "aztecVersion": "5.2.0",
+    "compileFlags": [],
+    "note": "profile 0.1.0 to 0.4.0"
+  },
+  {
+    "classId": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
+    "family": "paylinkEmail",
+    "interfaceId": "paylink-email-v1",
+    "source": {
+      "submodule": ".",
+      "sha": "2566521e560bfe8c87d0251fdb3bf10064fbdd14",
+      "package": "packages/contracts/contracts/paylink/paylink_email",
+      "artifact": "paylink_email-PaylinkEmail.json"
+    },
+    "aztecVersion": "5.2.0",
+    "compileFlags": [],
+    "note": "profile 0.1.0 to 0.4.0"
+  },
+  {
+    "classId": "0x0bf8393647036554d409460b20b4cb43cadc322b132540066317f6da9f260cf1",
+    "family": "paylinkDirect",
+    "interfaceId": "paylink-direct-v2",
+    "source": {
+      "submodule": ".",
+      "sha": "7d589b1c89abae08cdcde4bdc715275aa2260593",
+      "package": "packages/contracts/contracts/paylink/paylink_direct",
+      "artifact": "paylink_direct-PaylinkDirect.json"
+    },
+    "aztecVersion": "5.2.0",
+    "compileFlags": [],
+    "note": "profile 0.5.0 to 0.8.0"
+  },
+  {
+    "classId": "0x20b066445178f0e441449d55e770702f6ed234d9594bf9741030926848eb90c4",
+    "family": "paylinkEmail",
+    "interfaceId": "paylink-email-v2",
+    "source": {
+      "submodule": ".",
+      "sha": "7d589b1c89abae08cdcde4bdc715275aa2260593",
+      "package": "packages/contracts/contracts/paylink/paylink_email",
+      "artifact": "paylink_email-PaylinkEmail.json"
+    },
+    "aztecVersion": "5.2.0",
+    "compileFlags": [],
+    "note": "profile 0.5.0 to 0.8.0"
   }
 ]

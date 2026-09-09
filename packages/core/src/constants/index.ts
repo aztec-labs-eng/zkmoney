@@ -664,9 +664,9 @@ export const CURRENT_INTERFACE_IDS = {
 export const SUPPORTED_INTERFACE_IDS = {
   oxideToken: ["oxide-token-v1"],
   sipaBroadcaster: ["sipa-broadcaster-v1"],
-  paylinkDirect: ["paylink-direct-v3"],
-  paylinkEmail: ["paylink-email-v3"],
-  claimFpc: ["claim-fpc-v2"],
+  paylinkDirect: ["paylink-direct-v3", "paylink-direct-v2", "paylink-direct-v1"],
+  paylinkEmail: ["paylink-email-v3", "paylink-email-v2", "paylink-email-v1"],
+  claimFpc: ["claim-fpc-v2", "claim-fpc-v1"],
 } as const satisfies Record<ContractFamily, readonly string[]>
 
 export const INTERFACE_ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/

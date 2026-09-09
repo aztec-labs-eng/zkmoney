@@ -12,6 +12,7 @@ const { instance, resolveSpendMetadata, buildSponsoredTeeOperation } = vi.hoiste
 }))
 vi.mock("@aztec/stdlib/contract", () => ({
   getContractInstanceFromInstantiationParams: async () => instance,
+  getContractClassFromArtifact: async () => ({ id: { toString: () => "0x0" } }),
 }))
 vi.mock("@aztec/aztec.js/contracts", () => ({
   Contract: { at: () => ({ methods: { claim_to_l1: () => ({}) } }) },
@@ -19,6 +20,7 @@ vi.mock("@aztec/aztec.js/contracts", () => ({
 vi.mock("@obsidion/contracts", () => ({
   DEFAULT_CONTRACTS: { paylinkDirect: "paylinkDirect", oxideToken: "oxideToken" },
   ensureContractRegisteredInPXE: vi.fn(),
+  vendoredVersions: () => [],
 }))
 vi.mock("../claimSponsor.js", () => ({
   registerSponsorFpc: async () => ({}),

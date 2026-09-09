@@ -39,7 +39,10 @@ export class PaylinkDirectClaimService extends ServiceBase implements ClaimServi
     // recipient), so authorize_once takes the self path, which requires
     // authwit_nonce == 0. A sponsored/foreign claim (FPC callstack) instead
     // supplies a fresh nonce and the recipient's authwit over the nonce'd call.
-    const interaction = contractInstance.methods.claim!(recipient.getAddress(), new Fr(0))
+    const interaction = submitContext.escrowAdapter.claim(contractInstance, {
+      recipient: recipient.getAddress(),
+      authwitNonce: new Fr(0),
+    })
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
       wallet: this.wallet,

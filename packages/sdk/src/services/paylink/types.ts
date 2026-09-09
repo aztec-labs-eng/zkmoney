@@ -26,6 +26,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { TokenService } from "../TokenService.js"
 import type { PaylinkKeyMaterial } from "./paylinkKeys.js"
+import type { PaylinkEscrowAdapter } from "../adapters/paylinkEscrow.js"
 import type { EmailClaimInput, DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
 
 /**
@@ -71,6 +72,8 @@ export interface ClaimSubmitContext {
   teeSigner: TeeSigner
   paylinkInstance: ContractInstanceWithAddress
   paylinkKeys: PaylinkKeyMaterial
+  /** Call shapes of the escrow generation the link resolved to. */
+  escrowAdapter: PaylinkEscrowAdapter
   /** The link's funding tx, when it carries one; otherwise the escrow note's creation tx serves. */
   depositTxHash?: TxHash
   feePaymentMethod?: FeePaymentMethod

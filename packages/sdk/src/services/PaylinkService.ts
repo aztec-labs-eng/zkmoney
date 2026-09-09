@@ -59,8 +59,15 @@ import {
   escrowVersionDeps,
   escrowVersionForLink,
   escrowVersions,
+  PaylinkOperationUnavailableError,
   type EscrowVersionDeps,
 } from "./paylink/paylinkEscrowVersion.js"
+import {
+  latestChainSeconds,
+  paylinkEscrowAdapter,
+  refundPhase,
+  type PaylinkEscrowAdapter,
+} from "./adapters/paylinkEscrow.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
@@ -216,6 +223,7 @@ export class PaylinkService extends ServiceBase {
   private buildClaimSubmitContext(args: {
     paylinkInstance: ContractInstanceWithAddress
     paylinkKeys: PaylinkKeyMaterial
+    escrowAdapter: PaylinkEscrowAdapter
     depositTxHash?: TxHash
     feePaymentMethod?: FeePaymentMethod
   }): ClaimSubmitContext {
@@ -224,6 +232,7 @@ export class PaylinkService extends ServiceBase {
       teeSigner: this.getTeeSigner(),
       paylinkInstance: args.paylinkInstance,
       paylinkKeys: args.paylinkKeys,
+      escrowAdapter: args.escrowAdapter,
       depositTxHash: args.depositTxHash,
       feePaymentMethod: args.feePaymentMethod,
     }
@@ -357,7 +366,11 @@ export class PaylinkService extends ServiceBase {
       claimParams.taggingPublicKey,
     )
     const paylinkKeys = { secretKey: claimParams.secret, publicKeys }
-    const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
+    const {
+      contract: contractInstance,
+      instance,
+      adapter,
+    } = await this.reconstructPaylinkContract(
       paylinkType,
       claimParams.secret,
       claimParams.initHash,
@@ -400,6 +413,7 @@ export class PaylinkService extends ServiceBase {
     const submitContext = this.buildClaimSubmitContext({
       paylinkInstance: instance,
       paylinkKeys,
+      escrowAdapter: adapter,
       depositTxHash: depositTxHashOf(claimParams),
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
     })
@@ -421,13 +435,18 @@ export class PaylinkService extends ServiceBase {
     initHash: Fr,
     publicKeys: PaylinkKeyMaterial["publicKeys"],
     escrowInterfaceId?: string,
-  ): Promise<{ contract: ContractBase; instance: ContractInstanceWithAddress }> {
-    const { loadArtifact } = await escrowVersionForLink(this.escrowVersionDeps(), {
+  ): Promise<{
+    contract: ContractBase
+    instance: ContractInstanceWithAddress
+    adapter: PaylinkEscrowAdapter
+  }> {
+    const { loadArtifact, interfaceId } = await escrowVersionForLink(this.escrowVersionDeps(), {
       paylinkType,
       publicKeys,
       escrowInterfaceId,
     })
     const artifact = await loadArtifact()
+    const adapter = paylinkEscrowAdapter(interfaceId)
 
     // Register the contract (constant for all types) — keep the instance so the
     // caller can derive `CompleteAddress` for the paylink spend-metadata resolver.
@@ -436,7 +455,7 @@ export class PaylinkService extends ServiceBase {
     // Create ContractBase instance for consuming the note
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    return { contract, instance }
+    return { contract, instance, adapter }
   }
 
   /**
@@ -465,7 +484,11 @@ export class PaylinkService extends ServiceBase {
     // placeholder derived from `secret`.
     const paylinkKeys = await derivePaylinkKeys({ secretKey: secret, taggingSecret })
 
-    const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
+    const {
+      contract: contractInstance,
+      instance,
+      adapter,
+    } = await this.reconstructPaylinkContract(
       paylinkType,
       secret,
       initHash,
@@ -479,13 +502,17 @@ export class PaylinkService extends ServiceBase {
     // terminalize through the hook-owned path.
     assertNotCancelled(options)
 
-    // Both flavors take an explicit sender + authwit nonce (sponsorable treatment);
-    // a self-refund on the fee-paying path authorizes itself, so the nonce is 0.
-    const interaction = contractInstance.methods.refund!(this.sender.getAddress(), 0)
+    // A self-refund on the fee-paying path authorizes itself, so the nonce is 0.
+    const interaction = adapter.refund(contractInstance, {
+      sender: this.sender.getAddress(),
+      authwitNonce: new Fr(0),
+      phase: await this.refundPhaseFor(adapter, contractInstance),
+    })
 
     const submitContext = this.buildClaimSubmitContext({
       paylinkInstance: instance,
       paylinkKeys,
+      escrowAdapter: adapter,
       depositTxHash: txHash,
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
     })
@@ -953,7 +980,7 @@ export class PaylinkService extends ServiceBase {
     escrowInterfaceId?: string,
   ): Promise<PaylinkNoteView> {
     const publicKeys = await reconstructPaylinkPublicKeys(secret, taggingPublicKey)
-    const { contract } = await this.reconstructPaylinkContract(
+    const { contract, adapter } = await this.reconstructPaylinkContract(
       paylinkType,
       secret,
       initHash,
@@ -970,7 +997,18 @@ export class PaylinkService extends ServiceBase {
       additionalScopes: [contract.address],
     })
 
-    return buildPaylinkNoteView(sim.result)
+    return buildPaylinkNoteView(adapter.noteView(sim.result))
+  }
+
+  /** The refund branch a first-generation escrow must name; nothing is read for later ones. */
+  private async refundPhaseFor(adapter: PaylinkEscrowAdapter, escrow: ContractBase) {
+    if (!adapter.refundNeedsPhase) return undefined
+    const sim = await escrow.methods.sync_note!().simulate({
+      from: this.sender.getAddress(),
+      additionalScopes: [escrow.address],
+    })
+    const note = buildPaylinkNoteView(adapter.noteView(sim.result))
+    return refundPhase(note, await latestChainSeconds(this.wallet.node))
   }
 
   /**
@@ -1179,6 +1217,7 @@ export class PaylinkService extends ServiceBase {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
         railId: sponsor.railId,
+        interfaceId: sponsor.interfaceId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1278,20 +1317,25 @@ export class PaylinkService extends ServiceBase {
         `zkJWT proof is bound to ${caller!.toString()}, not the claiming account`,
       )
       const toFr = (v: FieldLike | string) => (typeof v === "string" ? Fr.fromHexString(v) : v)
-      claimInteraction = escrow.methods.claim!(
-        zkProof.vkey.map(toFr),
-        zkProof.proof.map(toFr),
-        emailHash,
-        preEmailHash,
-        audHash,
-        iat,
-        jwkId,
-        hIss,
-        user,
-        Fr.random(),
-      )
+      claimInteraction = prepared.adapter.claim(escrow, {
+        recipient: user,
+        authwitNonce: Fr.random(),
+        email: {
+          vkey: zkProof.vkey.map(toFr),
+          proof: zkProof.proof.map(toFr),
+          emailHash: emailHash!,
+          preEmailHash: preEmailHash!,
+          audHash: audHash!,
+          iat: iat!,
+          jwkId: jwkId!,
+          hIss: hIss!,
+        },
+      })
     } else {
-      claimInteraction = escrow.methods.claim!(user, Fr.random())
+      claimInteraction = prepared.adapter.claim(escrow, {
+        recipient: user,
+        authwitNonce: Fr.random(),
+      })
     }
     const sent = await this.sendSponsoredEscrowCall(prepared, claimInteraction, sponsor, options)
     return sent.txHash
@@ -1315,11 +1359,14 @@ export class PaylinkService extends ServiceBase {
       `claim_to_l1 is a direct-paylink claim, got ${claimParams.paylinkType}`,
     )
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
-    const interaction = prepared.escrow.methods.claim_to_l1!(
+    if (!prepared.adapter.claimToL1) {
+      throw new PaylinkOperationUnavailableError("claim to L1", prepared.interfaceId)
+    }
+    const interaction = prepared.adapter.claimToL1(prepared.escrow, {
       l1Recipient,
-      tips.processorTip,
-      tips.proverTip,
-    )
+      processorTip: tips.processorTip,
+      proverTip: tips.proverTip,
+    })
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options)
   }
 
@@ -1332,7 +1379,7 @@ export class PaylinkService extends ServiceBase {
       claimParams.taggingPublicKey,
     )
     const paylinkType = claimParams.paylinkType as ContractName
-    const { instance } = await this.reconstructPaylinkContract(
+    const { instance, adapter } = await this.reconstructPaylinkContract(
       paylinkType,
       claimParams.secret,
       claimParams.initHash,
@@ -1355,7 +1402,8 @@ export class PaylinkService extends ServiceBase {
     )
     const escrow = Contract.at(instance.address, artifact, this.wallet)
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
-    return { account, user, instance, escrow, fpcArtifact, claimParams }
+    const interfaceId = claimParams.escrowInterfaceId ?? currentEscrowInterfaceId(paylinkType)
+    return { account, user, instance, escrow, adapter, interfaceId, fpcArtifact, claimParams }
   }
 
   /**
@@ -1394,6 +1442,7 @@ export class PaylinkService extends ServiceBase {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
         railId: sponsor.railId,
+        interfaceId: sponsor.interfaceId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1456,13 +1505,19 @@ export class PaylinkService extends ServiceBase {
       claimParams.taggingPublicKey,
     )
     const paylinkType = claimParams.paylinkType as ContractName
-    const { instance } = await this.reconstructPaylinkContract(
+    const { instance, adapter } = await this.reconstructPaylinkContract(
       paylinkType,
       claimParams.secret,
       claimParams.initHash,
       publicKeys,
       claimParams.escrowInterfaceId,
     )
+    if (!adapter.sponsoredRefund) {
+      throw new PaylinkOperationUnavailableError(
+        "sponsored refund",
+        claimParams.escrowInterfaceId ?? currentEscrowInterfaceId(paylinkType),
+      )
+    }
     await this.wallet.registerSender(instance.address)
     const artifact = await this.contractService.getArtifactForContract(
       paylinkType,
@@ -1473,7 +1528,11 @@ export class PaylinkService extends ServiceBase {
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
-    const refundInteraction = escrow.methods.refund!(user, Fr.random())
+    const refundInteraction = adapter.refund(escrow, {
+      sender: user,
+      authwitNonce: Fr.random(),
+      phase: await this.refundPhaseFor(adapter, escrow),
+    })
     const refundIntentHash = await computeAuthWitMessageHash(
       { caller: sponsor.fpcAddress, action: refundInteraction },
       { chainId, version },
@@ -1497,6 +1556,7 @@ export class PaylinkService extends ServiceBase {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
         railId: sponsor.railId,
+        interfaceId: sponsor.interfaceId,
         policy: sponsor.policy,
         user,
         tokenContract: token,

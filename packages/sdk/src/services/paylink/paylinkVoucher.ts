@@ -38,7 +38,14 @@ import {
   registerPaylinkContractWithKeys,
   type PaylinkKeyMaterial,
 } from "./paylinkKeys.js"
-import { escrowVersionDeps, escrowVersionForLink } from "./paylinkEscrowVersion.js"
+import {
+  escrowVersionDeps,
+  escrowVersionForLink,
+  PaylinkOperationUnavailableError,
+} from "./paylinkEscrowVersion.js"
+import { claimFpcAdapter } from "../adapters/claimFpc.js"
+import { paylinkEscrowAdapter, type PaylinkEscrowAdapter } from "../adapters/paylinkEscrow.js"
+import { CURRENT_INTERFACE_IDS } from "@obsidion/core/constants"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 
 export interface PaylinkVoucherDeps {
@@ -56,9 +63,11 @@ async function registerEscrow(
   instance: ContractInstanceWithAddress
   keys: PaylinkKeyMaterial
   artifact: ContractArtifact
+  adapter: PaylinkEscrowAdapter
+  interfaceId: string
 }> {
   const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
-  const { loadArtifact } = await escrowVersionForLink(
+  const { loadArtifact, interfaceId } = await escrowVersionForLink(
     escrowVersionDeps(deps.wallet, deps.contractService),
     { paylinkType: params.paylinkType, publicKeys, escrowInterfaceId: params.escrowInterfaceId },
   )
@@ -87,7 +96,7 @@ async function registerEscrow(
       secret: params.escrowTagSecret,
     })
   }
-  return { instance, keys, artifact }
+  return { instance, keys, artifact, adapter: paylinkEscrowAdapter(interfaceId), interfaceId }
 }
 
 /** Sponsored txs the link's escrow still holds on the voucher rail: how many exits it can pay for. */
@@ -99,8 +108,10 @@ export async function paylinkVoucherUses(
   const fpcArtifact = await registerSponsorFpc(deps.wallet, deps.sponsor)
   const fpc = Contract.at(deps.sponsor.fpcAddress, fpcArtifact, deps.wallet)
   const result = await fpc.methods.get_subscription_uses!(
-    instance.address,
-    deps.sponsor.railId,
+    ...claimFpcAdapter(deps.sponsor.interfaceId ?? CURRENT_INTERFACE_IDS.claimFpc).subscriptionArgs(
+      instance.address,
+      deps.sponsor.railId,
+    ),
   ).simulate({ from: instance.address, additionalScopes: [instance.address] } as never)
   return Number((result as { result: unknown }).result)
 }
@@ -137,7 +148,8 @@ export async function exitPaylinkWithVoucher(
     )
   }
 
-  const { instance, keys, artifact } = await registerEscrow(args, params)
+  const { instance, keys, artifact, adapter, interfaceId } = await registerEscrow(args, params)
+  if (!adapter.claimToL1) throw new PaylinkOperationUnavailableError("claim to L1", interfaceId)
   const fpcArtifact = await registerSponsorFpc(args.wallet, args.sponsor)
   const tokenArtifact = await args.contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.oxideToken,
@@ -159,6 +171,7 @@ export async function exitPaylinkWithVoucher(
       fpcAddress: args.sponsor.fpcAddress,
       fpcArtifact,
       railId: args.sponsor.railId,
+      interfaceId: args.sponsor.interfaceId,
       policy: args.sponsor.policy,
       user: instance.address,
       tokenContract: token,
@@ -166,7 +179,11 @@ export async function exitPaylinkWithVoucher(
       operations: [
         {
           kind: "outerCall",
-          interaction: escrow.methods.claim_to_l1!(args.l1Recipient, processorTip, proverTip),
+          interaction: adapter.claimToL1(escrow, {
+            l1Recipient: args.l1Recipient,
+            processorTip,
+            proverTip,
+          }),
           additionalScopes: [instance.address],
         },
       ],

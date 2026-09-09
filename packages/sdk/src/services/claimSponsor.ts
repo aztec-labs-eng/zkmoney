@@ -5,6 +5,8 @@
  * `authorize_intents` account call that authorizes delegated token spends inside the batch.
  */
 import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
+import { CURRENT_INTERFACE_IDS } from "@obsidion/core/constants"
+import { claimFpcAdapter } from "./adapters/claimFpc.js"
 import type { ContractInstancePreimageWithAddress } from "@aztec/stdlib/contract"
 import { Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -59,6 +61,8 @@ export interface ClaimSubscribeContext {
 export interface ClaimSponsorContext {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  /** The deployed FPC's interface id; this build's own when absent. */
+  interfaceId?: string
   /** The rail this leg rides, and the gate its subscribe has to satisfy. */
   railId: number
   gate: ClaimFpcGateKind
@@ -280,11 +284,14 @@ export async function hasClaimFpcSubscription(
   fpcArtifact: ContractArtifact,
   user: AztecAddress,
   railId: number,
+  interfaceId: string = CURRENT_INTERFACE_IDS.claimFpc,
 ): Promise<boolean> {
   const contract = Contract.at(fpcAddress, fpcArtifact, wallet)
   // `from: user` scopes the utility's note view to the subscription's owner; without it PXE reads
   // an empty set and every account looks unsubscribed.
-  const sim = await contract.methods.has_subscription!(user, railId).simulate({ from: user })
+  const sim = await contract.methods.has_subscription!(
+    ...claimFpcAdapter(interfaceId).subscriptionArgs(user, railId),
+  ).simulate({ from: user })
   return Boolean(sim.result)
 }
 
@@ -299,9 +306,12 @@ export async function claimFpcSubscriptionUses(
   fpcArtifact: ContractArtifact,
   user: AztecAddress,
   railId: number,
+  interfaceId: string = CURRENT_INTERFACE_IDS.claimFpc,
 ): Promise<number> {
   const contract = Contract.at(fpcAddress, fpcArtifact, wallet)
-  const sim = await contract.methods.get_subscription_uses!(user, railId).simulate({ from: user })
+  const sim = await contract.methods.get_subscription_uses!(
+    ...claimFpcAdapter(interfaceId).subscriptionArgs(user, railId),
+  ).simulate({ from: user })
   return Number(sim.result)
 }
 

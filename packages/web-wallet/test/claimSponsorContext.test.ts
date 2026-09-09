@@ -1,16 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
 
-const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
-  loadClaimFpcPolicy: vi.fn(),
-  registerSponsorFpc: vi.fn(),
-  hasClaimFpcSubscription: vi.fn(),
-}))
+const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription, resolveDeployedVersion } =
+  vi.hoisted(() => ({
+    loadClaimFpcPolicy: vi.fn(),
+    registerSponsorFpc: vi.fn(),
+    hasClaimFpcSubscription: vi.fn(),
+    resolveDeployedVersion: vi.fn(),
+  }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   loadClaimFpcPolicy,
   registerSponsorFpc,
   hasClaimFpcSubscription,
+  resolveDeployedVersion,
 }))
 // The wallet boots from a config profile, so getConfig() throws until one resolves. This suite is
 // about registration ordering and never reads a config field, so it stubs the accessor rather than
@@ -49,7 +52,18 @@ const SPONSORED_RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", po
 
 const address = (s: string) => ({ toString: () => s } as never)
 
+/** The FPC on chain runs this build's own generation, so its artifact is the bundled one. */
+const currentGeneration = () =>
+  resolveDeployedVersion.mockResolvedValue({
+    supported: true,
+    family: "claimFpc",
+    interfaceId: "claim-fpc-v2",
+    classId: "0xclass",
+    loadArtifact: async () => BUNDLED,
+  })
+
 function deps(fpc: string, account: string) {
+  currentGeneration()
   loadClaimFpcPolicy.mockResolvedValue({ rail: SPONSORED_RAIL, fpcAddress: address(fpc) })
   return {
     wallet: { pxe: {}, node: {} },
@@ -128,6 +142,7 @@ const SETUP_PUBKEY = { x: [1], y: [2] }
 const REGISTRATION_GATE = { kind: "registration", secret: "0x0", leafIndex: "0x9" }
 
 function manifestDeps(fpc: string, account: string, initialized = false) {
+  currentGeneration()
   vi.clearAllMocks()
   loadClaimFpcPolicy.mockImplementation(async (_service: unknown, name: string) => ({
     rail: railByName(DEPLOYED_RAILS as never, name),

@@ -1,4 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
+import { CURRENT_INTERFACE_IDS } from "@obsidion/core/constants"
+import { claimFpcAdapter } from "../services/adapters/claimFpc.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { EthAddress } from "@aztec/foundation/eth-address"
 import { PublicKeys } from "@aztec/stdlib/keys"
@@ -517,6 +519,8 @@ interface CommonOpts {
   fpcArtifact: ContractArtifact
   /** The rail this batch rides — its id in the deployed config (`railByName`). */
   railId: number
+  /** The FPC's interface id; this build's own when absent. */
+  interfaceId?: string
   /** That rail's policy, already checked against its declared root. */
   policy: ClaimFpcPolicy
   user: AztecAddress
@@ -625,7 +629,9 @@ async function buildPayload(
   if (!abi) throw new Error(`ClaimFPC artifact has no "${entrypoint}" function`)
   const selector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
   const args = encodeArguments(abi, [
-    opts.railId,
+    ...claimFpcAdapter(opts.interfaceId ?? CURRENT_INTERFACE_IDS.claimFpc).entrypointArgs(
+      opts.railId,
+    ),
     calls,
     witnesses,
     policyWitnesses,
@@ -670,6 +676,10 @@ export async function buildClaimSubscribePayload(
     gate: ClaimFpcGateWitness
   },
 ): Promise<ExecutionPayload> {
+  const interfaceId = opts.interfaceId ?? CURRENT_INTERFACE_IDS.claimFpc
+  if (!claimFpcAdapter(interfaceId).subscribes) {
+    throw new Error(`ClaimFPC ${interfaceId} takes no new subscriptions`)
+  }
   // No gate runs on such a rail: `subscribe` refuses it before reading the hash, so any hash serves.
   if (opts.gate.kind === "none") return buildPayload(opts, "subscribe", [Fr.ZERO])
   const abi = gateFunctionAbi(opts.fpcArtifact, opts.gate.kind)

@@ -51,18 +51,20 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
     // authorize_once takes the self path, which requires authwit_nonce == 0. A
     // sponsored claim (FPC callstack) instead supplies a fresh nonce and the
     // recipient's authwit — see PaylinkService.claimSponsoredPaylink.
-    const interaction = contractInstance.methods.claim!(
-      vkey,
-      proofFields,
-      emailHash,
-      preEmailHash,
-      audHash,
-      iat,
-      jwkId,
-      hIss,
-      recipient.getAddress(),
-      new Fr(0),
-    )
+    const interaction = submitContext.escrowAdapter.claim(contractInstance, {
+      recipient: recipient.getAddress(),
+      authwitNonce: new Fr(0),
+      email: {
+        vkey,
+        proof: proofFields,
+        emailHash: emailHash!,
+        preEmailHash: preEmailHash!,
+        audHash: audHash!,
+        iat: iat!,
+        jwkId: jwkId!,
+        hIss: hIss!,
+      },
+    })
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
       wallet: this.wallet,

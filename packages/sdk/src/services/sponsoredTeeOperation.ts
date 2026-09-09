@@ -80,6 +80,8 @@ export interface SponsoredTeeOperationArgs {
   fpcArtifact: ContractArtifact
   /** The rail this batch rides and the policy that bounds it (`railByName`). */
   railId: number
+  /** The FPC's interface id; this build's own when absent. */
+  interfaceId?: string
   policy: ClaimFpcPolicy
   user: AztecAddress
   tokenContract: Contract
@@ -208,6 +210,7 @@ export async function buildSponsoredTeeOperation(
       fpcAddress,
       fpcArtifact,
       railId: args.railId,
+      interfaceId: args.interfaceId,
       policy: args.policy,
       user,
       innerCalls,

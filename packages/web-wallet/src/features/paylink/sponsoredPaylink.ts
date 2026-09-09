@@ -381,6 +381,7 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
           sponsor.fpcArtifact,
           user,
           sponsor.railId,
+          sponsor.interfaceId,
         )
         if (uses >= 2) return true
         // A stored 0 is either no subscription (the create subscribes, full allowance) or an
@@ -392,6 +393,7 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
           sponsor.fpcArtifact,
           user,
           sponsor.railId,
+          sponsor.interfaceId,
         ))
       })(),
       VOUCHER_CHECK_TIMEOUT_MS,

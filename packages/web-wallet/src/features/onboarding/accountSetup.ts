@@ -32,15 +32,18 @@ import {
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
   loadClaimFpcPolicyForTargets,
+  claimFpcAdapter,
   registerSponsorFpc,
+  resolveDeployedVersion,
   type ClaimFpcGateWitness,
   type ClaimFpcRailPolicy,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SupportedContractVersion,
 } from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { CURRENT_INTERFACE_IDS } from "@obsidion/core/constants"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getConfig, type WebWalletConfig } from "../../config/env"
@@ -62,6 +65,7 @@ export interface SponsorLegDeps {
   config: WebWalletConfig
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  interfaceId?: string
   /** The rail whose subscription this leg is about — its gate decides the witness minted here. */
   rail: ClaimFpcRailPolicy
 }
@@ -91,6 +95,31 @@ export interface ClaimSponsorRailOptions {
  * and gate that is. Every shipped network carries a ClaimFPC (deploys fail closed without it), so
  * the address is asserted.
  */
+// A deployed class never changes, so one node read per FPC address serves the session.
+const fpcVersions = new Map<string, Promise<SupportedContractVersion>>()
+
+/** The generation the FPC at `address` runs; a retired one keeps its own artifact and call shape. */
+function deployedFpcVersion(
+  wallet: ObsidionWallet,
+  address: AztecAddress,
+): Promise<SupportedContractVersion> {
+  const key = address.toString()
+  let pending = fpcVersions.get(key)
+  if (!pending) {
+    pending = resolveDeployedVersion("claimFpc", wallet.node, address).then((version) => {
+      if (!version.supported) {
+        throw new Error(
+          `ClaimFPC at ${key} runs a class this build cannot serve (${version.reason})`,
+        )
+      }
+      return version
+    })
+    pending.catch(() => fpcVersions.delete(key))
+    fpcVersions.set(key, pending)
+  }
+  return pending
+}
+
 export async function claimSponsorRail(
   deps: ClaimSponsorRailDeps,
   railName: string,
@@ -102,10 +131,8 @@ export async function claimSponsorRail(
     ? await loadClaimFpcPolicyForTargets(deps.contractService, railName, opts.targets)
     : await loadClaimFpcPolicy(deps.contractService, railName)
   const address = fpcAddress!
-  const artifact = await deps.contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.claimFpc,
-    address,
-  )
+  const version = await deployedFpcVersion(deps.wallet, address)
+  const artifact = await version.loadArtifact()
   // Registration leads every read of the FPC. `has_subscription` is a utility call on it, and a
   // PXE that holds neither the instance nor the class throws instead of answering — which the read
   // takes for "unsubscribed", replaying the rail's one-per-identity nullifier. Registration is
@@ -113,6 +140,7 @@ export async function claimSponsorRail(
   const fpcArtifact = await registerSponsorFpc(deps.wallet, {
     fpcAddress: address,
     fpcArtifact: artifact,
+    interfaceId: version.interfaceId,
     railId: rail.railId,
     gate: rail.gate,
     policy: rail.policy,
@@ -121,6 +149,7 @@ export async function claimSponsorRail(
     sponsor: {
       fpcAddress: address,
       fpcArtifact,
+      interfaceId: version.interfaceId,
       railId: rail.railId,
       gate: rail.gate,
       policy: rail.policy,
@@ -147,6 +176,7 @@ export async function claimSponsorContext(
       config: getConfig(),
       fpcAddress: sponsor.fpcAddress,
       fpcArtifact: sponsor.fpcArtifact,
+      interfaceId: sponsor.interfaceId,
       rail,
     }),
   }
@@ -190,6 +220,7 @@ async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
     deps.fpcArtifact,
     deps.account.getAddress(),
     deps.rail.railId,
+    deps.interfaceId,
   )
     .then((has) => !has)
     // A failed read must not downgrade to `sponsor` against an FPC that would reject it: assume a
@@ -248,6 +279,8 @@ async function recoverNameClaim(
 export async function subscribeContext(
   deps: SponsorLegDeps,
 ): Promise<ClaimSubscribeContext | undefined> {
+  if (!claimFpcAdapter(deps.interfaceId ?? CURRENT_INTERFACE_IDS.claimFpc).subscribes)
+    return undefined
   if (!(await needsSubscription(deps))) return undefined
 
   const keys = await collectOnboardingKeys(deps.account)

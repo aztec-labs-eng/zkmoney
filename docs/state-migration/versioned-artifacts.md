@@ -18,7 +18,7 @@ The wallet never infers a version from a git sha.
 
 ## The artifact store
 
-`packages/contracts/src/artifacts/vendored/versions.json` lists every retired version: its class id, family, interface id, and where the source lives (submodule, commit, package, artifact file name), plus the toolchain release and compile flags. Nothing compiled is committed. `scripts/build_vendored_artifacts.mjs`, run at the end of `pnpm build-contracts`, checks the submodule out at that commit in a throwaway worktree, compiles the package, verifies the result's class id equals the entry's, and writes it under `packages/contracts/src/artifacts/target/vendored-<package>-<sha8>/`. That directory is gitignored, cached per entry by the Noir package cache (`.github/scripts/noir-cache.mjs`, keyed on the entry's immutable coordinates), and shipped between CI jobs with the rest of `target/`, so a version is compiled once and then restored.
+`packages/contracts/src/artifacts/vendored/versions.json` lists every retired version: its class id, family, interface id, and where the source lives (submodule, commit, package, artifact file name), plus the toolchain release and compile flags. The source is a submodule path such as `vendor/oxide`, or `.` for this repository's own history (retired paylink escrows and ClaimFPC). Nothing compiled is committed. `scripts/build_vendored_artifacts.mjs`, run at the end of `pnpm build-contracts`, checks the source out at that commit in a throwaway worktree (for `.`, with the submodules that commit pinned checked out beneath it, since our contracts depend on oxide's by path), compiles the package, verifies the result's class id equals the entry's, and writes it under `packages/contracts/src/artifacts/target/vendored-<package>-<sha8>/`. That directory is gitignored, cached per entry by the Noir package cache (`.github/scripts/noir-cache.mjs`, keyed on the entry's immutable coordinates), and shipped between CI jobs with the rest of `target/`, so a version is compiled once and then restored.
 
 The script also regenerates the tracked wrapper modules (one two-line JSON import per entry) and `vendored/index.ts`, the table keyed by lowercase class id with the family, interface id and a dynamic import; CI's drift assertion fails when they are stale. Vite emits each artifact as its own chunk; the entry bundle carries none.
 
@@ -32,7 +32,13 @@ The table is reachable only through the `@obsidion/contracts/vendored` subpath. 
 
 `registerVendoredInstance` binds a supported version PXE-first: it fetches the instance, refuses a class mismatch, and registers class and instance so a service bound to that address takes the retired artifact from the PXE. The identity of the artifact, not the wrapper, decides how calls are encoded.
 
-Adapters live in `packages/sdk/src/services/adapters/`, one table per family keyed by interface id, exposing only what the retired lanes call. A `v1` entry wraps today's wrapper; a later interface adds an entry with its own encoding, and callers keep selecting by the interface id a resolution carries. Paylink escrows resolve through `escrowVersionForLink`, whose versions list is the current compile followed by the vendored escrow classes.
+Adapters live in `packages/sdk/src/services/adapters/`, one table per family keyed by interface id, exposing only what the retired lanes call. Callers select by the interface id a resolution carries and never touch a contract method by name across generations.
+
+- **Paylink escrows** (`paylinkEscrow.ts`) resolve through `escrowVersionForLink`, whose versions list is the current compile followed by the vendored escrow classes. The adapter builds `claim`, `refund` and, for direct links, `claim_to_l1`, and normalizes the note `sync_note` returns to today's shape. Three generations exist: `v3` (current), `v2` (profile 0.5–0.8: claim and refund take a transfer-meta array), and `v1` (profile 0.1–0.4: no `claim_to_l1`, and two refund functions named by where the claim window stands, so the caller reads the note and chain time first; the direct flavor refunds only `msg_sender`, so it cannot be sponsored through the FPC). An operation a generation lacks throws `PaylinkOperationUnavailableError`.
+- **ClaimFPC** (`claimFpc.ts`) supplies the entrypoint and subscription-read arguments. The first generation (profile 0.1–0.5) had one rail, so `sponsor`, `has_subscription` and `get_subscription_uses` take no `rail_id`; it onboarded through a name-claim-specific entrypoint this build does not drive, so an account can ride `sponsor` on a subscription it already holds there but cannot open a new one. The onboarding code resolves the deployed FPC's generation from its on-chain class (`resolveDeployedVersion`) once per address.
+- **OxideToken / SIPABroadcaster** each have one generation so far.
+
+`adapters/adapters.test.ts` builds every adapter's calls against the real artifact of each generation (this build's compile for the current id, the vendored one otherwise) and encodes them through the ABI, so a moved signature fails there before it fails on chain.
 
 An unsupported retired deployment never opens the migration modal and is never retried. When the modal is open for a residual elsewhere it is listed as one line asking for an app update.
 
@@ -49,7 +55,7 @@ When an oxide roll or a wallet release retires a class that users may still hold
 3. If the interface id is new, add it to `SUPPORTED_INTERFACE_IDS` in `@obsidion/core/constants` and an adapter entry in the family's table. The sdk test asserts every supported id has an adapter.
 4. Run the parity test, and the on-chain variant against the manifest that references the class.
 
-Our own contracts vendor the same way from this repository's history: the submodule field names the checkout (the repository root itself is not a submodule, so a retired paylink escrow needs its release checked out as a worktree by hand and the compiled file recorded; the entry shape is unchanged).
+Our own contracts vendor the same way from this repository's history with `--submodule .`; the build checks the commit out as a worktree together with the oxide submodule it pinned.
 
 Remove an entry only when no manifest entry and no profile version references its class id any more.
 

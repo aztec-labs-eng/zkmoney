@@ -21,6 +21,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   loadClaimFpcPolicy,
   registerSponsorFpc,
   hasClaimFpcSubscription,
+  // The FPC on chain runs this build's own generation.
+  resolveDeployedVersion: async () => ({
+    supported: true,
+    family: "claimFpc",
+    interfaceId: "claim-fpc-v2",
+    classId: "0xclass",
+    loadArtifact: async () => ({}),
+  }),
 }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),

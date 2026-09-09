@@ -33,6 +33,14 @@ export class UnsupportedPaylinkVersionError extends Error {
   }
 }
 
+/** The link's escrow generation exists but cannot do this: the operation needs a newer escrow. */
+export class PaylinkOperationUnavailableError extends Error {
+  constructor(public readonly operation: string, public readonly interfaceId: string) {
+    super(`${operation} is not available on escrow interface ${interfaceId}`)
+    this.name = "PaylinkOperationUnavailableError"
+  }
+}
+
 export interface EscrowVersion {
   loadArtifact: () => Promise<ContractArtifact>
   classId: string

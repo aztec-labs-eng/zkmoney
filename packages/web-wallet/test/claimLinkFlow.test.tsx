@@ -65,6 +65,7 @@ vi.mock("../src/features/paylink/claimStash", () => ({
 vi.mock("@obsidion/sdk", () => ({
   decodePaylinkInline: () => ({ email: "satoshi@gmail.com" }),
   EmailMismatchError: class EmailMismatchError extends Error {},
+  UnsupportedPaylinkVersionError: class UnsupportedPaylinkVersionError extends Error {},
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node" }),
