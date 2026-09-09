@@ -126,27 +126,35 @@ describe("probeHistoricResiduals", () => {
     )
   })
 
-  it("reports an incomplete probe when the SIPA scan fails without counting it as a residual", async () => {
+  const failedScan = (over: Record<string, unknown> = {}) =>
+    deps({
+      publicClient: { getContractEvents: async () => Promise.reject(new Error("429")) } as never,
+      sipaDiscovery: {
+        scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
+        sources: async () => [
+          {
+            sipaAddress: "0x" + "77".repeat(20),
+            recipientL2Address: account.getAddress().toString(),
+            messageSecret: "0x01",
+            origin: "broadcaster-note",
+          },
+        ],
+        balance: async () => 0n,
+        claimed: async () => false,
+      },
+      ...over,
+    })
+
+  it("records a failed SIPA scan as incomplete but not as evidence of funds", async () => {
     createMock.mockResolvedValue({ getBalance: async () => 0n })
-    const [summary] = await probeHistoricResiduals(
-      deps({
-        publicClient: { getContractEvents: async () => Promise.reject(new Error("429")) } as never,
-        sipaDiscovery: {
-          scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
-          sources: async () => [
-            {
-              sipaAddress: "0x" + "77".repeat(20),
-              recipientL2Address: account.getAddress().toString(),
-              messageSecret: "0x01",
-              origin: "broadcaster-note",
-            },
-          ],
-          balance: async () => 0n,
-          claimed: async () => false,
-        },
-      }),
-    )
-    expect(summary).toMatchObject({ incomplete: true, hasResiduals: false, inTransitDeposits: 0 })
+    const [summary] = await probeHistoricResiduals(failedScan())
+    expect(summary).toMatchObject({ incomplete: true, inTransitDeposits: 0, hasResiduals: false })
+  })
+
+  it("keeps a failed SIPA scan visible on a deployment that holds a balance", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 5n })
+    const [summary] = await probeHistoricResiduals(failedScan())
+    expect(summary).toMatchObject({ incomplete: true, balance: 5n, hasResiduals: true })
   })
 
   it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {

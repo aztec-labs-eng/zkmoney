@@ -44,9 +44,9 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
   "../src/features/migration/MigrationDetectionMount"
 )
 
-const incomplete: HistoricResidualSummary = {
+const incompleteWithBalance: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
-  balance: 0n,
+  balance: 1n,
   sweptDeposits: 0,
   inTransitDeposits: 0,
   paylinkEscrows: 0,
@@ -110,8 +110,8 @@ describe("MigrationDetectionMount — incomplete probe", () => {
   it("shows Retry and runs one probe for two immediate clicks", async () => {
     withTokenService()
     h.probe.mockResolvedValue({
-      current: incomplete.tuple,
-      residuals: [incomplete],
+      current: incompleteWithBalance.tuple,
+      residuals: [incompleteWithBalance],
       pendingWithdrawals: 0,
     })
     await render()
@@ -123,7 +123,7 @@ describe("MigrationDetectionMount — incomplete probe", () => {
       () =>
         new Promise((resolve) => {
           finish = () =>
-            resolve({ current: incomplete.tuple, residuals: [], pendingWithdrawals: 0 })
+            resolve({ current: incompleteWithBalance.tuple, residuals: [], pendingWithdrawals: 0 })
         }),
     )
     await act(async () => {
@@ -185,8 +185,8 @@ describe("MigrationDetectionMount — one L1 scan per mount", () => {
   it("does not advance the reconcile revision when a retry fails before recording", async () => {
     withTokenService()
     h.probe.mockResolvedValue({
-      current: incomplete.tuple,
-      residuals: [incomplete],
+      current: incompleteWithBalance.tuple,
+      residuals: [incompleteWithBalance],
       pendingWithdrawals: 0,
     })
     await render()

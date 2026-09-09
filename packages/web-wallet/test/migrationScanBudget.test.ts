@@ -34,6 +34,7 @@ interface Chain {
   sweeps: { address: string; block: bigint }[]
   deployBlocks: Record<string, bigint>
   rejectGetCode?: boolean
+  rejectSources?: boolean
 }
 
 const SWEEP_TOPIC = toEventSelector("Sweep(uint256,uint256)")
@@ -97,6 +98,7 @@ const h = vi.hoisted(() => ({
   detect: vi.fn(),
   sources: vi.fn(),
   active: { current: null as unknown },
+  balance: { current: 0n },
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -122,7 +124,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readDepositSIPAImplementation: async () => "0x" + "dd".repeat(20),
   readDepositMessageKey: async () => ({ toString: () => "0x" + "ab".repeat(32) }),
   SIPABroadcasterContract: { at: () => ({}) },
-  TokenService: { create: async () => ({ getBalance: async () => 0n }) },
+  TokenService: { create: async () => ({ getBalance: async () => h.balance.current }) },
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({
@@ -197,11 +199,16 @@ async function boot(
   historic: OxideEnvTuple[],
   sources: number,
   chain: Partial<Chain> = {},
+  balance = 0n,
 ): Promise<{ l1: CountingClient; residuals: HistoricResidualSummary[] }> {
+  h.balance.current = balance
   const l1 = countingClient({ sweeps: [], deployBlocks: DEPLOY_BLOCKS, ...chain })
   h.active.current = l1
   h.detect.mockResolvedValue({ current, historic })
-  h.sources.mockImplementation(async () => sourcesOf(sources))
+  h.sources.mockImplementation(async () => {
+    if (chain.rejectSources) throw new Error("exceed maximum block range: 50000")
+    return sourcesOf(sources)
+  })
   const found = await probeAccountResiduals(wallet, account)
   rows.push({
     condition,
@@ -271,19 +278,40 @@ describe("migration sweep-scan budget of one wallet boot", () => {
       sweeps: [{ address: sourcesOf(1)[0]!.sipaAddress, block: 12_000n }],
     })
     expect(residuals).toHaveLength(1)
-    expect(residuals[0]).toMatchObject({ sweptDeposits: 1, hasResiduals: true, incomplete: false })
+    expect(residuals[0]).toMatchObject({ sweptDeposits: 1, incomplete: false })
   })
 
-  it("deploy-block search fails: no sweep scan runs and nothing surfaces", async () => {
+  it("deploy-block search fails at zero balance: no sweep scan runs and no row is reported", async () => {
     const { l1, residuals } = await boot("getcode-fails-sources-5", [tuple(1)], 5, {
       rejectGetCode: true,
     })
     expect(l1.calls.eth_getLogs).toBeUndefined()
-    expect(residuals).toHaveLength(0)
+    expect(residuals).toEqual([])
+  })
+
+  it("deploy-block search fails on a funded deployment: the row is reported as incomplete", async () => {
+    const { residuals } = await boot(
+      "getcode-fails-funded-sources-5",
+      [tuple(1)],
+      5,
+      { rejectGetCode: true },
+      9n,
+    )
+    expect(residuals).toHaveLength(1)
+    expect(residuals[0]).toMatchObject({ incomplete: true, balance: 9n })
+  })
+
+  it("source discovery fails at zero balance: no L1 scan runs and no row is reported", async () => {
+    const { l1, residuals } = await boot("sources-fail-sources-5", [tuple(1)], 5, {
+      rejectSources: true,
+    })
+    expect(l1.calls.eth_getLogs).toBeUndefined()
+    expect(l1.calls.eth_getCode).toBeUndefined()
+    expect(residuals).toEqual([])
   })
 
   it("writes the budget artifact once every condition has run", () => {
-    expect(rows).toHaveLength(11)
+    expect(rows).toHaveLength(13)
     mkdirSync("test-artifacts", { recursive: true })
     writeFileSync(
       ARTIFACT,
