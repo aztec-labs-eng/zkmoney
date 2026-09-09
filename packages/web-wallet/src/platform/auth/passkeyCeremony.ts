@@ -7,9 +7,14 @@
 
 import { parseAaguid, parseAuthenticatorDataFlags } from "@obsidion/front-core"
 
-/** WebAuthn present at all — absent on old or locked-down browsers. */
+/**
+ * WebAuthn and Web Locks present at all — absent on old or locked-down browsers. The session store
+ * serializes its writes across tabs with a Web Lock, so a browser without one is unsupported.
+ */
 export const passkeysSupported = () =>
-  typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined"
+  typeof window !== "undefined" &&
+  typeof window.PublicKeyCredential !== "undefined" &&
+  typeof (navigator as Navigator & { locks?: LockManager }).locks?.request === "function"
 
 export function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = ""

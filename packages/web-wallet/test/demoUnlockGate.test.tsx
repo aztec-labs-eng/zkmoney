@@ -46,7 +46,7 @@ async function render(): Promise<string> {
   return container.textContent ?? ""
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   sessionStorage.clear()
   container = document.createElement("div")

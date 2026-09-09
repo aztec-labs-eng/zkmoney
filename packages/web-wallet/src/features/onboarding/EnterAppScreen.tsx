@@ -75,9 +75,12 @@ export function EnterAppScreen() {
   // logout(): the front-core store singletons still cache the previous account's state.
   const previousStorageId = useRef(getActiveStorageId())
 
-  const finish = (account: ObsidionAccount, entered: { handle?: string; address: string }) => {
+  const finish = async (
+    account: ObsidionAccount,
+    entered: { handle?: string; address: string },
+  ) => {
     setObsidionAccount(account)
-    saveWalletIdentity({ ...entered, claimedAt: Date.now() })
+    await saveWalletIdentity({ ...entered, claimedAt: Date.now() })
     if (previousStorageId.current && previousStorageId.current !== getActiveStorageId()) {
       location.assign(peekClaimStash() ? "/" : next ?? "/")
       return
@@ -121,7 +124,7 @@ export function EnterAppScreen() {
       }
       settled = true
       if (result.entered) {
-        finish(result.account, { handle: result.handle, address: result.address })
+        await finish(result.account, { handle: result.handle, address: result.address })
       } else if (result.reason === "unknown") {
         refuse(new NoWalletForPasskeyError())
       } else if (result.reason === "confirm") {
@@ -137,7 +140,7 @@ export function EnterAppScreen() {
           "enter",
         )
         if (check.status === "granted") {
-          finish(result.account, { address: result.account.getAddress().toString() })
+          await finish(result.account, { address: result.account.getAddress().toString() })
         } else {
           toClaim()
         }
@@ -156,11 +159,16 @@ export function EnterAppScreen() {
 
   const confirm = (typed: string) => {
     setError(undefined)
+    let entered: ReturnType<typeof confirmTag>
     try {
-      finish(accountRef.current!, confirmTag(claimRef.current!, typed))
+      entered = confirmTag(claimRef.current!, typed)
     } catch (e) {
       setError(`Couldn't match that tag${e instanceof Error ? ` — ${e.message}` : ""}. Try again.`)
+      return
     }
+    void finish(accountRef.current!, entered).catch(() =>
+      setError("Couldn't finish signing in. Try again."),
+    )
   }
 
   if (refusal && !confirming) {

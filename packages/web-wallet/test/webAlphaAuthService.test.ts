@@ -7,8 +7,10 @@ import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import {
   getActiveCredentialId,
   getActiveStorageId,
+  readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
+  writeCachedMsk,
 } from "../src/platform/storage/activeStorage"
 import {
   FakePasskeyCeremony,
@@ -42,6 +44,8 @@ const msk = (bytes: Uint8Array) => deriveMskFromPrfOutput(bytes).toString()
 /** Address derivation that recognises exactly one master key. */
 const deriveFor = (expected: Fr, address: string) => async (candidate: Fr) =>
   candidate.toString() === expected.toString() ? address : "0xother"
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const stubLocalStorage = () => {
   const map = new Map<string, string>()
@@ -394,6 +398,34 @@ describe("WebAlphaAuthService.unlock", () => {
     }
   })
 
+  it("a prompt that outlives a commit in this tab leaves the newer key in place", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = laptop()
+      const a = await service.createPasskey("@alice")
+      await record(service, a, "0xa")
+      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      service.clear()
+      const assert = ceremony.assert.bind(ceremony)
+      let release!: () => void
+      vi.spyOn(ceremony, "assert").mockImplementationOnce(async (request) => {
+        await new Promise<void>((resolve) => (release = resolve))
+        return assert(request)
+      })
+      const pending = service.unlock(deriveFor(a.secretKey, "0xa"))
+      await flush()
+      const b = await service.createPasskey("@bob")
+      await record(service, b, "0xb")
+      await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
+      release()
+      await expect(pending).rejects.toMatchObject({ name: "SessionChangedError" })
+      expect((await service.getSecretKey())?.toString()).toBe(b.secretKey.toString())
+      expect(readCachedMsk()?.credentialId).toBe(b.credentialId)
+    } finally {
+      restore()
+    }
+  })
+
   it("unlocks the session's passkey, not the newest root on the device", async () => {
     const restore = stubLocalStorage()
     try {
@@ -572,5 +604,492 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     await expect(service.adoptKnownPasskey(hint)).rejects.toMatchObject({
       name: "RotatedCredentialError",
     })
+  })
+})
+
+describe("WebAlphaAuthService cached key restore", () => {
+  const ADDR = `0x${"aa".repeat(32)}`
+
+  /** A session committed with its passkey, and a second instance over the same storage. */
+  async function committed(opts: { address?: string } = {}) {
+    const restore = stubLocalStorage()
+    const { service, ceremony, storage } = laptop()
+    const created = await service.createPasskey("@alice")
+    await record(service, created, opts.address ?? ADDR)
+    await service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
+    const fresh = new WebAlphaAuthService({
+      storage,
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+    })
+    const snapshot = {
+      kind: "webauthn" as const,
+      credentialId: created.credentialId,
+      pubkey: created.pubkey,
+      address: ADDR,
+    }
+    const inject = (
+      over: {
+        derive?: (msk: Fr) => Promise<string>
+        read?: () => Promise<typeof snapshot | null | { kind: "other" }>
+      } = {},
+    ) => {
+      fresh.setAddressDeriver(over.derive ?? deriveFor(created.secretKey, ADDR))
+      fresh.setAccountReader(over.read ?? (async () => snapshot))
+    }
+    const ceremonies = () => ceremony.assertRequests.length
+    return { restore, service, ceremony, storage, created, fresh, inject, snapshot, ceremonies }
+  }
+
+  it("commit writes the cache next to the pointers", async () => {
+    const { restore, created } = await committed()
+    try {
+      const cache = JSON.parse(localStorage.getItem("webwallet.msk")!)
+      expect(cache).toEqual({
+        v: 1,
+        storageId: getActiveStorageId(),
+        credentialId: created.credentialId,
+        msk: created.secretKey.toString(),
+      })
+      expect(getActiveCredentialId()).toBe(created.credentialId)
+    } finally {
+      restore()
+    }
+  })
+
+  it("a fresh instance restores the key and the record's provider with no ceremony", async () => {
+    const { restore, created, fresh, inject, ceremonies } = await committed()
+    try {
+      const before = ceremonies()
+      inject()
+      expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+      expect(fresh.isUnlocked()).toBe(true)
+      const provider = await fresh.getAuthProvider()
+      const [x, y] = await provider!.getPubkeys()
+      expect(Buffer.concat([x, y]).toString("hex")).toBe(created.pubkey)
+      expect(ceremonies()).toBe(before)
+    } finally {
+      restore()
+    }
+  })
+
+  it("two roots on the browser: the restored provider is the active credential's, not the newest", async () => {
+    const { restore, created, fresh, inject, storage, ceremony } = await committed()
+    try {
+      // A newer root passkey made on this browser for another account.
+      const other = new WebAlphaAuthService({
+        storage,
+        rpId: "localhost",
+        ceremony,
+        posture: () => "laptop",
+      })
+      const newer = await other.createPasskey("@bob")
+      await record(other, newer, `0x${"bb".repeat(32)}`)
+      // Before the wallet exists a recorded root is all the service has to sign with; the proved
+      // cache replaces it.
+      const early = await fresh.getAuthProvider()
+      expect(early).toBeDefined()
+      expect(fresh.isUnlocked()).toBe(false)
+      inject()
+      const provider = await fresh.getAuthProvider()
+      expect(provider).not.toBe(early)
+      const [x, y] = await provider!.getPubkeys()
+      expect(Buffer.concat([x, y]).toString("hex")).toBe(created.pubkey)
+      expect(created.pubkey).not.toBe(newer.pubkey)
+    } finally {
+      restore()
+    }
+  })
+
+  it("unlock() takes the proved cache before any ceremony", async () => {
+    const { restore, created, fresh, inject, ceremonies } = await committed()
+    try {
+      const before = ceremonies()
+      inject()
+      await fresh.unlock(deriveFor(created.secretKey, ADDR))
+      expect(fresh.isUnlocked()).toBe(true)
+      expect(ceremonies()).toBe(before)
+    } finally {
+      restore()
+    }
+  })
+
+  it("restores nothing until the wallet has injected a deriver and a reader", async () => {
+    const { restore, fresh } = await committed()
+    try {
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(localStorage.getItem("webwallet.msk")).not.toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it.each([
+    ["the storage pointer moved", () => setActiveStorageId("someone-else")],
+    ["the credential pointer moved", () => setActiveCredentialId("someone-else")],
+  ])(
+    "%s: the cache is dropped, this tab's own pointers stay, the service stays locked",
+    async (_name, disturb) => {
+      const { restore, fresh, inject } = await committed()
+      try {
+        disturb()
+        const session = { storageId: getActiveStorageId()!, credentialId: getActiveCredentialId() }
+        inject()
+        expect(await fresh.getSecretKey()).toBeUndefined()
+        expect(localStorage.getItem("webwallet.msk")).toBeNull()
+        expect(getActiveStorageId()).toBe(session.storageId)
+        expect(getActiveCredentialId()).toBe(session.credentialId)
+      } finally {
+        restore()
+      }
+    },
+  )
+
+  it("no record, a record without an address, or a rotated record: dropped and locked", async () => {
+    for (const shape of ["missing", "no-address", "rotated"] as const) {
+      const { restore, fresh, inject, storage, created } = await committed()
+      try {
+        const { WebPasskeyIdentityMap } = await import("../src/platform/auth/WebPasskeyIdentityMap")
+        const map = new WebPasskeyIdentityMap(storage, "localhost")
+        if (shape === "missing") await map.clear()
+        if (shape === "no-address") {
+          await map.upsert({
+            credentialId: created.credentialId,
+            l2Address: "",
+            pubkey: created.pubkey,
+            isMskRoot: true,
+          })
+        }
+        if (shape === "rotated") {
+          await map.upsert({
+            credentialId: created.credentialId,
+            l2Address: ADDR,
+            pubkey: created.pubkey,
+            isMskRoot: false,
+          })
+        }
+        inject()
+        expect(await fresh.getSecretKey()).toBeUndefined()
+        expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      } finally {
+        restore()
+      }
+    }
+  })
+
+  it("a key that does not re-derive the storage id is dropped", async () => {
+    const { restore, fresh, inject } = await committed()
+    try {
+      const cache = JSON.parse(localStorage.getItem("webwallet.msk")!)
+      cache.msk = Fr.random().toString()
+      localStorage.setItem("webwallet.msk", JSON.stringify(cache))
+      inject()
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it.each([
+    ["another address", (s: { address: string }) => ({ ...s, address: `0x${"cc".repeat(32)}` })],
+    ["another passkey key", (s: { pubkey: string }) => ({ ...s, pubkey: "ff".repeat(64) })],
+    ["another credential", (s: { credentialId: string }) => ({ ...s, credentialId: "cred-other" })],
+    ["a non-passkey account", () => ({ kind: "other" as const })],
+    ["no stored account", () => null],
+  ])("a stored account with %s is a mismatch: dropped and locked", async (_name, twist) => {
+    const { restore, fresh, inject, snapshot } = await committed()
+    try {
+      inject({ read: async () => twist(snapshot) as never })
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(fresh.isUnlocked()).toBe(false)
+      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      expect(getActiveStorageId()).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it("a key deriving another address than the record's is dropped", async () => {
+    const { restore, fresh, inject } = await committed()
+    try {
+      inject({ derive: async () => `0x${"dd".repeat(32)}` })
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it("a wallet that cannot answer leaves the cache for the next attempt", async () => {
+    const { restore, fresh, inject } = await committed()
+    try {
+      inject({
+        derive: async () => {
+          throw new Error("pxe down")
+        },
+      })
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(localStorage.getItem("webwallet.msk")).not.toBeNull()
+      expect(getActiveStorageId()).not.toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it("a commit that lands during a restore wins, and the cache reflects it", async () => {
+    const { restore, fresh, inject, created, ceremony, storage } = await committed()
+    try {
+      let release!: () => void
+      inject({
+        derive: (msk) =>
+          new Promise<string>((resolve) => {
+            release = () => resolve(msk.equals(created.secretKey) ? ADDR : "0xother")
+          }),
+      })
+      const pending = fresh.getSecretKey()
+      await flush()
+      // The user finished a ceremony for another account in this tab meanwhile.
+      const other = new WebAlphaAuthService({
+        storage,
+        rpId: "localhost",
+        ceremony,
+        posture: () => "laptop",
+      })
+      const newer = await other.createPasskey("@bob")
+      fresh.setAddressDeriver(async () => ADDR)
+      await fresh.commitSecret({
+        secretKey: newer.secretKey,
+        authProvider: fresh.providerFor({
+          credentialId: newer.credentialId,
+          pubkeyHex: newer.pubkey,
+        }),
+      })
+      release()
+      expect((await pending)?.toString()).toBe(newer.secretKey.toString())
+      expect(JSON.parse(localStorage.getItem("webwallet.msk")!).msk).toBe(
+        newer.secretKey.toString(),
+      )
+    } finally {
+      restore()
+    }
+  })
+
+  it("a sign-out that lands during a restore leaves the service locked", async () => {
+    const { restore, fresh, inject } = await committed()
+    try {
+      let release!: () => void
+      inject({ derive: () => new Promise<string>((resolve) => (release = () => resolve(ADDR))) })
+      const pending = fresh.getSecretKey()
+      await flush()
+      const { clearActiveStorage } = await import("../src/platform/storage/activeStorage")
+      fresh.clear()
+      clearActiveStorage()
+      release()
+      expect(await pending).toBeUndefined()
+      expect(fresh.isUnlocked()).toBe(false)
+      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it("another session's blob under this tab's own pointers goes alone; the session stays", async () => {
+    const { restore, fresh, inject } = await committed()
+    try {
+      writeCachedMsk({
+        v: 1,
+        storageId: "theirs",
+        credentialId: "cred-theirs",
+        msk: Fr.random().toString(),
+      })
+      inject()
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(readCachedMsk()).toBeNull()
+      expect(getActiveStorageId()).not.toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it("lockOut() keeps a cache from restoring until the next commit", async () => {
+    const { restore, created, fresh, inject } = await committed()
+    try {
+      inject()
+      fresh.lockOut()
+      expect(await fresh.getSecretKey()).toBeUndefined()
+      expect(readCachedMsk()).not.toBeNull()
+      await fresh.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: fresh.providerFor({
+          credentialId: created.credentialId,
+          pubkeyHex: created.pubkey,
+        }),
+      })
+      fresh.clear()
+      expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
+
+  it("clear() then a read restores while the cache exists; without the cache it stays locked", async () => {
+    const { restore, service, created } = await committed()
+    try {
+      service.setAddressDeriver(deriveFor(created.secretKey, ADDR))
+      service.setAccountReader(async () => ({
+        kind: "webauthn",
+        credentialId: created.credentialId,
+        pubkey: created.pubkey,
+        address: ADDR,
+      }))
+      service.clear()
+      expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+      const { clearCachedMsk } = await import("../src/platform/storage/activeStorage")
+      clearCachedMsk()
+      service.clear()
+      expect(await service.getSecretKey()).toBeUndefined()
+    } finally {
+      restore()
+    }
+  })
+
+  it("a signature after a restore signs for real and reads no PRF", async () => {
+    const { restore, fresh, inject, ceremony } = await committed()
+    try {
+      inject()
+      const provider = (await fresh.getAuthProvider())!
+      const before = ceremony.assertRequests.length
+      await provider.createAuthWit(Fr.random())
+      const request = ceremony.assertRequests[before]!
+      expect(request.prfFirstSalt).toBeUndefined()
+      expect(request.prfSecondSalt).toBeUndefined()
+    } finally {
+      restore()
+    }
+  })
+
+  it("a blocked localStorage leaves the session unlocked in memory only", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("QuotaExceededError")
+      },
+      removeItem: () => {
+        throw new Error("QuotaExceededError")
+      },
+    })
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await expect(
+        service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider }),
+      ).resolves.toBeUndefined()
+      expect(service.isUnlocked()).toBe(true)
+      // The store refused every write: nothing on disk, the key lives in this tab only.
+      expect(getActiveStorageId()).toBeNull()
+      expect(getActiveCredentialId()).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("a write that fails half-way leaves no tuple behind, and the tab bound to the new key", async () => {
+    const map = new Map<string, string>()
+    let refuse = false
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (refuse && k === "webwallet.credentialId") throw new Error("QuotaExceededError")
+        map.set(k, v)
+      },
+      removeItem: (k: string) => void map.delete(k),
+    })
+    try {
+      const { service } = laptop()
+      const a = await service.createPasskey("@alice")
+      await record(service, a, "0xa")
+      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      refuse = true
+      const b = await service.createPasskey("@bob")
+      await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
+      expect(service.isUnlocked()).toBe(true)
+      expect(getActiveStorageId()).toBeNull()
+      expect(getActiveCredentialId()).toBeNull()
+      expect(readCachedMsk()).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("a demo commit without a passkey caches nothing and drops a passkey session's cache", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { EcdsaK256AlphaAuthProvider } = await import("@obsidion/sdk")
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      expect(localStorage.getItem("webwallet.msk")).not.toBeNull()
+      await service.commitSecret({
+        secretKey: Fr.random(),
+        authProvider: new EcdsaK256AlphaAuthProvider(Buffer.alloc(32, 7)),
+      })
+      expect(service.isUnlocked()).toBe(true)
+      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+      expect(getActiveStorageId()).not.toBeNull()
+      expect(getActiveCredentialId()).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe("WebAlphaAuthService ceremony-free sources", () => {
+  const ADDR = `0x${"aa".repeat(32)}`
+
+  it("the cache source is the held key under its record's slot and address, and nothing when locked", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = laptop()
+      expect(await service.recoverFromCache()).toBeUndefined()
+      const created = await service.createPasskey("@alice")
+      await record(service, created, ADDR)
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      const before = ceremony.assertRequests.length
+      const cached = await service.recoverFromCache()
+      expect(cached?.credentialId).toBe(created.credentialId)
+      expect(cached?.expectedAddress).toBe(ADDR)
+      expect(cached?.candidates[created.prfSlot!]?.toString()).toBe(created.secretKey.toString())
+      expect(cached?.authProvider).toBe(created.authProvider)
+      expect(ceremony.assertRequests).toHaveLength(before)
+      service.clear()
+      const { clearCachedMsk } = await import("../src/platform/storage/activeStorage")
+      clearCachedMsk()
+      expect(await service.recoverFromCache()).toBeUndefined()
+    } finally {
+      restore()
+    }
+  })
+
+  it("the cache source needs a record for the bound passkey", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      expect(await service.recoverFromCache()).toBeUndefined()
+    } finally {
+      restore()
+    }
   })
 })

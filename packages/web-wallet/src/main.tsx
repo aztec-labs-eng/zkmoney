@@ -40,10 +40,11 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 let bootAttempt: Promise<WebBootConfig> | undefined
 
 /**
- * Profile first, fixtures second: `seedDemo` reads `getConfig()`, which exists only once
- * `resolveBootConfig` has seeded it. Dev-only `?demo=<scenario>` then lands before the first
- * render, so every hook's first read sees a populated wallet. `import.meta.env.DEV` is a
- * build-time literal — production drops the branch and the chunk behind it.
+ * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
+ * `resolveBootConfig` has seeded it, and writes account-scoped keys under the session pointers.
+ * Dev-only `?demo=<scenario>` lands before the first render, so every hook's first read sees a
+ * populated wallet. `import.meta.env.DEV` is a build-time literal — production drops the branch
+ * and the chunk behind it.
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
   const resolved = await resolveBootConfig({ bakedProfile })

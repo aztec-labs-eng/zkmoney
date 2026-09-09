@@ -46,7 +46,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ obsidionWallet: h.wallet }),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => {
-  const auth = () => ({ unlock: h.unlock, probePhoneReach: h.probePhoneReach, clear: h.clear })
+  const auth = () => ({
+    unlock: h.unlock,
+    probePhoneReach: h.probePhoneReach,
+    clear: h.clear,
+    lockOut: h.clear,
+  })
   return { getAuthService: auth, peekAuthService: auth }
 })
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -223,6 +228,41 @@ describe("UnlockGate under the phone policy", () => {
     await render()
     expect(container.textContent).toContain("enter route")
     expect(h.unlock).not.toHaveBeenCalled()
+  })
+
+  it("a chooser exit whose sign-out the store refuses stays put and reports", async () => {
+    const { PhoneRequiredError } = await import("../src/platform/auth/passkeyErrors")
+    const { showReportableError } = await import("../src/errors/errorModal")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await clickUnlock()
+    await clickContinue()
+    const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("blocked")
+    })
+    try {
+      await act(async () => byTestId("unlock-choose-passkey")!.click())
+      await flush()
+    } finally {
+      blocked.mockRestore()
+    }
+    expect(h.assign).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain("enter route")
+    expect(showReportableError).toHaveBeenCalled()
+  })
+
+  it("a session that changed while the prompt was open ends the click quietly", async () => {
+    const { SessionChangedError } = await import("../src/platform/auth/passkeyErrors")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(new SessionChangedError())
+    await render()
+    await clickUnlock()
+    await clickContinue()
+    expect(container.textContent).not.toContain("enter route")
+    expect(byTestId("unlock-refused")).toBeNull()
+    expect(h.retryUnlock).not.toHaveBeenCalled()
+    expect(unlockButton()).toBeDefined()
   })
 
   it("an unlock that finds no passkey session goes to /enter", async () => {

@@ -18,6 +18,7 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
+import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../identity/admission"
@@ -35,6 +36,10 @@ import {
 import { peekClaimStash } from "../paylink/claimStash"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
+  getActiveCredentialId,
+  getActiveStorageId,
+} from "../../platform/storage/activeStorage"
+import {
   buildRetrySignDeps,
   claimTag,
   collectOnboardingKeys,
@@ -45,6 +50,7 @@ import {
   reusePasskeyAccount,
   type ClaimTagOutcome,
   type OnboardingKeys,
+  type PasskeyHints,
 } from "./oxideOnboarding"
 import {
   abandonPendingRegistration,
@@ -413,7 +419,9 @@ export function OnboardingScreen({
   /**
    * "Create account": mint a fresh passkey — same front-core path as mobile — then claim. A
    * nameless identity already owns the root passkey: assert it, pinned to the identity's account,
-   * instead of minting a second one — the claimed name must land on the account that entered.
+   * instead of minting a second one — the claimed name must land on the account that entered. With
+   * no identity at all, a key this tab still holds for a passkey with a record (a signup that died
+   * between its commit and its account record) reuses that account the same way, with no ceremony.
    */
   const createAccountStep = () => {
     if (mock) {
@@ -423,17 +431,32 @@ export function OnboardingScreen({
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
-    return acquireAndClaim(async () => {
+    return acquireAndClaim(async (gen) => {
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-        const root = await getAuthService()?.rootCredentialId?.()
+        // The identity's own passkey is the one the session pointers name; a browser with several
+        // roots must not be pinned to the newest. A session with no passkey opens the chooser; only
+        // a tab with no session falls back to the recorded root.
+        const credentialId = getActiveCredentialId()
+        const hints: PasskeyHints = getActiveStorageId()
+          ? credentialId
+            ? { credentialId }
+            : { discover: true }
+          : { credentialId: await getAuthService()?.rootCredentialId?.() }
+        const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate)
+        if (gen === opGen.current) setObsidionAccount(keys.account)
+        return keys
+      }
+      const cached = identity ? undefined : await getAuthService()?.recoverFromCache?.()
+      if (cached?.expectedAddress) {
+        if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         const keys = await reusePasskeyAccount(
           obsidionWallet,
-          namelessAddress,
-          { credentialId: root },
+          cached.expectedAddress,
+          { credentialId: cached.credentialId },
           gate,
         )
-        setObsidionAccount(keys.account)
+        if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
       }
       // Creation is always a ceremony, so it holds at the gate like every other flow.
@@ -711,7 +734,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    signOut({ keepPointers: true })
+    void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
     clearRegistrationTerms()
     steerToInvite(takenNotice(tag))
   }
@@ -1169,7 +1192,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    signOut({ keepPointers: true })
+    void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
     clearRegistrationTerms()
     steerToInvite()
   }
@@ -1254,8 +1277,8 @@ export function OnboardingScreen({
               {!passkeysSupported() && (
                 <p className="ww-invite-modal-error" role="alert">
                   <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> This browser
-                  doesn&apos;t support passkeys. Use a recent version of Chrome, Safari, Edge or
-                  Firefox to create your account.
+                  doesn&apos;t support passkeys, or the browser features the wallet needs with them.
+                  Use a recent version of Chrome, Safari, Edge or Firefox to create your account.
                 </p>
               )}
             </>

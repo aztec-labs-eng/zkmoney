@@ -18,11 +18,13 @@ import { PhoneSteps } from "./PhoneSteps"
 import { signOut } from "./signOut"
 
 /**
- * Holds the wallet surface until the account is unlocked. The MSK lives in
- * memory only (`WebAlphaAuthService`), so a refreshed session lands here: one
- * passkey assertion re-derives it, the candidate is verified against this
- * browser's record through the wallet's pure address derivation (`unlock`),
- * then front-core's `retryUnlock` installs the recovered account. On a laptop
+ * Holds the wallet surface until the account is unlocked. A session whose
+ * cached key proves out never lands here: the auth service restores it before
+ * front-core asks. The locked pane is the no-cache case (a fresh browser, a
+ * sign-out, a cache that failed its checks): one passkey assertion re-derives
+ * the key, the candidate is verified against this browser's record through the
+ * wallet's pure address derivation (`unlock`), then front-core's `retryUnlock`
+ * installs the recovered account. On a laptop
  * the assertion is a phone ceremony, so the gate shows the phone steps first
  * and starts nothing until the user is ready. A device whose AccountStorage
  * record is gone, or whose active passkey has no record here, is routed to
@@ -66,6 +68,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           setToEnter(true)
           return
         }
+        // The session moved while the prompt was open: its owner (a commit here, the guard's
+        // reload after another tab's change) settles the screen.
+        if (e instanceof Error && e.name === "SessionChangedError") return
         if (isPasskeyPolicyError(e)) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
           setRefusal({ name: e.name, message: e.message })
@@ -78,8 +83,10 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   }
 
   const chooseAnotherPasskey = () => {
-    signOut()
-    location.assign("/enter?choose=1")
+    void run(async () => {
+      await signOut()
+      location.assign("/enter?choose=1")
+    }, "identity:choose-passkey")
   }
 
   const exits = (

@@ -187,51 +187,73 @@ export class PasskeyMismatchError extends PasskeyPolicyError {
  * second assertion that would otherwise recover it. Both are checked against the signature; a
  * hint that does not match throws rather than selecting a key. `expectedL2Address` and
  * `policyVersion` come from a campaign that already follows this wallet's slot rule; the address
- * only orders and narrows the candidates, it never anchors one on its own.
+ * only orders and narrows the candidates, it never anchors one on its own. `discover` leaves the
+ * browser's list open instead of naming a credential.
  */
 export interface PasskeyHints {
   credentialId?: string
   pubkeyHex?: string
   expectedL2Address?: string
   policyVersion?: string
+  discover?: boolean
 }
 
 /** The hand-off contract version whose `expectedL2Address` was derived under this wallet's slot rule. */
 export const HANDOFF_POLICY_VERSION = "phone-v1"
 
-/** Which passkey a ceremony asks for: a hinted hand-off, a known credential, or the open chooser. */
+/**
+ * Which passkey a ceremony asks for: a hinted hand-off, a known credential, or the open chooser.
+ */
 export type CeremonyRequest = {
   credentialId?: string
   pubkeyHex?: string
   discover?: boolean
 }
 
-/** Where the key comes from: always a passkey ceremony. */
-export type KeySource = { kind: "ceremony-required"; request: CeremonyRequest }
+/**
+ * Where the key comes from, decided without a ceremony: the key this session already holds, or a
+ * ceremony described by `request`.
+ */
+export type KeySource =
+  | { kind: "cache"; result: RecoverPasskeyResult }
+  | { kind: "ceremony-required"; request: CeremonyRequest }
 
 export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySource> {
-  return { kind: "ceremony-required", request: { ...hints } }
+  const request: CeremonyRequest = { ...hints }
+  // The chooser is the user asking for a different passkey: no source may answer for them.
+  if (request.discover) return { kind: "ceremony-required", request }
+  const service = getAuthService()
+  const cached = await service.recoverFromCache()
+  if (cached && (!request.credentialId || cached.credentialId === request.credentialId)) {
+    return { kind: "cache", result: cached }
+  }
+  return { kind: "ceremony-required", request }
 }
 
 async function ceremonyFor(request: CeremonyRequest): Promise<RecoverPasskeyResult> {
+  if (request.discover) return getAuthService().recoverPasskey({ discover: true })
   return request.credentialId && request.pubkeyHex
     ? await getAuthService().adoptKnownPasskey({
         credentialId: request.credentialId,
         pubkeyHex: request.pubkeyHex,
       })
-    : await getAuthService().recoverPasskey(
-        request.discover ? { discover: true } : { credentialId: request.credentialId },
-      )
+    : await getAuthService().recoverPasskey({ credentialId: request.credentialId })
 }
 
-/** Key material for `hints`: resolve the source, hold at the gate, then run the ceremony it names. */
+/** The ceremony `request` describes, after the screen's gate. */
+async function ceremonyPath(request: CeremonyRequest, gate: CeremonyGate) {
+  await gate()
+  return ceremonyFor(request)
+}
+
+/** Key material for `hints`: a ceremony-free source when one answers, else the gate and a ceremony. */
 async function keyMaterial(
   hints: CeremonyRequest | undefined,
   gate: CeremonyGate,
-): Promise<RecoverPasskeyResult> {
+): Promise<{ recovered: RecoverPasskeyResult; source: KeySource["kind"] }> {
   const source = await resolveKeySource(hints)
-  await gate()
-  return ceremonyFor(source.request)
+  if (source.kind !== "ceremony-required") return { recovered: source.result, source: source.kind }
+  return { recovered: await ceremonyPath(source.request, gate), source: "ceremony-required" }
 }
 
 async function keysFor(
@@ -274,7 +296,7 @@ export async function reusePasskeyAccount(
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
 ): Promise<OnboardingKeys> {
-  const recovered = await keyMaterial(hints, gate)
+  const { recovered } = await keyMaterial(hints, gate)
   const picked = await candidateDeriving(recovered, expectedL2Address, deriveAddressWith(wallet))
   if (!picked) throw new PasskeyMismatchError()
   const account = await adoptRecoveredAccount(wallet, recovered, picked.msk, picked.slot)
@@ -302,16 +324,19 @@ export async function resolveHandoff(
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
 ): Promise<ResolvedHandoff> {
-  const recovered = await keyMaterial(hints, gate)
   const deriveAddress = deriveAddressWith(wallet)
   const tiers = await handoffAnchorTiers(config)
-  const narrowed = await narrowToHint(recovered, hints, deriveAddress)
-  let result = await resolveRecoveredMsk(narrowed, deriveAddress, tiers)
-  // A hint naming the wrong sibling costs one more pass over both candidates, not the account.
-  if (result.kind === "unknown" && narrowed !== recovered) {
-    result = await resolveRecoveredMsk(recovered, deriveAddress, tiers)
+  const decide = async (recovered: RecoverPasskeyResult) => {
+    const narrowed = await narrowToHint(recovered, hints, deriveAddress)
+    let result = await resolveRecoveredMsk(narrowed, deriveAddress, tiers)
+    // A hint naming the wrong sibling costs one more pass over both candidates, not the account.
+    if (result.kind === "unknown" && narrowed !== recovered) {
+      result = await resolveRecoveredMsk(recovered, deriveAddress, tiers)
+    }
+    return result
   }
-  const resolved = requireResolved(result)
+  const { recovered } = await keyMaterial({ ...hints }, gate)
+  const resolved = requireResolved(await decide(recovered))
   return { recovered, msk: resolved.msk, slot: resolved.slot }
 }
 
@@ -613,7 +638,7 @@ export async function enterWithPasskey(
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
 
-  const recovered = await keyMaterial(
+  const { recovered } = await keyMaterial(
     options.discover ? { discover: true } : undefined,
     options.gate,
   )
