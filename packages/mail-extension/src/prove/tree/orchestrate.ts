@@ -280,18 +280,15 @@ function assertTopClaim(claim: RangeClaim, plan: TreePlan, bodyDigest: Uint8Arra
  * `tree` is a node's for a multi-chunk body and a leaf's for a body under 4 KiB, and this does not
  * branch on which.
  *
- * THIS DOES NOT PROVE TODAY, and the reasons are three other lanes':
- *   - `root/src/main.nr` compiles in `LEAF_VK_HASH = FINAL_LEAF_VK_HASH = NODE_VK_HASH = 0`, and
- *     `assert_root_shape` pins the tree's carried set against them. A tree carrying the real hashes
- *     — which is the only kind a node will accept — fails there. Filling them changes the root's
- *     own vk, which the on-chain tier registry pins at ROLE_INVOICE, so the ordering is a
- *     deployment constraint rather than a chore.
- *   - `assert_root_shape` requires `cand_count != 0`, and the sweep in `libs/leaf/src/sweep.nr` is
- *     a stub that reports none.
+ * THIS DOES NOT PROVE TODAY, and both reasons are other lanes':
  *   - `verify_dkim` is stubbed in `root/src/dkim_seam.nr`, because `zkEmail::dkim` lives in a bin
- *     crate and nargo will not let one be depended on.
- * The call is here so the orchestrator is complete when they land; it fails by the circuit's own
- * assertion until then, which is the honest failure.
+ *     crate and nargo will not let one be depended on;
+ *   - `score::pick` is stubbed, so the margin the root refuses an ambiguous body on is not the
+ *     classifier's.
+ * The key set is no longer among them: `root/src/main.nr` holds the three real hashes and
+ * `test/tree/vk.node.test.ts` compares them against the compiled circuits. The call is here so the
+ * orchestrator is complete when the two stubs land; it fails by the circuit's own assertion until
+ * then, which is the honest failure.
  */
 export async function proveRoot(
   tree: ChildProof,

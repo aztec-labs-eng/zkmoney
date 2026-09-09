@@ -46,19 +46,27 @@ use invoice_claim::{
 /// amount. Below this the body is too ambiguous to pay from. Matches `zkEmail`.
 global MIN_MARGIN: i32 = 100;
 
-/// Hash of the interior-leaf circuit's verification key.
+/// Hash of the interior-leaf circuit's verification key, as bb reports it for a
+/// `noir-recursive-no-zk` child.
 ///
 /// Compiled in HERE and nowhere else in the tree, because only the root is outside the set of
-/// circuits it admits — a node holding its own key hash would hash to something different. Filled
-/// once the other three circuits are final; zero admits nothing, which is the safe direction for a
-/// skeleton.
-global LEAF_VK_HASH: Field = 0;
+/// circuits it admits — a node holding its own key hash would hash to something different. It is
+/// the last thing the tree pins: every other check says two claims agree, and this says which
+/// circuits were allowed to make them.
+///
+/// Recompiling any of the three moves its hash, and the tree then fails here rather than at the
+/// door. `test/tree/vk.node.test.ts` in `mail-extension` mirrors these three and compares them
+/// against the compiled circuits, so the drift is named before a proof is attempted.
+global LEAF_VK_HASH: Field =
+    0x0ca6f097cdba1d11176a327cf519620a15c53154093c8b89cb90a0c5aa733623;
 
 /// Hash of the final-leaf circuit's verification key. Same argument.
-global FINAL_LEAF_VK_HASH: Field = 0;
+global FINAL_LEAF_VK_HASH: Field =
+    0x134a01a034e58b2fbeed997bf74f25309e9d4f01397695a525b788b29f8656ba;
 
 /// Hash of the aggregation node circuit's verification key. Same argument.
-global NODE_VK_HASH: Field = 0;
+global NODE_VK_HASH: Field =
+    0x1483cc6dd2de0f3c6577253cd65ef8b461e936b64f15c197f22723acb640d57a;
 
 /// What the proof asserts about one DKIM-signed invoice.
 ///
