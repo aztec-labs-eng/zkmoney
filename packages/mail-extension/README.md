@@ -236,9 +236,11 @@ run fail the way the extension would.
 The tree proves and folds, and a figure straddling a chunk edge is counted once, by the chunk
 holding its first byte, at its full value — `test/tree/boundary.node.test.ts`.
 
-The root does not prove, and the reasons belong to other lanes: `score::pick` and `verify_dkim` are
-stubs, and so is the reference scanner. `proveRoot` is written and fails by the circuit's own
-assertion until they land, which `pnpm e2e` runs into on purpose and prints by name.
+The root does not prove, and the reasons belong to other lanes: `score::pick` is a stub, so is the
+reference scanner, and nothing here builds the candidate list or the DKIM witness, so both reach the
+circuit as zeros. `verify_dkim` is real — `invoice_dkim`, shared with `zkEmail` — and it refuses
+zeros. `proveRoot` is written and fails on what it was handed until those land, which `pnpm e2e`
+runs into on purpose and prints.
 
 The offscreen path (`src/prove/offscreen/client.ts`) is likewise unexercised, because the same
 Chrome limitation means no run here has had a `chrome.offscreen` to call.

@@ -73,10 +73,10 @@ const childProofMap = (child: ChildProof) => ({
 /**
  * Everything the root adds beyond the tree.
  *
- * Both are other lanes' work — the DKIM witness is stubbed in `root/src/dkim_seam.nr` until
- * `zkEmail::dkim` is promoted out of its bin crate, and `candidates` is the list the leaves' chain
- * opens to. The shape is here so the orchestrator is complete when they land, not so it can run
- * today.
+ * Both are other lanes' work. `dkimWitness` is what `invoice_dkim::verify_dkim` runs RSA-2048
+ * over: the signed header preimage and the pointers into it, which nothing here reconstructs yet.
+ * `candidates` is the list the leaves' chain opens to. The shape is here so the orchestrator is
+ * complete when they land, not so it can run today.
  *
  * There is no payout destination here. The leaves read it out of the signed bytes and `fold`
  * merged their readings, so the root reduces `tree.dest` rather than taking a number from the

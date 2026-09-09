@@ -3,13 +3,15 @@
  *
  * `invoice_root` verifies the tree's single claim and adds what no leaf can: the RSA signature over
  * the header, the body hash against `bh=`, and the scoring pass whose features are global to the
- * candidate set. Two of those three are placeholders in the circuit today, so the run cannot end
- * with a root proof - and the useful thing a harness can do about that is run it anyway and report
- * which constraint refused, by name, out of the circuit's own mouth.
+ * candidate set. The run cannot end with a root proof yet - and the useful thing a harness can do
+ * about that is run it anyway and report what refused, out of the circuit's own mouth.
  *
- * The witness the placeholders read is zeros, built from the compiled ABI so the refusal is a
- * constraint and never an encoding mistake. `dkim_seam::verify_dkim` returns a zero body hash
- * whatever it is handed, so a real DKIM witness would be refused at the same assertion.
+ * The two witnesses the root takes beyond the tree are zeros, built from the compiled ABI so the
+ * shape is the circuit's own rather than one invented here. Zeros are not a signature: the DKIM
+ * lane verifies RSA-2048, and an all-zero modulus is refused inside noir-bignum's parameter
+ * construction rather than at a named assertion. So what this reports today is the signature lane
+ * declining what it was handed, and it reads as a named constraint once a real witness is built
+ * for it.
  */
 
 import { proveRoot } from "../../src/prove/tree/orchestrate"

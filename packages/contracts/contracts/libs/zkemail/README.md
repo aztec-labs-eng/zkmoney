@@ -24,7 +24,7 @@ verification over a real signed message fixture.
 Upstream ignores the `d=`, `l=`, `x=` and `v=` tags outright, and assumes relaxed canonicalisation
 (the note at the top of `src/headers/body_hash.nr` says so). Domain binding is left to the consumer:
 without it a passing signature is the sending platform's word, not the payee's. See
-`packages/contracts/circuits/zkEmail/src/dkim.nr`, which owns those tags.
+`packages/contracts/circuits/libs/dkim`, which owns those tags.
 
 ## Removal condition
 

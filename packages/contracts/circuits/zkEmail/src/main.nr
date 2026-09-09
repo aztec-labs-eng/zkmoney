@@ -1,4 +1,3 @@
-mod dkim;
 mod body;
 mod part;
 mod decode;
@@ -8,8 +7,8 @@ mod vectors;
 
 use body::BodyWitness;
 use classify::ClassifyWitness;
-use dkim::DkimWitness;
 use invoice_destination::scan::DEST_MAX_PROBES;
+use invoice_dkim::{DkimWitness, verify_dkim};
 
 /// Largest canonicalised body the signature covers.
 ///
@@ -24,8 +23,8 @@ pub global SIGNED_MAX_LEN: u32 = 8192;
 /// body hash's, so it is this bound and not `SIGNED_MAX_LEN` that a proof's size turns on.
 pub global BODY_MAX_LEN: u32 = 8192;
 
-/// Largest canonicalised signed header block.
-pub global HEADER_MAX_LEN: u32 = 1024;
+/// Largest canonicalised signed header block. Owned by `invoice_dkim`, which sizes the witness.
+pub use invoice_dkim::HEADER_MAX_LEN;
 
 /// Ceiling on currency figures in one body. A body carrying more has no witness, and says so by
 /// name. Feature extraction is quadratic in this; `classify::MAX_PROBES` has to stay clear of
@@ -63,16 +62,16 @@ pub struct InvoiceClaim {
 
 /// Prove that the named sender DKIM-signed this invoice and that `amount` is its payable total.
 ///
-/// Three obligations, one per module:
-///   `dkim`     the signature verifies under the supplied key, the signing domain is
-///              organizationally aligned with the From domain, and the signature has not expired
-///              at `now`;
-///   `body`     the scanned bytes are the ones the signature's `bh=` covers;
-///   `part`     the window is one text part of those bytes, cut at delimiters carrying the
-///              boundary the signed Content-Type declares;
-///   `decode`   that part read under the transfer and character tables its own headers name;
-///   `classify` `amount` is the highest-scoring currency figure in those bytes, over a candidate
-///              set proven to hold every currency figure they contain.
+/// One obligation per module:
+///   `invoice_dkim` the signature verifies under the supplied key, the signing domain is
+///                  organizationally aligned with the From domain, and the signature has not
+///                  expired at `now`;
+///   `body`         the scanned bytes are the ones the signature's `bh=` covers;
+///   `part`         the window is one text part of those bytes, cut at delimiters carrying the
+///                  boundary the signed Content-Type declares;
+///   `decode`       that part read under the transfer and character tables its own headers name;
+///   `classify`     `amount` is the highest-scoring currency figure in those bytes, over a
+///                  candidate set proven to hold every currency figure they contain.
 ///
 /// One more, `invoice_destination`, reads the payout account out of the same decoded text under its
 /// printed label, and refuses text that names more than one. It reads what `classify` reads, so the
@@ -83,7 +82,7 @@ fn main(
     body_witness: BodyWitness,
     classify_witness: ClassifyWitness,
 ) -> pub InvoiceClaim {
-    let verified = dkim::verify_dkim(dkim_witness, now);
+    let verified = verify_dkim(dkim_witness, now);
     let scanned = body::verify_body(body_witness, verified.body_hash);
     let text = decode::decode(part::text_part(dkim_witness.header, scanned));
     let picked = classify::classify(text, classify_witness);

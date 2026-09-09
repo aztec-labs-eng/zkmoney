@@ -11,26 +11,24 @@
 //! `bb gates` at bb 5.2.0-nightly.20260807:
 //!
 //!    683,433   one recursive UltraHonk verification, `CLAIM_FIELDS` public inputs
-//!    184,961   `zkEmail::dkim::verify_dkim` standalone
+//!    165,310   `invoice_dkim::verify_dkim`, its cost inside this circuit
 //!     ~14,400   replaying the candidate list and the root-shape equalities
 //!    159,144   global feature extraction and scoring at MAX_CANDIDATES = 32
 //!  ---------
-//!  1,041,938   leaving ~460k under the 1.5M working ceiling, ~760k under the wall.
+//!  1,022,287   leaving ~480k under the 1.5M working ceiling, ~780k under the wall.
 //!
 //! The destination costs the root almost nothing: the leaves read it and `fold` merged it, so what
-//! lands here is one Poseidon2 over a pair the state already holds. Today, with `verify_dkim` and
-//! the scoring pass still stubbed, the whole circuit measures 691,667.
+//! lands here is one Poseidon2 over a pair the state already holds. The signature lane is in; with
+//! the scoring pass still stubbed, the whole circuit measures 857,066.
 //!
 //! `MAX_CANDIDATES` is what that budget bought. At 64 the scoring pass alone measures 1,134,672
 //! and the root totals 2,017,466 — over the wall, and no amount of splitting the BODY fixes it,
 //! because the cost is in the candidate count. Splitting the SCORING off into its own circuit does
 //! not fix it either: a second verification costs 683k, so the pair still lands over.
 
-mod dkim_seam;
 mod score;
 mod tests;
 
-use dkim_seam::{DkimWitness, verify_dkim};
 use invoice_claim::{
     assert_root_shape,
     candidate::{CandidateRecord, CAND_CHAIN_SEED, replay},
@@ -41,6 +39,7 @@ use invoice_claim::{
     recursion::{ChildProof, verify_child},
     refscan,
 };
+use invoice_dkim::{DkimWitness, verify_dkim};
 
 /// Smallest score gap, in classifier fixed point, between the winner and the best DIFFERENT
 /// amount. Below this the body is too ambiguous to pay from. Matches `zkEmail`.
