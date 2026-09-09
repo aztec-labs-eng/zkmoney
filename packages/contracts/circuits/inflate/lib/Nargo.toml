@@ -1,0 +1,5 @@
+[package]
+name = "inflate"
+type = "lib"
+authors = ["Obsidion"]
+compiler_version = ">=1.0.0"

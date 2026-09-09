@@ -1,0 +1,8 @@
+[package]
+name = "inflate_bin"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=1.0.0"
+
+[dependencies]
+inflate = { path = "../lib" }
