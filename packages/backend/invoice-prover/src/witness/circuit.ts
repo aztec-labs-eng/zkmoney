@@ -13,8 +13,9 @@ export const BODY_MAX_LEN = 8192
 /** `main.nr` — largest canonicalised signed header block. */
 export const HEADER_MAX_LEN = 1024
 
-/** `main.nr` — ceiling on currency figures in one body. */
-export const MAX_CANDIDATES = 64
+/** `main.nr` — ceiling on currency figures in one body. Halved with the optimisation cuts: the
+ *  quadratic feature loops scale with it, and a real invoice carried nine. */
+export const MAX_CANDIDATES = 32
 
 /** `main.nr` — smallest score gap to the best different amount, in classifier hundredths. */
 export const MIN_MARGIN = 100

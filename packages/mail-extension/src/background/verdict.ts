@@ -33,6 +33,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     signingDomain: winner?.signingDomain ?? null,
     payeeDomain: verification.fromDomain,
     reason: verification.reason,
+    outcome: verification.outcome,
     amount: null,
     reference: null,
     iban: null,

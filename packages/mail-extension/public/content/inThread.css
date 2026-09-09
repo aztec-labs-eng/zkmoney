@@ -28,6 +28,11 @@
   border-left-color: #1e8e3e;
   background: #f6fbf7;
 }
+/* Age, not tampering: grey rather than red, because red here would read as an accusation. */
+.obsidion-invoice-card-conversation[data-state="aged"] {
+  border-left-color: #9aa0a6;
+  background: #f8f9fa;
+}
 .obsidion-invoice-card-conversation[data-state="unaligned"] {
   border-left-color: #e37400;
   background: #fff8f0;
