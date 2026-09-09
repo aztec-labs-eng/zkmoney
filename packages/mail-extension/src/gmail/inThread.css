@@ -24,7 +24,7 @@
   border-left-color: #1e8e3e;
   background: #f6fbf7;
 }
-/* Age, not tampering: grey rather than red, because red here would read as an accusation. */
+/* A rotated key or an unreachable one: grey, because red here would read as an accusation. */
 .obsidion-invoice-card[data-state="aged"] {
   border-left-color: #9aa0a6;
   background: #f8f9fa;

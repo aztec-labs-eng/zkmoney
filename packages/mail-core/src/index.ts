@@ -45,7 +45,7 @@ export {
 } from "./canonicalize"
 export type { Canonicalization, CanonicalizationPair } from "./canonicalize"
 
-export { matchBody, repairCandidates, wasRebuilt } from "./repair"
+export { matchBody, repairCandidates } from "./repair"
 export type { Repair } from "./repair"
 
 export { CLOUDFLARE_DOH, GOOGLE_DOH, lookupKeyRecord, parseKeyRecord, publicKey } from "./dns"
