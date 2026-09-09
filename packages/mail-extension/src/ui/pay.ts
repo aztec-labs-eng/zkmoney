@@ -144,33 +144,41 @@ async function prove(id: string, status: HTMLElement): Promise<InvoiceProof> {
   }
 }
 
+/**
+ * What the tree settles, said as what it is.
+ *
+ * The claim carries the LARGEST figure the sweep found, not the payable total: choosing among the
+ * figures is `root/src/score.nr`, and that is a stub. So this reports a complete set and its
+ * maximum, which is what a tree proof actually establishes, and says the choice is unproven. The
+ * two coincide on most invoices, which is exactly why calling the maximum "the total" would go
+ * unnoticed until an invoice where they differ.
+ */
 function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): void {
   const currency = verdict.amount?.currency ?? "GBP"
 
-  // A tree that read no figures did not disagree with the card — it never saw the number. The two
-  // are different facts and reporting the first as the second sends a payer after the wrong thing.
-  // It happens for the ordinary invoice: the tree sweeps the signed bytes as they were sent, and a
-  // total inside a PDF attachment, or inside a base64 text part, is not among them.
+  // A tree that read no figures did not disagree with the card, it never saw the number. Reporting
+  // the first as the second sends a payer after the wrong thing, and it is the ordinary case: the
+  // tree sweeps the bytes as sent, and a total inside a PDF or a base64 part is not among them.
   if (proof.candidates === 0) {
-    add(list, "Proven total", "none — the tree found no figure in the signed bytes")
+    add(list, "Figures proven", "none in the signed bytes")
     add(
       list,
       "Why",
-      "The total is in an attachment or an encoded part. The tree reads the bytes as sent, and does not open either yet.",
+      "The total is in an attachment or an encoded part. The tree opens neither yet.",
     )
   } else {
-    const proven = formatMinorUnits(BigInt(proof.minorUnits), currency)
-    add(list, "Proven total", proven)
-    // Two implementations read the figure. A payer shown one and paying the other has been told
-    // nothing useful.
+    const largest = formatMinorUnits(BigInt(proof.minorUnits), currency)
+    add(list, "Figures proven", `${proof.candidates}, none hidden`)
+    add(list, "Largest of them", largest)
+    // Weaker than agreement on the total, and deliberately so. What it rules out is a supplier
+    // hiding a figure above the one they showed you.
     add(
       list,
-      "Agrees with the card",
-      proven === `${verdict.amount?.value} ${currency}` ? "yes" : "no, do not pay this",
+      "Card's total is the largest",
+      largest === `${verdict.amount?.value} ${currency}` ? "yes" : "no, check the invoice",
     )
   }
 
-  add(list, "Figures considered", String(proof.candidates))
   add(list, "Signed bytes", `${proof.bytes}`)
   add(list, "Body digest", proof.bodyDigest)
   add(list, "Proof size", `${proof.proofFields} fields`)
