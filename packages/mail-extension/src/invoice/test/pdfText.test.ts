@@ -233,6 +233,16 @@ describe("a producer that positions every glyph", () => {
     expect((await read(pdf(content, TYPE3))).trim()).toBe("T T")
   })
 
+  // A producer drawing at a fiftieth scale steps the pen in hundreds of text-space units, which is
+  // six page units and half a word gap. Reading those steps as page units spaces every glyph.
+  it("takes a positioning step through the text matrix", async () => {
+    const content = `BT /F1 200 Tf 0.05 0 0 0.05 40 700 Tm <01> Tj ${glyphs([
+      [120, "02"],
+      [120, "03"],
+    ])} ET`
+    expect((await read(pdf(content, TYPE3))).trim()).toBe("Tax")
+  })
+
   // A composite font keeps its widths on its descendant, against the CID rather than the code.
   it("takes the widths of a composite font from its descendant", async () => {
     const cmap =
