@@ -6,3 +6,8 @@ playwright-report/
 # Drop PDFs in here and `corpus.test.ts` reads whatever it finds.
 test/corpus/invoices/*.pdf
 test/corpus/invoices/expected.json
+
+# What the corpus invoices say they are owed, derived from their embedded EN 16931 XML by
+# `accuracy.test.ts` and extended by hand for documents that carry none. Ignored because the PDFs it
+# describes are: the amounts and IBANs in it are the suppliers'.
+test/corpus/truth.json
