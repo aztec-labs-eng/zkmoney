@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs"
 import { parseEnv } from "node:util"
 import { LambdaClient, UpdateFunctionConfigurationCommand } from "@aws-sdk/client-lambda"
 import { PutSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
+import { createPosthogFactsSender } from "../src/api/posthog"
 import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
 // Never part of any deployed secret: Terraform owns infrastructure configuration, Lambda roles
@@ -26,6 +27,7 @@ const DROP = [
   /^OG_IMAGE_(BUCKET|S3_REGION|PUBLIC_BASE_URL)$/,
   /^SQLITE_PATH$/,
   /^VITE_/,
+  /^CAMPAIGN_ENV$/,
   /^PUSH_SQS_/,
   /^BASIC_AUTH_/,
 ]
@@ -49,6 +51,9 @@ selectAwsProfile(env)
 const values = parseEnv(readFileSync(file, "utf8")) as Record<string, string>
 const dropped = Object.keys(values).filter((key) => DROP.some((re) => re.test(key)))
 for (const key of dropped) delete values[key]
+
+// Validate the project selection without sending any events.
+createPosthogFactsSender({ ...values, CAMPAIGN_ENV: env })
 
 const region = process.env.AWS_REGION ?? defaultRegion(env)
 if (Object.keys(values).length === 0) {

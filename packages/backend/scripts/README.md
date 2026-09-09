@@ -23,9 +23,6 @@ pnpm run:deploy -n testnet
 
 # Recompile paylink contracts after a paylink/zkJWT source change (offline, no on-chain txs)
 pnpm recompile:paylinks
-
-# One-off: publish Aztec PublicChecks (needed for paylink claim) without a full deploy
-pnpm publish:public-checks -n testnet
 ```
 
 ## Network Defaults
@@ -79,7 +76,6 @@ contract's address and redeploys just it.
 | `oidc:aud:*` / `oidc:jwks:*`                   | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; rotation is cron's)|
 | `claimFpc`                                     | Deploy ClaimFPC (universal deploy at a fixed salt; checked against the address pin)   |
 | `claimFpc:configure`                           | One-shot configure; a live instance with drifted config fails loud                    |
-| `publicChecks:class` / `publicChecks:instance` | Publish Aztec's canonical PublicChecks (needed for paylink claim)                     |
 | `fund:*`                                       | Bridge a fee-juice float into each FPC below threshold (`sponsorFPC` never on mainnet)|
 
 ### Paylink recompilation (`pnpm recompile:paylinks`)

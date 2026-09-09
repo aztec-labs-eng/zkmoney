@@ -230,7 +230,7 @@ export function useWithdrawIntegration(
     const apply = () => {
       const rec = store.get(key)
       if (!rec) return
-      if (rec.phase === "done") setTxStatus("completed")
+      if (rec.phase === "done" || rec.phase === "recovered") setTxStatus("completed")
       else if (rec.phase === "failed") setTxStatus("failed")
       else setTxStatus("pending")
     }

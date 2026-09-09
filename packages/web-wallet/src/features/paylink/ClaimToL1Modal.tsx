@@ -17,7 +17,7 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
-import { WITHDRAW_TIP_DISPLAY } from "../withdraw/WithdrawToWalletModal"
+import { WITHDRAW_TIP_DISPLAY } from "../withdraw/withdrawQuote"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
 import type { PaymentLink } from "./types"
 

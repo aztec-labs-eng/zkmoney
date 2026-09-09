@@ -145,21 +145,34 @@ needs the wallet's own keys, not this app's reservation credential. `src/screens
 the whole flow: a name field, then one click that creates the campaign account and reserves the
 name.
 
-**Campaign account** (`src/registration/campaignAccount.ts`). A WebAuthn passkey
-(`src/registration/passkeyCeremony.ts`, a verbatim copy of the wallet's own ceremony code — it has
-no Aztec/PXE dependency, so nothing else about the wallet's account stack needs to come along)
-whose PRF output derives a master secret and, from that, a secp256k1 "bootstrap" key
-(`src/registration/campaignKeys.ts`), mirroring `@obsidion/sdk`'s `deriveMskFromPrfOutput` and
-`@obsidion/front-core`'s `deriveBootstrapKey` byte-for-byte in plain `viem` rather than importing
-those packages (this app has none of the wallet's Aztec/PXE dependency tree, and pulling it in for
-one derivation isn't worth the weight). This IS the wallet's bootstrap key: the same passkey, the
-shared `MSK_PRF_SALT`, and the same `oxide:l1-bootstrap` label derive the same EOA, so the
+**Campaign account** (`src/registration/campaignAccount.ts`). A WebAuthn passkey, run through
+`@obsidion/passkey-web` — the same leaf the wallet runs its passkey rules from, so both fronts apply
+one policy: which device may answer a ceremony (a laptop asks another device, a phone answers
+itself), which PRF slot becomes the master key, and the backup and provider gates. Only the
+providers the wallet has measured may create an account, and the backup gate applies to phone
+passkeys only, so a hardware security key is accepted: it holds the only copy of what it stores, and
+a laptop whose browser cannot reach a phone is offered one instead of a QR code. The
+slot's PRF output is reduced to the master key by the package's `deriveMskHexFromPrf` (pinned to
+`@obsidion/sdk`'s `Fr` derivation by shared vectors), and from that a secp256k1 "bootstrap" key is
+derived in plain `viem` (`src/registration/campaignKeys.ts`) under the `oxide:l1-bootstrap` label —
+this app has none of the wallet's Aztec/PXE dependency tree. This IS the wallet's bootstrap key: the
+same passkey, the shared `MSK_PRF_SALT`, and the same label derive the same EOA, so the
 account-service keyId the campaign reserves under is the one the wallet presents at `/claim` — the
 shared credential is the whole hand-off link. The bootstrap key signs the reservation request and,
 separately, a Sign-In-with-Ethereum
 message that logs the browser into this app's own session (Better Auth's `siwe` plugin, replacing
 Sign in with X) — two different signature shapes over the same key, never confused because the siwe
 message and the account-service preimage look nothing alike.
+
+**Signing in with an existing passkey.** "Use your passkey" asserts a discoverable passkey and
+derives a master-key candidate for every PRF slot the provider answered. The campaign account is not
+on the L1 Registry yet (the deposit that registers the name happens in the wallet, after the
+hand-off), so the campaign anchors the choice on its own record of the signup: it asks its admission
+endpoint (`POST /api/admission/verify`, signed with each candidate's bootstrap key) which candidate
+it has seen, and signs in as that one. No candidate known is a refusal, never a fresh identity — a
+wallet-created passkey that never signed up here cannot enter until the campaign gains a Registry
+anchor. The name-binding write (`update-user`) carries the selected key's address and the server
+refuses it if the shared session cookie has since moved to another key.
 
 **Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
 `/domain/sign` (`packages/backend/account-service`) through this app's own
@@ -182,6 +195,15 @@ same passkey there (`entry=passkey`), re-derives the same bootstrap key and Oxid
 own `/domain/sign` replays the campaign's claim while it is in window
 (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, account-service) — no token crosses the link; the
 shared credential is the link.
+
+**Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
+the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
+click posts the passkey's public key and the derived master-key candidate into it (`postMessage`,
+targeted at the wallet origin only) before opening the wallet, so the wallet enters without a second
+passkey prompt. The material never touches this origin's storage or the URL; a reloaded screen has
+none and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
+(`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
+without the page, or one built for another campaign, degrades to the deep link above. So does every WebKit browser (Safari, all of iOS): WebKit gives a cross-origin frame storage keyed on the top-level origin, so the wallet tab never sees the write. Accepted for now.
 
 ## Eligibility
 
@@ -450,7 +472,10 @@ endpoints carry Better Auth session auth of their own, so the gate is a pre-laun
 the site, not an access control, and hitting the API domain directly bypasses it by design.
 Local `pnpm dev` runs without the middleware, so nothing gates locally.
 
-Shared invite links stay reachable without credentials even while the gate is on
+Two things stay reachable without credentials while the gate is on. The wallet's admission check,
+`POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it
+cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and
+signature-authenticated. And shared invite links
 (`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
 `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card
 images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers

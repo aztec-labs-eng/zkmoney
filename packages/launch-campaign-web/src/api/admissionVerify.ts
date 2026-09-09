@@ -1,22 +1,18 @@
-// Admission lookup for the wallet, which holds the campaign bootstrap key but not the campaign
-// session cookie (HTTP-only, campaign-origin). The bootstrap EOA is the join key: the campaign
-// signs users in with it over SIWE, and the wallet derives the identical key from the passkey PRF
-// (src/registration/campaignKeys.ts). A personal-sign over a namespaced, timestamped preimage
-// proves key possession; no session, no cookies, so the route can be CORS-open.
+// Admission lookup by key: the wallet holds the campaign bootstrap key but not the campaign session
+// cookie (HTTP-only, campaign-origin), and the campaign's own "Use your passkey" holds candidate
+// keys before it has a session. The bootstrap EOA is the join key: the campaign signs users in with
+// it over SIWE, and both fronts derive it from the passkey PRF the same way. A personal-sign over a
+// namespaced, timestamped preimage proves key possession; no session, no cookies, so the route can
+// be CORS-open.
 
-import { CAMPAIGN_ADMISSION_PREIMAGE_PREFIX } from "@obsidion/core/constants"
 import { recoverMessageAddress } from "viem"
+import { admissionVerifyPreimage } from "../../lib/admissionPreimage"
 import type { AdmissionState } from "../../lib/rewards/constants"
 import { dbGet, type Db } from "./db"
 import { admissionState } from "./rewards"
 
 /** Bounds replay of an intercepted signature; generous enough for client clock drift. */
 export const ADMISSION_VERIFY_MAX_SKEW_SECONDS = 300
-
-/** Replicated byte-identically in the wallet client; a mismatch fails the recovery, never opens. */
-export function admissionVerifyPreimage(address: string, timestamp: number): string {
-  return `${CAMPAIGN_ADMISSION_PREIMAGE_PREFIX}${address.toLowerCase()}:${timestamp}`
-}
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
 const SIGNATURE_RE = /^0x[0-9a-fA-F]{130}$/

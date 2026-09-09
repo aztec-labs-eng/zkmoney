@@ -157,7 +157,8 @@ class FakeStore implements PendingRegistrationStoreLike {
   records = new Map<string, PendingRegistrationRecord>()
   current(): PendingRegistrationRecord | null {
     for (const r of this.records.values()) {
-      if (r.phase !== "confirmed" && r.phase !== "failed_taken" && r.phase !== "failed_terminal") return r
+      if (r.phase !== "confirmed" && r.phase !== "failed_taken" && r.phase !== "failed_terminal")
+        return r
     }
     return null
   }
@@ -177,7 +178,10 @@ class FakeStore implements PendingRegistrationStoreLike {
     this.records.set(key, next)
     return next
   }
-  async close(account: string, phase: PendingRegistrationPhase): Promise<PendingRegistrationRecord> {
+  async close(
+    account: string,
+    phase: PendingRegistrationPhase,
+  ): Promise<PendingRegistrationRecord> {
     return this.upsert(account, { phase })
   }
   async remove(account: string): Promise<void> {
@@ -246,7 +250,7 @@ describe("startOxideRegistrationSession", () => {
     const { deps, l1 } = sessionDeps()
     l1.readUserAddress.mockResolvedValue("0x00000000000000000000000000000000000000ff" as Address)
     const out = await startOxideRegistrationSession(deps)
-    expect(out.status).toBe("taken")
+    expect(out).toMatchObject({ status: "taken", reason: "registered" })
   })
 
   it("adopts a different name the account already holds when the record still points at our L2", async () => {
@@ -325,8 +329,20 @@ describe("startOxideRegistrationSession", () => {
       new AccountServiceError(409, "reserved", { reason: "name_reserved" }),
     )
     const out = await startOxideRegistrationSession(deps)
-    expect(out.status).toBe("taken")
+    // The refusals lead different places, so which one it was survives the outcome.
+    expect(out).toMatchObject({ status: "taken", reason: "reserved" })
     expect(store.get(OWNER)).toBeNull()
+  })
+
+  it("distinguishes a blocked name from a reserved one", async () => {
+    const { deps, signDomain } = sessionDeps()
+    signDomain.mockRejectedValue(
+      new AccountServiceError(403, "blocked", { reason: "name_blocked" }),
+    )
+    expect(await startOxideRegistrationSession(deps)).toMatchObject({
+      status: "taken",
+      reason: "blocked",
+    })
   })
 })
 

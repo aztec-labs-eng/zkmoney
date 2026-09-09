@@ -96,10 +96,13 @@ export function computeFlags(rawFiles) {
       any(
         "packages/backend/",
         "packages/config-client/",
+        "packages/passkey-web/",
         "packages/core/",
         "packages/sdk/",
         "packages/contracts/",
         "packages/mobile/wallet-mobile/",
+        // The web wallet's CloudFront edge function has a node test in the unit workflow.
+        "iac/modules/backend-tier/modules/web-wallet/function/",
         "packages/front-core/",
         "packages/mobile/obsidion/",
         "packages/mobile/noir/",
@@ -131,7 +134,14 @@ export function computeFlags(rawFiles) {
 
     contracts: all || any("packages/contracts/", "vendor/oxide/noir-projects/"),
 
-    wallet: all || any("packages/web-wallet/", "packages/design-system/", "packages/front-core/"),
+    wallet:
+      all ||
+      any(
+        "packages/web-wallet/",
+        "packages/design-system/",
+        "packages/front-core/",
+        "packages/passkey-web/",
+      ),
 
     // The Electron launcher's fast checks (ci.yml's desktop-checks job: syntax + the
     // electron-free smoke test). Not a pnpm workspace member, so no other suite reaches it;
@@ -192,9 +202,19 @@ export function computeFlags(rawFiles) {
         "packages/front-core/src/oxide/",
       ),
 
-    // Its only @obsidion workspace dep is core (the PRF salt); its tests carry their own
-    // fresh-start migration coverage for both SQL dialects (ci-launch-campaign.yml).
-    launch_campaign: all || any("packages/launch-campaign-web/", "packages/core/"),
+    // Routes core (the PRF salt) and the passkey-web leaf (the passkey ceremony and rules the
+    // campaign runs). Its tests carry their own fresh-start migration coverage for both SQL
+    // dialects (ci-launch-campaign.yml). tests/walletBridge.test.ts proves its bridge message
+    // against the wallet's own validator and fixtures by relative path, so a change there must
+    // run this suite too.
+    launch_campaign:
+      all ||
+      any(
+        "packages/launch-campaign-web/",
+        "packages/core/",
+        "packages/passkey-web/",
+        "packages/web-wallet/src/bridge/",
+      ),
 
     // Any terraform change. Wider than the root CI applies, because `check` validates the
     // account roots too — credential-free, and the only coverage they get.
@@ -224,13 +244,15 @@ function sandboxFlags(all, any, exact) {
     "packages/proving-progress/",
     "vendor/oxide",
   )
-  // The config-client leaf is a runtime dependency of the web wallet: it resolves the profile the
-  // e2e suite boots from, so a leaf-only change has to reach the jobs that exercise that boot.
+  // The config-client and passkey-web leaves are runtime dependencies of the web wallet: one
+  // resolves the profile the e2e suite boots from, the other runs its passkey ceremonies, so a
+  // leaf-only change has to reach the jobs that exercise that boot.
   const web = any(
     "packages/front-core/",
     "packages/web-wallet/",
     "packages/design-system/",
     "packages/config-client/",
+    "packages/passkey-web/",
   )
 
   return {

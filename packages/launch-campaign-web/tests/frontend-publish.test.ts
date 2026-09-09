@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { githubEnvironment } from "../scripts/aws-profile"
 import {
@@ -66,4 +70,90 @@ describe("frontend publish plan", () => {
     ).not.toThrow()
     expect(() => assertBuiltFor(local, undefined, "staging")).not.toThrow()
   })
+})
+
+describe("frontend metrics targeting", () => {
+  it.each(["dev", "staging", "prod"])(
+    "builds %s with its metrics destination despite ambient overrides",
+    (tier) => {
+      const dir = mkdtempSync(join(tmpdir(), "campaign-build-"))
+      try {
+        writeFileSync(
+          join(dir, "gh"),
+          `#!/bin/sh\nprintf '[{"name":"VITE_METRICS_ENVIRONMENT","value":"incorrect"}]'\n`,
+          { mode: 0o755 },
+        )
+        writeFileSync(
+          join(dir, "pnpm"),
+          '#!/bin/sh\nprintf "METRICS=%s" "$VITE_METRICS_ENVIRONMENT"\n',
+          { mode: 0o755 },
+        )
+        const result = spawnSync(
+          process.execPath,
+          ["--import", "tsx", "scripts/build-frontend.ts", tier],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              PATH: `${dir}:${process.env.PATH}`,
+              VITE_METRICS_ENVIRONMENT: "incorrect",
+            },
+          },
+        )
+        expect(result.status, result.stderr).toBe(0)
+        expect(result.stdout).toContain(`METRICS=${tier === "prod" ? "production" : "staging"}`)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
+
+  it.each([
+    { tier: "dev", previewArgs: [] },
+    { tier: "staging", previewArgs: [] },
+    { tier: "prod", previewArgs: [] },
+    { tier: "staging", previewArgs: ["--preview", "pr-1472"] },
+  ])(
+    "refuses a wrong-environment $tier artifact with $previewArgs before AWS access even with the origin check skipped",
+    ({ tier, previewArgs }) => {
+      const dir = mkdtempSync(join(tmpdir(), "campaign-publish-"))
+      try {
+        writeFileSync(
+          join(dir, "metrics-target.json"),
+          JSON.stringify({
+            version: 1,
+            app: "campaign",
+            environment: tier === "prod" ? "staging" : "production",
+            analyticsUrl: "https://wallet.zk.money/svc/usage",
+          }),
+        )
+        const result = spawnSync(
+          process.execPath,
+          [
+            "--import",
+            "tsx",
+            "scripts/publish-frontend.ts",
+            tier,
+            dir,
+            "--no-origin-check",
+            "--dry-run",
+            ...previewArgs,
+          ],
+          {
+            encoding: "utf8",
+            timeout: 10000,
+            env: { ...process.env, AWS_EC2_METADATA_DISABLED: "true" },
+          },
+        )
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain(
+          `Metrics artifact must target ${tier === "prod" ? "production" : "staging"}`,
+        )
+        expect(result.stdout).not.toContain("aws credentials")
+        expect(result.stdout).not.toContain("aws profile")
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
 })

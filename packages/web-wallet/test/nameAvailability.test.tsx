@@ -75,7 +75,7 @@ describe("InvitationStep availability", () => {
   let root: Root
   const onUnlock = vi.fn()
 
-  const render = async (header: boolean = true, initialHandle?: string) => {
+  const render = async (header: boolean = true, initialHandle?: string, resuming = false) => {
     await act(async () => {
       root.render(
         <InvitationStep
@@ -83,6 +83,7 @@ describe("InvitationStep availability", () => {
           header={header ? <span /> : undefined}
           initialHandle={initialHandle}
           checkAvailability
+          resuming={resuming}
           onUnlock={onUnlock}
           onCancelSignIn={vi.fn()}
         />,
@@ -127,6 +128,31 @@ describe("InvitationStep availability", () => {
     expect(cta().disabled).toBe(true)
     await act(async () => cta().click())
     expect(onUnlock).not.toHaveBeenCalled()
+  })
+
+  it("lets a reservation through when the signup is being resumed", async () => {
+    vi.stubGlobal("fetch", answering({ status: "reserved" }))
+    await render(true, undefined, true)
+    await type("satoshi")
+    await settle()
+
+    // The probe knows the name is held, never by whom, so the line claims neither owner.
+    expect(container.textContent).not.toContain("being claimed by someone else")
+    expect(container.textContent).not.toContain("is yours")
+    expect(container.textContent).toContain("Continue with your passkey to pick it back up")
+    expect(cta().disabled).toBe(false)
+    await act(async () => cta().click())
+    expect(onUnlock).toHaveBeenCalledWith("satoshi")
+  })
+
+  it("still refuses a blocklisted name while resuming", async () => {
+    vi.stubGlobal("fetch", answering({ status: "blocked" }))
+    await render(true, undefined, true)
+    await type("admin")
+    await settle()
+
+    expect(container.textContent).toContain("isn't available")
+    expect(cta().disabled).toBe(true)
   })
 
   it("blocks a blocklisted name", async () => {
