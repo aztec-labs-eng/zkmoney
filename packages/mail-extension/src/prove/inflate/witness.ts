@@ -23,10 +23,10 @@ export interface InflateBounds {
 
 /** What `packages/contracts/circuits/inflate/lib/src/lib.nr` is compiled at. */
 export const CIRCUIT_BOUNDS: InflateBounds = {
-  compressed: 2048,
-  plaintext: 4096,
-  tokens: 2048,
-  blocks: 4,
+  compressed: 4096,
+  plaintext: 16384,
+  tokens: 4096,
+  blocks: 2,
   codeLengthTokens: 316,
 }
 
