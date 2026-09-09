@@ -56,8 +56,18 @@ One discrepancy remains. The commitment block still reads `invoice = H("eip/invo
 
 The freemail rule is enforced by composition rather than restated: `checkAlignment` already returns `bindingScope`, and `buildPaymentIntent` binds the full address whenever it says `address`. A second copy of that list in this directory would be a place for the two to drift, and the drift would be silent.
 
+## Getting DUE's signed webhook into the browser
+
+`dueWebhook.ts` is the payout half, and it is the one part of this directory that talks to something real today. The payout circuit (`packages/contracts/circuits/duePayoutAttest`) proves over exactly the bytes DUE signs: a transfer exists, addressed to the IBAN the invoice printed, and this is the address that funds it. Those bytes arrive as an HTTP POST to a URL DUE was registered with, and an extension has no URL, so `packages/backend/due-sink` catches the delivery and serves it back by transfer id. `pollDueWebhook` reads it, `verifyDueWebhook` checks Ed25519 through WebCrypto against a key that ships with the extension, and `readDueFields` applies the circuit's own scan.
+
+The sink is not trusted. It stores blobs verbatim and hands them over; each one is refused unless DUE's key signs it, and a forged blob sitting beside a real delivery is walked past rather than thrown on.
+
+Two things about the rule are worth knowing before editing it. The IBAN is found by requiring `"IBAN":"` to occur exactly once, because with two of them a prover would pick the friendlier one. The funding address cannot work that way: a crypto-funded transfer carries the payer's own wallet at `source.details.address` as well, so the key is the whole path `"transferInstructions":{"details":{"address":"`, and `"kind":"disposable_account"` beside it is what says DUE issues the address per transfer rather than keeping it.
+
+This is the third copy of that rule, after the circuit and `packages/backend/invoice-scanner/src/pay/dueAttestation.ts` — which cannot be imported here, because it needs `node:crypto`. Drift between copies produces a proof mismatch and no other symptom, so `dueWebhook.test.ts` asserts this copy against the committed output of a real `nargo execute` rather than against itself. Keep that case passing or the copies have already diverged.
+
 ## Not done
 
 No tests in this directory. No DKIM parsing or verification. No challenge builder: `challenge = base64url(H("eip/challenge", link_id, claimer_address))` binds a claimer at claim time and belongs to the claim page, which knows the address. `createInvoiceEscrow` throws.
 
-`package.json` needs `@zkpassport/poseidon2` at `^0.6.2` in `dependencies`, which is the one file this work could not edit. It is pure TypeScript and ESM, and a browser package in this repo already uses it. Until it is added, `pnpm typecheck` and `pnpm build` fail on the import in `fields.ts`.
+No escrow. `createInvoiceEscrow` throws, so a verified DUE witness has nowhere to go yet: `dueWebhook.ts` produces the payout proof's public inputs and stops there.

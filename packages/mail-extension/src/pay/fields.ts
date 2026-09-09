@@ -29,6 +29,12 @@ export function assertField(value: bigint, label: string): bigint {
 export function packStringToFields(value: string, maxLen: number): bigint[] {
   const bytes = new TextEncoder().encode(value)
   if (bytes.length > maxLen) throw new RangeError(`value exceeds ${maxLen} bytes: ${value}`)
+  return packBytesToFields(bytes, maxLen)
+}
+
+/** The same packing for bytes that are not text, which is what a raw public key is. */
+export function packBytesToFields(bytes: Uint8Array, maxLen: number): bigint[] {
+  if (bytes.length > maxLen) throw new RangeError(`value exceeds ${maxLen} bytes`)
 
   const fields: bigint[] = []
   for (let i = 0; i < Math.ceil(maxLen / BYTES_PER_FIELD); i++) {
@@ -42,6 +48,15 @@ export function packStringToFields(value: string, maxLen: number): bigint[] {
     fields.push(field)
   }
   return fields
+}
+
+/**
+ * `packBytesToFields` with the byte length in front, for a hash whose inputs must be
+ * distinguishable. Zero-padding to a fixed field count makes a value and its NUL-padded twin pack
+ * identically, so a hash over the padded fields alone is openable by more than one string.
+ */
+export function packStringBound(value: string, maxLen: number): bigint[] {
+  return [BigInt(new TextEncoder().encode(value).length), ...packStringToFields(value, maxLen)]
 }
 
 /**
