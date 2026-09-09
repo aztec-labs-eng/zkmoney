@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite build --watch --mode development",
     "build": "rm -rf dist && vite build && vite build --config vite.content.config.ts --mode pageBridge && vite build --config vite.content.config.ts --mode gmail && vite build --config vite.content.config.ts --mode inThread",
+    "build:circuits": "for c in leaf leaf_final node root; do (cd ../contracts/circuits/invoiceTree/$c && nargo compile) || exit 1; done",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:browser": "playwright test",
