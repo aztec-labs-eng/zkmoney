@@ -461,6 +461,24 @@ describe("useAsset background-connect", () => {
     unmount()
   })
 
+  it("clears the previous scope's balance when the network switches to one with no record", async () => {
+    mockAztecState.obsidionWallet = null
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
+    mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
+    mockStorageState.liveKeys.add("sandbox:0xcomplete:0xtok")
+
+    const { result, rerender, unmount } = renderHook()
+    await waitFor(() => expect(result.current.assets).not.toBeNull())
+    await waitFor(() => expect(result.current.liveAssetsLoaded).toBe(true))
+
+    mockAztecState.currentNetwork = { type: "testnet" } as any
+    rerender()
+
+    await waitFor(() => expect(result.current.assets).toBeNull())
+    expect(result.current.liveAssetsLoaded).toBe(false)
+    unmount()
+  })
+
   it("ignores cached balances from another network or account scope", async () => {
     mockAztecState.obsidionWallet = null
     mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]

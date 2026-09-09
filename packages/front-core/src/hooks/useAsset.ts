@@ -118,10 +118,15 @@ export const useAsset = (options?: UseAssetOptions) => {
         }
         if ((record.updatedAt ?? 0) >= sessionStartRef.current) live = true
       }
-      // Nothing known for this scope keeps `assets` null: loading, not a fabricated $0.
-      if (Object.keys(balances).length === 0) return
-      const tokens = await TokenStorage.get().getTokens()
-      if (cancelled || tokens.length === 0) return
+      // Nothing known for this scope shows loading, not a fabricated $0 — and never the previous
+      // scope's balance after an account or network switch.
+      const tokens = Object.keys(balances).length ? await TokenStorage.get().getTokens() : []
+      if (cancelled) return
+      if (tokens.length === 0) {
+        setAssets(null)
+        setLiveAssetsLoaded(false)
+        return
+      }
       setAssets(
         tokens
           .map((token) => createAssetWithBalance(token, balances))
