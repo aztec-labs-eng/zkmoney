@@ -242,6 +242,7 @@ resource "aws_cloudfront_distribution" "this" {
   aliases             = var.aliases
   price_class         = "PriceClass_100"
   default_root_object = "index.html"
+  web_acl_id          = var.web_acl_arn
 
   # Deliberately NO custom_error_response SPA fallback: a missing asset must 404, never serve
   # index.html — index.html where sqlite3.wasm was expected hangs the PXE boot forever. The SPA
