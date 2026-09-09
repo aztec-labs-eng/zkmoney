@@ -78,6 +78,18 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
     card.dataset.state = said?.state ?? "unsigned"
     // An unrecognised gateway and a forgery both fail the hash, and only one is alarming. Say which
     // this looks like rather than leaving the reader to assume the worse one.
+    if (verdict.rebuilt) {
+      card.dataset.state = "aged"
+      card.appendChild(
+        line(
+          "Your mail gateway rebuilt this message",
+          "It was re-serialised on the way in — a nodemailer boundary is in the body — so the exact bytes the sender signed no longer exist and no signature can be checked against them. Nothing here suggests the message was altered by anyone else.",
+        ),
+      )
+      card.appendChild(debugDetails(verdict))
+      return
+    }
+
     const detail =
       verdict.outcome === "hash-mismatch" && !verdict.repair
         ? `${
@@ -85,7 +97,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
           } No known gateway edit reproduced the signed body, so this may also be a mail gateway this extension does not recognise.`
         : said?.detail ?? verdict.reason
     card.appendChild(line(said?.title ?? "Not verified", detail))
-    if (verdict.tail) card.appendChild(tailDetails(verdict.tail))
+    card.appendChild(debugDetails(verdict))
     return
   }
   if (!verdict.aligned) {
@@ -152,17 +164,41 @@ function payButton(verdict: MessageVerdict): HTMLElement {
   return button
 }
 
-/** What was received, for identifying a gateway we do not know. Collapsed, and never sent anywhere. */
-function tailDetails(tail: NonNullable<MessageVerdict["tail"]>): HTMLElement {
+/**
+ * The trace, and the message it is about. Collapsed, and it goes nowhere on its own — the copy
+ * button is a deliberate act, because a raw invoice carries an account number.
+ */
+function debugDetails(verdict: MessageVerdict): HTMLElement {
   const details = document.createElement("details")
   const summary = document.createElement("summary")
-  summary.textContent = `Show the end of what was received (${tail.bytes} bytes, ${
-    tail.crlf ? "CRLF" : "LF"
-  })`
-  const pre = document.createElement("pre")
-  pre.className = `${CARD}-tail`
-  pre.textContent = tail.text
-  details.append(summary, pre)
+  summary.textContent = "What the check saw"
+  details.appendChild(summary)
+
+  const log = document.createElement("pre")
+  log.className = `${CARD}-tail`
+  log.textContent = verdict.log.join("\n")
+  details.appendChild(log)
+
+  if (verdict.raw) {
+    const copy = document.createElement("button")
+    copy.className = `${CARD}-pay`
+    copy.type = "button"
+    copy.textContent = `Copy the message (${verdict.raw.bytes} bytes${
+      verdict.raw.truncated ? ", truncated" : ""
+    })`
+    copy.onclick = () => {
+      void navigator.clipboard.writeText(verdict.raw!.text).then(
+        () => (copy.textContent = "Copied"),
+        () => (copy.textContent = "Could not copy"),
+      )
+    }
+    details.appendChild(copy)
+
+    const raw = document.createElement("pre")
+    raw.className = `${CARD}-tail`
+    raw.textContent = verdict.raw.text
+    details.appendChild(raw)
+  }
   return details
 }
 

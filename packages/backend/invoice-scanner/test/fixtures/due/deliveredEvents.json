@@ -1,0 +1,233 @@
+{
+  "origin": "DUE sandbox, api.sandbox.due.network",
+  "signatureHeaderName": "X-Webhook-Signature",
+  "otherEndpointPublicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA5bV++sck0rjyiTStOwjOGj1Duqr9fw/ruEyRw7wiVaA=\n-----END PUBLIC KEY-----\n",
+  "capturedAt": "2026-09-09T09:34:46.381Z",
+  "webhookEndpointId": "whk_2lVQGEIc8FyBPv",
+  "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAo2IBBRw/vqIw0xGRkhgV9p4tDEiPvIZpe2qC6oz6l2A=\n-----END PUBLIC KEY-----\n",
+  "recipientIban": "DE89370400440532013000",
+  "transferId": "tf_2hIcKk6RZ2npo2",
+  "deliveries": [
+    {
+      "eventId": "wh_evt__xraXPjUE1QIVUI0v",
+      "status": "funds_received",
+      "deliveredAt": "2026-09-09T09:25:23.874305Z",
+      "responseStatusCode": 200,
+      "signature": "ccfc1d43a0603ad940ea96417a533c70e69191af0e709ace48d354786c9f8c88493440b75cacb92cfa9fa2004b9753e0925d19cb55439c960e47d25ec9cf0601",
+      "rawBody": "{\"id\":\"wh_evt__xraXPjUE1QIVUI0v\",\"type\":\"transfer.status_changed\",\"data\":{\"id\":\"tf_2hIcKk6RZ2npo2\",\"ownerId\":\"acct_DufEIUEDVkUXzmg2\",\"status\":\"funds_received\",\"source\":{\"amount\":\"100\",\"fee\":\"1.68\",\"totalFee\":\"1.68\",\"currency\":\"GBP\",\"rail\":\"fp\",\"details\":{\"accountNumber\":\"12345678\",\"accountType\":\"individual\",\"firstName\":\"Spilsbury Holdings\",\"lastName\":\"Limited\",\"schema\":\"bank_uk\",\"sortCode\":\"040004\"},\"memo\":\"217113\"},\"destination\":{\"amount\":\"113.89\",\"fee\":\"1.95\",\"totalFee\":\"1.95\",\"currency\":\"EUR\",\"rail\":\"sepa\",\"id\":\"rcp_fbzEEJNTV3RndvsQ\",\"label\":\"Nordwind GmbH\",\"details\":{\"IBAN\":\"DE89370400440532013000\",\"accountType\":\"business\",\"companyName\":\"Nordwind GmbH\",\"schema\":\"bank_sepa\"},\"memo\":\"INV-2026-0413\"},\"fxRate\":0.8632434837271801,\"fxMarkup\":50,\"transferInstructions\":{\"details\":{\"accountNumber\":\"000026346\",\"accountType\":\"business\",\"companyName\":\"Due Payments EOOD\",\"schema\":\"bank_uk\",\"sortCode\":\"040392\"},\"kind\":\"details\",\"memo\":\"217113\"},\"createdAt\":\"2026-09-09T09:25:06.874403Z\",\"expiresAt\":\"2026-09-09T11:25:06.874403Z\"},\"occurredAt\":\"2026-09-09T09:25:23.872655073Z\",\"attemptedAt\":\"2026-09-09T09:25:23.874305206Z\"}"
+    },
+    {
+      "eventId": "wh_evt__xraXPjYQmjByRhE8",
+      "status": "approved",
+      "deliveredAt": "2026-09-09T09:25:24.188059Z",
+      "responseStatusCode": 200,
+      "signature": "35dc2b99b30c82c5ccac1d50073eb5baaf9df3bb38a0779345127e56ea618b6cb87934b05cc5c03594387d5e62a7b092f2d7def95b4528fe6937afe810903f07",
+      "rawBody": "{\"id\":\"wh_evt__xraXPjYQmjByRhE8\",\"type\":\"transfer.status_changed\",\"data\":{\"id\":\"tf_2hIcKk6RZ2npo2\",\"ownerId\":\"acct_DufEIUEDVkUXzmg2\",\"status\":\"approved\",\"source\":{\"amount\":\"100\",\"fee\":\"1.68\",\"totalFee\":\"1.68\",\"currency\":\"GBP\",\"rail\":\"fp\",\"details\":{\"accountNumber\":\"12345678\",\"accountType\":\"individual\",\"firstName\":\"Spilsbury Holdings\",\"lastName\":\"Limited\",\"schema\":\"bank_uk\",\"sortCode\":\"040004\"},\"memo\":\"217113\"},\"destination\":{\"amount\":\"113.89\",\"fee\":\"1.95\",\"totalFee\":\"1.95\",\"currency\":\"EUR\",\"rail\":\"sepa\",\"id\":\"rcp_fbzEEJNTV3RndvsQ\",\"label\":\"Nordwind GmbH\",\"details\":{\"IBAN\":\"DE89370400440532013000\",\"accountType\":\"business\",\"companyName\":\"Nordwind GmbH\",\"schema\":\"bank_sepa\"},\"memo\":\"INV-2026-0413\"},\"fxRate\":0.8632434837271801,\"fxMarkup\":50,\"transferInstructions\":{\"details\":{\"accountNumber\":\"000026346\",\"accountType\":\"business\",\"companyName\":\"Due Payments EOOD\",\"schema\":\"bank_uk\",\"sortCode\":\"040392\"},\"kind\":\"details\",\"memo\":\"217113\"},\"createdAt\":\"2026-09-09T09:25:06.874403Z\",\"expiresAt\":\"2026-09-09T11:25:06.874403Z\"},\"occurredAt\":\"2026-09-09T09:25:23.885909633Z\",\"attemptedAt\":\"2026-09-09T09:25:24.188059991Z\"}"
+    },
+    {
+      "eventId": "wh_evt__xraXPkJGQ5zco2c0",
+      "status": "payment_submitted",
+      "deliveredAt": "2026-09-09T09:25:24.266616Z",
+      "responseStatusCode": 200,
+      "signature": "9299b10bf196319040d64da9ab05d4cf3d21178d4a2abd8e4c20f9e251afe098c2e7a4127f3c5ff621d2aba9553ee61bb81e505d7fc110cad4ef4b484ecfb30d",
+      "rawBody": "{\"id\":\"wh_evt__xraXPkJGQ5zco2c0\",\"type\":\"transfer.status_changed\",\"data\":{\"id\":\"tf_2hIcKk6RZ2npo2\",\"ownerId\":\"acct_DufEIUEDVkUXzmg2\",\"status\":\"payment_submitted\",\"source\":{\"amount\":\"100\",\"fee\":\"1.68\",\"totalFee\":\"1.68\",\"currency\":\"GBP\",\"rail\":\"fp\",\"details\":{\"accountNumber\":\"12345678\",\"accountType\":\"individual\",\"firstName\":\"Spilsbury Holdings\",\"lastName\":\"Limited\",\"schema\":\"bank_uk\",\"sortCode\":\"040004\"},\"memo\":\"217113\"},\"destination\":{\"amount\":\"113.89\",\"fee\":\"1.95\",\"totalFee\":\"1.95\",\"currency\":\"EUR\",\"rail\":\"sepa\",\"id\":\"rcp_fbzEEJNTV3RndvsQ\",\"label\":\"Nordwind GmbH\",\"details\":{\"IBAN\":\"DE89370400440532013000\",\"accountType\":\"business\",\"companyName\":\"Nordwind GmbH\",\"schema\":\"bank_sepa\"},\"memo\":\"INV-2026-0413\"},\"fxRate\":0.8632434837271801,\"fxMarkup\":50,\"transferInstructions\":{\"details\":{\"accountNumber\":\"000026346\",\"accountType\":\"business\",\"companyName\":\"Due Payments EOOD\",\"schema\":\"bank_uk\",\"sortCode\":\"040392\"},\"kind\":\"details\",\"memo\":\"217113\"},\"createdAt\":\"2026-09-09T09:25:06.874403Z\",\"expiresAt\":\"2026-09-09T11:25:06.874403Z\"},\"occurredAt\":\"2026-09-09T09:25:24.033519281Z\",\"attemptedAt\":\"2026-09-09T09:25:24.266616177Z\"}"
+    },
+    {
+      "eventId": "wh_evt__xraXPkw4hBnHBcFn",
+      "status": "payment_processed",
+      "deliveredAt": "2026-09-09T09:25:24.445Z",
+      "responseStatusCode": 200,
+      "signature": "2c80ce2e7ef2f3f22d259feeb70c0af6c38e85c49a592fd4bfcca42fb0624cd030580ca14270dec362ad440728afd9098c46060948c9417c9467eeb1a5847102",
+      "rawBody": "{\"id\":\"wh_evt__xraXPkw4hBnHBcFn\",\"type\":\"transfer.status_changed\",\"data\":{\"id\":\"tf_2hIcKk6RZ2npo2\",\"ownerId\":\"acct_DufEIUEDVkUXzmg2\",\"status\":\"payment_processed\",\"source\":{\"amount\":\"100\",\"fee\":\"1.68\",\"totalFee\":\"1.68\",\"currency\":\"GBP\",\"rail\":\"fp\",\"details\":{\"accountNumber\":\"12345678\",\"accountType\":\"individual\",\"firstName\":\"Spilsbury Holdings\",\"lastName\":\"Limited\",\"schema\":\"bank_uk\",\"sortCode\":\"040004\"},\"memo\":\"217113\"},\"destination\":{\"amount\":\"113.89\",\"fee\":\"1.95\",\"totalFee\":\"1.95\",\"currency\":\"EUR\",\"rail\":\"sepa\",\"id\":\"rcp_fbzEEJNTV3RndvsQ\",\"label\":\"Nordwind GmbH\",\"details\":{\"IBAN\":\"DE89370400440532013000\",\"accountType\":\"business\",\"companyName\":\"Nordwind GmbH\",\"schema\":\"bank_sepa\"},\"memo\":\"INV-2026-0413\"},\"fxRate\":0.8632434837271801,\"fxMarkup\":50,\"transferInstructions\":{\"details\":{\"accountNumber\":\"000026346\",\"accountType\":\"business\",\"companyName\":\"Due Payments EOOD\",\"schema\":\"bank_uk\",\"sortCode\":\"040392\"},\"kind\":\"details\",\"memo\":\"217113\"},\"createdAt\":\"2026-09-09T09:25:06.874403Z\",\"expiresAt\":\"2026-09-09T11:25:06.874403Z\"},\"occurredAt\":\"2026-09-09T09:25:24.155848167Z\",\"attemptedAt\":\"2026-09-09T09:25:24.445000934Z\"}"
+    },
+    {
+      "eventId": "wh_evt__xraXPkw4hBnHBcFn",
+      "status": "payment_processed",
+      "deliveredAt": "2026-09-09T09:36:51.966359Z",
+      "responseStatusCode": 200,
+      "retryOf": "wh_evt__xraXPkw4hBnHBcFn",
+      "attempt": 2,
+      "signature": "9a0fbf61b84c491d7ed546b3a568d20591e48dec58b90866b50fa19b1118afe150424a58b6f6040c271f00a478a6ca2f1c1476fd307f8db09ba12a512da7e40b",
+      "rawBody": "{\"id\":\"wh_evt__xraXPkw4hBnHBcFn\",\"type\":\"transfer.status_changed\",\"data\":{\"id\":\"tf_2hIcKk6RZ2npo2\",\"ownerId\":\"acct_DufEIUEDVkUXzmg2\",\"status\":\"payment_processed\",\"source\":{\"amount\":\"100\",\"fee\":\"1.68\",\"totalFee\":\"1.68\",\"currency\":\"GBP\",\"rail\":\"fp\",\"details\":{\"accountNumber\":\"12345678\",\"accountType\":\"individual\",\"firstName\":\"Spilsbury Holdings\",\"lastName\":\"Limited\",\"schema\":\"bank_uk\",\"sortCode\":\"040004\"},\"memo\":\"217113\"},\"destination\":{\"amount\":\"113.89\",\"fee\":\"1.95\",\"totalFee\":\"1.95\",\"currency\":\"EUR\",\"rail\":\"sepa\",\"id\":\"rcp_fbzEEJNTV3RndvsQ\",\"label\":\"Nordwind GmbH\",\"details\":{\"IBAN\":\"DE89370400440532013000\",\"accountType\":\"business\",\"companyName\":\"Nordwind GmbH\",\"schema\":\"bank_sepa\"},\"memo\":\"INV-2026-0413\"},\"fxRate\":0.8632434837271801,\"fxMarkup\":50,\"transferInstructions\":{\"details\":{\"accountNumber\":\"000026346\",\"accountType\":\"business\",\"companyName\":\"Due Payments EOOD\",\"schema\":\"bank_uk\",\"sortCode\":\"040392\"},\"kind\":\"details\",\"memo\":\"217113\"},\"createdAt\":\"2026-09-09T09:25:06.874403Z\",\"expiresAt\":\"2026-09-09T11:25:06.874403Z\"},\"occurredAt\":\"2026-09-09T09:25:24.155848Z\",\"attemptedAt\":\"2026-09-09T09:36:51.966359649Z\"}"
+    }
+  ],
+  "cryptoTransfers": [
+    {
+      "id": "tf_2hIcIwAv9L0CKO",
+      "ownerId": "acct_DufEIUEDVkUXzmg2",
+      "status": "awaiting_funds",
+      "source": {
+        "amount": "120",
+        "fee": "1.050011",
+        "totalFee": "1.050011",
+        "currency": "USDC",
+        "rail": "base-sepolia",
+        "details": {
+          "address": "0x5E0A056C529b8c9bbd54728C22641b5E9b43E4Ec",
+          "schema": "evm"
+        }
+      },
+      "destination": {
+        "amount": "101.95",
+        "fee": "0.9",
+        "totalFee": "0.9",
+        "currency": "EUR",
+        "rail": "sepa",
+        "id": "rcp_fbzEEJNTV3RndvsQ",
+        "label": "Nordwind GmbH",
+        "details": {
+          "IBAN": "DE89370400440532013000",
+          "accountType": "business",
+          "companyName": "Nordwind GmbH",
+          "schema": "bank_sepa"
+        },
+        "memo": "INV-2026-0413"
+      },
+      "fxRate": 1.1666788064850218,
+      "fxMarkup": 30,
+      "transferInstructions": {
+        "details": {
+          "address": "0x497aCEa602Ef2C0f80a229F963a2335fA4A6AAbF",
+          "schema": "evm"
+        },
+        "kind": "disposable_account"
+      },
+      "createdAt": "2026-09-09T09:18:53.975158Z",
+      "expiresAt": "2026-09-09T11:18:53.975158Z",
+      "breakdown": [
+        {
+          "leg": "in",
+          "component": "principal",
+          "currency": "USDC",
+          "amount": "120",
+          "amountUSD": "120"
+        },
+        {
+          "leg": "out",
+          "component": "principal",
+          "currency": "EUR",
+          "amount": "101.95",
+          "amountUSD": "118.587143"
+        }
+      ]
+    },
+    {
+      "id": "tf_2hIcLDtHAm0Kx6",
+      "ownerId": "acct_DufEIUEDVkUXzmg2",
+      "status": "awaiting_funds",
+      "source": {
+        "amount": "120",
+        "fee": "0.9",
+        "totalFee": "0.9",
+        "currency": "EURC",
+        "rail": "geth",
+        "details": {
+          "address": "0x5E0A056C529b8c9bbd54728C22641b5E9b43E4Ec",
+          "schema": "evm"
+        }
+      },
+      "destination": {
+        "amount": "119.1",
+        "fee": "0.9",
+        "totalFee": "0.9",
+        "currency": "EUR",
+        "rail": "sepa",
+        "id": "rcp_fbzEEJNTV3RndvsQ",
+        "label": "Nordwind GmbH",
+        "details": {
+          "IBAN": "DE89370400440532013000",
+          "accountType": "business",
+          "companyName": "Nordwind GmbH",
+          "schema": "bank_sepa"
+        },
+        "memo": "INV-2026-0413"
+      },
+      "fxRate": 1,
+      "fxMarkup": 0,
+      "transferInstructions": {
+        "details": {
+          "address": "0x2e452A97e5Eb7d9CAAf7fB9Aa7f1C564EE54CFb5",
+          "schema": "evm"
+        },
+        "kind": "disposable_account"
+      },
+      "createdAt": "2026-09-09T09:26:46.115006Z",
+      "expiresAt": "2026-09-16T09:26:46.115006Z",
+      "breakdown": [
+        {
+          "leg": "in",
+          "component": "principal",
+          "currency": "EURC",
+          "amount": "120",
+          "amountUSD": "139.582708"
+        },
+        {
+          "leg": "out",
+          "component": "principal",
+          "currency": "EUR",
+          "amount": "119.1",
+          "amountUSD": "138.535839"
+        }
+      ]
+    },
+    {
+      "id": "tf_2hIcNP7DmFkhcg",
+      "ownerId": "acct_DufEIUEDVkUXzmg2",
+      "status": "awaiting_funds",
+      "source": {
+        "amount": "120",
+        "fee": "1.050186",
+        "totalFee": "1.050186",
+        "currency": "USDC",
+        "rail": "base-sepolia",
+        "details": {
+          "address": "0x5E0A056C529b8c9bbd54728C22641b5E9b43E4Ec",
+          "schema": "evm"
+        }
+      },
+      "destination": {
+        "amount": "101.93",
+        "fee": "0.9",
+        "totalFee": "0.9",
+        "currency": "EUR",
+        "rail": "sepa",
+        "id": "rcp_fbzFVyDI6rPlVxMP",
+        "label": "Nordwind Maschinenbau und Anlagentechnik GmbH",
+        "details": {
+          "IBAN": "DE75512108001245126199",
+          "accountType": "business",
+          "companyName": "Nordwind Maschinenbau und Anlagentechnik GmbH",
+          "schema": "bank_sepa"
+        },
+        "memo": "INV-2026-0413"
+      },
+      "fxRate": 1.166872573722323,
+      "fxMarkup": 30,
+      "transferInstructions": {
+        "details": {
+          "address": "0x28BD4a1328179ce4Da5b0cde64d7EAe173807737",
+          "schema": "evm"
+        },
+        "kind": "disposable_account"
+      },
+      "createdAt": "2026-09-09T09:34:16.631116Z",
+      "expiresAt": "2026-09-09T11:34:16.631116Z",
+      "breakdown": [
+        {
+          "leg": "in",
+          "component": "principal",
+          "currency": "USDC",
+          "amount": "120",
+          "amountUSD": "120"
+        },
+        {
+          "leg": "out",
+          "component": "principal",
+          "currency": "EUR",
+          "amount": "101.93",
+          "amountUSD": "118.583571"
+        }
+      ]
+    }
+  ]
+}

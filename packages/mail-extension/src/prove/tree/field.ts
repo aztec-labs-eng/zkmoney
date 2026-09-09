@@ -1,0 +1,29 @@
+/** Field elements as the ABI and the proof system exchange them: `0x`-prefixed, 32 bytes. */
+
+const FIELD_HEX = 64
+
+/** Canonical form. Two encodings of the same value must compare equal, so everything is padded. */
+export function toField(value: bigint | number | string): string {
+  const n = typeof value === "string" ? BigInt(value) : BigInt(value)
+  if (n < 0n) throw new Error(`field is negative: ${value}`)
+  return `0x${n.toString(16).padStart(FIELD_HEX, "0")}`
+}
+
+export function fieldToBigInt(field: string): bigint {
+  return BigInt(field)
+}
+
+/** A `u32` public input read back as a number. Anything wider is a claim the circuit cannot hold. */
+export function fieldToU32(field: string): number {
+  const n = BigInt(field)
+  if (n > 0xffffffffn) throw new Error(`public input is not a u32: ${field}`)
+  return Number(n)
+}
+
+export function fieldToBool(field: string): boolean {
+  const n = BigInt(field)
+  if (n > 1n) throw new Error(`public input is not a bool: ${field}`)
+  return n === 1n
+}
+
+export const ZERO_FIELD = toField(0)
