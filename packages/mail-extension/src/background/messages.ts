@@ -38,7 +38,7 @@ export interface MessageVerdict {
   signingDomain: string | null
   payeeDomain: string | null
   reason: string
-  amount: { value: string; currency: string } | null
+  amount: { value: string; currency: string; source: "text" | "pdf" } | null
   reference: string | null
   /** The account printed on the invoice, electronic format. Null when it named none. */
   iban: string | null

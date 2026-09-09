@@ -130,6 +130,9 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
 
   const rows = document.createElement("dl")
   add(rows, "Amount", `${verdict.amount.currency} ${verdict.amount.value}`)
+  // Where the figure came from. A PDF total is what the document says it prints, which is a
+  // weaker claim than a figure the signed bytes decode to, and a reader should be told which.
+  if (verdict.amount.source === "pdf") add(rows, "Read from", "the attached PDF")
   if (verdict.reference) add(rows, "Reference", verdict.reference)
   add(rows, "Pays to", verdict.iban ? group(verdict.iban) : "a wallet, on claim")
   card.appendChild(rows)

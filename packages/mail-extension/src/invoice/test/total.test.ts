@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest"
+import { encodeBase64 } from "@obsidion/mail-core"
+import { binaryToBytes } from "../bytes"
+import { totalOf } from "../total"
+
+/** A one-page PDF whose content stream prints the given line. */
+function pdf(line: string): Uint8Array {
+  const content = `BT /F1 12 Tf (${line}) Tj ET`
+  return binaryToBytes(
+    "%PDF-1.7\n" +
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n" +
+      `4 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n` +
+      "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n%%EOF\n",
+  )
+}
+
+const HEADERS = 'Content-Type: multipart/mixed; boundary="b"'
+
+const bodyWith = (html: string, attachment: Uint8Array | null): string =>
+  "--b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" +
+  html +
+  "\r\n" +
+  (attachment
+    ? "--b\r\nContent-Type: application/pdf; name=inv.pdf\r\n" +
+      "Content-Transfer-Encoding: base64\r\n\r\n" +
+      encodeBase64(attachment) +
+      "\r\n"
+    : "") +
+  "--b--\r\n"
+
+describe("finding the payable total", () => {
+  it("reads it from the HTML when the HTML carries it", async () => {
+    const html = "<p>Total due <b>&pound;760.80</b></p>"
+    const total = await totalOf(HEADERS, bodyWith(html, pdf("Total due \\2432,231.46")))
+    expect(total).toMatchObject({ cents: 76080n, currency: "GBP", source: "text" })
+  })
+
+  // An entity carries no 0xa3 byte. Handed over raw the body scores nothing at all.
+  it("resolves an entity the raw bytes do not contain", async () => {
+    const total = await totalOf(HEADERS, bodyWith("<p>Amount due &pound;49.99</p>", null))
+    expect(total?.cents).toBe(4999n)
+  })
+
+  // The case the PDF path exists for: the figure is only on the document.
+  it("falls back to the attached PDF", async () => {
+    const html = "<p>Your invoice is attached.</p>"
+    const total = await totalOf(HEADERS, bodyWith(html, pdf("Total due \\2432,231.46")))
+    expect(total).toMatchObject({ cents: 223146n, currency: "GBP", source: "pdf" })
+  })
+
+  it("finds nothing when neither carries a figure", async () => {
+    expect(await totalOf(HEADERS, bodyWith("<p>Thanks.</p>", pdf("No figures here")))).toBeNull()
+  })
+})
