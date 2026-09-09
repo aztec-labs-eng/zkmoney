@@ -39,6 +39,6 @@ export {
 
 export { poseidon2 } from "../../../invoice-scanner/src/pay/fields.js"
 
-export { ibanHash } from "../../../invoice-scanner/src/pay/payoutAttestation.js"
+export { destinationHash, ibanHash } from "../../../invoice-scanner/src/pay/payoutAttestation.js"
 
 export { payoutInBody, type PayoutHints } from "../../../invoice-scanner/src/pay/payoutDetails.js"

@@ -98,7 +98,6 @@ export function inputMap(witness: ProveWitness): Record<string, unknown> {
       candidate_offsets: boundedVec(classify.candidateOffsets, MAX_CANDIDATES),
       weights_hash: `0x${classify.weightsHash.toString(16)}`,
     },
-    iban_hash: `0x${witness.ibanHash.toString(16)}`,
   }
 }
 
@@ -145,11 +144,12 @@ export function bbProver(artifactPath: string, verifierTarget?: string): Prover 
       const { circuit, noir, backend } = await load()
       const started = Date.now()
 
-      // The circuit asserts iban_hash is non-zero, so a body printing no account is unprovable.
-      // Refusing here costs nothing; letting it through costs a multi-million-gate proof first.
-      if (witness.ibanHash === 0n) {
-        throw new HttpError(422, "the signed body prints no IBAN", {
-          details: { reason: "no_iban_in_signed_body" },
+      // `invoice_destination::finalize` refuses a body naming neither an IBAN nor a whole UK
+      // pair, so one is unprovable. Refusing here costs nothing; letting it through costs a
+      // multi-million-gate proof first.
+      if (witness.destination === null) {
+        throw new HttpError(422, "the signed body names no payout destination", {
+          details: { reason: "no_destination_in_signed_body" },
         })
       }
 

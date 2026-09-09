@@ -28,7 +28,7 @@ import {
   aligned,
   domainOf,
   header,
-  ibanHash,
+  destinationHash,
   payoutInBody,
   publicKey,
   signatures,
@@ -53,14 +53,15 @@ export interface ProveWitness {
   body: BodyWitness
   classify: ClassifyWitness
   /**
-   * Poseidon2 over the IBAN printed under its label in the signed body, to the layout
-   * `InvoiceClaim.iban_hash` documents. Zero when the body prints none.
+   * What the circuit will publish for this body's payout destination, or null for a body naming
+   * none.
    *
-   * The circuit takes this as a private witness and only asserts it is non-zero, so what binds it
-   * to the message is this derivation and nothing else. It reads the bytes `bh=` covers, never the
-   * delivered ones, so a gateway that appends an account below the signature cannot choose it.
+   * A pre-flight, not an input. The circuit scans the destination out of the same text the
+   * classifier reads and hashes it itself, so this cannot move what the proof says — it exists so a
+   * body the circuit would refuse is refused before a multi-million-gate proof pays for finding
+   * out.
    */
-  ibanHash: bigint
+  destination: bigint | null
 }
 
 /** How the signer's key is fetched. Injected so a test can publish a corpus key without DNS. */
@@ -172,13 +173,11 @@ export async function buildWitness(
   if (anchors.expiry !== 0 && anchors.expiry < now) throw refuse("signature expired")
 
   const payout = payoutInBody(chosen.canonical.toString("latin1"))
+  const destination = payout ? destinationHash(payout) : null
 
   return {
     now,
-    // A UK invoice prints a sort code and an account number and no IBAN, so there is nothing here
-    // to bind and the proof carries zero. Such a proof says what the total is and nothing about
-    // where it goes; binding that pair needs its own hash and its own circuit input.
-    ibanHash: payout?.iban ? BigInt(ibanHash(payout.iban.value)) : 0n,
+    destination: destination === null ? null : BigInt(destination),
     dkim: {
       header: chosen.preimage.bytes,
       signature: signatureLimbs(Buffer.from(chosen.sig.b, "base64")),

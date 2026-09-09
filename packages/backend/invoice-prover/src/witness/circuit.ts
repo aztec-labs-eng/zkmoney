@@ -30,9 +30,9 @@ export const MAX_CANDIDATES = 32
 export const MIN_MARGIN = 100
 
 /**
- * `main.nr` — longest IBAN `iban_hash` covers, and therefore the packed field count under it.
- * Pinned to `IBAN_MAX_LEN` in `pay/payoutAttestation.ts`: the two hash the same bytes into the same
- * slots or the escrow's payout binding compares two different numbers and calls it a circuit bug.
+ * Longest IBAN `iban_hash` covers, and therefore the packed field count under it. Pinned to
+ * `IBAN_MAX_LEN` in `pay/payoutAttestation.ts`: the two hash the same bytes into the same slots or
+ * the escrow's payout binding compares two different numbers and calls it a circuit bug.
  */
 export const IBAN_MAX_LEN = 34
 
@@ -43,7 +43,7 @@ export const DOMAIN_MAX_LEN = 64
 export const KEY_LIMBS_2048 = 18
 
 /** `classify.nr` — score weights in hundredths: repeats, label, isMax, pairSum, allSum, emph. */
-export const WEIGHTS = [160, 140, 120, 200, 60, 50] as const
+export const WEIGHTS = [160, 140, 120, 400, 60, 50] as const
 
 /**
  * `main.nr` — the public inputs, in the declaration order the verifier reads them positionally.
@@ -66,14 +66,12 @@ export type PublicInputName = (typeof PUBLIC_INPUT_NAMES)[number]
  * `main.nr` — the parameters of `main`, in declaration order, which is the order the compiled
  * artifact's ABI lists them and the key set `inputMap` must fill.
  *
- * `iban_hash` is a witness the prover supplies: the circuit publishes it but does not yet derive it
- * from the signed bytes, so the escrow's payout binding is only as good as this service until the
- * body lane extracts it. Nothing about the ABI says so, which is why it is said here.
+ * The payout destination is not among them. The circuit scans it out of the same text the
+ * classifier reads and publishes the hash, so nothing this service computes can move it.
  */
 export const ABI_PARAMETER_NAMES = [
   "now",
   "dkim_witness",
   "body_witness",
   "classify_witness",
-  "iban_hash",
 ] as const
