@@ -87,6 +87,9 @@ jobs:
 
           # ── Routing ──────────────────────────────────────────────────────
           # A routing rule that stops firing looks exactly like a passing suite.
+          - name: metrics-environments
+            run: node --test scripts/metrics/*.test.mjs
+
           - name: detect-domains
             run: node --test .github/scripts/detect-domains.test.mjs
 
