@@ -347,15 +347,15 @@ pnpm build:api-lambda                              # dist-lambda/api-lambda.zip
 ./iac/scripts/tf.sh <env> launch-campaign apply    # DNS + certificates included (dns.tf)
 ```
 
-Then fill the `launch-campaign-api-<env>` Secrets Manager secret (one JSON document; see the iac README for the key list, and `pnpm secrets:push <env>` to push it from a `.env.secrets.<env>` dotenv file and recycle the Lambda in one step) and run `pnpm db:migrate` against the deployed Postgres.
+Then fill the `launch-campaign-api-<env>` Secrets Manager secret (one JSON document; see the iac README for the key list, and `pnpm secrets:push <env>` to push it from a `.env.secrets.<env>` dotenv file and recycle the API, authorizer and worker with completion waits) and run `pnpm db:migrate` against the deployed Postgres.
 
-Redeploying **code only** (both Lambdas plus the bundled migrations, no terraform):
+Redeploying **code only** (API, push worker and origin authorizer, plus bundled migrations; no Terraform):
 
 ```shell
 pnpm deploy:backend <dev|staging|prod>       # AWS_PROFILE defaults to zkmoney-<env>
 ```
 
-This is the local equivalent of CI's staging backend job, which runs automatically on relevant pushes to `next`. Re-applying Terraform also picks up rebuilt zips via the source hash, but is needed only when infrastructure changed.
+This is the local equivalent of CI's staging backend job, which runs automatically on relevant pushes to `next`. Re-applying Terraform also picks up rebuilt zips via the source hash, but is needed only when infrastructure changed. Code deploys skip a missing authorizer, but fail on permission or update errors.
 
 **PR previews (AWS, staging-backed).** The `preview-campaign` or `preview-full` label on a same-repo PR targeting `next` or `feature/*` requests `https://pr-<number>.launch.staging.zk.money`. Draft and ready PRs follow the same rule; there are no automatic previews or changed-file filters. `preview-full` builds both apps; `preview-wallet` selects only the wallet. The `vercel-deploy` label applies only to desktop download previews. They are front-end only: the PR bundle uses the canonical staging site origin, wallet URL, passkey RP ID, and ENS domain and routes `/api/*` and `/invite/*` to the already-deployed staging backend. Backend, migration, and contract changes in the PR are therefore not represented.
 
@@ -465,14 +465,7 @@ completed actions that nothing tracks. Until the real services land
 
 ## Basic auth
 
-Optional site-wide HTTP basic auth, enforced only at the edge: the Vercel middleware
-(`middleware.ts`, shared check in `lib/basicAuth.ts`) gates the front-end origin, and the AWS
-host's CloudFront function (`iac/launch-campaign/frontend.tf`) mirrors it. Off by default;
-enable by setting `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` in the Vercel project env (snapshots
-per deployment, so rotating needs a redeploy). The AWS API deliberately runs ungated: its data
-endpoints carry Better Auth session auth of their own, so the gate is a pre-launch curtain over
-the site, not an access control, and hitting the API domain directly bypasses it by design.
-Local `pnpm dev` runs without the middleware, so nothing gates locally.
+Basic auth is an edge-only pre-launch curtain: Vercel reads `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and CloudFront reads its KVS `basic-auth` key. Vercel credential changes require redeployment. Separately, API Gateway and the app require the edge origin stamp; direct API calls without it are rejected. Better Auth sessions still protect user operations. Local `pnpm dev` runs without the edge curtain and may omit the origin secret.
 
 Two things stay reachable without credentials while the gate is on. The wallet's admission check,
 `POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it
