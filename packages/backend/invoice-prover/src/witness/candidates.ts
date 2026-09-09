@@ -45,7 +45,8 @@ export function classifyWitness(body: Buffer): ClassifyWitness {
 
   const picked = classify(text)
   if (!picked) throw new Error("the signed body carries no payable total")
-  if (Math.round(picked.margin * 100) < MIN_MARGIN) {
+  // Both are hundredths already. Scaling one of them again made the gate pass everything.
+  if (picked.margin < MIN_MARGIN) {
     throw new Error("payable total is ambiguous")
   }
 
