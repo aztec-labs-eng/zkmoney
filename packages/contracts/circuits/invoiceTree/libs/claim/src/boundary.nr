@@ -1,0 +1,154 @@
+//! The boundary rule, and why a currency figure cannot hide in a chunk edge.
+//!
+//! # The rule: overlap, with ownership by start offset
+//!
+//! A chunk covers `[s, e)`. Its leaf OWNS the start offsets in `[s, e)` — it tests every one of
+//! them for the start of a currency figure — but it READS `[s - HALO_BACK, e + HALO_FWD)`. The
+//! extra bytes on each side are the halo: the previous chunk's suffix and the next chunk's prefix,
+//! supplied as witness and bound by `fold` to be exactly those bytes and nothing else.
+//!
+//! Ownership by START offset, not by span, is what makes dedup free. A figure belongs to whichever
+//! chunk holds its first byte. There is exactly one such chunk, so a figure straddling `e` is
+//! reported once, by the chunk on its left, which reads far enough past `e` to see all of it.
+//!
+//! # Why overlap and not the alternatives
+//!
+//! CARRY — a leaf exposing its trailing partial-match state — has to carry the classifier's whole
+//! scan position: the 15-byte look-ahead, three in-flight number parses, and the 140-byte window
+//! the label and emphasis features read. That is the halo, re-encoded, plus a derivation the
+//! parent cannot check without the bytes anyway. Strictly more surface for the same guarantee.
+//! (The reference scanner is the one exception, and it does carry state — see `refscan.nr` — for
+//! the one reason overlap cannot help it: its `\s*` runs are unbounded, so no fixed halo covers
+//! them.)
+//!
+//! ALIGN — forcing boundaries where no figure can span — needs a byte pattern that provably
+//! separates figures. The body is attacker-chosen, so no such pattern exists. Rejected.
+//!
+//! # What bounds the reach, derived from `zkEmail/src/classify.nr`
+//!
+//! FORWARD, from an owned offset `o`. Two scans read ahead, and the wider one sets the halo.
+//!
+//! `scan_candidate` evaluates `amount_at` at `o`, `o + 1` and `o + 2` — the bare,
+//! symbol-then-number and symbol-space-then-number shapes. Each reads a `Look` window of
+//! `LOOK = 15` bytes from its anchor, so the widest of the three reaches `o + 16`. `amount_in`'s
+//! longest match is the comma form at head length 3 with `MAX_GROUPS = 2` groups: `999,999,999.99`,
+//! 14 bytes, ending at `after = o + 14`. The trailing-code test at `after` reads the optional space,
+//! three code bytes and the word-boundary byte after them, reaching `after + 4 = o + 18`.
+//!
+//! `invoice_destination::scan` reaches `DEST_REACH = 72` bytes from a label's first byte: the label
+//! itself, an optional `number`, the gap, and the widest run an IBAN may be written into. That is
+//! the binding one, and it is what `HALO_FWD` is sized against.
+//!
+//! BACKWARD, from an owned offset `o`. `scan_at` reads `o - 1` and `o - 2` to refuse a code-form
+//! match that starts inside another figure. The `label` and `emph` features read the window
+//! `[o - LABEL_SPAN, o)`, and `LABEL_SPAN = min(LABEL_GAP + LABEL_MAX_LEN, LABEL_WINDOW)
+//! = min(120 + 20, 220) = 140`. So the backward reach is 140 bytes before the first owned offset.
+//!
+//! `HALO_FWD` and `HALO_BACK` round those to 128 and 192 — whole SHA blocks, with headroom, so a
+//! later widening of `MAX_GROUPS`, `LABEL_GAP` or `DEST_REACH` does not silently break the
+//! argument.
+//!
+//! # The completeness argument
+//!
+//! Claim: THERE IS NO WITNESS IN WHICH A CURRENCY FIGURE PRESENT IN THE SIGNED BODY APPEARS IN NO
+//! LEAF'S CANDIDATE SET, OR A LABELLED PAYOUT ACCOUNT IN NO LEAF'S DESTINATION STATE.
+//!
+//! 1. The bytes are the signed bytes. Each leaf compresses its own chunk from `sha_state_in` to
+//!    `sha_state_out`; `fold` forces `left.sha_state_out == right.sha_state_in`; the root forces
+//!    the leftmost `sha_state_in` to be `SHA256_IV` and the finalised digest to equal the
+//!    signature's `bh=`. So the concatenation of all chunks is a SHA-256 preimage of `bh=`, and
+//!    producing a second one is a collision.
+//!
+//! 2. The ranges partition `[0, body_len)`. `fold` forces `right.start_offset ==
+//!    left.start_offset + left.byte_len`; the root forces `start_offset == 0` and
+//!    `start_offset + byte_len == body_len`. Adjacency rules out a gap and an overlap; the fixed
+//!    left-to-right fold rules out a reorder; `chunk_count` summing rules out a dropped subtree.
+//!    With (1), chunk `i`'s bytes ARE `body[s_i .. e_i)`.
+//!
+//! 3. The halos are the neighbours' real bytes. `fold` forces
+//!    `left.fwd_halo_commit == right.head_commit`, and `right.head_commit` commits to
+//!    `body[s_R .. s_R + HALO_FWD)` — computed by the right leaf from bytes (1) and (2) already
+//!    pinned. Symmetrically for `left.tail_commit == right.back_halo_commit`. The two open ends are
+//!    pinned by the root to the all-zero halos, which is what `at` and `back_at` return off either
+//!    end of the monolithic body.
+//!
+//! 4. So leaf `i`'s readable window is bit-for-bit `body[s_i - HALO_BACK, e_i + HALO_FWD)`, with
+//!    off-body reads zero — exactly what the monolithic `Body` yields at those indices.
+//!
+//! 5. Every read either scan makes for an owned `o` lands in that window: `o - 2 >= s_i -
+//!    HALO_BACK` and `o + 71 <= e_i - 1 + 71 < e_i + HALO_FWD`. The feature window `[o - 140, o)`
+//!    and the destination scan's one byte behind the label land in it too. So the leaf's verdict at
+//!    `o` EQUALS the monolithic circuit's verdict at `o`.
+//!
+//! 6. Every offset in `[0, body_len)` is owned by exactly one chunk (2) and tested there (5). So
+//!    the union of the leaves' candidate sets is offset-for-offset the monolithic candidate set.
+//!
+//! The set is therefore identical whatever boundaries the prover picks, which is the point:
+//! moving a boundary is free, and free moves must change nothing. The earlier break on this
+//! circuit — advancing the partial-SHA split point to delete six of nine figures from the scan
+//! window — is closed because a leaf's window is not truncated at its chunk edge, and because a
+//! figure is owned by the chunk holding its first byte rather than by whichever chunk happens to
+//! contain it whole.
+//!
+//! # What is NOT closed here
+//!
+//! The leaf's obligation. Each of `sha_state_out`, `head_commit`, `tail_commit`,
+//! `fwd_halo_commit`, `back_halo_commit` and `cand_chain_out` must be the honest function of the
+//! leaf's window. `fold` checks that they AGREE across the seam; only the leaf circuit makes them
+//! TRUE. A leaf that computes `head_commit` over the wrong bytes breaks the whole chain, and no
+//! parent can see it.
+
+use poseidon::poseidon2::Poseidon2;
+
+/// Bytes before its own start a leaf reads. At least `LABEL_SPAN = 140`, the reach of the label
+/// and emphasis features; rounded to three SHA blocks.
+pub global HALO_BACK: u32 = 192;
+
+/// Bytes past its own end a leaf reads. At least 71, the reach of the destination scan past the
+/// last owned offset; rounded to two SHA blocks.
+pub global HALO_FWD: u32 = 128;
+
+/// Bytes a leaf holds in total: its chunk plus both halos.
+pub global LEAF_WINDOW: u32 = HALO_BACK + super::CHUNK_BYTES + HALO_FWD;
+
+/// Bytes per field in a halo commitment. 31 keeps the packing injective under BN254.
+global PACK_BYTES: u32 = 31;
+
+/// Domain tag for halo commitments, so a halo hash can never collide with a candidate-chain hash.
+global HALO_TAG: Field = 0x686f6c61; // "hola"
+
+/// Commit to a halo window.
+///
+/// Bytes are packed big-endian, `PACK_BYTES` to a field, and the length is fixed by `N` rather than
+/// by any witness — two windows of different lengths are different types, so a short window cannot
+/// be presented as a long one.
+pub fn halo_commit<let N: u32>(bytes: [u8; N]) -> Field {
+    let fields = (N + PACK_BYTES - 1) / PACK_BYTES;
+    let mut packed: [Field; (N + PACK_BYTES - 1) / PACK_BYTES] = [0; (N + PACK_BYTES - 1) / PACK_BYTES];
+    for i in 0..fields {
+        let mut acc: Field = 0;
+        for j in 0..PACK_BYTES {
+            let k = i * PACK_BYTES + j;
+            let b = if k < N { bytes[k] } else { 0 };
+            acc = acc * 256 + b as Field;
+        }
+        packed[i] = acc;
+    }
+    Poseidon2::hash([HALO_TAG, poseidon_over(packed)], 2)
+}
+
+fn poseidon_over<let N: u32>(fields: [Field; N]) -> Field {
+    Poseidon2::hash(fields, N)
+}
+
+/// The commitment a leaf publishes when its forward halo runs off the end of the body. The root
+/// pins the rightmost leaf to this, which is what forces the last chunk to have read zeros past
+/// `body_len` rather than bytes of the prover's choosing.
+pub fn zero_fwd_halo() -> Field {
+    halo_commit::<HALO_FWD>([0; HALO_FWD])
+}
+
+/// The same for the back halo of the chunk that starts at offset zero.
+pub fn zero_back_halo() -> Field {
+    halo_commit::<HALO_BACK>([0; HALO_BACK])
+}
