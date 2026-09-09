@@ -33,7 +33,7 @@ on:
       - "packages/config-client/**"
       - "patches/**"
       - "scripts/**"
-      - "vendor"
+      - "vendor/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
