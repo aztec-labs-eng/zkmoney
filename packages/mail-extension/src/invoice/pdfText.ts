@@ -181,8 +181,17 @@ const GLYPHS: Record<string, string> = {
 /** The WinAnsi range above Latin-1 that matters to money. */
 const WIN_ANSI: Record<number, string> = { 0x80: "€", 0x92: "’", 0x96: "-", 0x97: "-" }
 
+/**
+ * Whitespace a producer wrote into the string itself is structure, not an unmappable glyph.
+ * Dropping it runs two labelled lines together and the remittance block stops parsing.
+ */
 const winAnsi = (code: number): string =>
-  WIN_ANSI[code] ?? (code >= 0xa0 ? String.fromCharCode(code) : "")
+  WIN_ANSI[code] ??
+  (code === 0x0a || code === 0x0d || code === 0x09
+    ? String.fromCharCode(code)
+    : code >= 0xa0
+      ? String.fromCharCode(code)
+      : "")
 
 /**
  * Walk a content stream, emitting what the show-text operators draw.

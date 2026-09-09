@@ -134,7 +134,15 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
   // weaker claim than a figure the signed bytes decode to, and a reader should be told which.
   if (verdict.amount.source === "pdf") add(rows, "Read from", "the attached PDF")
   if (verdict.reference) add(rows, "Reference", verdict.reference)
-  add(rows, "Pays to", verdict.iban ? group(verdict.iban) : "a wallet, on claim")
+  // The destination as the invoice printed it. A UK invoice names the pair and no IBAN, which is
+  // the ordinary case here rather than the exception.
+  if (verdict.iban) add(rows, "Pays to", group(verdict.iban))
+  else if (verdict.ukAccount) {
+    add(rows, "Account", verdict.ukAccount.accountNumber)
+    add(rows, "Sort code", verdict.ukAccount.sortCode)
+  } else add(rows, "Pays to", "a wallet, on claim")
+  if (verdict.accountName) add(rows, "Account name", verdict.accountName)
+  if (verdict.payoutSource === "pdf") add(rows, "Details from", "the attached PDF")
   card.appendChild(rows)
 
   card.appendChild(payButton(verdict))

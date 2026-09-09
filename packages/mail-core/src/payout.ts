@@ -69,6 +69,18 @@ export interface Iban {
   countryAlpha3: string
 }
 
+/**
+ * A UK domestic destination. What a British invoice prints instead of an IBAN, and what Faster
+ * Payments takes: most UK suppliers never print an IBAN at all, so refusing to read this pair means
+ * refusing the ordinary case.
+ */
+export interface UkAccount {
+  /** Eight digits. Six- and seven-digit numbers are padded the way the banks do. */
+  accountNumber: string
+  /** Six digits, hyphenated the way it is printed and checked. */
+  sortCode: string
+}
+
 /** The registered address of the account, in the field names a payout provider files it under. */
 export interface PayoutAddress {
   streetLine1: string
@@ -93,7 +105,9 @@ export interface PayoutDetails {
  * the payer's own supplier record, which is where an AP department already keeps it.
  */
 export interface PayoutHints {
-  iban: Iban
+  /** Present when the body named one. A UK invoice usually names the pair below instead. */
+  iban?: Iban
+  ukAccount?: UkAccount
   accountName?: string
   address?: Partial<PayoutAddress>
 }
@@ -105,8 +119,11 @@ export interface PayoutFallback {
 }
 
 /**
- * The hints plus whatever the supplier record fills in. The IBAN is never taken from the fallback:
- * the destination comes from the signed invoice or the payout does not happen.
+ * The hints plus whatever the supplier record fills in. The destination is never taken from the
+ * fallback: it comes from the signed invoice or the payout does not happen.
+ *
+ * IBAN only, because this fills a provider's account object and that rail takes an IBAN. A body
+ * that named a UK account and no IBAN belongs on Faster Payments, which is a different filing.
  */
 export function completePayout(
   hints: PayoutHints,
@@ -114,9 +131,12 @@ export function completePayout(
 ): PayoutDetails | null {
   const accountName = hints.accountName ?? fallback.accountName
   const address = { ...fallback.address, ...hints.address }
-  if (!accountName || !address.streetLine1 || !address.city || !address.postalCode) return null
+  const iban = hints.iban
+  if (!iban || !accountName || !address.streetLine1 || !address.city || !address.postalCode) {
+    return null
+  }
   return {
-    iban: hints.iban,
+    iban,
     accountName,
     address: {
       streetLine1: address.streetLine1,
@@ -125,7 +145,7 @@ export function completePayout(
       ...(address.state ? { state: address.state } : {}),
       postalCode: address.postalCode,
       // An account is registered in the country its IBAN belongs to unless a record says otherwise.
-      country: address.country ?? hints.iban.countryAlpha3,
+      country: address.country ?? iban.countryAlpha3,
     },
   }
 }
@@ -186,6 +206,19 @@ const ACCOUNT_LABEL =
 /** Bridge's own bound and character class for a filed name or address line. */
 const TEXT = "a-zA-Z0-9/\\-?:().,'+ "
 
+/** A sort code as printed: `12-34-56`, `12 34 56` or bare. */
+const SORT_CODE = /(?:^|[^A-Za-z])sort[ \t]*code[ \t]*[:=]?[ \t]*(\d{2}[ \t-]?\d{2}[ \t-]?\d{2})(?!\d)/gim
+
+/**
+ * An account number under its own label.
+ *
+ * `account number` also opens `ACCOUNT_LABEL`, which is deliberate: the same words introduce an
+ * IBAN on a European invoice and eight digits on a British one, and each parser rejects the other's
+ * value rather than either label having to guess.
+ */
+const ACCOUNT_NUMBER =
+  /(?:^|[^A-Za-z])(?:account|acc(?:oun)?t?)[ \t]*(?:number|no\.?|#)?[ \t]*[:=][ \t]*(\d{6,8})(?!\d)/gim
+
 /**
  * The one value a body offers for a label. A label answered twice with different values is a body
  * that says two things, so it says nothing.
@@ -219,6 +252,7 @@ function parseCountry(raw: string): string | null {
  */
 export function payoutInBody(body: string): PayoutHints | null {
   const iban = only(body, ACCOUNT_LABEL, ibanPrefix)
+  const ukAccount = ukAccountIn(body)
   const accountName = only(
     body,
     labelled("account[ \t]+(?:name|holder)|beneficiary|payee[ \t]+name", TEXT, 35),
@@ -239,7 +273,9 @@ export function payoutInBody(body: string): PayoutHints | null {
   )
   const country = only(body, labelled("country", "a-zA-Z \t", 3), parseCountry)
 
-  if (!iban) return null
+  // One destination is enough, and it has to be one of these two. Everything else on the block is
+  // detail about an account, not the account.
+  if (!iban && !ukAccount) return null
   const address = {
     ...(streetLine1 ? { streetLine1 } : {}),
     ...(streetLine2 ? { streetLine2 } : {}),
@@ -249,8 +285,29 @@ export function payoutInBody(body: string): PayoutHints | null {
     ...(country ? { country } : {}),
   }
   return {
-    iban,
+    ...(iban ? { iban } : {}),
+    ...(ukAccount ? { ukAccount } : {}),
     ...(accountName ? { accountName } : {}),
     ...(Object.keys(address).length ? { address } : {}),
   }
+}
+
+/**
+ * The account number and sort code a body names, or null.
+ *
+ * Both or neither: a sort code alone routes to a branch and an account number alone means nothing,
+ * so half a destination is not a destination.
+ */
+function ukAccountIn(body: string): UkAccount | null {
+  const sortCode = only(body, SORT_CODE, (raw) => {
+    const digits = raw.replace(/[^\d]/g, "")
+    return digits.length === 6 ? `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4)}` : null
+  })
+  const accountNumber = only(body, ACCOUNT_NUMBER, (raw) => {
+    // Six and seven digit numbers are real; the banks pad them to eight, and so does everything
+    // downstream, so padding here keeps one form on the wire.
+    const digits = raw.replace(/[^\d]/g, "")
+    return digits.length >= 6 && digits.length <= 8 ? digits.padStart(8, "0") : null
+  })
+  return sortCode && accountNumber ? { accountNumber, sortCode } : null
 }

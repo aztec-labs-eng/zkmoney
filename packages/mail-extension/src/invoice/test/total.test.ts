@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { encodeBase64 } from "@obsidion/mail-core"
 import { binaryToBytes } from "../bytes"
-import { totalOf } from "../total"
+import { payoutOf, totalOf } from "../total"
 
 /** A one-page PDF whose content stream prints the given line. */
 function pdf(line: string): Uint8Array {
-  const content = `BT /F1 12 Tf (${line}) Tj ET`
+  return pdfLines([line])
+}
+
+function pdfLines(lines: string[]): Uint8Array {
+  const content =
+    "BT /F1 12 Tf " + lines.map((l) => `0 -14 Td (${l}) Tj`).join(" ") + " ET"
   return binaryToBytes(
     "%PDF-1.7\n" +
       "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
@@ -52,5 +57,35 @@ describe("finding the payable total", () => {
 
   it("finds nothing when neither carries a figure", async () => {
     expect(await totalOf(HEADERS, bodyWith("<p>Thanks.</p>", pdf("No figures here")))).toBeNull()
+  })
+})
+
+describe("finding where to pay", () => {
+  /** Laid out the way a producer does it: one show per line, with the pen moved between them. */
+  const REMIT = [
+    "Account name: Streets Steele Limited",
+    "Account number: 12345678",
+    "Sort code: 20-00-00",
+  ]
+
+  it("reads a UK remittance block off the attached PDF", async () => {
+    const html = "<p>Your invoice is attached.</p>"
+    const found = await payoutOf(HEADERS, bodyWith(html, pdfLines(REMIT)))
+    expect(found).toMatchObject({
+      ukAccount: { accountNumber: "12345678", sortCode: "20-00-00" },
+      accountName: "Streets Steele Limited",
+      source: "pdf",
+    })
+  })
+
+  it("prefers the covering mail when it names a destination", async () => {
+    const html = "<p>Account name: Elevate Ltd<br>IBAN: GB33BUKB20201555555555</p>"
+    const found = await payoutOf(HEADERS, bodyWith(html, pdfLines(REMIT)))
+    expect(found?.iban?.value).toBe("GB33BUKB20201555555555")
+    expect(found?.source).toBe("text")
+  })
+
+  it("finds nothing when neither names one", async () => {
+    expect(await payoutOf(HEADERS, bodyWith("<p>Thanks.</p>", pdf("No details")))).toBeNull()
   })
 })
