@@ -29,6 +29,7 @@ const timing: CeremonyTiming = {
   teardownWaitMs: 5,
   focusWaitMs: 10,
   pendingRetryDelaysMs: [1, 1, 1, 1],
+  createTimeoutMs: 50,
 }
 
 const pendingError = () => new DOMException("A request is already pending.", "NotAllowedError")
