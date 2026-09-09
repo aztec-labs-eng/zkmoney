@@ -115,9 +115,9 @@ aws ecs wait services-stable --region eu-west-2 \
 
 ---
 
-## Step 6 — Deploy contracts (`Deploy new version`)
+## Step 6 — Deploy contracts (`Deploy zkMoney Version`)
 
-Contracts deploy through the one-button lane: dispatch **Deploy new version** with
+Contracts deploy through the one-button lane: dispatch **Deploy zkMoney Version** with
 `target: staging` (optionally `skip_infra`/`skip_backend` for a contracts-focused run), or run
 `scripts/deployctl contracts deploy --target staging [--slot <version>] [--dry-run]` from a
 workstation.
