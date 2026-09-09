@@ -169,7 +169,13 @@ AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore put-key --region us-east
 unset ORIGIN_SECRET
 ```
 
-`CAMPAIGN_ORIGIN_SECRET_PREVIOUS` allows temporary rotation overlap in the API and authorizer. Mismatched stamps are rejected; gateway authorizer results are cached for 300 seconds and must be reset when rotating secrets.
+`CAMPAIGN_ORIGIN_SECRET_PREVIOUS` allows temporary rotation overlap in the API and authorizer. Mismatched stamps are rejected; gateway authorizer results are cached for 300 seconds. After each reader update (`pnpm secrets:push "$ENV"`), clear those results before switching the KVS value; repeat after removing the previous stamp so no cached allow survives its retirement:
+
+```shell
+API_ID="$(./iac/scripts/tf.sh "$ENV" launch-campaign output -raw api_gateway_id)"
+AWS_PROFILE="zkmoney-$ENV" aws apigatewayv2 reset-authorizers-cache \
+  --api-id "$API_ID" --stage-name '$default'
+```
 
 ### Publish a bundle
 
