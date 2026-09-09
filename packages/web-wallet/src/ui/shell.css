@@ -2883,6 +2883,13 @@
 .ww-deposit__fact img {
   border-radius: 50%;
 }
+.ww-deposit__fact b a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
 .zkm-btn-reset.ww-deposit__pill {
   display: inline-flex;
   align-items: center;

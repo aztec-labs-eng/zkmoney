@@ -26,6 +26,7 @@ import {
   useSwapSimulation,
   WITHDRAW_TIP_DISPLAY,
   WithdrawalEstimate,
+  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import type { PaymentLink } from "./types"
 import { obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
@@ -103,7 +104,11 @@ export function ClaimToL1Modal({
   const [emailError, setEmailError] = useState<string>()
   const [zkProof, setZkProof] = useState<PaylinkL1Proof>()
   const planned = useRef(false)
-  const [swapLeg, setSwapLeg] = useState<{ leg: SwapLeg; quote: SwapCommit }>()
+  const [swapLeg, setSwapLeg] = useState<{
+    leg: SwapLeg
+    quote: SwapCommit
+    state: WithdrawalQuoteState
+  }>()
   const isEmail = link.flavor === "email"
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
@@ -179,7 +184,10 @@ export function ClaimToL1Modal({
     recipient: valid ? getAddress(recipient) : undefined,
     network: config.network,
   })
-  const swapMinimumAtomic = swapFloorAtomic(quote)
+  // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
+  // leg was planned on; a fresher simulation would show figures the burn does not commit to.
+  const shownQuote = swapLeg?.state ?? quote
+  const swapMinimumAtomic = swapFloorAtomic(shownQuote)
   const belowSwapFloor =
     !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
   const swapCommit =
@@ -197,9 +205,10 @@ export function ClaimToL1Modal({
     planned.current = true
     const owned = attempt.current
     const commit = swapCommit
+    const state = quote
     planSwap(getAddress(recipient), receiveAsset, commit)
       .then((leg) => {
-        if (attempt.current === owned && leg) setSwapLeg({ leg, quote: commit })
+        if (attempt.current === owned && leg) setSwapLeg({ leg, quote: commit, state })
       })
       .catch((e) => {
         if (attempt.current === owned)
@@ -212,6 +221,7 @@ export function ClaimToL1Modal({
     valid,
     cleared,
     swapCommit,
+    quote,
     belowSwapFloor,
     recipient,
     receiveAsset,
@@ -348,7 +358,7 @@ export function ClaimToL1Modal({
           <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
         </div>
       ) : (
-        <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
+        <WithdrawalEstimate receiveAsset={receiveAsset} state={shownQuote} />
       )}
       {link.memo && (
         <div className="ww-deposit__fact">

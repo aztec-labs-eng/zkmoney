@@ -28,7 +28,9 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   WITHDRAW_TIP_DISPLAY: "0.1",
   swapFloorAtomic: () => 1n,
   useSwapSimulation: simulation,
-  WithdrawalEstimate: () => <span>Swap estimate</span>,
+  WithdrawalEstimate: ({ state }: { state: { estimate?: { amountOut: bigint } } }) => (
+    <span>Swap estimate {String(state.estimate?.amountOut ?? "")}</span>
+  ),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -82,8 +84,8 @@ afterEach(() => {
 })
 
 /** Fill the form, optionally switch the output asset, then open the review sheet. */
-async function confirmSheet(amount: string | undefined = "25", flavor = "direct", asset?: string) {
-  await act(async () =>
+const renderSheet = (amount: string | undefined, flavor: string) =>
+  act(async () =>
     root.render(
       <ClaimToL1Modal
         link={{ amount, status: "unclaimed", flavor } as never}
@@ -95,6 +97,9 @@ async function confirmSheet(amount: string | undefined = "25", flavor = "direct"
       />,
     ),
   )
+
+async function confirmSheet(amount: string | undefined = "25", flavor = "direct", asset?: string) {
+  await renderSheet(amount, flavor)
   await act(async () => {
     const input = container.querySelector<HTMLInputElement>(
       'input[placeholder="Paste an address"]',
@@ -142,6 +147,25 @@ describe("ClaimToL1Modal email swap", () => {
     await act(async () => finish(leg))
     expect(button("Verify email with Google").disabled).toBe(false)
     expect(planSwap).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps showing the planned quote after the simulation refreshes", async () => {
+    await confirmSheet("25", "email", "USDC")
+    expect(container.textContent).toContain("Swap estimate 123")
+    simulation.mockReturnValue({
+      status: "ready",
+      fee: { relayerTip: 9n },
+      estimate: { amountOut: 456n, decimals: 6 },
+    })
+    await renderSheet("25", "email")
+    expect(container.textContent).toContain("Swap estimate 123")
+    expect(container.textContent).not.toContain("456")
+    await click("Verify email with Google")
+    await click("Confirm and claim $25")
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ quote: { relayerTip: 5n, amountOut: 123n, decimals: 6 } }),
+      expect.any(Function),
+    )
   })
 
   it("drops a proof bound to the escrow when the asset changes back to DAI", async () => {

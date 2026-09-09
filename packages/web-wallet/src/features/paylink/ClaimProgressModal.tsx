@@ -57,12 +57,21 @@ export function ClaimProgressModal({
   const status = withdrawalStatus(record)
   const notify = useNotifyPermission()
   const swap = swapWithdrawalAmounts(record)
-  // The portal releases DAI; a swap route hands the recipient its output asset instead.
-  const asset = withdrawalReceiveAsset(record.swapOutput ?? "DAI")
-  const received = swap?.estimate
-    ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
-    : usdFigure(withdrawalAmounts(record).netDisplay)
-  const l1Hash = record.swapExecuteTxHash ?? record.finalizeTxHash
+  const delivered = record.phase === "done"
+  const recovered = record.phase === "recovered"
+  // Only a finished swap delivered the output asset; every other settled phase holds or moved the
+  // DAI the portal released, so that is the asset and amount those sheets name.
+  const asset = withdrawalReceiveAsset(delivered && record.swapOutput ? record.swapOutput : "DAI")
+  const received =
+    delivered && swap?.estimate
+      ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
+      : usdFigure(withdrawalAmounts(record).netDisplay)
+  const destination = recovered && record.recoveryTarget ? record.recoveryTarget : record.recipient
+  const l1Hash = delivered
+    ? record.swapExecuteTxHash ?? record.finalizeTxHash
+    : recovered
+    ? record.recoveryTxHash ?? record.finalizeTxHash
+    : record.finalizeTxHash
   const l1Url = l1Hash ? l1TxUrl(l1Hash) : undefined
 
   useEffect(() => {
@@ -103,7 +112,7 @@ export function ClaimProgressModal({
           <div className="ww-fund__fields">
             <div className="ww-deposit__facts">
               <div className="ww-deposit__fact">
-                <span>You received</span>
+                <span>{delivered ? "You received" : recovered ? "Recovered" : "Amount"}</span>
                 <b>{received}</b>
               </div>
               {memo && (
@@ -113,8 +122,8 @@ export function ClaimProgressModal({
                 </div>
               )}
               <div className="ww-deposit__fact">
-                <span>To</span>
-                <b>{shortAddr(record.recipient)}</b>
+                <span>{recovered ? "Recovered to" : "To"}</span>
+                <b>{shortAddr(destination)}</b>
               </div>
               <div className="ww-deposit__fact">
                 <span>Token</span>

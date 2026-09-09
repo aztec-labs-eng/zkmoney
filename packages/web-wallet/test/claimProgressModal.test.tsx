@@ -74,6 +74,53 @@ describe("ClaimProgressModal", () => {
     expect(container.textContent).not.toContain("View on Etherscan")
   })
 
+  it("names the held DAI, not a receipt, while a swap awaits recovery", () => {
+    act(() =>
+      root.render(
+        <ClaimProgressModal
+          record={record({
+            phase: "recoverable",
+            swapOutput: "USDC",
+            swapEscrow: `0x${"ee".repeat(20)}`,
+            swapFpcFundingCut: "0",
+            swapRelayerTip: "0",
+            swapEstimatedOut: "19400000",
+            swapOutputDecimals: 6,
+          })}
+          onClose={onClose}
+        />,
+      ),
+    )
+    expect(container.textContent).toContain("Claim needs recovery")
+    expect(container.textContent).not.toContain("You received")
+    expect(container.textContent).not.toContain("USDC")
+    expect(container.textContent).toContain("Amount")
+    expect(container.textContent).toContain("DAI")
+  })
+
+  it("points a recovered swap at the recovery target", () => {
+    const target = `0x${"77".repeat(20)}`
+    act(() =>
+      root.render(
+        <ClaimProgressModal
+          record={record({
+            phase: "recovered",
+            swapOutput: "USDC",
+            recoveryTarget: target,
+            recoveryTxHash: `0x${"aa".repeat(32)}`,
+          })}
+          onClose={onClose}
+        />,
+      ),
+    )
+    expect(container.textContent).toContain("Claim recovered")
+    expect(container.textContent).toContain("Recovered to")
+    expect(container.textContent).toContain(`${target.slice(0, 6)}…${target.slice(-4)}`)
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(
+      `https://etherscan.io/tx/0x${"aa".repeat(32)}`,
+    )
+  })
+
   it("shows the claimed detail with the L1 release linked out", () => {
     act(() =>
       root.render(
