@@ -25,6 +25,7 @@ import {
 import type { OxideEnvTuple, RegistrationIntent } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
+import { deploymentScanRange } from "./deploymentScanRange"
 import {
   MAX_NONCE,
   Network,
@@ -78,6 +79,7 @@ export async function fetchSignupResolverOperator(
   const records = await fetchSipaResolverOperators(
     publicClient as Parameters<typeof fetchSipaResolverOperators>[0],
     accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
+    await deploymentScanRange(publicClient, tuple),
   )
   const record = selectManifestResolverOperator(records, {
     pool,
@@ -188,6 +190,7 @@ export function createRegistrationSipaDeriver(deps: {
     const records = await fetchSipaResolverOperators(
       deps.publicClient,
       accountMetadataRegistry as Address,
+      await deploymentScanRange(deps.publicClient, deps.tuple),
     )
     operatorRecord = selectManifestResolverOperator(records, {
       pool,

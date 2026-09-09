@@ -57,6 +57,7 @@ describe("parseDeployment", () => {
       version: "v1",
       gitSha: V1.gitSha,
       timestamp: V1.updatedAt,
+      deployedAt: V1.deployedAt,
       portal: V1.portal,
       token: V1.token,
       l2Token: V1.l2Token,

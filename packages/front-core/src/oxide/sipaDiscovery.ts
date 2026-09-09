@@ -30,6 +30,7 @@ import {
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
+import { deploymentScanRange } from "./deploymentScanRange"
 import { getGenerationSipaBroadcasterArtifact } from "./generationSipaBroadcasterArtifact"
 import { canonicalGenerationStack } from "src/core"
 
@@ -102,6 +103,9 @@ export async function setupSipaDiscovery(deps: {
   const records = await fetchSipaResolverOperators(
     publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0],
     accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
+    // The retired tuple's own window: it starts before the live deployment, so the fallback
+    // record is inside it too.
+    await deploymentScanRange(publicClient, tuple),
   )
   // updateResolverOperator is permissionless, so match the gateway URL too and apply the
   // shared per-network anti-squatter policy — a squatter can copy every record
