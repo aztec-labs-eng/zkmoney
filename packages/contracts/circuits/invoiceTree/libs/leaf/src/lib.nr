@@ -47,10 +47,10 @@
 //! The destination scan is the widest reader in the leaf, and `boundary::HALO_FWD` is sized against
 //! it.
 //!
-//! The two are still uniform to a parent: both return `RangeClaim`, and which one made a claim is
-//! already visible in `is_final`, which each hard-codes. `fold` rejects a final claim as a left
-//! child and `assert_root_shape` requires one at the top, so an interior leaf can never be last and
-//! a final leaf can never be anywhere else.
+//! Both return `RangeClaim`, and which one made a claim is already visible in `is_final`, which
+//! each hard-codes. That is also which key the escrow verifies the claim against. `fold` rejects a
+//! final claim as a left operand and `assert_root_shape` requires one at the end, so an interior
+//! leaf can never be last and a final leaf can never be anywhere else.
 //!
 //! WHAT IS NOT DONE. `sweep::scan_reference` is a placeholder: the state passes through untouched,
 //! so `refscan::finalize` publishes no reference. Everything else is real — the bytes are hashed,
@@ -83,8 +83,7 @@ use zkemail::partial_hash::{partial_sha256_var_end, partial_sha256_var_interstit
 /// There is no `is_final`: which leaf circuit ran decides it, so it is not the prover's to pick.
 pub struct LeafWitness {
     pub window: [u8; LEAF_WINDOW],
-    /// Index of this chunk. Only the root cares about the value; the tree cares that it is
-    /// contiguous.
+    /// Index of this chunk. The reduction cares only that the indices run contiguously from zero.
     pub first_index: u32,
     /// Body offset of the chunk's first byte.
     pub start_offset: u32,
@@ -95,11 +94,6 @@ pub struct LeafWitness {
     pub ref_state_in: [Field; REF_STATE_FIELDS],
     /// Bit of the compressed stream the inflate walk stands at entering this chunk.
     pub inflate_bit_in: u32,
-    /// Carried, not checked. A leaf cannot know which keys the tree admits; the root pins all
-    /// three.
-    pub leaf_vk_hash: Field,
-    pub final_leaf_vk_hash: Field,
-    pub node_vk_hash: Field,
 }
 
 /// A chunk with more body after it. Compresses whole blocks and chains the midstate on.
@@ -122,8 +116,8 @@ pub fn prove_interior(witness: LeafWitness) -> RangeClaim {
 /// The last chunk of the body. Pads and finishes the hash.
 ///
 /// The length inside the padding is `start_offset + byte_len`, both public inputs the range chain
-/// has already pinned, so the digest covers exactly the bytes the tree covered. Nothing else ties
-/// the two together.
+/// has already pinned, so the digest covers exactly the bytes the leaves covered. Nothing else
+/// ties the two together.
 pub fn prove_final(witness: LeafWitness) -> RangeClaim {
     assert(witness.byte_len != 0, "the final chunk covers no byte");
     assert(witness.byte_len <= CHUNK_BYTES, "chunk longer than CHUNK_BYTES");
@@ -189,9 +183,6 @@ fn claim(
         max_minor: max,
         ref_state_in: witness.ref_state_in,
         ref_state_out,
-        leaf_vk_hash: witness.leaf_vk_hash,
-        final_leaf_vk_hash: witness.final_leaf_vk_hash,
-        node_vk_hash: witness.node_vk_hash,
         dest,
         inflate_bit_in: witness.inflate_bit_in,
         inflate_bit_out,

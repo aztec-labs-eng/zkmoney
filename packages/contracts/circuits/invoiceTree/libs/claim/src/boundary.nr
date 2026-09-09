@@ -16,7 +16,7 @@
 //! CARRY — a leaf exposing its trailing partial-match state — has to carry the classifier's whole
 //! scan position: the 15-byte look-ahead, three in-flight number parses, and the 140-byte window
 //! the label and emphasis features read. That is the halo, re-encoded, plus a derivation the
-//! parent cannot check without the bytes anyway. Strictly more surface for the same guarantee.
+//! escrow cannot check without the bytes anyway. Strictly more surface for the same guarantee.
 //! (The reference scanner is the one exception, and it does carry state — see `refscan.nr` — for
 //! the one reason overlap cannot help it: its `\s*` runs are unbounded, so no fixed halo covers
 //! them.)
@@ -57,7 +57,7 @@
 //! written in, and hands the walk nothing.
 //!
 //! So a leaf that inflates is a leaf chunked over the plaintext, with its own halo over the
-//! plaintext, and this one is unchanged. Measured, at `bb gates` on bb 5.2.0, so the second tree is
+//! plaintext, and this one is unchanged. Measured, at `bb gates` on bb 5.2.0, so the second split is
 //! costed rather than guessed:
 //!
 //!     HALO_BACK    interior leaf
@@ -119,7 +119,7 @@
 //! 2. The ranges partition `[0, body_len)`. `fold` forces `right.start_offset ==
 //!    left.start_offset + left.byte_len`; the root forces `start_offset == 0` and
 //!    `start_offset + byte_len == body_len`. Adjacency rules out a gap and an overlap; the fixed
-//!    left-to-right fold rules out a reorder; `chunk_count` summing rules out a dropped subtree.
+//!    left-to-right join rules out a reorder; `chunk_count` summing rules out a dropped leaf.
 //!    With (1), chunk `i`'s bytes ARE `body[s_i .. e_i)`.
 //!
 //! 3. The halos are the neighbours' real bytes. `fold` forces
@@ -162,8 +162,8 @@
 //! The leaf's obligation. Each of `sha_state_out`, `head_commit`, `tail_commit`,
 //! `fwd_halo_commit`, `back_halo_commit` and `cand_chain_out` must be the honest function of the
 //! leaf's window. `fold` checks that they AGREE across the seam; only the leaf circuit makes them
-//! TRUE. A leaf that computes `head_commit` over the wrong bytes breaks the whole chain, and no
-//! parent can see it.
+//! TRUE. A leaf that computes `head_commit` over the wrong bytes breaks the whole chain, and
+//! nothing above it can see that.
 
 use poseidon::poseidon2::Poseidon2;
 

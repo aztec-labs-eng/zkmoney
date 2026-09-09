@@ -36,7 +36,9 @@ Multiple keys per role exist for rotation overlap: proofs already generated agai
 | --- | --- | --- |
 | `TIER_BEARER` | 0 | none; the link is the credential. `PaylinkDirect` sets the registry to zero and never consults it. |
 | `TIER_EMAIL` | 1 | `ROLE_IDENTITY`: zkJWT, at claim. |
-| `TIER_INVOICE` | 2 | `ROLE_INVOICE`: zkEmail, at deposit. `ROLE_IDENTITY`: **DKIM reply**, at claim to L2. `ROLE_PAYOUT`: **payout attestation**, at claim to L1. |
+| `TIER_INVOICE` | 2 | `ROLE_INVOICE`: the interior invoice leaf, at deposit. `ROLE_INVOICE_FINAL`: the final invoice leaf, at deposit. `ROLE_IDENTITY`: **DKIM reply**, at claim to L2. `ROLE_PAYOUT`: **payout attestation**, at claim to L1. |
+
+Tier 2 fills all four slots, and two of them hold one proof type. The invoice is not one proof: the body is scanned in per-chunk leaves so each fits the browser's 1.8M-gate ceiling, and `deposit_with_invoice` verifies every leaf itself. There are two leaf circuits because only the last chunk finalises the body hash, and which one made a claim is fixed by the claim's own `is_final` — so they are separate admissions, not alternatives in one slot. A final leaf presented where an interior one belongs is verified against the interior key and fails.
 
 `PaylinkEmail.claim` and `claim_to_l1` serve tiers 1 and 2 with no branch: both read `note.tier` and check the supplied key at `ROLE_IDENTITY`. Tier 2 is the demonstration that a tier can land without a claim-side code change.
 
@@ -87,7 +89,7 @@ It is the wrong gate for a bank payment, where the payee does nothing and should
 
 So `TIER_INVOICE` fills a second slot. `ROLE_PAYOUT` admits the payout provider's webhook-signing key, and a proof over the bytes that key signed releases the escrow to L1. The destination is not a claim argument: the payout attestation publishes the provider's deposit address alongside the `iban_hash` of the account that address pays out to, and `claim_to_l1` releases to that address and no other. Two proofs, one field:
 
-- `ROLE_INVOICE`, at deposit: this signed invoice says pay `amount` to `iban_hash`.
+- `ROLE_INVOICE` and `ROLE_INVOICE_FINAL`, at deposit: this signed invoice says pay `amount` to `iban_hash`.
 - `ROLE_PAYOUT`, at claim: this deposit address funds a transfer to `iban_hash`.
 
 The escrow asserts the two `iban_hash` values are equal, and that equality is the whole authorisation. Paying the deposit address becomes the same act as paying the account the invoice printed, with nobody's word taken for the account at either end. `test/e2e/join.ts` in the mail extension already checks that equality outside a contract, against a `duePayoutAttest` proof that verifies Ed25519 in circuit; this makes it the release condition rather than an observation.

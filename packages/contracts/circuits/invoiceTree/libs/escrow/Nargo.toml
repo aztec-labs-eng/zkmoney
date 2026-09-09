@@ -1,0 +1,10 @@
+[package]
+name = "invoice_escrow"
+type = "lib"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+invoice_claim = { path = "../claim" }
+invoice_destination = { path = "../../../libs/destination" }
+zkemail = { path = "../../../../contracts/libs/zkemail" }

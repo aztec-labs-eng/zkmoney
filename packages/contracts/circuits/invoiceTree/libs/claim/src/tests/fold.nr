@@ -1,66 +1,17 @@
 //! The guards `fold` puts on a seam, one test each.
 //!
 //! `fold` is pure, so these run without a proof and cost nothing in CI. What they do NOT cover is
-//! the binding between a claim and the proof of it — that is `verify_child`'s job and only shows up
-//! at proving time. Both halves were exercised by hand against real UltraHonk proofs; these are the
-//! half a regression can reach.
+//! the binding between a claim and the proof of it — that is `verify_leaf`'s job and only shows up
+//! at proving time.
 
-use invoice_claim::{
-    boundary::{zero_back_halo, zero_fwd_halo},
-    candidate::CAND_CHAIN_SEED,
-    fold,
-    RangeClaim,
-    refscan::REF_STATE_START,
-    SHA256_IV,
-};
+use crate::{boundary::{zero_back_halo, zero_fwd_halo}, candidate::CAND_CHAIN_SEED, fold, RangeClaim, refscan::REF_STATE_START, SHA256_IV};
+use crate::tests::{behind, chunk};
 use invoice_destination::{DEST_NONE, DestState};
 
-global KEYS: [Field; 3] = [11, 22, 33];
-
-/// Midstates and commitments are opaque to `fold` — it only checks that a left value equals the
-/// right one it is paired with. So the tests use small distinct constants rather than real hashes,
-/// and a test that needs a seam to disagree changes exactly one of them.
-fn chunk(first_index: u32, start_offset: u32, byte_len: u32) -> RangeClaim {
-    RangeClaim {
-        first_index,
-        chunk_count: 1,
-        start_offset,
-        byte_len,
-        sha_state_in: [first_index + 100; 8],
-        sha_state_out: [first_index + 101; 8],
-        is_final: false,
-        body_digest: [0, 0],
-        head_commit: (first_index as Field) + 200,
-        fwd_halo_commit: (first_index as Field) + 300,
-        tail_commit: (first_index as Field) + 400,
-        back_halo_commit: (first_index as Field) + 500,
-        cand_chain_in: (first_index as Field) + 600,
-        cand_chain_out: (first_index as Field) + 601,
-        cand_count: 0,
-        max_minor: 0,
-        ref_state_in: [(first_index as Field) + 700; 8],
-        ref_state_out: [(first_index as Field) + 701; 8],
-        leaf_vk_hash: KEYS[0],
-        final_leaf_vk_hash: KEYS[1],
-        node_vk_hash: KEYS[2],
-        dest: DEST_NONE,
-        inflate_bit_in: first_index * 10 + 800,
-        inflate_bit_out: first_index * 10 + 801,
-    }
-}
-
-/// Two chunks that meet cleanly: every chained value on the left's out-edge equals the right's
-/// in-edge.
+/// Two chunks that meet cleanly.
 fn adjacent_pair() -> (RangeClaim, RangeClaim) {
     let left = chunk(0, 0, 4096);
-    let mut right = chunk(1, 4096, 4096);
-    right.sha_state_in = left.sha_state_out;
-    right.head_commit = left.fwd_halo_commit;
-    right.back_halo_commit = left.tail_commit;
-    right.cand_chain_in = left.cand_chain_out;
-    right.ref_state_in = left.ref_state_out;
-    right.inflate_bit_in = left.inflate_bit_out;
-    (left, right)
+    (left, behind(left, chunk(1, 4096, 4096)))
 }
 
 #[test]
@@ -87,20 +38,14 @@ fn fold_joins_two_adjacent_chunks() {
     assert(joined.inflate_bit_out == right.inflate_bit_out);
 }
 
-/// A folded pair is shaped exactly like a leaf, which is what lets a parent take either. Folding
-/// the result again with a third chunk is the whole tree in miniature.
+/// A joined pair is shaped exactly like a leaf, which is what lets the reduction run one loop over
+/// however many leaves an invoice has.
 #[test]
-fn a_folded_claim_folds_again() {
+fn a_joined_claim_joins_again() {
     let (left, right) = adjacent_pair();
     let inner = fold(left, right);
 
-    let mut third = chunk(2, 8192, 1024);
-    third.sha_state_in = inner.sha_state_out;
-    third.head_commit = inner.fwd_halo_commit;
-    third.back_halo_commit = inner.tail_commit;
-    third.cand_chain_in = inner.cand_chain_out;
-    third.ref_state_in = inner.ref_state_out;
-    third.inflate_bit_in = inner.inflate_bit_out;
+    let mut third = behind(inner, chunk(2, 8192, 1024));
     third.is_final = true;
     third.sha_state_out = [0; 8];
     third.body_digest = [7, 8];
@@ -127,16 +72,16 @@ fn fold_rejects_an_overlap() {
 }
 
 #[test(should_fail_with = "chunk indices are not adjacent")]
-fn fold_rejects_a_dropped_subtree() {
+fn fold_rejects_a_dropped_range() {
     let (left, mut right) = adjacent_pair();
     right.first_index += 1;
     let _ = fold(left, right);
 }
 
-/// Swapping the children is the reorder attack: the fold is directional, so the tree's in-order
-/// traversal is the byte order.
+/// Swapping the operands is the reorder attack: the join is directional, so the order it runs in is
+/// the byte order.
 #[test(should_fail_with = "chunk indices are not adjacent")]
-fn fold_rejects_reordered_children() {
+fn fold_rejects_reordered_operands() {
     let (left, right) = adjacent_pair();
     let _ = fold(right, left);
 }
@@ -148,10 +93,10 @@ fn fold_rejects_an_empty_left() {
     let _ = fold(left, right);
 }
 
-/// Only the body's last chunk finalises its hash, so a final claim can only ever be a right child.
-/// Without this an interior chunk could be hidden behind a finalised one.
-#[test(should_fail_with = "a left child cannot be the final range")]
-fn fold_rejects_a_final_left_child() {
+/// Only the body's last chunk finalises its hash, so a final claim can only ever be a right
+/// operand. Without this an interior chunk could be hidden behind a finalised one.
+#[test(should_fail_with = "a left range cannot be the final one")]
+fn fold_rejects_a_final_left_operand() {
     let (mut left, right) = adjacent_pair();
     left.is_final = true;
     let _ = fold(left, right);
@@ -202,20 +147,6 @@ fn fold_rejects_a_broken_inflate_cursor() {
     let _ = fold(left, right);
 }
 
-#[test(should_fail_with = "children disagree on the leaf key")]
-fn fold_rejects_children_from_different_key_sets() {
-    let (left, mut right) = adjacent_pair();
-    right.leaf_vk_hash += 1;
-    let _ = fold(left, right);
-}
-
-#[test(should_fail_with = "children disagree on the node key")]
-fn fold_rejects_children_disagreeing_on_the_node_key() {
-    let (left, mut right) = adjacent_pair();
-    right.node_vk_hash += 1;
-    let _ = fold(left, right);
-}
-
 /// `max_minor` is ordered as a `u64`, which is only injective below `MINOR_MAX`. A value above it
 /// would truncate into range and make every real figure read as smaller.
 #[test(should_fail_with = "amount exceeds MINOR_MAX")]
@@ -237,8 +168,8 @@ fn fold_takes_the_larger_max_minor_from_either_side() {
     assert(fold(left, right).max_minor == 999_999);
 }
 
-/// The all-zero halos the root pins the two open ends to are what `at` and `back_at` return off
-/// either end of the monolithic body, and the two lengths must not collide.
+/// The all-zero halos `assert_root_shape` pins the two open ends to are what `at` and `back_at`
+/// return off either end of the monolithic body, and the two lengths must not collide.
 #[test]
 fn the_two_zero_halos_are_distinct() {
     assert(zero_fwd_halo() != zero_back_halo());
@@ -265,18 +196,11 @@ fn the_sha_iv_is_the_fips_initial_state() {
 // ---------------------------------------------------------------------------------------------
 
 fn naming(account: Field) -> DestState {
-    DestState {
-        iban: account,
-        iban_split: false,
-        sort: 0,
-        sort_split: false,
-        account: 0,
-        account_split: false,
-    }
+    DestState { iban: account, iban_split: false, sort: 0, sort_split: false, account: 0, account_split: false }
 }
 
 /// The destination folds rather than chains, so a chunk that named nothing takes its neighbour's
-/// answer and the tree's shape cannot change it.
+/// answer and the order of the joins cannot change it.
 #[test]
 fn a_chunk_that_named_no_account_takes_its_neighbour_s() {
     let (mut left, mut right) = adjacent_pair();
@@ -287,8 +211,8 @@ fn a_chunk_that_named_no_account_takes_its_neighbour_s() {
     assert_eq(fold(left, right).dest.iban, 7);
 }
 
-/// Two chunks naming different accounts is a body that says two things. The root's `finalize` is
-/// what refuses it; `fold` is where the disagreement is recorded.
+/// Two chunks naming different accounts is a body that says two things. `invoice_destination`'s
+/// `finalize` is what refuses it; `fold` is where the disagreement is recorded.
 #[test]
 fn two_chunks_naming_different_accounts_disagree() {
     let (mut left, mut right) = adjacent_pair();

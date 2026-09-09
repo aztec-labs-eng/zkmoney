@@ -10,3 +10,5 @@ poseidon = { tag = "v0.3.0", git = "https://github.com/noir-lang/poseidon" }
 oxide_token_contract = { path = "../../../../../vendor/oxide/noir-projects/oxide_token_contract" }
 oidc_key_registry = { path = '../../oidc_key_registry' }
 paylink_note = { path = '../../libs/paylink_note' }
+invoice_claim = { path = '../../../circuits/invoiceTree/libs/claim' }
+invoice_escrow = { path = '../../../circuits/invoiceTree/libs/escrow' }
