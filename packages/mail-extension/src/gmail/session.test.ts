@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { accountIndex, inboxKeyFromGlobals, looksLikeRfc822, rawMessageUrl } from "./session"
+import {
+  accountIndex,
+  inboxKeyFromGlobals,
+  looksLikeRfc822,
+  rawMessageUrl,
+  unwrapShowOriginal,
+} from "./session"
 
 const bytes = (text: string) => new TextEncoder().encode(text)
 
@@ -67,5 +73,53 @@ describe("what came back", () => {
     expect(looksLikeRfc822(bytes(""))).toBe(false)
     expect(looksLikeRfc822(bytes("   From: a@b.test\r\n"))).toBe(false)
     expect(looksLikeRfc822(bytes("not a header at all\r\n"))).toBe(false)
+  })
+})
+
+describe("unwrapping Gmail's Show Original page", () => {
+  const MESSAGE = [
+    "DKIM-Signature: v=1; a=rsa-sha256; d=telcom.example; s=s1; b=abc",
+    "From: billing@telcom.example",
+    "Subject: You have a new invoice",
+    "",
+    "Total due: £760.80 <not a tag> & an ampersand",
+    "",
+  ].join("\r\n")
+
+  const page = (inner: string) =>
+    bytesOf(`<!doctype html><html><body><pre id="raw_message_text">${inner}</pre></body></html>`)
+
+  const bytesOf = (text: string) => {
+    const out = new Uint8Array(text.length)
+    for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i) & 0xff
+    return out
+  }
+  const textOf = (bytes: Uint8Array) => String.fromCharCode(...bytes)
+
+  // The escaping is Gmail's; the un-escaping must be the browser's, or every Received header breaks.
+  it("recovers the message byte for byte, entities included", () => {
+    const escaped = MESSAGE.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    const out = unwrapShowOriginal(page(escaped))
+
+    expect(out).not.toBeNull()
+    expect(textOf(out!)).toBe(MESSAGE)
+  })
+
+  it("takes the largest pre when the id has moved", () => {
+    const escaped = MESSAGE.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    const html = `<!doctype html><html><body><pre>short</pre><pre>${escaped}</pre></body></html>`
+    expect(textOf(unwrapShowOriginal(bytesOf(html))!)).toBe(MESSAGE)
+  })
+
+  // A page that is not a message must fail closed rather than hand back rendered content.
+  it("returns null for a page carrying no message", () => {
+    expect(unwrapShowOriginal(page("just some words"))).toBeNull()
+    expect(
+      unwrapShowOriginal(bytesOf("<!doctype html><html><body>signed out</body></html>")),
+    ).toBeNull()
+  })
+
+  it("returns null for anything that is not html", () => {
+    expect(unwrapShowOriginal(bytesOf(MESSAGE))).toBeNull()
   })
 })

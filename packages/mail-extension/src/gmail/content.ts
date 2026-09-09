@@ -12,6 +12,7 @@ import {
   INBOX_KEY_ATTRIBUTE,
   accountIndex,
   looksLikeRfc822,
+  unwrapShowOriginal,
   rawMessageUrl,
   type SessionFailure,
 } from "./session"
@@ -88,15 +89,20 @@ async function rawMessage(id: string): Promise<string> {
   }
 
   const bytes = new Uint8Array(await response.arrayBuffer())
-  // Never fall back to the rendered message. Sanitised bytes verify against nothing.
-  if (!looksLikeRfc822(bytes)) {
-    throw new GmailSessionError(
-      "not-a-raw-message",
-      `the raw endpoint answered with ${bytes.length} bytes that are not an RFC 5322 message` +
-        " — the session may have expired, or view=om has changed",
-    )
-  }
-  return toBase64(bytes)
+  if (looksLikeRfc822(bytes)) return toBase64(bytes)
+
+  // `view=om` renders a viewer page rather than serving the bytes, and the original sits inside it.
+  // Unwrapping is safe because it cannot fabricate a passing message: the body hash is the referee,
+  // so a mis-decoded byte fails `bh=` rather than producing a wrong verdict.
+  const unwrapped = unwrapShowOriginal(bytes)
+  if (unwrapped) return toBase64(unwrapped)
+
+  // Never fall back to the RENDERED message. Sanitised bytes verify against nothing.
+  throw new GmailSessionError(
+    "not-a-raw-message",
+    `the raw endpoint answered with ${bytes.length} bytes that are neither an RFC 5322 message` +
+      " nor a Show Original page — the session may have expired, or view=om has changed",
+  )
 }
 
 function failureOf(error: unknown): TabResponse<never> {
