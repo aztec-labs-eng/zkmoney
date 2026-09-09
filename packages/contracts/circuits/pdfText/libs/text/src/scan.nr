@@ -696,11 +696,18 @@ fn draw_code(
         if !s.run_nonempty {
             if s.started {
                 let em = s.size_fx * s.scale_fx;
-                let gap = if em > 0 {
-                    s.pen_x - s.drawn_to > SPACE_GAP * em
-                } else {
-                    s.pen_x != s.drawn_to
-                };
+                // A run starting well behind the pen was positioned, not continued: the next cell
+                // of a table row, drawn left of where the last one ended. The forward test cannot
+                // see it, the gap being negative, so the cells glue and a currency in a column
+                // header arrives with no word boundary after it. A small step back is the pen's
+                // own error rather than a cell, so the threshold is the same space width.
+                let back = (em > 0) & (s.drawn_to - s.pen_x > SPACE_GAP * em);
+                let gap = back
+                    | if em > 0 {
+                        s.pen_x - s.drawn_to > SPACE_GAP * em
+                    } else {
+                        s.pen_x != s.drawn_to
+                    };
                 let last = ts[if s.cursor > 0 { s.cursor - 1 } else { 0 }];
                 if s.next_line | (s.line_y != s.drawn_y) {
                     s = put(s, ts, 10);
