@@ -15,13 +15,13 @@ import {
   payoutInBody,
   repairCandidates,
   split,
-  textParts,
   verifyMessage,
   wasRebuilt,
 } from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
-import { extractInvoice, htmlToText } from "../invoice/extract"
+import { extractInvoice } from "../invoice/extract"
+import { totalOf } from "../invoice/total"
 import type { MessageVerdict } from "./messages"
 
 /** Outcomes where a signature verified. Alignment is a separate question, asked separately. */
@@ -61,29 +61,20 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
 
   const invoice = await extractInvoice(raw)
   const payout = payoutInBody(verification.signedBody)
-  const total = classify(readable(verification.signedBody, message))
+  const total = message ? await totalOf(message.headers, verification.signedBody) : null
 
   return {
     ...verdict,
     // The classifier the circuit ports, not the subject-line guess: the card has to show the figure
     // the proof will carry, or a reader confirms one number and pays another.
-    amount: total ? { value: decimal(total.cents), currency: total.currency } : null,
+    amount: total
+      ? { value: decimal(total.cents), currency: total.currency, source: total.source }
+      : null,
     reference: invoice?.reference ?? null,
     iban: payout?.iban.value ?? null,
   }
 }
 
-/**
- * The signed body as the classifier reads it: transfer-decoded, then tags and entities resolved.
- *
- * `&pound;760.80` carries no 0xa3 byte, so an HTML body handed over raw scores nothing at all.
- */
-function readable(signedBody: string, message: { headers: string } | null): string {
-  if (message === null) return ""
-  return textParts({ headers: message.headers, body: signedBody })
-    .parts.map(htmlToText)
-    .join("\n")
-}
 
 /** Big enough for a real invoice's headers and HTML, small enough to cross extension messaging. */
 const RAW_MAX = 512 * 1024
