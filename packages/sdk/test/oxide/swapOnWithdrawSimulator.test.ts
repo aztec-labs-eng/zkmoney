@@ -11,6 +11,8 @@ import { describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
   encodeAbiParameters,
+  encodeFunctionResult,
+  multicall3Abi,
   parseGwei,
   type Address,
   type Hex,
@@ -239,15 +241,26 @@ describe("SwapOnWithdrawSimulator", () => {
       getBlock: vi.fn(async () => ({ baseFeePerGas: BASE_FEE, timestamp: NOW })),
       estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
       estimateGas: vi.fn(async () => GAS_ESTIMATE),
-      simulateContract: vi.fn(async () => ({
-        result: [
-          { success: true, returnData: uint(1_000n) },
-          { success: true, returnData: "0x" },
-          { success: true, returnData: uint(1_000n + payout) },
-        ],
+      call: vi.fn(async () => ({
+        data: encodeFunctionResult({
+          abi: multicall3Abi,
+          functionName: "aggregate3",
+          result: [
+            { success: true, returnData: uint(1_000n) },
+            { success: true, returnData: "0x" },
+            { success: true, returnData: uint(1_000n + payout) },
+          ],
+        }),
       })),
     }
     return client
+  }
+
+  /** The `aggregate3` calls inside a Multicall3 `eth_call`. */
+  const multicallCalls = (data: Hex) => {
+    const decoded = decodeFunctionData({ abi: multicall3Abi, data })
+    expect(decoded.functionName).toBe("aggregate3")
+    return decoded.args[0]
   }
 
   const simulator = (client: ReturnType<typeof fakeClient>) =>
@@ -325,22 +338,22 @@ describe("SwapOnWithdrawSimulator", () => {
     ])
 
     // The payout runs the final args — the committed tip — through Multicall3 as the recipient.
-    const payout = client.simulateContract.mock.calls[0]![0] as {
-      address: Address
+    const payout = client.call.mock.calls[0]![0] as {
+      to: Address
       account: Address
-      args: readonly [readonly { target: Address; callData: Hex; allowFailure: boolean }[]]
+      data: Hex
       stateOverride: StateOverride
     }
-    expect(payout.address).toBe(MULTICALL3_ADDRESS)
+    expect(payout.to).toBe(MULTICALL3_ADDRESS)
     expect(payout.account).toBe(RECIPIENT)
-    const [before, deploy, after] = payout.args[0]
+    const [before, deploy, after] = multicallCalls(payout.data)
     expect(before).toEqual(after)
-    expect(before!.target).toBe(USDC)
+    expect(before!.target.toLowerCase()).toBe(USDC)
     expect(before!.allowFailure).toBe(false)
     const finalArgs = decodeFunctionData({ abi: SwapEscrowFactoryAbi, data: deploy!.callData })
       .args[0]
     expect(finalArgs.relayerTip).toBe(tip.relayerTip)
-    expect(deploy!.target).toBe(FACTORY)
+    expect(deploy!.target.toLowerCase()).toBe(FACTORY)
     expect(payout.stateOverride[0]!.stateDiff![0]!.slot).toBe(
       mappingSlot(predictSwapEscrowAddressLocally(FACTORY, finalArgs), DAI_BALANCE_SLOT),
     )
@@ -356,11 +369,9 @@ describe("SwapOnWithdrawSimulator", () => {
     })
     expect(simulation.amountOut).toBe(31_350_000_000_000_000n)
     expect(simulation.decimals).toBe(18)
-    const payout = client.simulateContract.mock.calls[0]![0] as {
-      args: readonly [readonly { target: Address; callData: Hex }[]]
-    }
-    expect(payout.args[0][0]!.target).toBe(MULTICALL3_ADDRESS)
-    expect(payout.args[0][0]!.callData.startsWith("0x4d2301cc")).toBe(true) // getEthBalance(address)
+    const [balanceCall] = multicallCalls((client.call.mock.calls[0]![0] as { data: Hex }).data)
+    expect(balanceCall!.target.toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase())
+    expect(balanceCall!.callData.startsWith("0x4d2301cc")).toBe(true) // getEthBalance(address)
   })
 
   it("estimates with the previous tip committed, so the estimate converges on the real send", async () => {
@@ -402,7 +413,7 @@ describe("SwapOnWithdrawSimulator", () => {
     })
     await expect(attempt).rejects.toBeInstanceOf(SwapTipExceedsInputError)
     await expect(attempt).rejects.toMatchObject({ tip, escrowFunding: tip.relayerTip })
-    expect(client.simulateContract).not.toHaveBeenCalled()
+    expect(client.call).not.toHaveBeenCalled()
   })
 
   it("refuses an amount the portal's deductions already consume", async () => {

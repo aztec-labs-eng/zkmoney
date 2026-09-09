@@ -20,6 +20,7 @@ import {
 } from "@oxide/l1-contracts"
 import {
   decodeAbiParameters,
+  decodeFunctionResult,
   encodeAbiParameters,
   encodeFunctionData,
   erc20Abi,
@@ -74,6 +75,8 @@ const MULTICALL3_ETH_BALANCE_ABI = [
     outputs: [{ name: "balance", type: "uint256" }],
   },
 ] as const
+
+type Multicall3Call = { target: Address; allowFailure: boolean; callData: Hex }
 
 /** Storage slots probed for the token's `balanceOf` mapping. DAI keeps it at 2, OpenZeppelin's ERC20 at 0. */
 const BALANCE_SLOT_CANDIDATES = 32
@@ -369,7 +372,7 @@ export class SwapOnWithdrawSimulator {
     stateOverride: StateOverride,
     outputToken: Awaited<NonNullable<SwapOnWithdrawSimulator["deployment"]>>["outputToken"],
   ): Promise<bigint> {
-    const balanceCall =
+    const balanceCall: Multicall3Call =
       args.output === "ETH"
         ? {
             target: MULTICALL3_ADDRESS,
@@ -389,26 +392,25 @@ export class SwapOnWithdrawSimulator {
               args: [args.recipient],
             }),
           }
-    const { result } = await this.client.simulateContract({
-      address: MULTICALL3_ADDRESS,
-      abi: multicall3Abi,
-      functionName: "aggregate3",
-      args: [
-        [
-          balanceCall,
-          {
-            target: this.tuple.swapEscrowFactory,
-            allowFailure: false,
-            callData: encodeSwapEscrowDeploy(escrowArgs),
-          },
-          balanceCall,
-        ],
-      ],
+    const calls: Multicall3Call[] = [
+      balanceCall,
+      {
+        target: this.tuple.swapEscrowFactory,
+        allowFailure: false,
+        callData: encodeSwapEscrowDeploy(escrowArgs),
+      },
+      balanceCall,
+    ]
+    const { data } = await this.client.call({
+      to: MULTICALL3_ADDRESS,
+      data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
       account: args.recipient,
       stateOverride,
     })
+    if (!data) throw new Error("swap-on-withdraw: Multicall3 aggregate3 returned no data")
+    const results = decodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", data })
     const balance = (index: number): bigint =>
-      decodeAbiParameters([{ type: "uint256" }], result[index]!.returnData)[0]
+      decodeAbiParameters([{ type: "uint256" }], results[index]!.returnData)[0]
     return balance(2) - balance(0)
   }
 
