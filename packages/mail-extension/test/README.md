@@ -1,6 +1,6 @@
 # DKIM test corpus and measurement harness
 
-This directory does two jobs.
+This directory does two jobs. A third lives in [`e2e/`](e2e/README.md), which drives one signed invoice all the way to a payout proof and reports what every step of that chain did.
 
 **It lets anyone work on the extension without a Gmail account.** `fixtures/corpus/` holds signed `.eml` files generated from a locally minted RSA keypair, together with the DNS records that verify them. No network, no mailbox, no real keys.
 

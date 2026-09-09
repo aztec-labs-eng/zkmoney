@@ -216,6 +216,7 @@ chunk.
 ```shell
 pnpm test                                     # everything that does not prove
 pnpm test:prove                               # the tree against the compiled circuits, in Node
+pnpm e2e                                      # the whole demo chain: test/e2e/README.md
 PLAYWRIGHT_BROWSERS_PATH=~/.cache/ms-playwright pnpm build && pnpm test:browser
 ```
 
@@ -235,9 +236,9 @@ run fail the way the extension would.
 The tree proves and folds, and a figure straddling a chunk edge is counted once, by the chunk
 holding its first byte, at its full value — `test/tree/boundary.node.test.ts`.
 
-The root does not prove, and the reasons belong to other lanes: `root/src/main.nr` compiles in zero
-for all three vk hashes, `score::pick` and `verify_dkim` are stubs, and so is the reference scanner.
-`proveRoot` is written and fails by the circuit's own assertion until they land.
+The root does not prove, and the reasons belong to other lanes: `score::pick` and `verify_dkim` are
+stubs, and so is the reference scanner. `proveRoot` is written and fails by the circuit's own
+assertion until they land, which `pnpm e2e` runs into on purpose and prints by name.
 
 The offscreen path (`src/prove/offscreen/client.ts`) is likewise unexercised, because the same
 Chrome limitation means no run here has had a `chrome.offscreen` to call.

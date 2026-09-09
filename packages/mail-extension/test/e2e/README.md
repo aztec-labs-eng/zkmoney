@@ -1,0 +1,111 @@
+# The demo, end to end
+
+One command drives a DKIM-signed invoice all the way to a payout proof, and reports what every step did:
+
+```shell
+cd packages/mail-extension
+pnpm e2e
+```
+
+Three minutes on a 192-core host: 189 s for both message shapes, of which 130 s is proving, with no network, no credentials and no sandbox. It proves against the committed circuit archives, so a checkout with no `nargo` runs it.
+
+The chain it drives is the product's whole claim, in six steps:
+
+**a supplier's own domain signed a document -> the document says pay this account this amount -> a proof says so over the signed bytes -> a payment provider issued an address that funds a transfer to that account -> a proof says so over the bytes the provider signed -> the two proofs publish the same `iban_hash`.**
+
+That last equality is the point. It is what makes paying a deposit address the same act as paying the account printed on the invoice, with nobody's word taken for the account at either end.
+
+## What it does today
+
+Two message shapes, and the difference between them is the demo's gap rather than a detail.
+
+| | 1 signature | 2 invoice | 3 tree | 4 transfer | 5 payout proof | 6 join |
+| --- | --- | --- | --- | --- | --- | --- |
+| **attached**, body EMPTY and the invoice in a base64 PDF | PASS | PASS | **GAP** | PASS | PASS | **GAP** |
+| **printed**, the same invoice in the signed body | PASS | PASS | **GAP** | PASS | PASS | **PASS** |
+
+`attached` is the target: it is what a supplier's accounting package actually sends. `printed` is not a softer version of it. It is the shape the recursion tree can read TODAY, because a leaf sweeps the signed bytes as they stand and the target's signed bytes are base64. Running both is what turns the gap between them into a measurement.
+
+Every step is pinned to one of those outcomes, and a step that stops matching its pin fails the run. That works in both directions: a step that breaks is caught, and so is a step that starts passing while this README still calls it a gap. Moving a pin means editing `PINS` in `chain.ts` and the paragraph here beside it.
+
+## Knobs
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `E2E_PROVE=0` | proving on | Stops after step 2. Seconds instead of minutes, and the only fast way to iterate on the reading steps. |
+| `E2E_SHAPE=attached\|printed\|both` | `both` | Which fixture shapes to drive. |
+| `E2E_EML=<path>` | none | Drive a message a human exported from a real mailbox instead of the fixtures. Its key is resolved over DNS, and nothing about it is pinned. |
+| `E2E_DUE_SINK_URL`, `E2E_DUE_TRANSFER_ID`, `E2E_DUE_KEY_PEM` | none | The live DUE leg. All three or none. |
+
+## What a human has to do by hand
+
+**For the default run: nothing.** The fixtures are generated and signed in-process from the corpus keypair in `test/fixtures/corpus/keys.json`, which is minted locally and published nowhere. The signatures are real RSA-2048 over real canonicalised bytes; what is not real is the supplier.
+
+**To drive real mail**, export one message from Gmail (the three-dot **More** menu on the message itself, **Download message**, or **Show original** and then **Download Original**) and point the harness at it:
+
+```shell
+E2E_EML=~/mail/invoice.eml pnpm e2e
+```
+
+Do not forward a message to yourself to collect it: forwarding replaces `From:` and either strips the signature or leaves one that cannot verify. `../README.md` covers the export in more detail, and why a copy-paste out of Show original is not a message.
+
+**To drive the live DUE leg**, four things, in this order:
+
+1. Run the sink: `cd packages/backend && npx tsx due-sink/sink.ts` (port 8099, or `DUE_SINK_PORT`).
+2. Put a public URL in front of it: `cloudflared tunnel --url http://localhost:8099`, or ngrok.
+3. In the DUE dashboard, register `https://<tunnel-host>/webhooks/due` as a webhook endpoint subscribed to `transfer.status_changed`, and copy the PEM DUE shows for that endpoint. A key from another endpoint verifies nothing.
+4. Create a **crypto-funded** transfer to the invoice's IBAN (`DE89370400440532013000` for the fixtures) and fund it, so DUE moves it past `awaiting_funds` and delivers an event.
+
+Then:
+
+```shell
+E2E_DUE_SINK_URL=http://localhost:8099 \
+E2E_DUE_TRANSFER_ID=tf_... \
+E2E_DUE_KEY_PEM=~/due-endpoint.pem \
+pnpm e2e
+```
+
+**The harness deliberately does not create the transfer.** DUE's transfer API needs an account, a quote and a recipient, and no client for it exists in this repo; one written against documentation nobody here can run would be a guess wearing a function signature. Creating the transfer is the human's step. Catching the signed delivery, verifying it and proving over it is the harness's, and that half is real code either way.
+
+## What each step proves
+
+**1. The signature.** `mail-core`'s `verifyMessage` over the raw bytes: RSA-2048 against the key the signing domain published, the body hash against `bh=`, `l=` refused outright, and `d=` organizationally aligned with the From domain. Only `verified-and-aligned` passes; an unaligned pass is the sending platform's word rather than the payee's, and the step fails loudly rather than continuing on one. It also returns the body the signature actually covers, which every later step reads instead of the delivered bytes: a relay may write to a body after signing, and an amount read from what it wrote is an amount nobody signed.
+
+**2. The invoice.** The PDF part is pulled out of those signed bytes, `readPdfText` reconstructs the page from its content stream, and `mail-core`'s classifier picks the payable total out of every currency figure on it while `payoutInBody` reads the remittance block. Printed, with the margin, so a reader can see the total was chosen over the subtotal and the VAT rather than found by a lucky regex. This step proves nothing cryptographically. It is the reading the proof has to agree with.
+
+**3. The tree.** `planTree` splits the signed body into 4 KiB chunks, one leaf proof per chunk, folded pairwise to a single claim. Each leaf verifies nothing and reads one window; the fold checks the seams; the top claim carries the SHA-256 of the whole body, the candidate count, the largest figure and the destination state the leaves read. The harness checks the claim covers the body and hashes to the body's own digest, then reduces the destination state with `invoice_destination::finalize`, which is the reduction the root does, and prints the `iban_hash` that comes out.
+
+Then it attempts the root, which is what publishes the amount, the currency and the destination hash together as one claim. **The root refuses today**, and the harness prints the circuit's own assertion rather than skipping the attempt: `body hash does not match bh=` on a body the leaves could read, and `body carries no currency figure` on one they could not.
+
+**4. The transfer.** A `transfer.status_changed` event reaches the sink, and `pollDueWebhook`, the extension's own poller, reads it back and verifies the Ed25519 signature here, against a key the harness holds rather than one the sink offers. The sink is not trusted and does not have to be: it stores blobs.
+
+**5. The payout proof.** `duePayoutAttest` verifies that same signature *inside the circuit* and reads two fields out of the bytes it verified: the destination IBAN, and the funding address under `transferInstructions`. Both by a uniqueness rule, because the circuit has no JSON parser: a second `"IBAN":"` in a body is a refusal rather than a choice. It publishes `iban_hash`, the packed address and `deposit_address_hash`, which is what the escrow nullifies so one funding address settles one invoice. The harness also checks the circuit and the browser reader read the same account: a disagreement there would mean the extension offering to pay an account no proof can be made about.
+
+**6. The join.** The two `iban_hash` values, side by side: the one the payout proof published over the bytes DUE signed, the one the tree published over the bytes the supplier signed, and the one computed here from the document for comparison. Equal means the deposit address IS the printed account. On the target shape the tree publishes none, so the step reports what it can and calls the rest a gap.
+
+## What does not run, and what closes it
+
+**The tree reads nothing out of a base64 body.** A leaf sweeps the signed bytes as they stand, and an attached invoice's signed bytes are base64: no separator byte, so no figure parses, and no `IBAN:` label, so no destination is read. This is the demo's central gap and it is not the root's. Closing it is a leaf that decodes: base64 first, then DEFLATE for a compressed PDF stream. The claim already carries the DEFLATE bit cursor across chunk edges (`invoice_claim::inflate`), which is the seam that work will land against, and `libs/claim/src/boundary.nr` carries the costing for a leaf that inflates.
+
+**The root refuses.** `root/src/dkim_seam.nr` is a placeholder that returns a zero body hash whatever witness it is handed, because `zkEmail::dkim` lives in a `bin` crate and nargo will not let one binary depend on another. Closing it is promoting that module into a lib crate both circuits depend on, which is a `use` swap and not a rewrite: the shapes in `dkim_seam.nr` are already `zkEmail`'s. Two more are behind it and the harness cannot see them until that one moves: `root/src/score.nr` still stubs the global scoring pass, and nothing in TypeScript reconstructs the `CandidateRecord` list the leaves' chain opens to, which the root replays. The harness passes a zero witness built from the compiled ABI, so the refusal it reports is a constraint and never an encoding mistake, and a real DKIM witness would be refused at the same line.
+
+**No DUE-signed crypto-funded delivery exists on file.** The five real deliveries captured in `packages/backend/invoice-scanner/test/fixtures/due/deliveredEvents.json` are all fiat-funded: they fund a UK bank account, carry no EVM address, and the payout circuit correctly refuses them for having no funding address to pin. The crypto-funded transfers were captured at `awaiting_funds`, which emits no webhook. So with no credentials the harness signs the delivery itself, with the committed `testKey.INSECURE.pem`, over the transfer object DUE really serialised, and prints `SIGNED HERE, NOT BY DUE` where the provenance goes. The one substitution is who holds the key. Closing it is the live leg above: create a crypto-funded transfer, fund it, catch the delivery.
+
+**Proving runs in Node here, not in a browser.** Same circuits, same orchestrator, same claims; twenty times faster to find a witness bug. The browser is where the memory ceiling the tree exists for is real, and that measurement lives in `test/browser/prove.spec.ts` (`pnpm test:browser`): 16 threads in Chromium, peak 6.5 GiB flat across 2.5x the body length.
+
+## Layout
+
+```
+test/e2e/
+  README.md          this file
+  run.e2e.test.ts    the one command's entry point
+  chain.ts           the six steps, in order, over one message
+  report.ts          PASS / GAP / SKIP, the pins, and the transcript
+  invoice.ts         the invoice the demo pays, and the lines that print it
+  pdf.ts             the smallest PDF that prints an invoice
+  message.ts         the two signed message shapes, and a supplied one
+  due.ts             the payout rail: the live sink, or the stand-in
+  payout.ts          proving duePayoutAttest over a caught delivery
+  root.ts            the root, attempted, and the refusal it gives
+  join.ts            invoice_destination::finalize, mirrored
+```
