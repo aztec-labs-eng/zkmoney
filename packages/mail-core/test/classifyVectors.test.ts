@@ -10,7 +10,8 @@
  * 0xa3 and a literal would carry it as the two UTF-8 bytes 0xc2 0xa3, which is a different body.
  *
  * Regenerate with UPDATE_VECTORS=1; the default run asserts the committed file is current, so a
- * weight change that is not carried across fails here rather than in a proof.
+ * weight change that is not carried across fails here rather than in a proof. Layout is `nargo
+ * fmt`'s to decide, so the comparison is on the tokens rather than on the line breaks.
  */
 
 import { describe, expect, it } from "vitest"
@@ -143,10 +144,13 @@ ${cases.join("\n")}
 `
 }
 
+/** Every token, with the wrapping dropped. `nargo fmt` refills these arrays at its own width. */
+const tokens = (source: string): string => source.replace(/\s+/g, " ").trim()
+
 describe("the vectors the circuit replays", () => {
   it("is what the reference produces today", () => {
     const wanted = generate()
     if (process.env.UPDATE_VECTORS) writeFileSync(VECTORS, wanted)
-    expect(readFileSync(VECTORS, "utf8")).toBe(wanted)
+    expect(tokens(readFileSync(VECTORS, "utf8"))).toBe(tokens(wanted))
   })
 })
