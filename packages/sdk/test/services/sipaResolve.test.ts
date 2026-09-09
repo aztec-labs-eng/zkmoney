@@ -61,7 +61,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live registry predictSIPA", () =
   it("the deployed registry serves the CREATE2 predictor", async () => {
     const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
     const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
-    if (!tuple.registry || !tuple.pool || !tuple.depositFeeStore) {
+    if (!tuple.registry || !tuple.pool) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
     const client = createPublicClient({
@@ -75,7 +75,6 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live registry predictSIPA", () =
       `0x${"22".repeat(20)}` as never,
       BigInt(tuple.rollupVersion),
       tuple.pool as never,
-      tuple.depositFeeStore as never,
     )
     expect(predicted).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(predicted.toLowerCase()).not.toBe(`0x${"0".repeat(40)}`)

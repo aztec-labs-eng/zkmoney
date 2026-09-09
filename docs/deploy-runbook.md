@@ -7,7 +7,7 @@ title: Mainnet deploy runbook
 Two deploy jobs for the **mainnet** (chain 1) bring-up, plus one external dependency:
 
 1. **L2 Obsidion contracts** — the full Obsidion contract graph (the fee-payment contracts, the
-   OIDC key registry, ClaimFPC, and the canonical PublicChecks publication), via the unified
+   OIDC key registry, and ClaimFPC), via the unified
    deployer (`pnpm run:deploy:mainnet`). Run locally by a funded operator EOA.
 2. **L1 `OxideAccountFactory`** — NOT a deploy job: oxide owns the factory on every network and
    publishes it in their env-registry manifest. The deploy reads it from there and refuses while
@@ -116,8 +116,7 @@ carries it yet, so the deploy starts fresh — no rotation semantics apply.
 ### 1.3 Deploy
 
 The run always walks the whole contract graph — `sponsorFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
-current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, the canonical
-`PublicChecks` class + instance, and the fee-juice funding steps. There is no per-contract scoping
+current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, and the fee-juice funding steps. There is no per-contract scoping
 and no force flag — the on-chain inventory decides what actually deploys:
 
 ```sh

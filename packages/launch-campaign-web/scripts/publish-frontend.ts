@@ -4,6 +4,7 @@
 // SSM facts iac/launch-campaign publishes, so nothing is fed in by hand; credentials come from the
 // environment argument (scripts/aws-profile.ts). Build first with the environment's variables:
 //   pnpm build:frontend staging && pnpm publish:frontend staging [dist-dir] [--dry-run]
+//   pnpm publish:frontend staging [dist-dir] --preview pr-1482
 // Refuses an index.html whose og:url is not the environment's VITE_SITE_ORIGIN: the exported
 // variable (CI runs both steps in the GitHub environment), else the environment's value via gh (an
 // operator run). Not knowing the origin is an error, not a pass; --no-origin-check is the override.
@@ -19,20 +20,43 @@ import {
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm"
 import { defaultRegion, githubEnvironment, selectAwsProfile } from "./aws-profile"
-import { assertBuiltFor, cacheControl, contentType, planPublish } from "./lib/frontend-publish"
+import {
+  assertBuiltFor,
+  cacheControl,
+  contentType,
+  planPublish,
+  previewKeyPrefix,
+} from "./lib/frontend-publish"
 
 const args = process.argv.slice(2)
-const dryRun = args.includes("--dry-run")
-const skipOriginCheck = args.includes("--no-origin-check")
-const [env, dist = "dist"] = args.filter((arg) => !arg.startsWith("--"))
+let dryRun = false
+let skipOriginCheck = false
+let preview: string | undefined
+const positionals: string[] = []
+for (let i = 0; i < args.length; i += 1) {
+  const arg = args[i]
+  if (arg === "--dry-run") dryRun = true
+  else if (arg === "--no-origin-check") skipOriginCheck = true
+  else if (arg === "--preview") preview = args[++i]
+  else if (arg.startsWith("--")) {
+    console.error(`unknown option: ${arg}`)
+    process.exit(1)
+  } else positionals.push(arg)
+}
+const [env, dist = "dist"] = positionals
 if (!env || !["dev", "staging", "prod"].includes(env)) {
   console.error(
-    "Usage: pnpm publish:frontend <dev|staging|prod> [dist-dir] [--dry-run] [--no-origin-check]",
+    "Usage: pnpm publish:frontend <dev|staging|prod> [dist-dir] [--preview pr-<number>] [--dry-run] [--no-origin-check]",
   )
+  process.exit(1)
+}
+if (args.includes("--preview") && !preview) {
+  console.error("--preview requires a handle")
   process.exit(1)
 }
 selectAwsProfile(env)
 const region = process.env.AWS_REGION ?? defaultRegion(env)
+const keyPrefix = previewKeyPrefix(preview, env)
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -73,9 +97,12 @@ assertBuiltFor(readFileSync(join(dist, "index.html"), "utf8"), siteOrigin, env)
 
 const ssm = new SSMClient({ region })
 const factPrefix = `/launch-campaign/${env}/facts/frontend/`
+const destinationFacts = preview
+  ? ["preview-distribution-id", "preview-host-zone"]
+  : ["distribution-id", "site-url"]
 const facts = await ssm.send(
   new GetParametersCommand({
-    Names: [`${factPrefix}bucket`, `${factPrefix}distribution-id`, `${factPrefix}site-url`],
+    Names: [`${factPrefix}bucket`, ...destinationFacts.map((name) => `${factPrefix}${name}`)],
   }),
 )
 if (facts.InvalidParameters?.length) {
@@ -87,15 +114,32 @@ if (facts.InvalidParameters?.length) {
 const fact = (name: string) =>
   facts.Parameters?.find((p) => p.Name === factPrefix + name)?.Value ?? ""
 const bucket = fact("bucket")
-const distributionId = fact("distribution-id")
-const siteUrl = fact("site-url")
+const distributionId = fact(preview ? "preview-distribution-id" : "distribution-id")
+const previewHostZone = preview ? fact("preview-host-zone") : ""
+const siteUrl = preview ? `https://${preview}.${previewHostZone}` : fact("site-url")
+if (
+  [bucket, distributionId, siteUrl, ...(preview ? [previewHostZone] : [])].some(
+    (v) => !v || v === "NONE",
+  )
+) {
+  console.error(
+    `${env}: front-end${
+      preview ? " preview" : ""
+    } facts are not provisioned; apply iac/launch-campaign first`,
+  )
+  process.exit(1)
+}
 
 console.log(
-  `${env}: ${files.length} files from ${dist} -> s3://${bucket} (${region}), distribution ${distributionId}`,
+  `${env}: ${files.length} files from ${dist} -> s3://${bucket}/${keyPrefix} (${region}), distribution ${distributionId}`,
 )
 for (const [i, phase] of plan.phases.entries())
   console.log(`  phase ${i + 1}: ${phase.length} file(s)${i === 2 ? " (index.html)" : ""}`)
-console.log(`  invalidate: ${plan.invalidations.join(" ")}`)
+console.log(
+  preview
+    ? "  invalidate: none (preview entrypoints are no-store)"
+    : `  invalidate: ${plan.invalidations.join(" ")}`,
+)
 if (dryRun) process.exit(0)
 
 const s3 = new S3Client({ region })
@@ -111,7 +155,7 @@ for (const phase of plan.phases) {
     await s3.send(
       new PutObjectCommand({
         Bucket: bucket,
-        Key: key,
+        Key: keyPrefix + key,
         Body: readFileSync(join(dist, ...key.split("/"))),
         ContentType: contentType(key),
         CacheControl: cacheControl(key),
@@ -121,23 +165,25 @@ for (const phase of plan.phases) {
 }
 console.log(`uploaded ${files.length} files`)
 
-// CloudFront is global; its API lives in us-east-1.
-const cloudfront = new CloudFrontClient({ region: "us-east-1" })
-const invalidation = await cloudfront.send(
-  new CreateInvalidationCommand({
-    DistributionId: distributionId,
-    InvalidationBatch: {
-      CallerReference: `publish-${env}-${Date.now()}`,
-      Paths: { Quantity: plan.invalidations.length, Items: plan.invalidations },
-    },
-  }),
-)
-const id = invalidation.Invalidation?.Id ?? ""
-console.log(`invalidation ${id}: waiting`)
-await waitUntilInvalidationCompleted(
-  { client: cloudfront, maxWaitTime: 600 },
-  { DistributionId: distributionId, Id: id },
-)
+if (!preview) {
+  // CloudFront is global; its API lives in us-east-1.
+  const cloudfront = new CloudFrontClient({ region: "us-east-1" })
+  const invalidation = await cloudfront.send(
+    new CreateInvalidationCommand({
+      DistributionId: distributionId,
+      InvalidationBatch: {
+        CallerReference: `publish-${env}-${Date.now()}`,
+        Paths: { Quantity: plan.invalidations.length, Items: plan.invalidations },
+      },
+    }),
+  )
+  const id = invalidation.Invalidation?.Id ?? ""
+  console.log(`invalidation ${id}: waiting`)
+  await waitUntilInvalidationCompleted(
+    { client: cloudfront, maxWaitTime: 600 },
+    { DistributionId: distributionId, Id: id },
+  )
+}
 console.log(`published: ${siteUrl} serves the new index.html`)
 // The deployment URL for the GitHub environment record when run by CI.
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `site_url=${siteUrl}\n`)

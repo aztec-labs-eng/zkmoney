@@ -29,6 +29,8 @@ import {
 import {
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
+  REGISTRATION_FEE,
+  REGISTRATION_MIN,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_REGISTRATION_BENEFICIARY_ID,
   SERVICE_PORTS,
@@ -45,6 +47,8 @@ import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
   MockV3AggregatorAbi,
+  MockCurve3PoolAbi,
+  MockCurve3PoolBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
   MockV3AggregatorBytecode,
@@ -53,7 +57,8 @@ import {
   PoolContract,
   RegistrationControllerAbi,
   EntryPointAbi,
-  deployDepositFeeStore,
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
   deployEntryPoint,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -62,6 +67,7 @@ import {
   deployOxidePaymaster,
   deployOxidePortal,
   deployPool,
+  deploySIPAImplementations,
   deployNamePortal,
   deployNameRegistryStack,
   deployRegistrationController,
@@ -103,6 +109,21 @@ const DEFAULT_PAYMASTER_SIGNER_KEY =
 const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
 /** Stand-in FPC funder seeded as fee beneficiary 1: anvil account 1, unused by any other sandbox role. */
 const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+
+/** The relayer's cut each registration sweep pays, pinned as an immutable on the RegistrationSIPA. */
+const registrationSweepFee = () =>
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(REGISTRATION_SWEEP_FEE)))
+
+/**
+ * The registration schedule. The RegistrationController takes it as immutables, the account service
+ * signs the same figures into every SignedTerms grant, and the wallet funds the sum of the two, so
+ * one source keeps the three in step. The fee must clear `registrationSweepFee()`, or
+ * `RegistrationController._checkPayment` reverts every sweep.
+ */
+const registrationScheduleMin = () =>
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", String(REGISTRATION_MIN)))
+const registrationScheduleFee = () =>
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", String(REGISTRATION_FEE)))
 const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
@@ -140,7 +161,6 @@ const REQUIRED: RequiredSpec[] = [
   { env: "OXIDE_SANDBOX_ACCOUNT_FACTORY", field: "accountFactory", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_PAYMASTER", field: "paymaster", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_SIPA_FACTORY", field: "sipaFactory", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_DEPOSIT_FEE_STORE", field: "depositFeeStore", pattern: L1_ADDRESS },
   {
     env: "OXIDE_SANDBOX_RESOLVER_PROOF_VERIFIER",
     field: "resolverProofVerifier",
@@ -331,6 +351,14 @@ export async function ensureResolverL2AccountDeployed(aztecNodeUrl: string): Pro
   }
 }
 
+/** The spec for one env var. By name, not index: this file is in no typecheck program, so an
+ *  index literal left over from a dropped entry would read the wrong variable in silence. */
+function spec(envName: string): RequiredSpec {
+  const found = REQUIRED.find((entry) => entry.env === envName)
+  if (!found) throw new Error(`no REQUIRED spec for ${envName}`)
+  return found
+}
+
 function envOutputs(): OxideSandboxOutputs {
   return {
     token: required(REQUIRED[0]),
@@ -338,7 +366,6 @@ function envOutputs(): OxideSandboxOutputs {
     accountFactory: required(REQUIRED[2]),
     paymaster: required(REQUIRED[3]),
     sipaFactory: required(REQUIRED[4]),
-    depositFeeStore: required(REQUIRED[5]),
     resolverProofVerifier: required(REQUIRED[6]),
     portal: required(REQUIRED[7]),
     pool: required(REQUIRED[8]),
@@ -354,7 +381,7 @@ function envOutputs(): OxideSandboxOutputs {
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
-    nitroValidator: requiredNonZero(REQUIRED[13]),
+    nitroValidator: requiredNonZero(spec("OXIDE_SANDBOX_NITRO_VALIDATOR")),
     frozenNotesRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VERIFIER"),
     frozenDepositRefundVerifier: optionalAddress("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VERIFIER"),
     unprocessedDepositRefundVerifier: optionalAddress(
@@ -417,6 +444,8 @@ async function etchRelayerPriceFeed(
 // Mock output per 1e18 DAI in: 0.99 tokens (off parity so a rate mixup shows in amounts) and
 // 1/3000 ETH (the price-feed stub's $3,000).
 const SWAP_STABLE_RATE = 99n * 10n ** 16n
+/** The escrow's ETH/USD feed answer, 8-decimal Chainlink scale — the $3,000 SWAP_ETH_RATE assumes. */
+const SWAP_ETH_USD_PRICE = 3000_00000000n
 const SWAP_ETH_RATE = 10n ** 18n / 3000n
 const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
 // Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route
@@ -454,18 +483,54 @@ async function deploySwapOnWithdrawStack(
     [],
   )
   const router = routerAddress.toString() as Address
+  // The stable routes settle through Curve rather than the router, and the escrow prices its ETH
+  // route off a feed, so both are part of the address the escrow commits to.
+  const { address: threePoolAddress } = await deployL1Contract(
+    client,
+    MockCurve3PoolAbi,
+    MockCurve3PoolBytecode,
+    [],
+  )
+  const threePool = threePoolAddress.toString() as Address
+  const { address: ethUsdFeedAddress } = await deployL1Contract(
+    client,
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [8, SWAP_ETH_USD_PRICE],
+  )
+  const ethUsdFeed = ethUsdFeedAddress.toString() as Address
 
   const waitFor = async (hash: Hex) => {
     const receipt = await publicClient.waitForTransactionReceipt({ hash })
     if (receipt.status !== "success") throw new Error(`swap stack setup tx ${hash} reverted`)
   }
   for (const token of [usdc, usdt]) {
+    for (const holder of [router, threePool]) {
+      await waitFor(
+        await client.writeContract({
+          address: token,
+          abi: TestERC20Abi,
+          functionName: "mint",
+          args: [holder, SWAP_ROUTER_TOKEN_LIQUIDITY],
+        }),
+      )
+    }
+  }
+  await waitFor(
+    await client.writeContract({
+      address: threePool,
+      abi: MockCurve3PoolAbi,
+      functionName: "setCoins",
+      args: [dai, usdc, usdt],
+    }),
+  )
+  for (const tokenOut of [usdc, usdt]) {
     await waitFor(
       await client.writeContract({
-        address: token,
-        abi: TestERC20Abi,
-        functionName: "mint",
-        args: [router, SWAP_ROUTER_TOKEN_LIQUIDITY],
+        address: threePool,
+        abi: MockCurve3PoolAbi,
+        functionName: "setRate",
+        args: [tokenOut, SWAP_STABLE_RATE],
       }),
     )
   }
@@ -489,7 +554,7 @@ async function deploySwapOnWithdrawStack(
   return await deploySwapEscrowFactory(
     client,
     publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
-    { dai, usdc, usdt, weth, router },
+    { dai, usdc, usdt, weth, router, threePool, ethUsdFeed },
   )
 }
 
@@ -540,7 +605,6 @@ export async function ensureSandboxResolver(params: {
   l1RpcUrl: string
   accountMetadataRegistry: Address
   pool: Address
-  depositFeeStore: Address
   resolverGatewayUrl: string
   /**
    * The registry is shared across bands (adopted). The existing resolver record is the v4 band's,
@@ -568,7 +632,6 @@ export async function ensureSandboxResolver(params: {
     l2Address,
     url: params.resolverGatewayUrl,
     oxidePortal: params.pool,
-    depositFeeStore: params.depositFeeStore,
   }
   // The record is keyed by msg.sender and written as a whole struct, so there is no enumeration to
   // check membership against: an unwritten record reads back with an empty url.
@@ -581,26 +644,23 @@ export async function ensureSandboxResolver(params: {
     const matches =
       existing.url === desired.url &&
       sameAddress(existing.oxidePortal, desired.oxidePortal) &&
-      sameAddress(existing.depositFeeStore, desired.depositFeeStore) &&
       existing.l2Address.toLowerCase() === l2Address.toLowerCase()
     if (matches) {
       console.log(`Sandbox resolver-operator record already registered for ${account.address}.`)
       return
     }
     const staticFieldsMatch =
-      existing.url === desired.url &&
-      sameAddress(existing.oxidePortal, desired.oxidePortal) &&
-      sameAddress(existing.depositFeeStore, desired.depositFeeStore)
+      existing.url === desired.url && sameAddress(existing.oxidePortal, desired.oxidePortal)
     if (!staticFieldsMatch && !params.adoptingShared) {
       throw new Error(
         `Sandbox resolver-operator record for ${account.address} already exists but does not match the manifest ` +
-          `(url=${existing.url}, portal=${existing.oxidePortal}, feeStore=${existing.depositFeeStore}). ` +
+          `(url=${existing.url}, portal=${existing.oxidePortal}). ` +
           "Restart the sandbox or use a fresh L1_PRIVATE_KEY before regenerating sandbox.json.",
       )
     }
     // Shared registry (adopt path): re-point the operator at this band's portal + gateway URL. The
     // portal is the SIPA-derivation input; the URL must match the manifest or
-    // selectManifestResolverOperator fails closed (portal/feeStore can match and still throw).
+    // selectManifestResolverOperator fails closed (the portal can match and still throw).
     console.log(`Re-pointing shared resolver-operator record for ${account.address}...`)
   } else {
     console.log(`Registering sandbox resolver-operator record for ${account.address}...`)
@@ -740,12 +800,17 @@ async function deploySharedContracts(c: {
   const token = tokenReceipt.contractAddress
   if (!token) throw new Error("TestERC20 deployment returned no contract address")
   // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
-  // adds the real FPC funder later via addBeneficiary. Min/fee default to 0 so sandbox registration is
-  // never floor-blocked; override with OXIDE_SANDBOX_REGISTRATION_{MIN,FEE}.
+  // adds the real FPC funder later via addBeneficiary.
   const domainOwner = privateKeyToAccount(c.domainOwnerKey)
   const domainOwnerAddress = domainOwner.address
-  const registrationMin = BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"))
-  const registrationFee = BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"))
+  const registrationMin = registrationScheduleMin()
+  const registrationFee = registrationScheduleFee()
+  if (registrationFee < registrationSweepFee()) {
+    throw new Error(
+      `registration schedule fee ${registrationFee} is below the registration sweep fee ${registrationSweepFee()}; ` +
+        "every registration sweep would revert with RegistrationController__FeeBelowRelayerFee",
+    )
+  }
   const {
     nameRegistry: registry,
     accountMetadataRegistry,
@@ -785,7 +850,6 @@ async function deploySharedContracts(c: {
     transport: http(c.l1RpcUrl),
   })
   await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
-  const depositFeeStore = await deployDepositFeeStore(extendedClient)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
   return {
     token,
@@ -795,7 +859,6 @@ async function deploySharedContracts(c: {
     paymaster,
     sipaFactory,
     sipaResolver,
-    depositFeeStore: depositFeeStore.toString(),
     resolverProofVerifier: verifier,
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
@@ -929,14 +992,27 @@ export async function deployLocalOxideSandbox(params: {
   const token = shared.token
 
   console.log("Deploying L1 token/portal/pool stack (per-generation)...")
-  // The Pool binds the NameRegistry immutably as the sole issuer of SIPAs it will admit
-  // deposits from, so the shared set must already exist here (it does — adopted or deployed above).
+  // The Pool binds the NameRegistry immutably, so the shared set must already exist here (it does —
+  // adopted or deployed above). It does not gate its callers: an ungated pool extracts nothing, and
+  // the portal's deposit entrypoint is permissionless anyway.
   const pool = await deployPool(
     extendedClient,
     EthAddress.fromString(l1.rollupAddress.toString()),
     owner,
     EthAddress.fromString(shared.registry),
   )
+  // The pool is a constructor immutable on each SIPA implementation rather than a caller-chosen
+  // deploy arg, so the implementations are per-generation: they can only be built once this
+  // generation's pool exists. `bless` admits them to the shared factory, which then serves each
+  // under its rollup version. Each implementation also pins its own sweep fee — the registration
+  // one registers a name on the way through, so it charges more than a plain deposit.
+  const { depositSIPAImplementation, registrationSIPAImplementation } =
+    await deploySIPAImplementations(walletClient, publicClient, {
+      sipaFactory: shared.sipaFactory as Address,
+      depositPool: pool.toString() as Address,
+      depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
+      registrationFee: registrationSweepFee(),
+    })
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
@@ -980,6 +1056,7 @@ export async function deployLocalOxideSandbox(params: {
     owner,
     portalContract.address,
     priceFeed,
+    EthAddress.fromString(shared.sipaFactory),
   )
   const withdrawalSubsidyManager = await deployWithdrawalSubsidyManager(
     extendedClient,
@@ -1037,7 +1114,6 @@ export async function deployLocalOxideSandbox(params: {
     paymaster: shared.paymaster,
     sipaFactory: shared.sipaFactory,
     sipaResolver: shared.sipaResolver,
-    depositFeeStore: shared.depositFeeStore,
     resolverProofVerifier: shared.resolverProofVerifier,
     zkTranscriptLib: shared.zkTranscriptLib,
     registrationController: shared.registrationController,
@@ -1049,6 +1125,8 @@ export async function deployLocalOxideSandbox(params: {
     unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifier.toString(),
     portal: portalContract.address.toString(),
     pool: pool.toString(),
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),
@@ -1061,8 +1139,7 @@ export async function deployLocalOxideSandbox(params: {
   }
 }
 
-const SANDBOX_CLAIM_FPC_SALT =
-  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
+const SANDBOX_CLAIM_FPC_SALT = "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
 
 /** The ClaimFPC counterfactual oxide's funder would pay: the sandbox publishes the pair itself. */
 async function sandboxClaimFpcPin(): Promise<{
@@ -1154,7 +1231,6 @@ is already set, it skips deployment and only writes config from those supplied a
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
     pool: outputs.pool as Address,
-    depositFeeStore: outputs.depositFeeStore as Address,
     resolverGatewayUrl,
     adoptingShared: Boolean(adoptShared),
   })
@@ -1200,8 +1276,8 @@ is already set, it skips deployment and only writes config from those supplied a
           // quote the same min/fee the controller was deployed with.
           registrationTerms: outputs.registrationController
             ? {
-                min: env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"),
-                fee: env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"),
+                min: String(registrationScheduleMin()),
+                fee: String(registrationScheduleFee()),
               }
             : undefined,
         }),

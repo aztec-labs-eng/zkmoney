@@ -1,0 +1,256 @@
+name: Deploy Launch Campaign Preview
+
+# Publishes a PR's static launch-campaign bundle to the staging preview distribution. This
+# workflow runs from the default branch over workflow_run, holds the staging AWS role, and never
+# checks out the PR head. CI — Launch Campaign Preview is the untrusted half: it executes PR code
+# without deploy credentials and supplies only the dist/ artifact consumed here.
+
+on:
+  workflow_run:
+    workflows: ["CI — Launch Campaign Preview"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+  deployments: write
+
+
+env:
+  PKG_DIR: packages/launch-campaign-web
+  PKG_NAME: "@obsidion/launch-campaign-web"
+  DISPLAY_NAME: Launch campaign
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+      preview_mode: ${{ steps.decide.outputs.preview_mode }}
+      paired_wallet_url: ${{ steps.decide.outputs.paired_wallet_url }}
+      pr_number: ${{ steps.decide.outputs.pr_number }}
+      head_sha: ${{ steps.decide.outputs.head_sha }}
+      trusted_ref: ${{ steps.decide.outputs.trusted_ref }}
+      run_id: ${{ steps.decide.outputs.run_id }}
+    environment: Preview
+    steps:
+      - name: Decide and authorize
+        id: decide
+        uses: actions/github-script@v7
+        env:
+          WALLET_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+        with:
+          script: |
+            const out = (key, value) => core.setOutput(key, value);
+            const skip = (message) => core.info('Not deploying: ' + message);
+            out('deploy', 'false');
+
+            const run = context.payload.workflow_run;
+            if (run.conclusion !== 'success') return skip('the build run concluded ' + run.conclusion);
+            if (run.event !== 'pull_request') return skip('build run event ' + run.event + ' does not deploy');
+            out('run_id', String(run.id));
+
+            let pr = (run.pull_requests || [])[0];
+            if (!pr) {
+              const response = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                commit_sha: run.head_sha,
+              });
+              pr = response.data.find((candidate) => candidate.state === 'open');
+            }
+            if (!pr) return skip('no open PR for this build run');
+
+            const response = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+            });
+            const full = response.data;
+            if (full.state !== 'open') return skip('PR #' + pr.number + ' is no longer open');
+            if (full.head.repo.full_name !== context.repo.owner + '/' + context.repo.repo) {
+              return skip('PR #' + pr.number + ' is from a fork');
+            }
+            if (full.base.repo.full_name !== context.repo.owner + '/' + context.repo.repo ||
+                (full.base.ref !== 'next' && !full.base.ref.startsWith('feature/'))) {
+              return skip('PR #' + pr.number + ' targets disallowed base ' + full.base.label);
+            }
+            const labels = (full.labels || []).map((label) => label.name);
+            if (!labels.includes('preview-full') && !labels.includes('preview-campaign')) {
+              return skip('PR #' + pr.number + ' no longer requests a campaign preview');
+            }
+            if (full.head.sha !== run.head_sha) {
+              return skip(
+                'build run is stale — it built ' + run.head_sha.slice(0, 7) +
+                ', PR #' + pr.number + ' is now at ' + full.head.sha.slice(0, 7),
+              );
+            }
+
+            const paired = labels.includes('preview-full');
+            out('preview_mode', paired ? 'full' : 'standalone');
+            if (paired) {
+              const zone = process.env.WALLET_HOST_ZONE;
+              if (!zone || zone.startsWith('REPLACE_ME_')) {
+                return core.setFailed('WEB_WALLET_PREVIEW_HOST_ZONE is unset');
+              }
+              out('paired_wallet_url', `https://wallet-pr-${pr.number}.${zone}`);
+            }
+
+            out('pr_number', String(pr.number));
+            out('head_sha', run.head_sha);
+            out('trusted_ref', full.base.sha);
+            out('deploy', 'true');
+
+  publish:
+    needs: gate
+    if: needs.gate.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+      pull-requests: write
+      deployments: write
+    environment:
+      name: launch-campaign-staging
+      url: ${{ steps.publish.outputs.site_url }}
+    concurrency:
+      group: launch-campaign-preview-${{ needs.gate.outputs.pr_number }}
+      cancel-in-progress: true
+    env:
+      HANDLE: pr-${{ needs.gate.outputs.pr_number }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+    steps:
+      - name: Check the staging preview host is provisioned
+        run:
+          '[ -n "$AWS_DEPLOY_ROLE_ARN" ] || { echo "::error::launch-campaign-staging has no
+          AWS_DEPLOY_ROLE_ARN"; exit 1; }'
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.trusted_ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download the PR bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: launch-campaign-preview-dist
+          path: ${{ env.PKG_DIR }}/dist
+          run-id: ${{ needs.gate.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Export the staging build variables
+        env:
+          ENV_VARS: ${{ toJSON(vars) }}
+        run: |
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | .key' | sed 's/^/  /'
+
+      - name: Assert the artifact was built for staging
+        env:
+          PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
+          PAIRED_WALLET_URL: ${{ needs.gate.outputs.paired_wallet_url }}
+        run: |
+          [ "$(cat "$PKG_DIR/dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
+          rm "$PKG_DIR/dist/preview-mode.txt"
+          if [ "$PREVIEW_MODE" = "full" ]; then
+            VITE_WALLET_URL="$PAIRED_WALLET_URL"
+          fi
+          baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the preview bundle"; exit 1; }; }
+          [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on launch-campaign-staging"; exit 1; }
+          [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on launch-campaign-staging"; exit 1; }
+          [ -n "${VITE_PASSKEY_RP_ID:-}" ] || { echo "::error::VITE_PASSKEY_RP_ID is not set on launch-campaign-staging"; exit 1; }
+          [ -n "${VITE_ENS_DOMAIN:-}" ] || { echo "::error::VITE_ENS_DOMAIN is not set on launch-campaign-staging"; exit 1; }
+          baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
+          baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
+          baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+
+      - name: Assume the staging deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Publish the preview prefix
+        id: publish
+        run: pnpm --filter "$PKG_NAME" publish:frontend staging --preview "$HANDLE"
+
+      - name: Record GitHub deployment
+        uses: actions/github-script@v7
+        env:
+          HEAD_SHA: ${{ needs.gate.outputs.head_sha }}
+          SITE_URL: ${{ steps.publish.outputs.site_url }}
+        with:
+          script: |
+            const response = await github.rest.repos.createDeployment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: process.env.HEAD_SHA,
+              environment: 'Preview - launch-campaign-web',
+              auto_merge: false,
+              required_contexts: [],
+              transient_environment: true,
+              production_environment: false,
+            });
+            await github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: response.data.id,
+              state: 'success',
+              environment_url: process.env.SITE_URL,
+              log_url: context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo +
+                '/actions/runs/' + context.runId,
+              auto_inactive: false,
+            });
+
+      - name: Report preview on PR
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.gate.outputs.head_sha }}
+          SITE_URL: ${{ steps.publish.outputs.site_url }}
+        with:
+          script: |
+            const marker = '<!-- launch-campaign-preview -->';
+            const body = marker + '\n🚀 **' + process.env.DISPLAY_NAME + ' preview:** ' +
+              process.env.SITE_URL + '\n\nBuilt from ' + process.env.HEAD_SHA.slice(0, 7) +
+              '. Front end only; it uses the deployed staging backend.';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: Number(process.env.PR_NUMBER),
+              per_page: 100,
+            });
+            const previous = comments.find((comment) =>
+              comment.user.type === 'Bot' && comment.body && comment.body.includes(marker),
+            );
+            if (previous) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: previous.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: Number(process.env.PR_NUMBER),
+                body,
+              });
+            }
