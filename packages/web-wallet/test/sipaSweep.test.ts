@@ -90,6 +90,7 @@ const tuple = {
   version: "t",
   gitSha: "0".repeat(40),
   timestamp: new Date(0).toISOString(),
+  deployedAt: new Date(0).toISOString(),
   portal: `0x${"cc".repeat(20)}`,
   token: TUPLE_TOKEN,
   l2Token: `0x${"dd".repeat(32)}`,

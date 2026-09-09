@@ -128,6 +128,11 @@ export interface OxideEnvTuple {
    * guard (an older tuple is never applied over a newer one).
    */
   timestamp: string
+  /**
+   * The entry's `deployedAt` — when this deployment came into existence. Republishing advances
+   * `timestamp` and leaves this alone, so an L1 scan for the deployment starts here.
+   */
+  deployedAt: string
   /** L1 TEE portal address (20-byte hex). */
   portal: string
   /** L1 chain id as a decimal string. */

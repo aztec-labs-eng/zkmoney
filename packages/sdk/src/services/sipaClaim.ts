@@ -35,6 +35,7 @@ import {
 } from "@oxide/l1-contracts"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import { chunkedContractEvents } from "./l1Logs.js"
 import { joinIntentHash } from "./sipaIntents.js"
 
 /** Matches aztec.nr `view_notes`' per-call cap (mirrors oxide-client). */
@@ -136,6 +137,23 @@ export async function fetchSipaNotes(
   return notes
 }
 
+/** Cap on the backward sweep scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
+const SWEEP_MAX_LOOKBACK_BLOCKS = 50_000n
+
+/** The sweep and funding readers' window: the caller's range, else the finite look-back. */
+async function sweepScanWindow(
+  publicClient: PublicClient,
+  fromBlock?: bigint,
+  toBlock?: bigint,
+): Promise<{ from: bigint; to: bigint }> {
+  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
+  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
+  // silently excludes the newest logs — a caller that sweeps and then reads sees nothing at all.
+  const to = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
+  const from = fromBlock ?? (to > SWEEP_MAX_LOOKBACK_BLOCKS ? to - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
+  return { from, to }
+}
+
 /** A SIPA `Sweep(index, amount)` event plus the tx that emitted it. */
 export interface SipaSweepEvent {
   /** L1→L2 inbox leaf index — the claim's `inbox_index`. */
@@ -146,39 +164,6 @@ export interface SipaSweepEvent {
   blockNumber: bigint
   /** The deploy-and-sweep tx; its receipt carries the portal `Deposit` event. */
   txHash: Hex
-}
-
-/** Cap on the backward scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
-const SWEEP_MAX_LOOKBACK_BLOCKS = 50_000n
-/** Per-`getLogs` chunk. 10k is the ceiling public RPCs converge on; over it they reject outright. */
-const SWEEP_LOG_RANGE_BLOCKS = 10_000n
-
-/** Bounded, chunked `getContractEvents` — the shared scan shape of the sweep and funding reads. */
-async function chunkedContractEvents(
-  publicClient: PublicClient,
-  request: { address: Address; abi: unknown; eventName: string; args?: unknown },
-  fromBlock?: bigint,
-  toBlock?: bigint,
-): Promise<unknown[]> {
-  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
-  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
-  // silently excludes the newest logs — a caller that sweeps and then reads sees nothing at all.
-  const head = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
-  const start =
-    fromBlock ?? (head > SWEEP_MAX_LOOKBACK_BLOCKS ? head - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
-
-  const logs: unknown[] = []
-  for (let from = start; from <= head; from += SWEEP_LOG_RANGE_BLOCKS) {
-    const chunkEnd = from + SWEEP_LOG_RANGE_BLOCKS - 1n
-    logs.push(
-      ...((await publicClient.getContractEvents({
-        ...request,
-        fromBlock: from,
-        toBlock: chunkEnd < head ? chunkEnd : head,
-      } as never)) as unknown[]),
-    )
-  }
-  return logs
 }
 
 /**
@@ -199,11 +184,12 @@ export async function readSweepEvents(
   fromBlock?: bigint,
   toBlock?: bigint,
 ): Promise<SipaSweepEvent[]> {
+  const window = await sweepScanWindow(publicClient, fromBlock, toBlock)
   const logs = await chunkedContractEvents(
     publicClient,
     { address: sipa, abi: SIPAAbi, eventName: "Sweep" },
-    fromBlock,
-    toBlock,
+    window.from,
+    window.to,
   )
 
   return logs.map((log) => {
@@ -232,11 +218,12 @@ export async function readRecoveredEvents(
   fromBlock?: bigint,
   toBlock?: bigint,
 ): Promise<SipaRecoveredEvent[]> {
+  const window = await sweepScanWindow(publicClient, fromBlock, toBlock)
   const logs = await chunkedContractEvents(
     publicClient,
     { address: sipa, abi: SIPAAbi, eventName: "Recovered" },
-    fromBlock,
-    toBlock,
+    window.from,
+    window.to,
   )
 
   return logs.map((log) => {
@@ -288,11 +275,12 @@ export async function readFundingTransfers(
   fromBlock?: bigint,
   toBlock?: bigint,
 ): Promise<SipaFundingTransfer[]> {
+  const window = await sweepScanWindow(publicClient, fromBlock, toBlock)
   const logs = await chunkedContractEvents(
     publicClient,
     { address: token, abi: erc20Abi, eventName: "Transfer", args: { to: sipa } },
-    fromBlock,
-    toBlock,
+    window.from,
+    window.to,
   )
 
   return logs.map((log) => {
