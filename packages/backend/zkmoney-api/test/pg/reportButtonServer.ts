@@ -22,7 +22,7 @@ export async function reportButtonServer() {
       return
     }
     captures.push(...req.body.batch)
-    res.json({ status: 1 })
+    res.json({ status: "Ok" })
   })
   const server = app.listen(0, "127.0.0.1")
   await new Promise<void>((resolve) => server.once("listening", resolve))

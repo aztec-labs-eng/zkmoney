@@ -1,5 +1,8 @@
 import { z } from "zod"
 import type { Pool } from "../db/pool.js"
+import { metricsEnvironment } from "./environment.js"
+
+export class BackfillUsageError extends Error {}
 
 export const backfillOptionsSchema = z
   .object({
@@ -31,14 +34,36 @@ export function parseBackfillArgs(argv: string[]): BackfillOptions {
     if (arg === "--") continue
     const key =
       arg === "--apply" ? "apply" : arg === "--classify-legacy" ? "classifyLegacy" : names[arg]
-    if (!key || key in values) throw new Error(`Unknown or repeated argument: ${arg}`)
+    if (!key || key in values) throw new BackfillUsageError(`Unknown or repeated argument: ${arg}`)
     values[key] = key === "apply" || key === "classifyLegacy" ? true : argv[++i]
     if (key === "limit") values[key] = Number(values[key])
   }
   return backfillOptionsSchema.parse(values)
 }
 
-/** Enqueue a bounded page. Previously attempted exports keep their payload, identity and retry schedule. */
+export function backfillTier(environment: BackfillOptions["environment"], env = process.env) {
+  const tier = env.OBSIDION_TIER
+  if (tier !== "dev" && tier !== "staging" && tier !== "prod") {
+    throw new BackfillUsageError("Set OBSIDION_TIER explicitly to dev, staging, or prod")
+  }
+  if (metricsEnvironment(env) !== environment) {
+    throw new BackfillUsageError("OBSIDION_TIER must match --env; production requires prod")
+  }
+  return tier
+}
+
+/** Usage errors are safe to print; infrastructure failures expose only their error code. */
+export function backfillErrorMessage(error: unknown): string {
+  if (error instanceof z.ZodError || error instanceof BackfillUsageError) return error.message
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined
+  const suffix = typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? ` (${code})` : ""
+  return `Error-report backfill failed${suffix}; verify tier credentials and migration 008`
+}
+
+/**
+ * Mark unattempted rows in a bounded page as historical. Classified pending rows are already eligible
+ * for the live worker, so marking races with its next claim and does not bound delivery.
+ */
 export async function backfillErrorReports(pool: Pool, input: BackfillOptions) {
   const options = backfillOptionsSchema.parse(input)
   const client = await pool.connect()

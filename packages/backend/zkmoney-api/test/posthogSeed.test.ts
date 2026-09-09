@@ -57,6 +57,13 @@ describe("seed spec", () => {
           if (typeof obj.property === "string") props.push(obj.property)
           if (typeof obj.math_property === "string") props.push(obj.math_property)
           if (obj.operator === "exact" && typeof obj.key === "string") props.push(obj.key)
+          if (obj.kind === "HogQLQuery") {
+            for (const [, prop] of String(obj.query).matchAll(
+              /properties\.([a-zA-Z_][a-zA-Z_0-9]*)/g,
+            )) {
+              props.push(prop)
+            }
+          }
           for (const prop of props) {
             expect(KNOWN_PROPS.has(prop), `${insight.name}: ${prop}`).toBe(true)
           }
@@ -285,6 +292,17 @@ describe("error report dashboard", () => {
       expect(again.dashboardUrls).toEqual(first.dashboardUrls)
       expect(server.calls.every((c) => c.url.includes(`/projects/${projectId}/`))).toBe(true)
     }
+  })
+  it("plots deduplicated report counts by day", () => {
+    const insight = ERROR_REPORT_DASHBOARD.insights.find(
+      (item) => item.name === "Error reports per day",
+    )!
+    expect(insight.query).toMatchObject({
+      kind: "DataVisualizationNode",
+      display: "ActionsLineGraph",
+      chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
+    })
+    expect((insight.query.source as Json).query).toContain("count(distinct properties.report_id)")
   })
   it("applies dashboard filters and avoids counting delivery retries twice", () => {
     for (const insight of ERROR_REPORT_DASHBOARD.insights) {

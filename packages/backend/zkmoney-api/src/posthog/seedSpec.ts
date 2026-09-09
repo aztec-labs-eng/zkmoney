@@ -108,9 +108,14 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "paylink_funnel",
 ])
 
-/** Every event property a seeded panel may break down or filter on (FORWARDED_PROPS keys). */
+/** Event properties referenced by seeded analytics and error-report panels. */
 export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "report_id",
+  "platform",
+  "app_version",
+  "title",
+  "message",
+  "diagnostic_detail",
   "context",
   "error_category",
   "error_type",
@@ -238,9 +243,13 @@ const funnel = (
   },
 })
 
-const hogql = (query: string): Record<string, unknown> => ({
+const hogql = (query: string, dateFrom?: string): Record<string, unknown> => ({
   kind: "DataVisualizationNode",
-  source: { kind: "HogQLQuery", query: query.trim() },
+  source: {
+    kind: "HogQLQuery",
+    query: query.trim(),
+    ...(dateFrom ? { filters: { dateRange: { date_from: dateFrom, date_to: null } } } : {}),
+  },
 })
 
 const retention = (event: string): Record<string, unknown> => ({
@@ -298,14 +307,14 @@ order by timestamp desc, report_id desc limit 200`,
       description:
         "Unique submitted reports per day. Counts remain stable while PostHog merges delivery retries. Dashboard date and property filters apply.",
       query: {
-        kind: "DataTableNode",
-        source: {
-          kind: "HogQLQuery",
-          filters: { dateRange: { date_from: "-30d", date_to: null } },
-          query: `select toStartOfDay(timestamp) as day, count(distinct properties.report_id) as reports
+        display: "ActionsLineGraph",
+        chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
+        ...hogql(
+          `select toStartOfDay(timestamp) as day, count(distinct properties.report_id) as reports
 from events where event = 'error_reported' and {filters}
-group by day order by day desc`,
-        },
+group by day order by day`,
+          "-30d",
+        ),
       },
     },
     {

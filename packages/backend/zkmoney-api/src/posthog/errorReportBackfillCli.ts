@@ -1,19 +1,24 @@
 import "dotenv/config"
 import { loadSecretsIntoEnv } from "../../../src/secrets/index.js"
 import { createPool } from "../db/pool.js"
-import { metricsEnvironment } from "./environment.js"
-import { backfillErrorReports, parseBackfillArgs } from "./errorReportBackfill.js"
+import {
+  backfillErrorReports,
+  parseBackfillArgs,
+  backfillTier,
+  BackfillUsageError,
+  backfillErrorMessage,
+} from "./errorReportBackfill.js"
 
 async function main() {
   const options = parseBackfillArgs(process.argv.slice(2))
-  if (!process.env.OBSIDION_TIER || metricsEnvironment() !== options.environment) {
-    throw new Error("Set OBSIDION_TIER explicitly to match --env; production requires prod")
-  }
+  const tier = backfillTier(options.environment)
   await loadSecretsIntoEnv({
-    environment: process.env.OBSIDION_TIER as "dev" | "staging" | "prod",
+    environment: tier,
     service: "zkmoney-api",
     override: true,
   })
+  if (!process.env.DATABASE_URL)
+    throw new BackfillUsageError("DATABASE_URL is required (see .env.example)")
   const pool = createPool()
   try {
     console.log(options.environment, await backfillErrorReports(pool, options))
@@ -22,9 +27,7 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  console.error(
-    "Error-report backfill failed; verify arguments, tier credentials and migration 008",
-  )
+main().catch((error: unknown) => {
+  console.error(backfillErrorMessage(error))
   process.exitCode = 1
 })
