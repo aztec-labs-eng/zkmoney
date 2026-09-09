@@ -108,6 +108,8 @@ The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1
 
 `frontend.tf` and `invite.tf` host the campaign's static bundle. Staging serves the canonical `launch.staging.zk.money` and the scoped preview wildcard `*.launch.staging.zk.money` from AWS; dev serves the parallel `launch-aws.dev.zk.money` beside Vercel's `launch.dev.zk.money` until its own cutover.
 
+Prod defaults to `launch.zk.money`: applying this root creates its certificate, CloudFront alias and Route 53 A/AAAA aliases. An existing CNAME at that name must be removed before creating the aliases. Basic auth is required by default; populate the KeyValueStore keys below before expecting the site to serve. Set `site_domain=""` to provision without the custom hostname.
+
 ```text
 Route 53 -> CloudFront, site distribution (viewer-request function on every behavior)
   /api/*      -> the campaign API (api_domain, else the execute-api endpoint)
@@ -125,7 +127,7 @@ The API behaviors use `Managed-CachingDisabled` and `Managed-AllViewerExceptHost
 
 Static behaviors: `/assets/*` uses `Managed-CachingOptimized` (immutable hashed files); everything else uses a policy that honors the object's own `Cache-Control` and otherwise caches for at most a minute, so an upload that forgot its headers cannot pin a stale `index.html` for a day.
 
-Prod has no default hostnames; pass `site_domain` and `invite_domain` when bringing it up (`invite_domain` needs `site_domain`, `-var invite_domain=""` leaves it out). Invite links default to `invite-aws.<env>.zk.money`; generated links follow the API's `INVITE_LINK_BASE_URL` (unset on dev and staging, so they use the path flavor and the invite host is reachable by hand only). Cutting a remaining hostname over is the section below; the `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` spans both hosts.
+Prod defaults only `site_domain`, to `launch.zk.money`; `api_domain`, `cdn_domain`, and `invite_domain` remain unset. Pass any of those remaining hostnames when bringing prod up (`invite_domain` needs `site_domain`, and `-var site_domain=""` opts out of the site default). Invite links default to `invite-aws.<env>.zk.money` in dev and staging; generated links follow the API's `INVITE_LINK_BASE_URL` (unset on dev and staging, so they use the path flavor and the invite host is reachable by hand only). Cutting a remaining hostname over is the section below; the `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` spans both hosts.
 
 ### Differences from the Vercel host
 
