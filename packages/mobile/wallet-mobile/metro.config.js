@@ -154,8 +154,14 @@ config.resolver.blockList = exclusionList([
   // For sdk, block specific problematic packages
   ...["../../sdk/node_modules/@aztec", "../../sdk/dist"].map(createBlockRegex),
 
-  // Block node_modules and dist in contracts
-  ...["../../contracts/node_modules", "../../contracts/dist"].map(createBlockRegex),
+  // Block node_modules and dist in contracts, and the retired-version artifact store: Metro
+  // cannot code-split, so a stray import of `@obsidion/contracts/vendored` must fail the bundle
+  // rather than inline every vendored JSON into the binary.
+  ...[
+    "../../contracts/node_modules",
+    "../../contracts/dist",
+    "../../contracts/src/artifacts/vendored",
+  ].map(createBlockRegex),
 
   // Block node_modules and dist in core (use source via alias)
   ...["../../core/node_modules", "../../core/dist"].map(createBlockRegex),

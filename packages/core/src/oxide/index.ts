@@ -12,7 +12,7 @@
 // co-signed against.
 
 import { Network } from "../constants/index.js"
-import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
+import type { DeclaredContractVersion, OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
 /**
  * Storage key for the per-account XMTP binding in the OxideAccount KV store
@@ -86,6 +86,19 @@ function requireHttpUrl(value: unknown, field: string): string {
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
+}
+
+/** Keeps only the contracts that declare both ids; a malformed record drops that contract alone. */
+function declaredContracts(value: unknown): Record<string, DeclaredContractVersion> | undefined {
+  if (!isRecord(value)) return undefined
+  const out: Record<string, DeclaredContractVersion> = {}
+  for (const [name, decl] of Object.entries(value)) {
+    if (!isRecord(decl)) continue
+    const classId = optionalString(decl.classId)
+    const interfaceId = optionalString(decl.interfaceId)
+    if (classId && interfaceId) out[name] = { classId, interfaceId }
+  }
+  return out
 }
 
 export interface ExtractOxideEnvTupleOptions {
@@ -284,6 +297,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
+  const contracts = declaredContracts(entry.contracts)
+  if (contracts) tuple.contracts = contracts
   return { tuple: Object.freeze(tuple), timestampMs }
 }
 

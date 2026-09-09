@@ -9,9 +9,10 @@
  *   2. register the broadcast account as a discovery sender (v5:
  *      `registerTaggingSecretSource`; 4.3.0: `registerSender` — duck-typed),
  *   3. `pxe.registerContract(Publisher)` — instance from the node at the
- *      manifest's `l2SipaBroadcaster`, artifact bundled via
- *      `@obsidion/contracts` (class-id parity pinned by the drift sentinel
- *      test there).
+ *      manifest's `l2SipaBroadcaster`. The live tuple registers the artifact
+ *      bundled via `@obsidion/contracts` (class-id parity pinned by the drift
+ *      sentinel test there); a retired tuple registers the class it declares,
+ *      resolved by the caller into `broadcasterVersion`.
  *
  * Pure over injected collaborators (narrow PXE/node surfaces, viem client,
  * resolved tuple, network) so the sequence is testable without a PXE or RPC.
@@ -25,10 +26,13 @@ import type { PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   Network,
+  fetchSipaResolverOperator,
   fetchSipaResolverOperators,
+  registerVendoredInstance,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
+  type SupportedContractVersion,
 } from "@obsidion/sdk"
 import { getGenerationSipaBroadcasterArtifact } from "./generationSipaBroadcasterArtifact"
 import { canonicalGenerationStack } from "src/core"
@@ -63,6 +67,20 @@ export interface SipaDiscoverySetup {
   broadcaster: AztecAddress
 }
 
+/** The chain runs a different class than the deployment declares — unsupported, never retryable. */
+export class BroadcasterClassMismatchError extends Error {
+  constructor(
+    public readonly address: string,
+    public readonly declaredClassId: string,
+    public readonly onChainClassId: string,
+  ) {
+    super(
+      `SIPABroadcaster at ${address} runs class ${onChainClassId}, not the declared ${declaredClassId}`,
+    )
+    this.name = "BroadcasterClassMismatchError"
+  }
+}
+
 /**
  * Wire SIPA note discovery into the PXE against the resolved oxide env tuple.
  * Idempotent: `registerSender` / `registerContract` are PXE upserts, so
@@ -80,6 +98,12 @@ export async function setupSipaDiscovery(deps: {
    * unchanged. Pass the live tuple when `tuple` is a retired one.
    */
   resolverFallbackTuple?: OxideEnvTuple
+  /**
+   * The broadcaster version the tuple declares, resolved by the caller. Registers that class's
+   * artifact and refuses an instance running another class. Absent for the live tuple, which
+   * registers this build's own artifact.
+   */
+  broadcasterVersion?: SupportedContractVersion
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
   const { accountMetadataRegistry, pool, l2SipaBroadcaster } = tuple
@@ -93,15 +117,15 @@ export async function setupSipaDiscovery(deps: {
 
   // sdk's reads are typed against @aztec/viem; a plain-viem client is
   // runtime-identical but nominally distinct to tsc — bridge at the call boundary.
-  const records = await fetchSipaResolverOperators(
-    publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0],
-    accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
-  )
+  const l1 = publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0]
+  const asRegistry = (address: string) =>
+    address as Parameters<typeof fetchSipaResolverOperators>[1]
+  const records = await fetchSipaResolverOperators(l1, asRegistry(accountMetadataRegistry))
   // updateResolverOperator is permissionless, so match the gateway URL too and apply the
   // shared per-network anti-squatter policy — a squatter can copy every record
   // field except the owner key (testnet prefers the known operator; mainnet
   // fails closed on ambiguity).
-  const select = (t: OxideEnvTuple) =>
+  const select = (records: SipaResolverOperatorRecord[], t: OxideEnvTuple) =>
     selectManifestResolverOperator(records, {
       pool: t.pool!,
       resolverGatewayUrl: t.resolverGatewayUrl,
@@ -109,10 +133,29 @@ export async function setupSipaDiscovery(deps: {
     })
   let resolver: SipaResolverOperatorRecord
   try {
-    resolver = select(tuple)
+    resolver = select(records, tuple)
   } catch (error) {
-    if (!deps.resolverFallbackTuple) throw error
-    resolver = select(deps.resolverFallbackTuple)
+    const live = deps.resolverFallbackTuple
+    if (!live?.accountMetadataRegistry) throw error
+    // A retired registry may predate the pinned ABI's event signature, so its operator cannot be
+    // enumerated there, and a shared registry re-pointed at the live pool no longer matches the
+    // retired one. Pick the operator on the live registry and read that owner's record on the
+    // retired registry: its l2Address is the sender that broadcast the retired notes.
+    const sameRegistry =
+      live.accountMetadataRegistry.toLowerCase() === accountMetadataRegistry.toLowerCase()
+    const liveResolver = select(
+      sameRegistry
+        ? records
+        : await fetchSipaResolverOperators(l1, asRegistry(live.accountMetadataRegistry)),
+      live,
+    )
+    resolver = sameRegistry
+      ? liveResolver
+      : (await fetchSipaResolverOperator(
+          l1,
+          asRegistry(accountMetadataRegistry),
+          liveResolver.owner,
+        )) ?? liveResolver
   }
   // Duck-typed like registerContractInPXE: the v5 PXE registers senders via
   // registerTaggingSecretSource; the 4.3.0 PXE via registerSender.
@@ -128,6 +171,24 @@ export async function setupSipaDiscovery(deps: {
   }
 
   const broadcaster = AztecAddress.fromStringUnsafe(l2SipaBroadcaster)
+  if (deps.broadcasterVersion) {
+    const registered = await registerVendoredInstance(
+      { pxe: pxe as never, node },
+      broadcaster,
+      deps.broadcasterVersion,
+    )
+    if (!registered.ok) {
+      if (registered.reason === "not-deployed") {
+        throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
+      }
+      throw new BroadcasterClassMismatchError(
+        l2SipaBroadcaster,
+        deps.broadcasterVersion.classId,
+        registered.onChainClassId,
+      )
+    }
+    return { resolver, broadcaster }
+  }
   const instance = await node.getContract(broadcaster)
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)

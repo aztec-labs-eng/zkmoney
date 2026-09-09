@@ -10,6 +10,7 @@ import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 import { EMAIL_LEN } from "../../email/utils.js"
+import { INTERFACE_ID_PATTERN } from "@obsidion/core/constants"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture).
@@ -26,6 +27,8 @@ const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
 const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
 const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
 const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
+const KEY_ESCROW_INTERFACE = 11 // escrow interface id the address derives from; absent on older links
+const INTERFACE_ID_MAX_BYTES = 32
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -108,6 +111,10 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   if (params.escrowTagSecret) {
     m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
   }
+  if (params.escrowInterfaceId) {
+    if (!INTERFACE_ID_PATTERN.test(params.escrowInterfaceId)) throw new Error("escrowInterfaceId")
+    m.set(KEY_ESCROW_INTERFACE, params.escrowInterfaceId)
+  }
 
   const cbor = cborEncode(m)
   return toBase64Url(Buffer.from(cbor).toString("base64"))
@@ -179,6 +186,19 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       escrowTagSecret = Point.fromBuffer(Buffer.from(escrowTagSecretBytes))
     }
 
+    let escrowInterfaceId: string | undefined
+    const escrowInterfaceVal = m.get(KEY_ESCROW_INTERFACE)
+    if (escrowInterfaceVal !== undefined) {
+      if (
+        typeof escrowInterfaceVal !== "string" ||
+        Buffer.byteLength(escrowInterfaceVal, "utf8") > INTERFACE_ID_MAX_BYTES ||
+        !INTERFACE_ID_PATTERN.test(escrowInterfaceVal)
+      ) {
+        throw new Error("escrowInterfaceId")
+      }
+      escrowInterfaceId = escrowInterfaceVal
+    }
+
     return {
       secret,
       initHash,
@@ -189,6 +209,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       email,
       taggingPublicKey,
       escrowTagSecret,
+      escrowInterfaceId,
     }
   } catch {
     throw new Error("Invalid paylink link")

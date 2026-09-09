@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { INTERFACE_ID_PATTERN } from "@obsidion/core/constants"
 
 /**
  * One document per profile at `profiles/<profileId>.json`; the id names the tier + rollup
@@ -51,10 +52,16 @@ const l1ContractEntry = z.strictObject({
   address: l1Address,
 })
 
+/** Shared interface-id vocabulary; core's CURRENT_INTERFACE_IDS names what a build implements. */
+const interfaceId = z
+  .string()
+  .regex(INTERFACE_ID_PATTERN, "interfaceId: lowercase words joined by single dashes")
+
 const l2ContractEntry = z.strictObject({
   address: field32.optional(),
   classId: field32,
-  meta: z.record(z.string(), z.unknown()).optional(),
+  /** `interfaceId` is the one key every consumer reads the same way; the rest stays opaque. */
+  meta: z.looseObject({ interfaceId: interfaceId.optional() }).optional(),
 })
 
 const contractEntry = z.union([l1ContractEntry, l2ContractEntry])

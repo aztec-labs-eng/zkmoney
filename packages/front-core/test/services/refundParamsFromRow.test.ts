@@ -63,6 +63,14 @@ describe("refundParamsFromRow", () => {
     expect(params!.taggingSecret!.toString()).toBe(taggingSecret.toString())
   })
 
+  it("carries the stored link's escrow interface id, so a refund derives the escrow it was made with", async () => {
+    vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue(
+      decodedParams({ escrowInterfaceId: "paylink-direct-v2" }),
+    )
+    const row = baseRow({ paylink: "https://x/#frag", taggingSecret: Fr.random().toString() })
+    expect((await refundParamsFromRow(row))!.escrowInterfaceId).toBe("paylink-direct-v2")
+  })
+
   it("returns null when taggingSecret is missing (legacy row) without decoding", async () => {
     const spy = vi.spyOn(PaylinkService, "parsePaylinkUrl")
     const row = baseRow({ paylink: "https://x/#frag", taggingSecret: undefined })

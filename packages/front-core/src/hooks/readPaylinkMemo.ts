@@ -17,6 +17,8 @@ export async function readPaylinkMemo(
       params.secret,
       params.initHash,
       params.taggingPublicKey,
+      undefined,
+      params.escrowInterfaceId,
     )
     return note.memo
   } catch {

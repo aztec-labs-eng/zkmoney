@@ -10,12 +10,12 @@ import { join } from "node:path"
 import { build, type Rollup } from "vite"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bakedConfigProfile } from "../bakedConfigProfile"
-import { sandboxProfile, serve } from "./fixtures/sandboxProfile"
+import { ANY_BUILD, sandboxProfile, serve, serveProfile } from "./fixtures/sandboxProfile"
 
 const URL = "http://localhost:8083/profiles/sandbox.json"
 
 /** Characters a template literal or a JS string would mangle if the module were not a JSON.parse. */
-const AWKWARD = "back`tick ${not.interpolated} line\u2028sep \"quote\" \\slash"
+const AWKWARD = 'back`tick ${not.interpolated} line\u2028sep "quote" \\slash'
 
 /** Builds a one-module bundle around the plugin; nothing is written, the scratch root is removed. */
 async function buildBundle(fetchImpl: typeof fetch) {
@@ -29,10 +29,15 @@ async function buildBundle(fetchImpl: typeof fetch) {
       root,
       configFile: false,
       logLevel: "silent",
-      plugins: [bakedConfigProfile({ fetchImpl })],
+      plugins: [bakedConfigProfile({ fetchImpl, build: ANY_BUILD })],
       build: {
         write: false,
-        lib: { entry: join(root, "entry.js"), formats: ["iife"], name: "baked", fileName: () => "baked.js" },
+        lib: {
+          entry: join(root, "entry.js"),
+          formats: ["iife"],
+          name: "baked",
+          fileName: () => "baked.js",
+        },
       },
     })) as Rollup.RollupOutput | Rollup.RollupOutput[]
     const output = (Array.isArray(result) ? result[0] : result).output
@@ -65,7 +70,7 @@ describe("bakedConfigProfile through vite build", () => {
     const doc = sandboxProfile()
     doc.versions["0.0.1"].contracts.paylinkDirect.meta = { note: AWKWARD }
 
-    const bundle = await buildBundle(serve(doc))
+    const bundle = await buildBundle(serveProfile(doc))
     const baked = evaluate(bundle.code) as {
       profileId: string
       versions: Record<string, { contracts: { paylinkDirect: { meta: { note: string } } } }>

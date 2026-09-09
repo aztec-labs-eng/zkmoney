@@ -28,40 +28,62 @@ export interface RecoveredPaylinkEscrow {
   address: AztecAddress
   initHash: Fr
   l2BlockNumber: BlockNumber
+  /** The escrow compile the hit derived from, so a rebuilt row can mint a link that declares it. */
+  escrowInterfaceId: string
+}
+
+/** One escrow compile to scan for; the keys differ per class, so each is its own address grid. */
+export interface ScannableEscrow {
+  artifact: ContractArtifact
+  interfaceId: string
 }
 
 /**
  * Enumerate every escrow a creator ever made from the master secret alone: derive the
- * `(day, n, flavor)` key grid, compute each candidate's counterfactual address (zero `initHash`,
- * keys as the only variable input) and probe its private initialization nullifier — public tree
- * data, no notes, no logs, no local state.
+ * `(day, n, flavor)` key grid, compute each candidate's counterfactual address under every escrow
+ * compile the build knows (zero `initHash`, keys as the only variable input) and probe its private
+ * initialization nullifier — public tree data, no notes, no logs, no local state.
  */
-// ponytail: cost is linear in days scanned (~64 derivations + 1 batched RPC per day, empty or not);
-// narrow the window with a per-account start day before this matters.
+// ponytail: cost is linear in days scanned (~64 derivations per escrow version + 1 batched RPC per
+// day, empty or not); narrow the window with a per-account start day before this matters.
 export async function scanPaylinkEscrows(args: {
   node: PaylinkScanNode
-  artifact: ContractArtifact
+  /** Newest first; a day's grid is derived once per version. */
+  escrows: readonly ScannableEscrow[]
   flavor: ContractName
   masterSecret: Fr
   fromDay: number
   toDay: number
   noncesPerDay?: number
 }): Promise<RecoveredPaylinkEscrow[]> {
-  const { node, artifact, flavor, masterSecret, fromDay, toDay } = args
+  const { node, escrows, flavor, masterSecret, fromDay, toDay } = args
   const noncesPerDay = args.noncesPerDay ?? MAX_PAYLINK_NONCES_PER_DAY
   const hits: RecoveredPaylinkEscrow[] = []
 
   for (let day = fromDay; day <= toDay; day++) {
-    const candidates = await Promise.all(
-      Array.from({ length: noncesPerDay }, async (_, n) => {
-        const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
-        const instance = await getContractInstanceFromInstantiationParams(artifact, {
-          salt: new Fr(0n),
-          publicKeys: keys.publicKeys,
-        })
-        return { n, keys, instance }
-      }),
+    const keysByNonce = await Promise.all(
+      Array.from({ length: noncesPerDay }, (_, n) =>
+        deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor),
+      ),
     )
+    // Every version's candidates for the day go to the nullifier tree in one read.
+    const candidates = (
+      await Promise.all(
+        escrows.map(({ artifact, interfaceId }) =>
+          Promise.all(
+            keysByNonce.map(async (keys, n) => ({
+              n,
+              keys,
+              interfaceId,
+              instance: await getContractInstanceFromInstantiationParams(artifact, {
+                salt: new Fr(0n),
+                publicKeys: keys.publicKeys,
+              }),
+            })),
+          ),
+        ),
+      )
+    ).flat()
 
     const nullifiers = await Promise.all(
       candidates.map(({ instance }) =>
@@ -72,7 +94,7 @@ export async function scanPaylinkEscrows(args: {
 
     for (const [i, leaf] of leaves.entries()) {
       if (leaf?.data === undefined) continue
-      const { n, keys, instance } = candidates[i]!
+      const { n, keys, interfaceId, instance } = candidates[i]!
       hits.push({
         day,
         n,
@@ -80,6 +102,7 @@ export async function scanPaylinkEscrows(args: {
         address: instance.address,
         initHash: instance.initializationHash,
         l2BlockNumber: leaf.l2BlockNumber,
+        escrowInterfaceId: interfaceId,
       })
     }
   }

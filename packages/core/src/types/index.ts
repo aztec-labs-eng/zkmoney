@@ -186,6 +186,18 @@ export interface OxideEnvTuple {
    *  the address from the salt and refuses to land anywhere else. */
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
+  /**
+   * Class and interface of each deployed L2 contract, keyed by tuple field (`l2Token`,
+   * `l2SipaBroadcaster`). Absent on entries that predate the field; the wallet never infers it
+   * from `gitSha`, so such a retired deployment is unsupported for retired-lane calls.
+   */
+  contracts?: Record<string, DeclaredContractVersion>
+}
+
+/** What a manifest entry, profile version or paylink declares about one contract's deployed code. */
+export interface DeclaredContractVersion {
+  classId: string
+  interfaceId: string
 }
 
 /**

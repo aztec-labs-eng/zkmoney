@@ -928,6 +928,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     params.initHash,
     params.secret,
     params.taggingPublicKey,
+    params.escrowInterfaceId,
   )
   if (claimed) return { ...link, status: "claimed" }
   try {
@@ -942,6 +943,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
         params.initHash,
         params.taggingPublicKey,
         deps.account,
+        params.escrowInterfaceId,
       ),
       NOTE_READ_TIMEOUT_MS,
     )

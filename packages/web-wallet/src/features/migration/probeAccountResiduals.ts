@@ -19,11 +19,11 @@ import {
   WithdrawalStorage,
 } from "@obsidion/front-core"
 import {
-  fetchSipaNotes,
-  getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
+  resolveOxideTupleVersions,
   SIPABroadcasterContract,
+  sipaBroadcasterAdapter,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -66,17 +66,23 @@ export async function reconcilePendingPaylinks(
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
+  /** Limits a re-probe to some retired deployments (Retry, post-migration); every one when absent. */
+  only?: (tuple: OxideEnvTuple) => boolean,
 ): Promise<{
   current: OxideEnvTuple
   residuals: HistoricResidualSummary[]
+  /** Retired deployments this build cannot operate on; informational only. */
+  unsupported: HistoricResidualSummary[]
   /** Non-terminal withdrawals, surfaced so the user knows they are untouched. */
   pendingWithdrawals: number
 } | null> {
   const config = getConfig()
-  const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments({
+  const detected = await IntraRollupMigrationService.detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
   })
+  const { current } = detected
+  const historic = only ? detected.historic.filter(only) : detected.historic
   if (historic.length === 0) {
     console.info("[migration] no historic deployments in manifest")
     return null
@@ -96,7 +102,6 @@ export async function probeAccountResiduals(
     await account.makeDepositSpendMetadataResolver()
   )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
-  const broadcasterArtifact = await getSipaBroadcasterArtifact()
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -105,12 +110,13 @@ export async function probeAccountResiduals(
     historic,
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
+    versions: resolveOxideTupleVersions,
     sipaDiscovery: {
       scanRange: async (tuple) => ({
         fromBlock: await findDeployBlock(publicClient, tuple.portal, scanHead),
         toBlock: scanHead,
       }),
-      sources: async (tuple) => {
+      sources: async (tuple, broadcasterVersion) => {
         const { broadcaster } = await setupSipaDiscovery({
           pxe: wallet.pxe as never,
           node: wallet.node as never,
@@ -118,13 +124,17 @@ export async function probeAccountResiduals(
           tuple,
           network: config.network,
           resolverFallbackTuple: current,
+          broadcasterVersion,
         })
         const contract = SIPABroadcasterContract.at(
           broadcaster,
-          broadcasterArtifact,
+          await broadcasterVersion.loadArtifact(),
           wallet as never,
         )
-        const notes = await fetchSipaNotes(contract, recipient as never)
+        const notes = await sipaBroadcasterAdapter(broadcasterVersion.interfaceId).getSipaNotes(
+          contract,
+          recipient as never,
+        )
         return deriveRefundableSipaSources({
           notes: notes.map((note) => ({
             messageSecret: note.sharedSecretSalt.toString(),
@@ -162,6 +172,7 @@ export async function probeAccountResiduals(
   return {
     current,
     residuals: found.filter((r) => r.hasResiduals),
+    unsupported: found.filter((r) => r.unsupported),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
   }
 }

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "fs"
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import dotenv from "dotenv"
+import { CURRENT_INTERFACE_IDS, OXIDE_TUPLE_FAMILIES } from "@obsidion/core/constants"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -49,6 +50,9 @@ export type OxideSandboxOutputs = {
   swapEscrowFactory?: string
   l2Token: string
   l2SipaBroadcaster: string
+  /** Deployed classes, when the deploy saw the instances; absent on an env-described stack. */
+  l2TokenClassId?: string
+  l2SipaBroadcasterClassId?: string
   rollupVersion: string
 }
 
@@ -115,6 +119,20 @@ export function sandboxDeployment(
       : {}),
     l2Token: outputs.l2Token,
     l2SipaBroadcaster: outputs.l2SipaBroadcaster,
+    ...(outputs.l2TokenClassId && outputs.l2SipaBroadcasterClassId
+      ? {
+          contracts: {
+            l2Token: {
+              classId: outputs.l2TokenClassId,
+              interfaceId: CURRENT_INTERFACE_IDS[OXIDE_TUPLE_FAMILIES.l2Token],
+            },
+            l2SipaBroadcaster: {
+              classId: outputs.l2SipaBroadcasterClassId,
+              interfaceId: CURRENT_INTERFACE_IDS[OXIDE_TUPLE_FAMILIES.l2SipaBroadcaster],
+            },
+          },
+        }
+      : {}),
     enclaveUrl: meta.enclaveUrl,
     pcr0: bareHex(meta.pcr0, 96),
     frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier ?? ZERO_L1,

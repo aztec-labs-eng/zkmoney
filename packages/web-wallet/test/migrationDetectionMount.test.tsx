@@ -53,7 +53,18 @@ const incomplete: HistoricResidualSummary = {
   lockedPaylinks: [],
   paylinkCandidates: [],
   incomplete: true,
+  unsupported: false,
   hasResiduals: true,
+}
+
+const UNSUPPORTED_PORTAL = "0x" + "02".repeat(20)
+const unsupportedEntry: HistoricResidualSummary = {
+  ...incomplete,
+  tuple: { portal: UNSUPPORTED_PORTAL, l2Token: "0x" + "02".repeat(32) } as never,
+  incomplete: false,
+  unsupported: true,
+  unsupportedReason: "no-declaration",
+  hasResiduals: false,
 }
 
 let container: HTMLDivElement
@@ -112,6 +123,7 @@ describe("MigrationDetectionMount — incomplete probe", () => {
     h.probe.mockResolvedValue({
       current: incomplete.tuple,
       residuals: [incomplete],
+      unsupported: [],
       pendingWithdrawals: 0,
     })
     await render()
@@ -123,7 +135,12 @@ describe("MigrationDetectionMount — incomplete probe", () => {
       () =>
         new Promise((resolve) => {
           finish = () =>
-            resolve({ current: incomplete.tuple, residuals: [], pendingWithdrawals: 0 })
+            resolve({
+              current: incomplete.tuple,
+              residuals: [],
+              unsupported: [],
+              pendingWithdrawals: 0,
+            })
         }),
     )
     await act(async () => {
@@ -187,6 +204,7 @@ describe("MigrationDetectionMount — one L1 scan per mount", () => {
     h.probe.mockResolvedValue({
       current: incomplete.tuple,
       residuals: [incomplete],
+      unsupported: [],
       pendingWithdrawals: 0,
     })
     await render()
@@ -240,5 +258,65 @@ describe("MigrationDetectionMount — profile repoint", () => {
       later!.click()
     })
     expect(repointModal()).toBeNull()
+  })
+})
+
+describe("MigrationDetectionMount — unsupported deployments", () => {
+  it("renders nothing when only unsupported deployments exist", async () => {
+    withTokenService()
+    h.probe.mockResolvedValue({
+      current: incomplete.tuple,
+      residuals: [],
+      unsupported: [unsupportedEntry],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(container.querySelector('[data-testid="migration-detected-modal"]')).toBeNull()
+    expect(container.querySelector('[data-testid="migration-unsupported"]')).toBeNull()
+  })
+
+  it("lists one update-the-app line per unsupported deployment beside a residual", async () => {
+    withTokenService()
+    h.probe.mockResolvedValue({
+      current: incomplete.tuple,
+      residuals: [{ ...incomplete, incomplete: false, balance: 1n }],
+      unsupported: [unsupportedEntry],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    const lines = container.querySelectorAll('[data-testid="migration-unsupported"]')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]!.textContent).toContain("update the app")
+    expect(lines[0]!.textContent).toContain(UNSUPPORTED_PORTAL.slice(0, 6))
+    expect(retryButton()).toBeUndefined()
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Migrate")).toBe(
+      true,
+    )
+  })
+
+  it("Retry re-probes only the deployment whose check failed, unsupported lines unchanged", async () => {
+    withTokenService()
+    h.probe.mockResolvedValue({
+      current: incomplete.tuple,
+      residuals: [incomplete],
+      unsupported: [unsupportedEntry],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    h.probe.mockResolvedValue({
+      current: incomplete.tuple,
+      residuals: [{ ...incomplete, incomplete: false, sweptDeposits: 1 }],
+      unsupported: [],
+      pendingWithdrawals: 0,
+    })
+    await act(async () => {
+      retryButton()!.click()
+    })
+    const only = h.probe.mock.calls[1]![2] as (t: { portal: string }) => boolean
+    expect(only(incomplete.tuple)).toBe(true)
+    expect(only(unsupportedEntry.tuple)).toBe(false)
+    expect(container.textContent).toContain("1 unclaimed deposit(s)")
+    expect(container.textContent).not.toContain("deposit check failed")
+    expect(container.querySelectorAll('[data-testid="migration-unsupported"]')).toHaveLength(1)
   })
 })

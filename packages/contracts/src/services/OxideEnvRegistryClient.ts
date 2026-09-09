@@ -49,12 +49,20 @@ export interface OxideResolutionState {
   fetchedAt: number | null
 }
 
-function tuplesEqual(a: OxideEnvTuple, b: OxideEnvTuple): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof OxideEnvTuple>
-  for (const key of keys) {
-    if (a[key] !== b[key]) return false
-  }
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+
+/** Structural equality over string fields and nested records: a re-parse of one document is not a change. */
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!isRecord(a) || !isRecord(b)) return false
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const key of keys) if (!valuesEqual(a[key], b[key])) return false
   return true
+}
+
+function tuplesEqual(a: OxideEnvTuple, b: OxideEnvTuple): boolean {
+  return valuesEqual(a, b)
 }
 
 export interface OxideEnvRegistryClientDeps {

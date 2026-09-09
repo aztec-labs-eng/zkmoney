@@ -2,6 +2,8 @@ import React from "react"
 import ReactDOM from "react-dom/client"
 import { App } from "./App"
 import bakedProfile from "virtual:baked-config-profile"
+import { registerVendoredArtifacts } from "@obsidion/contracts"
+import { VENDORED_ARTIFACTS } from "@obsidion/contracts/vendored"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
 import { demoScenario } from "./dev/demoFlag"
@@ -37,6 +39,10 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 }
 
 /** One fetch per attempt: StrictMode invokes the effect below twice and both await this promise. */
+// The web wallet ships the retired-version artifacts; each stays its own lazy chunk until a
+// retired-lane call needs it.
+registerVendoredArtifacts(VENDORED_ARTIFACTS)
+
 let bootAttempt: Promise<WebBootConfig> | undefined
 
 /**

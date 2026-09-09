@@ -1241,6 +1241,9 @@ importers:
       '@obsidion/config-client':
         specifier: workspace:*
         version: link:../config-client
+      '@obsidion/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core

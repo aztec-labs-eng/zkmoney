@@ -39,7 +39,7 @@ import { Contract, ContractBase, type ContractFunctionInteraction } from "@aztec
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec/stdlib/hash"
+import { siloNullifier } from "@aztec/stdlib/hash"
 import { epochDay } from "../utils/helper.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
@@ -53,6 +53,14 @@ import {
 } from "./paylink/types.js"
 import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylink/paylinkInlineCodec.js"
+import {
+  currentEscrowInterfaceId,
+  escrowInitialized,
+  escrowVersionDeps,
+  escrowVersionForLink,
+  escrowVersions,
+  type EscrowVersionDeps,
+} from "./paylink/paylinkEscrowVersion.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
@@ -145,6 +153,11 @@ export type PaylinkParams = {
   // Sponsored creates only: the ECDH point behind the escrow note's `(creator -> escrow)` tag,
   // which is what lets a claimer find that note. See `computeEscrowTagSecret`.
   escrowTagSecret?: PublicKey
+  /**
+   * The escrow interface the link was minted against; selects the artifact the escrow address is
+   * derived from. Absent on links minted before the field existed.
+   */
+  escrowInterfaceId?: string
 }
 
 /** A link whose deposit has landed: what `createPaylinkContract` / `createSponsoredPaylink` return. */
@@ -169,6 +182,7 @@ export type RecoveredPaylink = {
   address: AztecAddress
   txHash: TxHash
   claimed: boolean
+  escrowInterfaceId: string
 }
 
 export class PaylinkService extends ServiceBase {
@@ -348,6 +362,7 @@ export class PaylinkService extends ServiceBase {
       claimParams.secret,
       claimParams.initHash,
       publicKeys,
+      claimParams.escrowInterfaceId,
     )
 
     // A sponsored create leaves its escrow's token note tagged by the creator, so a link from that
@@ -405,8 +420,14 @@ export class PaylinkService extends ServiceBase {
     secret: Fr,
     initHash: Fr,
     publicKeys: PaylinkKeyMaterial["publicKeys"],
+    escrowInterfaceId?: string,
   ): Promise<{ contract: ContractBase; instance: ContractInstanceWithAddress }> {
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const { loadArtifact } = await escrowVersionForLink(this.escrowVersionDeps(), {
+      paylinkType,
+      publicKeys,
+      escrowInterfaceId,
+    })
+    const artifact = await loadArtifact()
 
     // Register the contract (constant for all types) — keep the instance so the
     // caller can derive `CompleteAddress` for the paylink spend-metadata resolver.
@@ -436,6 +457,7 @@ export class PaylinkService extends ServiceBase {
     taggingSecret: Fr,
     txHash: TxHash | undefined,
     options?: MethodOptions,
+    escrowInterfaceId?: string,
   ) {
     // Only the depositor holds the tagging secret — off the local paylink row, or re-derived from
     // their master secret and `initHash`. Rebuilding from `secret` + `taggingSecret` reproduces the
@@ -448,6 +470,7 @@ export class PaylinkService extends ServiceBase {
       secret,
       initHash,
       paylinkKeys.publicKeys,
+      escrowInterfaceId,
     )
 
     // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
@@ -667,6 +690,7 @@ export class PaylinkService extends ServiceBase {
       commitment: args.hash,
       taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
+      escrowInterfaceId: currentEscrowInterfaceId(paylinkType),
     }
 
     return paylinkParams
@@ -700,16 +724,12 @@ export class PaylinkService extends ServiceBase {
    * This is a race so assumption is two devices will not allocate the same slot at the same time.
    * If so ¯\_(ツ)_/¯.
    */
-  private async escrowSlotTaken(instance: ContractInstanceWithAddress): Promise<boolean> {
-    if (await this.wallet.pxe.getContractInstance(instance.address)) return true
-    const initNullifier = await computeSiloedPrivateInitializationNullifier(
-      instance.address,
-      instance.initializationHash,
-    )
-    const [leaf] = await this.wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
-      initNullifier,
-    ])
-    return leaf?.data !== undefined
+  private escrowSlotTaken(instance: ContractInstanceWithAddress): Promise<boolean> {
+    return escrowInitialized(this.escrowVersionDeps(), instance)
+  }
+
+  private escrowVersionDeps(): EscrowVersionDeps {
+    return escrowVersionDeps(this.wallet, this.contractService)
   }
 
   // For a paylink escrow contract, if we dont want to deploy the contract,
@@ -769,10 +789,15 @@ export class PaylinkService extends ServiceBase {
     initHash: Fr,
     contractSecret: Fr,
     taggingPublicKey: PublicKey,
+    escrowInterfaceId?: string,
   ): Promise<AztecAddress> {
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const classID = (await getContractClassFromArtifact(artifact)).id
     const contractPublicKeys = await reconstructPaylinkPublicKeys(contractSecret, taggingPublicKey)
+    const { loadArtifact } = await escrowVersionForLink(this.escrowVersionDeps(), {
+      paylinkType,
+      publicKeys: contractPublicKeys,
+      escrowInterfaceId,
+    })
+    const classID = (await getContractClassFromArtifact(await loadArtifact())).id
 
     const preInstance: ContractInstance = {
       currentContractClassId: classID,
@@ -822,12 +847,14 @@ export class PaylinkService extends ServiceBase {
     initHash: Fr,
     contractSecret: Fr,
     taggingPublicKey: PublicKey,
+    escrowInterfaceId?: string,
   ): Promise<boolean> {
     const contractAddress = await this.getContractAddress(
       paylinkType,
       initHash,
       contractSecret,
       taggingPublicKey,
+      escrowInterfaceId,
     )
 
     // Replicate the contract's custom nullifier: Poseidon2::hash([contract_address, storage_slot], 2)
@@ -871,10 +898,16 @@ export class PaylinkService extends ServiceBase {
 
     const recovered: RecoveredPaylink[] = []
     for (const paylinkType of paylinkTypes) {
-      const artifact = await this.contractService.getArtifactForContract(paylinkType)
+      const versions = await escrowVersions(this.escrowVersionDeps(), paylinkType)
       const hits = await scanPaylinkEscrows({
         node: this.wallet.node,
-        artifact,
+        // Recovery scans every version regardless, so load all artifacts up front.
+        escrows: await Promise.all(
+          versions.map(async (v) => ({
+            artifact: await v.loadArtifact(),
+            interfaceId: v.interfaceId,
+          })),
+        ),
         flavor: paylinkType,
         masterSecret,
         fromDay,
@@ -887,6 +920,7 @@ export class PaylinkService extends ServiceBase {
           hit.initHash,
           hit.keys.secretKey,
           hit.keys.taggingPublicKey,
+          hit.escrowInterfaceId,
         )
         if (opts?.claimed !== undefined && claimed !== opts.claimed) continue
         recovered.push({
@@ -900,6 +934,7 @@ export class PaylinkService extends ServiceBase {
           address: hit.address,
           txHash: await findDepositTxHash(this.wallet.node, hit),
           claimed,
+          escrowInterfaceId: hit.escrowInterfaceId,
         })
       }
     }
@@ -915,6 +950,7 @@ export class PaylinkService extends ServiceBase {
     initHash: Fr,
     taggingPublicKey: PublicKey,
     account: Account = this.sender,
+    escrowInterfaceId?: string,
   ): Promise<PaylinkNoteView> {
     const publicKeys = await reconstructPaylinkPublicKeys(secret, taggingPublicKey)
     const { contract } = await this.reconstructPaylinkContract(
@@ -922,6 +958,7 @@ export class PaylinkService extends ServiceBase {
       secret,
       initHash,
       publicKeys,
+      escrowInterfaceId,
     )
 
     if (!contract.methods.sync_note) {
@@ -1107,6 +1144,7 @@ export class PaylinkService extends ServiceBase {
         keyMaterial: paylinkKeys,
         creator: user,
       }),
+      escrowInterfaceId: currentEscrowInterfaceId(paylinkType),
     }
     await options?.onPrepared?.(prepared)
 
@@ -1299,6 +1337,7 @@ export class PaylinkService extends ServiceBase {
       claimParams.secret,
       claimParams.initHash,
       publicKeys,
+      claimParams.escrowInterfaceId,
     )
     await this.wallet.registerSender(instance.address)
     // The escrow's token note is tagged by whoever created the link, whom this PXE does not know;
@@ -1422,6 +1461,7 @@ export class PaylinkService extends ServiceBase {
       claimParams.secret,
       claimParams.initHash,
       publicKeys,
+      claimParams.escrowInterfaceId,
     )
     await this.wallet.registerSender(instance.address)
     const artifact = await this.contractService.getArtifactForContract(

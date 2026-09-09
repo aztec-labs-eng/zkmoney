@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
   fetchSipaNotes: vi.fn(),
+  resolveVersions: vi.fn(),
+  broadcasterAt: vi.fn(),
   serviceDeps: [] as unknown[],
 }))
 
@@ -30,10 +32,10 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
-  getSipaBroadcasterArtifact: async () => ({}),
-  fetchSipaNotes: h.fetchSipaNotes,
+  resolveOxideTupleVersions: h.resolveVersions,
+  sipaBroadcasterAdapter: () => ({ getSipaNotes: h.fetchSipaNotes }),
   isSipaDepositClaimed: vi.fn(),
-  SIPABroadcasterContract: { at: vi.fn() },
+  SIPABroadcasterContract: { at: h.broadcasterAt },
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: {}, network: "sandbox", l1ChainId: 1 }),
@@ -71,7 +73,15 @@ const lockedSummary = {
   paylinkEscrows: 0,
   lockedPaylinks: [lockedRow],
   paylinkCandidates: [lockedRow],
+  unsupported: false,
   hasResiduals: true,
+}
+const broadcasterVersion = {
+  supported: true,
+  family: "sipaBroadcaster",
+  classId: "0x1b",
+  interfaceId: "sipa-broadcaster-v1",
+  loadArtifact: async () => ({ name: "SIPABroadcaster" }),
 }
 
 beforeEach(() => {
@@ -81,6 +91,7 @@ beforeEach(() => {
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
   h.fetchSipaNotes.mockResolvedValue([])
   h.derive.mockResolvedValue([])
+  h.broadcasterAt.mockReturnValue({ bound: true })
 })
 
 describe("probeAccountResiduals — pending paylinks", () => {
@@ -139,7 +150,19 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
     await probeAccountResiduals(wallet, account)
 
     // The probe hands the discovery seam a per-tuple `sources`; run it as the residual scan would.
-    await h.probe.mock.calls[0]![0].sipaDiscovery.sources(tuple)
+    const probeDeps = h.probe.mock.calls[0]![0]
+    expect(probeDeps.versions).toBe(h.resolveVersions)
+    await probeDeps.sipaDiscovery.sources(tuple, broadcasterVersion)
+
+    // The declared broadcaster version reaches discovery, and its artifact — not the build's own —
+    // binds the wrapper the adapter reads notes from.
+    expect(h.setupSipaDiscovery.mock.calls[0]![0]).toMatchObject({ tuple, broadcasterVersion })
+    expect(h.broadcasterAt).toHaveBeenCalledWith(
+      "0xbroadcaster",
+      { name: "SIPABroadcaster" },
+      wallet,
+    )
+    expect(h.fetchSipaNotes).toHaveBeenCalledWith({ bound: true }, expect.anything())
 
     const args = h.derive.mock.calls[0]![0]
     expect(args.tuple).toBe(tuple)

@@ -2,13 +2,20 @@ import { createHash } from "node:crypto"
 import type { Plugin } from "vite"
 import { fetchConfigProfile, resolveWalletProfileDocument } from "@obsidion/config-client"
 import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js"
+import {
+  assertArtifactCoverage,
+  bundledArtifacts,
+  collectClassReferences,
+  type BuildArtifacts,
+} from "./artifactCoverage.js"
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is
  * unreachable. `vite build` fetches the document `VITE_CONFIG_PROFILE_URL` names, runs the checks
- * the wallet runs at boot (identity, network, `current`, the oxide-pointer policy), and serves the
- * result as `virtual:baked-config-profile`; the build fails if any of that fails. No URL, or
- * `vite dev`, bakes nothing. `dist/build-target.json` records what was baked.
+ * the wallet runs at boot (identity, network, `current`, the oxide-pointer policy), proves the
+ * bundle holds an artifact for every contract version the document and its manifests reference,
+ * and serves the result as `virtual:baked-config-profile`; the build fails if any of that fails.
+ * No URL, or `vite dev`, bakes nothing. `dist/build-target.json` records what was baked.
  */
 
 export const BAKED_PROFILE_MODULE_ID = "virtual:baked-config-profile"
@@ -40,6 +47,7 @@ type Env = Record<string, string | undefined>
 export async function bakeConfigProfile(
   env: Env,
   fetchImpl?: typeof fetch,
+  build?: BuildArtifacts,
 ): Promise<BakedProfile | undefined> {
   const profileUrl = env.VITE_CONFIG_PROFILE_URL
   if (!profileUrl) return undefined
@@ -63,6 +71,10 @@ export async function bakeConfigProfile(
     network,
   })
   assertProfilePolicy(resolved, network)
+  await assertArtifactCoverage(
+    await collectClassReferences(profile, fetchImpl),
+    build ?? (await bundledArtifacts()),
+  )
   const payload = JSON.stringify(profile)
   return {
     payload,
@@ -88,6 +100,8 @@ export function renderBakedProfileModule(payload: string | undefined): string {
 
 export interface BakedConfigProfileOptions {
   fetchImpl?: typeof fetch
+  /** Test seam; the bundle's own artifacts otherwise. */
+  build?: BuildArtifacts
 }
 
 export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plugin {
@@ -104,7 +118,7 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
     async buildStart() {
       if (command !== "build") return
       try {
-        baked = await bakeConfigProfile(env, options.fetchImpl)
+        baked = await bakeConfigProfile(env, options.fetchImpl, options.build)
       } catch (e) {
         throw new Error(`cannot bake the config profile: ${(e as Error).message}`)
       }

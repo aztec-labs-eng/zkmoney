@@ -59,3 +59,4 @@ export type {
   ClaimService,
   ClaimTransactionResult,
 } from "./types.js"
+export * from "./paylinkEscrowVersion.js"

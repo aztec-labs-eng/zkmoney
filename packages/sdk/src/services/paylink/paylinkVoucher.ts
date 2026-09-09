@@ -21,7 +21,6 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   ensureContractRegisteredInPXE,
-  type ContractName,
 } from "@obsidion/contracts"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
@@ -39,6 +38,7 @@ import {
   registerPaylinkContractWithKeys,
   type PaylinkKeyMaterial,
 } from "./paylinkKeys.js"
+import { escrowVersionDeps, escrowVersionForLink } from "./paylinkEscrowVersion.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 
 export interface PaylinkVoucherDeps {
@@ -57,9 +57,12 @@ async function registerEscrow(
   keys: PaylinkKeyMaterial
   artifact: ContractArtifact
 }> {
-  const paylinkType = params.paylinkType as ContractName
-  const artifact = await deps.contractService.getArtifactForContract(paylinkType)
   const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
+  const { loadArtifact } = await escrowVersionForLink(
+    escrowVersionDeps(deps.wallet, deps.contractService),
+    { paylinkType: params.paylinkType, publicKeys, escrowInterfaceId: params.escrowInterfaceId },
+  )
+  const artifact = await loadArtifact()
   const instance = await getContractInstanceFromInstantiationParams(artifact, {
     salt: new Fr(0n),
     publicKeys,

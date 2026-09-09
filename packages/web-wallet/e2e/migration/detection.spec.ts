@@ -1,6 +1,6 @@
 import { execFileSync, execSync, spawn, type ChildProcess } from "node:child_process"
 import { randomBytes } from "node:crypto"
-import { mkdirSync, openSync, readFileSync } from "node:fs"
+import { mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
@@ -45,6 +45,8 @@ const LOG_DIR = resolve(REPO_ROOT, "packages/web-wallet/test-results/migration-r
 const FUND_AMOUNT = 100n * 10n ** 18n
 const REGISTRY_URL = "http://localhost:8083"
 const MANIFEST_URL = `${REGISTRY_URL}/oxide/sandbox.json`
+/** The file the config-service serves at MANIFEST_URL, re-read per request. */
+const MANIFEST_PATH = resolve(BACKEND_DIR, "config-service/generated/oxide/sandbox.json")
 const L1_RPC_URL = "http://localhost:8545"
 /** Unrelated EOA receiving the pre-roll withdrawal; fresh per run so a reused chain cannot leak
  *  an earlier run's release into the balance checks. */
@@ -271,6 +273,34 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(
       page.getByTestId("migration-detected-modal").getByRole("button", { name: "Migrate" }),
     ).toHaveCount(0)
+    await page
+      .getByTestId("migration-detected-modal")
+      .getByRole("button", { name: "Close" })
+      .click()
+
+    // A retired entry that declares no contract versions is one this build cannot speak to: it
+    // is unsupported, not a failed check, so the same residuals on A no longer open the modal.
+    const original = readFileSync(MANIFEST_PATH, "utf8")
+    const undeclared = JSON.parse(original)
+    for (const d of undeclared.deployments) {
+      if (d.portal.toLowerCase() !== portalC.toLowerCase()) delete d.contracts
+    }
+    writeFileSync(MANIFEST_PATH, JSON.stringify(undeclared, null, 2))
+    try {
+      const unsupportedLine = page.waitForEvent("console", {
+        predicate: (msg) => msg.text().includes("unsupported by this build: no-declaration"),
+        timeout: 240_000,
+      })
+      await page.reload()
+      await page.getByRole("button", { name: "Unlock with passkey" }).click()
+      await unsupportedLine
+      await expect(page.getByText(usd(forwarded), { exact: true })).toBeVisible({
+        timeout: 240_000,
+      })
+      await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
+    } finally {
+      writeFileSync(MANIFEST_PATH, original)
+    }
   } finally {
     for (const relayer of relayers) {
       if (relayer.pid) {

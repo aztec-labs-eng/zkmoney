@@ -284,6 +284,20 @@ describe("contracts map", () => {
     expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
+  it("validates meta.interfaceId when present and leaves it optional", () => {
+    const doc = stagingDoc()
+    doc.versions["0.0.2"].contracts.paylinkDirect.meta = {
+      interfaceId: "paylink-direct-v3",
+      other: 1,
+    }
+    const parsed = parseConfigProfile(doc)
+    const entry = (parsed.versions["0.0.2"] as any).contracts.paylinkDirect
+    expect(entry.meta).toEqual({ interfaceId: "paylink-direct-v3", other: 1 })
+
+    doc.versions["0.0.2"].contracts.paylinkDirect.meta = { interfaceId: "Paylink Direct" }
+    expect(() => parseConfigProfile(doc)).toThrow(/interfaceId/)
+  })
+
   it("carries opaque per-contract meta through validation unchanged", () => {
     const doc = stagingDoc()
     const shipped = doc.versions["0.0.2"].contracts.claimFpc.meta.policyManifest

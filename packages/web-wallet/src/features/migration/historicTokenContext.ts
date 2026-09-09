@@ -9,6 +9,8 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   IntraRollupMigrationService,
   loadTeeSigner,
+  registerVendoredInstance,
+  resolveOxideTupleVersions,
   TokenService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -27,14 +29,38 @@ export async function findHistoricTuple(tokenAddress: string): Promise<OxideEnvT
   return historic.find((t) => t.l2Token.toLowerCase() === tokenAddress.toLowerCase()) ?? null
 }
 
+/** Raised for a retired deployment this build has no artifact or adapter for. */
+export class UnsupportedDeploymentError extends Error {
+  constructor(public readonly portal: string, public readonly reason: string) {
+    super(`update the app to migrate from deployment ${portal} (${reason})`)
+    this.name = "UnsupportedDeploymentError"
+  }
+}
+
 /** Token service + TEE signer for a retired tuple, `config.enclaveUrl` override included. A dead
- *  historic enclave fails loudly here. */
+ *  historic enclave fails loudly here. The token is bound PXE-first to the class the tuple
+ *  declares, so the burn is encoded against the retired artifact. */
 export async function historicTokenContext(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   historic: OxideEnvTuple,
 ): Promise<{ tokenService: TokenService; teeSigner: TeeSigner }> {
   const config = getConfig()
+  const { token } = await resolveOxideTupleVersions(historic)
+  if (!token.supported) throw new UnsupportedDeploymentError(historic.portal, token.reason)
+  const bound = await registerVendoredInstance(
+    { pxe: wallet.pxe as never, node: wallet.node as never },
+    AztecAddress.fromStringUnsafe(historic.l2Token),
+    token,
+  )
+  if (!bound.ok) {
+    throw bound.reason === "class-mismatch"
+      ? new UnsupportedDeploymentError(
+          historic.portal,
+          `class-mismatch: chain runs ${bound.onChainClassId}`,
+        )
+      : new Error(`no token instance at ${historic.l2Token}`)
+  }
   const teeSigner = await loadTeeSigner(
     config.enclaveUrl ? `${config.enclaveUrl}/rpc` : historic.enclaveUrl,
     historic.portal as Hex,

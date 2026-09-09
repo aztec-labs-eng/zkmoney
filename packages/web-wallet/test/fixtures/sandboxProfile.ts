@@ -1,3 +1,4 @@
+import type { ContractFamily } from "@obsidion/core/constants"
 import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 
 export const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
@@ -69,4 +70,33 @@ export function serve(document: unknown, status = 200): typeof fetch {
     status,
     json: async () => document,
   })) as unknown as typeof fetch
+}
+
+/** An oxide manifest with no deployments: what a profile fetch double serves for manifest URLs. */
+export const EMPTY_MANIFEST = { schemaVersion: "4", deployments: [] }
+
+/**
+ * A fetch double for the whole bake: the profile URL answers `document`, every other URL (the
+ * versions' oxide manifests) answers `manifest`.
+ */
+export function serveProfile(
+  document: unknown,
+  manifest: unknown = EMPTY_MANIFEST,
+  profileUrl = "http://localhost:8083/profiles/sandbox.json",
+): typeof fetch {
+  return (async (url: string | URL) => ({
+    ok: true,
+    status: 200,
+    json: async () => (String(url) === profileUrl ? document : manifest),
+  })) as unknown as typeof fetch
+}
+
+/**
+ * A bundle covering every class the sandbox/testnet fixture profiles reference, for tests about
+ * everything but coverage. Those profiles declare only paylinkDirect as a versioned family
+ * (obsidionAccountAlpha isn't one), so matching that family's current class is enough.
+ */
+export const ANY_BUILD = {
+  currentClassId: async (family: ContractFamily) => (family === "paylinkDirect" ? F32(106) : ""),
+  vendored: new Map(),
 }

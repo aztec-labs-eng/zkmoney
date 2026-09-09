@@ -9,6 +9,10 @@
     ".": {
       "import": "./dist/index.js",
       "require": "./dist/index.js"
+    },
+    "./vendored": {
+      "import": "./dist/artifacts/vendored/index.js",
+      "require": "./dist/artifacts/vendored/index.js"
     }
   },
   "scripts": {

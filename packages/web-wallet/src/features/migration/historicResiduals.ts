@@ -8,15 +8,29 @@
  * migration-detected modal shows iff any historic deployment reports residuals — re-checked every
  * boot until drained, so there is no persisted "seen" state to go stale.
  *
+ * A deployment is probed only when this build can speak to it: its manifest entry declares the
+ * token and broadcaster classes and interfaces, the build holds those artifacts and adapters, and
+ * the chain runs the declared classes. Otherwise it is `unsupported` — an informational fact, never
+ * a residual and never retried; an app update is what changes it.
+ *
  * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
  * the other probes found. A failed SIPA scan is reported as `incomplete`, so the modal still shows
  * and offers a retry instead of reading as "nothing to migrate".
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
+import {
+  OxideTokenContract,
+  oxideTokenAdapter,
+  registerVendoredInstance,
+  type ObsidionWallet,
+  type OxideTupleVersions,
+  type SupportedContractVersion,
+  type UnsupportedReason,
+} from "@obsidion/sdk"
 import type { Account } from "@aztec/aztec.js/account"
 import {
+  BroadcasterClassMismatchError,
   createDepositExitL1Reads,
   scanRefundableDeposits,
   paylinkRefundEligibility,
@@ -48,6 +62,9 @@ export interface HistoricResidualSummary {
   /** Every still-escrowed creator paylink on the historic token, window state aside — the pending lane's input. */
   paylinkCandidates: PaylinkTransaction[]
   incomplete: boolean
+  /** This build cannot operate on the deployment; nothing was probed. Disjoint from `incomplete`. */
+  unsupported: boolean
+  unsupportedReason?: UnsupportedReason
   hasResiduals: boolean
 }
 
@@ -58,12 +75,17 @@ export interface HistoricResidualDeps {
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
   rows: Transaction[]
+  /** The token and broadcaster versions a tuple declares, resolved against this build. */
+  versions(tuple: OxideEnvTuple): Promise<OxideTupleVersions>
   /**
    * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync, the
    * retiring token balance, and the L2 nullifier check because those need the unlocked wallet/node.
    */
   sipaDiscovery?: {
-    sources(tuple: OxideEnvTuple): Promise<readonly RefundableSipaSource[]>
+    sources(
+      tuple: OxideEnvTuple,
+      broadcaster: SupportedContractVersion,
+    ): Promise<readonly RefundableSipaSource[]>
     scanRange(tuple: OxideEnvTuple): Promise<{ fromBlock: bigint; toBlock: bigint }>
     balance(tuple: OxideEnvTuple, sipaAddress: string): Promise<bigint>
     claimed(
@@ -89,6 +111,26 @@ function isHistoricPaylinkRow(
   return row.timestamp < currentTimestampMs
 }
 
+function unsupportedSummary(
+  tuple: OxideEnvTuple,
+  reason: UnsupportedReason,
+): HistoricResidualSummary {
+  console.info(`[migration] ${tuple.portal.slice(0, 10)} unsupported by this build: ${reason}`)
+  return {
+    tuple,
+    balance: 0n,
+    sweptDeposits: 0,
+    inTransitDeposits: 0,
+    paylinkEscrows: 0,
+    lockedPaylinks: [],
+    paylinkCandidates: [],
+    incomplete: false,
+    unsupported: true,
+    unsupportedReason: reason,
+    hasResiduals: false,
+  }
+}
+
 export async function probeHistoricResiduals(
   deps: HistoricResidualDeps,
 ): Promise<HistoricResidualSummary[]> {
@@ -97,15 +139,35 @@ export async function probeHistoricResiduals(
 
   return Promise.all(
     deps.historic.map(async (tuple) => {
+      const versions = await deps.versions(tuple)
+      if (!versions.token.supported) return unsupportedSummary(tuple, versions.token.reason)
+      if (!versions.broadcaster.supported) {
+        return unsupportedSummary(tuple, versions.broadcaster.reason)
+      }
+
       let balance = 0n
       try {
-        // Explicit-address pin — a service created without one captures the live registry slot.
-        const tokenService = await TokenService.create(
-          deps.wallet,
-          deps.account,
-          AztecAddress.fromStringUnsafe(tuple.l2Token),
+        // PXE-first: the retired class is registered before anything binds the address, so the
+        // token is read with its own artifact and never this build's compile of it.
+        const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
+        const bound = await registerVendoredInstance(
+          { pxe: deps.wallet.pxe as never, node: deps.wallet.node as never },
+          tokenAddress,
+          versions.token,
         )
-        balance = await tokenService.getBalance(deps.account)
+        if (!bound.ok) {
+          if (bound.reason === "class-mismatch") return unsupportedSummary(tuple, "class-mismatch")
+          throw new Error(`no instance at ${tuple.l2Token}`)
+        }
+        const token = OxideTokenContract.at(
+          tokenAddress,
+          await versions.token.loadArtifact(),
+          deps.wallet as never,
+        )
+        balance = await oxideTokenAdapter(versions.token.interfaceId).balanceOf(
+          token,
+          deps.account.getAddress(),
+        )
       } catch (error) {
         // Under-report; next boot retries.
         console.warn(`[migration] balance probe failed for historic token ${tuple.l2Token}:`, error)
@@ -116,7 +178,7 @@ export async function probeHistoricResiduals(
       let incomplete = false
       if (deps.sipaDiscovery) {
         try {
-          const sources = await deps.sipaDiscovery.sources(tuple)
+          const sources = await deps.sipaDiscovery.sources(tuple, versions.broadcaster)
           if (sources.length > 0) {
             const scan = await scanRefundableDeposits({
               sources,
@@ -134,6 +196,8 @@ export async function probeHistoricResiduals(
             inTransitDeposits = scan.inTransit.length
           }
         } catch (error) {
+          if (error instanceof BroadcasterClassMismatchError)
+            return unsupportedSummary(tuple, "class-mismatch")
           incomplete = true
           console.warn(`[migration] SIPA scan failed for historic portal ${tuple.portal}:`, error)
         }
@@ -176,6 +240,7 @@ export async function probeHistoricResiduals(
         lockedPaylinks,
         paylinkCandidates,
         incomplete,
+        unsupported: false,
         hasResiduals:
           incomplete ||
           balance > 0n ||

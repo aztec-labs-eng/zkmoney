@@ -10,6 +10,7 @@ packages/contracts/src/artifacts/*.ts
 # Lazy artifact wrappers: two-line `import ... with { type: "json" }` modules; prettier 2.x cannot
 # parse import attributes.
 packages/contracts/src/artifacts/lazy/*.ts
+packages/contracts/src/artifacts/vendored/*.ts
 
 # Build output and vendored sources.
 **/dist/

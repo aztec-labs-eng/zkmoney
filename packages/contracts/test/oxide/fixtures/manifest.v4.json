@@ -45,7 +45,17 @@
       "deployedAt": "2026-09-01T20:52:40.152Z",
       "updatedAt": "2026-09-01T20:52:40.152Z",
       "nameRegistry": "0xa14905681a6d078c0bd03957df3685d4f009aacb",
-      "accountMetadataRegistry": "0xa14905681a6d078c0bd03957df3685d4f009aacb"
+      "accountMetadataRegistry": "0xa14905681a6d078c0bd03957df3685d4f009aacb",
+      "contracts": {
+        "l2Token": {
+          "classId": "0x2afdcb5de9a6405140aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "interfaceId": "oxide-token-v1"
+        },
+        "l2SipaBroadcaster": {
+          "classId": "0x1b30d12f7efad3110ebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "interfaceId": "sipa-broadcaster-v1"
+        }
+      }
     },
     {
       "gitSha": "1c12ed176e6c41c32f683b345b89b5cbac1b7b09",

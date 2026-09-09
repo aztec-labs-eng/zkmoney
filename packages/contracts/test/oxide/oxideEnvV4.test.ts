@@ -90,6 +90,7 @@ describe("parseDeployment", () => {
       swapEscrowFactory: V1.swapEscrowFactory,
       fpcBeneficiary: V1.fpcBeneficiary,
       fpcBeneficiarySalt: V1.fpcBeneficiarySalt,
+      contracts: V1.contracts,
     })
   })
 
@@ -182,5 +183,37 @@ describe("pinnedEntryPolicy", () => {
       pinnedEntryPolicy({ network: Network.TESTNET, expectedGitSha: "a".repeat(40) }),
     ).toBeUndefined()
     expect(pinnedEntryPolicy({ network: Network.SANDBOX })).toBeUndefined()
+  })
+})
+
+describe("declared contracts", () => {
+  it("maps each contract's class and interface ids onto tuple.contracts", () => {
+    const { tuple } = parseDeployment(V1)
+    expect(tuple.contracts).toEqual({
+      l2Token: V1.contracts.l2Token,
+      l2SipaBroadcaster: V1.contracts.l2SipaBroadcaster,
+    })
+  })
+
+  it("leaves contracts undefined on an entry without the block", () => {
+    expect(parseDeployment(V2).tuple.contracts).toBeUndefined()
+  })
+
+  it("drops a contract missing either id and keeps its sibling", () => {
+    const broken = clone(V1)
+    delete broken.contracts.l2Token.interfaceId
+    broken.contracts.l2SipaBroadcaster.classId = 7
+    broken.contracts.other = "not a record"
+    expect(parseDeployment(broken).tuple.contracts).toEqual({})
+    const half = clone(V1)
+    delete half.contracts.l2Token.interfaceId
+    expect(parseDeployment(half).tuple.contracts).toEqual({
+      l2SipaBroadcaster: V1.contracts.l2SipaBroadcaster,
+    })
+  })
+
+  it("carries the block through migrationSources for retired entries", () => {
+    const [retired] = migrationSources(fixture, parseDeployment(V2).tuple)
+    expect(retired.contracts?.l2Token.interfaceId).toBe("oxide-token-v1")
   })
 })

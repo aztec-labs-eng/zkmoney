@@ -30,6 +30,7 @@ type TupleNonAddress =
   | "frozenNotesRefundVkSha256"
   | "frozenDepositRefundVkSha256"
   | "fpcBeneficiarySalt"
+  | "contracts"
 
 const OXIDE_CHAIN = {
   portal: "L1",

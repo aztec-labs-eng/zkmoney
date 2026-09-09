@@ -903,6 +903,7 @@ export const usePaylinkEmail = () => {
             kind: "paylink-refund",
             isCancelled: opts.isCancelled,
           },
+          paylinkParams.escrowInterfaceId,
         )
 
         const txHash = (await result.txHash).toString()

@@ -21,9 +21,10 @@ function requireEnv(name: string): string {
 
 export async function liveInstanceClassId(
   field: OxideField,
+  portalOverride?: string,
 ): Promise<{ address: string; classId: string }> {
   const manifestUrl = requireEnv("OXIDE_MANIFEST_URL")
-  const portal = requireEnv("OXIDE_PORTAL")
+  const portal = portalOverride ?? requireEnv("OXIDE_PORTAL")
   const manifest = await (await fetch(manifestUrl)).json()
   const address = extractPinnedOxideEnvTuple(manifest, { portal }).tuple[field]
   if (!address) throw new Error(`deployment ${portal} in ${manifestUrl} carries no ${field}`)

@@ -1135,6 +1135,8 @@ export async function deployLocalOxideSandbox(params: {
     swapEscrowFactory,
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
+    l2TokenClassId: l2Token.instance.currentContractClassId.toString(),
+    l2SipaBroadcasterClassId: l2SipaBroadcaster.instance.currentContractClassId.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
   }
 }

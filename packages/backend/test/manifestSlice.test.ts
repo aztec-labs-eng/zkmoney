@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { CURRENT_INTERFACE_IDS } from "@obsidion/core/constants"
 import {
   SchnorrAccountContractArtifact,
   SchnorrInitializerlessAccountContractArtifact,
@@ -129,11 +130,21 @@ describe("manifest slice", () => {
         claimFpc: {
           address: L2(5),
           classId: CLASS(6),
-          meta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
+          meta: {
+            configHash: "0xc0ffee",
+            policyManifest: POLICY_MANIFEST,
+            interfaceId: CURRENT_INTERFACE_IDS.claimFpc,
+          },
         },
         passwordFPC: { address: L2(6), classId: CLASS(5) },
-        paylinkDirect: { classId: CLASS(7) },
-        paylinkEmail: { classId: CLASS(8) },
+        paylinkDirect: {
+          classId: CLASS(7),
+          meta: { interfaceId: CURRENT_INTERFACE_IDS.paylinkDirect },
+        },
+        paylinkEmail: {
+          classId: CLASS(8),
+          meta: { interfaceId: CURRENT_INTERFACE_IDS.paylinkEmail },
+        },
         obsidionAccountAlpha: { classId: CLASS(9) },
       },
       vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
@@ -157,10 +168,27 @@ describe("manifest slice", () => {
     expect(contracts).toHaveProperty("claimFpc")
   })
 
-  it("omits ClaimFPC's meta entirely when neither field is present", () => {
+  it("keeps only the interface id on ClaimFPC's meta when neither policy field is present", () => {
     const { contracts } = buildManifestSlice(testnetInput({ claimFpcMeta: {} }))
 
-    expect(contracts.claimFpc).not.toHaveProperty("meta")
+    expect(contracts.claimFpc).toMatchObject({
+      meta: { interfaceId: CURRENT_INTERFACE_IDS.claimFpc },
+    })
+    expect(Object.keys((contracts.claimFpc as { meta: object }).meta)).toEqual(["interfaceId"])
+  })
+
+  it("stamps no interface id on contracts outside the versioned families", () => {
+    const { contracts } = buildManifestSlice(testnetInput())
+
+    for (const name of [
+      "adminAccount",
+      "sponsorFPC",
+      "oidcKeyRegistry",
+      "passwordFPC",
+      "obsidionAccountAlpha",
+    ]) {
+      expect(contracts[name], name).not.toHaveProperty("meta")
+    }
   })
 
   it("never emits the oxide-owned token", () => {

@@ -4,6 +4,7 @@
  * refuses. Every scenario runs the plugin's own functions against a fetch double — no build.
  */
 import { createHash } from "node:crypto"
+import type { ContractFamily } from "@obsidion/core/constants"
 import { describe, expect, it, vi } from "vitest"
 import {
   BAKED_PROFILE_MODULE_ID,
@@ -11,7 +12,16 @@ import {
   bakedConfigProfile,
   renderBakedProfileModule,
 } from "../bakedConfigProfile"
-import { sandboxProfile, serve, testnetProfile } from "./fixtures/sandboxProfile"
+import {
+  ANY_BUILD,
+  EMPTY_MANIFEST,
+  F32,
+  PORTAL,
+  sandboxProfile,
+  serve,
+  serveProfile,
+  testnetProfile,
+} from "./fixtures/sandboxProfile"
 
 const URL = "http://localhost:8083/profiles/sandbox.json"
 const ENV = { VITE_CONFIG_PROFILE_URL: URL, VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox" }
@@ -23,7 +33,7 @@ function evaluateModule(source: string): unknown {
 
 describe("bakeConfigProfile", () => {
   it("bakes the served document and stamps what it baked", async () => {
-    const baked = await bakeConfigProfile(ENV, serve(sandboxProfile()))
+    const baked = await bakeConfigProfile(ENV, serveProfile(sandboxProfile()), ANY_BUILD)
 
     expect(baked).toBeDefined()
     expect(JSON.parse(baked!.payload).profileId).toBe("sandbox")
@@ -40,7 +50,7 @@ describe("bakeConfigProfile", () => {
   it("records a null version sha when the current version carries none", async () => {
     const doc = sandboxProfile()
     delete doc.versions["0.0.1"].gitSha
-    const baked = await bakeConfigProfile(ENV, serve(doc))
+    const baked = await bakeConfigProfile(ENV, serveProfile(doc), ANY_BUILD)
     expect(baked!.stamp.currentVersionGitSha).toBeNull()
   })
 
@@ -50,10 +60,13 @@ describe("bakeConfigProfile", () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it("fetches the document once", async () => {
-    const fetchImpl = vi.fn(serve(sandboxProfile()))
-    await bakeConfigProfile(ENV, fetchImpl as unknown as typeof fetch)
-    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  it("fetches the document once, then each distinct oxide manifest once", async () => {
+    const fetchImpl = vi.fn(serveProfile(sandboxProfile()))
+    await bakeConfigProfile(ENV, fetchImpl as unknown as typeof fetch, ANY_BUILD)
+    expect(fetchImpl.mock.calls.map((c) => String(c[0]))).toEqual([
+      URL,
+      "http://profile-oxide.test/sandbox.json",
+    ])
   })
 
   it("refuses a URL with no expected id", async () => {
@@ -71,7 +84,11 @@ describe("bakeConfigProfile", () => {
   })
 
   it.each([
-    ["a fetch that throws", async () => Promise.reject(new TypeError("fetch failed")), /fetch failed/],
+    [
+      "a fetch that throws",
+      async () => Promise.reject(new TypeError("fetch failed")),
+      /fetch failed/,
+    ],
     ["a 5xx", serve({}, 503), /503/],
     ["a 404", serve({}, 404), /not found/],
   ])("fails the build on %s, naming the URL", async (_name, fetchImpl, pattern) => {
@@ -143,6 +160,141 @@ describe("bakeConfigProfile", () => {
   })
 })
 
+describe("artifact coverage", () => {
+  const CURRENT = F32(106) // the fixture's paylinkDirect class
+  /** `vendored` entries are `[classId, family, interfaceId]`; family/interfaceId default to matching the ref. */
+  const build = (vendored: ReadonlyArray<[string, ContractFamily?, string?]> = []) => ({
+    currentClassId: async () => CURRENT,
+    vendored: new Map(
+      vendored.map(([classId, family, interfaceId]) => [
+        classId,
+        { family: family ?? ("" as ContractFamily), interfaceId: interfaceId ?? "" },
+      ]),
+    ),
+  })
+  const manifestWith = (contracts?: Record<string, unknown>) => ({
+    schemaVersion: "4",
+    deployments: [
+      {
+        label: "v1",
+        portal: PORTAL,
+        token: "0x" + "22".repeat(20),
+        l2Token: F32(3),
+        enclaveUrl: "http://tee.test/rpc",
+        updatedAt: "2026-08-12T00:00:00.000Z",
+        rollupVersion: "1821665230",
+        chainId: "31337",
+        ...(contracts ? { contracts } : {}),
+      },
+    ],
+  })
+
+  it("passes when every referenced class is the build's own or vendored", async () => {
+    const doc = sandboxProfile()
+    doc.versions["0.0.2"] = {
+      ...doc.versions["0.0.1"],
+      contracts: { paylinkDirect: { classId: F32(7) } },
+    }
+    const manifest = manifestWith({
+      l2Token: { classId: F32(8), interfaceId: "oxide-token-v1" },
+      l2SipaBroadcaster: { classId: F32(9), interfaceId: "sipa-broadcaster-v1" },
+    })
+    await expect(
+      bakeConfigProfile(
+        ENV,
+        serveProfile(doc, manifest),
+        build([
+          [F32(7), "paylinkDirect"],
+          [F32(8), "oxideToken", "oxide-token-v1"],
+          [F32(9), "sipaBroadcaster", "sipa-broadcaster-v1"],
+        ]),
+      ),
+    ).resolves.toBeDefined()
+  })
+
+  it("fails naming the contract, class and version when a profile version names an unvendored class", async () => {
+    const doc = sandboxProfile()
+    doc.versions["0.0.2"] = {
+      ...doc.versions["0.0.1"],
+      contracts: { paylinkDirect: { classId: F32(7) } },
+    }
+    const failure = bakeConfigProfile(ENV, serveProfile(doc), build())
+    await expect(failure).rejects.toThrow(
+      new RegExp(`paylinkDirect class ${F32(7)} has no artifact \\(profile version 0.0.2\\)`),
+    )
+  })
+
+  it("fails on a manifest entry whose class is unvendored or whose interface has no adapter", async () => {
+    const manifest = manifestWith({
+      l2Token: { classId: F32(8), interfaceId: "oxide-token-v9" },
+      l2SipaBroadcaster: { classId: F32(9), interfaceId: "sipa-broadcaster-v1" },
+    })
+    const failure = bakeConfigProfile(
+      ENV,
+      serveProfile(sandboxProfile(), manifest),
+      build([[F32(8), "oxideToken", "oxide-token-v9"]]),
+    )
+    await expect(failure).rejects.toThrow(
+      /oxideToken interface oxide-token-v9 has no adapter \(manifest .* entry v1\)/,
+    )
+    await expect(failure).rejects.toThrow(
+      new RegExp(`sipaBroadcaster class ${F32(9)} has no artifact`),
+    )
+  })
+
+  it("fails naming the family mismatch when a declared class is vendored under a different family", async () => {
+    const manifest = manifestWith({ l2Token: { classId: F32(8), interfaceId: "oxide-token-v1" } })
+    const failure = bakeConfigProfile(
+      ENV,
+      serveProfile(sandboxProfile(), manifest),
+      build([[F32(8), "sipaBroadcaster", "sipa-broadcaster-v1"]]),
+    )
+    await expect(failure).rejects.toThrow(
+      new RegExp(`oxideToken class ${F32(8)} is vendored under family sipaBroadcaster`),
+    )
+  })
+
+  it("fails naming the interface mismatch when a declared class is vendored under a different interface", async () => {
+    const manifest = manifestWith({ l2Token: { classId: F32(8), interfaceId: "oxide-token-v1" } })
+    const failure = bakeConfigProfile(
+      ENV,
+      serveProfile(sandboxProfile(), manifest),
+      build([[F32(8), "oxideToken", "oxide-token-v2"]]),
+    )
+    await expect(failure).rejects.toThrow(
+      new RegExp(
+        `oxideToken class ${F32(8)} is vendored under family oxideToken / interface oxide-token-v2`,
+      ),
+    )
+  })
+
+  it("passes a manifest entry that declares nothing", async () => {
+    await expect(
+      bakeConfigProfile(ENV, serveProfile(sandboxProfile(), manifestWith()), build()),
+    ).resolves.toBeDefined()
+    await expect(
+      bakeConfigProfile(ENV, serveProfile(sandboxProfile(), EMPTY_MANIFEST), build()),
+    ).resolves.toBeDefined()
+  })
+
+  it("fails naming the manifest URL when it cannot be read", async () => {
+    const fetchImpl = (async (url: string | URL) =>
+      String(url) === URL
+        ? { ok: true, status: 200, json: async () => sandboxProfile() }
+        : { ok: false, status: 502, json: async () => ({}) }) as unknown as typeof fetch
+    const failure = bakeConfigProfile(ENV, fetchImpl, build())
+    await expect(failure).rejects.toThrow(
+      /cannot read the oxide manifest http:\/\/profile-oxide.test\/sandbox.json: HTTP 502/,
+    )
+    const notAManifest = bakeConfigProfile(
+      ENV,
+      serveProfile(sandboxProfile(), { nope: true }),
+      build(),
+    )
+    await expect(notAManifest).rejects.toThrow(/no deployments\[\]/)
+  })
+})
+
 describe("renderBakedProfileModule", () => {
   it("exports undefined when nothing was baked", () => {
     expect(evaluateModule(renderBakedProfileModule(undefined))).toBeUndefined()
@@ -159,14 +311,18 @@ describe("renderBakedProfileModule", () => {
 
 describe("the vite plugin", () => {
   type Hook = (...args: never[]) => unknown
-  function drive(env: Record<string, string>, command: "build" | "serve", fetchImpl?: typeof fetch) {
-    const plugin = bakedConfigProfile({ fetchImpl })
+  function drive(
+    env: Record<string, string>,
+    command: "build" | "serve",
+    fetchImpl?: typeof fetch,
+  ) {
+    const plugin = bakedConfigProfile({ fetchImpl, build: ANY_BUILD })
     ;(plugin.configResolved as Hook)({ env, command } as never)
     return plugin
   }
 
   it("serves the baked document as the virtual module and stamps the manifest", async () => {
-    const plugin = drive(ENV, "build", serve(sandboxProfile()))
+    const plugin = drive(ENV, "build", serveProfile(sandboxProfile()))
     await (plugin.buildStart as Hook)()
 
     expect((plugin.resolveId as Hook)(BAKED_PROFILE_MODULE_ID as never)).toBe(

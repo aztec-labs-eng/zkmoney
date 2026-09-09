@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { encode as cborEncode } from "cbor-x"
+import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec/aztec.js/fields"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
@@ -142,6 +142,37 @@ describe("paylinkInlineCodec", () => {
   // The type ints are wire format: a link minted by an older build carries a bare int, so
   // 0 and 1 can never be reassigned. These fragments were produced by the encoder before
   // the dead flavors were dropped from the table; they fail if anyone renumbers it.
+  it("round-trips the escrow interface id, and leaves it undefined when absent", () => {
+    const withId = expectRoundTrip(makeParams({ escrowInterfaceId: "paylink-direct-v3" }))
+    expect(withId.escrowInterfaceId).toBe("paylink-direct-v3")
+    const without = expectRoundTrip(makeParams())
+    expect(without.escrowInterfaceId).toBeUndefined()
+  })
+
+  it("stays additive: a payload carrying keys a decoder does not know still decodes", () => {
+    // What an older build sees when it opens a link minted with the interface key (and any later
+    // key): the format byte is unchanged and unknown keys are skipped.
+    const known = cborDecode(
+      Buffer.from(fromBase64Url(encodePaylinkInline(makeParams())), "base64"),
+    ) as Map<number, unknown>
+    known.set(11, "paylink-direct-v3")
+    known.set(12, "future")
+    const decoded = decodePaylinkInline(encMap(known))
+    expect(decoded.escrowInterfaceId).toBe("paylink-direct-v3")
+    expect(known.get(1)).toBe(1)
+  })
+
+  it("rejects a malformed escrow interface id on either side", () => {
+    expect(() => encodePaylinkInline(makeParams({ escrowInterfaceId: "Paylink Direct" }))).toThrow(
+      /escrowInterfaceId/,
+    )
+    const m = cborDecode(
+      Buffer.from(fromBase64Url(encodePaylinkInline(makeParams())), "base64"),
+    ) as Map<number, unknown>
+    m.set(11, 7)
+    expect(() => decodePaylinkInline(encMap(m))).toThrow(/Invalid paylink link/)
+  })
+
   describe("decodes links minted by earlier builds", () => {
     const GOLDEN_TAGGING_PUBLIC_KEY =
       "17640f46bd4fbd23ed212de57a588595a0f1e9294a7dad65392de996e8da2df7" +

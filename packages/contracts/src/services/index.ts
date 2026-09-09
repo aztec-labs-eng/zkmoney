@@ -7,3 +7,4 @@ export * from "./utils.js"
 // so existing import sites that grab them from @obsidion/contracts keep working.
 export * from "@obsidion/core/types"
 export * from "@obsidion/core/constants"
+export * from "./vendoredArtifacts.js"

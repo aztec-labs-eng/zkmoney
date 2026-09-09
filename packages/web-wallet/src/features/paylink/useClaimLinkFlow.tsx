@@ -5,7 +5,11 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
+import {
+  decodePaylinkInline,
+  EmailMismatchError,
+  UnsupportedPaylinkVersionError,
+} from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
@@ -33,6 +37,10 @@ import {
 } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+
+/** A link minted against an escrow version this build has no artifact for. */
+const UPDATE_TO_OPEN_MESSAGE =
+  "This link was created with a newer or older version of zk.money — update the app to open it."
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -188,9 +196,17 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   useEffect(() => {
     if (!statusDeps || !fragment) return
     return watchLink(statusDeps, fragment, setLink, (e) =>
-      showReportableError(e, "paylink:status", {
-        message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
-      }),
+      e instanceof UnsupportedPaylinkVersionError
+        ? showErrorModal({
+            title: "Update needed",
+            message: UPDATE_TO_OPEN_MESSAGE,
+            context: "paylink:status",
+          })
+        : showReportableError(e, "paylink:status", {
+            message: `Could not check the link's status: ${
+              e instanceof Error ? e.message : String(e)
+            }`,
+          }),
     )
   }, [statusDeps, fragment])
 
@@ -230,6 +246,12 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         setClaiming(false)
         if (e instanceof EmailMismatchError) {
           showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
+        } else if (e instanceof UnsupportedPaylinkVersionError) {
+          showErrorModal({
+            title: "Update needed",
+            message: UPDATE_TO_OPEN_MESSAGE,
+            context: "paylink:claim",
+          })
         } else if (isPaylinkWindowRevert(e)) {
           showErrorModal({
             title: "Not claimable yet",

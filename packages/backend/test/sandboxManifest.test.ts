@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it } from "vitest"
+import { CURRENT_INTERFACE_IDS } from "@obsidion/core/constants"
 import { extractPinnedOxideEnvTuple, migrationSources } from "@obsidion/core/oxide"
 import {
   newestPortal,
@@ -128,6 +129,22 @@ describe("sandboxDeployment", () => {
     expect(() =>
       sandboxDeployment({ ...outputs("1"), withdrawalSubsidyManager: "0x0" }, META),
     ).toThrow(/withdrawalSubsidyManager/)
+  })
+
+  it("declares the deployed classes with this build's interface ids, only when the deploy saw them", () => {
+    const withClasses = sandboxDeployment(
+      { ...outputs("1"), l2TokenClassId: L2("a"), l2SipaBroadcasterClassId: L2("b") },
+      META,
+    )
+    expect(withClasses.contracts).toEqual({
+      l2Token: { classId: L2("a"), interfaceId: CURRENT_INTERFACE_IDS.oxideToken },
+      l2SipaBroadcaster: { classId: L2("b"), interfaceId: CURRENT_INTERFACE_IDS.sipaBroadcaster },
+    })
+    const { tuple } = extractPinnedOxideEnvTuple(sandboxManifest([withClasses]), {
+      portal: L1("1"),
+    })
+    expect(tuple.contracts?.l2Token.classId).toBe(L2("a"))
+    expect(sandboxDeployment(outputs("1"), META)).not.toHaveProperty("contracts")
   })
 
   it("parses with the wallet reader", () => {

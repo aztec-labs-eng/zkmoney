@@ -60,6 +60,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`state-migration/mobile-migration-integration.md`](state-migration/mobile-migration-integration.md) | Mobile v4→v5 migration architecture, on-device phases, separate frozen and current toolchains, harness status, and install-over verification. |
+| `current` | [`state-migration/versioned-artifacts.md`](state-migration/versioned-artifacts.md) | Retired contract versions: artifacts committed per class id and lazy-loaded, interface-id adapters, manifest/profile/paylink version declarations, the build-time coverage check, and how to vendor a new version. |
 
 ## Operations and verification
 

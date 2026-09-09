@@ -116,13 +116,32 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   IntraRollupMigrationService: { detectHistoricDeployments: h.detect },
-  getSipaBroadcasterArtifact: async () => ({}),
-  fetchSipaNotes: async () => [],
+  // Every retired tuple resolves as supported on this build's own classes; the budget under test
+  // is the L1 scan, not version resolution.
+  resolveOxideTupleVersions: async () => ({
+    token: {
+      supported: true,
+      family: "oxideToken",
+      classId: "0x1",
+      interfaceId: "oxide-token-v1",
+      loadArtifact: async () => ({}),
+    },
+    broadcaster: {
+      supported: true,
+      family: "sipaBroadcaster",
+      classId: "0x2",
+      interfaceId: "sipa-broadcaster-v1",
+      loadArtifact: async () => ({}),
+    },
+  }),
+  registerVendoredInstance: async () => ({ ok: true, instance: {} }),
+  OxideTokenContract: { at: () => ({}) },
+  oxideTokenAdapter: () => ({ balanceOf: async () => 0n }),
+  sipaBroadcasterAdapter: () => ({ getSipaNotes: async () => [] }),
   isSipaDepositClaimed: async () => false,
   readDepositSIPAImplementation: async () => "0x" + "dd".repeat(20),
   readDepositMessageKey: async () => ({ toString: () => "0x" + "ab".repeat(32) }),
   SIPABroadcasterContract: { at: () => ({}) },
-  TokenService: { create: async () => ({ getBalance: async () => 0n }) },
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({

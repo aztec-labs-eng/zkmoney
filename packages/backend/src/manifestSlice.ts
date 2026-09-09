@@ -16,6 +16,7 @@ import { dirname } from "node:path"
 import { SchnorrInitializerlessAccountContractArtifact } from "@aztec/accounts/schnorr"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { CURRENT_INTERFACE_IDS, isContractFamily } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 
 /** Catalog contracts the manifest publishes; each entry's class id comes from that artifact. */
@@ -193,7 +194,11 @@ export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
   const contracts: Record<string, unknown> = {}
 
   for (const name of CLASS_ONLY) {
-    contracts[name] = { classId: classIdFor(input.classIds, name) }
+    const interfaceId = interfaceIdFor(name)
+    contracts[name] = {
+      classId: classIdFor(input.classIds, name),
+      ...(interfaceId ? { meta: { interfaceId } } : {}),
+    }
   }
 
   for (const [name, address] of Object.entries(input.addresses)) {
@@ -201,14 +206,21 @@ export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
       throw new Error(`"${name}" is not a manifest entry the deploy publishes an instance of`)
     }
     const record: Record<string, unknown> = { address, classId: classIdFor(input.classIds, name) }
-    if (name === "claimFpc") {
-      const meta = claimFpcMeta(input.claimFpcMeta)
-      if (meta) record.meta = meta
+    const interfaceId = interfaceIdFor(name)
+    const meta = {
+      ...(name === "claimFpc" ? claimFpcMeta(input.claimFpcMeta) : {}),
+      ...(interfaceId ? { interfaceId } : {}),
     }
+    if (Object.keys(meta).length > 0) record.meta = meta
     contracts[name] = record
   }
 
   return { contracts, vkeys: { zkJwtVkeyHash: input.zkJwtVkeyHash } }
+}
+
+/** The interface this deploy's artifact implements, for the families a later build may need to version. */
+function interfaceIdFor(name: string): string | undefined {
+  return isContractFamily(name) ? CURRENT_INTERFACE_IDS[name] : undefined
 }
 
 /** Atomic so the publisher can never read a torn envelope. */

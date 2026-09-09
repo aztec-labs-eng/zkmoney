@@ -57,17 +57,28 @@ export async function fetchSipaResolverOperators(
     ).values(),
   ]
   const records = await Promise.all(
-    owners.map(async (owner) => {
-      const {
-        l2Address,
-        url,
-        oxidePortal,
-        publicKey: resolverPublicKey,
-      } = await readResolverOperator(publicClient, accountMetadataRegistry, owner)
-      return { owner, l2Address, url, oxidePortal, resolverPublicKey }
-    }),
+    owners.map((owner) => fetchSipaResolverOperator(publicClient, accountMetadataRegistry, owner)),
   )
-  return records.filter((record) => record.url.length > 0)
+  return records.filter((record): record is SipaResolverOperatorRecord => record !== null)
+}
+
+/**
+ * One owner's current record, or null when the registry holds none for it. Reads the record
+ * directly, so it works on a registry whose `ResolverOperatorUpdated` signature predates the
+ * pinned ABI and cannot be enumerated by `fetchSipaResolverOperators`.
+ */
+export async function fetchSipaResolverOperator(
+  publicClient: PublicClient,
+  accountMetadataRegistry: Address,
+  owner: Address,
+): Promise<SipaResolverOperatorRecord | null> {
+  const {
+    l2Address,
+    url,
+    oxidePortal,
+    publicKey: resolverPublicKey,
+  } = await readResolverOperator(publicClient, accountMetadataRegistry, owner)
+  return url.length > 0 ? { owner, l2Address, url, oxidePortal, resolverPublicKey } : null
 }
 
 /**

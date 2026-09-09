@@ -11,6 +11,10 @@ import { Modal } from "../../ui/Modal"
  * Close is a SESSION dismiss only — funds on a retired deployment stay detectable, so the modal
  * returns next boot until they are migrated. Detection failures are swallowed: this must never
  * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
+ *
+ * A retired deployment this build cannot operate on never opens the modal; when the modal is open
+ * for a residual elsewhere it is listed as one line asking for an app update. Retry re-probes only
+ * the deployments whose check failed; a migration re-probes only the deployment it drained.
  */
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -57,6 +61,7 @@ export function MigrationDetectionMount() {
   const { tokenService, loadAssets } = useAssetContext()
   const { contractService } = useContractServiceContext()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
+  const [unsupported, setUnsupported] = useState<HistoricResidualSummary[]>([])
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
   const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [dismissed, setDismissed] = useState(false)
@@ -77,27 +82,28 @@ export function MigrationDetectionMount() {
     [obsidionWallet, obsidionAccount, tokenService, contractService],
   )
 
-  const refresh = useCallback(async () => {
-    if (!obsidionWallet || !obsidionAccount) return
-    setRefreshing(true)
-    let found: Awaited<ReturnType<typeof probeAccountResiduals>>
-    try {
-      found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
-    } catch (error) {
-      console.warn("[migration] re-probe failed:", error)
-      return
-    } finally {
-      setRefreshing(false)
-    }
-    setScanRevision((n) => n + 1)
-    if (!found) {
-      setResiduals([])
-      return
-    }
-    setCurrent(found.current)
-    setResiduals(found.residuals)
-    setPendingWithdrawals(found.pendingWithdrawals)
-  }, [obsidionWallet, obsidionAccount])
+  /** Re-probe the deployments `only` selects and splice the answers over the previous ones. */
+  const refresh = useCallback(
+    async (only: (tuple: OxideEnvTuple) => boolean) => {
+      if (!obsidionWallet || !obsidionAccount) return
+      setRefreshing(true)
+      let found: Awaited<ReturnType<typeof probeAccountResiduals>>
+      try {
+        found = await probeAccountResiduals(obsidionWallet, obsidionAccount, only)
+      } catch (error) {
+        console.warn("[migration] re-probe failed:", error)
+        return
+      } finally {
+        setRefreshing(false)
+      }
+      setScanRevision((n) => n + 1)
+      setResiduals((prev) => [...prev.filter((r) => !only(r.tuple)), ...(found?.residuals ?? [])])
+      if (!found) return
+      setCurrent(found.current)
+      setPendingWithdrawals(found.pendingWithdrawals)
+    },
+    [obsidionWallet, obsidionAccount],
+  )
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
@@ -109,6 +115,7 @@ export function MigrationDetectionMount() {
       if (!found) return
       setCurrent(found.current)
       setResiduals(found.residuals)
+      setUnsupported(found.unsupported)
       setPendingWithdrawals(found.pendingWithdrawals)
     })().catch((error) => console.warn("[migration] boot probe failed:", error))
     return () => {
@@ -148,7 +155,8 @@ export function MigrationDetectionMount() {
         current,
       })
       await loadAssets({ bypassLoadingCheck: true })
-      await refresh()
+      const migrated = migratable.tuple.portal.toLowerCase()
+      await refresh((t) => t.portal.toLowerCase() === migrated)
       setPhase("")
     } catch (error) {
       const phaseLabel = error instanceof IntraRollupMigrationError ? error.phase : undefined
@@ -183,7 +191,11 @@ export function MigrationDetectionMount() {
   if (dismissed || residuals.length === 0) return null
 
   return (
-    <Modal variant="bare" label="Migration detected" onClose={migrating ? undefined : () => setDismissed(true)}>
+    <Modal
+      variant="bare"
+      label="Migration detected"
+      onClose={migrating ? undefined : () => setDismissed(true)}
+    >
       <div data-testid="migration-detected-modal">
         <h2>Migration detected</h2>
         <p>
@@ -204,6 +216,11 @@ export function MigrationDetectionMount() {
               : ""}
           </p>
         ))}
+        {unsupported.map((r) => (
+          <p key={r.tuple.portal} className="ww-text-muted" data-testid="migration-unsupported">
+            {shortAddr(r.tuple.portal)} · update the app to migrate from this deployment
+          </p>
+        ))}
         {pendingWithdrawals > 0 ? (
           <p className="ww-text-muted" data-testid="migration-pending-withdrawals">
             {pendingWithdrawals} withdrawal(s) in progress — unaffected by migration.
@@ -214,7 +231,16 @@ export function MigrationDetectionMount() {
           Close
         </button>
         {residuals.some((r) => r.incomplete) ? (
-          <button type="button" onClick={() => void refresh()} disabled={migrating || refreshing}>
+          <button
+            type="button"
+            onClick={() => {
+              const failed = new Set(
+                residuals.filter((r) => r.incomplete).map((r) => r.tuple.portal.toLowerCase()),
+              )
+              void refresh((t) => failed.has(t.portal.toLowerCase()))
+            }}
+            disabled={migrating || refreshing}
+          >
             Retry
           </button>
         ) : null}

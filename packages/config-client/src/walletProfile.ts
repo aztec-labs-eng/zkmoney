@@ -10,7 +10,12 @@ import {
   parseServedProfile,
   resolveVersion,
 } from "./client.js"
-import type { ConfigProfile, ConfigVersion } from "./schema.js"
+import {
+  type ConfigProfile,
+  type ConfigVersion,
+  isL2ContractEntry,
+  isSupportedVersion,
+} from "./schema.js"
 import { toContractServiceConfig } from "./toContractServiceConfig.js"
 
 export type WalletProfileErrorCode =
@@ -20,21 +25,14 @@ export type WalletProfileErrorCode =
   | "UNSUPPORTED_VERSION"
 
 export class WalletProfileError extends Error {
-  constructor(
-    readonly code: WalletProfileErrorCode,
-    message: string,
-  ) {
+  constructor(readonly code: WalletProfileErrorCode, message: string) {
     super(message)
     this.name = "WalletProfileError"
   }
 }
 
 export class ProfileNetworkMismatchError extends WalletProfileError {
-  constructor(
-    readonly profileNetwork: string,
-    readonly activeNetwork: string,
-    profileId: string,
-  ) {
+  constructor(readonly profileNetwork: string, readonly activeNetwork: string, profileId: string) {
     super(
       "NETWORK_MISMATCH",
       `profile "${profileId}" is for network "${profileNetwork}" but this build is on "${activeNetwork}"`,
@@ -82,7 +80,10 @@ export interface WalletProfileExpectations {
   expectedRollupVersion?: string
 }
 
-export type ResolvedWalletProfile = Omit<WalletProfileBoot, "bootedFromBakedProfile" | "liveFailure">
+export type ResolvedWalletProfile = Omit<
+  WalletProfileBoot,
+  "bootedFromBakedProfile" | "liveFailure"
+>
 
 /**
  * Everything after "obtain the document": identity, network, rollup, the live version, the vkey
@@ -108,7 +109,10 @@ export function resolveWalletProfileDocument(
     throw new ProfileNetworkMismatchError(profile.network, expect.network, profile.profileId)
   }
 
-  if (expect.expectedRollupVersion && profile.shared.rollupVersion !== expect.expectedRollupVersion) {
+  if (
+    expect.expectedRollupVersion &&
+    profile.shared.rollupVersion !== expect.expectedRollupVersion
+  ) {
     throw new WalletProfileError(
       "UNSUPPORTED_VERSION",
       `profile "${profile.profileId}" is scoped to rollup ${profile.shared.rollupVersion}; this ` +
@@ -200,4 +204,33 @@ function hasVkeySkew(version: ConfigVersion, expected: string | undefined): bool
   const served = version.vkeys?.zkJwtVkeyHash
   if (!served || !expected) return false
   return served.toLowerCase() !== expected.toLowerCase()
+}
+
+export interface ProfileContractVersion {
+  version: string
+  name: string
+  classId: string
+  interfaceId?: string
+}
+
+/**
+ * Every L2 contract class any supported version of the profile still references, `current`
+ * included: the set a build must be able to load, and the one a build-time coverage check walks.
+ */
+export function contractVersions(profile: ConfigProfile): ProfileContractVersion[] {
+  const out: ProfileContractVersion[] = []
+  for (const [version, entry] of Object.entries(profile.versions)) {
+    if (!isSupportedVersion(entry)) continue
+    for (const [name, contract] of Object.entries(entry.contracts)) {
+      if (!isL2ContractEntry(contract)) continue
+      const interfaceId = contract.meta?.interfaceId
+      out.push({
+        version,
+        name,
+        classId: contract.classId,
+        ...(interfaceId ? { interfaceId } : {}),
+      })
+    }
+  }
+  return out
 }
