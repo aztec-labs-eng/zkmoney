@@ -97,7 +97,10 @@ export type AnalyticsEvent =
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
 /** Absent URL (dev/e2e) disables analytics entirely: fireEvent no-ops. */
-export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
+export const analyticsUrl = (import.meta.env.VITE_ZKMONEY_API_URL as string | undefined)?.replace(
+  /\/$/,
+  "",
+)
 
 /** Build identity, so a funnel regression can be pinned to a deploy. "dev" for un-baked builds. */
 export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev"

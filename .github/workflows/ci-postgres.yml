@@ -1,7 +1,7 @@
 name: CI — Postgres-backed Services
 
 # Reached only through ci.yml, which owns the pull_request/push triggers and
-# the path gating. A direct trigger here would double every run.
+# the path and draft gating. A direct trigger here would double every run.
 on:
   workflow_call:
     secrets:
@@ -20,7 +20,6 @@ jobs:
   account-service:
     name: Account Service
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +80,6 @@ jobs:
   zkmoney-api-views:
     name: zkmoney-api (Postgres views)
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     steps:
       - uses: actions/checkout@v4

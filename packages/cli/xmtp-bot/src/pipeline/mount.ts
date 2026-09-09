@@ -75,7 +75,6 @@ export function makeResolveTag(
       portal: config.oxidePointer.portal,
       expectedGitSha: config.oxidePointer.expectedGitSha,
       network: config.network as Network,
-      chainId: config.l1ChainId,
     })
 }
 
@@ -102,7 +101,7 @@ export interface BuildPipelineOptions {
   xmtp: NodeXmtpClient
   storage: FileStorageAdapter
   config: ResolvedConfig
-  /** The bot's local tag label (unregistered unless register-sandbox ran). */
+  /** The bot's local tag label (unregistered unless the tag was claimed on the Registry). */
   tag: string
   hooks?: PipelineHooks
 }

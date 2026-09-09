@@ -10,7 +10,11 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 /** Per-test voucher answer: undefined = the chain read is still in flight. */
-const voucher: { uses: number | undefined; deps: unknown } = { uses: 0, deps: { _id: "deps" } }
+const voucher: { uses: number | undefined; deps: unknown; error?: string; retry: () => void } = {
+  uses: 0,
+  deps: { _id: "deps" },
+  retry: vi.fn(),
+}
 /** A cash-out this browser already made for the link under test. */
 const withdrawal: { record: unknown } = { record: undefined }
 const stashClaimLink = vi.fn()
@@ -81,6 +85,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  voucher.error = undefined
   voucher.uses = 0
   voucher.deps = { _id: "deps" }
   withdrawal.record = undefined
@@ -103,6 +108,21 @@ const button = (label: string) =>
 const testId = (id: string) => container.querySelector(`[data-testid="${id}"]`)
 
 describe("PaylinkVisitorScreen", () => {
+  it.each(["direct", "email"])(
+    "keeps a failed %s eligibility check out of signup and offers retry",
+    (flavor) => {
+      voucher.uses = undefined
+      voucher.error = "Could not check withdrawal availability"
+      render({ link: link({ flavor }) })
+      expect(testId("signup")).toBeNull()
+      expect(button("Withdraw to Ethereum")?.disabled).toBe(true)
+      expect(button("Receive in zk.money")).toBeTruthy()
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("Could not check")
+      act(() => button("Try again")!.click())
+      expect(voucher.retry).toHaveBeenCalledOnce()
+    },
+  )
+
   it("opens on signup for a link that carries no voucher", () => {
     voucher.uses = 0
     render({ link: link() })
@@ -114,16 +134,16 @@ describe("PaylinkVisitorScreen", () => {
     expect(stashClaimLink).toHaveBeenCalledWith("frag")
   })
 
-  it("asks how they want the money when the link can pay its own way out", () => {
+  it.each(["direct", "email"])("offers both choices for a funded %s link", (flavor) => {
     voucher.uses = 1
-    render({ link: link() })
+    render({ link: link({ flavor }) })
 
     expect(testId("signup")).toBeNull()
     expect(button("Receive in zk.money")).toBeTruthy()
     expect(button("Withdraw to Ethereum")).toBeTruthy()
   })
 
-  it("holds the buttons back while the chain read is in flight", () => {
+  it("shows the choice while checking funding, without enabling withdrawal yet", () => {
     // Rendering the signup form first would either take the choice away or pull a half-typed tag
     // out from under whoever was answering it.
     voucher.uses = undefined
@@ -131,21 +151,25 @@ describe("PaylinkVisitorScreen", () => {
 
     expect(testId("spinner")).toBeTruthy()
     expect(testId("signup")).toBeNull()
-    expect(button("Withdraw to Ethereum")).toBeUndefined()
+    expect(button("Withdraw to Ethereum")?.disabled).toBe(true)
+    expect(button("Receive in zk.money")).toBeTruthy()
   })
 
-  it("opens the cash-out sheet, and closing it returns to the choice", () => {
-    voucher.uses = 1
-    render({ link: link() })
+  it.each(["direct", "email"])(
+    "opens the account-free %s cash-out sheet and returns to the choice",
+    (flavor) => {
+      voucher.uses = 1
+      render({ link: link({ flavor }) })
 
-    act(() => button("Withdraw to Ethereum")!.click())
-    expect(testId("cash-out")).toBeTruthy()
-    expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "ethereum" })
+      act(() => button("Withdraw to Ethereum")!.click())
+      expect(testId("cash-out")).toBeTruthy()
+      expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "ethereum" })
 
-    act(() => button("close")!.click())
-    expect(testId("cash-out")).toBeNull()
-    expect(button("Withdraw to Ethereum")).toBeTruthy()
-  })
+      act(() => button("close")!.click())
+      expect(testId("cash-out")).toBeNull()
+      expect(button("Withdraw to Ethereum")).toBeTruthy()
+    },
+  )
 
   it("hands a visitor who picks an account to signup, and keeps them there", () => {
     voucher.uses = 1

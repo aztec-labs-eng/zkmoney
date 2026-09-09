@@ -24,8 +24,9 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import {
-  useSwapMinimumAtomic,
-  useWithdrawalQuote,
+  swapFloorAtomic,
+  SwapFeeNote,
+  useSwapSimulation,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
   WITHDRAW_TIP_DISPLAY,
@@ -101,26 +102,38 @@ export function WithdrawToWalletModal({
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = parseAmount(amount)
-  // A swap route must also leave the escrow something to swap once the tips and the portal's FPC cut
-  // come out, or the plan throws at submit. That floor is per-deployment, so it comes off the
-  // manifest; the flat $1 stays the direct route's own minimum.
-  const swapMinimumAtomic = useSwapMinimumAtomic(receiveAsset)
-  const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
+  const receiveOption = withdrawalReceiveAsset(receiveAsset)
   // The typed amount is what lands; the burn is that plus the tip the portal pays the finalizer.
   // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject —
   // and it gates the exact-units comparison below, which would otherwise throw on bad input.
   const charged = chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS)
-  const valid =
-    charged !== undefined && parsed >= 1 && parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic
-  const quote = useWithdrawalQuote({
+  // The burn is `charged`, and the simulation nets the processor tip off its own input — so
+  // simulating the typed amount would subtract that tip a second time and under-state every estimate.
+  const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  const quote = useSwapSimulation({
     receiveAsset,
-    // The burn is `charged`, and the quote nets the processor tip off its own input — so quoting
-    // the typed amount would subtract that tip a second time and under-state every estimate.
-    amountDisplay: charged ?? amount,
-    amountInDecimals: walletAsset?.decimals ?? DEFAULT_DECIMALS,
-    enabled: valid,
+    amountAtomic: chargedAtomic,
+    recipient,
     network: getConfig().network,
   })
+  // A swap route must also leave the escrow something to swap once the tips and the portal's FPC cut
+  // come out, or the plan throws at submit. That floor is priced live, off the relayer's simulated
+  // gas; the flat $1 stays the direct route's own minimum. A swap the simulation cannot price has no
+  // tip to commit to, so it never validates.
+  const swapMinimumAtomic = swapFloorAtomic(quote)
+  const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
+  const swapPriced = receiveOption.direct || quote.fee !== undefined
+  const valid =
+    charged !== undefined &&
+    parsed >= 1 &&
+    parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic &&
+    swapPriced
+  // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
+  const swapCommit =
+    !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
+      ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
+      : undefined
+  const confirmable = receiveOption.direct || swapCommit !== undefined
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent =
     assetsLoaded &&
@@ -131,8 +144,7 @@ export function WithdrawToWalletModal({
     : "0"
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
-  const receiveOption = withdrawalReceiveAsset(receiveAsset)
-  const feeDisplay = withdrawalFeeDisplay(receiveAsset, swapMinimumAtomic)
+  const feeDisplay = withdrawalFeeDisplay(receiveAsset, quote)
 
   const run = async () => {
     if (!valid) return
@@ -162,10 +174,7 @@ export function WithdrawToWalletModal({
         },
         walletName,
         receiveAsset,
-        // Only a real swap quote is worth persisting — the direct route's "quote" is the input.
-        !receiveOption.direct && quote.status === "ready"
-          ? { amountOut: quote.amountOut, decimals: quote.decimals }
-          : undefined,
+        swapCommit,
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
@@ -238,6 +247,7 @@ export function WithdrawToWalletModal({
             : `${receiveOption.direct ? "+" : ""}${usdFigure(feeDisplay)}`}
         </b>
       </div>
+      {!receiveOption.direct && <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />}
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
         <span>Total</span>
@@ -329,7 +339,7 @@ export function WithdrawToWalletModal({
           </div>
           <PrimaryGradientButton
             title={ready ? "Confirm Withdrawal" : "Connecting…"}
-            isDisabled={!ready || !valid || overspent}
+            isDisabled={!ready || !valid || overspent || !confirmable}
             onClick={run}
             style={{ width: "100%", height: 48 }}
           />

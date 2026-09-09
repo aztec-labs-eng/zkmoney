@@ -188,9 +188,9 @@ describe("ClaimFPC per-call inventory", () => {
     expect(claimFpcCallGas({ name: "claim" })).toEqual(budgets.mPaylinkClaim)
     expect(claimFpcCallGas({ name: "refund" })).toEqual(budgets.mPaylinkClaim)
     expect(claimFpcCallGas({ name: "claim_to_l1" })).toEqual(budgets.mPaylinkClaimToL1)
-    // The email flavor's exit shares the name but is not a sponsored shape yet.
-    expect(() => claimFpcCallGas({ name: "claim_to_l1", args: new Array(573) })).toThrow(
-      /email flavor/,
+    // Proof-bearing exits include the email registry's public validation.
+    expect(claimFpcCallGas({ name: "claim_to_l1", args: new Array(573) })).toEqual(
+      budgets.mPaylinkEmailClaimToL1,
     )
     // The email claim shares the name; the zkJWT vkey+proof in its args is the discriminator.
     expect(claimFpcCallGas({ name: "claim", args: new Array(573) })).toEqual(

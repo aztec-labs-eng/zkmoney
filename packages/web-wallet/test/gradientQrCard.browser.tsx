@@ -58,7 +58,7 @@ describe("generated white-on-gradient connect QR compatibility", () => {
       }`, async () => {
         const payload = await mintMyConnectLink({
           ownTag: packet.tag,
-          masterSecret: { toBigInt: () => 0x1234abcdn },
+          masterSecret: { toString: () => `0x${(0x1234abcdn).toString(16).padStart(64, "0")}` },
           chain: Network.TESTNET,
           l2Address: "0x" + "2".repeat(64),
           origin: packet.origin,

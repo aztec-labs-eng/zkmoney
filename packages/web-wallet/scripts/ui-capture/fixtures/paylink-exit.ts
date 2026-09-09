@@ -21,11 +21,12 @@ export const cashOutLink: typeof actual.cashOutLink = async (...args) => {
     actual.cashOutNet(decodePaylinkInline(fragment).amount),
     TOKEN_INFO.decimals,
   )
+  const identity = actual.linkWithdrawalIdentity(fragment)
   return captureWithdrawal(
     recipient,
     amount,
     stage,
-    { source: "paylink", paylinkInitHash: actual.linkEscrowInitHash(fragment) },
+    { source: "paylink", paylinkId: identity.id, paylinkInitHash: identity.initHash },
     false,
   )
 }

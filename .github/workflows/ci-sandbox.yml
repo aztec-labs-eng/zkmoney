@@ -1,7 +1,7 @@
 name: CI — Sandbox Tests
 
-# ci.yml owns the pull_request/push triggers and the path gating; a second automatic trigger
-# here would double every run, and this is the most expensive suite in the repo.
+# ci.yml owns the pull_request/push triggers and the path and draft gating; a second automatic
+# trigger here would double every run, and this is the most expensive suite in the repo.
 #
 # workflow_dispatch is the manual backstop for a change ci.yml gates out — a CI-only PR, or a
 # path the flags don't reach. It forces every job on: `inputs` is empty on a dispatch, so each
@@ -54,7 +54,6 @@ jobs:
     # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
     # and the bring-up needs 24.12.0.
     runs-on: gantry-aztec-8cpu
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft # dependents skip via needs
 
     steps:
       - uses: actions/checkout@v4
@@ -605,9 +604,7 @@ jobs:
   e2e-shards:
     name: E2E Shard Map
     runs-on: ubuntu-latest
-    if: >-
-      (github.event_name == 'workflow_dispatch' || inputs.run_e2e) && (github.event_name !=
-      'pull_request' || !github.event.pull_request.draft)
+    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
     steps:
@@ -793,6 +790,9 @@ jobs:
         run: pnpm exec playwright install chromium
         working-directory: packages/web-wallet
         timeout-minutes: 15
+
+      - name: Check sandbox publisher isolation
+        run: node --test scripts/dev-env/sandbox-publisher.test.mjs
 
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift

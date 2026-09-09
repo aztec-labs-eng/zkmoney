@@ -18,9 +18,9 @@ Existing exceptions (the mobile JSI forks under `packages/mobile/{aztec,noir}/**
 
 ## Workflow rule: always open PRs as drafts
 
-Always raise pull requests as drafts (`gh pr create --draft`). CI deliberately skips draft PRs (job
-guards on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`) —
-marking the PR ready for review is what triggers the CI run.
+Always raise pull requests as drafts (`gh pr create --draft`).
+
+If you want to see CI feedback before the PR is ready for a review apply `ci-draft` label with `gh pr edit --add-label ci-draft`.
 
 ## Style
 

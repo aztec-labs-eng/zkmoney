@@ -159,6 +159,7 @@ describe("ContractService", () => {
     }
     const config: ContractServiceConfig = {
       network: Network.MAINNET,
+      configVersion: "1.0.0",
       contracts: {},
       oxide: { manifestUrl: oxideUrl, portal: PROD_PORTAL, expectedGitSha: PROD_SHA },
     }

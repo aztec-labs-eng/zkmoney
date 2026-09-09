@@ -1,6 +1,7 @@
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type PluginOption } from "vite"
+import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
 import { walletOriginFrom } from "./src/registration/handoff"
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
@@ -18,6 +19,7 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [
+      metricsBuildPlugin("campaign"),
       react(),
       devServer({
         entry: "src/api/dev.ts",

@@ -51,6 +51,7 @@ const OXIDE_CHAIN = {
   subsidyManager: "L1",
   withdrawalSubsidyManager: "L1",
   swapEscrowFactory: "L1",
+  operationExecutor: "L1",
   certManager: "L1",
   nitroValidator: "L1",
   frozenNotesRefundVerifier: "L1",

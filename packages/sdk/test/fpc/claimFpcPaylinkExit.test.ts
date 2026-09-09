@@ -5,7 +5,7 @@
  *
  * Prerequisites: pnpm sandbox:up (aztec local network, anvil, the enclave).
  */
-import { beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
@@ -32,13 +32,26 @@ import {
   paylinkVoucherUses,
 } from "../../src/services/paylink/paylinkVoucher.js"
 import { TokenService } from "../../src/services/TokenService.js"
-import { TIMEOUT, getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
+import {
+  TIMEOUT,
+  GOOGLE_CLIENT_ID,
+  restoreFetch,
+  getChainTimestamp,
+  waitForPaylinkDepositMined,
+} from "../utils/index.js"
+import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+import {
+  fixtureVkeyHash,
+  registerFixtureRegistryEntries,
+  toZkProofClaimInput,
+  type ZkJwtFixture,
+} from "../utils/zkJwtFixtureHelpers.js"
+import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer.js"
+import type { PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
   fixtureRail,
-  getClaimFPCArtifact,
-  giftLeafEntry,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
@@ -51,6 +64,7 @@ import {
 import { withRecordedSends } from "../utils/claimFpcGasRecorder.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { readPublishedL1Claim } from "../utils/paylinkL1Claim.js"
+import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
 const PAYLINK_AMOUNT = 10n ** 18n
@@ -65,6 +79,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   let user: ObsidionAccount
   let paylinkService: PaylinkService
   let tokenAddress: AztecAddress
+  let emailFixture: ZkJwtFixture
+  let registryAddress: AztecAddress
 
   const sponsorOn = (rail: ClaimFpcRailPolicy): ClaimSponsorContext => ({
     fpcAddress: fpc.fpcAddress,
@@ -88,17 +104,13 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     const accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
     const accountWitness = await classWitnessFor(await user.getContractInstance())
 
-    // Two rails, both the shipped open policy with its gift leaf. The open rail's allowance covers
-    // the subscribe, a vouchered create (two uses) and a plain create.
-    const giftLeaf = await giftLeafEntry(await getClaimFPCArtifact())
+    // Both rails use the shipped BY_ANY policy, which includes gift_voucher.
+    // Allowance covers the direct and email creation/claim cases below.
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([
-        openRailSpec({ maxTx: 6, extraEntries: [giftLeaf] }),
-        voucherRailSpec({ extraEntries: [giftLeaf] }),
-      ]),
+      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 16 }), voucherRailSpec()]),
     )
     openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
@@ -146,7 +158,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   }, TIMEOUT * 2)
 
   /** The creator's sponsored create, with or without the voucher riding it. */
-  async function createLink(voucher: boolean): Promise<PaylinkParams> {
+  async function createLink(voucher: boolean, email = false): Promise<PaylinkParams> {
     const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)
     const create = () =>
       paylinkService.createSponsoredPaylink(
@@ -155,6 +167,15 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           token: tokenAddress,
           window: { fromClaimable: 0n, untilClaimable: until, refundableUntil: until },
           masterSecret: Fr.random(),
+          ...(email
+            ? {
+                email: {
+                  address: "johnny@obsidion.xyz",
+                  registryAddress,
+                  vkeyHash: fixtureVkeyHash(emailFixture),
+                },
+              }
+            : {}),
           ...(voucher ? { voucher: { railId: voucherRail.railId } } : {}),
         },
         sponsorOn(openRail),
@@ -163,7 +184,9 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     const params = voucher
       ? await withRecordedSends(
           sandbox.wallet,
-          "sponsor[authorize_intents,paylink_direct.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]",
+          `sponsor[authorize_intents,paylink_${
+            email ? "email" : "direct"
+          }.deposit,claim_fpc.gift_voucher,oxide_token.publish_da]`,
           create,
         )
       : await create()
@@ -185,7 +208,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   function exit(
     holder: ObsidionWalletTest,
     params: PaylinkParams,
-    opts: { flavor?: string; processorTip?: bigint } = {},
+    opts: { flavor?: string; processorTip?: bigint; zkProof?: PaylinkL1Proof } = {},
   ) {
     const run = () =>
       exitPaylinkWithVoucher({
@@ -196,6 +219,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         tokenAddress,
         signer: sandbox.teeSigner,
         l1Recipient: L1_RECIPIENT,
+        zkProof: opts.zkProof,
         ...(opts.processorTip !== undefined ? { processorTip: opts.processorTip } : {}),
       })
     return opts.flavor ? withRecordedSends(holder, opts.flavor, run) : run()
@@ -256,4 +280,90 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     },
     TIMEOUT * 2,
   )
+
+  it("gifts and redeems an email voucher, then supports an unvouchered registered email exit", async () => {
+    emailFixture = await generateZkJwtFixtureForCaller(L1_RECIPIENT.toString(), { persist: false })
+    const registryServer = new OidcKeyRegistryServer(
+      sandbox.wallet,
+      sandbox.accounts[0]!,
+      Fr.random().toString(),
+      sandbox.contractService,
+    )
+    const registry = await registryServer.deployOidcKeyRegistryAndInitialize(GOOGLE_CLIENT_ID)
+    registryAddress = registry.address
+    const registryArtifact = await sandbox.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.oidcKeyRegistry,
+    )
+    await registerFixtureRegistryEntries({
+      registryServer,
+      contractService: sandbox.contractService,
+      wallet: sandbox.wallet,
+      oidcKeyRegistryAddress: registryAddress,
+      registryArtifact,
+      deployerAccount: sandbox.accounts[0]!,
+      fixture: emailFixture,
+    })
+    const { zkProof } = toZkProofClaimInput(emailFixture)
+    const params = await createLink(true, true)
+    const holder = await linkHolder()
+    await holder.pxe.registerContractClass(registryArtifact)
+    await holder.pxe.registerContract((await sandbox.node.getContract(registryAddress))!)
+    expect(await usesOf(holder, params)).toBe(1)
+    // Client-side rejection must leave both the voucher and escrow available.
+    await expect(
+      exit(holder, params, {
+        zkProof: { ...zkProof, public_inputs: ["0x01", ...zkProof.public_inputs.slice(1)] },
+      }),
+    ).rejects.toThrow(/destination/)
+    expect(await usesOf(holder, params)).toBe(1)
+    const result = await exit(holder, params, {
+      zkProof,
+      flavor: "sponsor[paylink_email.claim_to_l1,oxide_token.publish_da]",
+    })
+    const [published] = await readPublishedL1Claim(
+      sandbox.node,
+      TxHash.fromString(result.txHash),
+      tokenAddress,
+      sandbox.teeSigner,
+    )
+    expect(published!.l1Recipient.equals(L1_RECIPIENT)).toBe(true)
+    expect(published!.signedByEnclave).toBe(true)
+    expect(await usesOf(holder, params)).toBe(0)
+    await expect(exit(holder, params, { zkProof })).rejects.toThrow()
+
+    const registered = await createLink(false, true)
+    const burn = await withRecordedSends(
+      sandbox.wallet,
+      "sponsor[authorize_intents,paylink_email.claim_to_l1,oxide_token.publish_da]",
+      () =>
+        paylinkService.claimSponsoredPaylinkToL1(
+          registered,
+          L1_RECIPIENT,
+          { processorTip: WITHDRAW_PROCESSOR_TIP, proverTip: 0n },
+          sponsorOn(openRail),
+          { zkProof },
+        ),
+    )
+    const [registeredWithdrawal] = await readPublishedL1Claim(
+      sandbox.node,
+      TxHash.fromString(burn.txHash),
+      tokenAddress,
+      sandbox.teeSigner,
+    )
+    expect(registeredWithdrawal!.l1Recipient.equals(L1_RECIPIENT)).toBe(true)
+    await finalizePaylinkWithdrawal(
+      sandbox,
+      result.txHash as Hex,
+      L1_RECIPIENT.toString(),
+      PAYLINK_AMOUNT - WITHDRAW_PROCESSOR_TIP,
+    )
+    await finalizePaylinkWithdrawal(
+      sandbox,
+      burn.txHash as Hex,
+      L1_RECIPIENT.toString(),
+      PAYLINK_AMOUNT - WITHDRAW_PROCESSOR_TIP,
+    )
+  }, 1_200_000)
+
+  afterAll(() => restoreFetch())
 })

@@ -306,20 +306,45 @@ function sandboxFlags(all, any, exact) {
 
 // ── IO ───────────────────────────────────────────────────────────────────────────────────
 
+/** Every file in a pull request. paginate() returns the flattened item array, not a response. */
+async function listPullRequestFiles({ github, context }, pull_number) {
+  const items = await github.paginate(github.rest.pulls.listFiles, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    pull_number,
+    per_page: 100,
+  })
+  return items.map((f) => f.filename)
+}
+
 /**
  * pull_request: every file in the PR. push: every file across the whole pushed range — `next`
  * allows rebase merges, which push N commits, and comparing only the tip misses the first N-1.
+ * workflow_dispatch: ci-draft.yml dispatches this workflow on a draft PR's branch, so resolve the
+ * PR at the dispatched SHA and read its files. Without that a `ci-draft` label on a one-line PR
+ * fails every flag open and books the whole suite, macos-15 parity and the infra plan included.
  */
 export async function listChangedFiles({ github, context }) {
   if (context.eventName === "pull_request") {
-    // paginate() returns the flattened item array, not a response object.
-    const items = await github.paginate(github.rest.pulls.listFiles, {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-      pull_number: context.payload.pull_request.number,
-      per_page: 100,
-    })
-    return items.map((f) => f.filename)
+    return listPullRequestFiles({ github, context }, context.payload.pull_request.number)
+  }
+
+  if (context.eventName === "workflow_dispatch") {
+    try {
+      const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        commit_sha: context.sha,
+      })
+      // A stacked PR above this one also contains the SHA; the dispatched ref resolves to this
+      // PR's tip, so the head match picks the right one.
+      const open = prs.find((p) => p.state === "open" && p.head.sha === context.sha)
+      // A dispatch on a branch with no open PR is the manual backstop: run everything.
+      if (open) return listPullRequestFiles({ github, context }, open.number)
+    } catch {
+      // The lookup failed — fall back to the catch-all rather than gate on a partial answer.
+    }
+    return [ALL]
   }
 
   const before = context.payload.before

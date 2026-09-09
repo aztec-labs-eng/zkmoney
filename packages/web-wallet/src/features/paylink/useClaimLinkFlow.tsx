@@ -247,16 +247,19 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
-    { recipient, screener, walletName }: ClaimToL1Choice,
+    { recipient, screener, walletName, zkProof }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
+    if (link.status !== "unclaimed" || claimableInSec != null) {
+      return Promise.reject(new Error("This link is not currently claimable"))
+    }
     if (!claimDeps) {
       return Promise.reject(new Error("The wallet is still loading — try again in a moment"))
     }
     const owned = fragment
     running.add(owned)
-    return claimLinkToL1(claimDeps, owned, recipient, screener, onStage, walletName)
+    return claimLinkToL1(claimDeps, owned, recipient, screener, onStage, walletName, zkProof)
       .then(() => clearClaimStash(owned))
       .finally(() => running.delete(owned))
   }
@@ -293,7 +296,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onClose={dismiss}
         onClaim={claim}
         onClaimApple={claimWithApple}
-        onClaimToL1={link.flavor === "direct" ? () => setL1Open(true) : undefined}
+        onClaimToL1={() => setL1Open(true)}
       />
     )
 

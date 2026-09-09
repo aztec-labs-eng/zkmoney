@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { computeFlags } from "./detect-domains.mjs"
+import { ALL, computeFlags, listChangedFiles } from "./detect-domains.mjs"
 
 test("front-core/src/oxide sets backend, not just app", () => {
   const flags = computeFlags(["packages/front-core/src/oxide/loadOxideManifestTuple.ts"])
@@ -87,4 +87,65 @@ test("the CI scripts with a node --test suite in ci-unit book that suite", () =>
   ]) {
     assert.equal(computeFlags([f]).app, true, f)
   }
+})
+
+// ── listChangedFiles ─────────────────────────────────────────────────────────────────────
+// `ci-draft` reaches ci.yml by workflow_dispatch, and a dispatch carries no diff of its own.
+// Resolving the pull request at the dispatched SHA is what keeps a labelled draft to its own
+// domains instead of booking every suite.
+
+const stubGithub = ({ prs = [], files = [] } = {}) => ({
+  paginate: async (_fn, params) => {
+    assert.equal(params.pull_number, 7)
+    return files.map((filename) => ({ filename }))
+  },
+  rest: {
+    pulls: { listFiles: () => {} },
+    repos: { listPullRequestsAssociatedWithCommit: async () => ({ data: prs }) },
+  },
+})
+
+const dispatchContext = {
+  eventName: "workflow_dispatch",
+  sha: "abc123",
+  repo: { owner: "o", repo: "r" },
+}
+
+test("a dispatch on a branch with an open pull request reads that request's files", async () => {
+  const github = stubGithub({
+    prs: [{ number: 7, state: "open", head: { sha: "abc123" } }],
+    files: ["packages/web-wallet/src/App.tsx"],
+  })
+
+  assert.deepEqual(await listChangedFiles({ github, context: dispatchContext }), [
+    "packages/web-wallet/src/App.tsx",
+  ])
+})
+
+test("a stacked pull request that also contains the SHA does not shadow the dispatched one", async () => {
+  const github = stubGithub({
+    prs: [
+      { number: 8, state: "open", head: { sha: "def456" } },
+      { number: 7, state: "open", head: { sha: "abc123" } },
+    ],
+    files: ["packages/web-wallet/src/App.tsx"],
+  })
+
+  assert.deepEqual(await listChangedFiles({ github, context: dispatchContext }), [
+    "packages/web-wallet/src/App.tsx",
+  ])
+})
+
+test("a dispatch with nothing open, or a failed lookup, fails every flag open", async () => {
+  const closedOnly = stubGithub({ prs: [{ number: 9, state: "closed", head: { sha: "abc123" } }] })
+  assert.deepEqual(await listChangedFiles({ github: closedOnly, context: dispatchContext }), [ALL])
+
+  const otherHead = stubGithub({ prs: [{ number: 8, state: "open", head: { sha: "def456" } }] })
+  assert.deepEqual(await listChangedFiles({ github: otherHead, context: dispatchContext }), [ALL])
+
+  const broken = stubGithub()
+  broken.rest.repos.listPullRequestsAssociatedWithCommit = async () => {
+    throw new Error("404")
+  }
+  assert.deepEqual(await listChangedFiles({ github: broken, context: dispatchContext }), [ALL])
 })

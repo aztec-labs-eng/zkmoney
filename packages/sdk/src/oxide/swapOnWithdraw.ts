@@ -1,7 +1,6 @@
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
-  MockCurve3PoolAbi,
   OxidePortalAbi,
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
@@ -14,11 +13,13 @@ import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldat
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
-import type { SwapOnWithdrawOutput, SwapOnWithdrawQuote } from "./swapOnWithdrawQuote.js"
 
 /** The escrow's committed values, re-exported so consumers name the vendored type directly. */
 export type { SwapEscrowArgs } from "@oxide/l1-contracts"
+export { SWAP_ON_WITHDRAW_OUTPUTS } from "@obsidion/core/constants"
+export type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 
 /**
  * The two halves of oxide's swap-on-withdraw, planned client-side: the withdrawal burns to a
@@ -210,60 +211,6 @@ export async function readFpcFundingCut(
     abi: OxidePortalAbi,
     functionName: "FPC_FUNDING_CUT",
   })) as bigint
-}
-
-const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"> = {
-  USDC: "USDC",
-  USDT: "USDT",
-  ETH: "WETH",
-}
-
-/**
- * Sandbox estimate: ask the deployed mocks what they pay. `MockCurve3Pool` fills the DAI hop of every
- * route and `MockUniversalRouter` the ETH route's USDC -> WETH leg; both pay
- * `amountIn * rate(tokenOut) / 1e18`, so the estimate matches the executed swap to the wei. The
- * pool, router and output tokens are read off the factory's escrow implementation — no configuration
- * beyond the factory address. Sandbox-only: the real 3pool and UniversalRouter have no `rate` getter.
- */
-export async function sandboxSwapOnWithdrawQuote(
-  publicClient: PublicClient,
-  swapEscrowFactory: Address,
-  output: SwapOnWithdrawOutput,
-  amountInAtomic: bigint,
-): Promise<SwapOnWithdrawQuote> {
-  if (amountInAtomic <= 0n) {
-    throw new RangeError("Swap quote input must be greater than zero")
-  }
-  const implementation = (await publicClient.readContract({
-    address: swapEscrowFactory,
-    abi: SwapEscrowFactoryAbi,
-    functionName: "IMPLEMENTATION",
-  })) as Address
-  const readImpl = (functionName: string) =>
-    publicClient.readContract({
-      address: implementation,
-      abi: SwapEscrowAbi,
-      functionName,
-    } as never) as Promise<Address>
-  const readRate = (mock: Address, tokenOut: Address) =>
-    publicClient.readContract({
-      address: mock,
-      abi: MockCurve3PoolAbi,
-      functionName: "rate",
-      args: [tokenOut],
-    }) as Promise<bigint>
-  const [threePool, usdc] = await Promise.all([readImpl("THREE_POOL"), readImpl("USDC")])
-  const wad = 10n ** 18n
-  if (output !== "ETH") {
-    const tokenOut = await readImpl(OUTPUT_TOKEN_GETTER[output])
-    const rate = await readRate(threePool, tokenOut)
-    return { amountOut: (amountInAtomic * rate) / wad, decimals: 18 }
-  }
-  const [router, weth] = await Promise.all([readImpl("UNISWAP_UNIVERSAL_ROUTER"), readImpl("WETH")])
-  const usdcOut = (amountInAtomic * (await readRate(threePool, usdc))) / wad
-  // The sandbox mock outputs are 18-dp TestERC20s (deploySandboxOxide), and the ETH route pays
-  // native 18-dp ETH.
-  return { amountOut: (usdcOut * (await readRate(router, weth))) / wad, decimals: 18 }
 }
 
 /**

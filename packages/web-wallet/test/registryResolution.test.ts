@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f56360"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
+const BOOTSTRAP = "0x00000000000000000000000000000000000000bb"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
 const MANIFEST_URL = "http://oxide-manifest.test/sandbox.json"
@@ -38,7 +39,7 @@ vi.mock("viem", async (importOriginal) => {
             publicKey: { x: 1n, y: 2n },
             resolverOperator: state.account,
           }
-        if (functionName === "getData") return "0x"
+        if (functionName === "bootstrapOwner") return BOOTSTRAP
         throw new Error(`unexpected read: ${functionName}`)
       },
     }),
@@ -145,7 +146,7 @@ describe("web registry resolution binder", () => {
     const binder = await loadBinder()
     for (let i = 0; i < 3; i++) {
       const r = await binder.resolveTagViaRegistry("alice")
-      expect(r.status).toBe("resolved")
+      expect(r).toMatchObject({ status: "resolved", xmtpAddress: BOOTSTRAP })
     }
     expect(state.manifestFetches).toBe(1)
   }, 30_000)
@@ -184,7 +185,7 @@ describe("web registry resolution binder", () => {
 
     expect(await binder.verifyTag("alice")).toEqual({
       l2Address: L2_ADDRESS,
-      xmtpAddress: undefined,
+      xmtpAddress: BOOTSTRAP,
     })
     expect(await binder.verifyTag("not a valid tag!")).toBeNull()
 
