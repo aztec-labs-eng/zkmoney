@@ -32,6 +32,7 @@ import {
   type BootstrapKeyProvider,
   type NameClaimResponse,
   type OxideRegistrationSessionDeps,
+  type ResolvedMsk,
   type OxideRegistrationStage,
   type OxideSignDeps,
   type RegistrationBroadcaster,
