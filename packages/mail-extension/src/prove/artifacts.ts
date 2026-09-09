@@ -16,7 +16,7 @@ import type { CompiledCircuit, CircuitSource } from "./tree/bbPort"
 
 /** What to do about it. The build copies these out of the circuits' own `target/`, and skips any
  *  that were never compiled. */
-const COMPILE = "run pnpm build:circuits && pnpm build in packages/mail-extension"
+const COMPILE = "run pnpm build:circuits then pnpm build:extension, from the repo root"
 
 const FILES: Record<CircuitId, string> = {
   leaf: "circuits/invoice_leaf.json",
