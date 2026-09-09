@@ -48,11 +48,15 @@ const deriveFor = (expected: Fr, address: string) => async (candidate: Fr) =>
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-const stubLocalStorage = () => {
+/** `refuse` names the keys this store rejects writes for; everything else behaves normally. */
+const stubLocalStorage = (refuse: () => readonly string[] = () => []) => {
   const map = new Map<string, string>()
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => void map.set(k, v),
+    setItem: (k: string, v: string) => {
+      if (refuse().includes(k)) throw new Error("QuotaExceededError")
+      map.set(k, v)
+    },
     removeItem: (k: string) => void map.delete(k),
   })
   return () => vi.unstubAllGlobals()
@@ -69,8 +73,27 @@ async function record(
     pubkey: created.pubkey,
     prfSlot: created.prfSlot,
     isMskRoot: true,
+    transports: created.transports,
   })
 }
+
+describe("WebAlphaAuthService transports", () => {
+  it("a recorded credential is asked for over the transports its creation named", async () => {
+    const { service, ceremony } = laptop({ transports: ["hybrid", "internal"] })
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xabc")
+    await service.recoverPasskey(created.credentialId)
+    // The device's own is dropped: a laptop cannot use the copy synced to it.
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["hybrid"])
+  })
+
+  it("a credential this browser never recorded is asked for over none", async () => {
+    const { service, ceremony } = laptop({ transports: ["hybrid", "internal"] })
+    const created = await service.createPasskey("@alice")
+    await service.recoverPasskey(created.credentialId)
+    expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
+  })
+})
 
 describe("WebAlphaAuthService.createPasskey", () => {
   it("laptop: asks a phone for the passkey and binds the account to slot first", async () => {
@@ -179,6 +202,39 @@ describe("WebAlphaAuthService.createPasskey", () => {
     // The chained assertion signed the setup message, so the first witness costs no prompt.
     await result.authProvider.createAuthWit(await computeIntentsOnlySignatureHash([]))
     expect(ceremony.assertRequests).toHaveLength(1)
+  })
+
+  it("a chained assertion carrying signed extension bytes is not reused for the setup witness", async () => {
+    const { service, ceremony } = laptop({ prfAtCreate: false, extensionBytes: 10 })
+    const result = await service.createPasskey("@alice")
+    expect(ceremony.assertRequests).toHaveLength(1)
+    // The held assertion signed more than the witness carries, so setup asks for a fresh one that
+    // sends no salts — and therefore carries nothing past the header.
+    await result.authProvider.createAuthWit(await computeIntentsOnlySignatureHash([]))
+    expect(ceremony.assertRequests).toHaveLength(2)
+    const fresh = ceremony.assertRequests[1]!
+    expect(fresh.prfFirstSalt).toBeUndefined()
+    expect(fresh.prfSecondSalt).toBeUndefined()
+  })
+
+  it("an incompatible held assertion is spent once: the next witness does not re-examine it", async () => {
+    const { service, ceremony } = laptop({ prfAtCreate: false, extensionBytes: 10 })
+    const result = await service.createPasskey("@alice")
+    const hash = await computeIntentsOnlySignatureHash([])
+    await result.authProvider.createAuthWit(hash)
+    await result.authProvider.createAuthWit(hash)
+    // One assertion for the chain, then one per witness — never a re-run of the discarded one.
+    expect(ceremony.assertRequests).toHaveLength(3)
+  })
+
+  it("refuses to serialize a signature the witness cannot carry, rather than truncating it", async () => {
+    // Every assertion this authenticator gives back carries extension bytes, so no fresh one can
+    // rescue the witness either. A truncated witness would fail on chain with nothing to explain it.
+    const { service } = laptop({ extensionBytes: 10, extensionsAlways: true })
+    const result = await service.createPasskey("@alice")
+    await expect(
+      result.authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
+    ).rejects.toThrow(/witness carries/)
   })
 
   it("no PRF from create nor the chained assertion is a hard stop, and the next attempt is fresh", async () => {
@@ -1054,7 +1110,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
-  it("a blocked localStorage leaves the session unlocked in memory only", async () => {
+  it("a store that refuses the pointers fails the commit rather than half-doing it", async () => {
     vi.stubGlobal("localStorage", {
       getItem: () => null,
       setItem: () => {
@@ -1067,11 +1123,12 @@ describe("WebAlphaAuthService cached key restore", () => {
     try {
       const { service } = laptop()
       const created = await service.createPasskey("@alice")
+      // Two dozen bytes refused means the store is refusing everything. The caller hears about it
+      // instead of being handed a session with nowhere to write.
       await expect(
         service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider }),
-      ).resolves.toBeUndefined()
-      expect(service.isUnlocked()).toBe(true)
-      // The store refused every write: nothing on disk, the key lives in this tab only.
+      ).rejects.toThrow()
+      expect(service.isUnlocked()).toBe(false)
       expect(getActiveStorageId()).toBeNull()
       expect(getActiveCredentialId()).toBeNull()
     } finally {
@@ -1079,13 +1136,77 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
-  it("a write that fails half-way leaves no tuple behind, and the tab bound to the new key", async () => {
+  it("a pointer write refused halfway puts the previous session's pointers back", async () => {
+    let refused: readonly string[] = []
+    const restore = stubLocalStorage(() => refused)
+    try {
+      const { service } = laptop()
+      const first = await service.createPasskey("@alice")
+      await record(service, first, ADDR)
+      await service.commitSecret({
+        secretKey: first.secretKey,
+        authProvider: first.authProvider,
+      })
+      const held = { id: getActiveStorageId(), cred: getActiveCredentialId() }
+
+      // The namespace write lands, the credential write does not: the pair must not be left split
+      // across two accounts, which would run this key against the other one's records.
+      const second = await service.createPasskey("@bob")
+      refused = ["webwallet.credentialId"]
+      await expect(
+        service.commitSecret({
+          secretKey: second.secretKey,
+          authProvider: second.authProvider,
+        }),
+      ).rejects.toThrow()
+      refused = []
+
+      expect(getActiveStorageId()).toBe(held.id)
+      expect(getActiveCredentialId()).toBe(held.cred)
+      expect(readCachedMsk()).toMatchObject({ storageId: held.id, credentialId: held.cred })
+      // The session that was there is still the one this tab holds.
+      expect((await service.getSecretKey())?.toString()).toBe(first.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
+
+  it("a refused key cache keeps the namespace, and the reload asks for the passkey", async () => {
+    const map = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (k === "webwallet.msk") throw new Error("QuotaExceededError")
+        map.set(k, v)
+      },
+      removeItem: (k: string) => void map.delete(k),
+    })
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      // The session is usable here and coherent on disk: this account's namespace and credential,
+      // no key — which is what an ordinary locked session looks like.
+      expect(service.isUnlocked()).toBe(true)
+      expect(getActiveStorageId()).not.toBeNull()
+      expect(getActiveCredentialId()).toBe(created.credentialId)
+      expect(readCachedMsk()).toBeNull()
+      expect(service.keyCached()).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("a refused key cache leaves no earlier session's key readable", async () => {
     const map = new Map<string, string>()
     let refuse = false
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => map.get(k) ?? null,
       setItem: (k: string, v: string) => {
-        if (refuse && k === "webwallet.credentialId") throw new Error("QuotaExceededError")
+        if (refuse && k === "webwallet.msk") throw new Error("QuotaExceededError")
         map.set(k, v)
       },
       removeItem: (k: string) => void map.delete(k),
@@ -1093,15 +1214,14 @@ describe("WebAlphaAuthService cached key restore", () => {
     try {
       const { service } = laptop()
       const a = await service.createPasskey("@alice")
-      await record(service, a, "0xa")
       await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      expect(readCachedMsk()).not.toBeNull()
       refuse = true
       const b = await service.createPasskey("@bob")
       await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-      expect(service.isUnlocked()).toBe(true)
-      expect(getActiveStorageId()).toBeNull()
-      expect(getActiveCredentialId()).toBeNull()
+      // Alice's key belongs to nobody now that the tab holds Bob's session.
       expect(readCachedMsk()).toBeNull()
+      expect(getActiveCredentialId()).toBe(b.credentialId)
     } finally {
       vi.unstubAllGlobals()
     }
@@ -1247,7 +1367,7 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
 })
 
 describe("the wallet's own checks around the shared ceremony sequence", () => {
-  it("laptop: a locally answered second assertion in public-key recovery is refused", async () => {
+  it("laptop: a locally answered second assertion in public-key recovery is accepted", async () => {
     const inner = new FakePasskeyCeremony({ route: "cross-device" })
     let asserts = 0
     const ceremony: PasskeyCeremony = {
@@ -1260,17 +1380,20 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
     const options = { rpId: "localhost", ceremony, posture: () => "laptop" as const }
     const creator = new WebAlphaAuthService({ storage: new MemoryStorage(), ...options })
     const created = await creator.createPasskey("@alice")
-    // A fresh browser holds no record, so recovery takes the second, salt-free assertion.
+    // A fresh browser holds no record, so recovery takes the second, salt-free assertion. The
+    // device that answers it is not the account's business: a laptop holding a synced copy signs
+    // on the spot rather than being sent back to the phone for a signature over a random challenge.
     const fresh = new WebAlphaAuthService({ storage: new MemoryStorage(), ...options })
-    await expect(fresh.recoverPasskey(created.credentialId)).rejects.toMatchObject({
-      name: "PhoneRequiredError",
-    })
+    const recovered = await fresh.recoverPasskey(created.credentialId)
+    expect(recovered.pubkey).toBe(created.pubkey)
     expect(asserts).toBe(2)
-    // The first assertion reads both salts; the second only signs.
+    // The first assertion reads both salts and takes the route steering; the second only signs.
     expect(inner.assertRequests[0]!.prfSecondSalt).toBeDefined()
     expect(inner.assertRequests[1]!.prfFirstSalt).toBeUndefined()
     expect(inner.assertRequests[1]!.prfSecondSalt).toBeUndefined()
     expect(inner.assertRequests[1]!.hints).toBeUndefined()
+    expect(inner.assertRequests[1]!.transports).toBeUndefined()
+    expect(inner.assertRequests[1]!.credentialIds).toEqual([created.credentialId])
   })
 
   it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {

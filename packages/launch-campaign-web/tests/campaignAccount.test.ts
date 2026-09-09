@@ -402,7 +402,7 @@ describe("completeReservation binds the name to the selected key", () => {
     __setPostureForTests("phone")
     const identity = await selectCampaignIdentity("create", "alice")
     const user = await completeReservation("alice")
-    expect(user.handle).toBe("alice")
+    expect(user?.handle).toBe("alice")
     expect(seen.updateBody).toMatchObject({ handle: "alice", bootstrapAddress: identity.address })
   })
 

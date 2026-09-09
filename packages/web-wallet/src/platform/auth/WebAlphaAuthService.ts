@@ -19,10 +19,8 @@ import {
   RotatedCredentialError,
   candidatePubkeys,
   candidatesFrom,
-  checkRoute,
   currentDevicePosture,
   currentPhoneReach,
-  hintsFor,
   preferredSlot,
   recordPasskeyEnvironment,
   recoverPubkeyFromAssertions,
@@ -51,6 +49,7 @@ import {
   type RecoverPasskeyResult,
   type RecoveryMetadata,
   type WebAuthnSignResult,
+  WITNESS_AUTHENTICATOR_DATA_LEN,
   WebAuthnAlphaAuthProvider,
   computeIntentsOnlySignatureHash,
   deriveMskFromPrfOutput,
@@ -94,6 +93,25 @@ export type RecoverPasskeyRequest = { credentialId?: string; discover?: boolean 
 export type StoredAccountSnapshot =
   | { kind: "webauthn"; credentialId: string; pubkey: string; address: string }
   | { kind: "other" }
+
+/**
+ * Puts a pointer pair back after a write that could not complete. Clearing is the fallback and the
+ * answer for a tab that held no session: a removal frees space rather than needing it, and half a
+ * session on disk is worse than none.
+ */
+function restorePointers(held: { storageId: string | null; credentialId: string | null }): void {
+  try {
+    if (!held.storageId) return clearActiveStorage()
+    // Only what actually moved is written back: the key the store just refused is usually the one
+    // that never changed, and rewriting it would fail the restore for nothing.
+    if (getActiveStorageId() !== held.storageId) setActiveStorageId(held.storageId)
+    if (getActiveCredentialId() === held.credentialId) return
+    if (held.credentialId) setActiveCredentialId(held.credentialId)
+    else clearActiveCredentialId()
+  } catch {
+    clearActiveStorage()
+  }
+}
 
 const hexBytes = (hex: string) => new Uint8Array(Buffer.from(hex.replace(/^0x/i, ""), "hex"))
 const sameHex = (a: string, b: string) =>
@@ -199,13 +217,18 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** One PRF-reading assertion that also signs the setup message, checked against the route. */
-  private async assertForRecovery(posture: DevicePosture, credentialIds?: string[]) {
+  private async assertForRecovery(
+    posture: DevicePosture,
+    credentialIds?: string[],
+    transports?: readonly string[],
+  ) {
     const challenge = await getSetupChallenge()
     const assertion = await runPasskeyAssertion(this.ceremony, {
       posture,
       rpId: this.rpId,
       challenge: new Uint8Array(challenge),
       credentialIds,
+      transports,
       laptopHints: this.hints,
       observe: async ({ result }) => {
         // Assertions carry no provider id; the creation record does, when this browser made the
@@ -272,8 +295,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
       async (challenge: Buffer) => {
         if (held && held.challenge.equals(challenge)) {
           const { result } = held
+          // Spent either way: a result the witness cannot carry is dropped rather than kept for a
+          // later attempt that would reach the same verdict.
           held = undefined
-          return result
+          // The witness carries the fixed authenticator-data header and nothing after it. An
+          // authenticator that signed extension output past that header signed a longer message
+          // than the account contract reconstructs, so its signature would not verify. A fresh
+          // assertion sends no PRF salts, so it carries no extension output to trip on.
+          if (result.authenticatorData.length === WITNESS_AUTHENTICATOR_DATA_LEN) return result
         }
         return sign(challenge)
       },
@@ -425,6 +454,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     prfSlot?: PrfSlot
     prfAaguid?: string
     authenticatorType?: "platform" | "security-key"
+    transports?: readonly string[]
   }> {
     const posture = this.posture()
     updateStatus?.("Creating passkey…")
@@ -467,6 +497,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       prfSlot: slot,
       prfAaguid: created.aaguid,
       authenticatorType: "platform",
+      transports: created.transports,
     }
   }
 
@@ -480,15 +511,25 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Nothing is held or pointed at until every value the switch needs exists. Under the session
-   * lock, the key and the tab's binding move together, before anything touches the store, so every
-   * write that follows lands under the new session whatever the store does. Then the pointers,
-   * then the cache; a commit without a passkey (the demo seed) caches nothing and removes a passkey
-   * session's cache and credential pointer. A blocked or full localStorage leaves the session in
-   * memory only, and no partial tuple on disk.
+   * Nothing is held or pointed at until every value the switch needs exists. The pointers go down
+   * first, so every write that follows lands under the new session, and the key is installed only
+   * once they are there. A store that refuses them refuses everything, so that throws and the
+   * previous session stands. The cached key is the one part that may be missing and still leave a
+   * usable session: without it a reload asks for the passkey, which the wallet already knows how
+   * to do. A commit without a passkey (the demo seed) caches nothing and removes a passkey
+   * session's cache and credential pointer.
    */
   async commitSecret(input: CommitSecretInput): Promise<void> {
     await this.commit(input)
+  }
+
+  /**
+   * Whether this session's key is on disk. False after a commit whose cache write was refused: the
+   * session is usable in this tab, and the next reload will ask for the passkey.
+   */
+  keyCached(): boolean {
+    const id = getActiveStorageId()
+    return id !== null && readCachedMsk()?.storageId === id
   }
 
   /** `stillOwns` lets a ceremony that outlived its session (a commit or clear landed while its
@@ -497,27 +538,43 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
     const credentialId = this.providerCredential.get(input.authProvider)
     if (stillOwns && !stillOwns()) return false
+    // The pointers are a few dozen bytes and they belong together: a namespace beside another
+    // session's credential is exactly the drift this guards against. A store that refuses either
+    // one refuses everything, so nothing is installed, what was there is put back, and the caller
+    // hears about it.
+    const held = { storageId: getActiveStorageId(), credentialId: getActiveCredentialId() }
+    try {
+      setActiveStorageId(storageId)
+      if (credentialId) setActiveCredentialId(credentialId)
+      else clearActiveCredentialId()
+    } catch (err) {
+      restorePointers(held)
+      throw err
+    }
+
     this.epoch++
     this.restoreSuppressed = false
     this.msk = input.secretKey
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
+
     try {
-      setActiveStorageId(storageId)
       if (credentialId) {
-        setActiveCredentialId(credentialId)
         writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
       } else {
-        clearActiveCredentialId()
         clearCachedMsk()
       }
     } catch (err) {
+      // The cache is the large write and the one a full store refuses. Losing it costs a passkey
+      // prompt on the next reload, not the session: the pointers stay, so this account's namespace
+      // and credential are still what the tab reads and writes. An older session's key must not be
+      // left sitting there, though — it belongs to nobody now.
       try {
-        clearActiveStorage()
+        clearCachedMsk()
       } catch {
-        // The store refused the writes; it refuses the removals too.
+        // A store refusing removals as well leaves the stale blob; the next commit overwrites it.
       }
-      console.warn("session not persisted; the key stays in memory for this tab only", err)
+      console.warn("key not cached; this browser will ask for the passkey on the next load", err)
     }
     return true
   }
@@ -580,9 +637,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const rootId = asked?.discover
       ? undefined
       : asked?.credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
+    // The record for that credential, when this browser holds one: what it says about reaching the
+    // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
+    const known = rootId ? await this.identityMap.get(rootId) : undefined
     const { assertion, presigned } = await this.assertForRecovery(
       posture,
       rootId ? [rootId] : undefined,
+      known?.transports,
     )
     const record = await this.rootRecord(assertion.credentialId)
     const candidates = toFrCandidates(candidatesFrom(assertion))
@@ -591,14 +652,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (record) {
       pubkey = new Uint8Array(Buffer.from(record.pubkey, "hex"))
     } else {
-      // Fresh browser: one signature yields two candidate keys, a second one settles it.
+      // Fresh browser: the public key is recovered from two signatures over different challenges.
+      // This one sends no salts, so it reads no key material and nothing about the account depends
+      // on which device answers — the credential is already pinned, and the first assertion decided
+      // the route. It is deliberately left unsteered and unchecked: a laptop holding a synced copy
+      // answers it on the spot, where demanding the phone a second time refuses an answer that was
+      // never going to be wrong.
       const second = await this.ceremony.assert({
         rpId: this.rpId,
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         credentialIds: [assertion.credentialId],
-        hints: hintsFor(posture, this.hints),
       })
-      checkRoute(posture, second.authenticatorAttachment, false)
       pubkey = await recoverPubkeyFromAssertions(assertion, second)
     }
     return this.recovered(assertion, candidates, pubkey, presigned, record)

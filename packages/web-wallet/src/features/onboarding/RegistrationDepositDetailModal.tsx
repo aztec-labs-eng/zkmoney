@@ -241,7 +241,13 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   }
 
   if (gateState.kind === "awaiting-action") {
-    return <PhoneSteps onChoose={gateState.proceed} onCancel={cancelGate} reach={gateState.reach} />
+    return (
+      <PhoneSteps
+        onContinue={() => gateState.proceed()}
+        onCancel={cancelGate}
+        reach={gateState.reach}
+      />
+    )
   }
 
   return (
@@ -264,7 +270,7 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
         >
           {busy
             ? stage === "passkey"
-              ? (notice ?? "Confirm your passkey…")
+              ? notice ?? "Confirm your passkey…"
               : SWEEP_STAGE_LABELS[stage as L1ExitStage]
             : "Sweep manually"}
         </button>

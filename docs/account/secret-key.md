@@ -624,9 +624,13 @@ bounds it:
   match the breadcrumb. A cache that fails a check is removed with the pointers and the service
   stays locked, so front-core never registers a key for a cross-wired blob; a check the wallet
   cannot run yet (the deriver or the account store threw) leaves the cache for the next read.
-- Logout, the wizard's log-out, "Forget this browser", and a mismatch remove it; every tab binds
-  its storage session once at boot and reloads when another tab moves the pointers, so a key never
-  ends up under another account's namespace.
+- Logout, the wizard's log-out, and a failed proof remove it. There is no browser-wide forget
+  action, and no per-tab binding: `WebStorageAdapter` reads the active pointer on every operation,
+  and nothing reloads a tab when the pointers move. What keeps a key out of another account's
+  namespace is that the PXE's store admits one tab per origin, that a commit moves the pointers and
+  the key together or fails, and that the entry screen replaces the document as soon as recovery
+  lands on a different account. A tab-level binding with a pointer-change reload would be stronger;
+  it is not implemented, and there is no verification case for it.
 - Anyone with the browser profile reads it, and it also derives the L1 bootstrap key. There is no
   encryption and no biometric gate on the web (owner decision, 2026-09-04).
 
@@ -636,8 +640,8 @@ bounds it:
 
 - **The web wallet's cached MSK is plain text in `localStorage`.** Anyone with the browser profile,
   a same-origin script, or a malicious extension reads the key and its L1 bootstrap key. Accepted
-  by the owner over a passkey-wrapped or WebCrypto-wrapped cache; "Forget this browser" and logout
-  are the mitigations, and the restore proves the key against the stored account before use.
+  by the owner over a passkey-wrapped or WebCrypto-wrapped cache. Logout is the mitigation that
+  exists, and the restore proves the key against the stored account before use.
 - **PRF is the solo root of recovery.** Lose every device/credential that can produce the canonical
   PRF → lose the wallet. There is no escrow today; verify-before-commit catches a _wrong_ PRF but
   not a _lost_ one. There is no on-chain recovery entrypoint
@@ -672,7 +676,7 @@ bounds it:
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)                                                                                                                                                                                                                 |
 | Create/recover orchestration, commit-after-verify, MSK cache                                   | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)                                                                                                                                                                                                     |
 | Web policy: posture, route and slot rules, backup/PRF/provider gates, refusals and copy, ceremony drivers, WebAuthn wrapper, Aztec-free derivation | [`@obsidion/passkey-web`](../../packages/passkey-web/README.md): `src/policy/` and `src/ceremony/`, composed by the web wallet and the launch campaign; its `deriveMskFromPrf` is pinned to sdk's `deriveMskFromPrfOutput` by the `mskReductionVectors` in [`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json) |
-| Web: anchors, plain-text MSK cache, proved restore, session binding                           | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts), [`sessionPointerGuard.ts`](../../packages/web-wallet/src/features/identity/sessionPointerGuard.ts)                        |
+| Web: anchors, plain-text MSK cache, proved restore, session binding                           | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
 | Persisted slot/AAGUID/address (iCloud-synced)                                                  | [`PasskeyIdentityMapStore.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyIdentityMapStore.ts)                                                                                                                                                                                                   |
 | Typed create error + AAGUID→name + steering copy; onboarding catch decision                    | [`passkeyCreateError.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/passkeyCreateError.ts), [`providerSteering.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/providerSteering.ts), [`resolveCreateError.ts`](../../packages/mobile/wallet-mobile/src/onboarding/resolveCreateError.ts) |
 | R10 verify-before-commit selection                                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |

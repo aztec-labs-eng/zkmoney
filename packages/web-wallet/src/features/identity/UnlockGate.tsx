@@ -121,7 +121,11 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           retryTestId="unlock-retry"
         />
       ) : gateState.kind === "awaiting-action" ? (
-        <PhoneSteps onChoose={gateState.proceed} onCancel={cancelGate} reach={gateState.reach} />
+        <PhoneSteps
+          onContinue={() => gateState.proceed()}
+          onCancel={cancelGate}
+          reach={gateState.reach}
+        />
       ) : (
         <>
           <div style={{ textAlign: "center", padding: "48px 0 16px" }}>

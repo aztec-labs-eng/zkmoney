@@ -38,7 +38,7 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
-  handoffAnchorTiers: async () => h.tiers,
+  anchorTiers: async () => h.tiers,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),

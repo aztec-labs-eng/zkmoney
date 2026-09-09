@@ -155,28 +155,30 @@ export async function verifyAdmission(bootstrap: PrivateKeyAccount): Promise<Adm
   })
   const abort = new AbortController()
   const timer = setTimeout(() => abort.abort(), VERIFY_TIMEOUT_MS)
-  let res: Response
+  // The deadline covers the answer, not just the headers: fetch settles as soon as the status line
+  // arrives, and a body that stalls after it would wait with nothing left to stop it. Aborting
+  // errors the body stream too, so the read ends when the request does.
   try {
-    res = await fetch(`${getConfig().campaignUrl.replace(/\/$/, "")}/api/admission/verify`, {
+    const res = await fetch(`${getConfig().campaignUrl.replace(/\/$/, "")}/api/admission/verify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ address: bootstrap.address, timestamp, signature }),
       signal: abort.signal,
     })
+    if (res.status === 404) return { status: "unknown" }
+    if (!res.ok) return { status: "unavailable" }
+    const state = (await res.json()) as { status?: unknown; queuePosition?: unknown }
+    if (state.status === "granted") return { status: "granted" }
+    if (state.status === "queued") {
+      return {
+        status: "queued",
+        queuePosition: typeof state.queuePosition === "number" ? state.queuePosition : null,
+      }
+    }
+    return { status: "unavailable" }
   } finally {
     clearTimeout(timer)
   }
-  if (res.status === 404) return { status: "unknown" }
-  if (!res.ok) return { status: "unavailable" }
-  const state = (await res.json()) as { status?: unknown; queuePosition?: unknown }
-  if (state.status === "granted") return { status: "granted" }
-  if (state.status === "queued") {
-    return {
-      status: "queued",
-      queuePosition: typeof state.queuePosition === "number" ? state.queuePosition : null,
-    }
-  }
-  return { status: "unavailable" }
 }
 
 /**

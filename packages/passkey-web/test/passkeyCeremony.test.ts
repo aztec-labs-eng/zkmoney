@@ -60,6 +60,26 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
   })
 
+  it("names the recorded transports on the credential it allows", async () => {
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    await new BrowserPasskeyCeremony(timing).assert({
+      ...request,
+      credentialIds: ["Y3JlZC0x"],
+      transports: ["hybrid"],
+    })
+    const { publicKey } = get.mock.calls[0]![0] as CredentialRequestOptions
+    expect(publicKey!.allowCredentials).toMatchObject([
+      { type: "public-key", transports: ["hybrid"] },
+    ])
+  })
+
+  it("leaves the credential transport-free when none were recorded", async () => {
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    await new BrowserPasskeyCeremony(timing).assert({ ...request, credentialIds: ["Y3JlZC0x"] })
+    const { publicKey } = get.mock.calls[0]![0] as CredentialRequestOptions
+    expect(publicKey!.allowCredentials![0]).not.toHaveProperty("transports")
+  })
+
   it("queues behind a live ceremony instead of aborting it", async () => {
     let settleFirst!: (credential: unknown) => void
     get.mockImplementationOnce(() => new Promise((resolve) => (settleFirst = resolve)))

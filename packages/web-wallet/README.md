@@ -219,8 +219,9 @@ no proxy.
 ### Who can see the deployment
 
 The whole site — SPA, assets and the `/svc/*` behaviors — sits behind HTTP basic auth in the same
-viewer-request function, with one exception: `/bridge.html` on the canonical host, the page the
-launch campaign frames, which a frame could never answer a challenge for. The credential lives in the distribution's CloudFront KeyValueStore (key
+viewer-request function, with one exception: `/bridge.html` on any host that serves a wallet —
+the canonical one and the `wallet-pr-<n>` previews — the page the launch campaign frames, which a
+frame could never answer a challenge for. The credential lives in the distribution's CloudFront KeyValueStore (key
 `basic-auth`, value `Basic <base64(user:pass)>`; write it with
 `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the

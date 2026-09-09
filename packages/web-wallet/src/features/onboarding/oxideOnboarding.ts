@@ -31,6 +31,7 @@ import {
   type AnchorTier,
   type BootstrapKeyProvider,
   type NameClaimResponse,
+  type NameTakenReason,
   type OxideRegistrationSessionDeps,
   type ResolvedMsk,
   type OxideRegistrationStage,
@@ -64,7 +65,7 @@ import type { CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
-import { handoffAnchorTiers, recoveryAnchorTiers, requireResolved } from "./recoveryProbes"
+import { anchorTiers, requireResolved } from "./recoveryProbes"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 export type ClaimStatus = "reserved" | "claimed"
@@ -74,7 +75,12 @@ export type EnterResult =
   /** The passkey's predicted account has no Registry record: a nameless account, or onboarding
    *  died before the claim. The caller decides — nameless re-entry needs the recovered account
    *  and the bootstrap key for the admission check. */
-  | { entered: false; reason: "unclaimed"; account: ObsidionAccount; bootstrap: PrivateKeyAccount }
+  | {
+      entered: false
+      reason: "unclaimed"
+      account: ObsidionAccount
+      bootstrap: PrivateKeyAccount
+    }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
   /** No anchor named either candidate key. Nothing was committed or written. */
@@ -173,6 +179,17 @@ export async function getClaimStatus(handle: string): Promise<ClaimStatus> {
   // Unclaimed names are reserved for whoever typed them; a claimed one (incl. a
   // stale-rollup record) routes to /enter, where the passkey proves ownership.
   return resolution.status === "notFound" ? "reserved" : "claimed"
+}
+
+/**
+ * The tag cannot be claimed, and why. The reason decides where the user goes next, so it survives
+ * as far as the copy rather than collapsing into one failure.
+ */
+export class NameTakenError extends Error {
+  constructor(readonly reason: NameTakenReason, readonly handle: string) {
+    super(`@${handle} is already taken`)
+    this.name = "NameTakenError"
+  }
 }
 
 /** The asserted passkey derives a different account than the one the claim was started with. */
@@ -349,7 +366,7 @@ export async function resolveHandoff(
   gate: CeremonyGate,
 ): Promise<ResolvedHandoff> {
   const deriveAddress = deriveAddressWith(wallet)
-  const tiers = await handoffAnchorTiers(config)
+  const tiers = await anchorTiers(config)
   const decide = async (recovered: RecoverPasskeyResult) => {
     const narrowed = await narrowToHint(recovered, hints, deriveAddress)
     let result = await resolveRecoveredMsk(narrowed, deriveAddress, tiers)
@@ -544,7 +561,7 @@ export async function claimTag(
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":
-      throw new Error(`@${handle} is already taken`)
+      throw new NameTakenError(result.reason, handle)
     case "already_registered":
       throw new Error(
         result.name
@@ -684,7 +701,7 @@ export async function enterWithPasskey(
   const resolved = await resolveRecoveredMsk(
     recovered,
     deriveAddressWith(wallet),
-    options.tiers ?? (await recoveryAnchorTiers(config)),
+    options.tiers ?? (await anchorTiers(config)),
   )
   if (resolved.kind === "unknown") return { entered: false, reason: "unknown" }
   const { msk, slot } = requireResolved(resolved)

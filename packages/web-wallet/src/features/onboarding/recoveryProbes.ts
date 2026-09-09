@@ -14,11 +14,11 @@ import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passke
 import { verifyAdmission } from "../identity/admission"
 
 /**
- * The anchors a browser that has never held an account can ask. There is one: the L1 Registry
- * record registration wrote. The account contract is private, so nothing on L2 can be looked up,
- * and a nameless account has no record here at all.
+ * The on-chain anchor a browser that has never held an account can ask: the L1 Registry record
+ * registration wrote. The account contract is private, so nothing on L2 can be looked up, and a
+ * nameless account has no record here at all.
  */
-export async function recoveryAnchorTiers(config: WebWalletConfig): Promise<AnchorTier[]> {
+async function registryTier(config: WebWalletConfig): Promise<AnchorTier[]> {
   const tuple = await getOxideTuple(config)
   const reader = createOxideL1Reader(l1PublicClient(config))
   return [
@@ -52,11 +52,14 @@ export function campaignCandidateProbe(verify = verifyAdmission): CandidateProbe
 }
 
 /**
- * The hand-off's anchors: the Registry, then the campaign's signup record wherever a campaign is
- * configured, whether or not its admission gate is armed.
+ * Every anchor, in trust order: the Registry, then the campaign's signup record wherever a campaign
+ * is configured, whether or not its admission gate is armed. The hand-off and a plain sign-in ask
+ * the same ones — a passkey that signed up and never paid has no Registry record either way, and
+ * only the campaign can tell that apart from a passkey with no account at all. The Registry decides
+ * first, so a campaign that cannot answer only ever reaches the keys it has never seen registered.
  */
-export async function handoffAnchorTiers(config: WebWalletConfig): Promise<AnchorTier[]> {
-  const tiers = await recoveryAnchorTiers(config)
+export async function anchorTiers(config: WebWalletConfig): Promise<AnchorTier[]> {
+  const tiers = await registryTier(config)
   if (config.campaignUrl) tiers.push({ name: "campaign", probes: [campaignCandidateProbe()] })
   return tiers
 }

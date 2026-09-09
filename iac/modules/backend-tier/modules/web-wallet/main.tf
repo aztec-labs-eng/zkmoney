@@ -174,8 +174,11 @@ resource "aws_cloudfront_response_headers_policy" "security" {
 }
 
 # The bridge page the launch campaign frames: the same headers as `security` minus DENY, plus the
-# single CSP directive that names the campaign as its one allowed framer. Created only with a
-# campaign origin, and attached only to the /bridge.html behavior of the canonical distribution.
+# single CSP directive that names who may frame it — the campaign, and the campaign's own PR
+# previews, which serve under that host's wildcard (iac/launch-campaign dns.tf) and frame a paired
+# wallet preview the same way. The directive only stops the embed being refused; the page it
+# guards still accepts messages from the one origin its own build names. Created only with a
+# campaign origin, and attached only to the /bridge.html behavior.
 resource "aws_cloudfront_response_headers_policy" "bridge" {
   count = var.campaign_origin == null ? 0 : 1
 
@@ -189,7 +192,7 @@ resource "aws_cloudfront_response_headers_policy" "bridge" {
       override        = true
     }
     content_security_policy {
-      content_security_policy = "frame-ancestors ${var.campaign_origin}"
+      content_security_policy = "frame-ancestors ${var.campaign_origin} https://*.${trimprefix(var.campaign_origin, "https://")}"
       override                = true
     }
   }
@@ -409,6 +412,31 @@ resource "aws_cloudfront_distribution" "previews" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+  }
+
+  # The hand-off bridge on a preview host. The wildcard alias resolves here, not to the canonical
+  # distribution, so the bridge policy has to be attached on this one too: the default behavior
+  # above serves `security`, whose DENY makes the page unframeable and the hand-off fall back to a
+  # second passkey prompt. Same page, same viewer-request function — which is what routes the
+  # request into the host's own previews/ prefix, so each preview frames its own bridge.
+  dynamic "ordered_cache_behavior" {
+    for_each = var.campaign_origin == null ? [] : ["/bridge.html"]
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+      cached_methods         = ["GET", "HEAD"]
+      target_origin_id       = local.s3_origin_id
+      viewer_protocol_policy = "redirect-to-https"
+      compress               = true
+
+      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.bridge[0].id
+
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.viewer_request.arn
+      }
     }
   }
 

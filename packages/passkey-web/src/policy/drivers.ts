@@ -14,6 +14,7 @@ import {
   checkRoute,
   hintsFor,
   isSecurityKey,
+  offerableTransports,
   requestedAttachment,
   slotForAttachment,
 } from "./slotRule.js"
@@ -124,6 +125,8 @@ export type PasskeyAssertionOptions = {
   challenge: Uint8Array
   /** Constrain the sheet to these credentials; absent leaves the browser's list open. */
   credentialIds?: string[]
+  /** What the record says those credentials can be reached over; the posture decides what is sent. */
+  transports?: readonly string[]
   laptopHints?: readonly PasskeyHint[] | null
   observe?: CeremonyObserver
 }
@@ -140,6 +143,7 @@ export async function runPasskeyAssertion(
     rpId: options.rpId,
     challenge: options.challenge,
     credentialIds: options.credentialIds,
+    transports: offerableTransports(options.posture, options.transports),
     hints: hintsFor(options.posture, options.laptopHints),
     ...(await prfSalts()),
   })

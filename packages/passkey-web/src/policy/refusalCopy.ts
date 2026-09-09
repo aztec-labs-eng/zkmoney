@@ -42,9 +42,11 @@ export function refusalFor(
 export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
- * One button on the sheet: which authenticator the user says will answer, and the hint that opens
- * the browser on it. Chrome opens a cross-device request on the QR screen and keeps the security
- * key a Back away, so a key holder who is not asked would never see their own route.
+ * One button on the sheet: which authenticator the user says will answer, and the hint that steers
+ * the browser towards it. A creation asks for a cross-device authenticator outright, so the sheet
+ * opens on the route the hint names. A sign-in cannot: the browser weighs the hint against the
+ * passkeys it can already reach, and may open its own list instead, which is why the steps ask the
+ * user to choose the route there rather than promise it is chosen for them.
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
@@ -57,8 +59,15 @@ export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
   steps: [
     "Get the passkey you signed up with: your phone, or your security key.",
-    "Say below which one will answer, then follow the browser's sheet.",
+    "Choose it in the browser's sheet when it opens.",
   ],
+  /**
+   * Replaces the second step wherever the routes are offered. Only a creation can be steered — it
+   * asks for a cross-device authenticator outright — so only there does the sheet open on the route
+   * the user named, and only there is it honest to say so.
+   */
+  routeStep: "Say below which one will answer, then follow the browser's sheet.",
+  continueLabel: "Continue",
   routes: [
     { hint: "hybrid", label: "Scan a QR code with my phone" },
     { hint: "security-key", label: "Use my security key" },
@@ -77,6 +86,7 @@ export const PHONE_STEPS_COPY = {
       "Plug in the security key that holds your passkey.",
       "Choose it in the browser's passkey sheet.",
     ],
+    routeStep: "Say below once it is in, and the browser's sheet opens on it.",
     routes: [
       { hint: "security-key", label: "Continue with my security key" },
     ] as readonly StepsRoute[],
