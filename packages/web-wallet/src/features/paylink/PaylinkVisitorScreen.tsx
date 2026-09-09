@@ -7,7 +7,7 @@ import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { OnboardingScreen } from "../onboarding/OnboardingScreen"
 import { stashClaimLink } from "./claimStash"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
-import { cashOutLink } from "./paylinkExit"
+import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import type { PaymentLink } from "./types"
 
@@ -141,7 +141,11 @@ export function PaylinkVisitorScreen({
                 choice.receiveAsset,
                 choice.quote,
                 choice.zkProof,
+                choice.swap,
               )
+            }
+            planSwap={(recipient, receiveAsset, quote) =>
+              planCashOutSwap(deps, link.fragment, recipient, receiveAsset, quote)
             }
           />
         )}
