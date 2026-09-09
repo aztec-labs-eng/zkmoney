@@ -55,11 +55,46 @@ mod tests;
 
 /// Content-stream bytes one proof covers.
 ///
-/// A page is bigger than this: the corpus runs 7.8 KiB (dompdf), 22.5 KiB (a German producer) and
-/// 49.6 KiB (Xero with Type 3 subsets) of inflated content. A page is therefore chunked the way
-/// `invoiceTree` chunks a body, and the chaining a chunked scan needs is `scan::Scan` carried
-/// across the seam rather than re-derived — see the report in the pull request for what that
-/// costs. This bound is what one leaf holds.
+/// # What a page costs, and why this bound is small
+///
+/// Measured with `bb gates` on 2026-09-09: 418,331 gates at 128 bytes, 803,706 at 256 and
+/// 1,189,082 at 384. Exactly linear, at 3,011 gates a content byte over 32,859 fixed. A 1.5M
+/// working ceiling therefore holds under 500 bytes, and the three corpus invoices carry 7,763,
+/// 22,536 and 49,575 inflated content bytes, so one page is hundreds of leaves rather than tens.
+/// That is not a tree worth building, and the number is here so the next lane does not measure it
+/// again.
+///
+/// Where it goes, by ablation at 128 bytes. The pen - every displacement, the gap threshold and
+/// the range bound together - is 1,042 gates a byte. The glyph table lookup is 378. The text
+/// lockstep against the witness is 8 and the hint reads are 33: both are table reads and cost
+/// nothing. Carrying the state is 2.7 gates per field per byte, so all of `Scan` is about 120.
+/// The remaining ~1,430 is the automaton's own dispatch - the mode comparisons and the byte
+/// predicates, each of which is a field equality with an inverse, and there are on the order of
+/// two hundred of them on every byte.
+///
+/// So the two things to do, in order of what they return.
+///
+/// Classify each byte ONCE, through a 256-entry table read that yields the flags every branch
+/// wants - space, digit, alpha, octal, hex, name byte, delimiter - instead of re-testing the byte
+/// in each. One table read stands in for scores of equalities.
+///
+/// Then split the sweep in two, which is a change inside this crate rather than to any seam. Pass
+/// one is the automaton alone over a state of nine fields, constraining a witness token list to be
+/// exactly the tokens the bytes hold, the way `classify.nr` constrains its probe list. Pass two is
+/// the text engine over that list, where a `Tm` costs its arithmetic once instead of once per byte,
+/// and where the pen, the table and the drawn text stop being per-byte costs at all. A content
+/// stream reaches an operator about once in six bytes, so that is what the second pass divides by.
+///
+/// # Chunking a page
+///
+/// A page is many leaves either way - the corpus's three invoices are 7,763, 22,536 and 49,575
+/// content bytes - so the sweep has to chain, and what chains is `Scan` itself, published and
+/// folded the way `invoiceTree` folds a `RangeClaim`. An automaton's position is not derivable
+/// from any bounded window: no fixed number of bytes behind an offset says whether it is inside a
+/// string. That is the CARRY shape `boundary.nr` rejects for the classifier, and it is the right
+/// one here for the same reason it is the wrong one there. What it buys is the halo: two bytes
+/// forward for the lookahead and one back for the `ID`/`EI` test, against the 64 and 192 a
+/// classifier chunk reads past its own ends.
 pub global CONTENT_MAX_LEN: u32 = 1024;
 
 /// Text one proof may draw. A glyph draws at most `font::GLYPH_OUT_MAX` bytes and needs at least
