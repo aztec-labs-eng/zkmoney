@@ -48,6 +48,10 @@ function globalValue(file: string, name: string): string {
 const numbers = (declared: string): number[] =>
   [...declared.matchAll(/-?\d+/g)].map((m) => Number(m[0]))
 
+/** The circuit matches BYTES, so an accented label is longer there than its JavaScript length. */
+const byteLength = ([label]: readonly [string, number]): number =>
+  new TextEncoder().encode(label).length
+
 describe("the constants the circuit mirrors", () => {
   it("pins the weights, which the circuit hashes", () => {
     expect(numbers(globalValue("classify.nr", "WEIGHTS"))).toEqual(Object.values(WEIGHTS))
@@ -58,9 +62,7 @@ describe("the constants the circuit mirrors", () => {
       ...globalValue("classify.nr", "LABEL_PACKED").matchAll(/pack_str\("([^"]*)"\)/g),
     ]
     expect(packed.map((m) => m[1])).toEqual(LABELS.map(([label]) => label))
-    expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(
-      LABELS.map(([label]) => label.length),
-    )
+    expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(LABELS.map(byteLength))
     expect(numbers(globalValue("classify.nr", "LABEL_WEIGHT"))).toEqual(
       LABELS.map(([, weight]) => weight),
     )
@@ -72,7 +74,7 @@ describe("the constants the circuit mirrors", () => {
     expect(Number(globalValue("classify.nr", "EMPH_WINDOW"))).toBe(EMPH_WINDOW)
     expect(Number(globalValue("classify.nr", "REPEATS_CAP"))).toBe(REPEATS_CAP)
     expect(Number(globalValue("classify.nr", "LABEL_MAX_LEN"))).toBe(
-      Math.max(...LABELS.map(([label]) => label.length)),
+      Math.max(...LABELS.map(byteLength)),
     )
   })
 
@@ -98,7 +100,7 @@ describe("scoring in the circuit's units", () => {
   const vectors = reachable()
 
   it("scores every reachable vector as an integer", () => {
-    expect(vectors).toHaveLength(384)
+    expect(vectors).toHaveLength(320)
     for (const f of vectors) expect(Number.isInteger(score(f))).toBe(true)
   })
 
@@ -113,26 +115,25 @@ describe("scoring in the circuit's units", () => {
     for (const f of vectors) groups.set(score(f), [...(groups.get(score(f)) ?? []), f])
     const split = [...groups.values()].filter((g) => new Set(g.map(asDecimal)).size > 1)
 
-    expect(groups.size).toBe(172)
-    expect(split.length).toBe(80)
+    expect(groups.size).toBe(208)
+    expect(split.length).toBe(50)
   })
 })
 
 /**
  * Three candidates that tie, two of them a different amount from the third.
  *
- * `Amount due £40.00` scores 160 + 420, and each `amount £100.00` scores 320 + 140 + 120, so all
- * three reach 580 and the earliest offset takes it. Under decimal weights the same features come
- * out as 5.799999999999999 against 5.8 and the £100.00 wins, which is the amount the circuit would
- * not have picked. The filler between them is what keeps `amount due` outside the later figures'
- * label gap.
+ * The bare `£40.00` scores 160 and each `Subtotal £100.00` scores 320 - 280 + 120, so all three
+ * reach 160 and the earliest offset takes it. Under decimal weights the same features come out as
+ * 1.6 against 1.6000000000000003 and the £100.00 wins, which is the amount the circuit would not
+ * have picked. The filler between them is what keeps the first figure out of the subtotals' reach.
  */
 const TIED = [
   "Invoice INV-2026-118",
-  "Amount due £40.00",
-  "Thank you for your custom. Please quote the reference above on any remittance advice you send to the accounts office, and keep this note for your records.",
-  "Contract amount £100.00",
-  "Instalment plan: the contract amount £100.00 runs over three months.",
+  "£40.00 charged for the work described above.",
+  "Please quote the reference on any remittance advice you send to the accounts office, and keep this note for your records. The figures below restate the position.",
+  "Subtotal £100.00",
+  "Subtotal £100.00",
 ].join("\n")
 
 describe("agreeing with the circuit's argmax", () => {
@@ -141,11 +142,11 @@ describe("agreeing with the circuit's argmax", () => {
 
   it("reads the same three figures the circuit's scan admits", () => {
     expect(found.map((c) => [c.offset, decimal(c.cents)])).toEqual([
-      [33, "40.00"],
-      [211, "100.00"],
-      [256, "100.00"],
+      [22, "40.00"],
+      [238, "100.00"],
+      [255, "100.00"],
     ])
-    expect(scores).toEqual([580, 580, 580])
+    expect(scores).toEqual([160, 160, 160])
   })
 
   it("breaks the tie by offset, as the circuit does", () => {
@@ -238,18 +239,28 @@ describe("finding the figures", () => {
 describe("the label in front of a figure", () => {
   const labelOf = (body: string): number => features(body, candidates(body), 0).label
 
-  it("takes the longest label, not the nearest", () => {
-    expect(labelOf("Total amount due £10.00")).toBe(3)
+  // The nearest end wins and a tie on it goes to the longest, so a compound reads whole: the row
+  // is "total tax" rather than the "total" it opens with or the "tax" it closes with.
+  it("takes the label ending nearest the figure", () => {
+    expect(labelOf("Amount due £10.00")).toBe(8)
     expect(labelOf("Subtotal £10.00")).toBe(-2)
     expect(labelOf("Total before tax £10.00")).toBe(-2)
+    expect(labelOf("Total tax £10.00")).toBe(-3)
     expect(labelOf("VAT £10.00")).toBe(-3)
-    expect(labelOf("Total £10.00")).toBe(2)
+    expect(labelOf("Total £10.00")).toBe(1)
+  })
+
+  // A phrase that negates the label inside it has to be listed to end nearer than it.
+  it("reads a phrase that negates the label inside it", () => {
+    expect(labelOf("Gesamtbetrag £10.00")).toBe(1)
+    expect(labelOf("Gesamtbetrag der Zuschläge £10.00")).toBe(-3)
+    expect(labelOf("Total HT £10.00")).toBe(-2)
   })
 
   // `Total ` ends five bytes in and the figure starts three past the filler, so the gap is the
   // filler plus three.
   it("ignores a label further from the figure than the gap allows", () => {
-    expect(labelOf(`Total ${"x".repeat(LABEL_GAP - 3)} £10.00`)).toBe(2)
+    expect(labelOf(`Total ${"x".repeat(LABEL_GAP - 3)} £10.00`)).toBe(1)
     expect(labelOf(`Total ${"x".repeat(LABEL_GAP - 2)} £10.00`)).toBe(0)
   })
 
@@ -258,7 +269,7 @@ describe("the label in front of a figure", () => {
   it("stops at the figure in between", () => {
     const body = "Amount due £10.00 and 20.00"
     const found = candidates(body)
-    expect(features(body, found, 0).label).toBe(3)
+    expect(features(body, found, 0).label).toBe(8)
     expect(features(body, found, 1).label).toBe(0)
   })
 })
@@ -291,26 +302,63 @@ describe("the features over the whole set", () => {
 })
 
 /*
- * The ordering the model is built on: an invoice's own arithmetic beats its wording.
+ * The ordering the model is built on: a word that names the remainder beats the sums that find the
+ * gross.
  *
- * Sums are language- and template-independent, and a forger cannot dodge them without the document
- * failing to add up, where the label vocabulary loses to every template that words a row
- * differently. So the weights are set to keep a summing maximum a full `MIN_MARGIN` clear of the
- * best label the vocabulary can award, and neither side can move one weight without this failing.
+ * `isMax` and `pairSum` both point at the grand total, which is not what is owed once anything is
+ * prepaid, and no other feature can tell the two rows apart. So the payable band is set above every
+ * advantage the rest of the model can hand a rival: 1120 against the 1110 that separates the best
+ * possible other features from the worst. Neither side can move one weight without this failing.
+ *
+ * What bounds it is the width of the band. Everything the vocabulary is less sure of — "total",
+ * "gesamt", "brutto" — sits at 1, where the sums still decide.
  */
-describe("arithmetic against vocabulary", () => {
-  it("puts a summing maximum a margin clear of the best-labelled rival", () => {
-    const sums: Features = { repeats: 1, label: 0, isMax: 1, pairSum: 1, allSum: 0, emph: 0 }
-    const worded: Features = { repeats: 1, label: 3, isMax: 0, pairSum: 0, allSum: 0, emph: 0 }
-    expect(score(sums) - score(worded)).toBe(MIN_MARGIN)
+describe("vocabulary against arithmetic", () => {
+  const best = (label: number): Features => ({
+    repeats: REPEATS_CAP,
+    label,
+    isMax: 1,
+    pairSum: 1,
+    allSum: 1,
+    emph: 1,
+  })
+  const worst = (label: number): Features => ({
+    repeats: 1,
+    label,
+    isMax: 0,
+    pairSum: 0,
+    allSum: 0,
+    emph: 0,
   })
 
-  it("picks the figure the body adds up to over the figure it labels", () => {
+  const PAYABLE = Math.max(...LABELS.map(([, weight]) => weight))
+
+  it("puts the payable band above everything the other features can be worth", () => {
+    expect(score(worst(PAYABLE))).toBeGreaterThan(score(best(0)))
+  })
+
+  it("leaves a total that does not say which one to the sums", () => {
+    expect(score(worst(1))).toBeLessThan(score(worst(0)) + WEIGHTS.isMax + WEIGHTS.pairSum)
+  })
+
+  it("picks the figure a word names over the figure the body adds up to", () => {
     const body = "Amount due £50.00\nNet 300.00\nVAT 60.00\n360.00\n"
     const pick = classify(body)!
-    expect(decimal(pick.cents)).toBe("360.00")
-    expect(pick.margin).toBe(MIN_MARGIN)
+    expect(decimal(pick.cents)).toBe("50.00")
     expect(ambiguous(pick)).toBe(false)
+  })
+
+  // A prepaid invoice in miniature: the sums reach "Bruttosumme" and only "Zahlbetrag" reaches
+  // what the buyer still owes, which is 36 times smaller.
+  it("picks the remainder on an invoice that states a prepayment", () => {
+    const body = [
+      "Rechnungssumme ohne USt. 15.387,08 EUR",
+      "Steuerbetrag 2.923,55",
+      "Bruttosumme 18.310,63",
+      "Erhaltene Anzahlungen -17.808,00",
+      "Zahlbetrag 502,63",
+    ].join("\n")
+    expect(decimal(classify(body)!.cents)).toBe("502.63")
   })
 })
 
