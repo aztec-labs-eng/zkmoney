@@ -1,7 +1,7 @@
 name: CI — Launch Campaign Web
 
-# Reached only through ci.yml, which owns the triggers and the path gating — a direct
-# trigger here would double every run.
+# Reached only through ci.yml, which owns the triggers and the path and draft gating — a
+# direct trigger here would double every run.
 on:
   workflow_call:
 
@@ -14,7 +14,6 @@ jobs:
     name: launch-campaign-web
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     # Disposable Postgres so tests/migrations.test.ts runs the checked-in Postgres migrations
     # from a completely fresh database on every CI run (the deployed dialect; a broken
@@ -57,7 +56,7 @@ jobs:
           restore-keys: pnpm-store-
 
       # Root install without the oxide submodule, like the deploy workflow. The package's own
-      # scripts build @obsidion/core (the PRF salt) before they run.
+      # scripts build @obsidion/passkey-web (and @obsidion/core under it) before they run.
       - name: Install root workspace
         run: pnpm install --frozen-lockfile
 
@@ -69,6 +68,11 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
         run: pnpm --filter @obsidion/launch-campaign-web test
 
+      # Only the deploy workflows bundle the API Lambda. Bundling it here, without deploying, is
+      # the check that its import graph still builds on every PR.
+      - name: Build the API Lambda bundle (no deploy)
+        run: pnpm --filter @obsidion/launch-campaign-web build:api-lambda
+
   # The runtime proves and verifies against the COMMITTED lib/eligibility/circuit/eligibility.json;
   # nothing above compiles Noir, so without this job a main.nr change that skips `pnpm build:circuit`
   # would pass CI and deploy the stale artifact, and the circuit's #[test] cases would never run.
@@ -76,7 +80,6 @@ jobs:
     name: eligibility circuit
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     defaults:
       run:
         working-directory: packages/launch-campaign-web/circuits/eligibility

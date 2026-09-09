@@ -12,6 +12,9 @@ on:
   pull_request:
     # ready_for_review is what starts CI on a PR opened as a draft.
     types: [opened, synchronize, reopened, ready_for_review]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml). Label events are not a
+  # trigger here: an unrelated label toggle would record a skipped `ci / gate` over the real result.
+  workflow_dispatch:
 
 # Cancel superseded runs. For push events on protected branches this means a
 # force-push or rapid succession of merges only tests the latest SHA.
@@ -24,10 +27,13 @@ jobs:
   detect:
     name: Detect changed domains
     runs-on: ubuntu-latest
-    # Draft PRs skip CI entirely (repo convention — see CLAUDE.md). Guarding
-    # here rather than in each sub-workflow means one skip cascades to all of
+    # Draft PRs skip CI unless they carry `ci-draft` (repo convention — see CLAUDE.md).
+    # Guarding here rather than in each sub-workflow means one skip cascades to all of
     # them, and `gate` still reports.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     permissions:
       contents: read
       pull-requests: read
@@ -90,8 +96,8 @@ jobs:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
   # ── Stage 2: Launch campaign web ───────────────────────────────────────────
-  # Depends on @obsidion/core only (its scripts build it; no oxide, no wallet build chain);
-  # carries its own Postgres service for the fresh-start migration run.
+  # Depends on @obsidion/core and @obsidion/passkey-web only (its scripts build them; no oxide, no
+  # wallet build chain); carries its own Postgres service for the fresh-start migration run.
   launch-campaign-tests:
     name: Launch Campaign Tests
     needs: detect
@@ -137,7 +143,9 @@ jobs:
   # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────
   # Guarded to pull_request — applying is deploy-infra.yml, and routing an apply through the gate
   # would leave the required check pending on an environment reviewer. `iac` covers accounts/ too,
-  # so an accounts-only PR still reaches `check` and reports through `gate`.
+  # so an accounts-only PR still reaches `check` and reports through `gate`. The `ci-draft`
+  # dispatch is deliberately outside it too: the plan's OIDC subject is `repo:<repo>:pull_request`
+  # and its comment step needs a PR number, neither of which a dispatch run carries.
   infra-checks:
     name: Infra Checks
     needs: detect
@@ -215,7 +223,7 @@ jobs:
 
   # The required check. Runs on `always()` so it reports whatever the suites did — narrowing
   # that to a domain condition would leave the check unreported and block every PR outside
-  # that domain. Draft PRs are the one exception: nothing can merge, so nothing needs
+  # that domain. Unlabelled draft PRs are the one exception: nothing can merge, so nothing needs
   # reporting, and leaving the whole run skipped also keeps deploy-web-wallet's workflow_run
   # gate (`conclusion == 'success'`) from building a preview. Keep this draft test identical
   # to `detect`'s, or the gate reports green on a run that tested nothing.
@@ -233,7 +241,10 @@ jobs:
       - desktop-checks
       - desktop-download-page-checks
     runs-on: ubuntu-latest
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: >-
+      always() && (github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft'))
     steps:
       - uses: actions/checkout@v4
         with:

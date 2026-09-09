@@ -20,6 +20,7 @@
  */
 
 import { readFileSync } from "fs"
+import { loadDeploymentJwks } from "./deployOidc.js"
 import { createRequire } from "module"
 import { dirname, resolve as resolvePath } from "path"
 import { fileURLToPath } from "url"
@@ -29,12 +30,6 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ContractBase } from "@aztec/aztec.js/contracts"
 import type { Wallet } from "@aztec/aztec.js/wallet"
 import { sha256ToField } from "@aztec/foundation/crypto/sha256"
-import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
-import {
-  PublicChecksArtifact,
-  getStandardPublicChecks,
-} from "@aztec/standard-contracts/public-checks"
-import { STANDARD_PUBLIC_CHECKS_ADDRESS } from "@aztec/standard-contracts/public-checks/constants"
 import { runDeployment } from "@aztec/aztec/deploy"
 import type {
   Ctx,
@@ -450,25 +445,9 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     claimFpcCounterfactual.address.toString(),
   )
 
-  // PublicChecks: the canonical instance, required by paylink claim and other public-kernel paths.
-  const publicChecks = await getStandardPublicChecks()
-  if (!publicChecks.instance.address.equals(STANDARD_PUBLIC_CHECKS_ADDRESS)) {
-    throw new Error(
-      `PublicChecks instance address drift: expected ${STANDARD_PUBLIC_CHECKS_ADDRESS.toString()}, ` +
-        `got ${publicChecks.instance.address.toString()}`,
-    )
-  }
-
   // OIDC seeding data: current JWKs per issuer, fetched from the issuers themselves.
   const publicKeyRegistry = new PublicKeyRegistry()
-  const issuerJwks = Object.fromEntries(
-    await Promise.all(
-      SUPPORTED_OIDC_ISSUERS.map(async (issuer) => {
-        const keys = await publicKeyRegistry.getPublicKeysByIssuer(issuer)
-        return [issuer, keys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))] as const
-      }),
-    ),
-  )
+  const issuerJwks = await loadDeploymentJwks(publicKeyRegistry, SUPPORTED_OIDC_ISSUERS)
   const auds = [...env.googleClientIds, env.appleAud]
 
   // ─── The step graph ───
@@ -531,22 +510,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         return true
       },
       dependsOn: ["claimFpc"],
-    },
-    "publicChecks:class": {
-      kind: "action",
-      from: (r) => r.account("admin"),
-      call: (ctx) => publishContractClass(ctx.wallet, PublicChecksArtifact),
-      done: async (ctx) =>
-        (await ctx.wallet.getContractClassMetadata(publicChecks.contractClass.id))
-          .isContractClassPubliclyRegistered,
-    },
-    "publicChecks:instance": {
-      kind: "action",
-      from: (r) => r.account("admin"),
-      call: (ctx) => publishInstance(ctx.wallet, publicChecks.instance),
-      done: async (ctx) =>
-        (await ctx.wallet.getContractMetadata(publicChecks.instance.address)).isContractPublished,
-      dependsOn: ["publicChecks:class"],
     },
     "fund:claimFpc": {
       kind: "fund",

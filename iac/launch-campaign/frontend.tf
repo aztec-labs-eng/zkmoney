@@ -147,6 +147,7 @@ resource "aws_cloudfront_function" "frontend_viewer_request" {
     mode                = "site"
     basic_auth_required = var.basic_auth_required
     site_host           = ""
+    invite_host         = ""
     preview_host_suffix = ""
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
@@ -161,6 +162,7 @@ resource "aws_cloudfront_function" "frontend_preview_viewer_request" {
     mode                = "preview"
     basic_auth_required = var.basic_auth_required
     site_host           = ""
+    invite_host         = ""
     preview_host_suffix = local.preview_host_zone
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
@@ -204,6 +206,7 @@ resource "aws_cloudfront_cache_policy" "frontend_html" {
 }
 
 resource "aws_cloudfront_distribution" "frontend" {
+  web_acl_id          = module.waf.web_acl_arn
   enabled             = true
   is_ipv6_enabled     = true
   http_version        = "http2and3"
@@ -328,6 +331,7 @@ resource "aws_cloudfront_distribution" "frontend" {
 resource "aws_cloudfront_distribution" "frontend_preview" {
   count = local.preview_enabled ? 1 : 0
 
+  web_acl_id          = module.waf.web_acl_arn
   enabled             = true
   is_ipv6_enabled     = true
   http_version        = "http2and3"

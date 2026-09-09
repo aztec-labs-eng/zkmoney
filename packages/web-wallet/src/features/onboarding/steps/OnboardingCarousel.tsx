@@ -13,7 +13,7 @@ const slides = (handle: string) => [
   {
     img: slide2,
     title: "Only you can move your money",
-    body: "No one can spend, move, or freeze your funds. Your passkey already syncs across your devices, so recovery is handled.",
+    body: "No one can spend, move, or freeze your funds. A passkey held by your password manager syncs across your devices; a security key keeps the only copy.",
   },
   {
     img: slide3,

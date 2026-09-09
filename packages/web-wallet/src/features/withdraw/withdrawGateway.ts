@@ -13,6 +13,7 @@
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -23,10 +24,13 @@ import {
   WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import {
+  buildWithdrawMeta,
   ContractService,
+  createWithdrawEventSource,
   ensureContractRegisteredInPXE,
   fetchWithdrawalsWithIds,
   getSipaBroadcasterArtifact,
+  L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
@@ -40,7 +44,9 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  deriveSwapEscrowRecoveryKey,
   newWithdrawalLocalId,
+  rebuildWithdrawals,
   resolveWithdrawalWiring,
   withdrawalRecipients,
   type WithdrawalDeployment,
@@ -51,8 +57,10 @@ import {
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
@@ -107,7 +115,8 @@ export function ensureWithdrawalTracker(
   if (!trackerBoot) {
     const boot = (async () => {
       const config = getConfig()
-      const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
+      const tuple = await getOxideTuple(config)
+      const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
       if (!wiring) return null
       const publicClient = l1Client() as unknown as ConstructorParameters<
         typeof L1WithdrawalFinalizationReader
@@ -121,6 +130,10 @@ export function ensureWithdrawalTracker(
         portalContext: wiring.portalContext,
         // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
         readerForDeployment: readerFor,
+        // The swap leg watches the escrow itself; the factory comes off each record.
+        swapEscrowReader: new L1SwapEscrowReader(publicClient, {
+          dai: requireTupleField(tuple, "token") as Address,
+        }),
       })
       await tracker.resumeAll()
       return tracker
@@ -131,6 +144,45 @@ export function ensureWithdrawalTracker(
     })
   }
   return trackerBoot
+}
+
+let rescan: Promise<WithdrawalRecord[]> | undefined
+
+/**
+ * Once per page load: rebuild the records this browser lost from the account's own `Withdraw`
+ * events and arm the watcher for them. Reading the events syncs PXE first, so a fresh device gets
+ * its whole history. Resolves to the records created; a failed pass is not sticky.
+ */
+export function rescanWithdrawals(
+  wallet: ObsidionWallet,
+  tokenService: Pick<TokenService, "fetchTokenInformation">,
+): Promise<WithdrawalRecord[]> {
+  if (!rescan) {
+    const pass = (async () => {
+      const identity = loadWalletIdentity()
+      if (!identity) return []
+      const token = await tokenService.fetchTokenInformation()
+      const rebuilt = await rebuildWithdrawals({
+        source: createWithdrawEventSource({
+          wallet,
+          tokenAddress: token.address,
+          accountAddress: identity.address,
+        }),
+        store: getWithdrawalStore(),
+        tokenSymbol: token.symbol,
+        deployment: await currentDeployment(),
+      })
+      if (rebuilt.length === 0) return rebuilt
+      const tracker = await ensureWithdrawalTracker(wallet)
+      for (const record of rebuilt) await tracker?.watch(record)
+      return rebuilt
+    })()
+    rescan = pass
+    pass.catch(() => {
+      if (rescan === pass) rescan = undefined
+    })
+  }
+  return rescan
 }
 
 export interface WithdrawDeps {
@@ -177,7 +229,11 @@ export function submitSponsoredWithdrawal(
 /** The swap leg, fully built during planning: the plan the record persists and the broadcast riding the burn tx. */
 interface SwapLeg {
   plan: SwapOnWithdrawPlan
+  /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
+  factory: Address
   broadcast: ContractFunctionInteraction
+  /** The escrow args, riding the burn's `Withdraw` event so a rescan can rebuild the record. */
+  meta: Fr[]
 }
 
 async function submitSponsoredWithdrawalFlow(
@@ -225,26 +281,38 @@ async function submitSponsoredWithdrawalFlow(
       l1PublicClient(getConfig()),
       requireTupleField(tuple, "portal") as Address,
     )
+    // The escrow commits to a recovery signer derived from the wallet secret and this nonce, so
+    // the nonce is drawn here, ahead of the plan.
+    const nonce = Fr.random().toString() as Hex
     const plan = planSwapOnWithdraw({
       swapEscrowFactory,
       output: swapOutput,
       l1Recipient: recipient,
-      // The address the swap output was going to anyway, so a route that cannot deliver leaves the
-      // funds recoverable by the same person. Already committed as `recipient` in these same args,
-      // so naming it twice reveals nothing further.
-      recoveryAddress: recipient,
+      recoveryAddress: await swapRecoveryAddress(nonce),
       amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,
       fpcFundingCut,
       relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+      nonce,
     })
     swap = {
       plan,
+      factory: swapEscrowFactory,
       broadcast: await buildSwapBroadcast(deps.wallet, plan, {
         swapEscrowFactory,
         dai: requireTupleField(tuple, "token") as Address,
         broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
+      }),
+      meta: buildWithdrawMeta({
+        swap: {
+          output: swapOutput,
+          recipient,
+          factory: swapEscrowFactory,
+          recoveryAddress: plan.escrowArgs.recoveryAddress,
+          relayerTip: plan.escrowArgs.relayerTip,
+          nonce,
+        },
       }),
     }
   }
@@ -264,7 +332,9 @@ async function submitSponsoredWithdrawalFlow(
       ? {
           swapOutput,
           swapEscrow: swap.plan.escrow,
+          swapEscrowFactory: swap.factory,
           swapNonce: swap.plan.escrowArgs.nonce,
+          swapRecoveryAddress: swap.plan.escrowArgs.recoveryAddress,
           swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
           swapFpcFundingCut: fpcFundingCut?.toString(),
           swapEstimatedOut: quote?.amountOut.toString(),
@@ -283,7 +353,7 @@ async function submitSponsoredWithdrawalFlow(
       {
         operationId,
         userAccount: deps.account,
-        ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
+        ...(swap ? { teeUnsignedInteractions: [swap.broadcast], meta: swap.meta } : {}),
       },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
@@ -316,6 +386,13 @@ async function submitSponsoredWithdrawalFlow(
     else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }
+}
+
+/** The escrow's recovery signer for `nonce`; needs the unlocked passkey secret. */
+async function swapRecoveryAddress(nonce: Hex): Promise<Address> {
+  const msk = await getAuthService().getSecretKey()
+  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  return deriveSwapEscrowRecoveryKey(msk, nonce).address
 }
 
 /**

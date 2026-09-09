@@ -26,6 +26,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     unlockError: undefined,
     retryUnlock: vi.fn(),
   }),
+  useAztecContext: () => ({ obsidionWallet: undefined }),
 }))
 
 let container: HTMLDivElement
@@ -45,7 +46,7 @@ async function render(): Promise<string> {
   return container.textContent ?? ""
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   sessionStorage.clear()
   container = document.createElement("div")

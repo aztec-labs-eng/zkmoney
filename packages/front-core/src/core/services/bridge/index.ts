@@ -17,6 +17,11 @@ export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmoun
 
 export { withdrawalRecipients } from "./withdrawalRecipients"
 export type { WithdrawalRecipients } from "./withdrawalRecipients"
+export { swapEscrowTarget } from "./swapEscrowArgs"
+export type { SwapEscrowTarget } from "./swapEscrowArgs"
+
+export { rebuildWithdrawals } from "./withdrawalRescan"
+export type { WithdrawalRescanDeps } from "./withdrawalRescan"
 
 export { WITHDRAWAL_STEPS, withdrawalStepIndex } from "./withdrawalSteps"
 export type { WithdrawalStep } from "./withdrawalSteps"
@@ -24,6 +29,9 @@ export type { WithdrawalStep } from "./withdrawalSteps"
 export {
   WithdrawalTrackingService,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
+  SWAP_STUCK_THRESHOLD_MS,
+  canRecoverSwap,
+  canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
 } from "./WithdrawalTrackingService"
