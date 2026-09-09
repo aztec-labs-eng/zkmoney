@@ -341,9 +341,9 @@ fn pack_low<let N: u32>(low: [u8; KEY_MAX_LEN]) -> Field {
 
 /// The currency one offset names, one-hot over [GBP, USD, EUR], all false where it names none.
 ///
-/// A symbol names it outright; a code has to sit on a word boundary, so "GBPX" and a hex run
-/// ending in "usd" name nothing. `code` is the three bytes from the offset, packed big-endian and
-/// unfolded, which is the one place the reference matches case-sensitively.
+/// A symbol names it outright; a code has to sit on a word boundary, so neither "GBPX" nor "XGBP"
+/// names one. `code` is the three bytes from the offset packed big-endian, with no case folding:
+/// the code alternation is the one place the reference matches case-sensitively.
 fn currency_at(here: u8, code: Field, prev: u8, after: u8) -> [bool; 3] {
     let bounded = !is_word(prev) & !is_word(after);
     [
@@ -353,7 +353,7 @@ fn currency_at(here: u8, code: Field, prev: u8, after: u8) -> [bool; 3] {
     ]
 }
 
-/// The one currency a set of sightings names, or zero where it names more or less than one.
+/// The one currency a body's marks name, or zero where they name more or less than one.
 ///
 /// Exactly one is a requirement, not an edge case: `pair_sum` adds two figures together, and a set
 /// mixing pounds with euros sums to nothing meaningful. `classify` is where refusing it lives, so
@@ -392,7 +392,7 @@ pub fn document_currency(body: BoundedVec<u8, BODY_MAX_LEN>) -> Field {
     settle_currency(seen)
 }
 
-/// Bytes a currency figure could start at, from the bytes around one offset.
+/// Bytes a currency figure could start at, from the classified bytes around one offset.
 ///
 /// Necessary for `scan_at`, and nothing more. Every shape reads the whole digit run, then a
 /// separator and two digits, so a run without that behind it is no figure under any of them; the
@@ -496,13 +496,13 @@ fn look_at(b: Body, anchor: u32) -> Look {
 /// Three shapes, ordered as the alternation is: `\d{1,3}(?:,\d{3}){1,2}\.\d{2}` for an English
 /// producer, `\d{1,3}(?:\.\d{3}){1,2},\d{2}` for a continental one, and `\d{1,9}[.,]\d{2}` for a
 /// figure written without grouping. The last separator is always the decimal point, and the
-/// grouped shapes are tried first, or `2.500,00` reads as 2.50.
+/// grouped shapes outrank the plain one, or `2.500,00` reads as 2.50.
 ///
-/// No shape can compete with another, so the search costs one test per shape rather than a
-/// backtrack. Every head is the WHOLE digit run, because a shorter one leaves a digit where the
-/// shape wants a separator, so one head length is viable at an offset; the grouped shapes need
-/// different bytes at the group separator; and a grouped match puts a digit inside the plain
-/// shape's trailing guard.
+/// No shape can compete with another, so precedence costs nothing and the search is one test per
+/// shape rather than a backtrack. Every head is the WHOLE digit run, because a shorter one leaves
+/// a digit where the shape wants a separator, so one head length is viable at an offset; the
+/// grouped shapes need different bytes at the group separator; and a grouped match puts a digit
+/// inside the plain shape's trailing guard.
 fn amount_in(w: Look) -> Num {
     let mut out = NO_NUM;
     let mut run = true;
@@ -520,8 +520,8 @@ fn amount_in(w: Look) -> Num {
         );
 
         if l <= 3 {
-            // `groups[k]`: the first k `ddd` runs are all there under that convention.
-            // `value[k]`: the head plus them.
+            // `comma_groups[k]` and `dot_groups[k]`: the first k `ddd` runs are all there under
+            // that convention. `value[k]`: the head plus them.
             let mut comma_groups: [bool; MAX_GROUPS + 1] = [true; MAX_GROUPS + 1];
             let mut dot_groups: [bool; MAX_GROUPS + 1] = [true; MAX_GROUPS + 1];
             let mut value: [Field; MAX_GROUPS + 1] = [whole; MAX_GROUPS + 1];
