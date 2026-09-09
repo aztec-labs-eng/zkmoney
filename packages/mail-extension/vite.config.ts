@@ -12,9 +12,9 @@ const MANIFEST = at("public/manifest.json")
 const popup = [at("src/ui/index.html"), at("public/index.html")].find(existsSync)
 
 /**
- * Puts the two fixed filenames an unpacked extension is loaded by at the root of dist: the manifest
- * (which Vite would otherwise not see, publicDir being off) and the popup document (which Rollup
- * names after its path relative to the project root).
+ * Puts the fixed filenames an unpacked extension is loaded by at the root of dist: the manifest
+ * (which Vite would otherwise not see, publicDir being off) and each HTML document, which Rollup
+ * otherwise names after its path relative to the project root.
  */
 function extensionLayout(): Plugin {
   return {
@@ -29,8 +29,12 @@ function extensionLayout(): Plugin {
     generateBundle(_options, bundle) {
       for (const [name, output] of Object.entries(bundle)) {
         if (output.type !== "asset" || !name.endsWith(".html")) continue
+        // `index.html` is the popup by convention; every other document keeps its own name, so
+        // adding a page is adding an input rather than editing this plugin.
+        const base = name.split("/").pop()!
+        const fileName = base === "index.html" ? "popup.html" : base
         delete bundle[name]
-        bundle["popup.html"] = { ...output, fileName: "popup.html" }
+        bundle[fileName] = { ...output, fileName }
       }
     },
   }
@@ -51,6 +55,7 @@ export default defineConfig({
       input: {
         background: at("src/background/index.ts"),
         ...(popup ? { popup } : {}),
+        pay: at("public/pay.html"),
       },
       output: {
         format: "es",

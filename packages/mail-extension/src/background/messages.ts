@@ -25,6 +25,25 @@ export interface ScanRecord {
   error?: string
 }
 
+/**
+ * One message, as the in-thread card needs it. Deliberately small: no bodies, no signatures, no
+ * proof material. Everything here is derived from the bytes `bh=` covers.
+ */
+export interface MessageVerdict {
+  id: string
+  /** A DKIM signature verified over these bytes. */
+  signed: boolean
+  /** ...and its `d=` is organizationally aligned with From. Only then is it the supplier's word. */
+  aligned: boolean
+  signingDomain: string | null
+  payeeDomain: string | null
+  reason: string
+  amount: { value: string; currency: string } | null
+  reference: string | null
+  /** The account printed on the invoice, electronic format. Null when it named none. */
+  iban: string | null
+}
+
 /** Whether an open Gmail tab can currently hand over delivered bytes. */
 export interface SessionStatus {
   ready: boolean
@@ -36,6 +55,10 @@ export interface SessionStatus {
 
 export type UiRequest =
   | { type: "SESSION_STATUS" }
+  /** Verify the one message the reader has open. The extension's main path. */
+  | { type: "VERIFY_MESSAGE"; id: string }
+  /** Start paying the invoice in that message. */
+  | { type: "PAY_INVOICE"; id: string }
   | { type: "SCAN_START" }
   | { type: "SCAN_STATUS" }
   | { type: "SCAN_CANCEL" }
@@ -43,6 +66,8 @@ export type UiRequest =
 
 export interface UiResponses {
   SESSION_STATUS: SessionStatus
+  VERIFY_MESSAGE: MessageVerdict
+  PAY_INVOICE: { opened: boolean }
   SCAN_START: ScanProgress
   SCAN_STATUS: ScanProgress | null
   SCAN_CANCEL: ScanProgress | null

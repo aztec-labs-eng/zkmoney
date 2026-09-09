@@ -10,6 +10,7 @@ import { GmailSessionError } from "../gmail/session"
 import { errorText, type SessionStatus, type UiRequest } from "./messages"
 import { RESUME_ALARM, cancelScan, resume, scanStatus, startScan } from "./scan"
 import { readRecords } from "./state"
+import { verdictFor } from "./verdict"
 
 chrome.runtime.onInstalled.addListener(() => void resume())
 chrome.runtime.onStartup.addListener(() => void resume())
@@ -31,6 +32,10 @@ async function handle(request: UiRequest): Promise<unknown> {
   switch (request.type) {
     case "SESSION_STATUS":
       return sessionStatus()
+    case "VERIFY_MESSAGE":
+      return verdictFor(request.id)
+    case "PAY_INVOICE":
+      return openPayment(request.id)
     case "SCAN_START":
       return startScan()
     case "SCAN_STATUS":
@@ -42,6 +47,14 @@ async function handle(request: UiRequest): Promise<unknown> {
     default:
       throw new Error(`unknown request: ${(request as { type: string }).type}`)
   }
+}
+
+/** The payment surface is an extension page: a content script cannot be trusted with one, and a
+ *  Gmail tab is not ours to navigate. */
+async function openPayment(id: string): Promise<{ opened: boolean }> {
+  const url = chrome.runtime.getURL(`pay.html#${encodeURIComponent(id)}`)
+  await chrome.tabs.create({ url })
+  return { opened: true }
 }
 
 /** Names what is wrong rather than reporting an empty mailbox. There is nothing to sign in to. */
