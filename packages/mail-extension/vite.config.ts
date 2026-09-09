@@ -62,7 +62,7 @@ function extensionLayout(): Plugin {
       if (absent.length > 0) {
         this.warn(
           `proving is not bundled: ${absent.join(", ")} missing under ${CIRCUIT_DIR}. ` +
-            `Run pnpm build:circuits, then build again.`,
+            `Run pnpm build:circuits then pnpm build:extension, from the repo root.`,
         )
       }
     },

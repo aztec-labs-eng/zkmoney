@@ -15,6 +15,8 @@
     "transfer:anvil": "pnpm --dir packages/backend transfer:anvil",
     "build:backend": "pnpm --filter ./packages/backend build",
     "build": "pnpm build:backend",
+    "build:extension": "pnpm --filter ./packages/mail-extension build",
+    "build:circuits": "pnpm --filter ./packages/mail-extension build:circuits",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
     "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target device",
     "launch:ios-simulator": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target simulator",
