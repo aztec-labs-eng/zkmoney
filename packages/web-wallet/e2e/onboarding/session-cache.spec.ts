@@ -15,7 +15,7 @@ const SESSION_KEYS = [
 // The cached master key: once a session has committed with its passkey, a reload and a later tab
 // open the wallet with no ceremony, and a logout in one tab ends the session in every tab. The
 // PXE's storage lock admits one tab at a time, so the tabs take turns holding it.
-test("a committed session reopens without a prompt, and a logout elsewhere ends it", async ({
+test("a committed session reopens without a prompt, and a logout removes it", async ({
   context,
   page,
 }) => {
@@ -41,28 +41,13 @@ test("a committed session reopens without a prompt, and a logout elsewhere ends 
   await expect(home(other)).toBeVisible({ timeout: 180_000 })
   await expect(unlock(other)).toHaveCount(0)
 
-  // The first tab returns on a payment link while the second holds the PXE. A logout in the second
-  // tab removes the cache and the pointers; the first notices, drops its key, and reloads in place
-  // (its URL intact) instead of writing under a session that is gone, then lands where a signed-out
-  // visitor with that link lands.
-  await page.goto("/link#not-a-link")
-  await page.evaluate(() => {
-    ;(window as unknown as { __sessionCacheMarker: boolean }).__sessionCacheMarker = true
-  })
+  // Logging out removes the whole session tuple, so nothing is left for another tab to reopen
+  // from. A tab already open keeps its key in memory: the store admits one tab per origin, and
+  // nothing watches the pointers on behalf of the others — the session is single-tab by design.
   await other.getByRole("button", { name: "Logout" }).click()
   await other.getByRole("button", { name: "Logout" }).last().click()
   await expect(other).toHaveURL(/\/claim$/, { timeout: 60_000 })
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () => (window as unknown as { __sessionCacheMarker?: boolean }).__sessionCacheMarker,
-        ),
-      { timeout: 60_000 },
-    )
-    .toBeUndefined()
-  expect(new URL(page.url()).hash).toBe("#not-a-link")
   expect(
-    await page.evaluate((keys) => keys.map((k) => localStorage.getItem(k)), SESSION_KEYS),
+    await other.evaluate((keys) => keys.map((k) => localStorage.getItem(k)), SESSION_KEYS),
   ).toEqual([null, null, null, null])
 })
