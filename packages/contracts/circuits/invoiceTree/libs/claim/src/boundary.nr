@@ -61,7 +61,7 @@
 //! costed rather than guessed:
 //!
 //!     CHUNK_BYTES   HALO_BACK    interior leaf
-//!         4,096          192      1,465,517    the shipped leaf
+//!         4,096          192      1,465,517    the baseline the other rows widen from
 //!         4,096        8,192      1,602,739    +137,222, so 17.15 gates per added halo byte
 //!         4,096       32,768      2,026,571    over the 1.8M wasm32 wall on the halo alone
 //!        32,768       32,768      7,656,735    4.25x the wall
@@ -72,9 +72,35 @@
 //!
 //! The last row is a floor, not a figure: `MAX_CHUNK_PROBES` and `MAX_CHUNK_LABELS` were left at
 //! their 4,096-byte values, and a 32 KiB chunk needs both eight times wider. A smaller number
-//! refuses it anyway — `partial_sha256_var_interstitial` measures 72.8 gates a byte, so hashing a
-//! 32 KiB chunk is 2,385,000 before a single byte is scanned. No leaf that hashes 32 KiB proves in
+//! refuses it anyway — `partial_sha256_var_interstitial` measures 64.2 gates a byte, so hashing a
+//! 32 KiB chunk is 2,103,000 before a single byte is scanned. No leaf that hashes 32 KiB proves in
 //! a browser, whatever else it does or does not do.
+//!
+//! # What a byte of SHA-256 costs, and why that number will not move again
+//!
+//! `sha256_compression` is a bb blackbox and it is the whole bill: on its own, chained against a
+//! fixed block so nothing folds away, it is 61.66 gates a byte — 3,946 per 64-byte block. All a
+//! hash helper adds is the cost of getting bytes into the block, and that is where the shapes
+//! differ. Slopes, `bb gates` on bb 5.2.0-nightly.20260807, read between bounds of 1,024 and 4,096
+//! bytes so the fixed cost cancels:
+//!
+//!     61.66   sha256_compression alone, the floor
+//!     64.15   partial_sha256_var_interstitial
+//!     66.20   partial_sha256_var_end
+//!     67.66   sha256 v0.2.1 sha256_var over a whole message
+//!     70.28   fixed blocks packed with a Field-to-u32 cast per word
+//!     72.56   a variable-length interstitial that rebuilds each block behind a witness pointer
+//!     90.27   the matching variable-length finalisation
+//!
+//! The last two are what a block-building loop costs: it indexes the block by a running witness
+//! pointer, so all 64 reads a block are dynamic, and it re-derives from a Brillig hint what a
+//! compile-time offset already knows. Reading every block at a fixed offset and letting the length
+//! pick which states survive leaves 2.5 gates a byte over the blackbox, and 1.58 of that is the u8
+//! range checks the message pays for being an input whether or not it is hashed.
+//!
+//! So the hash is within 4% of its floor and the 61.66 underneath is barretenberg's, not ours. The
+//! only lever left on the tree's hash bill is the number of blocks, which is the body. There is
+//! nothing further here.
 //!
 //! What the same numbers say a plaintext leaf costs: a 32,768-byte history that is READ and
 //! committed but never swept and never hashed is ~562,000, and the inflate lane measures 74 gates

@@ -28,19 +28,18 @@ use refscan::{REF_STATE_FIELDS, REF_STATE_START};
 
 /// Body bytes one leaf owns.
 ///
-/// Measured at this size, with the classifier sweeps still stubbed: the interior leaf is 302,030
-/// gates and the final leaf 419,562, of which 298,247 and 380,018 are the hash. Adding the
-/// classifier's estimated 76 g/byte sweep and 90 g/byte reference scan puts an interior leaf at
-/// ~982,000 and a final leaf at ~1,099,500 — 400k to 520k under the 1.5M working ceiling, 700k to
-/// 820k under the 1.8M wall.
+/// Measured at this size, with every sweep but the reference scan real: the interior leaf is
+/// 1,429,826 gates and the final leaf 1,482,884, of which the hash is 64.2 and 66.2 gates a byte —
+/// about 263,000 and 271,000. Both are under the 1.5M working ceiling and the tighter of the two
+/// has 317,116 to the 1.8M wall.
 ///
-/// That headroom is the reason not to go wider. The final leaf busts 1.5M once the sweeps exceed
-/// 263 g/byte against their 166 g/byte estimate — a 59% overrun allowance. At 5,120 the allowance
-/// falls to 14% and at 6,144 the estimate alone already busts it. The sweeps are another lane's
-/// number, so the allowance is the point.
+/// That headroom is the reason not to go wider. `sweep::scan_reference` is a placeholder the design
+/// costs at 90 gates a byte, and 369,000 does not fit in what is left; every widening of the chunk
+/// makes the shortfall worse, because the reference scan and the hash are both per-byte. The lever
+/// runs the other way.
 ///
-/// A multiple of 64 because `partial_sha256_var_interstitial` compresses whole blocks and drops a
-/// partial one without complaint.
+/// A multiple of 64 because `partial_sha256_var_interstitial` compresses whole blocks and refuses a
+/// length that is not a run of them.
 ///
 /// An 85 KiB body is 87,040 bytes: 21 full chunks and one of 1,024, so 22 leaves, 21 aggregation
 /// nodes, depth 5, and 44 proofs including the root.
