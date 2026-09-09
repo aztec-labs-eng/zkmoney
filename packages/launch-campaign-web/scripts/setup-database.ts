@@ -9,6 +9,7 @@ import { selectAwsProfile } from "./aws-profile"
 
 type Secret = Record<string, unknown>
 class SetupError extends Error {}
+const region = "us-east-1"
 
 // JSON on stdin keeps passwords out of shell arguments; stdout stays in memory.
 function aws(service: string, operation: string, input: Record<string, unknown> = {}) {
@@ -20,7 +21,7 @@ function aws(service: string, operation: string, input: Record<string, unknown> 
           service,
           operation,
           "--region",
-          "us-east-1",
+          region,
           "--cli-input-json",
           "file:///dev/stdin",
           "--output",
@@ -60,6 +61,17 @@ function saveSecret(name: string, value: Secret) {
   console.log(`Updated ${name} (values hidden)`)
 }
 
+// Amazon's published RDS CA bundle, fetched over HTTPS so trust anchors in the system store.
+async function rdsCaBundle(): Promise<string> {
+  const url = `https://truststore.pki.rds.amazonaws.com/${region}/${region}-bundle.pem`
+  const pem = await fetch(url)
+    .then((response) => (response.ok ? response.text() : ""))
+    .catch(() => "")
+  if (!pem.includes("-----BEGIN CERTIFICATE-----"))
+    throw new SetupError(`Could not download the RDS CA bundle from ${url}`)
+  return pem
+}
+
 async function main() {
   // 1. Refuse the wrong target/account before reading any credentials.
   const [tier, ...extra] = process.argv.slice(2)
@@ -86,15 +98,16 @@ async function main() {
   const port = Number(process.env.CAMPAIGN_DB_LOCAL_PORT ?? "15432")
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new SetupError("Invalid local tunnel port")
+  // The tunnel presents RDS's own certificate: verify it against Amazon's CA bundle and the real
+  // endpoint name, so a stray listener on the local port never receives the master credential.
   const connection = {
     host: "127.0.0.1",
     port,
     database: "launch_campaign",
-    ssl: { rejectUnauthorized: false },
+    ssl: { ca: await rdsCaBundle(), servername: db.Endpoint.Address, rejectUnauthorized: true },
     connectionTimeoutMillis: 10_000,
     query_timeout: 30_000,
   }
-  // TLS is encrypted; hostname validation is disabled because the tunnel's host is localhost.
   const admin = new pg.Client({ ...connection, user: master.username, password: master.password })
   try {
     await admin.connect()
