@@ -73,17 +73,20 @@ const childProofMap = (child: ChildProof) => ({
 /**
  * Everything the root adds beyond the tree.
  *
- * Two of these three are other lanes' work — the DKIM witness is stubbed in
- * `root/src/dkim_seam.nr` until `zkEmail::dkim` is promoted out of its bin crate, and `candidates`
- * is empty until the classifier's sweep replaces `libs/leaf/src/sweep.nr`. The shape is here so the
- * orchestrator is complete when they land, not so it can run today.
+ * Both are other lanes' work — the DKIM witness is stubbed in `root/src/dkim_seam.nr` until
+ * `zkEmail::dkim` is promoted out of its bin crate, and `candidates` is the list the leaves' chain
+ * opens to. The shape is here so the orchestrator is complete when they land, not so it can run
+ * today.
+ *
+ * There is no payout destination here. The leaves read it out of the signed bytes and `fold`
+ * merged their readings, so the root reduces `tree.dest` rather than taking a number from the
+ * prover — which is the whole reason `invoice_destination` exists.
  */
 export interface RootExtras {
   /** Seconds. The verifier's clock, which the DKIM key validity window is checked against. */
   now: number
   dkimWitness: unknown
   candidates: unknown[]
-  ibanHash: string
 }
 
 export function rootInputMap(tree: ChildProof, extras: RootExtras): InputMap {
@@ -98,6 +101,5 @@ export function rootInputMap(tree: ChildProof, extras: RootExtras): InputMap {
     tree_proof: childProofMap(tree),
     dkim_witness: extras.dkimWitness,
     candidates: extras.candidates,
-    iban_hash: extras.ibanHash,
   }
 }
