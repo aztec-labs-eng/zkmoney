@@ -1,4 +1,4 @@
-# One-button tier deploy, fanned out the way deploy-backend-staging is: one prepare job runs the
+# One-button tier deploy, fanned out the way deploy-backend is: one prepare job runs the
 # gates and the terraform apply that feeds the facts bus, the Noir toolchain compiles once on the
 # aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
 # the wallet bundle, and a single finalize job rolls the services and performs the deploy's one
@@ -173,7 +173,7 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
 
       # setup-pnpm's `corepack enable` symlinks into node's prefix; a tool-cache node leading PATH
-      # keeps that writable on any runner (same as deploy-backend-staging).
+      # keeps that writable on any runner (same as deploy-backend).
       - uses: actions/setup-node@v4
         with:
           node-version: 24
