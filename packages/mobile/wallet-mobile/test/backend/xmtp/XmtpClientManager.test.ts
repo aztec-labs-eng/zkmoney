@@ -12,10 +12,7 @@ vi.mock("@obsidion/front-core", () => ({
   deriveKeyFromSecret: vi.fn(),
 }))
 vi.mock("../../../src/backend/xmtp/codecs", () => ({ xmtpCodecs: [] }))
-vi.mock("../../../src/backend/xmtp/XmtpSigner", () => ({
-  createBootstrapSigner: vi.fn(),
-  createXmtpSignerFromSecret: vi.fn(),
-}))
+vi.mock("../../../src/backend/xmtp/XmtpSigner", () => ({ createBootstrapSigner: vi.fn() }))
 vi.mock("@/utils/logger", () => ({ logger: { warn: vi.fn() } }))
 
 import { XmtpClientManager } from "../../../src/backend/xmtp/XmtpClientManager"

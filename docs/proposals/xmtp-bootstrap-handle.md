@@ -6,12 +6,12 @@ status: Draft
 
 # XMTP over the bootstrap handle
 
-Decouple XMTP reachability from oxide state. A wallet's messaging address becomes its bootstrap EOA (`deriveBootstrapKey(msk).address`), which oxide already fixes at registration (`OxideAccount.bootstrapOwner()`, and the account address itself is CREATE2 of it). The wallet associates that address with its XMTP inbox at first client start. Nothing about XMTP is written to L1; the signed KV binding, `XMTP_KV_KEY`, and oxide #688 go away.
+Decouple XMTP reachability from oxide state. A wallet's messaging address becomes its bootstrap EOA (`deriveBootstrapKey(msk).address`), which oxide already fixes at registration (`OxideAccount.bootstrapOwner()`, and the account address itself is CREATE2 of it). The wallet creates its XMTP inbox with that key as the signer. Nothing about XMTP is written to L1; the signed KV binding, `XMTP_KV_KEY`, and oxide #688 go away.
 
 ## Invariant
 
 - **Sender:** `NameRegistry` name → account → `bootstrapOwner()` → hand that address to XMTP (`canMessage`, `newDmWithIdentifier`). Two L1 reads, both existing.
-- **Recipient:** inbox created with the derived XMTP key as today; the bootstrap key is added once as a second identity (`unsafe_addAccount`). The inbox's recovery identifier stays the XMTP key.
+- **Recipient:** inbox created with the bootstrap key as its only identity, so it is also the recovery identifier. One key, one address, no link step.
 - **Receiver-side proof of sender:** the DM peer inbox lists the bootstrap address that `bootstrapOwner(resolvedAccount)` returns. Replaces "peer's first identifier equals the KV-published address".
 
 Registration has no XMTP dependency and the association has no L1 dependency. A user is reachable the moment the sweep deploys their account, provided their client has started once.
@@ -37,20 +37,15 @@ Registration has no XMTP dependency and the association has no L1 dependency. A 
 
 ### 4. web-wallet
 
-- `WebXmtpClient.create`: after the client exists, `linkBootstrapIdentity(client, msk, storage)`:
-  1. Skip if storage flag `xmtp.v2.bootstrapLinked.<inboxId>` is set.
-  2. `inboxState(true).accountIdentifiers` contains `bootstrap.address` → set flag, done.
-  3. Else `unsafe_addAccount(signer, true)` with a viem `PrivateKeyAccount` wrapped as an XMTP `Signer` (EIP-191 `signMessage`), then set flag.
-  Failure logs and continues: the inbox still works, the wallet is just unreachable by name until the next start.
+- `WebXmtpClient.create`: the signer is `deriveBootstrapKey(msk)` wrapped as an XMTP `Signer` (EIP-191 `signMessage`); `Client.create` / `Client.build` take it directly. The warm-start cache is keyed by the bootstrap address.
 - `WebXmtpClient.xmtpAddress` → the bootstrap address (feeds `ownXmtpAddress` in the driver). `getDmPeerAddress` → `getDmPeerAddresses`.
 - `myCode.ts`: `ownXmtpHandle = deriveBootstrapKey(masterSecret).address`; drop `deriveXmtpSigner` import.
 - `registryResolution.ts`: drop `chainId`.
-- No onboarding-screen change. `XmtpMount` runs inside `WalletGate` as soon as the wallet unlocks at the end of sign-up; the first leader client links the key. That is the "sign-up step".
-- Test: link helper against a fake client (address present → no add; absent → one add + flag; flag set → no network call).
+- No onboarding-screen change. `XmtpMount` runs inside `WalletGate` as soon as the wallet unlocks at the end of sign-up; the first leader client registers the inbox. That is the "sign-up step".
 
 ### 5. mobile
 
-- `XmtpClientManager.ensureClient`: same link step after cold/warm start with `client.addAccount(signer)` (`@xmtp/react-native-sdk` 5.x); `XmtpIdentityService` returns the bootstrap address; the manager's peer-address port method returns the list.
+- `XmtpClientManager.ensureClient`: cold and warm start take the bootstrap signer (`createBootstrapSigner`); `XmtpIdentityService` returns the bootstrap address; the manager's peer-address port method returns the list.
 - `platform/oxide/registryTagResolution.ts`: drop `chainId`.
 
 ### 6. xmtp-bot
@@ -64,15 +59,10 @@ Registration has no XMTP dependency and the association has no L1 dependency. A 
 
 ## Verify before building
 
-- `unsafe_addAccount(signer, allowInboxReassign=true)`: the bootstrap address can only legitimately belong to this MSK's inbox, so reassign is safe; confirm two installs of one wallet on sandbox converge on one inbox.
-- `inboxState(true)` reflects the new identifier immediately after `unsafe_addAccount` (no second sync needed).
-- `Client.canMessage([bootstrapAddress])` returns true from a third client right after the add.
+- Two installs of one wallet on sandbox converge on one inbox (`Client.create` with the same signer on a second device).
+- `Client.canMessage([bootstrapAddress])` returns true from a third client right after the first start.
 - `getInboxStates` identifier casing matches `canMessage` keys (existing code compares lowercase; keep that).
 
-## Correction to the design page
+## Why one key
 
-XMTP lets any wallet member add installations, so a leaked bootstrap key can add an installation and read the inbox. The two-key split does not isolate messaging from the bootstrap key as the page claimed; both keys derive from the MSK regardless. What the split keeps is a recovery identifier separate from the bootstrap key, so the bootstrap member can be revoked.
-
-## Option B: single key (less code)
-
-Create the inbox with the bootstrap signer alone. Deletes `deriveXmtpSigner`, the link step, the storage flag, and the list plumbing in step 3 (the peer's only identifier is the bootstrap address, so `getDmPeerAddress` stays). Forfeits only the separate recovery identifier above. Same MSK-derived compromise surface. Pre-release fresh installs mean no inbox migration either way.
+XMTP lets any wallet member of an inbox add installations, so a second, messaging-only key would not isolate the inbox from the bootstrap key; both derive from the MSK regardless. A two-key split (derived XMTP key creates the inbox, bootstrap key linked later) buys only a separate recovery identifier, and costs a link step, a per-inbox storage flag, and receivers that cannot tell which of a peer's identities is the messaging address. One key removes all three: the peer's only identity is the bootstrap address. Pre-release fresh installs mean no inbox migration.

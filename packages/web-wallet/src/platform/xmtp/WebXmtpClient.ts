@@ -1,10 +1,9 @@
 /**
  * WebXmtpClient — browser-sdk implementation of front-core's `XmtpClientManagerLike` port.
  *
- * Identity mirrors mobile: the inbox signer derives from the in-memory MSK via the shared
- * `deriveXmtpSigner(msk.toBigInt())` + `signEip191`, and the wallet's bootstrap EOA
- * (`deriveBootstrapKey(msk)`) is linked to the inbox once so senders reach it by the address the
- * oxide account publishes as `bootstrapOwner()`; the OPFS DB is encrypted under the shared
+ * Identity mirrors mobile: the inbox signer is the wallet's bootstrap EOA (`deriveBootstrapKey(msk)`),
+ * the address the oxide account publishes as `bootstrapOwner()`, so senders reach the inbox by
+ * name and the inbox has exactly one identity; the OPFS DB is encrypted under the shared
  * `deriveKeyFromSecret(msk, "xmtp-store")` key (never persisted). Warm start (`Client.build`) is
  * keyed by a per-account cached inboxId (`xmtp.v2.inboxId.<xmtpAddress>`); cold start
  * (`Client.create`) registers a fresh installation; a warm start that throws or whose local DB
@@ -38,13 +37,7 @@ import {
   type InboxMessage,
   type XmtpClientManagerLike,
 } from "@obsidion/front-core"
-import {
-  buildConnectBack,
-  deriveXmtpSigner,
-  signEip191,
-  type AztecPaymentRequestContent,
-  type XmtpSignerMaterial,
-} from "@obsidion/sdk"
+import { buildConnectBack, type AztecPaymentRequestContent } from "@obsidion/sdk"
 import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
 
 /** Legacy unkeyed cache; ignored for warm start, dropped after a successful create. */
@@ -53,11 +46,6 @@ export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
 /** Per-account warm-start flag — two wallets on one origin each keep their own installation. */
 export function xmtpInboxIdStorageKey(xmtpAddress: string): string {
   return `${XMTP_INBOX_ID_STORAGE_KEY}.${xmtpAddress.toLowerCase()}`
-}
-
-/** Per-inbox flag: the bootstrap EOA is already an identity on this inbox. */
-export function xmtpBootstrapLinkedStorageKey(inboxId: string): string {
-  return `xmtp.v2.bootstrapLinked.${inboxId}`
 }
 
 export type WebXmtpEnv = "local" | "dev" | "production"
@@ -74,73 +62,28 @@ interface WrappedConversation extends InboxConversation {
 
 export interface WebXmtpClientOptions {
   /** In-memory master secret (aztec `Fr`, structural). */
-  msk: { toBigInt(): bigint } & FieldLike
+  msk: FieldLike
   /** The shared `deriveKeyFromSecret(msk, "xmtp-store")` key. */
   dbEncryptionKey: Uint8Array
   env: WebXmtpEnv
   storage: IStorageAdapter
 }
 
-export function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
+/** The wallet's bootstrap EOA as an XMTP signer: the inbox's only identity. */
+export function bootstrapXmtpSigner(bootstrap: PrivateKeyAccount): {
   signer: Signer
-  material: XmtpSignerMaterial
   identifier: Identifier
 } {
-  const material = deriveXmtpSigner(msk.toBigInt())
   const identifier: Identifier = {
-    identifier: material.address,
+    identifier: bootstrap.address,
     identifierKind: IdentifierKind.Ethereum,
   }
   const signer: Signer = {
     type: "EOA",
     getIdentifier: () => identifier,
-    signMessage: (message: string) => hexToBytes(signEip191(material.privateKey, message)),
-  }
-  return { signer, material, identifier }
-}
-
-/** The wallet's bootstrap EOA as an XMTP signer. */
-export function bootstrapXmtpSigner(bootstrap: PrivateKeyAccount): Signer {
-  return {
-    type: "EOA",
-    getIdentifier: () => ({
-      identifier: bootstrap.address,
-      identifierKind: IdentifierKind.Ethereum,
-    }),
     signMessage: async (message: string) => hexToBytes(await bootstrap.signMessage({ message })),
   }
-}
-
-/** The client surface the bootstrap link needs; structural so a test can fake it. */
-export interface BootstrapLinkClient {
-  inboxId?: string
-  preferences: {
-    inboxState(
-      refreshFromNetwork: boolean,
-    ): Promise<{ accountIdentifiers: { identifier: string }[] }>
-  }
-  unsafe_addAccount(signer: Signer, allowInboxReassign?: boolean): Promise<void>
-}
-
-/**
- * Put the bootstrap EOA on the inbox so a sender who resolved it from the oxide account can reach
- * this wallet. Runs once per inbox: a storage flag skips the network read on later starts, and an
- * inbox that already lists the address only sets the flag. Reassign is allowed because the MSK
- * that owns the bootstrap key owns this inbox too.
- */
-export async function linkBootstrapIdentity(
-  client: BootstrapLinkClient,
-  bootstrap: PrivateKeyAccount,
-  storage: IStorageAdapter,
-): Promise<void> {
-  const key = xmtpBootstrapLinkedStorageKey(client.inboxId ?? "unknown")
-  if (await storage.getItem(key)) return
-  const { accountIdentifiers } = await client.preferences.inboxState(true)
-  const wanted = bootstrap.address.toLowerCase()
-  if (!accountIdentifiers.some((i) => i.identifier.toLowerCase() === wanted)) {
-    await client.unsafe_addAccount(bootstrapXmtpSigner(bootstrap), true)
-  }
-  await storage.setItem(key, "1")
+  return { signer, identifier }
 }
 
 /**
@@ -170,7 +113,7 @@ async function warmStart(
 export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   private constructor(
     private readonly client: NativeClient,
-    /** This wallet's messaging address: the bootstrap EOA linked to the inbox. */
+    /** This wallet's messaging address: the bootstrap EOA, the inbox's only identity. */
     readonly xmtpAddress: string,
     /** True on the cold `Client.create` path — the mount runs history sync then (KTD-10). */
     readonly isFirstInstallation: boolean,
@@ -180,7 +123,8 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     if (options.dbEncryptionKey.length !== 32) {
       throw new Error("dbEncryptionKey must be the 32-byte derived xmtp-store key")
     }
-    const { signer, material, identifier } = createWebXmtpSigner(options.msk)
+    const bootstrap = deriveBootstrapKey(options.msk)
+    const { signer, identifier } = bootstrapXmtpSigner(bootstrap)
     const clientOptions = {
       env: options.env,
       dbEncryptionKey: options.dbEncryptionKey,
@@ -189,7 +133,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       // Raise to LogLevel.Debug to get either back.
       loggingLevel: LogLevel.Off,
     } as unknown as ClientOptions
-    const cacheKey = xmtpInboxIdStorageKey(material.address)
+    const cacheKey = xmtpInboxIdStorageKey(bootstrap.address)
     const cachedInboxId = await options.storage.getItem(cacheKey)
     const warm = cachedInboxId ? await warmStart(identifier, clientOptions) : undefined
     const client = warm ?? ((await Client.create(signer, clientOptions)) as NativeClient)
@@ -197,13 +141,6 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     if (client.inboxId) {
       await options.storage.setItem(cacheKey, client.inboxId)
       await options.storage.removeItem(XMTP_INBOX_ID_STORAGE_KEY)
-    }
-    const bootstrap = deriveBootstrapKey(options.msk)
-    // The inbox works without the link; the wallet is just unreachable by name until a later start.
-    try {
-      await linkBootstrapIdentity(client, bootstrap, options.storage)
-    } catch (err) {
-      console.warn("[WebXmtpClient] bootstrap identity link failed", err)
     }
     return new WebXmtpClient(client, bootstrap.address, isFirstInstallation)
   }

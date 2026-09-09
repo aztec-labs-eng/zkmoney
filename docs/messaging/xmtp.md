@@ -15,15 +15,9 @@ Transfers themselves never ride XMTP — see "Incoming transfers are chain-nativ
 
 ## Identity derivation
 
-The wallet deterministically derives each XMTP secp256k1 keypair from the user's Aztec secret:
+The wallet's XMTP identity is its bootstrap EOA, `deriveBootstrapKey(masterSecret)` in `packages/front-core/src/oxide/oxideAccountKeys.ts`: a secp256k1 key domain-separated from the master secret, and the key oxide fixes at registration as `OxideAccount.bootstrapOwner()`. It is the inbox's only identity, so it is also the inbox's recovery identifier. The wallet signs XMTP identity messages locally with EIP-191. Anyone with the master secret can derive the key.
 
-```
-scalar     = sha256("OBSIDION_XMTP_SIGNING:" || secretBytes32) mod n
-privateKey = scalar
-address    = keccak256(uncompressed_pubkey[1:])[-20:]   // EIP-55 checksummed
-```
-
-The wallet signs locally with `signEip191`. Anyone with the master secret can also derive the XMTP key.
+The xmtp-bot derives its own key with `deriveXmtpSigner` in `packages/sdk/src/xmtp/xmtpCrypto.ts`; that key is also its account's bootstrap owner.
 
 ## Client ownership and lifecycle
 
@@ -37,11 +31,11 @@ The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` der
 
 A wallet's messaging address is its bootstrap EOA (`deriveBootstrapKey(msk)`), the key oxide already fixes at registration: the `OxideAccount` is CREATE2 of it and exposes it as `bootstrapOwner()`. Nothing about XMTP is written to L1.
 
-On the recipient side, the client is created with the derived XMTP key as today, then the bootstrap EOA is added to the inbox once (`unsafe_addAccount` on web, `addAccount` on mobile) at the first client start after sign-up. A per-inbox storage flag skips the network read afterwards. The XMTP key stays the inbox's recovery identifier, so the bootstrap member can be revoked from it.
+On the recipient side, the client is created with the bootstrap EOA as its signer, so the inbox's only identity is the address senders resolve. There is no link step and no per-inbox state beyond the cached inbox id.
 
 For forward discovery, `RegistryTagResolver` resolves the tag to the account and returns `bootstrapOwner()` as `xmtpAddress`. `canMessage` is false until the recipient's wallet has started once, and the sender then skips the notification (the on-chain event still delivers the transfer).
 
-Receivers prove a sender's tag by membership: the DM peer inbox's identities (`getDmPeerAddresses`) must include the bootstrap address the tag resolves to. Any wallet member of an inbox can add installations, so a leaked bootstrap key can read the inbox; both keys derive from the MSK, so this is the same compromise surface as the account itself.
+Receivers prove a sender's tag by membership: the DM peer inbox's identities (`getDmPeerAddresses`) must include the bootstrap address the tag resolves to. A wallet inbox carries one identity, but XMTP lets an inbox hold several, so the check is on the list. A leaked bootstrap key can read the inbox; the key derives from the MSK, so this is the same compromise surface as the account itself.
 
 ## ConnectBack QR/link discovery
 
