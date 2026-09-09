@@ -1,4 +1,4 @@
-//! The candidate list, chained through the tree and opened once at the root.
+//! The candidate list, chained across the seams and opened once by the escrow.
 //!
 //! Scoring cannot happen in a leaf. Four of the classifier's six features — `repeats`, `is_max`,
 //! `pair_sum`, `all_sum` — are properties of the WHOLE candidate set, so a leaf that scored its own
@@ -8,11 +8,11 @@
 //!
 //! So a leaf publishes candidates, not scores. Each record is absorbed into a running accumulator
 //! in increasing offset order, and the accumulator chains across the seam exactly as the SHA state
-//! does. The root witnesses the flat list, replays the chain from `CAND_CHAIN_SEED`, and is then
+//! does. The escrow witnesses the flat list, replays the chain from `CAND_CHAIN_SEED`, and is then
 //! holding the whole set — at which point the global features are one pass of ordinary work.
 //!
-//! Chaining rather than tree-hashing is deliberate: the accumulator is independent of the tree's
-//! shape, so the root replays a flat list and never has to know how the prover balanced the tree.
+//! A chain rather than a hash over a shape: the accumulator depends only on the order of the
+//! offsets, so the escrow replays a flat list and never has to know where the prover cut.
 
 use super::MINOR_MAX;
 use poseidon::poseidon2::Poseidon2;
@@ -44,10 +44,17 @@ pub struct CandidateRecord {
 pub global NO_CANDIDATE: CandidateRecord =
     CandidateRecord { offset: 0, minor: 0, currency: 0, label_biased: LABEL_BIAS, emph: false };
 
+/// Fields one record flattens to. Keep in lockstep with `pack` and `unpack`.
+pub global CAND_RECORD_FIELDS: u32 = 5;
+
 /// Absorb one record into the chain.
 ///
-/// The only definition of the chain step. The leaf builds with it and the root replays with it, so
-/// the two cannot drift; a second copy of this arithmetic anywhere would be a way for them to.
+/// The only definition of the chain step. The leaf builds with it and the escrow replays with it,
+/// so the two cannot drift; a second copy of this arithmetic anywhere would be a way for them to.
+///
+/// `label_biased` and `emph` are separate elements. Summing them would let a prover move a figure's
+/// emphasis into its label weight for the same chain value, and the two carry different scoring
+/// weight.
 ///
 /// `minor` is range-checked here rather than trusted, because `max_minor` orders amounts as `u64`
 /// and a value above `MINOR_MAX` would truncate into a small one.
@@ -62,10 +69,20 @@ pub fn absorb(chain: Field, record: CandidateRecord) -> Field {
             record.offset as Field,
             record.minor,
             record.currency,
-            record.label_biased as Field + 2 * (record.emph as Field),
+            record.label_biased as Field,
+            record.emph as Field,
         ],
-        5,
+        6,
     )
+}
+
+/// A record as the escrow's caller supplies it: five fields, in declaration order.
+pub fn unpack(fields: [Field; CAND_RECORD_FIELDS]) -> CandidateRecord {
+    let label_biased = fields[3] as u8;
+    assert(label_biased as Field == fields[3], "candidate label weight is not a u8");
+    let emph = fields[4] != 0;
+    assert(fields[4] * (fields[4] - 1) == 0, "candidate emphasis is not a bool");
+    CandidateRecord { offset: fields[0] as u32, minor: fields[1], currency: fields[2], label_biased, emph }
 }
 
 /// Replay a list into the chain, in the order given.

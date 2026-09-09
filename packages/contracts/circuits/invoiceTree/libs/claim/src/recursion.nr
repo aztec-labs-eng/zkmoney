@@ -1,64 +1,74 @@
-//! Verifying a child claim, and the key-hash pinning that stops a parent verifying the wrong
-//! circuit.
+//! Verifying one leaf proof, against a key its verifier pinned rather than one the proof named.
 //!
-//! A parent cannot compile in the set of keys it admits: the node's own key hash is a hash OF the
-//! node circuit, so a node holding it would hash to something else. The admissible pair therefore
-//! travels up the tree as public input — `leaf_vk_hash` and `node_vk_hash` on every claim — with
-//! `fold` requiring both children to carry the same pair, and the ROOT, which is outside the set,
-//! pinning it against constants. The root's own key is pinned on chain, where the proof-tier
-//! registry already admits it at `ROLE_INVOICE`.
+//! `verify_proof_with_type` on its own proves only "some circuit accepted these numbers", and the
+//! prover picks the circuit. What closes that is the caller supplying the admissible keys: the
+//! escrow's private function holds both to its proof-tier registry before it verifies anything, so
+//! a proof made by a third circuit has no key to be verified against.
 //!
-//! Without that pinning `verify_proof_with_type` proves only "some circuit accepted these numbers",
-//! and the prover picks the circuit.
+//! Which of the two keys a leaf is verified against is chosen by the claim's own `is_final`, so an
+//! interior claim can only be satisfied by an interior-leaf proof and a final claim only by a
+//! final-leaf proof. That is what stops a final leaf standing in for an interior one, and it is
+//! stricter than admitting either key for either claim.
+//!
+//! # The registry admits `commit`, not the hash bb reports
+//!
+//! `verify_proof_with_type`'s `key_hash` argument is CARRIED AND IGNORED for a Honk proof —
+//! barretenberg's `honk_recursion_constraint` never reads it, and bb's own recursion-input writer
+//! emits `key_hash = "0" // not used by honk`. Only the legacy PLONK constraint asserts
+//! `vkey.hash() == key_hash`. So a key admitted by hash and the key a proof is actually verified
+//! against are two unrelated values unless the verifying circuit binds them, and admitting a hash
+//! would otherwise constrain nothing at all.
+//!
+//! `commit` is that binding. It is computed here, in-circuit, from the very array
+//! `verify_proof_with_type` runs, which is why the escrow holds ITS value to the registry rather
+//! than anything bb hands back.
 
 use super::{CLAIM_FIELDS, RangeClaim, serialize};
+use poseidon::poseidon2::Poseidon2;
 use std::verify_proof_with_type;
 
 /// UltraHonk verification key length. Measured 115 fields, unchanged by public input count.
 pub global VKEY_SIZE: u32 = 115;
 
-/// A child proof's length. Children are proved at bb's `noir-recursive-no-zk` target, 410 fields.
-/// The root's own proof goes to chain at `noir-recursive`, 458, which is what `paylink_email`'s
-/// `PROOF_SIZE` already pins. Proof length does not track public input count.
-pub global CHILD_PROOF_SIZE: u32 = 410;
+/// A leaf proof's length. Leaves are proved at bb's `noir-recursive-no-zk` target, 410 fields.
+/// Proof length does not track public input count.
+pub global LEAF_PROOF_SIZE: u32 = 410;
 
-/// bb's proof type for a plain UltraHonk proof. Paired with `CHILD_PROOF_SIZE`: bb rejects any
-/// other pairing outright, `create_honk_recursion_constraints: ACIR proof size mismatch`. Type 6,
-/// which `paylink_email` passes for the on-chain proof, wants 458 and costs 43,523 gates more per
-/// pair of verifications (node measured at 1,473,039 against 1,429,516). Children are internal, so
-/// they take the cheap one; only the root's outward-facing proof needs the zk target.
+/// bb's proof type for a plain UltraHonk proof. Paired with `LEAF_PROOF_SIZE`: bb rejects any other
+/// pairing outright, `create_honk_recursion_constraints: ACIR proof size mismatch`. Type 6 wants
+/// 458 and costs more; leaves are internal to one transaction, so they take the cheap one.
 pub global HONK_IDENTIFIER: u32 = 0;
 
-/// A child's proof, with the key it was made against.
-pub struct ChildProof {
-    pub vkey: [Field; VKEY_SIZE],
-    pub proof: [Field; CHILD_PROOF_SIZE],
-    /// Hash of `vkey`. The recursive verifier constrains the two to agree; this circuit only has to
-    /// decide whether the hash is one it admits.
-    pub vkey_hash: Field,
+/// The two circuits an invoice's leaves may come from, with the key each was proved against.
+///
+/// `*_hash` is what the escrow's proof-tier registry admitted; `assert_admitted` is what holds the
+/// keys beside it to those values.
+pub struct LeafKeys {
+    pub interior: [Field; VKEY_SIZE],
+    pub interior_hash: Field,
+    pub final_leaf: [Field; VKEY_SIZE],
+    pub final_leaf_hash: Field,
 }
 
-/// Verify one child claim, admitting only the circuits the claim itself names.
-///
-/// `claim` supplies both the public inputs verified against and the key hashes admitted, so a child
-/// proving a different claim, or made by a fourth circuit, fails here.
-///
-/// The two leaf circuits each hard-code `is_final`, so admitting both here does not let a final
-/// leaf stand in for an interior one: `fold` refuses a final claim as a left child and
-/// `assert_root_shape` requires one at the top.
-pub fn verify_child(claim: RangeClaim, child: ChildProof) {
-    assert(
-        (child.vkey_hash == claim.leaf_vk_hash)
-            | (child.vkey_hash == claim.final_leaf_vk_hash)
-            | (child.vkey_hash == claim.node_vk_hash),
-        "child was not made by a leaf or the node circuit",
-    );
+/// The escrow's commitment to one verification key.
+pub fn commit(vkey: [Field; VKEY_SIZE]) -> Field {
+    Poseidon2::hash(vkey, VKEY_SIZE)
+}
+
+/// Hold both keys to the values the registry admitted.
+pub fn assert_admitted(keys: LeafKeys) {
+    assert(commit(keys.interior) == keys.interior_hash, "the interior leaf key is not the admitted one");
+    assert(commit(keys.final_leaf) == keys.final_leaf_hash, "the final leaf key is not the admitted one");
+}
+
+/// Verify one leaf claim against whichever of the two keys its `is_final` selects.
+pub fn verify_leaf(claim: RangeClaim, proof: [Field; LEAF_PROOF_SIZE], keys: LeafKeys) {
+    let mut vkey: [Field; VKEY_SIZE] = [0; VKEY_SIZE];
+    for i in 0..VKEY_SIZE {
+        vkey[i] = if claim.is_final { keys.final_leaf[i] } else { keys.interior[i] };
+    }
+    let vkey_hash = if claim.is_final { keys.final_leaf_hash } else { keys.interior_hash };
+
     let public_inputs: [Field; CLAIM_FIELDS] = serialize(claim);
-    verify_proof_with_type(
-        child.vkey,
-        child.proof,
-        public_inputs,
-        child.vkey_hash,
-        HONK_IDENTIFIER,
-    );
+    verify_proof_with_type(vkey, proof, public_inputs, vkey_hash, HONK_IDENTIFIER);
 }

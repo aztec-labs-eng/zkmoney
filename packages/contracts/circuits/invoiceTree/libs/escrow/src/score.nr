@@ -1,13 +1,13 @@
-//! The classifier lane's root-side seam: the four features that are global, and the pick.
+//! The classifier lane's escrow-side seam: the four features that are global, and the pick.
 //!
 //! `repeats`, `is_max`, `pair_sum` and `all_sum` are properties of the WHOLE candidate set, so they
-//! cannot be computed in a leaf that sees one chunk. `label` and `emph` already came up the tree in
-//! each record, extracted where their 140-byte windows were in reach. What is left here is the
-//! quadratic part of `classify.nr`'s `features`, the weighted sum, and the margin.
+//! cannot be computed in a leaf that sees one chunk. `label` and `emph` ride up in each record,
+//! extracted where their 140-byte windows were in reach. What is left here is the quadratic part of
+//! `classify.nr`'s `features`, the weighted sum, and the margin.
 //!
-//! `max_minor` arrives folded through the tree, so `is_max` is a comparison rather than a second
-//! pass over the list. It is also a check on the list: the largest value in `candidates` must equal
-//! it, or the two disagree about a set they both describe.
+//! `max_minor` arrives already folded across the leaves, so `is_max` is a comparison rather than a
+//! second pass over the list. It is also a check on the list: the largest value in `candidates`
+//! must equal it, or the two disagree about a set they both describe.
 
 use invoice_claim::{candidate::CandidateRecord, MAX_CANDIDATES};
 
