@@ -18,11 +18,9 @@ Existing exceptions (the mobile JSI forks under `packages/mobile/{aztec,noir}/**
 
 ## Workflow rule: always open PRs as drafts
 
-Always raise pull requests as drafts (`gh pr create --draft`). Marking a PR ready for review is a statement that it is ready to be reviewed — not the way to start CI.
+Always raise pull requests as drafts (`gh pr create --draft`).
 
-CI to run on a draft is opt-in through the **`ci-draft`** label (`gh pr edit --add-label ci-draft`). Labelling dispatches `ci.yml` on the PR branch and every later push re-runs it; removing the label cancels the active runs. Without the label a draft runs nothing (`ci.yml`'s `detect` and `gate` guard on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`).
-
-Two checks stay out of the label's reach on purpose: `ci-oxide-pin` (a draft is allowed to pin `vendor/oxide` ahead of oxide's `main`) and the preview builds, which have their own `preview-*` / `vercel-deploy` opt-ins.
+If you want to see CI feedback before the PR is ready for a review apply `ci-draft` label with `gh pr edit --add-label ci-draft`.
 
 ## Style
 
