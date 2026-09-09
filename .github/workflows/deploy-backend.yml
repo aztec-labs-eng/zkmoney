@@ -18,9 +18,10 @@ name: Deploy zkMoney Backend
 on:
   # Only the inputs that reach the image or the roll. front-core, mobile, web-wallet and the
   # design system are deliberately absent: the image's build stage runs `pnpm --filter
-  # @obsidion/sdk build`, so nothing outside the core -> contracts -> sdk chain can change what
-  # ships. Widen this list rather than narrow it — a missed path means a silently stale tier,
-  # which costs more than a redundant runner.
+  # @obsidion/sdk build` and `--filter @obsidion/config-client build`, so nothing outside the
+  # core -> contracts -> proving-progress -> sdk / config-client chain can change what ships.
+  # Widen this list rather than narrow it — a missed path means a silently stale tier, which
+  # costs more than a redundant runner.
   push:
     branches: [next]
     paths:
@@ -28,6 +29,8 @@ on:
       - "packages/core/**"
       - "packages/contracts/**"
       - "packages/sdk/**"
+      - "packages/proving-progress/**"
+      - "packages/config-client/**"
       - "patches/**"
       - "scripts/**"
       - "vendor"
