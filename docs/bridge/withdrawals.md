@@ -133,14 +133,6 @@ A withdrawal that receives USDC, USDT, or ETH withdraws to a counterfactual `Swa
 The same L2 transaction broadcasts a `SwapEscrowFactory.deployAndExecute(args)` L1 operation for oxide's relayers.
 Once the Portal releases the DAI, `deployAndExecute` swaps and pays `relayerTip` to whoever called and sends funds to the recipient.
 
-### Relayer tip
-
-`relayerTip` is priced per withdrawal by simulating the relayer's own transaction (sdk `SwapOnWithdrawSimulator`, driven by the web wallet's `useSwapSimulation`). The relayer executes an operation only when its payout clears the break-even of the exact transaction it sends: `gasLimit = eth_estimateGas(OperationExecutor.execute) × 1.2 + 384`, `maxFeePerGas = baseFee × 1.125 + maxPriorityFeePerGas × 1.2`, and `minPayout = gasLimit × maxFeePerGas` converted to DAI through the Chainlink ETH/USD feed (`oxide-relayer/src/l1_operations/submitter.ts`, `atlatl-js`). The wallet runs that same `execute(factory, deployAndExecute(args), DAI, 0)` as an `eth_estimateGas` against current L1 state, with the counterfactual escrow funded by a state override of the token's `balanceOf` slot (found at runtime, so mainnet DAI and the sandbox `TestERC20` price alike), prices it with the relayer's buffers and the escrow's `ETH_USD_FEED` (rejected when older than an hour), and commits to 1.5× the break-even (`SWAP_ON_WITHDRAW_TIP_MARGIN_BPS`). One more `eth_call` — Multicall3 `aggregate3([balanceOf(recipient), deployAndExecute(args), balanceOf(recipient)])` under the same override, `getEthBalance` on the ETH route — runs the swap with the final tip and yields the exact payout, which is the estimate the form shows and the record keeps as `swapEstimatedOut`.
-
-The form re-simulates every 30 s while a swap route is selected, feeding the previous tip back so the gas estimate converges on the real send, shows the all-in fee with the tip inside it, warns once the tip exceeds 20% of the amount, and closes the route ("Swap fee unavailable, withdraw DAI instead") when the simulation fails — there is no fallback value, because a tip nobody simulated is one the relayer may never act on. The tip on screen at confirm is the one `planSwapOnWithdraw` commits the escrow address to; nothing downstream can change it.
-
-A tip below the relayer's floor is never a failure: an unprofitable operation is deferred and re-quoted every relayer poll (30 s) for as long as it stays pending, so falling gas eventually clears it, and the self-run path below pays out regardless of the tip.
-
 If the swap does not get executed by relayers users have 2 options:
 
 - **Run the swap yourself**
