@@ -1,17 +1,19 @@
 /**
- * Drive the tree: split the body, prove every leaf, fold pairwise to one claim.
+ * Split the body, prove every leaf, and hand the escrow the set.
  *
- * The whole reason this exists is memory. The monolithic invoice circuit is 8,976,643 gates and
- * ~1.8M is the wasm32 ceiling, so it can never prove in a browser however fast the machine is. The
- * tree's circuits all sit under it — measured with `bb gates` on 2026-09-09, an interior leaf is
- * 738,000, a final leaf 1,220,357 and an aggregation node 1,429,541 — so a body of any length
- * proves in the memory the largest of them costs, a bound that does not move with the body.
- * Measured in Chromium at 16 threads: two chunks peaked at 4,679 MiB and five at 4,685 MiB.
+ * The reason the body is split at all is memory. The monolithic invoice circuit is 8,976,643 gates
+ * and ~1.8M is the wasm32 ceiling, so it can never prove in a browser however fast the machine is.
+ * Every leaf sits under it — measured with `bb gates`, an interior leaf is 1,465,522 and a final
+ * leaf 1,579,557 — so a body of any length proves in the memory the larger of them costs, a bound
+ * that does not move with the body.
+ *
+ * Nothing above the leaves. `PaylinkEmail::deposit_with_invoice` verifies all of them itself and
+ * does the joins in its own circuit, so `n` chunks cost `n` proofs.
  *
  * Nothing here trusts anything. Each claim comes back out of its own proof's public inputs, and
- * `foldFailure` re-checks the seam under `fold`'s own rules before a node witness is built: the
- * circuit is still the authority, this only turns a doomed fold from a minute of proving into a
- * thrown error.
+ * `foldFailure` re-checks each seam under `fold`'s own rules: the escrow is still the authority,
+ * this only turns a doomed deposit from a minute of proving into a thrown error that names the
+ * chunk.
  *
  * Proofs run one at a time. bb.js spends every thread on one proof, so a second in flight would
  * halve the threads and double the peak — and peak is the thing this design is buying.
@@ -21,66 +23,55 @@ import { assertRoundTrip, foldFailure, type RangeClaim } from "./claim"
 import { CHUNK_BYTES } from "./constants"
 import { compressBlocks, digest, packDigest, SHA256_IV } from "./sha256"
 import { toField } from "./field"
-import { type ChunkPlan, planTree, type TreePlan } from "./plan"
-import type { CircuitId, ProvedCircuit, ProvingPort } from "./port"
-import {
-  CHAIN_START,
-  type ChildProof,
-  type KeySet,
-  leafInputMap,
-  nodeInputMap,
-  type RootExtras,
-  rootInputMap,
-} from "./witness"
+import { type ChunkPlan, type LeafPlan, planLeaves } from "./plan"
+import type { CircuitId, ProvedCircuit, ProvingPort, VerificationKey } from "./port"
+import { CHAIN_START, type LeafProof, leafInputMap } from "./witness"
 import { chunkBytes, leafWindow } from "./window"
 
-export interface TreeProgress {
-  /** Tasks finished, out of `plan.tasks.length`. */
+export interface LeafProgress {
+  /** Leaves finished, out of `plan.chunks.length`. */
   done: number
   total: number
-  stage: "leaf" | "node"
-  /** Chunk index for a leaf; the chunk range for a node. */
+  stage: "leaf"
+  /** Chunk index. */
   label: string
   ms: number
 }
 
-export interface TreeStep {
-  circuit: string
+export interface LeafStep {
+  circuit: CircuitId
   label: string
-  /** What this step published. A leaf's `candCount` is how many figures its own chunk owns. */
+  /** What this leaf published. `candCount` is how many figures its own chunk owns. */
   claim: RangeClaim
   executeMs: number
   proveMs: number
   verifyMs: number
 }
 
-export interface TreeReport {
-  plan: TreePlan
-  /** The single claim covering the whole body — a node's, or a lone leaf's for a short body. */
-  top: ChildProof
-  /** SHA-256 of the body, computed here, against which `top.claim.body_digest` is checked. */
+export interface LeafReport {
+  plan: LeafPlan
+  /** In offset order, which is the order the escrow joins them in. */
+  leaves: LeafProof[]
+  /** The two keys the escrow verifies against, and holds to its proof-tier registry. */
+  keys: { leaf: VerificationKey; leafFinal: VerificationKey }
+  /** SHA-256 of the body, computed here, against which the last leaf's `bodyDigest` is checked. */
   bodyDigest: Uint8Array
-  timings: TreeStep[]
+  timings: LeafStep[]
   totalMs: number
 }
 
-export interface TreeOptions {
-  onProgress?: (progress: TreeProgress) => void
+export interface LeafOptions {
+  onProgress?: (progress: LeafProgress) => void
 }
 
-export async function proveTree(
+export async function proveLeaves(
   body: Uint8Array,
   port: ProvingPort,
-  options: TreeOptions = {},
-): Promise<TreeReport> {
+  options: LeafOptions = {},
+): Promise<LeafReport> {
   const started = Date.now()
-  const plan = planTree(body.length)
-  const keys = await keySet(port)
-  const timings: TreeReport["timings"] = []
-
-  // Filled as tasks finish; a fold only ever reads positions behind it, which `assertPlanShape`
-  // has already checked.
-  const proved = new Array<ChildProof | undefined>(plan.tasks.length)
+  const plan = planLeaves(body.length)
+  const timings: LeafReport["timings"] = []
 
   // Chunk i's `sha_state_in` is chunk i-1's `sha_state_out`. The leaf circuit recomputes it from
   // its own bytes and `fold` forces the seam to agree, so a wrong state here fails rather than
@@ -93,108 +84,69 @@ export async function proveTree(
   }
 
   // The candidate list, the reference scanner and the inflate cursor chain the same way, but their
-  // `_out` values are only known once a leaf has been proved. That is fine because the plan proves the leaves first
-  // and in chunk order — `assertPlanShape` requires it — so chunk i's inputs are chunk i-1's
+  // `_out` values are only known once a leaf has been proved. Chunk i's inputs are chunk i-1's
   // outputs, read off the claim it just published.
   let candChain = CHAIN_START.candChain
   let refState = CHAIN_START.refState
   let inflateBit = CHAIN_START.inflateBit
 
-  let done = 0
-  for (let i = 0; i < plan.tasks.length; i++) {
-    const task = plan.tasks[i]
-    if (task.kind === "leaf") {
-      const chunk = task.chunk
-      const circuit = chunk.final ? "leafFinal" : "leaf"
-      const inputs = leafInputMap({
-        chunk,
-        window: leafWindow(body, chunk),
-        shaStateIn: shaStates[chunk.index],
-        candChainIn: candChain,
-        refStateIn: refState,
-        inflateBitIn: inflateBit,
-        keys,
-      })
-      const result = await port.prove(circuit, inputs)
-      const claim = assertRoundTrip(result.publicInputs)
-      assertLeafClaim(claim, chunk)
-      candChain = claim.candChainOut
-      refState = claim.refStateOut
-      inflateBit = claim.inflateBitOut
-      const verifyMs = await verified(port, circuit, result)
-      proved[i] = { claim, proofFields: result.proofFields, ...(await keyOf(port, circuit)) }
-      timings.push({
-        circuit,
-        label: `chunk ${chunk.index}`,
-        claim,
-        executeMs: result.executeMs,
-        proveMs: result.proveMs,
-        verifyMs,
-      })
-      options.onProgress?.({
-        done: ++done,
-        total: plan.tasks.length,
-        stage: "leaf",
-        label: `chunk ${chunk.index}`,
-        ms: result.executeMs + result.proveMs,
-      })
-      continue
-    }
-
-    const left = required(proved[task.left], task.left)
-    const right = required(proved[task.right], task.right)
-    const failure = foldFailure(left.claim, right.claim)
-    if (failure !== null) {
-      throw new FoldRejected(failure, left.claim, right.claim)
-    }
-    const result = await port.prove("node", nodeInputMap(left, right))
+  const leaves: LeafProof[] = []
+  for (const chunk of plan.chunks) {
+    const circuit: CircuitId = chunk.final ? "leafFinal" : "leaf"
+    const inputs = leafInputMap({
+      chunk,
+      window: leafWindow(body, chunk),
+      shaStateIn: shaStates[chunk.index],
+      candChainIn: candChain,
+      refStateIn: refState,
+      inflateBitIn: inflateBit,
+    })
+    const result = await port.prove(circuit, inputs)
     const claim = assertRoundTrip(result.publicInputs)
-    const label = `chunks ${claim.firstIndex}..${claim.firstIndex + claim.chunkCount - 1}`
-    const verifyMs = await verified(port, "node", result)
-    proved[i] = { claim, proofFields: result.proofFields, ...(await keyOf(port, "node")) }
+    assertLeafClaim(claim, chunk)
+    const previous = leaves[leaves.length - 1]
+    if (previous) {
+      const failure = foldFailure(previous.claim, claim)
+      if (failure !== null) throw new SeamRejected(failure, previous.claim, claim)
+    }
+    candChain = claim.candChainOut
+    refState = claim.refStateOut
+    inflateBit = claim.inflateBitOut
+
+    const verifyStart = Date.now()
+    if (!(await port.verify(circuit, result))) throw new ProofRejected(circuit)
+    const verifyMs = Date.now() - verifyStart
+
+    leaves.push({ claim, proofFields: result.proofFields })
     timings.push({
-      circuit: "node",
-      label,
+      circuit,
+      label: `chunk ${chunk.index}`,
       claim,
       executeMs: result.executeMs,
       proveMs: result.proveMs,
       verifyMs,
     })
     options.onProgress?.({
-      done: ++done,
-      total: plan.tasks.length,
-      stage: "node",
-      label,
+      done: leaves.length,
+      total: plan.chunks.length,
+      stage: "leaf",
+      label: `chunk ${chunk.index}`,
       ms: result.executeMs + result.proveMs,
     })
   }
 
-  const top = required(proved[plan.top], plan.top)
   const bodyDigest = digest(body)
-  assertTopClaim(top.claim, plan, bodyDigest)
+  assertWholeBody(leaves, plan, bodyDigest)
 
-  return { plan, top, bodyDigest, timings, totalMs: Date.now() - started }
-}
-
-/**
- * Check a proof, and say what that cost.
- *
- * A recursive UltraHonk verification decides nothing at proving time — it reduces the child to a
- * pairing check and defers it into the parent's accumulator — so a node proves over a child that
- * does not verify. Measured against the compiled circuits: an interior leaf's proof handed to the
- * node against the FINAL leaf's key produced a proof in 8.8 s, and that proof verified false. So
- * every proof this loop makes is checked where it is made, which is also what localises the failure
- * to one chunk instead of to the root of a 44-proof tree.
- */
-async function verified(
-  port: ProvingPort,
-  circuit: CircuitId,
-  result: ProvedCircuit,
-): Promise<number> {
-  const started = Date.now()
-  const ok = await port.verify(circuit, result)
-  if (!ok) throw new ProofRejected(circuit)
-  return Date.now() - started
+  const [leaf, leafFinal] = await Promise.all([port.vk("leaf"), port.vk("leafFinal")])
+  return {
+    plan,
+    leaves,
+    keys: { leaf, leafFinal },
+    bodyDigest,
+    timings,
+    totalMs: Date.now() - started,
+  }
 }
 
 /** A proof the proving system made and then would not accept. */
@@ -205,38 +157,16 @@ export class ProofRejected extends Error {
   }
 }
 
-/** A fold the tree cannot make. Carries both claims, because which field disagrees is the finding. */
-export class FoldRejected extends Error {
-  constructor(readonly assertion: string, readonly left: RangeClaim, readonly right: RangeClaim) {
-    super(`fold would fail: ${assertion}`)
-    this.name = "FoldRejected"
+/** A seam the escrow cannot join. Carries both claims, because which field disagrees is the finding. */
+export class SeamRejected extends Error {
+  constructor(
+    readonly assertion: string,
+    readonly left: RangeClaim,
+    readonly right: RangeClaim,
+  ) {
+    super(`the join would fail: ${assertion}`)
+    this.name = "SeamRejected"
   }
-}
-
-/**
- * The key hashes every leaf carries and every parent admits.
- *
- * A node cannot compile in its own — the hash would be of the circuit containing it — so the
- * admissible set rides up as public input and the root, alone outside the set, pins it. Which means
- * this must be right: a leaf carrying a wrong hash makes a claim its own parent refuses.
- */
-async function keySet(port: ProvingPort): Promise<KeySet> {
-  const [leaf, finalLeaf, node] = await Promise.all([
-    port.vk("leaf"),
-    port.vk("leafFinal"),
-    port.vk("node"),
-  ])
-  return { leaf: leaf.hash, finalLeaf: finalLeaf.hash, node: node.hash }
-}
-
-async function keyOf(port: ProvingPort, circuit: "leaf" | "leafFinal" | "node") {
-  const key = await port.vk(circuit)
-  return { vkey: key.fields, vkeyHash: key.hash }
-}
-
-function required(child: ChildProof | undefined, index: number): ChildProof {
-  if (!child) throw new Error(`task ${index} has no proof`)
-  return child
 }
 
 /** What the plan said this leaf would claim. A mismatch means the witness did not go where it was sent. */
@@ -250,52 +180,30 @@ function assertLeafClaim(claim: RangeClaim, chunk: ChunkPlan): void {
 }
 
 /**
- * `assert_root_shape`, minus the parts only the root can do.
+ * `assert_root_shape`, over the set rather than inside a circuit.
  *
- * The root checks these against compiled-in constants; running them here means a tree that could
- * never satisfy the root is reported by name instead of by a failed proof at the end of the run.
+ * The escrow checks these itself; running them here means a set it could never accept is reported
+ * by name instead of by a reverted transaction after every proof in it has been made.
  */
-function assertTopClaim(claim: RangeClaim, plan: TreePlan, bodyDigest: Uint8Array): void {
-  if (claim.firstIndex !== 0) throw new Error("tree does not start at chunk zero")
-  if (claim.startOffset !== 0) throw new Error("tree does not start at byte zero")
-  if (claim.chunkCount !== plan.chunks.length) throw new Error("tree drops a chunk")
-  if (claim.byteLen !== plan.bodyLen) throw new Error("tree does not cover the body")
-  if (!claim.isFinal) throw new Error("tree does not reach the end of the body")
-  const [hi, lo] = packDigest(bodyDigest)
-  if (BigInt(claim.bodyDigest[0]) !== hi || BigInt(claim.bodyDigest[1]) !== lo) {
-    throw new Error("the tree hashed something other than the body")
+function assertWholeBody(leaves: LeafProof[], plan: LeafPlan, bodyDigest: Uint8Array): void {
+  const first = leaves[0]?.claim
+  const last = leaves[leaves.length - 1]?.claim
+  if (!first || !last) throw new Error("no leaf was proved")
+  if (first.firstIndex !== 0) throw new Error("the leaves do not start at chunk zero")
+  if (first.startOffset !== 0) throw new Error("the leaves do not start at byte zero")
+  if (leaves.length !== plan.chunks.length) throw new Error("a chunk was dropped")
+  if (last.startOffset + last.byteLen !== plan.bodyLen) {
+    throw new Error("the leaves do not cover the body")
   }
-  const stateIn = claim.shaStateIn.map((w) => toField(w)).join(",")
+  if (!last.isFinal) throw new Error("the leaves do not reach the end of the body")
+  const [hi, lo] = packDigest(bodyDigest)
+  if (BigInt(last.bodyDigest[0]) !== hi || BigInt(last.bodyDigest[1]) !== lo) {
+    throw new Error("the leaves hashed something other than the body")
+  }
+  const stateIn = first.shaStateIn.map((w) => toField(w)).join(",")
   if (stateIn !== SHA256_IV.map((w) => toField(w)).join(",")) {
-    throw new Error("tree does not start at the SHA-256 IV")
+    throw new Error("the leaves do not start at the SHA-256 IV")
   }
 }
 
-/**
- * The last proof: one recursive verification of the tree's single top claim, plus everything the
- * tree could not do — the RSA signature over the header, the body hash against `bh=`, and the
- * scoring pass whose four global features are properties of the whole candidate set.
- *
- * It verifies ONE proof, not two, because a node's claim and a leaf's claim are the same 50 fields:
- * `tree` is a node's for a multi-chunk body and a leaf's for a body under 4 KiB, and this does not
- * branch on which.
- *
- * THIS DOES NOT PROVE TODAY, and both reasons are other lanes':
- *   - `verify_dkim` is stubbed in `root/src/dkim_seam.nr`, because `zkEmail::dkim` lives in a bin
- *     crate and nargo will not let one be depended on;
- *   - `score::pick` is stubbed, so the margin the root refuses an ambiguous body on is not the
- *     classifier's.
- * The key set is no longer among them: `root/src/main.nr` holds the three real hashes and
- * `test/tree/vk.node.test.ts` compares them against the compiled circuits. The call is here so the
- * orchestrator is complete when the two stubs land; it fails by the circuit's own assertion until
- * then, which is the honest failure.
- */
-export async function proveRoot(
-  tree: ChildProof,
-  extras: RootExtras,
-  port: ProvingPort,
-): Promise<ProvedCircuit> {
-  const result = await port.prove("root", rootInputMap(tree, extras))
-  if (!(await port.verify("root", result))) throw new ProofRejected("root")
-  return result
-}
+export type { ProvedCircuit }

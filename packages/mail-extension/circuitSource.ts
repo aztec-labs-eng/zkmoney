@@ -1,20 +1,19 @@
 /**
- * Where the compiled invoice tree comes from, for the build and for the node proving tests.
+ * Where the compiled leaf circuits come from, for the build and for the node proving tests.
  *
  * Two places, in order: `target/`, which `nargo compile` writes, and a gzipped copy committed
  * beside the circuits. The compiled one wins when it exists, so a machine that just recompiled
  * proves what it compiled. The archive is what makes a checkout without a matching nargo — or
  * without nargo at all — able to build an extension that proves.
  *
- * They are committed gzipped because the bytecode is already gzipped base64 inside the JSON: the
- * archive is 27 MB against 45 MB unpacked, and it is one file per circuit rather than a container
- * this would have to learn to read.
+ * They are committed gzipped because the bytecode is already gzipped base64 inside the JSON, and it
+ * is one file per circuit rather than a container this would have to learn to read.
  */
 
 import { existsSync, readFileSync } from "node:fs"
 import { gunzipSync } from "node:zlib"
 
-export type TreeCircuit = "leaf" | "leafFinal" | "node" | "root"
+export type TreeCircuit = "leaf" | "leafFinal"
 
 /** Bundled name, the path `nargo compile` writes, and the committed copy. */
 export const TREE_CIRCUITS: Record<
@@ -30,16 +29,6 @@ export const TREE_CIRCUITS: Record<
     bundled: "circuits/invoice_leaf_final.json",
     compiled: "leaf_final/target/invoice_leaf_final.json",
     archived: "artifacts/invoice_leaf_final.json.gz",
-  },
-  node: {
-    bundled: "circuits/invoice_node.json",
-    compiled: "node/target/invoice_node.json",
-    archived: "artifacts/invoice_node.json.gz",
-  },
-  root: {
-    bundled: "circuits/invoice_root.json",
-    compiled: "root/target/invoice_root.json",
-    archived: "artifacts/invoice_root.json.gz",
   },
 }
 

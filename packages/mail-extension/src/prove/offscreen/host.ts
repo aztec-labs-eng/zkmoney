@@ -17,7 +17,7 @@
 
 import { bundledArtifacts } from "../artifacts"
 import { createBbPort, provingBlocked, provingEnvironment } from "../tree/bbPort"
-import { proveTree, type TreeOptions, type TreeReport } from "../tree/orchestrate"
+import { type LeafOptions, type LeafReport, proveLeaves } from "../tree/orchestrate"
 import type { ProvingPort } from "../tree/port"
 import {
   decodeBody,
@@ -52,17 +52,17 @@ export async function provingPort(options: HostOptions = {}): Promise<ProvingPor
 
 export async function proveBody(
   body: Uint8Array,
-  options: HostOptions & TreeOptions = {},
-): Promise<TreeReport> {
-  return proveTree(body, await provingPort(options), options)
+  options: HostOptions & LeafOptions = {},
+): Promise<LeafReport> {
+  return proveLeaves(body, await provingPort(options), options)
 }
 
 /**
  * Serve prove requests from the background worker.
  *
- * Progress goes back as its own message rather than on the reply, because a tree of 22 chunks is 44
- * proofs and minutes of wall time — a caller that hears nothing until the end cannot tell a slow
- * proof from a dead document.
+ * Progress goes back as its own message rather than on the reply, because a full-length body is
+ * eleven proofs and minutes of wall time — a caller that hears nothing until the end cannot tell a
+ * slow proof from a dead document.
  */
 export function startProvingHost(options: HostOptions = {}): void {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -82,8 +82,8 @@ export function startProvingHost(options: HostOptions = {}): void {
           channel: PROVE_CHANNEL,
           kind: "proved",
           result: {
-            claim: report.top.claim,
-            proof: report.top.proofFields,
+            leaves: report.leaves,
+            keys: report.keys,
             timings: report.timings,
             totalMs: report.totalMs,
           },
@@ -94,7 +94,7 @@ export function startProvingHost(options: HostOptions = {}): void {
           channel: PROVE_CHANNEL,
           kind: "failed",
           error: error instanceof Error ? error.message : String(error),
-          // A tree that would not fold is a tree that will not fold on the next attempt either.
+          // A seam that would not join will not join on the next attempt either.
           retryable: false,
         } satisfies ProveReply),
       )

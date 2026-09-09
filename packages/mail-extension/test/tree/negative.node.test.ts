@@ -1,27 +1,25 @@
 /**
- * What the tree refuses at PROVING time.
+ * A leaf that read bytes the body does not contain, caught at the seam.
  *
- * `orchestrate.ts` pre-checks the fold rules so a doomed node costs a millisecond, and these tests
- * go around that pre-check and let the CIRCUIT answer, because the pre-check is a convenience and
- * the circuit is the guarantee.
+ * The halo is what lets a chunk see a figure that straddles its own edge, and it is only worth
+ * anything if the bytes in it are the neighbour's real bytes. Nothing inside a leaf can check that
+ * — it is the escrow's `fold` that holds each side's commitment against the other's — so this
+ * proves two leaves for real, one over a corrupted window, and shows the seam refusing them.
  *
- * What is NOT here, deliberately: a child whose proof does not match its key. That one proves
- * happily and only fails verification, which is `deferred.node.test.ts`.
+ * The circuit-side half of the same rule is `invoice_claim`'s own
+ * `fold_rejects_a_forged_forward_halo`, which runs without proving. This is the half that needs a
+ * real leaf: that a corrupted window really does move `fwd_halo_commit` away from the neighbour's
+ * `head_commit`, rather than being absorbed somewhere.
  */
 
 import { describe, expect, it } from "vitest"
 import { createNodePort } from "./nodePort"
-import { assertRoundTrip } from "../../src/prove/tree/claim"
+import { assertRoundTrip, foldClaims, foldFailure } from "../../src/prove/tree/claim"
 import { CHUNK_BYTES, HALO_BACK } from "../../src/prove/tree/constants"
 import { compressBlocks, SHA256_IV } from "../../src/prove/tree/sha256"
-import { planTree } from "../../src/prove/tree/plan"
+import { planLeaves } from "../../src/prove/tree/plan"
 import type { ProvingPort } from "../../src/prove/tree/port"
-import {
-  CHAIN_START,
-  type ChildProof,
-  leafInputMap,
-  nodeInputMap,
-} from "../../src/prove/tree/witness"
+import { CHAIN_START, type LeafProof, leafInputMap } from "../../src/prove/tree/witness"
 import { chunkBytes, leafWindow } from "../../src/prove/tree/window"
 
 const MINUTES = 60_000
@@ -29,24 +27,19 @@ const MINUTES = 60_000
 const body = () => Uint8Array.from({ length: CHUNK_BYTES + 100 }, (_, i) => 32 + ((i * 37) % 90))
 
 /**
- * Both leaves of a two-chunk body, proved, with no fold attempted.
+ * Both leaves of a two-chunk body, proved, with no seam checked.
  *
- * `corrupt` rewrites the left leaf's window before it is proved, which is how a dishonest prover
- * would try to make a chunk read bytes the body does not contain.
+ * `corrupt` rewrites the interior leaf's window before it is proved, which is how a dishonest
+ * prover would try to make a chunk read bytes the body does not contain.
  */
-async function proveLeaves(
+async function proveBoth(
   port: ProvingPort,
   source: Uint8Array,
   corrupt?: (window: Uint8Array) => void,
-): Promise<ChildProof[]> {
-  const plan = planTree(source.length)
-  const keys = {
-    leaf: (await port.vk("leaf")).hash,
-    finalLeaf: (await port.vk("leafFinal")).hash,
-    node: (await port.vk("node")).hash,
-  }
+): Promise<LeafProof[]> {
+  const plan = planLeaves(source.length)
   let shaState = Array.from(SHA256_IV)
-  const out: ChildProof[] = []
+  const out: LeafProof[] = []
   for (const chunk of plan.chunks) {
     const circuit = chunk.final ? "leafFinal" : "leaf"
     const window = leafWindow(source, chunk)
@@ -60,36 +53,30 @@ async function proveLeaves(
         candChainIn: CHAIN_START.candChain,
         refStateIn: CHAIN_START.refState,
         inflateBitIn: CHAIN_START.inflateBit,
-        keys,
       }),
     )
-    const key = await port.vk(circuit)
-    out.push({
-      claim: assertRoundTrip(result.publicInputs),
-      proofFields: result.proofFields,
-      vkey: key.fields,
-      vkeyHash: key.hash,
-    })
+    out.push({ claim: assertRoundTrip(result.publicInputs), proofFields: result.proofFields })
     if (!chunk.final) shaState = compressBlocks(shaState, chunkBytes(source, chunk))
   }
   return out
 }
 
-describe("the node circuit", () => {
+describe("a leaf that read the wrong bytes past its own end", () => {
   it(
-    "refuses a fold whose halos disagree, in the circuit and not only in the pre-check",
+    "publishes a forward halo its neighbour's head does not match",
     async () => {
       const port = await createNodePort()
       try {
-        // The left leaf reads a forward halo that is not the right chunk's prefix — the shape of
-        // every attack the halo exists to stop, since a leaf that reads the wrong bytes past its
+        // The interior leaf reads a forward halo that is not the final chunk's prefix — the shape
+        // of every attack the halo exists to stop, since a leaf that reads the wrong bytes past its
         // own end can both miss a figure straddling the edge and manufacture a smaller one.
-        const [left, right] = await proveLeaves(port, body(), (window) => {
+        const [left, right] = await proveBoth(port, body(), (window) => {
           window[HALO_BACK + CHUNK_BYTES] ^= 0xff
         })
-        await expect(port.prove("node", nodeInputMap(left, right))).rejects.toThrow(
+        expect(foldFailure(left.claim, right.claim)).toMatch(
           /left read a forward halo that is not right's prefix/,
         )
+        expect(() => foldClaims([left.claim, right.claim])).toThrow(/forward halo/)
       } finally {
         await port.dispose()
       }
@@ -98,16 +85,13 @@ describe("the node circuit", () => {
   )
 
   it(
-    "refuses a child whose key is in no admitted set at all",
+    "leaves an honest pair joining cleanly",
     async () => {
       const port = await createNodePort()
       try {
-        const [left, right] = await proveLeaves(port, body())
-        const nodeKey = await port.vk("node")
-        const claim = { ...left.claim, leafVkHash: nodeKey.hash }
-        await expect(port.prove("node", nodeInputMap({ ...left, claim }, right))).rejects.toThrow(
-          /children disagree on the leaf key|child was not made by a leaf/,
-        )
+        const [left, right] = await proveBoth(port, body())
+        expect(foldFailure(left.claim, right.claim)).toBeNull()
+        expect(foldClaims([left.claim, right.claim]).chunkCount).toBe(2)
       } finally {
         await port.dispose()
       }
