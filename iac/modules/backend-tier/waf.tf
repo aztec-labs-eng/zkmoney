@@ -17,12 +17,12 @@ module "waf_cloudfront" {
   block_anonymous_ips = false
 }
 
-# The wallet front end gets its own ACL: the shared one already blocks, and the SPA's static GETs
-# plus /svc JSON have not been observed under managed rules yet.
 module "geo_policy" {
   source = "../lib/geo-policy"
 }
 
+# The wallet front end gets its own ACL: the shared one already blocks, and the SPA's static GETs
+# plus /svc JSON have not been observed under managed rules yet.
 module "waf_web_wallet" {
   count  = var.enable_web_wallet ? 1 : 0
   source = "../lib/waf-managed"

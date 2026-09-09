@@ -201,7 +201,7 @@ variable "web_wallet_campaign_origin" {
 }
 
 variable "web_wallet_waf_count_mode" {
-  description = "Count the wallet ACL's managed and rate rules instead of blocking. Also holds geo in count."
+  description = "Count the wallet ACL's managed and rate rules instead of blocking."
   type        = bool
   default     = true
 }

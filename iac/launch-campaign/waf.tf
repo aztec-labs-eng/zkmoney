@@ -1,9 +1,5 @@
 # WAF sees viewer paths before edge rewrites. Bare codes are API traffic only on the invite
 # host; the same path on the canonical site is SPA navigation and must not spend this budget.
-module "geo_policy" {
-  source = "../modules/lib/geo-policy"
-}
-
 module "waf" {
   source    = "../modules/lib/waf-managed"
   providers = { aws = aws.us_east_1 }
@@ -27,4 +23,8 @@ module "waf" {
   log_retention_days       = 30
   redacted_headers         = ["authorization", "cookie", "x-campaign-origin-verify"]
   sampled_requests_enabled = false # Log redaction does not protect request samples.
+}
+
+module "geo_policy" {
+  source = "../modules/lib/geo-policy"
 }
