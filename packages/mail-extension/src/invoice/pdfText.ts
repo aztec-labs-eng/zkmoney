@@ -389,7 +389,13 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
 
   /** A gap this far past the last glyph is a space rather than the next letter of a word. */
   const gapIsSpace = (): boolean => {
+    // A run starting well BEHIND the pen was positioned, not continued: the next cell of a table
+    // row, drawn left of where the last one ended. The forward test cannot see it, the gap being
+    // negative, so the cells glue and a currency in a column header arrives as "Amount GBPClient
+    // Order No:", where no word boundary follows the code and nothing downstream finds it. The
+    // threshold is the same space width: a small step back is the pen's own error, not a cell.
     const em = size * scale
+    if (em > 0 && drawnTo - penX > em * SPACE_GAP) return true
     return em > 0 ? penX - drawnTo > em * SPACE_GAP : penX !== drawnTo
   }
 
