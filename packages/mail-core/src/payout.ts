@@ -21,43 +21,49 @@
 /** Electronic format: no spaces, upper case. Two letters, two check digits, then up to 30. */
 const IBAN = /^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/
 
-/** SEPA, which is the rail. A country outside it is not payable by this route in any case. */
-const ALPHA3: Record<string, string> = {
-  AT: "AUT",
-  BE: "BEL",
-  BG: "BGR",
-  CH: "CHE",
-  CY: "CYP",
-  CZ: "CZE",
-  DE: "DEU",
-  DK: "DNK",
-  EE: "EST",
-  ES: "ESP",
-  FI: "FIN",
-  FR: "FRA",
-  GB: "GBR",
-  GR: "GRC",
-  HR: "HRV",
-  HU: "HUN",
-  IE: "IRL",
-  IS: "ISL",
-  IT: "ITA",
-  LI: "LIE",
-  LT: "LTU",
-  LU: "LUX",
-  LV: "LVA",
-  MC: "MCO",
-  MT: "MLT",
-  NL: "NLD",
-  NO: "NOR",
-  PL: "POL",
-  PT: "PRT",
-  RO: "ROU",
-  SE: "SWE",
-  SI: "SVN",
-  SK: "SVK",
-  SM: "SMR",
-  VA: "VAT",
+/**
+ * SEPA, which is the rail. A country outside it is not payable by this route in any case.
+ *
+ * Alpha-3 is the form a payout provider files an account under. The length is what ends a number:
+ * an IBAN written into a line of prose has no delimiter after it, and taking the longest run whose
+ * check digits happen to hold sends money to an account one letter longer than the one printed.
+ */
+const COUNTRIES: Record<string, { alpha3: string; length: number }> = {
+  AT: { alpha3: "AUT", length: 20 },
+  BE: { alpha3: "BEL", length: 16 },
+  BG: { alpha3: "BGR", length: 22 },
+  CH: { alpha3: "CHE", length: 21 },
+  CY: { alpha3: "CYP", length: 28 },
+  CZ: { alpha3: "CZE", length: 24 },
+  DE: { alpha3: "DEU", length: 22 },
+  DK: { alpha3: "DNK", length: 18 },
+  EE: { alpha3: "EST", length: 20 },
+  ES: { alpha3: "ESP", length: 24 },
+  FI: { alpha3: "FIN", length: 18 },
+  FR: { alpha3: "FRA", length: 27 },
+  GB: { alpha3: "GBR", length: 22 },
+  GR: { alpha3: "GRC", length: 27 },
+  HR: { alpha3: "HRV", length: 21 },
+  HU: { alpha3: "HUN", length: 28 },
+  IE: { alpha3: "IRL", length: 22 },
+  IS: { alpha3: "ISL", length: 26 },
+  IT: { alpha3: "ITA", length: 27 },
+  LI: { alpha3: "LIE", length: 21 },
+  LT: { alpha3: "LTU", length: 20 },
+  LU: { alpha3: "LUX", length: 20 },
+  LV: { alpha3: "LVA", length: 21 },
+  MC: { alpha3: "MCO", length: 27 },
+  MT: { alpha3: "MLT", length: 31 },
+  NL: { alpha3: "NLD", length: 18 },
+  NO: { alpha3: "NOR", length: 15 },
+  PL: { alpha3: "POL", length: 28 },
+  PT: { alpha3: "PRT", length: 25 },
+  RO: { alpha3: "ROU", length: 24 },
+  SE: { alpha3: "SWE", length: 24 },
+  SI: { alpha3: "SVN", length: 19 },
+  SK: { alpha3: "SVK", length: 24 },
+  SM: { alpha3: "SMR", length: 27 },
+  VA: { alpha3: "VAT", length: 22 },
 }
 
 export interface Iban {
@@ -165,24 +171,20 @@ function mod97(iban: string): number {
 export function parseIban(raw: string): Iban | null {
   const value = raw.replace(/[\s-]/g, "").toUpperCase()
   if (!IBAN.test(value) || mod97(value) !== 1) return null
-  const countryAlpha3 = ALPHA3[value.slice(0, 2)]
-  if (!countryAlpha3) return null
-  return { value, country: value.slice(0, 2), countryAlpha3 }
+  const country = COUNTRIES[value.slice(0, 2)]
+  if (!country || value.length !== country.length) return null
+  return { value, country: value.slice(0, 2), countryAlpha3: country.alpha3 }
 }
 
 /**
  * The IBAN at the start of a run that may carry trailing text, which is what a line like
- * `IBAN: IE04 MODR … BIC: MODRIE22` gives up. Lengths are country-specific, so the longest prefix
- * whose check digits hold is the number: a shorter one passing mod-97 by chance is a 1-in-97 event
- * that the longer match has already beaten.
+ * `IBAN: IE04 MODR … BIC: MODRIE22` gives up. The country's own length says where it ends, so the
+ * words after it are never read as part of it.
  */
 function ibanPrefix(raw: string): Iban | null {
   const packed = raw.replace(/[\s-]/g, "").toUpperCase()
-  for (let length = Math.min(packed.length, 34); length >= 15; length--) {
-    const found = parseIban(packed.slice(0, length))
-    if (found) return found
-  }
-  return null
+  const country = COUNTRIES[packed.slice(0, 2)]
+  return country ? parseIban(packed.slice(0, country.length)) : null
 }
 
 /** Groups of four, the way a human checks one against a bank statement. */
@@ -190,24 +192,51 @@ export function formatIban(iban: string): string {
   return iban.replace(/(.{4})(?=.)/g, "$1 ")
 }
 
+/** Colon or equals, which is how prose introduces a value. */
+const COLON = "[ \\t]*[:=][ \\t]*"
+
+/**
+ * The same, or space alone.
+ *
+ * A remittance block on a PDF is a table with no punctuation in it: the label sits in one cell and
+ * the value in the next, and flattening the page gives `Sort code 20-00-00`. Only labels anchored
+ * to the head of their line take this, so prose that mentions an account number mid-sentence still
+ * has to introduce one.
+ */
+const GAP = `(?:${COLON}|[ \\t]+)`
+
+/** What a remittance table prints in front of a label, which is not part of the label. */
+const QUALIFIER = "(?:bank|our|beneficiary|payee|company)[ \\t]+"
+
 /** A labelled line, anywhere in the body. `>` allows for a quoted reply. */
-function labelled(names: string, chars: string, max: number): RegExp {
-  return new RegExp(`^[ \t>]*(?:${names})[ \t]*[:=][ \t]*([${chars}]{1,${max}})[ \t]*$`, "gim")
+function labelled(names: string, chars: string, max: number, separator = COLON): RegExp {
+  return new RegExp(
+    `^[ \\t>]*(?:${QUALIFIER})?(?:${names})${separator}([${chars}]{1,${max}})[ \\t]*$`,
+    "gim",
+  )
 }
 
 /**
- * The account label anywhere on a line, not only at its start. An invoice prints its remittance
- * block inside a table, and flattening that HTML puts "Please pay to IBAN: …" mid-line. The label
- * is still required - what is relaxed is where it sits, never whether it is there.
+ * A label and the value it introduces, at the head of a line or anywhere along one.
+ *
+ * An invoice prints its remittance block inside a table, and flattening that puts
+ * "Please pay to IBAN: …" mid-line, so the label's position is not fixed. Mid-line the colon is
+ * required, because "quoting your account number in the reference" introduces nothing.
  */
-const ACCOUNT_LABEL =
-  /(?:^|[^A-Za-z])(?:iban|account(?:[ \t]+number)?)[ \t]*[:=][ \t]*([A-Z0-9][A-Z0-9 \t-]{13,48})/gim
+function atLabel(names: string, value: string): RegExp {
+  return new RegExp(
+    `(?:^[ \\t>]*(?:${QUALIFIER})?(?:${names})${GAP}|[^A-Za-z](?:${names})${COLON})(${value})`,
+    "gim",
+  )
+}
+
+const ACCOUNT_LABEL = atLabel("iban|account(?:[ \\t]+number)?", "[A-Z0-9][A-Z0-9 \\t-]{13,48}")
 
 /** Bridge's own bound and character class for a filed name or address line. */
 const TEXT = "a-zA-Z0-9/\\-?:().,'+ "
 
 /** A sort code as printed: `12-34-56`, `12 34 56` or bare. */
-const SORT_CODE = /(?:^|[^A-Za-z])sort[ \t]*code[ \t]*[:=]?[ \t]*(\d{2}[ \t-]?\d{2}[ \t-]?\d{2})(?!\d)/gim
+const SORT_CODE = atLabel("sort[ \\t]*code", "\\d{2}[ \\t-]?\\d{2}[ \\t-]?\\d{2}(?!\\d)")
 
 /**
  * An account number under its own label.
@@ -216,8 +245,10 @@ const SORT_CODE = /(?:^|[^A-Za-z])sort[ \t]*code[ \t]*[:=]?[ \t]*(\d{2}[ \t-]?\d
  * IBAN on a European invoice and eight digits on a British one, and each parser rejects the other's
  * value rather than either label having to guess.
  */
-const ACCOUNT_NUMBER =
-  /(?:^|[^A-Za-z])(?:account|acc(?:oun)?t?)[ \t]*(?:number|no\.?|#)?[ \t]*[:=][ \t]*(\d{6,8})(?!\d)/gim
+const ACCOUNT_NUMBER = atLabel(
+  "(?:account|acc(?:oun)?t?|a/c)[ \\t]*(?:number|no\\.?|#)?",
+  "\\d{6,8}(?!\\d)",
+)
 
 /**
  * The one value a body offers for a label. A label answered twice with different values is a body
@@ -242,8 +273,9 @@ const text =
 /** Alpha-3 as written, or the alpha-3 for an alpha-2, so a payee writing `IE` is not turned away. */
 function parseCountry(raw: string): string | null {
   const code = raw.trim().toUpperCase()
-  if (/^[A-Z]{3}$/.test(code)) return Object.values(ALPHA3).includes(code) ? code : null
-  return ALPHA3[code] ?? null
+  const known = Object.values(COUNTRIES)
+  if (/^[A-Z]{3}$/.test(code)) return known.some((c) => c.alpha3 === code) ? code : null
+  return COUNTRIES[code]?.alpha3 ?? null
 }
 
 /**
@@ -253,9 +285,11 @@ function parseCountry(raw: string): string | null {
 export function payoutInBody(body: string): PayoutHints | null {
   const iban = only(body, ACCOUNT_LABEL, ibanPrefix)
   const ukAccount = ukAccountIn(body)
+  // The name is verified against the bank, so a misread refuses the payout rather than misdirecting
+  // it. That is what lets it take a table cell where the routing fields would want punctuation.
   const accountName = only(
     body,
-    labelled("account[ \t]+(?:name|holder)|beneficiary|payee[ \t]+name", TEXT, 35),
+    labelled("account[ \t]+(?:name|holder)|beneficiary|payee[ \t]+name", TEXT, 35, GAP),
     text(3),
   )
   const streetLine1 = only(
@@ -301,7 +335,9 @@ export function payoutInBody(body: string): PayoutHints | null {
 function ukAccountIn(body: string): UkAccount | null {
   const sortCode = only(body, SORT_CODE, (raw) => {
     const digits = raw.replace(/[^\d]/g, "")
-    return digits.length === 6 ? `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4)}` : null
+    return digits.length === 6
+      ? `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4)}`
+      : null
   })
   const accountNumber = only(body, ACCOUNT_NUMBER, (raw) => {
     // Six and seven digit numbers are real; the banks pad them to eight, and so does everything
