@@ -30,9 +30,15 @@ pub global SUBSTITUTE: u8 = 0x1a;
 /// Longest character entity the scan resolves: `&#x20AC;`, and `&#65533;` at the same width.
 global ENTITY_WIN: u32 = 8;
 
-global NUM_ENTITIES: u32 = 8;
-global ENTITY_LEN: [u32; NUM_ENTITIES] = [6, 7, 6, 5, 5, 4, 4, 6];
-global ENTITY_BYTE: [u8; NUM_ENTITIES] = [0xa0, 0xa3, 0x80, 0xa5, 38, 60, 62, 34];
+/// The entities an invoice's figures turn on, plus the four XML ones every HTML body carries.
+///
+/// A closed table rather than a parser, because the numeric forms worth resolving are the numeric
+/// forms of these same four characters and there are eight of them. An entity outside the table
+/// stays the characters it is written as, which is what a body's own text does anyway.
+global NUM_ENTITIES: u32 = 16;
+global ENTITY_LEN: [u32; NUM_ENTITIES] = [6, 7, 6, 5, 5, 4, 4, 6, 6, 6, 6, 7, 6, 6, 6, 8];
+global ENTITY_BYTE: [u8; NUM_ENTITIES] =
+    [0xa0, 0xa3, 0x80, 0xa5, 38, 60, 62, 34, 0xa0, 0xa3, 0xa5, 0x80, 0xa0, 0xa3, 0xa5, 0x80];
 global ENTITY_PACKED: [Field; NUM_ENTITIES] = [
     pack_str("&nbsp;"),
     pack_str("&pound;"),
@@ -42,6 +48,14 @@ global ENTITY_PACKED: [Field; NUM_ENTITIES] = [
     pack_str("&lt;"),
     pack_str("&gt;"),
     pack_str("&quot;"),
+    pack_str("&#160;"),
+    pack_str("&#163;"),
+    pack_str("&#165;"),
+    pack_str("&#8364;"),
+    pack_str("&#xa0;"),
+    pack_str("&#xa3;"),
+    pack_str("&#xa5;"),
+    pack_str("&#x20ac;"),
 ];
 
 /// The scanned window, from the part's own bytes.
@@ -166,12 +180,6 @@ fn base64_value(c: u8) -> (bool, u32) {
     (upper | lower | digit | plus | slash, value)
 }
 
-fn dec_value(c: u8) -> (bool, u32) {
-    let v = c as u32;
-    let digit = (v >= 48) & (v <= 57);
-    (digit, minus(v, 48))
-}
-
 fn hex_value(c: u8) -> (bool, u32) {
     let v = c as u32;
     let digit = (v >= 48) & (v <= 57);
@@ -256,65 +264,27 @@ fn transfer_decode(part: TextPart) -> BoundedVec<u8, BODY_MAX_LEN> {
 // ---------------------------------------------------------------------------------------------
 
 /// A character entity at the window's first byte: its byte and how many bytes it spans.
-fn entity(win: [u8; ENTITY_WIN]) -> (bool, u8, u32) {
-    let mut lowered: [u8; ENTITY_WIN] = [0; ENTITY_WIN];
+///
+/// The needles all open with `&` and none is a prefix of another, so at most one matches and the
+/// alternatives are summed rather than chained. The window is lowercased first, which is what makes
+/// `&POUND;` and `&#XA3;` the same needle as their lowercase spellings.
+fn entity(lowered: [u8; ENTITY_WIN]) -> (bool, u8, u32) {
+    // Every prefix of the window, packed once: the needle of length L compares against `prefix[L]`.
+    let mut prefix: [Field; ENTITY_WIN + 1] = [0; ENTITY_WIN + 1];
     for k in 0..ENTITY_WIN {
-        lowered[k] = lower(win[k]);
+        prefix[k + 1] = prefix[k] * 256 + lowered[k] as Field;
     }
 
     let mut hit = false;
-    let mut byte: u8 = 0;
-    let mut width: u32 = 0;
+    let mut byte: Field = 0;
+    let mut width: Field = 0;
     for e in 0..NUM_ENTITIES {
-        let mut packed: Field = 0;
-        for k in 0..7 {
-            if k < ENTITY_LEN[e] {
-                packed = packed * 256 + lowered[k] as Field;
-            }
-        }
-        if !hit & (packed == ENTITY_PACKED[e]) {
-            hit = true;
-            byte = ENTITY_BYTE[e];
-            width = ENTITY_LEN[e];
-        }
+        let matched = prefix[ENTITY_LEN[e]] == ENTITY_PACKED[e];
+        hit = hit | matched;
+        byte += (matched as Field) * ENTITY_BYTE[e] as Field;
+        width += (matched as Field) * ENTITY_LEN[e] as Field;
     }
-
-    // `&#DDDDD;` and `&#xHHHH;`, both closed inside the window.
-    let numeric = (win[0] == 38) & (win[1] == 35);
-    let hexed = numeric & ((win[2] == 120) | (win[2] == 88));
-    for d in 1..6 {
-        let mut ok = true;
-        let mut value: u32 = 0;
-        for k in 0..5 {
-            if k < d {
-                let (digit, v) = dec_value(win[2 + k]);
-                ok = ok & digit;
-                value = value * 10 + v;
-            }
-        }
-        if !hit & numeric & !hexed & ok & (win[2 + d] == 59) {
-            hit = true;
-            byte = fold(value);
-            width = d + 3;
-        }
-    }
-    for d in 1..5 {
-        let mut ok = true;
-        let mut value: u32 = 0;
-        for k in 0..4 {
-            if k < d {
-                let (digit, v) = hex_value(win[3 + k]);
-                ok = ok & digit;
-                value = value * 16 + v;
-            }
-        }
-        if !hit & hexed & ok & (win[3 + d] == 59) {
-            hit = true;
-            byte = fold(value);
-            width = d + 4;
-        }
-    }
-    (hit, byte, width)
+    (hit, byte as u8, width as u32)
 }
 
 /// A UTF-8 sequence at the window's first byte: its Windows-1252 byte and how many bytes it spans.
@@ -366,20 +336,29 @@ fn normalise(
     let src = text.storage();
     let n = text.len();
 
+    // Lowercased once for the whole window rather than once per lookahead, because the entity scan
+    // reads every byte eight times.
+    let mut folded: [u8; BODY_MAX_LEN] = [0; BODY_MAX_LEN];
+    for i in 0..BODY_MAX_LEN {
+        folded[i] = lower(src[i]);
+    }
+
     let mut sink = empty();
     let mut skip: u32 = 0;
 
     for i in 0..BODY_MAX_LEN {
         let mut win: [u8; ENTITY_WIN] = [0; ENTITY_WIN];
+        let mut lowered: [u8; ENTITY_WIN] = [0; ENTITY_WIN];
         for d in 0..ENTITY_WIN {
             win[d] = ahead(src, i, d);
+            lowered[d] = ahead(folded, i, d);
         }
 
         let skipping = skip != 0;
         skip = minus(skip, 1);
         let live = (i < n) & !skipping;
 
-        let (named, entity_byte, entity_width) = entity(win);
+        let (named, entity_byte, entity_width) = entity(lowered);
         let (sequence, char_byte, char_width) = utf8_char(win);
         let take_entity = live & html & named;
         let take_char = live & utf8 & sequence & !take_entity;
