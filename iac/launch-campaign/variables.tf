@@ -96,6 +96,18 @@ variable "basic_auth_required" {
   default     = true
 }
 
+variable "waf_count_mode" {
+  description = "Observe all WAF rules without blocking. Keep true by default; set false explicitly per environment after its traffic review."
+  type        = bool
+  default     = true
+}
+
+variable "waf_rate_limit_per_5min" {
+  description = "Approximate per-IP API/invite request ceiling over 300 seconds, shared by every campaign distribution."
+  type        = number
+  default     = 2000
+}
+
 variable "rds_instance_class" {
   description = "Instance class for the staging/prod campaign database (rds.tf; dev has no RDS). One value for both so staging mirrors prod."
   type        = string
