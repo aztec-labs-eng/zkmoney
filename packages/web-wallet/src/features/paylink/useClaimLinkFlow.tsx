@@ -207,7 +207,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     const live = () => shown.current === owned
     // The hand-off means the rest of the claim outlives this mount; every branch below has to
     // reach the user through the notification row, not component state.
-    const progress = trackClaimProgress(`$${link.amount} via paylink`)
+    const progress = trackClaimProgress(
+      link.amount ? `$${link.amount} via paylink` : "Paylink claim",
+    )
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)

@@ -55,9 +55,10 @@ permissions:
   id-token: write
   contents: read
 
-# Shares the tier-wide deploy mutex: a wallet publish must never race an `all deploy --web`.
+# Web-layer mutex shared with deploy-new-version's publish job: a wallet publish must never race
+# an `all deploy --web`. Backend rolls hold their own group, so a merge here never queues on one.
 concurrency:
-  group: deploy-${{ github.event_name == 'push' && 'staging' || inputs.target }}
+  group: deploy-web-${{ github.event_name == 'push' && 'staging' || inputs.target }}
   cancel-in-progress: false
 
 jobs:

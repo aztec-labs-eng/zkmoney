@@ -48,7 +48,7 @@ import {
   upsertSavedL1WalletContact,
   type AddressScreener,
   type WithdrawalRecord,
-  patchClaimRowMemo,
+  readPaylinkNote,
   paylinkWindows,
   withdrawalRecipients,
 } from "@obsidion/front-core"
@@ -187,7 +187,7 @@ export async function startPaylinkRow(
   svc: PaylinkService,
   kind: "paylink-create" | "paylink-claim" | "paylink-refund",
   action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK,
-  amountHuman: number,
+  amountHuman: number | undefined,
   opts?: { flavor?: LinkFlavor; to?: string; memo?: string },
 ): Promise<string> {
   TransactionStorage.get(webStorage)
@@ -205,11 +205,11 @@ export async function startPaylinkRow(
       name: token.name,
       address: token.address,
       logo: "",
-      amount: amountHuman,
+      amount: amountHuman ?? 0,
       decimals: token.decimals,
       // Single USD-pegged asset; the activity feed multiplies amount × price.
       price: 1,
-      hasUnknownAmount: false,
+      hasUnknownAmount: amountHuman === undefined,
     },
     obsidionAccountAddress: deps.account.getAddress().toString(),
     tokenAddress: token.address,
@@ -579,18 +579,18 @@ async function claimSponsoredLinkFlow(
   }
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const note = await readPaylinkNote(svc, params.paylinkType as never, params)
   const queueId = await startPaylinkRow(
     deps,
     svc,
     "paylink-claim",
     PaylinkActionEnum.CLAIM,
-    Number(formatUnits(params.amount, decimals)),
-    { flavor },
+    note && Number(formatUnits(note.amount, decimals)),
+    { flavor, memo: note?.memo },
   )
   onStage?.("proving")
   let txHash: string
   try {
-    await patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
     txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
@@ -887,7 +887,7 @@ async function recoverSponsoredLinkFlow(
 
 function linkShape(
   fragment: string,
-  amount: bigint,
+  amount: bigint | undefined,
   decimals: number,
   flavor: LinkFlavor,
   email?: string,
@@ -896,7 +896,7 @@ function linkShape(
   return {
     url: `${location.origin}/link#${fragment}`,
     fragment,
-    amount: formatUnits(amount, decimals),
+    amount: amount === undefined ? undefined : formatUnits(amount, decimals),
     status: "unclaimed",
     flavor,
     email,
@@ -905,16 +905,15 @@ function linkShape(
 }
 
 /**
- * Decode a link fragment into its display shape — no wallet needed (a
- * not-yet-onboarded visitor can still see the amount, formatted with the
- * network token's decimals since no token service exists yet). Status starts
- * unclaimed until `viewLink` reads the paylink nullifier.
+ * Decode a link fragment into its display shape — no wallet needed. Carries no amount: the
+ * fragment's figure is unsigned and the sender can write anything there, so the amount waits for
+ * `viewLink` to read the escrow note. Status starts unclaimed until `viewLink` reads the nullifier.
  */
 export function decodeLink(fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
   return linkShape(
     fragment,
-    params.amount,
+    undefined,
     tokenDecimalsForNetwork(getConfig().network),
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
     params.email,
@@ -1001,7 +1000,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       memo: note.memo,
     }
   } catch {
-    // Note sync failed but nullifier says unclaimed — keep the decoded amount.
+    // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
   }
   return { ...link, status: "unclaimed" }
 }

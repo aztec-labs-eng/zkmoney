@@ -69,11 +69,11 @@ afterEach(() => {
   container.remove()
 })
 
-async function confirmSheet() {
+async function confirmSheet(amount: string | undefined = "25") {
   await act(async () =>
     root.render(
       <ClaimToL1Modal
-        link={{ amount: "25", status: "unclaimed", flavor: "direct" } as never}
+        link={{ amount, status: "unclaimed", flavor: "direct" } as never}
         ready
         onClose={() => {}}
         onHandOff={() => {}}
@@ -95,6 +95,18 @@ async function confirmSheet() {
 }
 
 describe("ClaimToL1Modal receive asset", () => {
+  it("waits for the escrow amount even when a swap quote is ready", async () => {
+    await confirmSheet("")
+    await click("DAI")
+    const option = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) =>
+      b.textContent?.includes("USDC"),
+    )!
+    await act(async () => option.click())
+    expect(button("Connecting…").disabled).toBe(true)
+    await click("Connecting…")
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
   it("blocks a swap while its fee simulation is unavailable", async () => {
     simulation.mockReturnValue({ status: "unavailable" })
     await confirmSheet()

@@ -14,7 +14,7 @@ import {
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
-import { patchClaimRowMemo } from "./readPaylinkMemo"
+import { claimRowAmount, readPaylinkNote } from "./readPaylinkNote"
 import { selectWalletAsset } from "../utils/tokenIdentity"
 import {
   TxLifecycleService,
@@ -542,6 +542,11 @@ export const usePaylink = () => {
         // Falls back to a minimal placeholder if assets aren't loaded yet
         // (the row's token field is presentation-layer; the cancel/terminalize
         // routing only needs the row to exist).
+        const note = await readPaylinkNote(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkDirect,
+          paylinkParams,
+        )
         const walletAsset = selectWalletAsset(assets, activeTokenAddress)
         const decimals =
           walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
@@ -550,14 +555,14 @@ export const usePaylink = () => {
           name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
           address: walletAsset?.address ?? "",
           logo: walletAsset?.logo ?? "",
-          amount: Number(paylinkParams.amount) / 10 ** decimals,
+          ...claimRowAmount(note, decimals),
           decimals,
           price: walletAsset?.price ?? 0,
-          hasUnknownAmount: false,
         }
 
         await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
           kind: "paylink-claim",
+          memo: note?.memo,
           action: PaylinkActionEnum.CLAIM,
           flavor: "direct",
           token: usedToken,
@@ -582,12 +587,6 @@ export const usePaylink = () => {
         // a `resolveSpendMetadata` resolver. Required-resolver flows
         // (sendToken, exitToL1Private, createPaylinkContract via
         // prepareDepositSubmit) are wired in their own call sites.
-        await patchClaimRowMemo(
-          paylinkService,
-          DEFAULT_CONTRACTS.paylinkDirect,
-          paylinkParams,
-          queueId,
-        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkDirect,
           paylinkParams,

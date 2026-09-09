@@ -149,7 +149,8 @@ export function ClaimToL1Modal({
 
   useProvingOutcome(phase === "working", "paylink-claim-l1", stage)
 
-  const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
+  // No amount until the escrow note is read; the burn cannot be priced before then.
+  const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const quote = useSwapSimulation({
     receiveAsset,
@@ -158,7 +159,8 @@ export function ClaimToL1Modal({
     network: config.network,
   })
   const swapMinimumAtomic = swapFloorAtomic(quote)
-  const belowSwapFloor = !receiveOption.direct && amountAtomic <= swapMinimumAtomic
+  const belowSwapFloor =
+    !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
@@ -260,10 +262,12 @@ export function ClaimToL1Modal({
       : shortAddr(recipient)
     : ""
   const received =
-    amountAtomic > WITHDRAW_PROCESSOR_TIP ? amountAtomic - WITHDRAW_PROCESSOR_TIP : 0n
+    amountAtomic && amountAtomic > WITHDRAW_PROCESSOR_TIP
+      ? amountAtomic - WITHDRAW_PROCESSOR_TIP
+      : 0n
   const needsEmailProof = isEmail && !zkProof
   let confirmTitle = "Confirm Withdrawal"
-  if (!ready) confirmTitle = "Connecting…"
+  if (!ready || !amountAtomic) confirmTitle = "Connecting…"
   else if (emailStage) confirmTitle = "Verifying email…"
   else if (needsEmailProof) confirmTitle = "Verify email with Google"
 
@@ -417,7 +421,7 @@ export function ClaimToL1Modal({
               )}
               <div className="ww-deposit__fact">
                 <span>Paylink amount</span>
-                <b>{usdFigure(link.amount)}</b>
+                <b>{link.amount ? usdFigure(link.amount) : "…"}</b>
               </div>
               {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the
                   direct route pays the processor tip alone. */}
@@ -435,7 +439,7 @@ export function ClaimToL1Modal({
               {receiveOption.direct ? (
                 <div className="ww-deposit__fact">
                   <span>You receive</span>
-                  <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
+                  <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
                 </div>
               ) : (
                 <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
@@ -455,7 +459,7 @@ export function ClaimToL1Modal({
             </p>
           )}
           {emailError && <p role="alert">{emailError}</p>}
-          {received === 0n && (
+          {amountAtomic !== undefined && received === 0n && (
             <p role="alert">This link holds too little to cover the withdrawal fee.</p>
           )}
           {isEmail && zkProof && <p role="status">Email verified for this Ethereum address.</p>}
