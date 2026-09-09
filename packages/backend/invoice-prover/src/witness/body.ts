@@ -10,7 +10,7 @@
 
 import { createHash } from "node:crypto"
 
-import { BODY_MAX_LEN } from "./circuit.js"
+import { SIGNED_MAX_LEN } from "./circuit.js"
 import { bodyHash, canonicaliseBody, repairCandidates, type Signature } from "./oracle.js"
 
 /** SHA-256's initial state. What `prefix_state` must be when nothing was pre-hashed. */
@@ -56,9 +56,9 @@ export function canonicalSignedBody(body: string, sig: Signature): SignedBody {
 export function bodyWitness(canonical: Buffer, expectedBodyHash: string): BodyWitness {
   const digest = createHash("sha256").update(canonical).digest("base64")
   if (digest !== expectedBodyHash) throw new Error("body hash mismatch")
-  if (canonical.length > BODY_MAX_LEN) {
+  if (canonical.length > SIGNED_MAX_LEN) {
     throw new Error(
-      `canonicalised body is ${canonical.length} bytes, over the circuit's ${BODY_MAX_LEN}`,
+      `canonicalised body is ${canonical.length} bytes, over the circuit's ${SIGNED_MAX_LEN}`,
     )
   }
   return { prefixState: [...SHA256_IV], prefixBlocks: 0, tail: canonical }

@@ -15,9 +15,9 @@ import { HttpError } from "../httpError.js"
 import { log } from "../logging.js"
 import {
   ABI_PARAMETER_NAMES,
-  BODY_MAX_LEN,
   HEADER_MAX_LEN,
   MAX_CANDIDATES,
+  SIGNED_MAX_LEN,
 } from "../witness/circuit.js"
 import type { ProveWitness } from "../witness/build.js"
 import type { Proof, Prover } from "./index.js"
@@ -92,7 +92,7 @@ export function inputMap(witness: ProveWitness): Record<string, unknown> {
     body_witness: {
       prefix_state: body.prefixState.map(String),
       prefix_blocks: String(body.prefixBlocks),
-      tail: boundedVec([...body.tail], BODY_MAX_LEN),
+      tail: boundedVec([...body.tail], SIGNED_MAX_LEN),
     },
     classify_witness: {
       candidate_offsets: boundedVec(classify.candidateOffsets, MAX_CANDIDATES),

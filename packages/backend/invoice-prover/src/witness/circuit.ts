@@ -7,7 +7,16 @@
  * `test/circuitConstants.test.ts` reads the Noir sources and fails when one of them moves.
  */
 
-/** `main.nr` — largest canonicalised body the scan window holds. */
+/** `main.nr` — largest canonicalised body the signature covers, which is what the witness carries. */
+export const SIGNED_MAX_LEN = 8192
+
+/**
+ * `main.nr` — largest decoded text the classifier scans.
+ *
+ * Not a witness width: `part` cuts the scan window out of the signed body and `decode` reads it,
+ * both inside the circuit, so nothing here builds it. It is the bound a body fails on when its text
+ * part decodes to more than the classifier can hold.
+ */
 export const BODY_MAX_LEN = 8192
 
 /** `main.nr` — largest canonicalised signed header block. */

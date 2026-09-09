@@ -6,9 +6,15 @@
  * matching, strictly increasing — so a prover cannot present a convenient subset. It exists only so
  * the quadratic feature loops run over MAX_CANDIDATES rather than over the whole body.
  *
- * Offsets index the CANONICALISED body, because that is what `verify_body` hands the classifier.
- * The body is read as latin1, where one character is one byte and '£' is a single byte, so a string
- * index is a byte offset.
+ * Offsets index the SCAN WINDOW, which is one text part of the canonicalised body with its transfer
+ * encoding stripped and its characters folded to one byte each — what `part` and `decode` hand the
+ * classifier. Building that window here is the open seam: this function is still handed the whole
+ * canonicalised body, so its offsets are the body's and the circuit will refuse them for any
+ * message whose text part is encoded or nested. The window belongs beside `textParts` in
+ * `@obsidion/mail-core`, so that one definition serves both sides.
+ *
+ * The window is read as latin1, where one character is one byte and '£' is a single byte, so a
+ * string index is a byte offset.
  *
  * The margin gate here is a pre-flight, not a result. It refuses a body the circuit would reject
  * anyway, and the amount it computed on the way is deliberately dropped: the only figure this
