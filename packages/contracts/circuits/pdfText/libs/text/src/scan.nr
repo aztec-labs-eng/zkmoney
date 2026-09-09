@@ -95,7 +95,7 @@ global SIZE_FX_MAX: i64 = 1_000_000;
 global SCALE_FX_MAX: i64 = 10_000;
 global PEN_MAX: i64 = 100_000_000_000_000_000;
 
-/// How far past the last glyph a run must begin to read as a word gap, in thousandths of an em.
+/// How far from the last glyph a run must begin to read as a word gap, in thousandths of an em.
 /// The reference's `SPACE_GAP`.
 global SPACE_GAP: i64 = 200;
 
@@ -752,18 +752,17 @@ fn draw_code(
     } else {
         if !s.run_nonempty {
             if s.started {
-                // A run starting well behind the pen was positioned, not continued: the next cell
-                // of a table row, drawn left of where the last one ended. The forward test cannot
-                // see it, the gap being negative, so the cells glue and a currency in a column
-                // header arrives with no word boundary after it. A small step back is the pen's
-                // own error rather than a cell, so the threshold is the same space width.
-                let back = (s.em_fx > 0) & (s.drawn_to - s.pen_x > SPACE_GAP * s.em_fx);
-                let gap = back
-                    | if s.em_fx > 0 {
-                        s.pen_x - s.drawn_to > SPACE_GAP * s.em_fx
-                    } else {
-                        s.pen_x != s.drawn_to
-                    };
+                // Taken either way round. A run starting BEHIND the pen was positioned, not
+                // continued: the next cell of a table row, drawn left of where the last one ended.
+                // A rule that only looks forward cannot see it, so the cells glue and a currency in
+                // a column header arrives with no word boundary after it.
+                let d = s.pen_x - s.drawn_to;
+                let far = SPACE_GAP * s.em_fx;
+                let gap = if s.em_fx > 0 {
+                    (d > far) | (-d > far)
+                } else {
+                    d != 0
+                };
                 let last = ts[if s.cursor > 0 { s.cursor - 1 } else { 0 }];
                 if s.next_line | (s.line_y != s.drawn_y) {
                     s = put(s, ts, 10);
@@ -892,10 +891,14 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
     };
     assert(s.hint == want, "run hint is not the show operator that closes it");
 
-    // The last two operands in the pen's unit. Every positioning operator moves by one or both, so
-    // the chain below scales them once between them.
+    // The last two operands in the pen's unit, twice over. `Tm` names a position on the page, so it
+    // takes them as they are written; every other positioning operator displaces in text space, so
+    // it takes them through the text matrix. Lifting by `NUM_SCALE` rather than its square is what
+    // keeps the scaled pair a multiplication instead of a division.
     let py = s.op0 * 1_000_000;
     let px = s.op1 * 1_000_000;
+    let sy = s.op0 * NUM_SCALE * s.scale_fx;
+    let sx = s.op1 * NUM_SCALE * s.scale_fx;
 
     if op == OP_TF {
         let hit = find_font(
@@ -915,6 +918,7 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
     } else if op == OP_BI {
         s.mode = M_IMG_ID;
     } else if op == OP_BT {
+        s.scale_fx = NUM_SCALE;
         s.line_x = 0;
         s.line_y = 0;
         s.pen_x = 0;
@@ -927,13 +931,13 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
         s.pen_x = s.line_x;
     } else if (op == OP_TD_LOWER) | (op == OP_TD_UPPER) {
         if op == OP_TD_UPPER {
-            s.lead_fx = -py;
+            s.lead_fx = -sy;
         }
-        s.line_x += px;
-        s.line_y += py;
+        s.line_x += sx;
+        s.line_y += sy;
         s.pen_x = s.line_x;
     } else if op == OP_TL {
-        s.lead_fx = py;
+        s.lead_fx = sy;
     } else if op == OP_TSTAR {
         s.line_y -= s.lead_fx;
         s.pen_x = s.line_x;

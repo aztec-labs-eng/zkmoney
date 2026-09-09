@@ -187,6 +187,26 @@ fn the_gap_threshold_follows_the_font_size() {
     );
 }
 
+/// A `Td` step is written in text space, so the text matrix scales it. A producer drawing at a
+/// fiftieth scale steps the pen in hundreds of units, which is six page units against an em of ten
+/// - half a word gap. Reading the step as page units puts a space behind every glyph on the page.
+#[test]
+fn a_positioning_step_goes_through_the_text_matrix() {
+    let table = one_font(1, [(1, 84, 500), (2, 97, 500), (3, 120, 500)]);
+    let _ = show_text(
+        content(
+            "BT /F1 200 Tf 0.05 0 0 0.05 40 700 Tm <01> Tj 120 0 Td <02> Tj 120 0 Td <03> Tj ET",
+        ),
+        table,
+        witness(
+            [84, 97, 120],
+            [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
+            [0, 1, 2],
+            0,
+        ),
+    );
+}
+
 /// A Type 3 subset font names its glyphs `/g0`, `/g100`, so `/ToUnicode` is the only thing that
 /// says what a code means. Reading these four codes as WinAnsi yields four control characters.
 #[test]

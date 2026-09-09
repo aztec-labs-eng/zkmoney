@@ -31,7 +31,7 @@ import {
 } from "./pdfObjects"
 import { bytesToBinary } from "./bytes"
 
-/** How far past the last glyph a run must begin to read as a word gap, in ems. */
+/** How far from the last glyph a run must begin to read as a word gap, in ems. */
 const SPACE_GAP = 0.2
 
 /** A page tree can name a page twice; this bounds what a hostile one costs. */
@@ -368,9 +368,13 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
   const stack: Operand[] = []
   let at = 0
 
-  // The text position, tracked the way the operators move it: a line start that `Td` translates and
-  // a pen that runs along it. The gap between where the pen stopped and where the next run begins
-  // is what says whether the producer left a space there or simply placed the next glyph.
+  // The text position, in the text matrix's own units: a line start that `Td` translates and a pen
+  // that runs along it. The gap between where the pen stopped and where the next run begins is what
+  // says whether the producer left a space there or simply placed the next glyph.
+  //
+  // `Td`, `TD` and `TL` are written in text space, so the text matrix scales them. A producer that
+  // draws at a fiftieth scale and steps the pen in hundreds is otherwise read as stepping hundreds
+  // of ems, and every glyph on the page arrives behind a space of its own.
   let lineX = 0
   let lineY = 0
   let penX = 0
@@ -387,16 +391,19 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
     return typeof value === "number" ? value : 0
   }
 
-  /** A gap this far past the last glyph is a space rather than the next letter of a word. */
+  /**
+   * Whether the run about to be drawn is far enough from the last glyph to read as a word gap.
+   *
+   * The distance is taken either way round. A run starting BEHIND the pen was positioned, not
+   * continued: the next cell of a table row, drawn left of where the last one ended. A rule that
+   * only looks forward cannot see it, so the cells glue and a currency in a column header arrives
+   * as "Amount GBPClient Order No:", where no word boundary follows the code and nothing
+   * downstream finds it.
+   */
   const gapIsSpace = (): boolean => {
-    // A run starting well BEHIND the pen was positioned, not continued: the next cell of a table
-    // row, drawn left of where the last one ended. The forward test cannot see it, the gap being
-    // negative, so the cells glue and a currency in a column header arrives as "Amount GBPClient
-    // Order No:", where no word boundary follows the code and nothing downstream finds it. The
-    // threshold is the same space width: a small step back is the pen's own error, not a cell.
     const em = size * scale
-    if (em > 0 && drawnTo - penX > em * SPACE_GAP) return true
-    return em > 0 ? penX - drawnTo > em * SPACE_GAP : penX !== drawnTo
+    if (em <= 0) return penX !== drawnTo
+    return Math.abs(penX - drawnTo) > em * SPACE_GAP
   }
 
   const draw = (raw: string) => {
@@ -466,6 +473,7 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
         // for the rest of the page: one unbalanced `(` swallows every figure after it.
         at = skipInlineImage(content, at)
       } else if (op === "BT") {
+        scale = 1
         lineX = 0
         lineY = 0
         penX = 0
@@ -475,12 +483,12 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
         lineY = operand(1)
         penX = lineX
       } else if (op === "Td" || op === "TD") {
-        if (op === "TD") leading = -operand(1)
-        lineX += operand(2)
-        lineY += operand(1)
+        if (op === "TD") leading = -operand(1) * scale
+        lineX += operand(2) * scale
+        lineY += operand(1) * scale
         penX = lineX
       } else if (op === "TL") {
-        leading = operand(1)
+        leading = operand(1) * scale
       } else if (op === "T*") {
         lineY -= leading
         penX = lineX
