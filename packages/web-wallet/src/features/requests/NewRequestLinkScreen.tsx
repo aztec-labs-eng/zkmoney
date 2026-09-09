@@ -23,7 +23,7 @@ import { useEffect, useState } from "react"
 import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { requestAmountLabel } from "../../ui/format"
+import { parseAmount, requestAmountLabel } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import {
   DEPOSIT_STAGE_LABEL,
@@ -60,7 +60,7 @@ export function NewRequestLinkScreen() {
   const [result, setResult] = useState<MintedRequestLink>()
   const { copied, copy, share } = useLinkSharing(result?.url)
 
-  const parsedAmount = amount.trim() ? Number(amount) : 0
+  const parsedAmount = amount.trim() ? parseAmount(amount) : 0
   const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)
   const parsedDays = Number(expirationDays)
   const validDays = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 365

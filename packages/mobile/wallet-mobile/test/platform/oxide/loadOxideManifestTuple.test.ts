@@ -30,7 +30,6 @@ function prodManifest() {
         accountFactory: ZERO_L1,
         entryPoint: ZERO_L1,
         ensDomain: "",
-        depositFeeStore: "0x76186bfab616c3c7f5c8755456f5de0b85aa5601",
         resolverGatewayUrl: "https://d3nwk6ornhpukm.cloudfront.net/{sender}/{data}.json",
         pool: "0x55021D52991974d60cdee55CB009C1b9d36c515A",
         l2Token: "0x2fbdc2a4303c9855eb39b14091d57cee8575692925ffbac5c7e3e1b1e62a20c8",

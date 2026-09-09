@@ -1,19 +1,7 @@
 /**
- * Complete a sandbox swap-on-withdraw by hand: deploy the escrow and run the swap through
- * `SwapEscrowFactory.deploy`, then report the recipient's output-token delta.
+ * Manually complete a sandbox swap-on-withdraw.
  *
- * This is the permissionless self-execution path the factory documents — anyone may call `deploy`
- * and keep the tip. The e2e needs it because the sandbox relayer cannot complete a swap at the
- * current vendor pin: with `--allow-unprofitable` its L1-operation submitter accepts a zero-payout
- * quote, so it fires `deploy` while the escrow is still unfunded, that call no-ops, and the
- * operation is marked `executed` for good. Fixing the ordering is an upstream oxide change
- * (https://linear.app/aztec-labs/issue/OX-905) that has a fix in review (oxide#418) but not yet at
- * the vendor pin; once it lands, this script should be revisited.
- *
- * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRelayerTip> <swapNonce>
- * The four arguments are named after the WithdrawalRecord fields they come from, so a record read
- * out of local storage transcribes straight onto the command line.
- * Output line to parse: `SWAP_OUTPUT_DELTA: <raw units>`
+ * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>
  */
 import { resolve } from "path"
 import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@oxide/l1-contracts"
@@ -49,10 +37,10 @@ const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"
 const erc20Abi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
 
 async function main(): Promise<void> {
-  const [outputArg, recipientArg, tipArg, nonceArg] = process.argv.slice(2)
-  if (!outputArg || !recipientArg || tipArg === undefined || !nonceArg) {
+  const [outputArg, recipientArg, recoveryArg, tipArg, nonceArg] = process.argv.slice(2)
+  if (!outputArg || !recipientArg || !recoveryArg || tipArg === undefined || !nonceArg) {
     throw new Error(
-      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRelayerTip> <swapNonce>",
+      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>",
     )
   }
   const output = outputArg.toUpperCase() as SwapOnWithdrawOutput
@@ -66,6 +54,7 @@ async function main(): Promise<void> {
   const args = {
     route: swapRouteForOutput(output),
     recipient,
+    recoveryAddress: recoveryArg as Address,
     relayerTip: BigInt(tipArg),
     nonce: nonceArg as Hex,
   }
@@ -113,13 +102,13 @@ async function main(): Promise<void> {
   const hash = await walletClient.writeContract({
     address: factory,
     abi: SwapEscrowFactoryAbi,
-    functionName: "deploy",
+    functionName: "deployAndExecute",
     args: [args],
     chain: foundry,
     account,
   } as never)
   const receipt = await publicClient.waitForTransactionReceipt({ hash })
-  if (receipt.status !== "success") throw new Error(`factory.deploy reverted (${hash})`)
+  if (receipt.status !== "success") throw new Error(`factory.deployAndExecute reverted (${hash})`)
   const after = await balanceOf()
 
   console.log(`DEPLOY_TX: ${hash}`)

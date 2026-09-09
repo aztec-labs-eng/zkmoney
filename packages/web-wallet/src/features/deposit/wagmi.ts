@@ -13,6 +13,8 @@ import {
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets"
 import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
+import { isDemoMode } from "../../dev/demoFlag"
+import { createConfig } from "wagmi"
 
 const base = darkTheme({
   accentColor: "#a000ff",
@@ -65,6 +67,17 @@ export function wagmiConfig() {
   if (cached) return cached
   const config = getConfig()
   const chain = l1ChainFor(config.l1ChainId)
+  // Capture fixtures do not initialize wallet connectors or their remote configuration clients.
+  if (import.meta.env.DEV && isDemoMode()) {
+    cached = createConfig({
+      chains: [chain],
+      connectors: [],
+      multiInjectedProviderDiscovery: false,
+      transports: { [chain.id]: l1Transport(config) },
+      storage: null,
+    })
+    return cached
+  }
   cached = getDefaultConfig({
     appName: "zk.money",
     projectId,

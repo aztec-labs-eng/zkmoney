@@ -35,7 +35,6 @@ describe("the mainnet gate on the pinned v4 entry", () => {
     for (const [field, value] of [
       ["nameRegistry", ZERO_L1],
       ["pool", ZERO_L1],
-      ["depositFeeStore", "0x1234"],
       ["l2SipaBroadcaster", "0x" + "0".repeat(64)],
       ["resolverGatewayUrl", "not a url"],
       ["swapEscrowFactory", ZERO_L1],

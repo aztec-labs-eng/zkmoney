@@ -44,7 +44,6 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   PoolContract,
-  deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
   encodeDeploySIPA,
@@ -84,15 +83,15 @@ import {
   setupOxideTokenSandbox,
   type SandboxTeePortalStack,
 } from "../utils/oxideTokenSandbox.js"
-import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
+import { HARNESS_DEPOSIT_FEE, mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import { deployHarnessTeePortalStack, erc20BalanceOf } from "./oxideStackHarness.js"
 
 /** Portal deploys + TEE registrations + several proving runs; the sandbox is the slow part. */
 const STEP_TIMEOUT = 3_600_000
 
-/** Mirrors `DEPOSIT_FEE` in oxide's DepositFeeStore.sol (0.25 in an 18-decimal token) — a
- *  test-side cross-check of the service's on-chain fee read. */
-const DEPOSIT_FEE = 25n * 10n ** 16n
+/** Mirrors the harness's deposit implementation fee — a test-side cross-check of the service's
+ *  on-chain `depositFee()` read. */
+const DEPOSIT_FEE = HARNESS_DEPOSIT_FEE
 /** Independent portal-A deposit left in the inbox across the deployment change. */
 const REFUNDABLE_DEPOSIT_AMOUNT = 10n * 10n ** 18n
 /** Plain withdrawal burned on A before the first migration and finalized only after it. */
@@ -119,7 +118,6 @@ interface Deployment {
   token: OxideTokenContract
   tokenService: TokenService
   teeSigner: LocalTeeSigner
-  feeStore: Address
   subsidyManager: Address
   withdrawalSubsidyManager: Address
 }
@@ -156,10 +154,8 @@ describe("same-rollup portal migration: A → B → C", () => {
   let initialBalance: bigint
   let inFlightBurnTxHash: string
 
-  /** Fee store + portal-bound subsidy managers. `Pool.relayedDeposit` rejects zero for either;
-   *  unfunded managers → subsidy 0, which is fine, the fee leg still runs. */
-  async function wireSipa(stack: SandboxTeePortalStack) {
-    const feeStore = (await deployDepositFeeStore(extendedClient)).toString() as Address
+  /** Portal-bound subsidy managers. Unfunded → subsidy 0, which is fine, the fee leg still runs. */
+  async function wireSipa(_stack: SandboxTeePortalStack) {
     const priceFeed = (
       await deployL1Contract(extendedClient, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
         8,
@@ -169,12 +165,18 @@ describe("same-rollup portal migration: A → B → C", () => {
     const relayer = TeeEthAddress.fromString(stack.relayerWallet.account!.address)
     const portal = TeeEthAddress.fromString(stack.l1Deployment.tokenPortal)
     const subsidyManager = (
-      await deployDepositSubsidyManager(extendedClient, relayer, portal, priceFeed)
+      await deployDepositSubsidyManager(
+        extendedClient,
+        relayer,
+        portal,
+        priceFeed,
+        TeeEthAddress.fromString(stack.l1Deployment.sipaFactory),
+      )
     ).toString() as Address
     const withdrawalSubsidyManager = (
       await deployWithdrawalSubsidyManager(extendedClient, relayer, portal, priceFeed)
     ).toString() as Address
-    return { feeStore, subsidyManager, withdrawalSubsidyManager }
+    return { subsidyManager, withdrawalSubsidyManager }
   }
 
   /** A fresh deployment on the shared ERC20. Re-points the registry slot at its token, as a rolled
@@ -302,7 +304,6 @@ describe("same-rollup portal migration: A → B → C", () => {
         portal: to.stack.l1Deployment.tokenPortal as Hex,
         sipaFactory: to.stack.l1Deployment.sipaFactory as Hex,
         pool: to.stack.l1Deployment.pool as Hex,
-        depositFeeStore: to.feeStore as Hex,
       },
       publicClient: from.stack.publicClient,
     })
@@ -392,7 +393,6 @@ describe("same-rollup portal migration: A → B → C", () => {
       publicClient: A.stack.publicClient,
       sipaFactory: A.stack.l1Deployment.sipaFactory as Address,
       depositPool: A.stack.l1Deployment.pool as Address,
-      depositFeeStore: A.feeStore,
       rollupVersion,
     })
     await buildSipaBroadcast(broadcaster, {
@@ -400,8 +400,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       sharedSecretSalt: refundableSipa.resolution.messageSecret,
       implementation: EthAddress.fromString(refundableSipa.sipaArgs.implementation),
       recoveryAddress: EthAddress.fromString(refundableSipa.sipaArgs.recoveryAddress),
-      depositPool: EthAddress.fromString(refundableSipa.sipaArgs.depositPool),
-      depositFeeStore: EthAddress.fromString(refundableSipa.sipaArgs.depositFeeStore),
+      depositPool: EthAddress.fromString(A.stack.l1Deployment.pool),
       resweepable: refundableSipa.sipaArgs.resweepable,
       intent: refundableSipa.intent,
     }).send({ from: holder.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })

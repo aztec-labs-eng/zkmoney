@@ -146,7 +146,7 @@ export function buildChatMessages(
       messages.push({
         id: withdrawal.l2TxHash ?? withdrawal.localId,
         dateLabel: formatDateLabel(withdrawal.startTime),
-        timeLabel: transferTimeLabel(status, withdrawal.startTime),
+        timeLabel: withdrawalTimeLabel(withdrawal, status),
         amount: `-$${formatAmount(withdrawal.amount)}`,
         role: transferRole("sent", status),
         // The detail sheet displays `id` as the Transaction ID — the L2 burn
@@ -262,7 +262,15 @@ export function buildChatMessages(
 
 function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
   if (record.phase === "failed") return "failed"
+  // recovered = the swap never ran and the DAI went to an L1 address of the user's choosing.
+  if (record.phase === "recovered") return "cancelled"
   return record.phase === "done" ? "confirmed" : "pending"
+}
+
+function withdrawalTimeLabel(record: WithdrawalRecord, status: ChatTransferStatus): string {
+  if (record.phase === "recoverable") return "Needs recovery"
+  if (record.phase === "recovered") return "Recovered"
+  return transferTimeLabel(status, record.startTime)
 }
 
 /**

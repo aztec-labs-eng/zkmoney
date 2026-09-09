@@ -21,7 +21,7 @@
  *     the measured table to the gas, and their budgets carry no headroom.
  *   - Spends (transfer, withdraw, paylink deposit): the oxide token spends notes through a recursion
  *     ladder, so these are budgeted at the ladder's sponsored maximum plus publish_da at its cap.
- *   - Txs with public calls (broadcast_sipa, paylink claims): priced as whole txs at AVM rates plus
+ *   - Txs with public calls (broadcast_sipa_*, paylink claims): priced as whole txs at AVM rates plus
  *     the measured AVM execution gas; the entry then covers whatever the base and the other entries
  *     in the batch do not.
  */
@@ -215,8 +215,9 @@ export const giftVoucherEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** broadcast_sipa's private part: the SIPANote and its delivery log. The intent payload rides the
- * public `sipa_broadcast_event` call it enqueues (sipa_broadcaster main.nr). */
+/** A broadcast's private part: the SIPANote and its delivery log. The intent payload rides the
+ * public `sipa_broadcast_event` call it enqueues (sipa_broadcaster main.nr), so one shape serves
+ * every `broadcast_sipa_*` tier — the tiers differ in circuit size, not in metered gas. */
 export const sipaBroadcastEffects = (): SideEffects => ({
   nullifiers: 0,
   noteHashes: 1,
@@ -332,35 +333,35 @@ export function worstTransferMarginal(): ClaimFpcMeasuredTx {
   )
 }
 
-/** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, the L2->L1
- * message, the withdrawal publishing log, publish_da included. */
+/** The burn's own emissions beside the spend: the L2->L1 message, the withdrawal publishing log
+ * and the Withdraw event log delivered to the withdrawer. */
+const withdrawEffects = (): SideEffects => ({
+  ...NO_EFFECTS,
+  privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH, DELIVERY_LOG_LENGTH],
+  l2ToL1Msgs: 1,
+})
+
+/** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, the burn's
+ * emissions, publish_da included. */
 export function worstWithdrawMarginal(): ClaimFpcMeasuredTx {
   return privateSideEffectGas(
     mergeEffects(
       spendEffects({ recipientNote: false, transferEventLog: false }),
-      {
-        ...NO_EFFECTS,
-        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH],
-        l2ToL1Msgs: 1,
-      },
+      withdrawEffects(),
       publishDaCeilingEffects(),
     ),
   )
 }
 
 /** Worst-case paylink_direct.claim_to_l1 marginal: the escrow note's nullifier, then the burn a
- * withdraw makes -- a ladder spend with a change note only, the L2->L1 message, the withdrawal
- * publishing log -- and publish_da at its cap. */
+ * withdraw makes -- a ladder spend with a change note only and the burn's emissions -- and
+ * publish_da at its cap. */
 export function worstPaylinkClaimToL1Marginal(): ClaimFpcMeasuredTx {
   return privateSideEffectGas(
     mergeEffects(
       { ...NO_EFFECTS, nullifiers: 1 },
       spendEffects({ recipientNote: false, transferEventLog: false }),
-      {
-        ...NO_EFFECTS,
-        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH],
-        l2ToL1Msgs: 1,
-      },
+      withdrawEffects(),
       publishDaCeilingEffects(),
     ),
   )
