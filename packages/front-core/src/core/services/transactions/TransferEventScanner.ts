@@ -29,14 +29,14 @@
  * tick skips the scan entirely — `headBlock` is a plain node read but `listIncoming` drags a full
  * PXE sync behind it — with a periodic full pass so a static-head rebuild is still caught.
  *
- * A tick that listed events ends by calling `onSynced(anchor)`: PXE is synced at that anchor, so a
- * caller can read other projections of the same state (the balance) without paying another sync.
- * A throwing hook fails the tick (backoff, full rescan next tick); the cursor is already saved.
+ * Snapshot sources return events and balance from one validated PXE anchor. `onSynced` publishes
+ * the snapshot before event attribution/persistence, so their failures cannot withhold a balance.
+ * A throwing hook fails the tick (backoff, full rescan next tick).
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { TokenInTxService } from "../../../types/tokens"
-import type { ScannedTransferEvent, TransferEventSource } from "@obsidion/sdk"
+import type { ScannedTransferEvent, TransferEventSource, WalletSyncSource } from "@obsidion/sdk"
 import type {
   ContactsByL2,
   ITagForwardResolver,
@@ -66,14 +66,14 @@ export interface TransferScanContext {
 }
 
 export interface TransferEventScannerOptions {
-  source: TransferEventSource
+  source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot">>
   storage: IStorageAdapter
   transactionStore: TransactionStoreWrites
   tags: ITagForwardResolver
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
-  /** Runs after a tick that synced PXE, with the anchor the events were read at. */
-  onSynced?: (anchorBlock: number) => Promise<void>
+  /** Publishes each chunk's validated snapshot before event attribution or persistence. */
+  onSynced?: (anchorBlock: number, balance?: bigint) => Promise<void>
   pollIntervalMs?: number
   sourceTimeoutMs?: number
   scheduler?: {
@@ -133,10 +133,10 @@ export class TransferEventScanner {
    * resolves before a pass that started after the request completed.
    */
   async tickNow(): Promise<void> {
-    this.idleTicks = IDLE_TICKS_PER_FULL_PASS
     const wanted = this.passes + 1
     while (this.inFlight) await this.inFlight
     if (this.passes >= wanted) return
+    this.idleTicks = IDLE_TICKS_PER_FULL_PASS
     return this.runTick()
   }
 
@@ -210,24 +210,42 @@ export class TransferEventScanner {
       // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.
       if (!this.running || this.context !== ctx) return true
       const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
-      const complete = await this.scanChunk(ctx, from, chunkEnd)
+      const snapshot = this.opts.source.readSnapshot
+        ? await this.bounded(this.opts.source.readSnapshot(from, chunkEnd + 1), "readSnapshot")
+        : {
+            events: await this.bounded(
+              this.opts.source.listIncoming(from, chunkEnd + 1),
+              "listIncoming",
+            ),
+            anchorBlock: await this.readAnchor(head),
+            balance: undefined,
+          }
       if (!this.running || this.context !== ctx) return true
-      if (!complete) return false
+      anchor = snapshot.anchorBlock
+      // Publish the balance before attribution or persistence can defer an event. The bounded
+      // snapshot has no side effects: a late result after timeout/stop can never publish here.
+      const balanceComplete = await this.synced(ctx, anchor, snapshot.balance)
+      const complete = await this.ingestEvents(ctx, snapshot.events)
+      if (!this.running || this.context !== ctx) return true
+      if (!complete || !balanceComplete) return false
       const scannedTo = Math.min(chunkEnd, anchor)
       if (scannedTo >= from) await this.saveCursor(ctx, scannedTo)
-      if (anchor < chunkEnd) return this.synced(ctx, anchor) // next tick rescans and re-syncs
+      if (anchor < chunkEnd) return true // next tick rescans and re-syncs
       from = chunkEnd + 1
-      anchor = await this.readAnchor(head) // pre-list read for the next chunk
     }
     this.lastScannedHead = head
-    return this.synced(ctx, anchor)
+    return true
   }
 
   /** Runs the post-sync hook; a failure fails the tick and forces a full pass next time. */
-  private async synced(ctx: TransferScanContext, anchor: number): Promise<boolean> {
+  private async synced(
+    ctx: TransferScanContext,
+    anchor: number,
+    balance?: bigint,
+  ): Promise<boolean> {
     if (!this.opts.onSynced || !this.running || this.context !== ctx) return true
     try {
-      await this.bounded(this.opts.onSynced(anchor), "onSynced")
+      await this.bounded(this.opts.onSynced(anchor, balance), "onSynced")
       return true
     } catch (err) {
       logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
@@ -241,8 +259,10 @@ export class TransferEventScanner {
     return this.bounded(this.opts.source.anchorBlock(), "anchorBlock")
   }
 
-  private async scanChunk(ctx: TransferScanContext, from: number, to: number): Promise<boolean> {
-    const events = await this.bounded(this.opts.source.listIncoming(from, to + 1), "listIncoming")
+  private async ingestEvents(
+    ctx: TransferScanContext,
+    events: ScannedTransferEvent[],
+  ): Promise<boolean> {
     let complete = true
     for (const event of events) {
       if (!this.running || this.context !== ctx) return false

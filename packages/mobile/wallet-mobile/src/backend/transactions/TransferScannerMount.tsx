@@ -16,7 +16,7 @@ import {
   WithdrawalStorage,
   balanceScope,
   createTagForwardResolver,
-  createTransferEventSource,
+  createWalletSyncSource,
   type IStorageAdapter,
   type TransferScanContext,
   useAccountContext,
@@ -69,7 +69,8 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
 
         const transactionStore = TransactionStorage.get(asyncStorage)
         const coordinator = new WalletSyncCoordinator({
-          source: createTransferEventSource({
+          source: createWalletSyncSource({
+            readBalance: () => tokenService.readBalanceAssumingSynced(),
             wallet: obsidionWallet,
             tokenAddress: token.address,
             accountAddress,
@@ -81,7 +82,6 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
           contacts,
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
           balance: {
-            read: () => tokenService.readBalanceAssumingSynced(),
             store: BalanceStorage.get(asyncStorage),
             scope: balanceScope(
               currentNetwork.type,

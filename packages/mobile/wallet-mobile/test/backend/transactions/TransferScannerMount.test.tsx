@@ -38,7 +38,7 @@ vi.mock("@obsidion/front-core", () => ({
   WithdrawalStorage: { get: vi.fn(() => ({})) },
   balanceScope: (network: string, account: string) => `${network}:${account}`,
   createTagForwardResolver: vi.fn(() => ({})),
-  createTransferEventSource: vi.fn(() => ({})),
+  createWalletSyncSource: vi.fn(() => ({})),
   WalletSyncCoordinator: vi.fn().mockImplementation(function (this: unknown) {
     return {
       start: mocks.scannerStart,

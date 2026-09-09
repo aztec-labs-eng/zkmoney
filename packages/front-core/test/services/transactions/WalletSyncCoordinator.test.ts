@@ -3,6 +3,8 @@ import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
+import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
+import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
 
 const ME = "0x" + "aa".repeat(32)
@@ -17,15 +19,39 @@ function memStorage(): IStorageAdapter {
   }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
 function harness(opts: { head?: () => number; balance?: () => bigint } = {}) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
   const txs: { status: string; action?: string; txHash: string; timestamp: number }[] = []
   const withdrawalListeners = new Set<(r: readonly WithdrawalRecord[]) => void>()
-  const listIncoming = vi.fn(async () => [])
+  const listIncoming = vi.fn(async (): Promise<ScannedTransferEvent[]> => [])
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
+  const source = {
+    headBlock: vi.fn(async () => opts.head?.() ?? 100),
+    anchorBlock: vi.fn(async () => 100),
+    listIncoming,
+    readSnapshot: vi.fn(async () => ({
+      events: await listIncoming(),
+      balance: await readBalance(),
+      anchorBlock: 100,
+    })),
+  }
+  const transactions = { getTransactions: vi.fn(async () => txs as never) }
+  const tags = { resolveL2: vi.fn(async (): Promise<null> => null) }
+  const balanceStore = {
+    updateBalance: vi.fn(
+      async (scope: string, token: string, balance: bigint, anchor?: number) =>
+        void writes.push({ scope, token, balance, anchor }),
+    ),
+  }
   const scheduler = makeScheduler()
   const coordinator = new WalletSyncCoordinator({
-    source: { headBlock: async () => opts.head?.() ?? 100, listIncoming },
+    source,
     storage: memStorage(),
     transactionStore: {
       hasTxHash: async () => false,
@@ -34,19 +60,15 @@ function harness(opts: { head?: () => number; balance?: () => bigint } = {}) {
         inserted: true,
       }),
     },
-    tags: { resolveL2: async () => null },
+    tags,
     contacts: { findByL2Address: async () => null },
     token: { address: "0xtok", symbol: "DAI", decimals: 18 },
     balance: {
-      read: readBalance,
-      store: {
-        updateBalance: async (scope, token, balance, anchor) =>
-          void writes.push({ scope, token, balance, anchor }),
-      },
+      store: balanceStore,
       scope: "net:me",
       tokenAddress: "0xtok",
     },
-    transactions: { getTransactions: async () => txs as never },
+    transactions,
     withdrawals: {
       list: () => [],
       onListChanged: (l) => {
@@ -66,6 +88,10 @@ function harness(opts: { head?: () => number; balance?: () => bigint } = {}) {
     readBalance,
     scheduler,
     withdrawalListeners,
+    source,
+    transactions,
+    tags,
+    balanceStore,
   }
 }
 
@@ -165,5 +191,105 @@ describe("WalletSyncCoordinator", () => {
     globalEventEmitter.emitTransactionsUpdated()
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(1)
+  })
+
+  it("discards a timed-out snapshot even after a newer balance is persisted", async () => {
+    const h = harness()
+    const late = deferred<bigint>()
+    const entered = deferred<void>()
+    h.readBalance.mockImplementationOnce(() => {
+      entered.resolve()
+      return late.promise
+    })
+    h.readBalance.mockResolvedValue(20n)
+    const storage = BalanceStorage.get(memStorage())
+    h.balanceStore.updateBalance.mockImplementation((scope, token, value, anchor) =>
+      storage.updateBalance(scope, token, value, anchor),
+    )
+    const started = h.coordinator.start(h.ctx)
+    await entered.promise
+    await vi.advanceTimersByTimeAsync(30_001)
+    await started
+    await h.coordinator.tickNow()
+    expect(await storage.getBalance("net:me", "0xtok")).toBe(20n)
+    late.resolve(100n)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await storage.getBalance("net:me", "0xtok")).toBe(20n)
+    expect(h.balanceStore.updateBalance).toHaveBeenCalledTimes(1)
+    h.coordinator.stop()
+  })
+
+  it("does not publish an in-flight snapshot after stop", async () => {
+    const h = harness()
+    const late = deferred<bigint>()
+    const entered = deferred<void>()
+    h.readBalance.mockImplementationOnce(() => {
+      entered.resolve()
+      return late.promise
+    })
+    const started = h.coordinator.start(h.ctx)
+    await entered.promise
+    h.coordinator.stop()
+    late.resolve(100n)
+    await started
+    expect(h.writes).toEqual([])
+  })
+
+  it("does not restart or subscribe after stop during baseline hydration", async () => {
+    const h = harness()
+    const baseline = deferred<never>()
+    h.transactions.getTransactions.mockImplementationOnce(() => baseline.promise)
+    const started = h.coordinator.start(h.ctx)
+    h.coordinator.stop()
+    baseline.resolve([] as never)
+    await started
+    expect(h.source.readSnapshot).not.toHaveBeenCalled()
+    expect(h.withdrawalListeners.size).toBe(0)
+    expect(h.scheduler.pendingCount()).toBe(0)
+  })
+
+  it("publishes balance even when transfer attribution fails", async () => {
+    const h = harness({ balance: () => 7n })
+    h.listIncoming.mockResolvedValue([
+      {
+        from: "0xother",
+        to: ME,
+        txHash: "0xtx",
+        amount: "7",
+        blockNumber: 100,
+        senderTag: "alice",
+      },
+    ])
+    h.tags.resolveL2.mockRejectedValue(new Error("registry unavailable"))
+    await h.coordinator.start(h.ctx)
+    expect(h.writes).toEqual([{ scope: "net:me", token: "0xtok", balance: 7n, anchor: 100 }])
+    h.coordinator.stop()
+  })
+
+  it("uses the snapshot anchor rather than the pre-sync anchor", async () => {
+    const h = harness()
+    h.source.anchorBlock.mockResolvedValue(90)
+    await h.coordinator.start(h.ctx)
+    expect(h.writes[0].anchor).toBe(100)
+    h.coordinator.stop()
+  })
+
+  it("forces a shared full pass when refresh arrives during the head read", async () => {
+    const h = harness()
+    const head = deferred<number>()
+    const entered = deferred<void>()
+    h.source.headBlock.mockImplementationOnce(() => {
+      entered.resolve()
+      return head.promise
+    })
+    const started = h.coordinator.start(h.ctx)
+    await entered.promise
+    const first = WalletSyncCoordinator.refresh()
+    const second = WalletSyncCoordinator.refresh()
+    head.resolve(100)
+    await Promise.all([started, first, second])
+    expect(h.source.readSnapshot).toHaveBeenCalledTimes(2)
+    expect(h.writes).toHaveLength(2)
+    h.coordinator.stop()
   })
 })

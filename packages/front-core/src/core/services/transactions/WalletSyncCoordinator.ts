@@ -10,7 +10,7 @@
  * rows because those are written by the tick itself.
  */
 
-import { TokenActionEnum } from "@obsidion/sdk"
+import { type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
 import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
 import { globalEventEmitter } from "../GlobalEventEmitter"
@@ -29,9 +29,8 @@ const REFRESH_WAIT_MS = 60_000
 
 export interface WalletSyncCoordinatorOptions
   extends Omit<TransferEventScannerOptions, "onSynced"> {
+  source: WalletSyncSource
   balance: {
-    /** `TokenService.readBalanceAssumingSynced`: never syncs, so it reads at the tick's anchor. */
-    read: () => Promise<bigint>
     store: {
       updateBalance(scope: string, token: string, balance: bigint, anchor?: number): Promise<void>
     }
@@ -86,14 +85,15 @@ export class WalletSyncCoordinator {
   private seenAdvanced: Set<string> | null = null
   private debounce: ReturnType<typeof setTimeout> | null = null
   private unsubscribe: (() => void)[] = []
+  private generation = 0
 
   constructor(options: WalletSyncCoordinatorOptions) {
     const { balance, transactions, withdrawals, ...scannerOptions } = options
     this.opts = options
     this.scanner = new TransferEventScanner({
       ...scannerOptions,
-      onSynced: async (anchor) => {
-        const value = await balance.read()
+      onSynced: async (anchor, value) => {
+        if (value === undefined) throw new Error("Wallet snapshot omitted its balance")
         await balance.store.updateBalance(balance.scope, balance.tokenAddress, value, anchor)
       },
     })
@@ -101,12 +101,13 @@ export class WalletSyncCoordinator {
 
   async start(context: TransferScanContext): Promise<void> {
     this.stop()
-    WalletSyncCoordinator.active = this
+    const generation = this.generation
     if (this.opts.transactions) {
       const onTransactionsUpdated = () => void this.checkTransactions()
       globalEventEmitter.onTransactionsUpdated(onTransactionsUpdated)
       this.unsubscribe.push(() => globalEventEmitter.offTransactionsUpdated(onTransactionsUpdated))
       await this.checkTransactions() // baseline; never refreshes
+      if (generation !== this.generation) return
     }
     if (this.opts.withdrawals) {
       this.seenAdvanced = advancedKeys(this.opts.withdrawals.list())
@@ -117,13 +118,16 @@ export class WalletSyncCoordinator {
       )
     }
     try {
-      await this.scanner.start(context)
+      const started = this.scanner.start(context)
+      WalletSyncCoordinator.active = this
+      await started
     } finally {
-      WalletSyncCoordinator.settlePending()
+      if (generation === this.generation) WalletSyncCoordinator.settlePending()
     }
   }
 
   stop(): void {
+    this.generation++
     this.scanner.stop()
     for (const off of this.unsubscribe.splice(0)) off()
     this.seenTerminal = null
@@ -138,12 +142,14 @@ export class WalletSyncCoordinator {
   }
 
   private async checkTransactions(): Promise<void> {
+    const generation = this.generation
     let txs: Transaction[]
     try {
       txs = await this.opts.transactions!.getTransactions()
     } catch {
       return
     }
+    if (generation !== this.generation) return
     this.diff("seenTerminal", terminalKeys(txs))
   }
 

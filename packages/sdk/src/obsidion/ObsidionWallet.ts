@@ -944,6 +944,28 @@ export class ObsidionWallet extends BaseWallet {
     return super.executeUtility(call, opts)
   }
 
+  /**
+   * Read events and another projection after one sync. Concurrent wallet operations may advance
+   * PXE, so validate the full header (including same-height reorgs) before returning either result.
+   * A changed anchor rejects the snapshot; callers retry rather than publish mixed state.
+   */
+  async getPrivateEventsSnapshot<T, P>(
+    eventDef: EventMetadataDefinition,
+    eventFilter: PrivateEventFilter,
+    readProjection: () => Promise<P>,
+  ): Promise<{ events: PrivateEvent<T>[]; projection: P; anchorBlock: number }> {
+    await this.syncPXEUnlessPinned()
+    const before = await this.pxe.getSyncedBlockHeader()
+    const beforeHash = (await before.hash()).toString()
+    const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
+    const projection = await readProjection()
+    const after = await this.pxe.getSyncedBlockHeader()
+    if ((await after.hash()).toString() !== beforeHash) {
+      throw new Error("PXE anchor changed during wallet snapshot; retry the read")
+    }
+    return { events, projection, anchorBlock: Number(before.globalVariables.blockNumber) }
+  }
+
   override async getPrivateEvents<T>(
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
