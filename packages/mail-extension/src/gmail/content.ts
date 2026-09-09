@@ -11,6 +11,7 @@ import {
   GmailSessionError,
   INBOX_KEY_ATTRIBUTE,
   accountIndex,
+  downloadLinks,
   looksLikeRfc822,
   unwrapShowOriginal,
   rawMessageUrl,
@@ -91,9 +92,22 @@ async function rawMessage(id: string): Promise<string> {
   const bytes = new Uint8Array(await response.arrayBuffer())
   if (looksLikeRfc822(bytes)) return toBase64(bytes)
 
-  // `view=om` renders a viewer page rather than serving the bytes, and the original sits inside it.
-  // Unwrapping is safe because it cannot fabricate a passing message: the body hash is the referee,
-  // so a mis-decoded byte fails `bh=` rather than producing a wrong verdict.
+  // `view=om` renders a viewer rather than serving the bytes. Prefer the file the page links to
+  // over the copy it renders: the rendered one has been through HTML escaping, and DKIM is defined
+  // over exact octets.
+  const html = new TextDecoder("latin1").decode(bytes)
+  for (const href of downloadLinks(html, url)) {
+    const file = await fetch(new URL(href, location.origin).toString(), {
+      credentials: "include",
+      redirect: "follow",
+    }).catch(() => null)
+    if (!file?.ok) continue
+    const raw = new Uint8Array(await file.arrayBuffer())
+    if (looksLikeRfc822(raw)) return toBase64(raw)
+  }
+
+  // Failing that, the copy inside the page. Safe because it cannot fabricate a passing message:
+  // the signed body hash is the referee, so a mis-decoded byte fails `bh=` rather than verifying.
   const unwrapped = unwrapShowOriginal(bytes)
   if (unwrapped) return toBase64(unwrapped)
 

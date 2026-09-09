@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  downloadLinks,
   accountIndex,
   inboxKeyFromGlobals,
   looksLikeRfc822,
@@ -121,5 +122,31 @@ describe("unwrapping Gmail's Show Original page", () => {
 
   it("returns null for anything that is not html", () => {
     expect(unwrapShowOriginal(bytesOf(MESSAGE))).toBeNull()
+  })
+})
+
+describe("finding the message file the Show Original page links to", () => {
+  const page = (...hrefs: string[]) =>
+    `<html><body>${hrefs.map((h) => `<a href="${h}">Download</a>`).join("")}</body></html>`
+
+  const CURRENT = "https://mail.google.com/mail/u/0?ik=abc&view=om&permmsgid=msg-f:1"
+
+  it("offers links that could serve the file, and not the page itself", () => {
+    const links = downloadLinks(
+      page(CURRENT, "?ik=abc&view=att&th=1&disp=comp", "https://support.google.com/mail?view=x"),
+      CURRENT,
+    )
+    expect(links).toEqual(["?ik=abc&view=att&th=1&disp=comp"])
+  })
+
+  // Gmail writes hrefs HTML-escaped; a link fetched with a literal &amp; is a 404.
+  it("unescapes the href", () => {
+    expect(downloadLinks(page("?ik=abc&amp;view=att&amp;th=1"), CURRENT)).toEqual([
+      "?ik=abc&view=att&th=1",
+    ])
+  })
+
+  it("offers nothing when the page links nowhere useful", () => {
+    expect(downloadLinks(page("/mail/u/0/#inbox", "https://google.com"), CURRENT)).toEqual([])
   })
 })
