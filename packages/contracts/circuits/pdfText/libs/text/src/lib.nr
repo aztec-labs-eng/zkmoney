@@ -57,20 +57,26 @@ mod tests;
 ///
 /// # What a page costs, and why this bound is small
 ///
-/// Measured with `bb gates` on 2026-09-09: 418,331 gates at 128 bytes, 803,706 at 256 and
-/// 1,189,082 at 384. Exactly linear, at 3,011 gates a content byte over 32,859 fixed. A 1.5M
-/// working ceiling therefore holds under 500 bytes, and the three corpus invoices carry 7,763,
+/// Measured with `bb gates` on 2026-09-09: 366,569 gates at 128 bytes, 690,111 at 256 and
+/// 1,013,654 at 384. Exactly linear, at 2,528 gates a content byte over 43,023 fixed. A 1.5M
+/// working ceiling therefore holds under 580 bytes, and the three corpus invoices carry 7,763,
 /// 22,536 and 49,575 inflated content bytes, so one page is hundreds of leaves rather than tens.
 /// That is not a tree worth building, and the number is here so the next lane does not measure it
 /// again.
 ///
-/// Where it goes, by ablation at 128 bytes. The pen - every displacement, the gap threshold and
-/// the range bound together - is 1,042 gates a byte. The glyph table lookup is 378. The text
-/// lockstep against the witness is 8 and the hint reads are 33: both are table reads and cost
-/// nothing. Carrying the state is 2.7 gates per field per byte, so all of `Scan` is about 120.
-/// The remaining ~1,430 is the automaton's own dispatch - the mode comparisons and the byte
-/// predicates, each of which is a field equality with an inverse, and there are on the order of
-/// two hundred of them on every byte.
+/// Where it goes, taken as the change in that slope with the piece ablated. The pen's arithmetic -
+/// every displacement, the gap threshold and the range bound together - is 225 gates a byte. The
+/// glyph table lookup is 378. The text lockstep against the witness is 8 and the hint reads are
+/// 33: both are table reads and cost nothing. Carrying the state is 2.7 gates per field per byte,
+/// so all of `Scan` is about 120. The rest, which is most of the total, is the automaton's own
+/// dispatch - the mode comparisons and the byte predicates, each of which is a field equality with
+/// an inverse, and there are on the order of two hundred of them on every byte.
+///
+/// Two shapes that read as cheaper and are not, so the next lane does not try them. Shifting a pen
+/// coordinate into an unsigned window to trade the range bound's two signed compares for one costs
+/// 6 gates a byte more than the pair. Carrying the gap threshold beside the em costs 10 gates a
+/// byte more than recomputing it at the one comparison that wants it: a field of `Scan` is paid on
+/// every byte, and the multiplication it saves is paid on the same byte either way.
 ///
 /// So the two things to do, in order of what they return.
 ///
