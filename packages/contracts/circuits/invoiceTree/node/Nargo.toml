@@ -1,0 +1,9 @@
+[package]
+name = "invoice_node"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+invoice_claim = { path = "../libs/claim" }
+invoice_destination = { path = "../../libs/destination" }

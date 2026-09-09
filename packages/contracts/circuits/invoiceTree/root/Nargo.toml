@@ -1,0 +1,11 @@
+[package]
+name = "invoice_root"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+invoice_claim = { path = "../libs/claim" }
+invoice_destination = { path = "../../libs/destination" }
+poseidon = { tag = "v0.3.0", git = "https://github.com/noir-lang/poseidon" }
+zkemail = { path = "../../../contracts/libs/zkemail" }

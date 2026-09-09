@@ -1,0 +1,299 @@
+now = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[[candidates]]
+currency = 0
+emph = false
+label_biased = 0
+minor = 0
+offset = 0
+
+[dkim_witness]
+body_hash_index = 0
+expiry = 0
+signature = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[dkim_witness.dkim_field]
+index = 0
+length = 0
+
+[dkim_witness.from_domain]
+index = 0
+length = 0
+
+[dkim_witness.from_field]
+index = 0
+length = 0
+
+[dkim_witness.header]
+len = 0
+storage = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[dkim_witness.pubkey]
+modulus = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+redc = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[dkim_witness.sdid]
+index = 0
+length = 0
+
+[return]
+amount = 0
+currency = 0
+iban_hash = 0
+nullifier = 0
+payee_domain_hash = 0
+reference = 0
+signer_key_hash = 0
+
+[tree]
+back_halo_commit = 0
+body_digest = [0, 0]
+byte_len = 0
+cand_chain_in = 0
+cand_chain_out = 0
+cand_count = 0
+chunk_count = 0
+final_leaf_vk_hash = 0
+first_index = 0
+fwd_halo_commit = 0
+head_commit = 0
+is_final = false
+leaf_vk_hash = 0
+max_minor = 0
+node_vk_hash = 0
+ref_state_in = [0, 0, 0, 0, 0, 0, 0, 0]
+ref_state_out = [0, 0, 0, 0, 0, 0, 0, 0]
+sha_state_in = [0, 0, 0, 0, 0, 0, 0, 0]
+sha_state_out = [0, 0, 0, 0, 0, 0, 0, 0]
+start_offset = 0
+tail_commit = 0
+
+[tree.dest]
+account = 0
+account_split = false
+iban = 0
+iban_split = false
+sort = 0
+sort_split = false
+
+[tree_proof]
+proof = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+vkey = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+vkey_hash = 0
