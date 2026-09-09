@@ -26,3 +26,11 @@ export {
   type CodeTable,
 } from "./tables"
 export type { Block, BlockKind, CodeLengthToken, InflateTrace, Token } from "./trace"
+export {
+  CIRCUIT_BOUNDS,
+  inflateInputs,
+  proverToml,
+  TooLargeError,
+  type InflateBounds,
+  type InflateInputs,
+} from "./witness"
