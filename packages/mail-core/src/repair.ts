@@ -17,69 +17,109 @@ export interface Repair {
 }
 
 /**
- * A boundary nodemailer generated, which is how an inbound gateway that RE-SERIALISED the message
- * signs itself. Trustifi does this to some mail rather than appending to it, and the difference is
- * total: an appended footer can be stripped back off, but a rebuilt message has a fresh random
- * boundary, its own part ordering and its own line wrapping, so the octets the sender signed are
- * gone. There is nothing to reconstruct and no repair can help.
+ * Trustifi's scan footer, by the id of the div it hangs on.
  *
- * Worth detecting anyway, because "your gateway rebuilt this" and "someone altered this" are the
- * same body-hash failure and only one of them is about the message.
+ * Case-insensitive and keyed on the id alone: the visible sentence is per-tenant copy, and the id
+ * itself is spelled `trustifiTDfooter` in delivered mail even though the vendor documents it
+ * capitalised. Matching on the wording, or on the case, silently disables the repair — the whole
+ * message then reports as altered.
  */
-const NODEMAILER_BOUNDARY = /_NmP-[0-9a-f]{8,}-Part_\d/
+const FOOTER = /<div id="trustifitdfooter"/i
 
-/** True when an inbound gateway re-serialised the message, destroying the signed bytes. */
-export function wasRebuilt(body: string): boolean {
-  return NODEMAILER_BOUNDARY.test(body)
+/** The clearing breaks the footer is written behind. */
+const LEAD = '<br style="clear: both;">'
+
+/**
+ * Where the signed content ended, for each reading of the run of blank space above the footer.
+ *
+ * Whether that run is the sender's own template or the gateway's padding cannot be told from the
+ * bytes, so both are offered and `bh=` picks.
+ */
+function footerStrips(text: string): string[] {
+  const found = FOOTER.exec(text)
+  if (found === null || found.index <= 0) return []
+
+  let cut = found.index
+  for (;;) {
+    const before = text.slice(0, cut).replace(/[ \t]+$/, "")
+    if (!before.endsWith(LEAD)) break
+    cut = before.length - LEAD.length
+  }
+
+  const head = text.slice(0, cut)
+  const collapsed = head.replace(/\n[\r\n \t]*$/, "\n")
+  return collapsed === head ? [head] : [head, collapsed]
 }
-
-/** The Trustifi footer, appended verbatim to the HTML part. Measured identical across 21 messages. */
-const TRUSTIFI = '<br style="clear: both;"> <br style="clear: both;"> <div id="trustifiTDFooter"'
 
 /** Candidate reconstructions, cheapest first. The caller keeps whichever one hashes correctly. */
 export function repairCandidates(body: string): Repair[] {
   const out: Repair[] = [{ name: "none", body }]
 
-  // The footer sitting in the body as sent. Only reachable when the part is 7bit, 8bit or
-  // quoted-printable; the base64 case below has to decode first. Both are common, and a repair that
-  // only knew the encoded one reported "the message was altered" for the other.
-  const plain = body.indexOf(TRUSTIFI)
-  if (plain > 0) out.push({ name: "trustifi-footer-plain", body: body.slice(0, plain) })
-
-  // Line scan rather than a regex: a nested-quantifier pattern over a multi-hundred-KB base64
-  // block recurses deeply enough to exhaust the stack.
-  const isB64 = (l: string) => l.length >= 40 && /^[A-Za-z0-9+/=]+$/.test(l)
-  const lines = body.split("\n")
-  let run: string[] = []
-  const blocks: string[] = []
-  for (const line of lines) {
-    const l = line.endsWith("\r") ? line.slice(0, -1) : line
-    if (isB64(l)) run.push(l)
-    else {
-      if (run.length > 1) blocks.push(run.join("\n"))
-      run = []
-    }
+  // The footer sitting in the body as sent, in a 7bit, 8bit or quoted-printable part. Whatever
+  // follows it — the next MIME boundary, an epilogue — is the sender's and survives the cut.
+  for (const [i, head] of footerStrips(body).entries()) {
+    const rest = body.slice(head.length)
+    const boundary = rest.search(/\r?\n--/)
+    out.push({ name: named("trustifi-footer-plain", i), body: head + rest.slice(Math.max(boundary, 0)) })
   }
-  if (run.length > 1) blocks.push(run.join("\n"))
 
-  for (const joined of blocks) {
-    const bytes = decodeBase64(joined.replace(/[^A-Za-z0-9+/=]/g, ""))
+  for (const block of base64Blocks(body)) {
+    const bytes = decodeBase64(block.replace(/[^A-Za-z0-9+/=]/g, ""))
     if (bytes === null) continue
-    const decoded = bytesToBinary(bytes)
-    const at = decoded.indexOf(TRUSTIFI)
-    if (at < 0) continue
-    const width = joined.split("\n")[0].length
-    const re = encodeBase64(binaryToBytes(decoded.slice(0, at)))
-    const wrapped: string[] = []
-    for (let i = 0; i < re.length; i += width) wrapped.push(re.slice(i, i + width))
+    const width = block.split("\n")[0]!.length
     // Reproduce the delivered line terminator so the reconstruction is byte-comparable.
     const nl = body.includes("\r\n") ? "\r\n" : "\n"
-    out.push({
-      name: "trustifi-footer",
-      body: body.replace(joined.split("\n").join(nl), wrapped.join(nl)),
-    })
+    const delivered = block.split("\n").join(nl)
+
+    for (const [i, head] of footerStrips(bytesToBinary(bytes)).entries()) {
+      const re = encodeBase64(binaryToBytes(head))
+      const wrapped: string[] = []
+      for (let at = 0; at < re.length; at += width) wrapped.push(re.slice(at, at + width))
+      out.push({ name: named("trustifi-footer", i), body: body.replace(delivered, wrapped.join(nl)) })
+    }
   }
   return out
+}
+
+const named = (base: string, index: number): string => (index === 0 ? base : `${base}-collapsed`)
+
+const B64 = /^[A-Za-z0-9+/=]+$/
+
+/**
+ * Runs of base64 that make up one encoded part.
+ *
+ * Line scan rather than a regex: a nested-quantifier pattern over a multi-hundred-KB base64 block
+ * recurses deeply enough to exhaust the stack. A block is lines of one width, optionally closed by
+ * a shorter one — base64 pads the last line only, and dropping that line leaves the tail of a
+ * stripped footer behind in the reconstruction.
+ */
+function base64Blocks(body: string): string[] {
+  const blocks: string[] = []
+  let run: string[] = []
+  const flush = () => {
+    if (run.length > 1) blocks.push(run.join("\n"))
+    run = []
+  }
+
+  for (const line of body.split("\n")) {
+    const l = line.endsWith("\r") ? line.slice(0, -1) : line
+    if (l.length === 0 || !B64.test(l)) {
+      flush()
+      continue
+    }
+    // A block opens only on a full-width line; a lone short token is not an encoded part.
+    if (run.length === 0) {
+      if (l.length >= 40) run.push(l)
+      continue
+    }
+    if (l.length === run[0]!.length) run.push(l)
+    else if (l.length < run[0]!.length) {
+      run.push(l)
+      flush()
+    } else flush()
+  }
+  flush()
+  return blocks
 }
 
 /**

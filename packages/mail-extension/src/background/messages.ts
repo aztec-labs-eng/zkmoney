@@ -66,8 +66,6 @@ export interface MessageVerdict {
    * storage and sent to no server — this is the reader's own mail, in their own browser.
    */
   raw: { bytes: number; crlf: boolean; text: string; truncated: boolean } | null
-  /** An inbound gateway re-serialised the message, so the signed octets no longer exist. */
-  rebuilt: boolean
   /**
    * Every step and what it found, for reading in the card.
    *

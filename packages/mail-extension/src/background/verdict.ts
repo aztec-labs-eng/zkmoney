@@ -7,13 +7,7 @@
  * card's whole job is to say what the supplier signed.
  */
 
-import {
-  isVerifiedSender,
-  payoutInBody,
-  split,
-  verifyMessage,
-  wasRebuilt,
-} from "@obsidion/mail-core"
+import { isVerifiedSender, payoutInBody, split, verifyMessage } from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
 import { extractInvoice } from "../invoice/extract"
@@ -42,7 +36,6 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     outcome: verification.outcome,
     repair: verification.repair ?? null,
     raw: aligned && verification.signedBody ? null : rawOf(raw),
-    rebuilt: rebuiltBy(raw),
     log: trace(raw, verification),
     amount: null,
     reference: null,
@@ -81,11 +74,6 @@ function rawOf(raw: Uint8Array): MessageVerdict["raw"] {
   }
 }
 
-const rebuiltBy = (raw: Uint8Array): boolean => {
-  const message = split(raw)
-  return message ? wasRebuilt(message.body) : false
-}
-
 /** Every step, in the order it ran, short enough to read at a glance. */
 function trace(raw: Uint8Array, v: Awaited<ReturnType<typeof verifyMessage>>): string[] {
   const message = split(raw)
@@ -95,9 +83,6 @@ function trace(raw: Uint8Array, v: Awaited<ReturnType<typeof verifyMessage>>): s
     `from ${v.fromAddress ?? "?"} (${v.fromDomain ?? "no domain"})`,
     `${v.signatures.length} DKIM-Signature header${v.signatures.length === 1 ? "" : "s"}`,
   ]
-  if (message && wasRebuilt(message.body)) {
-    out.push("! a gateway re-serialised this message: nodemailer boundary in the body")
-  }
   for (const [i, s] of v.signatures.entries()) {
     out.push(
       `[${i}] d=${s.signingDomain ?? "?"} s=${s.selector ?? "?"} a=${s.algorithm ?? "?"}`,

@@ -78,18 +78,6 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
     card.dataset.state = said?.state ?? "unsigned"
     // An unrecognised gateway and a forgery both fail the hash, and only one is alarming. Say which
     // this looks like rather than leaving the reader to assume the worse one.
-    if (verdict.rebuilt) {
-      card.dataset.state = "aged"
-      card.appendChild(
-        line(
-          "Your mail gateway rebuilt this message",
-          "It was re-serialised on the way in — a nodemailer boundary is in the body — so the exact bytes the sender signed no longer exist and no signature can be checked against them. Nothing here suggests the message was altered by anyone else.",
-        ),
-      )
-      card.appendChild(debugDetails(verdict))
-      return
-    }
-
     const detail =
       verdict.outcome === "hash-mismatch" && !verdict.repair
         ? `${
