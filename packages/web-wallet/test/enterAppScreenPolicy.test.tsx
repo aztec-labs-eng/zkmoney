@@ -61,8 +61,24 @@ vi.mock("../src/lib/analytics", () => ({
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
+// The sign-in cancel sits on this body and is handed the exit as the function itself.
 vi.mock("../src/features/onboarding/OnboardingCard", () => ({
-  OnboardingSpinnerBody: ({ label }: { label: string }) => <div>{label}</div>,
+  OnboardingSpinnerBody: ({
+    label,
+    cancelLabel,
+    onCancel,
+  }: {
+    label: string
+    cancelLabel?: string
+    onCancel?: () => void
+  }) => (
+    <div>
+      {label}
+      <button data-testid="spinner-cancel" onClick={onCancel}>
+        {cancelLabel}
+      </button>
+    </div>
+  ),
 }))
 // The chooser action lives on this modal, so the stand-in exposes it rather than rendering nothing.
 vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
@@ -353,6 +369,17 @@ describe("EnterAppScreen refusals", () => {
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(refused()).toBeNull()
     expect(navigatedToClaim()).toBe(true)
+  })
+
+  it("cancelling the sign-in lands on /claim itself, with no event in the path", async () => {
+    // Held open, so the screen sits on the step that owns the cancel.
+    h.enterWithPasskey.mockImplementationOnce(() => new Promise(() => {}))
+    await render()
+    await act(async () => byTestId("spinner-cancel")!.click())
+    await flush()
+    // React hands the click event to a bare handler; an exit that took it as a search string
+    // would navigate to "/claim[object Object]".
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
   })
 })
 

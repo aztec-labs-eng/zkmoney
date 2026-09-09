@@ -79,8 +79,11 @@ export function EnterAppScreen() {
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
 
-  const toClaim = (search = "") =>
+  const claimRoute = (search: string) =>
     navigate(`/claim${search}`, { replace: true, ...(next ? { state: { next } } : {}) })
+  // Zero-argument on purpose: it is handed straight to click handlers, which would otherwise pass
+  // the event as the search string.
+  const toClaim = () => claimRoute("")
 
   // The waitlist reports a position when it has one, and the wording only names it then.
   const queuedMessage = (position: number | null) =>
@@ -244,7 +247,7 @@ export function EnterAppScreen() {
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-invite-pill"
                 data-testid="enter-cancel"
-                onClick={() => toClaim(resuming ? "?resume=1" : "")}
+                onClick={() => claimRoute(resuming ? "?resume=1" : "")}
               >
                 {resuming ? "Continue signing up" : "Cancel sign-in"}
               </button>
