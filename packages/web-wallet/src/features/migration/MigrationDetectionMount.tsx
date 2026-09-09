@@ -13,6 +13,7 @@ import { Modal } from "../../ui/Modal"
  * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
  */
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import {
   checkSpentViaPaylinkService,
   useAccountContext,
@@ -22,11 +23,28 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { IntraRollupMigrationError, PaylinkService } from "@obsidion/sdk"
+import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
+
+export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
+
+function useProfileRepoint(): boolean {
+  const booted = getConfig().oxideProfile.portal.toLowerCase()
+  const { data } = useQuery({
+    queryKey: ["profile-portal", booted],
+    queryFn: () => fetchLiveProfilePortal(),
+    initialData: booted,
+    staleTime: PROFILE_REPOINT_POLL_MS,
+    refetchInterval: PROFILE_REPOINT_POLL_MS,
+    refetchOnWindowFocus: true,
+    retry: false,
+  })
+  return data.toLowerCase() !== booted
+}
 
 function lockedUntilLabel(rows: HistoricResidualSummary["lockedPaylinks"]): string {
   const latest = Math.max(...rows.map((r) => r.untilClaimable ?? 0))
@@ -46,6 +64,8 @@ export function MigrationDetectionMount() {
   const [refreshing, setRefreshing] = useState(false)
   const [phase, setPhase] = useState("")
   const [scanRevision, setScanRevision] = useState(0)
+  const repointed = useProfileRepoint()
+  const [repointDismissed, setRepointDismissed] = useState(false)
 
   const checkSpent = useMemo(
     () =>
@@ -137,6 +157,27 @@ export function MigrationDetectionMount() {
     } finally {
       setMigrating(false)
     }
+  }
+
+  if (repointed && !repointDismissed) {
+    return (
+      <div className="ww-modal-overlay" onClick={() => setRepointDismissed(true)}>
+        <div
+          className="ww-modal"
+          data-testid="migration-repoint-modal"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h2>New deployment</h2>
+          <p>A new deployment is live. Reload to migrate your funds.</p>
+          <button type="button" onClick={() => setRepointDismissed(true)}>
+            Later
+          </button>
+          <button type="button" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
+      </div>
+    )
   }
 
   if (dismissed || residuals.length === 0) return null

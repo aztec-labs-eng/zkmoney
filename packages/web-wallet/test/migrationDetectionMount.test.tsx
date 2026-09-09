@@ -1,11 +1,15 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "../src/features/migration/historicResiduals"
+
+const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 
 const h = vi.hoisted(() => ({
   probe: vi.fn(),
   reconcile: vi.fn(),
+  live: vi.fn(),
   aztec: { obsidionWallet: {} },
   account: { obsidionAccount: {} },
   asset: { current: { tokenService: undefined as unknown, loadAssets: async () => {} } },
@@ -24,6 +28,10 @@ vi.mock("@obsidion/sdk", () => ({
   IntraRollupMigrationError: class extends Error {},
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ oxideProfile: { portal: "0x" + "AA".repeat(20) } }),
+  fetchLiveProfilePortal: h.live,
+}))
 vi.mock("../src/features/migration/probeAccountResiduals", () => ({
   probeAccountResiduals: h.probe,
   reconcilePendingPaylinks: h.reconcile,
@@ -32,7 +40,7 @@ vi.mock("../src/features/migration/runIntraRollupMigration", () => ({
   runIntraRollupMigration: vi.fn(),
 }))
 
-const { MigrationDetectionMount } = await import(
+const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
   "../src/features/migration/MigrationDetectionMount"
 )
 
@@ -50,12 +58,16 @@ const incomplete: HistoricResidualSummary = {
 
 let container: HTMLDivElement
 let root: Root
+let client: QueryClient
 
 beforeEach(() => {
+  vi.useFakeTimers()
   vi.clearAllMocks()
   h.probe.mockResolvedValue(null)
   h.reconcile.mockResolvedValue(undefined)
+  h.live.mockResolvedValue(BOOTED_PORTAL.toLowerCase())
   h.asset.current = { tokenService: undefined, loadAssets: async () => {} }
+  client = new QueryClient()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -63,14 +75,29 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount())
+  client.clear()
   container.remove()
+  vi.useRealTimers()
 })
 
 async function render() {
   await act(async () => {
-    root.render(<MigrationDetectionMount />)
+    root.render(
+      <QueryClientProvider client={client}>
+        <MigrationDetectionMount />
+      </QueryClientProvider>,
+    )
   })
 }
+
+async function poll() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PROFILE_REPOINT_POLL_MS)
+    await vi.advanceTimersByTimeAsync(50)
+  })
+}
+
+const repointModal = () => container.querySelector('[data-testid="migration-repoint-modal"]')
 
 const withTokenService = () => {
   h.asset.current = { tokenService: {}, loadAssets: async () => {} }
@@ -169,5 +196,49 @@ describe("MigrationDetectionMount — one L1 scan per mount", () => {
       retryButton()!.click()
     })
     expect(h.reconcile).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("MigrationDetectionMount — profile repoint", () => {
+  it("does not poll at mount and shows nothing while the live portal matches, case aside", async () => {
+    await render()
+    expect(h.live).not.toHaveBeenCalled()
+    await poll()
+    await poll()
+    expect(h.live).toHaveBeenCalledTimes(2)
+    expect(repointModal()).toBeNull()
+  })
+
+  it("prompts to reload on the first successful poll that pins another portal", async () => {
+    h.live.mockResolvedValueOnce(BOOTED_PORTAL).mockResolvedValue("0x" + "bb".repeat(20))
+    await render()
+    await poll()
+    expect(repointModal()).toBeNull()
+    await poll()
+    expect(repointModal()?.textContent).toContain("Reload")
+  })
+
+  it("never prompts on a document the boot policy rejects, and prompts on the next good poll", async () => {
+    h.live.mockRejectedValueOnce(new Error('identifies as "other"'))
+    h.live.mockRejectedValueOnce(new Error('identifies as "other"'))
+    h.live.mockResolvedValue("0x" + "bb".repeat(20))
+    await render()
+    await poll()
+    await poll()
+    expect(h.live).toHaveBeenCalledTimes(2)
+    expect(repointModal()).toBeNull()
+    await poll()
+    expect(repointModal()?.textContent).toContain("Reload")
+  })
+
+  it("Later hides the prompt for the session", async () => {
+    h.live.mockResolvedValue("0x" + "bb".repeat(20))
+    await render()
+    await poll()
+    const later = [...container.querySelectorAll("button")].find((b) => b.textContent === "Later")
+    await act(async () => {
+      later!.click()
+    })
+    expect(repointModal()).toBeNull()
   })
 })
