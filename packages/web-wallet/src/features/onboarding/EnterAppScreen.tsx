@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { failureCode, fireEvent } from "../../lib/analytics"
+import { NoWalletForPasskeyError, isPasskeyPolicyError } from "../../platform/auth/passkeyErrors"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"
@@ -19,8 +22,10 @@ import { InvitationStep } from "./steps/InvitationStep"
  * Returning user (/enter): the native passkey prompt opens as soon as the wallet is ready — no
  * page of its own. The assertion re-derives the account and the claim is found on the L1
  * Registry; when no claim link supplied the tag, the invitation page asks for the handle
- * again, only to NAME the claim (the chain stores its hash). A cancelled or failed prompt,
- * or a passkey with no claim, returns to /claim.
+ * again, only to NAME the claim (the chain stores its hash). A cancelled prompt returns to
+ * /claim. A refusal from the passkey policy (wrong device, device-bound key, no wallet found for
+ * the key) stays here with the reason and a retry, and so does any other failure (an anchor that
+ * could not answer, a record mismatch): none of those is a reason to create an account.
  */
 export function EnterAppScreen() {
   const navigate = useNavigate()
@@ -45,6 +50,13 @@ export function EnterAppScreen() {
     }
   })
   const [error, setError] = useState<string>()
+  // `reason` is the error's stable name (`"error"` for anything the policy did not raise).
+  const [refusal, setRefusal] = useState<{ reason: string; message: string }>()
+  // A refusal is not an error to report, but it is a failed entry for the funnel.
+  const refuse = (e: Error) => {
+    fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+    setRefusal({ reason: e.name, message: e.message })
+  }
   const { busy, run } = useAsyncAction()
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
@@ -70,6 +82,7 @@ export function EnterAppScreen() {
 
   const enter = () => {
     let settled = false
+    setRefusal(undefined)
     void run(async () => {
       let result
       try {
@@ -78,11 +91,23 @@ export function EnterAppScreen() {
         // User dismissed the native prompt — back to /claim without an error toast.
         if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError"))
           return
+        settled = true
+        if (isPasskeyPolicyError(e)) {
+          refuse(e)
+          return
+        }
+        // Reported, but the user stays: /claim would mint a second account for someone who has one.
+        setRefusal({
+          reason: "error",
+          message: "Couldn't check this passkey against the network. Try again.",
+        })
         throw e
       }
       settled = true
       if (result.entered) {
         finish(result.account, { handle: result.handle, address: result.address })
+      } else if (result.reason === "unknown") {
+        refuse(new NoWalletForPasskeyError())
       } else if (result.reason === "confirm") {
         claimRef.current = result.claim
         accountRef.current = result.account
@@ -122,6 +147,31 @@ export function EnterAppScreen() {
     }
   }
 
+  if (refusal && !confirming) {
+    return (
+      <InvitationChrome>
+        <div className="ww-invite-spinner" data-testid="enter-refused" data-reason={refusal.reason}>
+          <p role="alert" className="ww-paylink-summary__caption">
+            {refusal.message}
+          </p>
+          <PrimaryGradientButton
+            title="Try again"
+            testId="enter-retry"
+            isLoading={busy}
+            onClick={enter}
+          />
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-invite-pill"
+            data-testid="enter-cancel"
+            onClick={toClaim}
+          >
+            Cancel sign-in
+          </button>
+        </div>
+      </InvitationChrome>
+    )
+  }
   if (!confirming) {
     return (
       <InvitationChrome>

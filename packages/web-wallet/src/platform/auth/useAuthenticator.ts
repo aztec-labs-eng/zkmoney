@@ -13,6 +13,9 @@ export function getAuthService(): WebAlphaAuthService {
       storage: webStorage,
       rpId: config.rpId,
       rpName: config.rpName,
+      // The e2e build drives Chromium's virtual authenticators, which the hybrid hint can steer
+      // the sheet away from; nothing else sets this.
+      laptopHints: import.meta.env.VITE_E2E_SUPPRESS_PASSKEY_HINTS === "true" ? null : undefined,
     })
   }
   return singleton

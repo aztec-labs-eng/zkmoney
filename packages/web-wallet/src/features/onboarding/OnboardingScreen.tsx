@@ -32,8 +32,10 @@ import {
   buildRetrySignDeps,
   claimTag,
   collectOnboardingKeys,
+  adoptHandoff,
   getClaimStatus,
   PasskeyMismatchError,
+  resolveHandoff,
   reusePasskeyAccount,
   type ClaimTagOutcome,
   type OnboardingKeys,
@@ -149,6 +151,8 @@ export function OnboardingScreen({
   const passkeyHints = {
     credentialId: params.get("cred") ?? undefined,
     pubkeyHex: params.get("pk") ?? undefined,
+    expectedL2Address: params.get("l2") ?? undefined,
+    policyVersion: params.get("pv") ?? undefined,
   }
   const navigate = useNavigate()
   const config = getConfig()
@@ -183,6 +187,14 @@ export function OnboardingScreen({
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
   const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim">("passkey")
+  // A hand-off past its point of no return: the account is being adopted and storage is about to
+  // switch, so Cancel is withdrawn until it lands. The ref is what the handlers read.
+  const [adopting, setAdopting] = useState(false)
+  const adoptingRef = useRef(false)
+  const markAdopting = (value: boolean) => {
+    adoptingRef.current = value
+    setAdopting(value)
+  }
   const [modalError, setModalError] = useState<string>()
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
@@ -340,7 +352,7 @@ export function OnboardingScreen({
    * claim drops to ClaimTagModal so it can be retried independently.
    */
   const acquireAndClaim = async (
-    acquire: () => Promise<OnboardingKeys>,
+    acquire: (gen: number) => Promise<OnboardingKeys>,
     mode: "create" | "enter",
   ) => {
     setModalError(undefined)
@@ -353,7 +365,7 @@ export function OnboardingScreen({
     setModalBusy(true)
     try {
       const elapsed = lapTimer()
-      const keys = await acquire()
+      const keys = await acquire(gen)
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
@@ -418,11 +430,32 @@ export function OnboardingScreen({
       setCreateBusyPhase("claim")
       return mockAdvance("allset")
     }
-    return acquireAndClaim(async () => {
+    return acquireAndClaim(async (gen) => {
       if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-      const keys = await reusePasskeyAccount(obsidionWallet, undefined, passkeyHints)
-      setObsidionAccount(keys.account)
-      return keys
+      const resolved = await resolveHandoff(obsidionWallet, config, passkeyHints)
+      // Cancelled while the prompt was up: the ceremony cannot be aborted, but its result can be
+      // dropped. Nothing is written yet, so the next click simply asks again. Past this point
+      // Cancel is withdrawn: adoption runs to the end or fails on its own.
+      if (gen !== opGen.current) throw new Error("hand-off cancelled")
+      markAdopting(true)
+      try {
+        const keys = await adoptHandoff(obsidionWallet, resolved, async () => {
+          // The hand-off's passkey and tag own this origin from here: a different prior identity
+          // is signed out (the passkey survives; /enter recovers it) and an in-flight record for
+          // another tag that holds no deposit is abandoned. Runs while storage still points at the
+          // previous account, so its records are closed where they live.
+          const identity = loadWalletIdentity()
+          if (identity !== null && identity.handle !== routeHandle) clearWalletIdentity()
+          const open = getPendingStore().current()
+          if (open && open.tag !== routeHandle && !hasCustody(open)) {
+            await abandonPendingRegistration()
+          }
+        })
+        setObsidionAccount(keys.account)
+        return keys
+      } finally {
+        markAdopting(false)
+      }
     }, "enter")
   }
 
@@ -520,33 +553,6 @@ export function OnboardingScreen({
   // gate only when they chose to enter first (registration-fee.md Campaign: Free names).
   const depositIntentRef = useRef(true)
 
-  // The hand-off's passkey and tag win over whatever this origin holds: a different local
-  // identity or root passkey is signed out (the passkey itself survives; /enter recovers it), and
-  // an in-flight record for another tag that holds no deposit is abandoned so nothing pins it.
-  useEffect(() => {
-    if (!passkeyEntry || !routeHandle || mock) return
-    void (async () => {
-      const auth = getAuthService()
-      const root = await auth?.rootCredentialId?.()
-      const identity = loadWalletIdentity()
-      const otherPasskey =
-        passkeyHints.credentialId !== undefined &&
-        root !== undefined &&
-        root !== passkeyHints.credentialId
-      const otherIdentity = identity !== null && identity.handle !== routeHandle
-      if (otherPasskey || otherIdentity) {
-        auth?.clear?.()
-        clearWalletIdentity()
-      }
-      const open = getPendingStore().current()
-      if (open && open.tag !== routeHandle && !hasCustody(open)) {
-        await abandonPendingRegistration()
-      }
-    })()
-    // Mount only: the hand-off is read once, like the rest of the URL.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   /**
    * Terms accepted: the passkey ceremony runs right away (assert the campaign's existing passkey,
    * or create one), then the claim, then the address. One prompt, no explainer in between; the
@@ -635,6 +641,7 @@ export function OnboardingScreen({
   }
 
   const cancelModalOp = () => {
+    if (adoptingRef.current) return
     opGen.current++
     setModalBusy(false)
     setCreateBusyPhase("passkey")
@@ -1198,14 +1205,16 @@ export function OnboardingScreen({
             termsBusy ? (
               <OnboardingSpinnerBody
                 label={
-                  createBusyPhase === "claim"
+                  adopting
+                    ? "Finishing sign-in..."
+                    : createBusyPhase === "claim"
                     ? "Preparing deposit address..."
                     : passkeyEntry
                     ? "Confirming with your passkey..."
                     : "Creating your passkey..."
                 }
                 cancelLabel="Cancel"
-                onCancel={cancelModalOp}
+                onCancel={adopting ? undefined : cancelModalOp}
               />
             ) : (
               <div className="ww-deposit-actions">
