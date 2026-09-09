@@ -37,11 +37,11 @@ export function documentCurrency(body: string): string | null {
 
 const MARK: Record<string, string> = {
   "\xa3": "GBP",
-  $: "USD",
+  "$": "USD",
   "\u20ac": "EUR",
-  GBP: "GBP",
-  USD: "USD",
-  EUR: "EUR",
+  "GBP": "GBP",
+  "USD": "USD",
+  "EUR": "EUR",
 }
 
 /**
@@ -54,9 +54,15 @@ const MARK: Record<string, string> = {
  * Nothing numeric may touch either end. That guard is what keeps a date out: `02.08.2026` offers
  * `02.08`, and the `.2` behind it refuses the match. It is the same guard that stops a digit
  * inside a longer number starting one of its own.
+ *
+ * The digit and group counts are the circuit's, so a run this reads is a run it can parse. A
+ * longer one is no figure on either side rather than a figure here and an unprovable body there.
  */
+export const MAX_WHOLE_DIGITS = 9
+export const MAX_GROUPS = 2
+
 const FIGURE =
-  /(?<!\d)(?<!\d[.,])(?:\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,3}(?:\.\d{3})+,\d{2}|\d+[.,]\d{2})(?![.,]?\d)/g
+  /(?<!\d)(?<!\d[.,])(?:\d{1,3}(?:,\d{3}){1,2}\.\d{2}|\d{1,3}(?:\.\d{3}){1,2},\d{2}|\d{1,9}[.,]\d{2})(?![.,]?\d)/g
 
 const minorUnits = (figure: string): bigint => {
   const point = Math.max(figure.lastIndexOf("."), figure.lastIndexOf(","))
@@ -80,7 +86,7 @@ export interface Candidate {
  */
 export function candidates(body: string): Candidate[] {
   const currency = documentCurrency(body)
-  if (!currency) return []
+  if (currency === null) return []
   return [...body.matchAll(FIGURE)].map((m) => ({
     offset: m.index,
     cents: minorUnits(m[0]),

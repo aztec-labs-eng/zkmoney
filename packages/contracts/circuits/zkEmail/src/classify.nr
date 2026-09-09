@@ -38,9 +38,9 @@ pub global EMPH_WINDOW: u32 = 120;
 pub global REPEATS_CAP: u32 = 4;
 
 /// Score weights in hundredths, in feature order: repeats, label, isMax, pairSum, allSum, emph.
-/// The TypeScript reference holds 1.6, 1.4, 1.2, 2.0, 0.6, 0.5. Magnitudes only — the sign of a
+/// Magnitudes only — the sign of a
 /// feature lives in the feature, which is why `label` is the one that can go negative.
-pub global WEIGHTS: [u32; 6] = [160, 140, 120, 200, 60, 50];
+pub global WEIGHTS: [u32; 6] = [160, 140, 120, 400, 60, 50];
 
 /// Bytes ahead of a figure the label scan actually reads.
 ///
@@ -55,13 +55,13 @@ global LABEL_SPAN: u32 = if LABEL_GAP + LABEL_MAX_LEN < LABEL_WINDOW {
 /// First window index the emphasis test may match at.
 global EMPH_START: u32 = LABEL_SPAN - EMPH_WINDOW;
 
-global NUM_LABELS: u32 = 17;
+global NUM_LABELS: u32 = 26;
 
 /// Label lengths, weights and packed bytes, in the reference's order. Order decides ties among
 /// labels ending at the same byte: the reference keeps the first of the longest, so
 /// "total amount due" (+3) wins over the equally long "total before tax" (-2).
-global LABEL_LEN: [u32; NUM_LABELS] = [16, 20, 11, 10, 9, 14, 11, 16, 15, 9, 8, 9, 9, 3, 3, 5, 6];
-global LABEL_WEIGHT: [i32; NUM_LABELS] = [3, 3, 3, 3, 3, 3, 3, -2, -2, -3, -2, -2, -2, -3, -3, 2, 1];
+global LABEL_LEN: [u32; NUM_LABELS] = [16, 20, 11, 10, 9, 14, 11, 16, 15, 9, 8, 9, 9, 3, 3, 5, 6, 15, 12, 13, 12, 6, 6, 5, 5, 4];
+global LABEL_WEIGHT: [i32; NUM_LABELS] = [3, 3, 3, 3, 3, 3, 3, -2, -2, -3, -2, -2, -2, -3, -3, 2, 1, 3, 3, -2, -3, 2, 2, -2, 2, -3];
 global LABEL_PACKED: [Field; NUM_LABELS] = [
     pack_str("total amount due"),
     pack_str("total amount payable"),
@@ -80,6 +80,15 @@ global LABEL_PACKED: [Field; NUM_LABELS] = [
     pack_str("tax"),
     pack_str("total"),
     pack_str("amount"),
+    pack_str("rechnungsbetrag"),
+    pack_str("gesamtbetrag"),
+    pack_str("zwischensumme"),
+    pack_str("umsatzsteuer"),
+    pack_str("gesamt"),
+    pack_str("brutto"),
+    pack_str("netto"),
+    pack_str("summe"),
+    pack_str("mwst"),
 ];
 
 /// Most integer digits a figure may carry, and the most `,ddd` groups behind a 1-3 digit head.

@@ -18,11 +18,14 @@ import {
   classify,
   decimal,
   decimalScore,
+  documentCurrency,
   EMPH_WINDOW,
   features,
   LABEL_GAP,
   LABEL_WINDOW,
   LABELS,
+  MAX_GROUPS,
+  MAX_WHOLE_DIGITS,
   MIN_MARGIN,
   reference,
   REPEATS_CAP,
@@ -99,11 +102,10 @@ describe("scoring in the circuit's units", () => {
     for (const f of vectors) expect(Number.isInteger(score(f))).toBe(true)
   })
 
-  // The weights admit exact relations, pairSum being a label step plus allSum among them, so the
-  // same score is reached by different vectors. Under decimal weights those groups split into
+  // The weights admit exact relations, so the same score is reached by different vectors. Under decimal weights those groups split into
   // values an epsilon apart and the sort settles them by rounding error instead of by offset.
   it("ties where decimal weights would have separated by an epsilon", () => {
-    const decimals = { repeats: 1.6, label: 1.4, isMax: 1.2, pairSum: 2.0, allSum: 0.6, emph: 0.5 }
+    const decimals = { repeats: 1.6, label: 1.4, isMax: 1.2, pairSum: 4.0, allSum: 0.6, emph: 0.5 }
     const keys = Object.keys(WEIGHTS) as (keyof Features)[]
     const asDecimal = (f: Features) => keys.reduce((s, k) => s + decimals[k] * f[k], 0)
 
@@ -111,8 +113,8 @@ describe("scoring in the circuit's units", () => {
     for (const f of vectors) groups.set(score(f), [...(groups.get(score(f)) ?? []), f])
     const split = [...groups.values()].filter((g) => new Set(g.map(asDecimal)).size > 1)
 
-    expect(groups.size).toBe(152)
-    expect(split.length).toBe(90)
+    expect(groups.size).toBe(172)
+    expect(split.length).toBe(80)
   })
 })
 
@@ -139,9 +141,9 @@ describe("agreeing with the circuit's argmax", () => {
 
   it("reads the same three figures the circuit's scan admits", () => {
     expect(found.map((c) => [c.offset, decimal(c.cents)])).toEqual([
-      [32, "40.00"],
-      [210, "100.00"],
-      [255, "100.00"],
+      [33, "40.00"],
+      [211, "100.00"],
+      [256, "100.00"],
     ])
     expect(scores).toEqual([580, 580, 580])
   })
@@ -152,7 +154,7 @@ describe("agreeing with the circuit's argmax", () => {
 
   // The regression itself: decimal weights pick the other amount off the same feature vectors.
   it("would have picked the other amount under decimal weights", () => {
-    const decimals = { repeats: 1.6, label: 1.4, isMax: 1.2, pairSum: 2.0, allSum: 0.6, emph: 0.5 }
+    const decimals = { repeats: 1.6, label: 1.4, isMax: 1.2, pairSum: 4.0, allSum: 0.6, emph: 0.5 }
     const keys = Object.keys(WEIGHTS) as (keyof Features)[]
     const ranked = found
       .map((c, i) => {
@@ -172,18 +174,59 @@ describe("agreeing with the circuit's argmax", () => {
   })
 })
 
+describe("the currency the body is written in", () => {
+  it("takes the one currency the body names, as a symbol or as a code", () => {
+    expect(documentCurrency("Total 49.99 EUR")).toBe("EUR")
+    expect(documentCurrency("Unit Price € Amount €")).toBe("EUR")
+  })
+
+  // Two currencies make every sum below meaningless, so the body yields nothing rather than a set
+  // that adds pounds to dollars.
+  it("names none when the body names two, and then there are no figures", () => {
+    expect(documentCurrency("£10.00 or $12.00")).toBeNull()
+    expect(candidates("£10.00 or $12.00")).toEqual([])
+  })
+
+  it("names none when the body names none", () => {
+    expect(documentCurrency("Total 10.00")).toBeNull()
+    expect(candidates("Total 10.00")).toEqual([])
+  })
+})
+
 describe("finding the figures", () => {
-  it("takes a leading symbol or a trailing code", () => {
-    const found = candidates("Total £1,234.56, or 99.00 EUR, or $7.05")
-    expect(found.map((c) => [c.currency, decimal(c.cents)])).toEqual([
-      ["GBP", "1234.56"],
-      ["EUR", "99.00"],
-      ["USD", "7.05"],
+  // The totals block of a real invoice is bare: the currency is stated once, in a column heading
+  // or against the amount due, and the figures the invoice adds up sit under it unmarked.
+  it("reads a figure carrying no mark of its own", () => {
+    const body = "Amount due £2,231.46\nSubtotal 1,859.55\nTotal VAT 371.91\nTotal 2,231.46"
+    expect(candidates(body).map((c) => [c.currency, decimal(c.cents)])).toEqual([
+      ["GBP", "2231.46"],
+      ["GBP", "1859.55"],
+      ["GBP", "371.91"],
+      ["GBP", "2231.46"],
     ])
   })
 
-  it("reads a comma decimal separator", () => {
+  it("reads both grouping conventions", () => {
+    expect(decimal(candidates("Total £1,234.56")[0]!.cents)).toBe("1234.56")
+    expect(decimal(candidates("Summe 1.234,56 EUR")[0]!.cents)).toBe("1234.56")
     expect(decimal(candidates("Total €49,90")[0]!.cents)).toBe("49.90")
+  })
+
+  it("takes no figure out of a date", () => {
+    expect(candidates("Rechnung € vom 02.08.2026 bis 01.09.2026")).toEqual([])
+  })
+
+  it("does not start a figure inside a longer number", () => {
+    expect(candidates("Total € 1.234.567,89").map((c) => decimal(c.cents))).toEqual(["1234567.89"])
+  })
+
+  // A run the circuit cannot parse is no figure on either side, rather than a figure here and a
+  // body it has no witness for there.
+  it("reads no more digits or groups than the circuit does", () => {
+    expect(candidates(`Total € ${"1".repeat(MAX_WHOLE_DIGITS)}.00`)).toHaveLength(1)
+    expect(candidates(`Total € ${"1".repeat(MAX_WHOLE_DIGITS + 1)}.00`)).toEqual([])
+    expect(candidates(`Total € 1${".234".repeat(MAX_GROUPS)},56`)).toHaveLength(1)
+    expect(candidates(`Total € 1${".234".repeat(MAX_GROUPS + 1)},56`)).toEqual([])
   })
 
   it("finds nothing in a body with no figure", () => {
@@ -203,9 +246,20 @@ describe("the label in front of a figure", () => {
     expect(labelOf("Total £10.00")).toBe(2)
   })
 
+  // `Total ` ends five bytes in and the figure starts three past the filler, so the gap is the
+  // filler plus three.
   it("ignores a label further from the figure than the gap allows", () => {
-    expect(labelOf(`Total ${"x".repeat(LABEL_GAP)} £10.00`)).toBe(0)
-    expect(labelOf(`Total ${"x".repeat(LABEL_GAP - 2)} £10.00`)).toBe(2)
+    expect(labelOf(`Total ${"x".repeat(LABEL_GAP - 3)} £10.00`)).toBe(2)
+    expect(labelOf(`Total ${"x".repeat(LABEL_GAP - 2)} £10.00`)).toBe(0)
+  })
+
+  // A label applies to the FIRST figure after it. Without that, a row heading reaches down its
+  // column and scores every figure printed under it.
+  it("stops at the figure in between", () => {
+    const body = "Amount due £10.00 and 20.00"
+    const found = candidates(body)
+    expect(features(body, found, 0).label).toBe(3)
+    expect(features(body, found, 1).label).toBe(0)
   })
 })
 
@@ -233,6 +287,30 @@ describe("the features over the whole set", () => {
     expect(features("Owed <b>£10.00</b>", candidates("Owed <b>£10.00</b>"), 0).emph).toBe(1)
     const wide = `<b>x</b>${"y".repeat(EMPH_WINDOW)} £10.00`
     expect(features(wide, candidates(wide), 0).emph).toBe(0)
+  })
+})
+
+/*
+ * The ordering the model is built on: an invoice's own arithmetic beats its wording.
+ *
+ * Sums are language- and template-independent, and a forger cannot dodge them without the document
+ * failing to add up, where the label vocabulary loses to every template that words a row
+ * differently. So the weights are set to keep a summing maximum a full `MIN_MARGIN` clear of the
+ * best label the vocabulary can award, and neither side can move one weight without this failing.
+ */
+describe("arithmetic against vocabulary", () => {
+  it("puts a summing maximum a margin clear of the best-labelled rival", () => {
+    const sums: Features = { repeats: 1, label: 0, isMax: 1, pairSum: 1, allSum: 0, emph: 0 }
+    const worded: Features = { repeats: 1, label: 3, isMax: 0, pairSum: 0, allSum: 0, emph: 0 }
+    expect(score(sums) - score(worded)).toBe(MIN_MARGIN)
+  })
+
+  it("picks the figure the body adds up to over the figure it labels", () => {
+    const body = "Amount due £50.00\nNet 300.00\nVAT 60.00\n360.00\n"
+    const pick = classify(body)!
+    expect(decimal(pick.cents)).toBe("360.00")
+    expect(pick.margin).toBe(MIN_MARGIN)
+    expect(ambiguous(pick)).toBe(false)
   })
 })
 
