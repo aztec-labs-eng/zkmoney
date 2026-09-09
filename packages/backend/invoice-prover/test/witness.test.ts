@@ -15,7 +15,7 @@ import { HEADER_MAX_LEN, MAX_CANDIDATES, SIGNED_MAX_LEN, WEIGHTS } from "../src/
 import { SHA256_IV } from "../src/witness/body.js"
 import { weightsHash } from "../src/witness/candidates.js"
 import { barrettReduction, parseDkimPublicKey, toLimbs } from "../src/witness/limbs.js"
-import { poseidon2 } from "../src/witness/oracle.js"
+import { candidates, poseidon2 } from "../src/witness/oracle.js"
 import { withCorpusDns, type CorpusDns } from "./harness/dns.js"
 import { allVectors, messageBytes, vector } from "./harness/vectors.js"
 
@@ -75,13 +75,11 @@ describe("buildWitness", () => {
     expect(offsets).toEqual([...offsets].sort((x, y) => x - y))
     expect(new Set(offsets).size).toBe(offsets.length)
 
-    // Every offset starts a currency figure in the bytes the circuit will scan.
+    // The set is a compaction of the reference's own scan, not a selection from it. Checked
+    // against the reference rather than against a pattern restated here: a figure the reference
+    // admits and this list omits is one a prover chose to leave out.
     const body = witness.body.tail.toString("latin1")
-    for (const offset of offsets) {
-      expect(body.slice(offset, offset + 24)).toMatch(
-        /^(?:[\xa3$\xa4\x80]\s?\d|\d[\d,]*[.,]\d{2}\s?(?:GBP|USD|EUR))/,
-      )
-    }
+    expect(offsets).toEqual(candidates(body).map((c) => c.offset))
   })
 
   it("binds the compiled-in weights", async () => {
