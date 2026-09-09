@@ -11,6 +11,7 @@
  */
 
 import {
+  type Address,
   type Hex,
   type PrivateKeyAccount,
   bytesToHex,
@@ -51,7 +52,9 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
   // (a bigint's decimal digits are still valid hex chars!) would silently
   // derive a DIFFERENT key. Fail loud instead.
   if (!/^0x[0-9a-fA-F]+$/.test(secretHex)) {
-    throw new Error(`deriveScalar: input.toString() must be 0x-hex, got "${secretHex.slice(0, 12)}…"`)
+    throw new Error(
+      `deriveScalar: input.toString() must be 0x-hex, got "${secretHex.slice(0, 12)}…"`,
+    )
   }
   const scalar = BigInt(keccak256(concat([secretHex as Hex, bytesToHex(toBytes(label))]))) % order
   return scalar === 0n ? 1n : scalar
@@ -59,15 +62,20 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
 
 /** The secp256k1 bootstrap EOA that owns the L1 account before the R1 handover and signs the upgrade digest. */
 export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
-  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)))
+  return privateKeyToAccount(
+    bytes32(deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)),
+  )
 }
 
 /**
  * The registration consent signature: the owner's bootstrap key signs `consentDigest` over the
- * identity record, the chain, and the AccountMetadataRegistry (registration-fee.md §SIPA). The
- * controller recovers this key and requires `FACTORY.predictAccountAddress(key) == owner`, so the
- * identity a relayer submits is the one the owner consented to. The routing fields sit outside the
- * consent; they are bound instead by the SIPA address, which commits to the whole intent.
+ * identity record, the chain, the AccountMetadataRegistry, and the settling SIPA
+ * (registration-fee.md §SIPA). The controller recovers this key and requires
+ * `FACTORY.predictAccountAddress(key) == owner`, so the identity a relayer submits is the one the
+ * owner consented to.
+ *
+ * `sipa` must be the address the payer was sent to: the controller checks it against its own
+ * caller, so a consent signed for one clone cannot settle from another.
  *
  * `accountMetadataRegistry` is the live `NameRegistry.accountMetadataRegistry()` — see
  * {@link ./oxideRegistrationData.consentDigest} for why it must be read on chain.
@@ -81,9 +89,10 @@ export async function signRegistrationConsent(
   recordData: Hex,
   chainId: number | bigint,
   accountMetadataRegistry: Hex,
+  sipa: Hex,
 ): Promise<Hex> {
   const bootstrap = deriveBootstrapKey(masterSecret)
-  return bootstrap.sign({ hash: consentDigest(recordData, chainId, accountMetadataRegistry) })
+  return bootstrap.sign({ hash: consentDigest(recordData, chainId, accountMetadataRegistry, sipa) })
 }
 
 /**
@@ -100,4 +109,19 @@ export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; pub
       y: BigInt(bytesToHex(uncompressed.subarray(33, 65))),
     },
   }
+}
+
+export function deriveSwapEscrowRecoveryKey(
+  masterSecret: FieldLike,
+  swapNonce: Hex,
+): { scalar: bigint; address: Address } {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(swapNonce)) {
+    throw new Error("deriveSwapEscrowRecoveryKey: swapNonce must be 0x-prefixed 32-byte hex")
+  }
+  const scalar = deriveScalar(
+    masterSecret,
+    `oxide:swap-escrow-recovery:${swapNonce.toLowerCase()}`,
+    secp256k1.CURVE.n,
+  )
+  return { scalar, address: privateKeyToAccount(bytes32(scalar)).address }
 }

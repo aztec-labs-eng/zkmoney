@@ -121,7 +121,7 @@ cd packages/backend
 pnpm run:deploy:testnet
 ```
 
-The run always covers the whole contract graph: sponsorFPC, passwordFPC,
-oidcKeyRegistry, claimFpc, and the canonical PublicChecks publication. The deploy emits its
-manifest-slice envelope, from which the config profiles are built (point services at
+The run always covers the whole contract graph: sponsorFPC, passwordFPC, oidcKeyRegistry, and
+claimFpc. The deploy emits its manifest-slice envelope, from which the config profiles are built
+(point services at
 `CONFIG_PROFILE_URL=http://localhost:8083/profiles/<id>.json`).

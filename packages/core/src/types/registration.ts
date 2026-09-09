@@ -30,13 +30,16 @@ export interface UserRecord {
 
 /**
  * The full registration intent a registration SIPA commits to: the registration record plus the
- * payment routing only `RegistrationController` reads.
+ * payment the SIPA base performs. The fee and the funder are committed in the SIPA address, so a
+ * controller swapped in after the deposit can refuse the sweep but cannot re-price or redirect it.
  *
  * - `owner` — the predicted OxideAccount; `FACTORY.predictAccountAddress(bootstrapKey)` must equal it.
  * - `nameHash` — the wire nameHash the NameRegistry keys the claim on (`bytes32`).
  * - `record` — the metadata the controller writes to the AccountMetadataRegistry once the name is
  *   claimed.
- * - `beneficiaryId` — the allowlisted fee beneficiary the client selected.
+ * - `fee` — the fee the sweep pays, in the fee token. Must equal the controller's schedule fee (or
+ *   the signed terms' fee).
+ * - `beneficiary` — the allowlisted funder the fee goes to. Irrelevant when `fee` is zero.
  * - `recipientCommitment` — the owner's L2 recipient the SIPA base bridges the post-fee remainder to.
  * - `namePortalRecipient` — the L2 address the NamePortal reports the claimed name to. Zero notifies
  *   nobody, which is what a deployment with no registration-gated rail commits to.
@@ -45,7 +48,8 @@ export interface RegistrationIntent {
   owner: `0x${string}`
   nameHash: `0x${string}`
   record: UserRecord
-  beneficiaryId: bigint
+  fee: bigint
+  beneficiary: `0x${string}`
   recipientCommitment: `0x${string}`
   namePortalRecipient: `0x${string}`
 }

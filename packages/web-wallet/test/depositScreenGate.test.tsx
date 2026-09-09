@@ -112,7 +112,6 @@ describe("DepositScreen — claiming gate", () => {
         l2Address: L2_ADDRESS,
         l1ChainId: 11155111,
         sipaAddress: `0x${"5a".repeat(20)}`,
-        beneficiaryId: 0,
         depositToken: `0x${"bb".repeat(20)}` as Hex,
         broadcast: true,
         phase: "awaiting_deposit",

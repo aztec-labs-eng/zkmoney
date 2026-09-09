@@ -13,6 +13,7 @@ resource "aws_cloudfront_function" "invite_viewer_request" {
     mode                = "invite"
     basic_auth_required = var.basic_auth_required
     site_host           = local.site_host
+    preview_host_suffix = ""
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
 }
