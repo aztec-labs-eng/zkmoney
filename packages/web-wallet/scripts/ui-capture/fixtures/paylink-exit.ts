@@ -15,5 +15,6 @@ export const cashOutLink: typeof actual.cashOutLink = async (...args) => {
   const [deps, fragment, recipient, stage] = args
   const verdict = await deps.screener.screen(recipient)
   if (!verdict.compliant) throw new Error("This address cannot receive withdrawals")
-  return captureWithdrawal(recipient, decodeLink(fragment).amount, stage, { source: "paylink", paylinkInitHash: actual.linkEscrowInitHash(fragment) }, false)
+  const identity = actual.linkWithdrawalIdentity(fragment)
+  return captureWithdrawal(recipient, decodeLink(fragment).amount, stage, { source: "paylink", paylinkId: identity.id, paylinkInitHash: identity.initHash }, false)
 }
