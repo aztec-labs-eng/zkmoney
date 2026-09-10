@@ -85,7 +85,21 @@ async function main(): Promise<void> {
       add(rows, "Account", verdict.ukAccount.accountNumber)
       add(rows, "Sort code", verdict.ukAccount.sortCode)
     } else add(rows, "Pays to", "a wallet, on claim")
-    if (verdict.accountName) add(rows, "Account name", verdict.accountName)
+    // What a provider files the account under: the labelled holder, else the payee over the block,
+    // and the address under the letterhead. Shown so a reader sees what will be filed, or that
+    // nothing was read.
+    const holder = verdict.accountName ?? verdict.payee?.name ?? null
+    add(rows, "Account name", holder ?? "not printed")
+    const address = verdict.payee?.address
+    add(
+      rows,
+      "Address",
+      address
+        ? [address.streetLine1, address.streetLine2, `${address.postalCode} ${address.city}`]
+            .filter(Boolean)
+            .join(", ")
+        : "not read",
+    )
     // Only when the account came from somewhere other than the figure did.
     if (verdict.payoutSource && verdict.payoutSource !== verdict.amount.source) {
       add(rows, "Account from", SOURCE[verdict.payoutSource])
