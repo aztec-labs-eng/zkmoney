@@ -278,7 +278,14 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
   // them.
   if (proof.candidates === 0) {
     add(list, "Figures found", "none")
-    add(list, "Why", "The sweep reads the bytes as sent, and misses a total with no currency mark.")
+    add(
+      list,
+      "Why",
+      verdict.amount?.source === "pdf"
+        ? "The total is inside the attached PDF. The leaves prove the attachment is part of the " +
+            "signed body and read nothing from inside it, so the figure above is read here, not proved."
+        : "The sweep reads the bytes as sent, and misses a total with no currency mark.",
+    )
   } else {
     const largest = formatMinorUnits(BigInt(proof.minorUnits), currency)
     add(list, "Figures found", String(proof.candidates))
