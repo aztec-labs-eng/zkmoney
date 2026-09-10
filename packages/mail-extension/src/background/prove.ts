@@ -7,7 +7,13 @@
  * offscreen document proves; `proveQueue.ts` hands it these bytes.
  */
 
-import { verifyMessage } from "@obsidion/mail-core"
+import {
+  binaryToBytes,
+  canonicalizeBody,
+  parseCanonicalization,
+  verifyMessage,
+  type DkimVerification,
+} from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
 import { encodeBody } from "../prove/offscreen/protocol"
@@ -18,15 +24,24 @@ const VERIFIED = new Set(["verified-and-aligned", "verified-but-unaligned"])
 
 export async function signedBodyFor(id: string): Promise<SignedBody> {
   const raw = await getRawMessage(id)
-  const verification = await verifyMessage(raw, { allowExpired: true })
+  return signedBodyOf(id, await verifyMessage(raw, { allowExpired: true }))
+}
+
+/** The same bytes, for a caller holding a verification already — a scan verifies every message. */
+export function signedBodyOf(id: string, verification: DkimVerification): SignedBody {
   if (!verification.signedBody) throw new Error(`nothing to prove: ${verification.reason}`)
+  const winner = verification.signatures.find((s) => VERIFIED.has(s.outcome))
   // Carried with the bytes: a cached proof is held against the `bh=` of the message it claims, and
   // a proof stored without one is a digest nobody can check.
-  const bodyHash = verification.signatures.find((s) => VERIFIED.has(s.outcome))?.tags?.bodyHash ?? null
+  const bodyHash = winner?.tags?.bodyHash ?? null
 
+  // The octets `bh=` covers are the CANONICAL ones, and the body half of `c=` says which algorithm
+  // produced them. Relaxed collapses every run of whitespace inside a line, which most real mail
+  // uses and most invoices contain, so a tree over the delivered body finishes at a digest the
+  // signature never carried.
+  const mode = parseCanonicalization(winner?.tags?.canonicalization ?? null)?.body ?? "simple"
   // Latin1 in, base64 across: `chrome.runtime.sendMessage` carries JSON, not a Uint8Array, and a
   // body that decodes to different bytes is a proof about a different message.
-  const bytes = new Uint8Array(verification.signedBody.length)
-  for (let i = 0; i < bytes.length; i++) bytes[i] = verification.signedBody.charCodeAt(i) & 0xff
+  const bytes = binaryToBytes(canonicalizeBody(verification.signedBody, mode))
   return { id, bytes: bytes.length, base64: encodeBody(bytes), bodyHash }
 }

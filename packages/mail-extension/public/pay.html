@@ -8,6 +8,11 @@
       :root {
         color-scheme: light;
       }
+      /* `dl` and the panels below set their own display, which outranks the UA rule for `hidden`.
+         Without this the page paints empty bordered boxes for every list waiting on a proof. */
+      [hidden] {
+        display: none !important;
+      }
       body {
         margin: 0;
         background: #f8f9fa;
@@ -66,7 +71,8 @@
         margin: 0.75rem 0 0;
         font-variant-numeric: tabular-nums;
       }
-      .todo {
+      .todo,
+      .standin {
         margin-top: 2rem;
         padding: 1rem 1.15rem;
         border: 1px solid #f2d492;
@@ -74,13 +80,26 @@
         border-radius: 8px;
         background: #fff8f0;
       }
-      .todo h2 {
+      .todo h2,
+      .standin h2 {
         font-size: 0.95rem;
         font-weight: 500;
         margin: 0 0 0.5rem;
       }
       .todo li {
         margin-bottom: 0.35rem;
+      }
+      .standin {
+        margin-bottom: 1rem;
+        border-color: #f5c2c7;
+        border-left-color: #b3261e;
+        background: #fff5f5;
+      }
+      .standin p {
+        margin: 0 0 0.5rem;
+      }
+      .standin p:last-child {
+        margin-bottom: 0;
       }
       code {
         font-size: 0.9em;
@@ -96,6 +115,26 @@
       <button id="prove" type="button" hidden>Prove this invoice</button>
       <p class="status" id="prove-status"></p>
       <dl id="prove-rows" hidden></dl>
+
+      <div class="standin" id="standin" hidden>
+        <h2>This delivery is signed here, not by DUE</h2>
+        <p>
+          No payment provider is configured in this build. The page mints a key, signs a delivery of
+          the shape a provider sends, and proves over that.
+        </p>
+        <p>
+          The key is this browser's, so <code>due_key_hash</code> is this browser's. A registry that
+          admits DUE's key would refuse this proof.
+        </p>
+        <p>
+          What it shows is the mechanism. The account, the amount and the currency are read out of
+          bytes a signature covers, and held against the invoice.
+        </p>
+      </div>
+
+      <button id="payout" type="button" hidden>Prove the payout</button>
+      <p class="status" id="payout-status"></p>
+      <dl id="payout-rows" hidden></dl>
 
       <div class="todo">
         <h2>What the proof covers</h2>
@@ -113,15 +152,32 @@
             the way the escrow reduces it.
           </li>
           <li>
-            <strong>Not that it found them all.</strong> The sweep looks for a currency mark, so a
-            total printed without one is missing from the set.
+            <strong>That a payout pays that account.</strong> The delivery's signature is checked
+            inside the payout proof, and the account is read from the bytes it checked.
+          </li>
+          <li>
+            <strong>That it pays the invoice's amount, in its currency.</strong> Both are published
+            by the payout proof and held against the invoice.
+          </li>
+          <li>
+            <strong>Not that DUE signed anything.</strong> This build signs the delivery itself, so
+            the key is your browser's.
+          </li>
+          <li>
+            <strong>Not that it found every figure.</strong> The sweep looks for a currency mark, so
+            a total printed without one is missing from the set.
           </li>
           <li>
             <strong>Not which figure is the total.</strong> The card chose it. The escrow scores the
             set, and this page does not run the escrow.
           </li>
-          <li><strong>Not the signature itself.</strong> It is checked here, not proved.</li>
-          <li><strong>Not the payout.</strong> No provider is configured in this build.</li>
+          <li>
+            <strong>Not the signature on the invoice.</strong> It is checked here, not proved.
+          </li>
+          <li>
+            <strong>Not the deposit.</strong> Paying the deposit address needs the escrow, and this
+            page does not run it.
+          </li>
         </ul>
       </div>
     </main>

@@ -5,19 +5,24 @@
  * page that trusted a number handed to it through a URL would be trusting the page it came from.
  * The message id is the only thing that crosses, and it is an identifier, not content.
  *
- * Proving does not happen here. This page asks for it and watches; the work runs in the offscreen
+ * The tree is not proved here. This page asks for it and watches; the work runs in the offscreen
  * document, which is not a tab and outlives every one of them. So the button starts a proof, the
  * reader can close the page, and reopening it reattaches to a run in progress or shows the proof
- * that finished while they were away. Everything shown is read back out of `chrome.storage`, which
- * is the only thing both the document and this page can reach.
+ * that finished while they were away. Everything the leaves settled is read back out of
+ * `chrome.storage`, which is the only thing both the document and this page can reach.
  *
- * It is a button rather than something the page starts on load: it downloads a 64 MiB CRS and then
- * takes minutes.
+ * The payout half is proved in the page. It is one circuit and about a minute, and nothing outlives
+ * the press, so there is nothing to reattach to.
+ *
+ * Both are buttons rather than work the page starts on load: between them they pull a 64 MiB CRS
+ * and then take minutes.
  */
 
 import { foldClaims } from "../prove/tree/claim"
 import { finalizeDestination } from "../pay/destination"
 import { formatMinorUnits } from "../pay/money"
+import type { Join } from "../pay/join"
+import { runStandInPayout, type PayoutStage, type StandInPayout } from "./payout"
 import {
   jobKey,
   readEnv,
@@ -106,12 +111,12 @@ function wireProving(id: string, verdict: MessageVerdict): void {
 
     button.hidden = true
     if (job.status === "queued") {
-      status.textContent = "Queued. It starts when the invoice ahead of it finishes."
+      status.textContent = "Queued. It starts as soon as the prover is free."
       return
     }
     if (job.status === "running") {
       const of = job.total > 0 ? `${job.done} of ${job.total} leaves` : "starting"
-      status.textContent = `${of} — ${job.note}. This keeps going if you close the page.`
+      status.textContent = `${of}, ${job.note}. This keeps going if you close the page.`
       return
     }
 
@@ -123,8 +128,12 @@ function wireProving(id: string, verdict: MessageVerdict): void {
       return
     }
     const kept = (job.resultBytes / 1024).toFixed(0)
-    status.textContent = `${(proof.totalMs / 1000).toFixed(1)}s, entirely in this browser. ${kept} KB kept here.`
-    show(rows, summarise(proof, verdict.bodyHash), verdict)
+    status.textContent = `${(proof.totalMs / 1000).toFixed(
+      1,
+    )}s, entirely in this browser. ${kept} KB kept here.`
+    const summary = summarise(proof, verdict.bodyHash)
+    show(rows, summary, verdict)
+    offerPayout(summary, verdict)
   }
 
   // The document writes through the worker, and both write here, so this is what a page watches.
@@ -264,6 +273,148 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
       : "NO: this proof is not about the signed bytes",
   )
   add(list, "Proof size", `${proof.proofFields} fields`)
+  list.hidden = false
+}
+
+/**
+ * The payout half, offered once the leaves have landed.
+ *
+ * It needs an IBAN, because the stand-in signs a SEPA delivery and a UK pair is not one. The
+ * account it joins on is the leaves' own where they published one, and the printed account hashed
+ * here where they did not; the rows say which, because the two are not the same claim.
+ *
+ * `render` runs on every storage change, so the wiring is done once and the press is what starts a
+ * minute of Ed25519.
+ */
+function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
+  const button = el("payout") as HTMLButtonElement
+  const status = el("payout-status")
+  const rows = el("payout-rows")
+  if (button.dataset.wired === "yes") return
+  button.dataset.wired = "yes"
+  el("standin").hidden = false
+
+  const iban = verdict.iban
+  if (!iban || !verdict.amount) {
+    status.textContent = iban
+      ? "The invoice names no total, so there is nothing to pay."
+      : "The payout half signs a SEPA delivery, and this invoice names no IBAN."
+    return
+  }
+  const amount = verdict.amount
+
+  button.hidden = false
+  status.textContent = "The signature is verified inside the proof, which takes about a minute."
+
+  button.onclick = () => {
+    button.hidden = true
+    const started = Date.now()
+    let stage = "Starting"
+    const say = () => {
+      status.textContent = `${stage}, ${((Date.now() - started) / 1000).toFixed(0)}s`
+    }
+    // The prove step runs in bb.js's workers, so a second hand keeps moving through it. Solving the
+    // witness does not, which is why each stage is named before it takes the thread.
+    const ticking = setInterval(say, 1000)
+
+    void runStandInPayout(
+      {
+        iban,
+        amount: amount.value,
+        currency: amount.currency,
+        provenIbanHash:
+          proof.destination.named && proof.destination.via === "IBAN"
+            ? proof.destination.hash
+            : null,
+        ...(PINNED_THREADS !== undefined ? { threads: PINNED_THREADS } : {}),
+      },
+      async (next) => {
+        stage = STAGES[next]
+        say()
+        await paint()
+      },
+    ).then(
+      (result) => {
+        clearInterval(ticking)
+        status.textContent = `${(result.totalMs / 1000).toFixed(1)}s, entirely in this browser.`
+        showPayout(rows, result)
+      },
+      (error: unknown) => {
+        clearInterval(ticking)
+        status.textContent = `The payout proof stopped: ${detail(error)}`
+        button.hidden = false
+        button.textContent = "Try again"
+      },
+    )
+  }
+}
+
+/** Pins bb.js's pool the way `prove.html?threads=` does, so a measurement is comparable. */
+const PINNED_THREADS = Number(new URLSearchParams(location.search).get("threads")) || undefined
+
+const STAGES: Record<PayoutStage, string> = {
+  signing: "Signing a stand-in delivery",
+  reading: "Reading it the way the circuit will",
+  loading: "Loading the payout circuit",
+  executing: "Solving the witness",
+  proving: "Proving the signature inside the circuit",
+  verifying: "Verifying the proof",
+}
+
+/** One frame, so a status written before a blocking stage is on screen when it starts. */
+const paint = (): Promise<void> =>
+  new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+
+/** The order `join` checks in. Past the one that disagreed, nothing was compared. */
+const JOINED = ["account", "currency", "amount"] as const
+
+function joined(verdict: Join, field: (typeof JOINED)[number], agreed: string): string {
+  if (verdict.agrees) return agreed
+  if (verdict.on === field) {
+    return `DISAGREES: the invoice says ${verdict.invoice}, the payout says ${verdict.payout}`
+  }
+  return JOINED.indexOf(field) > JOINED.indexOf(verdict.on)
+    ? `not compared: the ${verdict.on} disagreed first`
+    : agreed
+}
+
+const asHex = (value: bigint): string => `0x${value.toString(16)}`
+
+const secs = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
+
+/** What the payout proof publishes, and the three values it is held against. */
+function showPayout(list: HTMLElement, result: StandInPayout): void {
+  const { proof, invoice } = result
+  list.replaceChildren()
+
+  // First, and in these words, because everything under it reads as evidence about a provider
+  // otherwise. The key is this browser's, so the proof says nothing about DUE.
+  add(list, "Delivery", "SIGNED HERE, NOT BY DUE")
+  add(list, "Its key", `${asHex(proof.dueKeyHash)}, this browser's own due_key_hash`)
+  // Not an identifier for this payment, and not shown as one: a provider reissues an address once
+  // its transfer expires, and the escrow nullifies the hash, so the second one to arrive is refused.
+  add(list, "Deposit address", `${result.depositAddress}, where the payment is sent`)
+  add(list, "Deposit hash", `${asHex(proof.depositAddressHash)}, settles one invoice and no more`)
+  add(list, "It pays", formatMinorUnits(proof.amountMinor, proof.currency))
+  add(list, "To account", asHex(proof.ibanHash))
+  add(
+    list,
+    "Invoice account",
+    invoice.accountProven
+      ? `${asHex(invoice.ibanHash)}, published by the leaves`
+      : `${asHex(invoice.ibanHash)}, hashed here from the printed account`,
+  )
+
+  add(list, "Account", joined(result.join, "account", "agrees"))
+  add(list, "Currency", joined(result.join, "currency", "agrees"))
+  add(list, "Amount", joined(result.join, "amount", "agrees"))
+  add(
+    list,
+    "Timing",
+    `execute ${secs(proof.executeMs)}, prove ${secs(proof.proveMs)}, verify ${secs(
+      proof.verifyMs,
+    )}`,
+  )
   list.hidden = false
 }
 
