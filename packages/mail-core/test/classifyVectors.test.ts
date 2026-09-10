@@ -58,8 +58,20 @@ const CORPUS: readonly (readonly [string, string])[] = [
     "german_grouping",
     "Rechnungsbetrag 2.500,00 EUR\nZwischensumme 2.100,84\nUmsatzsteuer 399,16\n",
   ],
-  // The ordering the model rests on: the figure the body adds up to, over the figure it labels.
-  ["arithmetic_outranks_the_label", "Amount due \xa350.00\nNet 300.00\nVAT 60.00\n360.00\n"],
+  // The ordering the model rests on: the figure a word names as owed, over the figure the body
+  // adds up to. The sums reach the gross, which is not what is owed once anything is prepaid.
+  ["the_payable_label_outranks_the_sums", "Amount due \xa350.00\nNet 300.00\nVAT 60.00\n360.00\n"],
+  // The same shape as a German invoice states it: only "Zahlbetrag" reaches the remainder.
+  [
+    "a_prepayment_leaves_the_remainder",
+    "Bruttosumme 18.310,63 EUR\nErhaltene Anzahlungen -17.808,00\nZahlbetrag 502,63\n",
+  ],
+  // A phrase that negates the label inside it: "Gesamtbetrag der Zuschläge" is total SURCHARGES,
+  // and only the longer entry ending nearer keeps the "gesamtbetrag" from reading as a total.
+  [
+    "a_phrase_negates_the_label_inside_it",
+    "Gesamtbetrag der Zuschl\xe4ge 3,00 EUR\nBruttosumme 518,99\n",
+  ],
   // is_max alone, with every label neutral.
   ["is_max_with_no_label", "Line one \xa35.00\nLine two \xa37.50\n"],
   // repeats: the same amount three times outscores a larger one seen once.
