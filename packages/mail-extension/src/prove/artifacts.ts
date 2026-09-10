@@ -24,6 +24,7 @@ const FILES: Record<CircuitId, string> = {
   leafFinal: "circuits/invoice_leaf_final.json",
   leafB64: "circuits/invoice_leaf_b64.json",
   inflate: "circuits/inflate.json",
+  pageFigures: "circuits/page_figures.json",
 }
 
 /** Extension-relative in an extension page; document-relative anywhere else, so a plain http harness works. */
