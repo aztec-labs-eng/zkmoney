@@ -40,7 +40,7 @@ pub contract PaylinkEmail {
     // therefore depends on what its chunks are: `invoice_claim::CHUNK_BYTES` where a chunk is swept,
     // and `B64_CHUNK_BYTES` — 3.2 times as many — where it is base64, which is most of a real
     // invoice.
-    global INVOICE_BATCH: u32 = 11;
+    global INVOICE_BATCH: u32 = 18;
 
     use std::verify_proof_with_type;
 
@@ -50,12 +50,12 @@ pub contract PaylinkEmail {
         reduce::fold_batch, serialize,
     };
     use invoice_escrow::{
-        attachment::{MAX_ATTACHMENT_PAGES, PAGE_CLAIM_FIELDS, verify_attachment_proofs},
+        attachment::{MAX_PAGE_LEAVES, PAGE_LEAF_FIELDS, verify_attachment_proofs},
         CANDIDATE_LIST_FIELDS,
         dkim_seam::DKIM_WITNESS_FIELDS,
         finalize,
         finalize_attached,
-        hint::{attachment_keys, batch, inflate_slot, leaf_keys, objects_slot, page_slot},
+        hint::{attachment_keys, batch, inflate_slot, leaf_keys, objects_slot, page_leaf_slot},
     };
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
@@ -264,7 +264,7 @@ pub contract PaylinkEmail {
         page_vkey_hash: Field,
         objects_vkey_hash: Field,
         leaf_count: u32,
-        page_count: u32,
+        page_leaf_count: u32,
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
     ) {
@@ -297,12 +297,12 @@ pub contract PaylinkEmail {
         let (inflate, inflate_proof) = unsafe { inflate_slot(self.address) };
         // Safety: as above.
         let (objects, objects_proof) = unsafe { objects_slot(self.address) };
-        let mut pages = [[0; PAGE_CLAIM_FIELDS]; MAX_ATTACHMENT_PAGES];
-        let mut page_proofs = [[0; LEAF_PROOF_SIZE]; MAX_ATTACHMENT_PAGES];
-        for i in 0..MAX_ATTACHMENT_PAGES {
-            if i < page_count {
-                // Safety: as above, and the page index inside the claim is checked against `i`.
-                let (claim, proof) = unsafe { page_slot(self.address, i) };
+        let mut pages = [[0; PAGE_LEAF_FIELDS]; MAX_PAGE_LEAVES];
+        let mut page_proofs = [[0; LEAF_PROOF_SIZE]; MAX_PAGE_LEAVES];
+        for i in 0..MAX_PAGE_LEAVES {
+            if i < page_leaf_count {
+                // Safety: as above; the leaves chain to one another and to the stream in `join_attachment`.
+                let (claim, proof) = unsafe { page_leaf_slot(self.address, i) };
                 pages[i] = claim;
                 page_proofs[i] = proof;
             }
@@ -312,7 +312,7 @@ pub contract PaylinkEmail {
             inflate_proof,
             pages,
             page_proofs,
-            page_count,
+            page_leaf_count,
             objects,
             objects_proof,
             keys,
@@ -385,9 +385,10 @@ pub contract PaylinkEmail {
 
     /// Verify one batch of leaf proofs, fold them onto the running claim, and hand the result on.
     ///
-    /// One call is one MEGA circuit with one ClientIVC trace, so `INVOICE_BATCH` bounds a call and
-    /// not an invoice: a longer body is folded by a line of these calls inside the same transaction,
-    /// which is what keeps the settlement atomic and paid for once however many batches it takes.
+    /// One call is one MEGA circuit with one ClientIVC trace, so `INVOICE_BATCH` bounds a call. It
+    /// also bounds the invoice today: the transaction's ECCVM holds one batch of eighteen and
+    /// overflows on a second (`circuits/invoiceTree/ECCVM.md`), so the self-call below is kept for an
+    /// ECCVM that grows and a body needing it is refused by the planner rather than proved to fail.
     ///
     /// `carry` is unconstrained here, because a caller states it. What makes that sound is
     /// `#[only_self]`: nothing outside this contract can call it, so the caller is either
