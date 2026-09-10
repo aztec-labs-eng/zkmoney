@@ -39,6 +39,14 @@ export interface MessageVerdict {
   signingDomain: string | null
   payeeDomain: string | null
   reason: string
+  /**
+   * `bh=` from the signature that verified, base64 as the sender wrote it.
+   *
+   * The pay page holds the leaves' finished digest against this. Without it the page would show a
+   * digest nobody checks, and the proof's binding to the SIGNED bytes would be procedural — the
+   * worker handed the prover those bytes — rather than something a reader can see.
+   */
+  bodyHash: string | null
   amount: { value: string; currency: string; source: "text" | "pdf" } | null
   reference: string | null
   /** The account printed on the invoice, electronic format. Null when it named none. */

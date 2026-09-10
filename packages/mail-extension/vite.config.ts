@@ -2,18 +2,18 @@ import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, type Plugin } from "vite"
-import { readCircuit, TREE_CIRCUITS, type TreeCircuit } from "./circuitSource"
+import { CIRCUITS, type Circuit, readCircuit } from "./circuitSource"
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 const MANIFEST = at("public/manifest.json")
 
 /**
- * The compiled invoice tree. Bundled rather than fetched: MV3 forbids remote code, and the vk
- * hashes the root pins are hashes of these exact files. `circuitSource` decides which copy —
+ * The compiled circuits. Bundled rather than fetched: MV3 forbids remote code, and the vk hashes
+ * the escrow's registry admits are hashes of these exact files. `circuitSource` decides which copy —
  * freshly compiled, or the one committed beside the circuits.
  */
-const CIRCUIT_DIR = process.env.INVOICE_TREE_DIR ?? at("../contracts/circuits/invoiceTree")
+const CIRCUIT_DIR = process.env.INVOICE_CIRCUITS_DIR ?? at("../contracts/circuits")
 
 /** Content-script assets Chrome loads by name. A stylesheet the script injects itself would be
  *  subject to the host page's CSP; one the manifest declares is not. */
@@ -43,23 +43,23 @@ function extensionLayout(): Plugin {
       }
       const absent: string[] = []
       let archived = 0
-      for (const circuit of Object.keys(TREE_CIRCUITS) as TreeCircuit[]) {
+      for (const circuit of Object.keys(CIRCUITS) as Circuit[]) {
         const found = readCircuit(CIRCUIT_DIR, circuit)
         if (!found) {
-          absent.push(TREE_CIRCUITS[circuit].compiled)
+          absent.push(CIRCUITS[circuit].compiled)
           continue
         }
         if (found.from === "archived") archived += 1
         this.addWatchFile(found.path)
         this.emitFile({
           type: "asset",
-          fileName: TREE_CIRCUITS[circuit].bundled,
+          fileName: CIRCUITS[circuit].bundled,
           source: found.json,
         })
       }
       // Which copy shipped. A build that silently took the committed archive over a recompile
       // nobody noticed had failed would prove the old circuit and say nothing.
-      const total = Object.keys(TREE_CIRCUITS).length
+      const total = Object.keys(CIRCUITS).length
       if (archived > 0)
         this.info(`proving: ${archived} of ${total} circuits from the committed archive`)
       // Tolerated, because the extension is buildable before the circuits land. Said out loud,

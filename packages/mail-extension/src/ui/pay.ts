@@ -16,6 +16,7 @@
  */
 
 import { foldClaims } from "../prove/tree/claim"
+import { finalizeDestination } from "../pay/destination"
 import { formatMinorUnits } from "../pay/money"
 import { decodeBody } from "../prove/offscreen/protocol"
 import { probe, proveBody } from "../prove/offscreen/host"
@@ -98,7 +99,7 @@ function wireProving(id: string, verdict: MessageVerdict): void {
     button.disabled = true
     button.textContent = "Proving…"
     status.textContent = "Fetching the bytes the signature covers."
-    void prove(id, status).then(
+    void prove(id, status, verdict.bodyHash).then(
       (proof) => {
         button.textContent = "Proved"
         status.textContent = `${(proof.totalMs / 1000).toFixed(1)}s, entirely in this browser.`
@@ -121,9 +122,18 @@ interface InvoiceProof {
   minorUnits: string
   proofFields: number
   totalMs: number
+  /** True when the leaves' finished digest is the `bh=` the signature covers. */
+  coversSignedBody: boolean
+  /** What the leaves read as the payout account, reduced the way the escrow reduces it. */
+  destination: ReturnType<typeof finalizeDestination>
 }
 
-async function prove(id: string, status: HTMLElement): Promise<InvoiceProof> {
+/** `bh=` is base64 as the sender wrote it; a claim carries the same 32 bytes as hex. */
+function hex(base64: string): string {
+  return Array.from(atob(base64), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")
+}
+
+async function prove(id: string, status: HTMLElement, bh: string | null): Promise<InvoiceProof> {
   const signed = await request({ type: "SIGNED_BODY", id })
   status.textContent = `${signed.bytes} signed bytes. Loading the proving key…`
 
@@ -133,8 +143,13 @@ async function prove(id: string, status: HTMLElement): Promise<InvoiceProof> {
     onProgress: (p) => (status.textContent = `${p.done} of ${p.total} — ${p.stage} ${p.label}`),
   })
   const claim = foldClaims(report.leaves.map((leaf) => leaf.claim))
+  const digest = claim.bodyDigest.join("")
   return {
     bytes: signed.bytes,
+    // The one thing that makes this a proof about the SIGNED bytes rather than about whatever the
+    // worker handed over: the signature covers `bh=`, and the leaves finished to this digest.
+    coversSignedBody: bh === null ? false : digest === hex(bh),
+    destination: finalizeDestination(claim.dest),
     // The leaves hash the body they were handed. A digest that is not the signed body's would be a
     // proof about other bytes, and a reader cannot see that from the figure alone.
     bodyDigest: claim.bodyDigest.join(""),
@@ -186,8 +201,32 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
     )
   }
 
+  // The account the PROOF read, reduced exactly as the escrow reduces it, against the account the
+  // reader showed on the card. A disagreement means the payer is being offered an account no proof
+  // can be made about, which is the one failure this page exists to make visible.
+  if (proof.destination.named) {
+    const printed = verdict.iban ?? (verdict.ukAccount ? "the UK account on the card" : null)
+    add(list, "Account it read", `${proof.destination.via}, from the signed bytes`)
+    add(
+      list,
+      "Card's account",
+      printed === null ? "the card read none" : "read from the same bytes, unproven here",
+    )
+  } else {
+    add(list, "Account it read", proof.destination.refusal)
+  }
+
   add(list, "Signed bytes", `${proof.bytes}`)
   add(list, "Body digest", proof.bodyDigest)
+  // Without this the digest is a number a reader cannot act on. With it, the proof is about the
+  // bytes the supplier's own key signed.
+  add(
+    list,
+    "Covers the signed body",
+    proof.coversSignedBody
+      ? "yes: it finishes at the signature's bh="
+      : "NO: this proof is not about the signed bytes",
+  )
   add(list, "Proof size", `${proof.proofFields} fields`)
   list.hidden = false
 }
