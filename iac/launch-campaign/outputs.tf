@@ -128,11 +128,13 @@ output "authorizer_lambda_name" {
 }
 
 output "waf_web_acl_arn" {
-  value = module.waf.web_acl_arn
+  description = "Campaign CloudFront WAF ACL attached to the site and any enabled preview and invite distributions."
+  value       = module.waf.web_acl_arn
 }
 
 output "waf_log_group_name" {
-  value = module.waf.log_group_name
+  description = "CloudWatch log group receiving redacted campaign WAF logs."
+  value       = module.waf.log_group_name
 }
 
 output "api_kms_key_arn" {
