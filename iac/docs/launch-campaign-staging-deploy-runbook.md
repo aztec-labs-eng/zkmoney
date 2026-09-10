@@ -11,7 +11,7 @@ CI deploys code, runs migrations and publishes the site on relevant pushes to `n
 - **Backend code**: `pnpm deploy:backend staging` builds both bundles, updates the API, push worker and origin authorizer, and runs migrations. `pnpm db:migrate:aws staging` reruns migrations alone.
 - **Front end**: `pnpm build:frontend staging` then `pnpm publish:frontend staging` builds with the GitHub environment's variables and publishes the canonical AWS site.
 - **Secrets**: edit `.env.secrets.staging`, then `pnpm secrets:push staging` (fills API/worker secrets and waits for API, authorizer and worker configuration updates).
-- **Infra changes**: build the bundles (`pnpm build:api-lambda && pnpm build:push-lambda`; Terraform reads the zips), then from the repo root `./iac/scripts/tf.sh staging launch-campaign apply`.
+- **Infra changes**: build the bundles (`pnpm build:api-lambda && pnpm build:push-lambda`; Terraform still hashes the zips at plan time), then from the repo root `./iac/scripts/tf.sh staging launch-campaign apply`. The apply will not deploy that code — the functions `ignore_changes` on their zip attrs, so code-only changes go through `pnpm deploy:backend staging`.
 - **API logs**: `AWS_PROFILE=zkmoney-staging aws logs tail /aws/lambda/launch-campaign-api-staging --since 15m --follow`
 - **Ad-hoc psql**: `pnpm db:tunnel staging` opens the bastion tunnel (leave it running), then psql against `127.0.0.1:15432`.
 
