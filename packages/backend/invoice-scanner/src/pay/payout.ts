@@ -31,27 +31,78 @@
 import { createHash, createVerify } from "node:crypto"
 
 import { assertCurrency, assertExactDecimal } from "../store/exactDecimal.js"
-import { payoutCommitment } from "./payoutAttestation.js"
+import { payoutCommitment, type PayoutDestination } from "./payoutAttestation.js"
 import type { PayoutDetails } from "./payoutDetails.js"
 
-/** The rail. SEPA settles the currency it is denominated in, which is what keeps a payout exact. */
-export const PAYOUT_RAIL = "sepa"
-export const PAYOUT_CURRENCY = "eur"
+/**
+ * A rail, chosen by what the invoice printed. Each settles the currency it is denominated in, which
+ * is what keeps a payout exact: an FX leg would pay a different figure than the one committed.
+ */
+export interface PayoutRail {
+  /** Bridge's name for the account object, and the key the details go under. */
+  accountType: "iban" | "gb"
+  currency: string
+  paymentRail: string
+  /** Bridge's name for the remittance line, or null on a rail that carries none. */
+  referenceField: "sepa_reference" | null
+  /** Bridge's cap on that line. ACH's own field stops at 10 characters. */
+  referenceMaxLen: number
+}
 
-/** Bridge's cap on the remittance line this rail carries. ACH's own field stops at 10 characters. */
-export const SEPA_REFERENCE_MAX_LEN = 140
+export const SEPA: PayoutRail = {
+  accountType: "iban",
+  currency: "eur",
+  paymentRail: "sepa",
+  referenceField: "sepa_reference",
+  referenceMaxLen: 140,
+}
+
+/** Faster Payments carries no remittance line: Bridge's transfer has no field for one. */
+export const FASTER_PAYMENTS: PayoutRail = {
+  accountType: "gb",
+  currency: "gbp",
+  paymentRail: "faster_payments",
+  referenceField: null,
+  referenceMaxLen: 0,
+}
+
+/**
+ * The rail the printed account belongs to. A UK invoice prints an account number and a sort code
+ * and never an IBAN, so refusing the pair is refusing the ordinary British invoice.
+ */
+export function railFor(details: PayoutDetails): PayoutRail {
+  if (details.iban) return SEPA
+  if (details.ukAccount) return FASTER_PAYMENTS
+  throw new PayoutRefused("invoice names no bank account")
+}
+
+/** The destination as the commitment names it, which is the same account by a different shape. */
+export function destinationOf(details: PayoutDetails): PayoutDestination {
+  if (details.iban) return { iban: details.iban.value }
+  if (details.ukAccount) return { ukAccount: details.ukAccount }
+  throw new PayoutRefused("invoice names no bank account")
+}
+
+/** What a supplier's bank statement will show, whichever rail paid it. */
+export function accountLabel(details: PayoutDetails): string {
+  if (details.iban) return details.iban.value
+  if (details.ukAccount) return `${details.ukAccount.accountNumber}/${details.ukAccount.sortCode}`
+  throw new PayoutRefused("invoice names no bank account")
+}
 
 /** Bridge's holder-verification verdicts. Only the first is unattended. */
 export type MatchLevel = "match" | "close_match" | "no_match" | "pending" | "error"
 
 export interface ExternalAccountRequest {
-  currency: typeof PAYOUT_CURRENCY
-  account_type: "iban"
+  currency: string
+  account_type: PayoutRail["accountType"]
   account_owner_name: string
   account_owner_type: "business"
   business_name: string
   /** `country` is alpha-3; alpha-2 is refused. Bridge wants the BIC only off the SEPA rail. */
-  iban: { account_number: string; country: string; bic?: string }
+  iban?: { account_number: string; country: string; bic?: string }
+  /** Faster Payments: eight account digits and a six-digit sort code, unhyphenated. */
+  account?: { account_number: string; sort_code: string }
   address: {
     street_line_1: string
     street_line_2?: string
@@ -94,8 +145,8 @@ export interface TransferRequest {
    */
   features: { allow_any_from_address: true }
   destination: {
-    payment_rail: typeof PAYOUT_RAIL
-    currency: typeof PAYOUT_CURRENCY
+    payment_rail: string
+    currency: string
     external_account_id: string
     /** The remittance line, under the name this rail gives it. ACH calls it `ach_reference`. */
     sepa_reference?: string
@@ -116,7 +167,7 @@ export interface BridgeApi {
 /** Why a payout was refused. Reported as-is: every one of these is actionable by a human. */
 export type PayoutRefusal =
   | "invoice names no bank account"
-  | "invoice currency is not payable over SEPA"
+  | "invoice currency is not payable on its rail"
   | "account holder could not be verified"
   | "account holder does not match"
   | "transfer is not awaiting funds"
@@ -142,8 +193,13 @@ export interface DepositInstruction {
   /** Verified by re-reading the transfer, never taken from the create response alone. */
   toAddress: string
   memo?: string
-  /** What the supplier's bank will receive. */
-  payout: { externalAccountId: string; accountName: string; iban: string; matchLevel: MatchLevel }
+  /** What the supplier's bank will receive. `account` is an IBAN, or `number/sort code`. */
+  payout: {
+    externalAccountId: string
+    accountName: string
+    account: string
+    matchLevel: MatchLevel
+  }
 }
 
 export interface PayoutConfig {
@@ -174,17 +230,25 @@ function idempotencyKey(...parts: string[]): string {
   return createHash("sha256").update(parts.join(" "), "utf8").digest("hex")
 }
 
-function externalAccountFor(payout: PayoutDetails): ExternalAccountRequest {
+function externalAccountFor(payout: PayoutDetails, rail: PayoutRail): ExternalAccountRequest {
   return {
-    currency: PAYOUT_CURRENCY,
-    account_type: "iban",
+    currency: rail.currency,
+    account_type: rail.accountType,
     account_owner_name: payout.accountName,
     // A domain that DKIM-signs its own invoices is a business; the gate excludes freemail, so the
     // individual shape - which needs a first and last name this service would have to guess at -
     // is unreachable from here.
     account_owner_type: "business",
     business_name: payout.accountName,
-    iban: { account_number: payout.iban.value, country: payout.iban.countryAlpha3 },
+    ...(payout.iban
+      ? { iban: { account_number: payout.iban.value, country: payout.iban.countryAlpha3 } }
+      : {
+          account: {
+            account_number: payout.ukAccount!.accountNumber,
+            // Bridge takes six digits; the invoice prints it hyphenated and the hash keeps that form.
+            sort_code: payout.ukAccount!.sortCode.replace(/-/g, ""),
+          },
+        }),
     address: {
       street_line_1: payout.address.streetLine1,
       ...(payout.address.streetLine2 ? { street_line_2: payout.address.streetLine2 } : {}),
@@ -216,16 +280,23 @@ function assertHolderVerified(account: ExternalAccount, config: PayoutConfig): M
 export async function preparePayout(request: PayoutRequest): Promise<DepositInstruction> {
   const { bridge, config, details: payout, intentId } = request
 
+  const rail = railFor(payout)
+  const destination = destinationOf(payout)
+  const account_label = accountLabel(payout)
+
   const amount = assertExactDecimal(request.amount, "payout amount")
   const currency = assertCurrency(request.currency, "payout currency")
   // FX would settle a different figure than the one committed, and exactness is the whole design.
-  if (currency.toLowerCase() !== PAYOUT_CURRENCY) {
-    throw new PayoutRefused("invoice currency is not payable over SEPA", currency)
+  if (currency.toLowerCase() !== rail.currency) {
+    throw new PayoutRefused(
+      "invoice currency is not payable on its rail",
+      `${currency} on ${rail.paymentRail}`,
+    )
   }
 
   const account = await bridge.createExternalAccount(
-    externalAccountFor(payout),
-    idempotencyKey("external-account", intentId, payout.iban.value),
+    externalAccountFor(payout, rail),
+    idempotencyKey("external-account", intentId, account_label),
   )
   const matchLevel = assertHolderVerified(account, config)
 
@@ -235,16 +306,16 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
       amount,
       // Our own binding of this intent to this account, which Bridge stores and signs back in the
       // webhook. It is what makes "paying this address pays that IBAN" provable rather than asserted.
-      client_reference_id: payoutCommitment(intentId, { iban: payout.iban.value }),
+      client_reference_id: payoutCommitment(intentId, destination),
       source: { payment_rail: config.source.chain, currency: config.source.currency },
       features: { allow_any_from_address: true },
       destination: {
-        payment_rail: PAYOUT_RAIL,
-        currency: PAYOUT_CURRENCY,
+        payment_rail: rail.paymentRail,
+        currency: rail.currency,
         external_account_id: account.id,
         // The remittance line the supplier reconciles against, which is their own reference.
-        ...(request.reference
-          ? { sepa_reference: request.reference.slice(0, SEPA_REFERENCE_MAX_LEN) }
+        ...(request.reference && rail.referenceField
+          ? { [rail.referenceField]: request.reference.slice(0, rail.referenceMaxLen) }
           : {}),
       },
     },
@@ -282,7 +353,7 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
     payout: {
       externalAccountId: account.id,
       accountName: payout.accountName,
-      iban: payout.iban.value,
+      account: account_label,
       matchLevel,
     },
   }
