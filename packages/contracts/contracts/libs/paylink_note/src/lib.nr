@@ -38,6 +38,12 @@ pub global ROLE_INVOICE_FINAL: Field = 3;
 /// searching it for one. Its own admission because admitting it where `ROLE_INVOICE` belongs would
 /// let a range that swept no offset stand in for one that swept every offset.
 pub global ROLE_INVOICE_B64: Field = 4;
+/// The attachment lanes of an invoice whose figures live in a PDF: one proof that a content stream
+/// inflates to the bytes the page lane read, one per page that reads figures and an account out of
+/// those bytes, and one that the font table and the page tree are the file's own.
+pub global ROLE_INVOICE_INFLATE: Field = 5;
+pub global ROLE_INVOICE_PAGE: Field = 6;
+pub global ROLE_INVOICE_OBJECTS: Field = 7;
 
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH

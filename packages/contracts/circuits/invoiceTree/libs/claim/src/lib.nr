@@ -190,9 +190,10 @@ pub global MAX_CHUNK_LABELS: u32 = 16;
 /// leaf's public inputs back off its proof; the two must move together.
 pub global DEST_START: u32 = 47;
 pub global INFLATE_START: u32 = DEST_START + DEST_STATE_FIELDS;
+pub global DECODED_START: u32 = INFLATE_START + 2;
 
 /// Public inputs of a `RangeClaim`, flattened. Keep in lockstep with `serialize`.
-pub global CLAIM_FIELDS: u32 = INFLATE_START + 2;
+pub global CLAIM_FIELDS: u32 = DECODED_START + 3;
 
 /// What one contiguous range of the signed body claims.
 ///
@@ -254,6 +255,12 @@ pub struct RangeClaim {
     /// Bit it stands at after this range's bytes. Chained rather than covered by a halo, because a
     /// bit position's reach is every bit behind it — see `inflate.nr`.
     pub inflate_bit_out: u32,
+    /// Commitment over the decoded bytes at `[decoded_offset, decoded_offset + decoded_len)` of this
+    /// range's base64 payload, or zero when this range publishes none. At most one range in a body
+    /// may: the window is a PDF content stream, and the attachment lanes are held to this value.
+    pub decoded_commit: Field,
+    pub decoded_offset: u32,
+    pub decoded_len: u32,
 }
 
 /// The claim's public inputs in proof order.
@@ -296,6 +303,9 @@ pub fn serialize(c: RangeClaim) -> [Field; CLAIM_FIELDS] {
     }
     out[INFLATE_START] = c.inflate_bit_in as Field;
     out[INFLATE_START + 1] = c.inflate_bit_out as Field;
+    out[DECODED_START] = c.decoded_commit;
+    out[DECODED_START + 1] = c.decoded_offset as Field;
+    out[DECODED_START + 2] = c.decoded_len as Field;
     out
 }
 
@@ -351,7 +361,17 @@ pub fn deserialize(f: [Field; CLAIM_FIELDS]) -> RangeClaim {
         dest: unpack_dest(dest),
         inflate_bit_in: f[INFLATE_START] as u32,
         inflate_bit_out: f[INFLATE_START + 1] as u32,
+        decoded_commit: f[DECODED_START],
+        decoded_offset: decoded_u32(f[DECODED_START + 1], "decoded offset"),
+        decoded_len: decoded_u32(f[DECODED_START + 2], "decoded length"),
     }
+}
+
+/// A window bound as a u32, refusing a field that only truncates into one.
+fn decoded_u32<let N: u32>(f: Field, what: str<N>) -> u32 {
+    let v = f as u32;
+    assert(v as Field == f, what);
+    v
 }
 
 /// Fold two adjacent claims into one covering both.
@@ -401,6 +421,13 @@ pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
     assert(left.ref_state_out == right.ref_state_in, "reference scanner state does not chain");
     assert(left.inflate_bit_out == right.inflate_bit_in, "inflate bit cursor does not chain");
 
+    // One stream per body: a second window would be a second total with nothing choosing between.
+    assert(
+        (left.decoded_commit == 0) | (right.decoded_commit == 0),
+        "two ranges publish a decoded window",
+    );
+    let decoded_left = left.decoded_commit != 0;
+
     RangeClaim {
         first_index: left.first_index,
         chunk_count: left.chunk_count + right.chunk_count,
@@ -426,6 +453,9 @@ pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
         dest: merge_dest(left.dest, right.dest),
         inflate_bit_in: left.inflate_bit_in,
         inflate_bit_out: right.inflate_bit_out,
+        decoded_commit: if decoded_left { left.decoded_commit } else { right.decoded_commit },
+        decoded_offset: if decoded_left { left.decoded_offset } else { right.decoded_offset },
+        decoded_len: if decoded_left { left.decoded_len } else { right.decoded_len },
     }
 }
 
@@ -481,6 +511,25 @@ fn bounded_lt(a: Field, b: Field) -> bool {
 /// Which circuits made the proofs is not checked here. `reduce` pins that per leaf, against the two
 /// key hashes the escrow holds to its proof-tier registry.
 pub fn assert_root_shape(claim: RangeClaim) -> u32 {
+    let body_len = root_checks(claim);
+    assert(claim.cand_count != 0, "body carries no currency figure");
+    assert(claim.decoded_commit == 0, "body publishes a decoded window it does not read");
+    body_len
+}
+
+/// The same, for a body whose figures live in an attachment: the signed text carries none, and
+/// exactly one range published the decoded window the attachment lanes read. A body that printed
+/// figures of its own AND carries a stream is refused, since nothing would choose between the two
+/// sets.
+pub fn assert_root_shape_attached(claim: RangeClaim) -> u32 {
+    let body_len = root_checks(claim);
+    assert(claim.cand_count == 0, "body carries figures of its own beside an attachment");
+    assert(claim.decoded_commit != 0, "no range published a decoded window");
+    assert(claim.decoded_len != 0, "the decoded window is empty");
+    body_len
+}
+
+fn root_checks(claim: RangeClaim) -> u32 {
     assert(claim.first_index == 0, "the body does not start at chunk zero");
     assert(claim.start_offset == 0, "the body does not start at byte zero");
     assert(claim.chunk_count != 0, "the body covers no chunk");
@@ -499,7 +548,6 @@ pub fn assert_root_shape(claim: RangeClaim) -> u32 {
     );
 
     assert(claim.cand_chain_in == CAND_CHAIN_SEED, "candidate chain does not start at the seed");
-    assert(claim.cand_count != 0, "body carries no currency figure");
     assert(
         claim.cand_count <= MAX_CANDIDATES,
         "body carries more currency figures than MAX_CANDIDATES",

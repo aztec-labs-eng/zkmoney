@@ -7,7 +7,9 @@
 use crate::{
     boundary::{zero_back_halo, zero_fwd_halo},
     candidate::CAND_CHAIN_SEED,
+    deserialize,
     fold,
+    serialize,
     KIND_FINAL,
     RangeClaim,
     refscan::REF_STATE_START,
@@ -237,4 +239,45 @@ fn two_chunks_naming_different_accounts_disagree() {
 
     right.dest = naming(7);
     assert(!fold(left, right).dest.iban_split);
+}
+
+#[test]
+fn fold_carries_a_decoded_window_from_either_side() {
+    let (mut left, right) = adjacent_pair();
+    left.decoded_commit = 7;
+    left.decoded_offset = 40;
+    left.decoded_len = 512;
+    let joined = fold(left, right);
+    assert_eq(joined.decoded_commit, 7);
+    assert_eq(joined.decoded_offset, 40);
+    assert_eq(joined.decoded_len, 512);
+
+    let (left, mut right) = adjacent_pair();
+    right.decoded_commit = 9;
+    right.decoded_offset = 3;
+    right.decoded_len = 64;
+    let joined = fold(left, right);
+    assert_eq(joined.decoded_commit, 9);
+    assert_eq(joined.decoded_offset, 3);
+    assert_eq(joined.decoded_len, 64);
+}
+
+#[test(should_fail_with = "two ranges publish a decoded window")]
+fn fold_refuses_two_decoded_windows() {
+    let (mut left, mut right) = adjacent_pair();
+    left.decoded_commit = 7;
+    right.decoded_commit = 9;
+    let _ = fold(left, right);
+}
+
+#[test]
+fn a_decoded_window_survives_serialisation() {
+    let (mut left, _) = adjacent_pair();
+    left.decoded_commit = 11;
+    left.decoded_offset = 5;
+    left.decoded_len = 6;
+    let back = deserialize(serialize(left));
+    assert_eq(back.decoded_commit, 11);
+    assert_eq(back.decoded_offset, 5);
+    assert_eq(back.decoded_len, 6);
 }

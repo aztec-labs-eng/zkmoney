@@ -53,6 +53,33 @@ pub struct LeafKeys {
     pub base64_hash: Field,
 }
 
+/// The circuits an attachment's proofs come from. Not leaves: each publishes its own shape rather
+/// than a `RangeClaim`, and the escrow verifies each against the one key its role names.
+pub struct AttachmentKeys {
+    pub inflate: [Field; VKEY_SIZE],
+    pub inflate_hash: Field,
+    pub page: [Field; VKEY_SIZE],
+    pub page_hash: Field,
+    pub objects: [Field; VKEY_SIZE],
+    pub objects_hash: Field,
+}
+
+pub fn assert_attachment_admitted(keys: AttachmentKeys) {
+    assert(commit(keys.inflate) == keys.inflate_hash, "the inflate key is not the admitted one");
+    assert(commit(keys.page) == keys.page_hash, "the page key is not the admitted one");
+    assert(commit(keys.objects) == keys.objects_hash, "the objects key is not the admitted one");
+}
+
+/// Verify one attachment proof against a key the escrow already held to the registry.
+pub fn verify_attachment<let N: u32>(
+    public_inputs: [Field; N],
+    proof: [Field; LEAF_PROOF_SIZE],
+    vkey: [Field; VKEY_SIZE],
+    vkey_hash: Field,
+) {
+    verify_proof_with_type(vkey, proof, public_inputs, vkey_hash, HONK_IDENTIFIER);
+}
+
 /// The escrow's commitment to one verification key.
 pub fn commit(vkey: [Field; VKEY_SIZE]) -> Field {
     Poseidon2::hash(vkey, VKEY_SIZE)

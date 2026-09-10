@@ -45,19 +45,24 @@ pub contract PaylinkEmail {
     use std::verify_proof_with_type;
 
     use aztec::public_checks::privately_check_timestamp;
-    use invoice_claim::{CLAIM_FIELDS, deserialize, reduce::fold_batch, serialize};
+    use invoice_claim::{
+        CLAIM_FIELDS, deserialize, recursion::{assert_attachment_admitted, LEAF_PROOF_SIZE},
+        reduce::fold_batch, serialize,
+    };
     use invoice_escrow::{
+        attachment::{MAX_ATTACHMENT_PAGES, PAGE_CLAIM_FIELDS, verify_attachment_proofs},
         CANDIDATE_LIST_FIELDS,
         dkim_seam::DKIM_WITNESS_FIELDS,
         finalize,
-        hint::{batch, leaf_keys},
+        finalize_attached,
+        hint::{attachment_keys, batch, inflate_slot, leaf_keys, objects_slot, page_slot},
     };
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         assert_invoice_funding, assert_tier_admits, consume_invoice, execute_claim,
         execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
-        ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_B64, ROLE_INVOICE_FINAL, TIER_EMAIL,
-        TIER_INVOICE, transfer,
+        ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_B64, ROLE_INVOICE_FINAL, ROLE_INVOICE_INFLATE,
+        ROLE_INVOICE_OBJECTS, ROLE_INVOICE_PAGE, TIER_EMAIL, TIER_INVOICE, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -232,6 +237,152 @@ pub contract PaylinkEmail {
         mark_as_initialized_from_private_initializer(self.context, false);
     }
 
+    /// `deposit_with_invoice`, for an invoice whose total and account are drawn inside an attached
+    /// PDF.
+    ///
+    /// The leaves fold exactly as they do for a text body and reach the same digest. What differs is
+    /// where the figures come from: three attachment proofs, read from capsules like the leaves,
+    /// each verified against a key the registry admitted at its own role, and held to one another
+    /// and to the body's decoded window by `invoice_escrow::attachment`. A separate entry point
+    /// rather than a flag, because both arms of an `if` are constrained in a private function: an
+    /// absent attachment would still have to verify.
+    #[external("private")]
+    fn deposit_with_pdf_invoice(
+        amount: u128,
+        proof_registry: AztecAddress,
+        oidc_key_registry: AztecAddress,
+        emailhash: Field,
+        from_claimable: u64,
+        until_claimable: u64,
+        token_address: AztecAddress,
+        sender: AztecAddress,
+        now: u64,
+        leaf_vkey_hash: Field,
+        final_leaf_vkey_hash: Field,
+        base64_vkey_hash: Field,
+        inflate_vkey_hash: Field,
+        page_vkey_hash: Field,
+        objects_vkey_hash: Field,
+        leaf_count: u32,
+        page_count: u32,
+        dkim: [Field; DKIM_WITNESS_FIELDS],
+        candidates: [Field; CANDIDATE_LIST_FIELDS],
+    ) {
+        assert(!sender.is_zero(), "sender required");
+        assert(!proof_registry.is_zero(), "proof registry required");
+
+        privately_check_timestamp(Comparator.GTE, now, self.context);
+        privately_check_timestamp(Comparator.LTE, now + INVOICE_PROOF_MAX_AGE, self.context);
+
+        let folded = PaylinkEmail::at(self.address)
+            .fold_invoice_leaves(
+                [0; CLAIM_FIELDS],
+                false,
+                0,
+                leaf_count,
+                leaf_vkey_hash,
+                final_leaf_vkey_hash,
+                base64_vkey_hash,
+            )
+            .call(self.context);
+
+        // Safety: every hinted value is one a verification pins, as for the leaves. The keys are
+        // held to the admitted hashes before any proof is read against them.
+        let keys = unsafe {
+            attachment_keys(self.address, inflate_vkey_hash, page_vkey_hash, objects_vkey_hash)
+        };
+        assert_attachment_admitted(keys);
+        // Safety: each proof is verified below against a key held to the registry; a hinted
+        // claim must be that proof's public inputs, so a wrong hint has no witness.
+        let (inflate, inflate_proof) = unsafe { inflate_slot(self.address) };
+        // Safety: as above.
+        let (objects, objects_proof) = unsafe { objects_slot(self.address) };
+        let mut pages = [[0; PAGE_CLAIM_FIELDS]; MAX_ATTACHMENT_PAGES];
+        let mut page_proofs = [[0; LEAF_PROOF_SIZE]; MAX_ATTACHMENT_PAGES];
+        for i in 0..MAX_ATTACHMENT_PAGES {
+            if i < page_count {
+                // Safety: as above, and the page index inside the claim is checked against `i`.
+                let (claim, proof) = unsafe { page_slot(self.address, i) };
+                pages[i] = claim;
+                page_proofs[i] = proof;
+            }
+        }
+        let attachment = verify_attachment_proofs(
+            inflate,
+            inflate_proof,
+            pages,
+            page_proofs,
+            page_count,
+            objects,
+            objects_proof,
+            keys,
+        );
+
+        let invoice = finalize_attached(deserialize(folded), dkim, candidates, now, attachment);
+
+        assert_invoice_funding(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE,
+            leaf_vkey_hash,
+            token_address,
+            amount,
+            invoice.amount,
+            self.context,
+        );
+        assert_tier_admits(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE_FINAL,
+            final_leaf_vkey_hash,
+            self.context,
+        );
+        assert_tier_admits(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE_B64,
+            base64_vkey_hash,
+            self.context,
+        );
+        assert_tier_admits(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE_INFLATE,
+            inflate_vkey_hash,
+            self.context,
+        );
+        assert_tier_admits(proof_registry, TIER_INVOICE, ROLE_INVOICE_PAGE, page_vkey_hash, self.context);
+        assert_tier_admits(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE_OBJECTS,
+            objects_vkey_hash,
+            self.context,
+        );
+        consume_invoice(proof_registry, invoice.nullifier, self.context);
+
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
+        let data = pack_data(amount, from_claimable, until_claimable);
+
+        let paylink_email_note = PaylinkNote {
+            hash: emailhash,
+            sender_hash,
+            data,
+            proof_registry,
+            oidc_key_registry,
+            tier: TIER_INVOICE,
+            token_address,
+        };
+
+        self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
+            MessageDelivery::onchain_constrained().with_sender(self.address),
+        );
+
+        transfer(sender, self.address, amount, token_address, self.context);
+
+        mark_as_initialized_from_private_initializer(self.context, false);
+    }
+
     /// Verify one batch of leaf proofs, fold them onto the running claim, and hand the result on.
     ///
     /// One call is one MEGA circuit with one ClientIVC trace, so `INVOICE_BATCH` bounds a call and
@@ -272,6 +423,7 @@ pub contract PaylinkEmail {
         // hashes the registry admitted and each claim to a proof of it, so a wrong hint has no
         // witness — see `invoice_escrow::hint`.
         let (claims, proofs) = unsafe { batch::<INVOICE_BATCH>(self.address, batch_index) };
+        // Safety: as above; `assert_admitted` holds each key to its hash before a proof is read.
         let keys =
             unsafe { leaf_keys(self.address, leaf_vkey_hash, final_leaf_vkey_hash, base64_vkey_hash) };
 

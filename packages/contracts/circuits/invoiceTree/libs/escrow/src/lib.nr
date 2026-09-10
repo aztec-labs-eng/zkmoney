@@ -20,6 +20,7 @@
 pub mod dkim_seam;
 pub mod hint;
 pub mod score;
+pub mod attachment;
 
 use dkim_seam::{DKIM_WITNESS_FIELDS, verify_dkim};
 use invoice_claim::{
@@ -109,6 +110,57 @@ pub fn finalize(
         // The leaves read it from the bytes and `fold` merged their readings; this refuses a body
         // that named no account under a label, or named two.
         iban_hash: invoice_destination::finalize(body.dest),
+    }
+}
+
+/// `finalize`, for an invoice whose figures and account are drawn inside an attached PDF.
+///
+/// The body's own chain closes exactly as before, with one difference of shape: its text carries no
+/// figure, and one of its ranges published the decoded window the attachment's stream sits at. The
+/// page lane's findings stand where the leaves' would, after `attachment::join_attachment` has held
+/// the three lanes to that window and to one another. `candidates` opens the PAGES' chain.
+pub fn finalize_attached(
+    body: RangeClaim,
+    dkim: [Field; DKIM_WITNESS_FIELDS],
+    candidates: [Field; CANDIDATE_LIST_FIELDS],
+    now: u64,
+    attachment: attachment::Attachment,
+) -> InvoiceClaim {
+    let body_len = invoice_claim::assert_root_shape_attached(body);
+
+    let verified = verify_dkim(dkim, now);
+    assert(body.body_digest == pack_digest(verified.body_hash), "body hash does not match bh=");
+    assert(body_len != 0, "signed body is empty");
+
+    let pages = attachment::join_attachment(
+        attachment,
+        body.decoded_commit,
+        body.decoded_offset,
+        body.decoded_len,
+        CAND_CHAIN_SEED,
+    );
+
+    let records = unpack_candidates(candidates);
+    assert(
+        replay(CAND_CHAIN_SEED, records, pages.cand_count) == pages.cand_chain_out,
+        "candidate list does not open the pages' chain",
+    );
+    assert(pages.cand_count != 0, "attachment carries no currency figure");
+
+    inflate::finalize(body.inflate_bit_out);
+
+    let picked = score::pick(records, pages.cand_count, pages.max_minor);
+    assert(picked.margin >= MIN_MARGIN, "payable total is ambiguous");
+
+    InvoiceClaim {
+        payee_domain_hash: verified.payee_domain_hash,
+        amount: picked.amount,
+        currency: picked.currency,
+        // The reference is read in the clear for a PDF invoice; the body's scanner saw base64.
+        reference: refscan::finalize(body.ref_state_out),
+        nullifier: verified.nullifier,
+        signer_key_hash: verified.signer_key_hash,
+        iban_hash: invoice_destination::finalize(pages.dest),
     }
 }
 

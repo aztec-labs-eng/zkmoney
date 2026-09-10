@@ -203,6 +203,10 @@ fn claim(
         dest,
         inflate_bit_in: witness.inflate_bit_in,
         inflate_bit_out,
+        // A swept chunk holds no stream; only a base64 leaf publishes a window.
+        decoded_commit: 0,
+        decoded_offset: 0,
+        decoded_len: 0,
     }
 }
 
