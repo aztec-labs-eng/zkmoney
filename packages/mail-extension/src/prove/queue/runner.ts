@@ -82,21 +82,29 @@ async function pump(options: HostOptions): Promise<void> {
 async function run(work: QueuedWork, options: HostOptions): Promise<void> {
   const body = decodeBody(work.bodyBase64)
   const total = planLeaves(body).chunks.length
+  const started = Date.now()
   let done = 0
-  let note = "loading the proving key"
-  const beat = () => send({ channel: PROVE_CHANNEL, kind: "beat", id: work.id, done, total, note })
+  // Coarse, and the reader's rather than bb.js's: its own lines say things like "finished relation
+  // check rounds" and belong in this document's log, not on a payment page.
+  let stage = "starting the prover"
+  const beat = () =>
+    send({
+      channel: PROVE_CHANNEL,
+      kind: "beat",
+      id: work.id,
+      done,
+      total,
+      note: `${stage}, ${Math.round((Date.now() - started) / 1000)}s`,
+    })
 
   await send({ channel: PROVE_CHANNEL, kind: "started", id: work.id, total })
   const ticking = setInterval(() => void beat(), BEAT_MS)
   try {
     const report = await proveBody(body, {
       ...options,
-      log: (message) => {
-        note = message
-      },
       onProgress: (progress) => {
         done = progress.done
-        note = `chunk ${progress.label} in ${(progress.ms / 1000).toFixed(1)}s`
+        stage = done === total ? "closing the proof" : "proving"
         void beat()
       },
     })

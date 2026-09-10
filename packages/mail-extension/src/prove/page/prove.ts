@@ -39,6 +39,9 @@ if (status) {
 }
 record(JSON.stringify(environment))
 
+/** `?threads=` pins the pool, the way `run(body, threads)` does, so a measurement is comparable. */
+const pinned = Number(new URLSearchParams(location.search).get("threads")) || undefined
+
 window.invoiceProve = {
   probe,
   log,
@@ -68,8 +71,9 @@ window.invoiceProve = {
 
 // Harmless when the page is opened by hand: nothing sends on this channel but the worker.
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
-  startProvingHost({ log: record })
+  startProvingHost({ log: record, ...(pinned ? { threads: pinned } : {}) })
   // Only the document the worker opened, never a copy opened by hand in a tab: two provers would
   // share one thread pool and take a job each.
-  if (new URLSearchParams(location.search).has("queue")) startProvingQueue({ log: record })
+  if (new URLSearchParams(location.search).has("queue"))
+    startProvingQueue({ log: record, ...(pinned ? { threads: pinned } : {}) })
 }

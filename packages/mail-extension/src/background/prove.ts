@@ -1,11 +1,10 @@
 /**
- * The bytes a message's signature covers, for the page that proves them.
+ * The bytes a message's signature covers, for the document that proves them.
  *
  * Which bytes those are is a DKIM question — the `c=` canonicalization, the gateway repair that
  * reproduced `bh=` — and only this worker holds the answer. Proving them is not this worker's job:
- * a service worker has no `Worker` at all, and MV3 terminates one long before a tree finishes.
- * `pay.ts` proves in its own page, which is cross-origin isolated by the manifest and lives as long
- * as its tab.
+ * a service worker has no `Worker` at all, and MV3 terminates one long before a tree finishes. The
+ * offscreen document proves; `proveQueue.ts` hands it these bytes.
  */
 
 import { verifyMessage } from "@obsidion/mail-core"

@@ -5,11 +5,11 @@
  * page that trusted a number handed to it through a URL would be trusting the page it came from.
  * The message id is the only thing that crosses, and it is an identifier, not content.
  *
- * Proving happens HERE, in this page, not in the service worker. The worker cannot prove — it has
- * no `Worker` at all — and MV3 terminates one long before the leaves finish, so relaying a
- * multi-minute proof through it loses the reply. This page is cross-origin isolated by the
- * manifest's COEP/COOP keys and lives as long as its tab, which is what proving needs. The worker is
- * asked only which bytes the signature covers, which is a DKIM question and its to answer.
+ * Proving does not happen here. This page asks for it and watches; the work runs in the offscreen
+ * document, which is not a tab and outlives every one of them. So the button starts a proof, the
+ * reader can close the page, and reopening it reattaches to a run in progress or shows the proof
+ * that finished while they were away. Everything shown is read back out of `chrome.storage`, which
+ * is the only thing both the document and this page can reach.
  *
  * It is a button rather than something the page starts on load: it downloads a 64 MiB CRS and then
  * takes minutes.
@@ -18,8 +18,14 @@
 import { foldClaims } from "../prove/tree/claim"
 import { finalizeDestination } from "../pay/destination"
 import { formatMinorUnits } from "../pay/money"
-import { decodeBody } from "../prove/offscreen/protocol"
-import { probe, proveBody } from "../prove/offscreen/host"
+import {
+  jobKey,
+  readEnv,
+  readJob,
+  readResult,
+  resultKey,
+  type StoredProof,
+} from "../prove/queue/store"
 import { request, type MessageVerdict } from "../background/messages"
 
 /** Missing means the page and this script disagree about the markup, which is worth saying. */
@@ -79,39 +85,74 @@ const detail = (error: unknown): string => (error instanceof Error ? error.messa
 /**
  * The prove step.
  *
- * One press, no cancel: the tree is minutes of work in an offscreen document and stopping it midway
- * leaves nothing to show. Progress arrives as its own event because a page that hears nothing for
- * three minutes is indistinguishable from a broken one.
+ * One press, no cancel once it starts: the tree is minutes of work and stopping it midway leaves
+ * nothing to show. What the press buys is a job in the queue — the offscreen document proves it
+ * whether or not this page is still open, and this page only ever reads the record back.
  */
 function wireProving(id: string, verdict: MessageVerdict): void {
   const button = el("prove") as HTMLButtonElement
   const status = el("prove-status")
-  const result = el("prove-rows")
+  const rows = el("prove-rows")
 
-  const blocked = probe().blocked
-  if (blocked !== null) {
-    status.textContent = `Cannot prove in this page: ${blocked}`
-    return
+  const render = async (): Promise<void> => {
+    const job = await readJob(id)
+    if (job === null || job.status === "failed") {
+      button.hidden = false
+      button.disabled = false
+      button.textContent = job === null ? "Prove this invoice" : "Try again"
+      status.textContent = job?.error ? `Proving stopped: ${job.error}` : await ready()
+      return
+    }
+
+    button.hidden = true
+    if (job.status === "queued") {
+      status.textContent = "Queued. It starts when the invoice ahead of it finishes."
+      return
+    }
+    if (job.status === "running") {
+      const of = job.total > 0 ? `${job.done} of ${job.total} leaves` : "starting"
+      status.textContent = `${of} — ${job.note}. This keeps going if you close the page.`
+      return
+    }
+
+    const proof = await readResult(id)
+    if (proof === null) {
+      status.textContent = "Proved, but the proof has been dropped to save space. Prove it again."
+      button.hidden = false
+      button.textContent = "Prove again"
+      return
+    }
+    const kept = (job.resultBytes / 1024).toFixed(0)
+    status.textContent = `${(proof.totalMs / 1000).toFixed(1)}s, entirely in this browser. ${kept} KB kept here.`
+    show(rows, summarise(proof, verdict.bodyHash), verdict)
   }
 
-  button.hidden = false
+  // The document writes through the worker, and both write here, so this is what a page watches.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && (jobKey(id) in changes || resultKey(id) in changes)) void render()
+  })
+
   button.onclick = () => {
     button.disabled = true
-    button.textContent = "Proving…"
-    status.textContent = "Fetching the bytes the signature covers."
-    void prove(id, status, verdict.bodyHash).then(
-      (proof) => {
-        button.textContent = "Proved"
-        status.textContent = `${(proof.totalMs / 1000).toFixed(1)}s, entirely in this browser.`
-        show(result, proof, verdict)
-      },
+    status.textContent = "Reading the bytes the signature covers…"
+    void request({ type: "PROVE_START", id }).then(
+      () => render(),
       (error: unknown) => {
         button.disabled = false
-        button.textContent = "Prove this invoice"
         status.textContent = detail(error)
       },
     )
   }
+
+  void render()
+}
+
+/** What the last proving document found where it runs. Absent until one has started once. */
+async function ready(): Promise<string> {
+  const env = await readEnv()
+  if (env?.blocked) return `Proving cannot run in this browser: ${env.blocked}`
+  const threads = env ? `on ${env.hardwareConcurrency} threads ` : ""
+  return `Proving runs in the background ${threads}and takes minutes. You can close this page.`
 }
 
 /** What the leaves settled about the body, before the escrow scores it. */
@@ -128,35 +169,29 @@ interface InvoiceProof {
   destination: ReturnType<typeof finalizeDestination>
 }
 
-/** `bh=` is base64 as the sender wrote it; a claim carries the same 32 bytes as hex. */
+/** `bh=` is base64 as the sender wrote it; a claim carries the same 32 bytes as two halves. */
 function hex(base64: string): string {
   return Array.from(atob(base64), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")
 }
 
-async function prove(id: string, status: HTMLElement, bh: string | null): Promise<InvoiceProof> {
-  const signed = await request({ type: "SIGNED_BODY", id })
-  status.textContent = `${signed.bytes} signed bytes. Loading the proving key…`
+/** The claim's digest as 32 bytes: two field elements, sixteen bytes each. */
+const digestHex = (digest: readonly [string, string]): string =>
+  digest.map((half) => BigInt(half).toString(16).padStart(32, "0")).join("")
 
-  const started = Date.now()
-  const report = await proveBody(decodeBody(signed.base64), {
-    log: (message) => (status.textContent = message),
-    onProgress: (p) => (status.textContent = `${p.done} of ${p.total} — ${p.stage} ${p.label}`),
-  })
-  const claim = foldClaims(report.leaves.map((leaf) => leaf.claim))
-  const digest = claim.bodyDigest.join("")
+function summarise(proof: StoredProof, bh: string | null): InvoiceProof {
+  const claim = foldClaims(proof.leaves.map((leaf) => leaf.claim))
+  const digest = digestHex(claim.bodyDigest)
   return {
-    bytes: signed.bytes,
-    // The one thing that makes this a proof about the SIGNED bytes rather than about whatever the
-    // worker handed over: the signature covers `bh=`, and the leaves finished to this digest.
+    bytes: proof.bytes,
+    // The one thing that makes this a proof about the SIGNED bytes rather than about whatever was
+    // handed over: the signature covers `bh=`, and the leaves finished to this digest.
     coversSignedBody: bh === null ? false : digest === hex(bh),
     destination: finalizeDestination(claim.dest),
-    // The leaves hash the body they were handed. A digest that is not the signed body's would be a
-    // proof about other bytes, and a reader cannot see that from the figure alone.
-    bodyDigest: claim.bodyDigest.join(""),
+    bodyDigest: digest,
     candidates: claim.candCount,
     minorUnits: claim.maxMinor,
-    proofFields: report.leaves.reduce((n, leaf) => n + leaf.proofFields.length, 0),
-    totalMs: Date.now() - started,
+    proofFields: proof.leaves.reduce((n, leaf) => n + leaf.proofFields.length, 0),
+    totalMs: proof.totalMs,
   }
 }
 
@@ -175,6 +210,7 @@ async function prove(id: string, status: HTMLElement, bh: string | null): Promis
  */
 function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): void {
   const currency = verdict.amount?.currency ?? "GBP"
+  list.replaceChildren()
 
   // Leaves that read no figures did not disagree with the card, they never saw the number.
   // Reporting the first as the second sends a payer after the wrong thing, and it is the ordinary
