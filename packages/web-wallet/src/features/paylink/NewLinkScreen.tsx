@@ -26,7 +26,7 @@ import {
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { amountError, floorToCents, parseAmount, usd } from "../../ui/format"
+import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -239,7 +239,7 @@ export function NewLinkScreen() {
                     autoFocus
                     className="ww-autofocus"
                     value={amount}
-                    onChange={setAmount}
+                    onChange={(v) => setAmount(decimalInput(v))}
                     onSubmit={() => canNext && setPhase("options")}
                     error={overspent ? "Balance not enough" : amountError(amount)}
                     trailing={

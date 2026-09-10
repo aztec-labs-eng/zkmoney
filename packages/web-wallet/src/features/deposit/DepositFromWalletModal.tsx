@@ -6,7 +6,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, parseAmount, shortAddr, usdFigure } from "../../ui/format"
+import { amountError, decimalInput, parseAmount, shortAddr, usdFigure } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useCopy } from "../../ui/hooks"
@@ -237,7 +237,7 @@ export function DepositFromWalletModal({
                   inputMode="decimal"
                   placeholder={`Minimum ${usdFigure(String(minimum))}`}
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
                 <small>
                   {overspent
