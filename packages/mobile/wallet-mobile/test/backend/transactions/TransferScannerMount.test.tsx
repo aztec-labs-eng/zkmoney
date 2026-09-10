@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => {
       symbol: "DAI",
       decimals: 6,
     })),
+    rebuildWithdrawals: vi.fn(async () => [] as unknown[]),
+    trackerResumeAll: vi.fn(async () => undefined),
   }
 })
 
@@ -31,9 +33,16 @@ vi.mock("react-native", () => ({
   AppState: { currentState: "active", addEventListener: mocks.addEventListener },
 }))
 
+vi.mock("@obsidion/sdk", () => ({
+  createWithdrawEventSource: vi.fn(() => ({ kind: "withdraw-source" })),
+}))
+
 vi.mock("@obsidion/front-core", () => ({
   ContactStorage: { get: vi.fn(() => ({ getEntries: vi.fn(async () => []) })) },
   TransactionStorage: { get: vi.fn(() => ({})) },
+  WithdrawalStorage: { get: vi.fn(() => ({ kind: "withdrawal-store" })) },
+  WithdrawalTrackingService: { get: vi.fn(() => ({ resumeAll: mocks.trackerResumeAll })) },
+  rebuildWithdrawals: mocks.rebuildWithdrawals,
   createTagForwardResolver: vi.fn(() => ({})),
   createTransferEventSource: vi.fn(() => ({})),
   TransferEventScanner: vi.fn().mockImplementation(function (this: unknown) {
@@ -58,9 +67,8 @@ vi.mock("../../../src/platform/oxide/registryTagResolution", () => ({
   resolveTagViaRegistry: vi.fn(),
 }))
 
-const { TransferScannerMount } = await import(
-  "../../../src/backend/transactions/TransferScannerMount"
-)
+const { TransferScannerMount } =
+  await import("../../../src/backend/transactions/TransferScannerMount")
 
 /** Lets the mount's async start effect settle before assertions. */
 const settle = () => act(async () => void (await Promise.resolve()))
@@ -77,6 +85,7 @@ beforeEach(() => {
   mocks.appStateListeners.clear()
   vi.clearAllMocks()
   mocks.fetchTokenInformation.mockResolvedValue({ address: "0xToken", symbol: "DAI", decimals: 6 })
+  mocks.rebuildWithdrawals.mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -133,6 +142,50 @@ describe("TransferScannerMount", () => {
     unmount()
     expect(mocks.scannerStop).toHaveBeenCalledTimes(1)
     expect(mocks.appStateListeners.size).toBe(0)
+  })
+
+  it("rebuilds the account's withdrawals from chain and re-arms the tracker", async () => {
+    mocks.rebuildWithdrawals.mockResolvedValueOnce([{ localId: "w1" }])
+    render(<TransferScannerMount asyncStorage={asyncStorage} />)
+    await settle()
+    await settle()
+
+    expect(mocks.rebuildWithdrawals).toHaveBeenCalledWith({
+      source: { kind: "withdraw-source" },
+      store: { kind: "withdrawal-store" },
+      tokenSymbol: "DAI",
+    })
+    expect(mocks.trackerResumeAll).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves the tracker alone when nothing was rebuilt", async () => {
+    render(<TransferScannerMount asyncStorage={asyncStorage} />)
+    await settle()
+    await settle()
+
+    expect(mocks.rebuildWithdrawals).toHaveBeenCalledTimes(1)
+    expect(mocks.trackerResumeAll).not.toHaveBeenCalled()
+  })
+
+  it("still starts the scanner when the withdrawal rescan fails", async () => {
+    mocks.rebuildWithdrawals.mockRejectedValueOnce(new Error("pxe down"))
+    render(<TransferScannerMount asyncStorage={asyncStorage} />)
+    await settle()
+    await settle()
+
+    expect(mocks.scannerStart).toHaveBeenCalledTimes(1)
+  })
+
+  it("rescans withdrawals on pull-to-refresh after the transfer tick", async () => {
+    const catchUp = await import("../../../src/backend/receiveCatchUp")
+    render(<TransferScannerMount asyncStorage={asyncStorage} />)
+    await settle()
+    mocks.rebuildWithdrawals.mockClear()
+
+    await act(() => catchUp.runReceiveCatchUp())
+
+    expect(mocks.scannerTickNow).toHaveBeenCalledTimes(1)
+    expect(mocks.rebuildWithdrawals).toHaveBeenCalledTimes(1)
   })
 
   it("never starts when there is no tag to scan under", async () => {

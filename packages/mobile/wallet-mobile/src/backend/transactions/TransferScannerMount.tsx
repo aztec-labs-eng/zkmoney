@@ -1,5 +1,6 @@
 /**
- * Side-effect-only mount for the chain-native incoming-transfer ingest (`TransferEventScanner`).
+ * Side-effect-only mount for the chain-native incoming-transfer ingest (`TransferEventScanner`)
+ * and the withdrawal rescan that shares its wallet/token wiring.
  * Lifecycle mirrors `XmtpInboxReceiverDriverMount` (start when context ready, stop on background,
  * tick on active / pull-to-refresh, restart on account/network change). Independent of XMTP.
  */
@@ -11,14 +12,18 @@ import {
   ContactStorage,
   TransactionStorage,
   TransferEventScanner,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
   createTagForwardResolver,
   createTransferEventSource,
+  rebuildWithdrawals,
   type IStorageAdapter,
   type TransferScanContext,
   useAccountContext,
   useAssetContext,
   useAztecContext,
 } from "@obsidion/front-core"
+import { createWithdrawEventSource } from "@obsidion/sdk"
 
 import { createContactsByL2FromStorage } from "./contactsByL2"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
@@ -60,7 +65,26 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
           tokenService.fetchTokenInformation(),
           hydrateCurrentWalletIdentity({ l2Address: accountAddress }),
         ])
-        if (cancelled || !identity.tag) return
+        if (cancelled) return
+
+        // Withdrawals a fresh device never wrote: rebuilt from the account's own `Withdraw` events.
+        const rescanWithdrawals = () =>
+          rebuildWithdrawals({
+            source: createWithdrawEventSource({
+              wallet: obsidionWallet,
+              tokenAddress: token.address,
+              accountAddress,
+            }),
+            store: WithdrawalStorage.get(asyncStorage),
+            tokenSymbol: token.symbol,
+          })
+            // The tracker boots from the same store; an unbooted one picks the records up itself.
+            .then((rebuilt) =>
+              rebuilt.length ? WithdrawalTrackingService.get().resumeAll() : undefined,
+            )
+            .catch((err) => logger.warn("[TransferScannerMount] withdrawal rescan failed:", err))
+        void rescanWithdrawals()
+        if (!identity.tag) return
 
         const contacts = createContactsByL2FromStorage(ContactStorage.get(asyncStorage))
 
@@ -82,7 +106,10 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
         scannerRef.current = scanner
 
         // Pull-to-refresh: one scan pass. order 1 runs after the driver's order-0 catch-up.
-        unregisterCatchUp = registerReceiveCatchUp(() => scanner.tickNow(), 1)
+        unregisterCatchUp = registerReceiveCatchUp(async () => {
+          await scanner.tickNow()
+          await rescanWithdrawals()
+        }, 1)
 
         if (cancelled || appState === "background") return
         await scanner.start(context)
