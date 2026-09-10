@@ -121,15 +121,15 @@ Two consequences for `accounts/staging/oidc.tf`:
 
 CI plans and applies two roots. `deployment/` applies through `deploy-infra.yml`;
 `launch-campaign/` applies through its own `deploy-launch-campaign-infra.yml`, staging only for
-now. Two workflows split on the credential
-boundary — `ci-infra.yml` (review time: `check` and the two `plan` jobs, `pull_request` only) and
-`deploy-infra.yml` / `deploy-launch-campaign-infra.yml` (`apply`, on push/dispatch, never
-reachable from a PR). Every `deployment/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod [--root <root>]`, which
-passes the tier and root to `tf-plan.sh` / `tf-apply.sh`; the campaign apply job calls
-`tf-apply.sh` directly, since `deployctl` is the app tier's front door. Both scripts take the root
-and derive its state key the same way `iac/scripts/tf.sh` does, and both derive the partial backend
-config and `-var environment` from the tier, so tier and root are the only variables anywhere in
-the path. Neither `ci-infra.yml` job
+now. Two workflows per root, split on the credential boundary — `ci-infra.yml` (review time:
+`check` and the two `plan` jobs, `pull_request` only) and `deploy-infra.yml` /
+`deploy-launch-campaign-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Every
+`deployment/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod
+[--root <root>]`, which passes the tier and root to `tf-plan.sh` / `tf-apply.sh`; the campaign
+apply job calls `tf-apply.sh` directly, since `deployctl` is the app tier's front door. Both
+scripts take the root and derive its state key the same way `iac/scripts/tf.sh` does, and both
+derive the partial backend config and `-var environment` from the tier, so tier and root are the
+only variables anywhere in the path. Neither `ci-infra.yml` job
 takes an input: reaching the workflow is the gate.
 `detect-domains.mjs` carries one `iac` flag. `.github/scripts/tf-check.sh` format-checks all of
 `iac/` recursively and validates five roots, including the campaign and all account roots.
