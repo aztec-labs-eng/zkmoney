@@ -28,6 +28,7 @@ module "waf_cloudfront" {
     "x-metrics-key",
     "x-obsidion-bootstrap-signature",
     "x-obsidion-proxy-token",
+    "x-obsidion-viewer-ip",
   ]
   sampled_requests_enabled = false # Log redaction does not protect request samples.
 }
