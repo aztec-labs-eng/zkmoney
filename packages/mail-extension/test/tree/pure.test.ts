@@ -38,6 +38,8 @@ import {
 } from "../../src/prove/tree/witness"
 import { compressBlocks, digest, SHA256_IV } from "../../src/prove/tree/sha256"
 import { leafWindow } from "../../src/prove/tree/window"
+import { decodedLength, decodedOrigin, locateDecoded } from "../../src/prove/tree/decoded"
+import { STREAM_WINDOW } from "../../src/prove/inflate/claim"
 import { createHash } from "node:crypto"
 
 /** A body of ordinary text bytes: nothing here is a long enough base64 run to earn a base64 leaf. */
@@ -116,6 +118,19 @@ describe("planLeaves over an attachment", () => {
     expect(plan.chunks.every((c) => c.kind !== "base64")).toBe(true)
   })
 
+  it("ends the sweep where the attachment begins, at the next whole block", () => {
+    // A 700-byte MIME head: the sweep stops at 704 so the base64 leaf decodes from the run's start,
+    // four characters in, rather than the head swallowing the attachment's first 4,400 characters.
+    const plan = planLeaves(attachmentBody(700, B64_CHUNK_BYTES * 2, 500))
+    expect(plan.chunks.map((c) => c.kind)).toEqual(["sweep", "base64", "base64", "final"])
+    expect(plan.chunks[0].len).toBe(704)
+    expect(plan.chunks[1].start).toBe(704)
+    expect(plan.chunks[1].headSkip).toBeDefined()
+    // A run not worth a leaf does not cut the sweep short.
+    const whole = planLeaves(attachmentBody(700, CHUNK_BYTES, 64))
+    expect(whole.chunks[0].len).toBe(CHUNK_BYTES)
+  })
+
   it("never makes a base64 chunk the last one, which assert_root_shape would refuse", () => {
     for (const payload of [B64_CHUNK_BYTES, B64_CHUNK_BYTES * 3, B64_CHUNK_BYTES + 1000]) {
       const plan = planLeaves(attachmentBody(200, payload, 0))
@@ -148,6 +163,56 @@ describe("planLeaves over an attachment", () => {
     expect(admitted(47)).toBe(true)
     expect(admitted(13)).toBe(true)
     expect([...Array(256).keys()].filter(admitted)).toHaveLength(66)
+  })
+})
+
+describe("locateDecoded", () => {
+  /** A MIME part head that ends in the blank line, then the payload at 76 columns, then a tail. */
+  function mimeBody(payload: Uint8Array): Uint8Array {
+    const head = Buffer.from(
+      `Content-Type: application/pdf; name="invoice.pdf"\r\n` +
+        `Content-Disposition: attachment; filename="invoice.pdf"\r\n` +
+        `Content-Transfer-Encoding: base64\r\n\r\n`,
+      "latin1",
+    )
+    const lines = Buffer.from(payload)
+      .toString("base64")
+      .match(/.{1,76}/g)!
+      .join("\r\n")
+    return new Uint8Array(Buffer.concat([head, Buffer.from(`${lines}\r\n--b--\r\n`, "latin1")]))
+  }
+  const payload = Uint8Array.from({ length: 30_000 }, (_, i) => (i * 7 + 3) % 256)
+  const body = mimeBody(payload)
+  const plan = planLeaves(body)
+
+  it("names the chunk and the offset in its decoded bytes, which decode to the attachment's", () => {
+    const at = locateDecoded(body, plan, 12_000, 1_500)
+    if ("refusal" in at) throw new Error(at.refusal)
+    expect(at.chunk.kind).toBe("base64")
+    const { chunk } = at
+    const own = Buffer.from(
+      body.subarray(chunk.start + (chunk.headSkip ?? 0), chunk.start + chunk.len),
+    )
+      .toString("latin1")
+      .replace(/\r|\n/g, "")
+    const decoded = Buffer.from(own.slice(0, own.length - (own.length % 4)), "base64")
+    expect(
+      Buffer.from(decoded.subarray(at.decodedOffset, at.decodedOffset + at.decodedLen)),
+    ).toEqual(Buffer.from(payload.subarray(12_000, 13_500)))
+  })
+
+  it("starts decoding a few bytes into the attachment, where the sweep's last block ends", () => {
+    const first = plan.chunks.find((c) => c.kind === "base64")!
+    expect(decodedOrigin(body, first)).toBeLessThan(64)
+    const head = locateDecoded(body, plan, 0, 16)
+    expect("refusal" in head && head.refusal).toMatch(/swept head/)
+  })
+
+  it("refuses a window wider than the stream window or across two chunks", () => {
+    expect("refusal" in locateDecoded(body, plan, 1_000, STREAM_WINDOW + 1)).toBe(true)
+    const first = plan.chunks.find((c) => c.kind === "base64")!
+    const edge = decodedOrigin(body, first) + decodedLength(body, first) - 8
+    expect("refusal" in locateDecoded(body, plan, edge, 16)).toBe(true)
   })
 })
 

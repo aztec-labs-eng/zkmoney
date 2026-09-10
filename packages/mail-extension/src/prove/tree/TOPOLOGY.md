@@ -8,8 +8,8 @@ An invoice costs one leaf proof per chunk of signed body, and two private functi
 
 | | bytes owned | gates |
 | --- | --- | --- |
-| interior leaf | 5,120 | 1,622,259 |
-| final leaf | 5,120 | 1,685,665 |
+| interior leaf | 5,120 | 1,732,765 |
+| final leaf | 5,120 | 1,690,883 |
 | base64 leaf | 13,184 | 1,378,447 |
 | `PaylinkEmail::deposit`, no proof in it at all | | 42,692 |
 | `PaylinkEmail::deposit_with_invoice`, no leaves in it at all | | 356,294 |
@@ -41,7 +41,7 @@ So the budget is spent by the transaction and not by the call, and **batching do
 
 **Measured since, and it binds first.** The ECCVM is fixed at 32,768 rows for the whole transaction, and on real client-proved deposits it costs 6,816 rows fixed plus 1,276 ± 12 per recursive verification (`circuits/invoiceTree/ECCVM.md`): one batch of eleven proves at 21,356 rows and a second batch does not, at 35,832. The op queue admits three batches and was never the limit. So the transaction holds one fold call, and a fold call holds about nineteen slots (twenty is a coin toss, twenty-one never); `INVOICE_BATCH` is eighteen for the margin, and `MAX_INVOICE_LEAVES` equals it. The self-recursive chain is kept for the day the ECCVM grows, and refused at plan time until then.
 
-At 5,120 bytes a chunk, eighteen leaves is 92,160 bytes of swept body, and at 13,184 a base64 leaf, 237,312 of attachment. The other half of the reach is the leaf kind rather than the slot count: a base64 leaf owns 13,184 bytes for 1,378,447 gates, because a region provably in the base64 alphabet contains no candidate at all. The cheaper leaf is what lifts how many bytes a slot covers, and with one fold call it is the only lever left on this side.
+At 5,120 bytes a chunk, eighteen leaves is 92,160 bytes of swept body, and at 13,184 a base64 leaf, 237,312 of attachment. The other half of the reach is the leaf kind rather than the slot count: a base64 leaf owns 13,184 bytes for 1,378,447 gates, because a region provably in the base64 alphabet contains no candidate at all. The cheaper leaf is what lifts how many bytes a slot covers, and with one fold call it is the only lever left on this side. A sweep chunk ends where a base64 run worth a leaf begins, rounded up to the next SHA block, so the attachment's first bytes sit in a leaf that decodes them: an interior leaf owns any whole number of blocks up to 5,120 bytes, and the chunk after a short one is always base64. That length being a runtime value rather than the constant it was is what the interior leaf's 110,500 extra gates buy: the sweep's end, the halo reads and the block count no longer fold, and the window past the forward halo is sealed so a short chunk reads nothing the proof does not bind.
 
 ## The proofs ride in capsules, not in arguments
 
