@@ -7,13 +7,17 @@
  * is the sponsoring entrypoint's subscription.
  */
 
-import { Fr } from "@aztec/foundation/curves/bn254"
+import type { Fr } from "@aztec/foundation/curves/bn254"
 import type { EthAddress } from "@aztec/foundation/eth-address"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"
-import { buildDepositIntent, readDepositSIPAImplementation, type SipaIntent } from "./sipaIntents.js"
+import {
+  buildDepositIntent,
+  readDepositSIPAImplementation,
+  type SipaIntent,
+} from "./sipaIntents.js"
 import {
   MAX_NONCE,
   computeStealthRecipientHash,
@@ -38,11 +42,17 @@ export interface SipaSelfResolution {
   recoveryAddress: EthAddress
 }
 
-/** A resolver-independent nonce. Random keeps collisions with resolver-issued nonces negligible
- * (and a collision only means both parties derived the same deposit address). */
-// TODO: can follow some schema
-export function randomSipaNonce(): number {
-  return Number(Fr.random().toBigInt() % BigInt(MAX_NONCE))
+/**
+ * The nonce for a wallet's `slot`-th self-resolution of a day, counting DOWN from `MAX_NONCE - 1`.
+ * The resolver hands out nonces counting up from 0 per user-day, so the two never meet. Sequential
+ * slots make a wallet's self-resolved SIPAs recoverable on any device: per day, derive from slot 0
+ * down until the first slot with no on-chain SIPA.
+ */
+export function selfSipaNonce(slot: number): number {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= MAX_NONCE) {
+    throw new Error(`self SIPA slot out of range: ${slot}`)
+  }
+  return MAX_NONCE - 1 - slot
 }
 
 export class SipaSelfResolver {
@@ -54,11 +64,7 @@ export class SipaSelfResolver {
   }
 
   /** Derive the SIPA parameters for `(day, nonce)` with `user` as the L2 recipient. */
-  async resolve(
-    user: AztecAddress,
-    day: number,
-    nonce: number = randomSipaNonce(),
-  ): Promise<SipaSelfResolution> {
+  async resolve(user: AztecAddress, day: number, nonce: number): Promise<SipaSelfResolution> {
     const messageSecret = deriveSharedSecret(
       this.resolverPublicKey,
       this.userPrivateKey,
@@ -83,7 +89,8 @@ export class SipaSelfResolver {
   async resolveAddress(args: {
     user: AztecAddress
     day: number
-    nonce?: number
+    /** See {@link selfSipaNonce}. */
+    nonce: number
     publicClient: PublicClient
     /** The permanent CREATE2 deployer every SIPA address commits to. */
     sipaFactory: Address
