@@ -199,6 +199,8 @@ export interface PayResponse {
   evidence: PayableAmount["evidence"]
   invoiced: { value: string; currency: string }
   payee: { domain: string; firstTime: boolean; timesPaid: number; replyTo: string }
+  /** On the wallet route: why the bank route was not taken, in words a payer can act on. */
+  bankRefusal?: string
   /** The invoiced total to the base unit. Not a minimum, not a range. */
   receives: { token: TokenRef; baseUnits: string; display: string }
   /** `max` is what the payer authorises; anything it does not buy comes back to `refundTo`. */
@@ -275,6 +277,7 @@ function confirmation(args: {
   row: InvoiceRow
   replyTo: string
   route: "wallet" | "bank"
+  bankRefusal: string | null
   evidence: PayableAmount["evidence"]
 }): PayResponse {
   const { intent, quote, row } = args
@@ -282,6 +285,7 @@ function confirmation(args: {
     intentId: intent.id,
     state: intent.state,
     route: args.route,
+    ...(args.bankRefusal ? { bankRefusal: args.bankRefusal } : {}),
     evidence: args.evidence,
     invoiced: quote.invoiced,
     payee: {
@@ -407,12 +411,26 @@ export function createPayRouter(deps: PayRouterDeps): Router {
         // the total, so a bank payout asks the supplier for nothing at all.
         const bank =
           deps.payout && row.payout ? await bankDestination(deps.payout, tenant.id, row) : null
+        // Said in the answer, because the wallet route needs a chain the bank route does not.
+        const bankRefusal = bank
+          ? null
+          : !deps.payout
+          ? "no payout provider is configured"
+          : !row.payout
+          ? "the invoice names no account"
+          : "the invoice does not print all an account is filed under: a name, a street, a city and a postal code"
+        // With a payout provider configured, every payment funds from EVM mainnet through it, so
+        // an invoice it cannot pay is refused rather than routed to a wallet.
+        if (!bank && deps.payout) {
+          throw new HttpError(422, `not payable to a bank account: ${bankRefusal}`)
+        }
         const view = confirmation({
           intent,
           quote,
           row,
           replyTo,
           route: bank ? "bank" : "wallet",
+          bankRefusal,
           evidence: amount.evidence,
         })
         if (body.mode === "quote") {
@@ -573,7 +591,9 @@ async function escrowFor(args: {
       chain: args.deps.chain,
     })
   } catch (err) {
-    if (err instanceof EscrowChainUnavailableError) throw new HttpError(503, err.message)
+    if (err instanceof EscrowChainUnavailableError) {
+      throw new HttpError(503, `paying to a wallet needs an L2 node: ${err.message}`)
+    }
     if (err instanceof EscrowMismatchError) throw new HttpError(409, err.message)
     if (err instanceof EscrowLinkError) {
       console.error("[pay] escrow funded without a claim link:", err)

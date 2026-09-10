@@ -22,6 +22,9 @@ import {
 import type { InvoiceRow, Tenant } from "../src/store/PgInvoiceStore.js"
 import type { EscrowChain, EscrowDeposit, TokenRef } from "../src/pay/index.js"
 import { withServer } from "./harness/withServer.js"
+import type { PayoutDeps } from "../src/routes/payRouter.js"
+import type { BridgeApi } from "../src/pay/index.js"
+import { parseIban } from "../src/pay/payoutDetails.js"
 
 const TENANT = "tenant-spilsbury"
 const MESSAGE = "msg-figma-2025-08-08"
@@ -528,6 +531,48 @@ describe("lanes that are not wired", () => {
     }
     await withServer(appWith({ route }), async (base) => {
       expect((await post(base)).status).toBe(502)
+    })
+  })
+})
+
+describe("the bank route", () => {
+  const unreached = async (): Promise<never> => {
+    throw new Error("not reached")
+  }
+  const payout: PayoutDeps = {
+    config: {
+      customerId: "customer",
+      source: { chain: "ethereum", currency: "usdc" },
+      acceptCloseMatch: false,
+    },
+    bridge: {
+      createExternalAccount: unreached,
+      createTransfer: unreached,
+      transfer: unreached,
+    } satisfies BridgeApi,
+    suppliers: { supplier: async () => ({ fallback: {}, knownIbans: [] }) },
+    remember: async () => {},
+  }
+
+  it("refuses an invoice the provider cannot file rather than routing it to a wallet", async () => {
+    const { route, escrow } = lanes()
+    // An account with no name and no address behind it: nothing to open a Bridge account under.
+    rows.set(MESSAGE, figmaRow({ payout: { iban: parseIban("DE89370400440532013000")! } }))
+    await withServer(appWith({ route, escrow, payout }), async (base) => {
+      const { status, body } = await post(base)
+      expect(status).toBe(422)
+      expect(body.error).toMatch(/not payable to a bank account: the invoice does not print/)
+    })
+  })
+
+  it("names the missing provider when an invoice with an account is quoted to a wallet", async () => {
+    const { route, escrow } = lanes()
+    rows.set(MESSAGE, figmaRow({ payout: { iban: parseIban("DE89370400440532013000")! } }))
+    await withServer(appWith({ route, escrow }), async (base) => {
+      const { status, body } = await post(base)
+      expect(status).toBe(200)
+      expect(body.route).toBe("wallet")
+      expect(body.bankRefusal).toBe("no payout provider is configured")
     })
   })
 })

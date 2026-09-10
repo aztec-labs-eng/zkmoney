@@ -77,7 +77,19 @@ export interface MessageVerdict {
   accountName: string | null
   payoutSource: "text" | "pdf" | null
   /** Who the document names as the payee. Not the signer: that is `payeeDomain`, and it binds. */
-  payee: { name: string; at: "bank" | "letterhead"; source: "text" | "pdf" } | null
+  payee: {
+    name: string
+    at: "bank" | "letterhead"
+    source: "text" | "pdf"
+    /** Under the letterhead, when it reads as one: what a payout provider files the account under. */
+    address?: {
+      streetLine1: string
+      streetLine2?: string
+      city: string
+      postalCode: string
+      country?: string
+    }
+  } | null
   /** The signature verified, but its own `x=` window had closed by this date. */
   expiredAt: string | null
   /**
