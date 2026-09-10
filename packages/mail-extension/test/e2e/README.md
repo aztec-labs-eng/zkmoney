@@ -7,7 +7,7 @@ cd packages/mail-extension
 pnpm e2e
 ```
 
-Three minutes on a 192-core host: 174 s for both message shapes, of which 122 s is the tree (93.6 s for the attached one over two chunks, 28.6 s for the printed one over a single leaf) and 45 s is the two payout proofs. No network, no credentials, no sandbox. It proves against the committed circuit archives, so a checkout with no `nargo` runs it.
+A few minutes on a 192-core host: the tree is the cost (measured at 93.6 s for the attached shape over two chunks and 28.6 s for the printed one over a single leaf), and each payout proof is about ten seconds (execute 2.2 s, prove 5.1 s, verify 1.8 s). No network, no credentials, no sandbox. It proves against the committed circuit archives, so a checkout with no `nargo` runs it.
 
 The chain it drives is the product's whole claim, in six steps:
 
@@ -35,7 +35,7 @@ Every step is pinned to one of those outcomes, and a step that stops matching it
 | `E2E_PROVE=0` | proving on | Stops after step 2. Seconds instead of minutes, and the only fast way to iterate on the reading steps. |
 | `E2E_SHAPE=attached\|printed\|printed-and-attached\|both` | `both` | Which fixture shapes to drive. `printed-and-attached` is outside `both`: it carries the invoice in the text part AND attached, which is the only shape the monolithic circuit reads, and it exists so the two designs can be measured over one set of signed bytes. |
 | `E2E_EML=<path>` | none | Drive a message a human exported from a real mailbox instead of the fixtures. Its key is resolved over DNS, and nothing about it is pinned. |
-| `E2E_DUE_SINK_URL`, `E2E_DUE_TRANSFER_ID`, `E2E_DUE_KEY_PEM` | none | The live DUE leg. All three or none. |
+| `E2E_BRIDGE_SINK_URL`, `E2E_BRIDGE_TRANSFER_ID`, `E2E_BRIDGE_INTENT_ID`, `E2E_BRIDGE_KEY_PEM` | none | The live Bridge leg. All four or none. |
 
 ## What a human has to do by hand
 
@@ -49,23 +49,24 @@ E2E_EML=~/mail/invoice.eml pnpm e2e
 
 Do not forward a message to yourself to collect it: forwarding replaces `From:` and either strips the signature or leaves one that cannot verify. `../README.md` covers the export in more detail, and why a copy-paste out of Show original is not a message.
 
-**To drive the live DUE leg**, four things, in this order:
+**To drive the live Bridge leg**, four things, in this order:
 
 1. Run the sink: `cd packages/backend && npx tsx due-sink/sink.ts` (port 8099, or `DUE_SINK_PORT`).
 2. Put a public URL in front of it: `cloudflared tunnel --url http://localhost:8099`, or ngrok.
-3. In the DUE dashboard, register `https://<tunnel-host>/webhooks/due` as a webhook endpoint subscribed to `transfer.status_changed`, and copy the PEM DUE shows for that endpoint. A key from another endpoint verifies nothing.
-4. Create a **crypto-funded** transfer to the invoice's IBAN (`DE89370400440532013000` for the fixtures) and fund it, so DUE moves it past `awaiting_funds` and delivers an event.
+3. In the Bridge dashboard, register `https://<tunnel-host>/webhooks/due` as a webhook endpoint subscribed to transfer events, and copy the PEM Bridge publishes for the developer account.
+4. Pay the invoice through `invoice-scanner` on the bank route, so the service creates the transfer with `client_reference_id` set to the commitment, and note the intent id and transfer id it answers with.
 
 Then:
 
 ```shell
-E2E_DUE_SINK_URL=http://localhost:8099 \
-E2E_DUE_TRANSFER_ID=tf_... \
-E2E_DUE_KEY_PEM=~/due-endpoint.pem \
+E2E_BRIDGE_SINK_URL=http://localhost:8099 \
+E2E_BRIDGE_TRANSFER_ID=... \
+E2E_BRIDGE_INTENT_ID=... \
+E2E_BRIDGE_KEY_PEM=~/bridge.pem \
 pnpm e2e
 ```
 
-**The harness deliberately does not create the transfer.** DUE's transfer API needs an account, a quote and a recipient, and no client for it exists in this repo; one written against documentation nobody here can run would be a guess wearing a function signature. Creating the transfer is the human's step. Catching the signed delivery, verifying it and proving over it is the harness's, and that half is real code either way.
+**The harness deliberately does not create the transfer.** The reference Bridge signs back has to be the service's own commitment to the intent it minted, and `invoice-scanner`'s `preparePayout` is the one place that mints it. Catching the signed delivery, verifying it and proving over it is the harness's, and that half is real code either way.
 
 ## What each step proves
 
@@ -79,11 +80,11 @@ Two of the three numbers the escrow publishes are therefore already on a claim: 
 
 The escrow itself is **not attempted**, and its circuit is no longer the reason. Both seams are real: `invoice_dkim::verify_dkim` verifies the signature and `score::pick` scores the candidate set. What is missing is the witness, on this side — see "What does not run" below.
 
-**4. The transfer.** A `transfer.status_changed` event reaches the sink, and `pollDueWebhook`, the extension's own poller, reads it back and verifies the Ed25519 signature here, against a key the harness holds rather than one the sink offers. The sink is not trusted and does not have to be: it stores blobs. The amount is then checked against the invoice and labelled as parsed rather than proven, because `"amount"` occurs more than once in a DUE event and no uniqueness rule can read it: that one is a service check on both sides of this seam, here and in `checkDueTransfer`.
+**4. The transfer.** A `transfer.created` event reaches the sink, and `pollBridgeWebhook`, the extension's own poller, reads it back and verifies the RSA signature here, over the double SHA-256 Bridge signs, against a key the harness holds rather than one the sink offers. The sink is not trusted and does not have to be: it stores blobs. The reference in the body has to open to the commitment for this intent and this account, or the delivery is walked past. The amount is then checked against the invoice and labelled as parsed rather than proven, because it is a decimal in the body that no uniqueness rule reads: that one is a service check on both sides of this seam, here and in `preparePayout`.
 
-**5. The payout proof.** `duePayoutAttest` verifies that same signature *inside the circuit* and reads two fields out of the bytes it verified: the destination IBAN, and the funding address under `transferInstructions`. Both by a uniqueness rule, because the circuit has no JSON parser: a second `"IBAN":"` in a body is a refusal rather than a choice. It publishes `iban_hash`, the packed address and `deposit_address_hash`, which is what the escrow nullifies so one funding address settles one invoice. The harness also checks the circuit and the browser reader read the same account: a disagreement there would mean the extension offering to pay an account no proof can be made about.
+**5. The payout proof.** `payoutAttest` verifies that same signature *inside the circuit*, recomputes the commitment from the intent and the account, and reads two strings out of the bytes it verified: the `client_reference_id`, which has to equal the commitment, and the `to_address` beside it. Both by a uniqueness rule, because the circuit has no JSON parser: a second `"to_address":` in a body is a refusal rather than a choice. It publishes `bridge_key_hash`, `iban_hash`, the packed address, `deposit_address_hash`, which is what the escrow nullifies so one deposit address settles one invoice, and the commitment. No amount and no currency. The harness also checks the circuit and the browser reader read the same values: a disagreement there would mean the extension offering to pay an account no proof can be made about.
 
-**6. The join.** The two `iban_hash` values, side by side: the one the payout proof published over the bytes DUE signed, the one the leaves published over the bytes the supplier signed, and the one computed here from the document for comparison. Equal means the deposit address IS the printed account. On the target shape the leaves publish none, so the step reports what it can and calls the rest a gap.
+**6. The join.** The two `iban_hash` values, side by side: the one the payout proof published over the bytes Bridge signed, the one the leaves published over the bytes the supplier signed, and the one computed here from the document for comparison. Equal means the deposit address IS the printed account. The payout proof's commitment is also held against the one recomputed here, so a transfer minted for another invoice to the same supplier cannot stand in. On the target shape the leaves publish none, so the step reports what it can and calls the rest a gap.
 
 ## What does not run, and what closes it
 
@@ -93,7 +94,7 @@ The escrow itself is **not attempted**, and its circuit is no longer the reason.
 
 Two witnesses are missing, both on this side. The DKIM witness — the signed header preimage, the key limbs and the pointers into it — is constructed by `mail-core` already to verify a signature outside a circuit, but not exposed. The `CandidateRecord` list the leaves' chain opens to is the harder one, and it is **gated on the leaf's label table**: `invoiceTree/libs/leaf/src/features.nr` carries 16 labels where the reference carries 61, so records derived from the reference would not reproduce the weight the leaves absorbed and `replay` would not open the chain. Until those tables agree, a candidate list either fails to open the chain or is built from a table that disagrees with what a payer was shown. That is the port `mail-core/test/classify.test.ts` declares as `PENDING_PORT`, and it is on the critical path rather than beside it.
 
-**No DUE-signed crypto-funded delivery exists on file.** The five real deliveries captured in `packages/backend/invoice-scanner/test/fixtures/due/deliveredEvents.json` are all fiat-funded: they fund a UK bank account, carry no EVM address, and the payout circuit correctly refuses them for having no funding address to pin. The crypto-funded transfers were captured at `awaiting_funds`, which emits no webhook. So with no credentials the harness signs the delivery itself, with the committed `testKey.INSECURE.pem`, over the transfer object DUE really serialised, and prints `SIGNED HERE, NOT BY DUE` where the provenance goes. The one substitution is who holds the key. Closing it is the live leg above: create a crypto-funded transfer, fund it, catch the delivery.
+**The default run signs its own delivery.** Real Bridge-signed deliveries exist on file, in `packages/backend/invoice-scanner/test/fixtures/bridge/deliveredEvents.json`, and one of them carries our commitment; `bridgeWebhook.test.ts` verifies and reads all three. They were created for a fixture intent, not for the invoice this demo pays, so the chain cannot join to them. With no credentials the harness therefore delivers the pay page's own stand-in, an event shaped as Bridge's `transfer.created` and signed with a key minted for the run, and prints `SIGNED HERE, NOT BY BRIDGE` where the provenance goes. The one substitution is who holds the key. Closing it is the live leg above.
 
 **Proving runs in Node here, not in a browser.** Same circuits, same orchestrator, same claims, and twenty times faster to find a witness bug in. The browser is where the memory ceiling the tree exists for is real, so `test/browser/prove.spec.ts` proves this demo's own signed body there, beside its synthetic bodies:
 
@@ -118,7 +119,7 @@ test/e2e/
   invoice.ts         the invoice the demo pays, and the lines that print it
   pdf.ts             the smallest PDF that prints an invoice
   message.ts         the two signed message shapes, and a supplied one
-  due.ts             the payout rail: the live sink, or the stand-in
-  payout.ts          proving duePayoutAttest over a caught delivery
+  bridge.ts          the payout rail: the live sink, or the stand-in
+  payout.ts          proving payoutAttest over a caught delivery
   join.ts            invoice_destination::finalize, mirrored
 ```

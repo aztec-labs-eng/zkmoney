@@ -31,7 +31,8 @@ import {
 } from "../pay/service"
 import { formatMinorUnits } from "../pay/money"
 import type { Join } from "../pay/join"
-import { runStandInPayout, type PayoutStage, type StandInPayout } from "./payout"
+import type { PayoutDestination } from "../pay/bridgeWebhook"
+import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
 import { proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
@@ -98,6 +99,8 @@ async function main(): Promise<void> {
     }
     rows.hidden = false
     showFigures(verdict)
+    covers.verdict = verdict
+    renderCovers()
   } catch (error) {
     return fail("Could not read this invoice.", detail(error))
   }
@@ -190,6 +193,8 @@ function wireProving(id: string, verdict: MessageVerdict): void {
     const summary = summarise(proof, verdict.bodyHash)
     show(rows, summary, verdict)
     stamp(true)
+    covers.invoice = summary
+    renderCovers()
     offerPayout(summary, verdict)
   }
 
@@ -330,16 +335,6 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
 }
 
 /**
- * The payout half, offered once the leaves have landed.
- *
- * It needs an IBAN, because the stand-in signs a SEPA delivery and a UK pair is not one. The
- * account it joins on is the leaves' own where they published one, and the printed account hashed
- * here where they did not; the rows say which, because the two are not the same claim.
- *
- * `render` runs on every storage change, so the wiring is done once and the press is what starts a
- * minute of Ed25519.
- */
-/**
  * Pay through the service: file the message it is looking at, quote it, pay it at the quoted
  * ceiling, and show what came back. On the wallet route that is the zk.money link; on the bank
  * route it is the deposit the escrow funds, and there is no link because the supplier has nothing
@@ -436,6 +431,7 @@ function showServicePayment(
   add(list, "Intent", paid.intentId)
   add(list, "State", paid.state)
   if (paid.deposit) {
+    bankPayment = { intentId: paid.intentId, transferId: paid.deposit.transferId }
     add(list, "Transfer", paid.deposit.transferId)
     add(list, "Fund", `${paid.deposit.amount} ${paid.deposit.currency} on ${paid.deposit.chain}`)
     add(list, "Deposit address", paid.deposit.toAddress)
@@ -468,28 +464,43 @@ function showServicePayment(
   }
 }
 
+/**
+ * The payout half, offered once the leaves have landed.
+ *
+ * It needs a bank account on the invoice, IBAN or UK pair, because the commitment binds one. The
+ * account it joins on is the leaves' own where they published one, and the printed account hashed
+ * here where they did not; the rows say which, because the two are not the same claim.
+ *
+ * `render` runs on every storage change, so the wiring is done once and the press is what starts
+ * the minute of RSA.
+ */
 function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
   const button = el("payout") as HTMLButtonElement
   const status = el("payout-status")
   const rows = el("payout-rows")
   if (button.dataset.wired === "yes") return
   button.dataset.wired = "yes"
-  el("standin").hidden = false
 
-  const iban = verdict.iban
-  if (!iban || !verdict.amount) {
-    status.textContent = iban
+  const destination = destinationOf(verdict)
+  if (!destination || !verdict.amount) {
+    status.textContent = destination
       ? "No total on this invoice, so there is nothing to pay."
-      : "No IBAN on this invoice, and the payout signs a SEPA delivery."
+      : "No bank account on this invoice, so there is no payout to prove."
     return
   }
   const amount = verdict.amount
 
   button.hidden = false
+  el("standin").hidden = false
   status.textContent = "The signature is checked inside the proof. About a minute."
 
   button.onclick = () => {
     button.hidden = true
+    // Decided at the press: a bank payment through the service and a sink to read it from make the
+    // delivery Bridge's. Anything less, and the page signs one itself and says so.
+    const source = deliverySource()
+    el("standin").hidden = source.kind === "sink"
+
     const started = Date.now()
     let stage = "Starting"
     const say = () => {
@@ -499,15 +510,13 @@ function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
     // witness does not, which is why each stage is named before it takes the thread.
     const ticking = setInterval(say, 1000)
 
-    void runStandInPayout(
+    void runPayout(
       {
-        iban,
+        destination,
         amount: amount.value,
         currency: amount.currency,
-        provenIbanHash:
-          proof.destination.named && proof.destination.via === "IBAN"
-            ? proof.destination.hash
-            : null,
+        provenIbanHash: proof.destination.named ? proof.destination.hash : null,
+        source,
         ...(PINNED_THREADS !== undefined ? { threads: PINNED_THREADS } : {}),
       },
       async (next) => {
@@ -522,6 +531,8 @@ function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
           1,
         )}s, entirely in this browser.`
         showPayout(rows, result)
+        covers.payout = result
+        renderCovers()
       },
       (error: unknown) => {
         clearInterval(ticking)
@@ -533,11 +544,42 @@ function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
   }
 }
 
+/** The account as the invoice printed it, in the shape the commitment takes. */
+function destinationOf(verdict: MessageVerdict): PayoutDestination | null {
+  if (verdict.iban) return { iban: verdict.iban }
+  if (verdict.ukAccount) return { ukAccount: verdict.ukAccount }
+  return null
+}
+
+/**
+ * Where a real delivery would come from. Both are build-time: the sink is a demo box behind a
+ * tunnel, and Bridge's key is registered, not fetched.
+ */
+const SINK_URL = (import.meta.env.VITE_BRIDGE_SINK_URL as string | undefined)?.replace(/\/+$/, "")
+const BRIDGE_KEY_PEM = import.meta.env.VITE_BRIDGE_WEBHOOK_PUBLIC_KEY as string | undefined
+
+/** The transfer the service created on the bank route, once it has. */
+let bankPayment: { intentId: string; transferId: string } | null = null
+
+function deliverySource(): DeliverySource {
+  if (bankPayment && SINK_URL && BRIDGE_KEY_PEM) {
+    return {
+      kind: "sink",
+      sinkUrl: SINK_URL,
+      transferId: bankPayment.transferId,
+      intentId: bankPayment.intentId,
+      publicKeyPem: BRIDGE_KEY_PEM.replace(/\\n/g, "\n"),
+    }
+  }
+  return { kind: "stand-in" }
+}
+
 /** Pins bb.js's pool the way `prove.html?threads=` does, so a measurement is comparable. */
 const PINNED_THREADS = Number(new URLSearchParams(location.search).get("threads")) || undefined
 
 const STAGES: Record<PayoutStage, string> = {
   signing: "Signing a stand-in delivery",
+  polling: "Waiting for the delivery at the sink",
   reading: "Reading it the way the circuit will",
   loading: "Loading the payout circuit",
   executing: "Solving the witness",
@@ -550,7 +592,7 @@ const paint = (): Promise<void> =>
   new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
 
 /** The order `join` checks in. Past the one that disagreed, nothing was compared. */
-const JOINED = ["account", "currency", "amount"] as const
+const JOINED = ["account", "reference"] as const
 
 function joined(verdict: Join, field: (typeof JOINED)[number], agreed: string): string {
   if (verdict.agrees) return agreed
@@ -566,21 +608,31 @@ const asHex = (value: bigint): string => `0x${value.toString(16)}`
 
 const secs = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
 
-/** What the payout proof publishes, and the three values it is held against. */
-function showPayout(list: HTMLElement, result: StandInPayout): void {
+/** What the payout proof publishes, the two values it is held against, and the two it is not. */
+function showPayout(list: HTMLElement, result: PayoutOutcome): void {
   const { proof, invoice } = result
   list.replaceChildren()
 
   // First, and in these words, because everything under it reads as evidence about a provider
-  // otherwise. The key is this browser's, so the proof says nothing about DUE.
-  add(list, "Delivery", "SIGNED HERE, NOT BY DUE")
-  add(list, "Its key", `${asHex(proof.dueKeyHash)}, this browser's own due_key_hash`)
+  // otherwise.
+  if (result.signedBy === "Bridge") {
+    add(list, "Delivery", `signed by Bridge, transfer ${result.transferId}`)
+    add(
+      list,
+      "Its key",
+      `${asHex(proof.bridgeKeyHash)}, the bridge_key_hash the proof verified under`,
+    )
+    add(list, "Intent", result.intentId)
+  } else {
+    add(list, "Delivery", "SIGNED HERE, NOT BY BRIDGE")
+    add(list, "Its key", `${asHex(proof.bridgeKeyHash)}, this browser's own bridge_key_hash`)
+    add(list, "Intent", `${result.intentId}, minted here`)
+  }
   // Not an identifier for this payment, and not shown as one: a provider reissues an address once
   // its transfer expires, and the escrow nullifies the hash, so the second one to arrive is refused.
   add(list, "Deposit address", `${result.depositAddress}, where the payment is sent`)
   add(list, "Deposit hash", `${asHex(proof.depositAddressHash)}, settles one invoice and no more`)
-  add(list, "It pays", formatMinorUnits(proof.amountMinor, proof.currency))
-  add(list, "To account", asHex(proof.ibanHash))
+  add(list, "Pays account", asHex(proof.ibanHash))
   add(
     list,
     "Invoice account",
@@ -588,10 +640,17 @@ function showPayout(list: HTMLElement, result: StandInPayout): void {
       ? `${asHex(invoice.ibanHash)}, published by the leaves`
       : `${asHex(invoice.ibanHash)}, hashed here from the printed account`,
   )
+  add(list, "Commitment", `${asHex(proof.commitment)}, found in the signed bytes`)
 
   add(list, "Account", joined(result.join, "account", "agrees"))
-  add(list, "Currency", joined(result.join, "currency", "agrees"))
-  add(list, "Amount", joined(result.join, "amount", "agrees"))
+  add(
+    list,
+    "Reference",
+    joined(result.join, "reference", "agrees: it opens to this intent and this account"),
+  )
+  // Said here rather than left off: a list of agreements with two rows missing reads as complete.
+  add(list, "Amount", "not proved: the payout proof publishes no amount")
+  add(list, "Currency", "not proved: the payout proof publishes no currency")
   el("payout-label").hidden = false
   add(
     list,
@@ -601,6 +660,146 @@ function showPayout(list: HTMLElement, result: StandInPayout): void {
     )}`,
   )
   list.hidden = false
+}
+
+/** What is on screen. The covers list is rendered from this and from nothing else. */
+const covers: {
+  verdict: MessageVerdict | null
+  invoice: InvoiceProof | null
+  payout: PayoutOutcome | null
+} = { verdict: null, invoice: null, payout: null }
+
+/**
+ * "What the proof covers", from what the proofs on screen established.
+ *
+ * Every line is derived from a proof's own output or from its absence, so the list cannot claim a
+ * thing no proof on this page made. A filled marker is something proved here; a hollow one is
+ * something read, checked elsewhere, or not made at all.
+ */
+function renderCovers(): void {
+  const list = el("covers")
+  list.replaceChildren()
+  const { verdict, invoice, payout } = covers
+  const yes = (head: string, rest: string) => item(list, head, rest, true)
+  const not = (head: string, rest: string) => item(list, head, rest, false)
+  if (!verdict) return
+
+  const fromPdf = verdict.amount?.source === "pdf"
+  const accountFromPdf = verdict.payoutSource === "pdf"
+
+  if (!invoice) {
+    not(
+      "Nothing is proved yet.",
+      "The figures, the account and the signature above are read in this browser.",
+    )
+  } else {
+    if (invoice.coversSignedBody) {
+      yes(
+        "The signed body.",
+        "The proof finishes at the body hash the supplier's signature covers.",
+      )
+    } else {
+      not("Not the signed body.", "The proof's digest is not the one the signature covers.")
+    }
+
+    if (invoice.candidates > 0) {
+      yes("The figures it found, and the largest.", "Proved over the signed bytes.")
+      not(
+        "Not which figure is the total.",
+        "The card chose it. The escrow scores the set at deposit, and this page does not run it.",
+      )
+      not(
+        "Not every figure.",
+        "The sweep needs a currency mark, so a total printed bare is missing from the set.",
+      )
+    } else if (fromPdf) {
+      not(
+        "Not the total.",
+        "It is inside the attached PDF. The leaves cover the attachment's bytes and read nothing" +
+          " inside it, so the figure above is read here.",
+      )
+    } else {
+      not("Not the total.", "The sweep found no figure with a currency mark in the signed bytes.")
+    }
+
+    if (invoice.destination.named) {
+      yes(
+        "The account the signed bytes name.",
+        "Read from those bytes and reduced the way the escrow reduces it.",
+      )
+    } else if (accountFromPdf) {
+      not(
+        "Not the account.",
+        "It is inside the attached PDF, and the leaves read nothing inside it, so the account" +
+          " above is read here.",
+      )
+    } else {
+      not("Not the account.", `The leaves published none: ${invoice.destination.refusal}.`)
+    }
+  }
+
+  not(
+    "Not the supplier's signature here.",
+    "It is checked in this browser now, and proved at deposit: the escrow verifies it inside" +
+      " deposit_with_invoice.",
+  )
+
+  if (payout) {
+    if (payout.signedBy === "Bridge") {
+      yes(
+        "That Bridge bound the deposit address to the committed account.",
+        "The signature is checked inside the payout proof; the address and the reference are read" +
+          " from the bytes it checked.",
+      )
+    } else {
+      yes(
+        "That a signed delivery binds the deposit address to the committed account.",
+        "The signature is checked inside the payout proof; the address and the reference are read" +
+          " from the bytes it checked.",
+      )
+      not(
+        "Not that Bridge signed anything.",
+        "This build signs the delivery itself, so the key is your browser's.",
+      )
+    }
+    not(
+      "Not the amount or the currency.",
+      "The payout proof publishes neither. The transfer's amount is fixed when it is created and" +
+        " checked by the service, not here.",
+    )
+    if (!payout.join.agrees) {
+      not(
+        `Not agreement on the ${payout.join.on}.`,
+        `The invoice says ${payout.join.invoice}, the payout says ${payout.join.payout}.`,
+      )
+    } else if (payout.invoice.accountProven) {
+      yes(
+        "That both proofs name one account.",
+        "The payout proof's account hash equals the one the leaves published.",
+      )
+    } else {
+      not(
+        "Not that the account matches the invoice's proof.",
+        "The leaves published no account, so the payout was held against the account read here.",
+      )
+    }
+  } else if (invoice) {
+    not("Not the payout.", "No payout proof yet.")
+  }
+
+  not(
+    "Not the deposit.",
+    "Paying the deposit address needs the escrow, and this page does not run it.",
+  )
+}
+
+function item(list: HTMLElement, head: string, rest: string, proved: boolean): void {
+  const li = document.createElement("li")
+  if (!proved) li.className = "not"
+  const strong = document.createElement("strong")
+  strong.textContent = head
+  li.append(strong, ` ${rest}`)
+  list.appendChild(li)
 }
 
 /** The heading's own stamp. A section labelled "Proved" before a proof lands is a lie on screen. */

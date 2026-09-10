@@ -9,18 +9,24 @@ export {
 } from "./commitment"
 export { createInvoiceEscrow, type EscrowHandle, type EscrowRequest } from "./escrow"
 export {
-  DueRefused,
-  dueKeyHash,
-  pollDueWebhook,
-  readDueFields,
-  readDueWebhook,
-  verifyDueWebhook,
-  type DuePayoutPublicInputs,
-  type DuePayoutWitness,
-  type DuePollOptions,
-  type DueRefusal,
-  type SignedDueWebhook,
-} from "./dueWebhook"
+  BridgeRefused,
+  depositAddressHash,
+  ibanHash,
+  payoutCommitment,
+  payoutDestinationHash,
+  pollBridgeWebhook,
+  readBridgeFields,
+  readBridgeWebhook,
+  ukAccountHash,
+  verifyBridgeWebhook,
+  type BridgePayoutPublicInputs,
+  type BridgePayoutWitness,
+  type BridgePollOptions,
+  type BridgeRefusal,
+  type PayoutDestination,
+  type SignedBridgeWebhook,
+  type UkAccount,
+} from "./bridgeWebhook"
 export { fieldToHex, FIELD_MODULUS, randomField } from "./fields"
 export { buildPaymentIntent, type PaymentIntentOptions } from "./intent"
 export { buildClaimLink, CLAIM_ORIGIN, newLinkId, parseClaimLink } from "./link"

@@ -481,18 +481,19 @@
         <dl id="prove-rows" hidden></dl>
 
         <div class="panel standin" id="standin" hidden>
-          <h2>This delivery is signed here, not by DUE</h2>
+          <h2>This delivery is signed here, not by Bridge</h2>
           <p>
-            No payment provider is configured in this build. The page mints a key, signs a delivery
-            of the shape a provider sends, and proves over that.
+            No payment provider is configured in this build. The page mints an RSA key, signs a
+            transfer event of the shape Bridge delivers, and proves over that.
           </p>
           <p>
-            The key is this browser's, so <code>due_key_hash</code> is this browser's. A registry
-            that admits DUE's key would refuse this proof.
+            The key is this browser's, so <code>bridge_key_hash</code> is this browser's. A registry
+            that admits Bridge's key would refuse this proof.
           </p>
           <p>
-            What it shows is the mechanism. The account, the amount and the currency are read out of
-            bytes a signature covers, and held against the invoice.
+            What it shows is the mechanism. The deposit address and the reference are read out of
+            bytes a signature covers, and the reference is held against the commitment to this
+            account.
           </p>
         </div>
 
@@ -512,47 +513,7 @@
 
         <details class="panel todo">
           <summary>What the proof covers</summary>
-          <ul>
-            <li>
-              <strong>The figures it found, and their largest.</strong> Proved here in your browser.
-              Nothing is uploaded.
-            </li>
-            <li>
-              <strong>That it covers the bytes the signature covers.</strong> The proof finishes at
-              the same body hash the signature does.
-            </li>
-            <li>
-              <strong>The account the signed bytes name.</strong> Read from those bytes and reduced
-              the way the escrow reduces it.
-            </li>
-            <li>
-              <strong>That a payout pays that account.</strong> The delivery's signature is checked
-              inside the payout proof, and the account is read from the bytes it checked.
-            </li>
-            <li>
-              <strong>That it pays the invoice's amount, in its currency.</strong> Both are
-              published by the payout proof and held against the invoice.
-            </li>
-            <li class="not">
-              <strong>Not that DUE signed anything.</strong> This build signs the delivery itself,
-              so the key is your browser's.
-            </li>
-            <li class="not">
-              <strong>Not that it found every figure.</strong> The sweep looks for a currency mark,
-              so a total printed without one is missing from the set.
-            </li>
-            <li class="not">
-              <strong>Not which figure is the total.</strong> The card chose it. The escrow scores
-              the set, and this page does not run the escrow.
-            </li>
-            <li class="not">
-              <strong>Not the signature on the invoice.</strong> It is checked here, not proved.
-            </li>
-            <li class="not">
-              <strong>Not the deposit.</strong> Paying the deposit address needs the escrow, and
-              this page does not run it.
-            </li>
-          </ul>
+          <ul id="covers"></ul>
         </details>
       </section>
     </main>
