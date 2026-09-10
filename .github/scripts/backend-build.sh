@@ -26,16 +26,38 @@ export AWS_REGION
 
 ECR_URL="$("${HERE}/read-ssm-facts.sh" "${TARGET}" backend/ecr-url)"
 REGISTRY="${ECR_URL%%/*}"
+REPO_NAME="${ECR_URL##*/}"
 # The fact always exists. NONE means this tier deliberately owns no cache repository.
 BUILDCACHE="$("${HERE}/read-ssm-facts.sh" "${TARGET}" backend/buildcache-url)"
 
-aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY}"
+ECR_ERR="$(mktemp)"
+trap 'rm -f "${ECR_ERR}"' EXIT
+logged_in=false
 
 for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
   dir="$(jq -r --arg s "${svc}" '.[$s].dir // empty' packages/backend/images.json)"
   entry="$(jq -r --arg s "${svc}" '.[$s].entry // empty' packages/backend/images.json)"
   [ -n "${dir}" ] && [ -n "${entry}" ] ||
     { echo "no build recipe for '${svc}' in packages/backend/images.json" >&2; exit 1; }
+
+  # The source-derived tag is immutable, so a retry should reuse it instead of pushing it again.
+  tag="${svc}-${SHA}"
+  if digest="$(aws ecr describe-images --repository-name "${REPO_NAME}" \
+    --image-ids imageTag="${tag}" --query 'imageDetails[0].imageDigest' --output text 2>"${ECR_ERR}")"; then
+    echo "image ${ECR_URL}:${tag} already exists (${digest}); reusing"
+    continue
+  else
+    describe_rc=$?
+    if ! grep -q ImageNotFoundException "${ECR_ERR}"; then
+      echo "failed to inspect image ${ECR_URL}:${tag}: $(cat "${ECR_ERR}")" >&2
+      exit "${describe_rc}"
+    fi
+  fi
+
+  if [ "${logged_in}" = false ]; then
+    aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY}"
+    logged_in=true
+  fi
 
   cache_args=()
   if [ "${BUILDCACHE}" != NONE ]; then
@@ -51,8 +73,8 @@ for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
     --provenance=false \
     --build-arg "SERVICE_DIR=${dir}" \
     --build-arg "ENTRY=${entry}" \
-    --tag "${ECR_URL}:${svc}-${SHA}" \
+    --tag "${ECR_URL}:${tag}" \
     --push \
     ${cache_args[@]+"${cache_args[@]}"} # empty-array guard: macOS bash 3.2 + set -u
-  echo "pushed ${ECR_URL}:${svc}-${SHA}"
+  echo "pushed ${ECR_URL}:${tag}"
 done

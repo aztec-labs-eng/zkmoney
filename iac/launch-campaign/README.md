@@ -8,11 +8,15 @@ For the end-to-end staging sequence (init through deploy and smoke test), see [l
 
 ## Apply
 
-Build the Lambda bundles first (local artifacts, not committed):
+Build the Lambda bundles first (local artifacts, not committed). The three functions
+`ignore_changes` on `filename` and `source_code_hash`, so an apply against an existing function
+never touches its code — but a **create** ships whatever ZIP is on disk, and that covers a
+replacement as much as a greenfield apply (`function_name` and `package_type` force one, as does
+`-replace`), where CI's placeholders are empty files. Never apply without building:
 
 ```shell
 cd packages/launch-campaign-web
-pnpm build:api-lambda    # dist-lambda/api-lambda.zip  -> api.tf
+pnpm build:api-lambda    # dist-lambda/api-lambda.zip  -> api.tf + authorizer.tf
 pnpm build:push-lambda   # dist-lambda/push-lambda.zip -> lambda.tf
 ```
 
@@ -25,21 +29,24 @@ Then run via the per-env wrapper (`iac/scripts/tf.sh`): it keeps each environmen
 
 (Raw `terraform` still works with the `-backend-config` flags in `main.tf`'s header, at the cost of re-running `init` on every environment switch.)
 
-The API's custom domain (the origin the Vercel rewrite targets) is driven by `api_domain`. Dev and staging need no flags: the domain defaults to `api.launch.<env>.zk.money`, and its certificate, validation records and alias record are created in the zone the account root owns (`iac/accounts/<env>`, looked up by name — apply that root first; `-var api_domain=""` opts out, leaving just the execute-api endpoint). Prod's zone is the `zk.money` apex (`iac/accounts/prod`) and is wired the same way once its campaign domains are decided and added to the defaults. Without `api_domain` the API still serves on its execute-api endpoint (`api_endpoint` output) for smoke tests. Redeploying API code is rebuilding the zip and re-applying: the source hash triggers the function update.
+The API's custom domain (the origin the Vercel rewrite targets) is driven by `api_domain`. Dev and staging need no flags: the domain defaults to `api.launch.<env>.zk.money`, and its certificate, validation records and alias record are created in the zone the account root owns (`iac/accounts/<env>`, looked up by name — apply that root first; `-var api_domain=""` opts out, leaving just the execute-api endpoint). Prod's zone is the `zk.money` apex (`iac/accounts/prod`) and is wired the same way, its default dropping the environment segment: `api.launch.zk.money`. With a custom domain, execute-api is disabled and `api_endpoint` is null. Without one, execute-api remains CloudFront's stamped origin. Run smoke tests through the site URL; all API origins require the edge stamp. Redeploying API code is `pnpm deploy:backend <env>`, not an apply: the function ignores `filename` and `source_code_hash`, so a rebuilt zip reaches it only through `update-function-code`.
 
 Switching environments is just running the wrapper with the other environment name; no re-init needed once each has been initialized.
 
 ## What it creates
 
+- A shared CloudFront WAF ACL for the site, preview and invite hosts: count mode by default, scoped rate limiting and 30-day redacted logs. Sampling is disabled; the OG CDN is excluded.
+- `launch-campaign-authorizer-<env>` Lambda (`authorizer.tf`): a 128 MB / 5 s origin-stamp checker from the API ZIP, outside the VPC. API Gateway requires a valid stamp before invoking the API; the app checks again before DB-backed rate limiting.
 - `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>-<region>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
-- A CloudFront distribution in front of the bucket (`cdn.tf`; dev/staging: `cdn.launch.<env>.zk.money`) reading via Origin Access Control, with the same variable scheme as the API domain: dev/staging default on, its us-east-1 certificate and alias records created in the account root's zone, `-var cdn_domain=""` opts out. Set `OG_IMAGE_PUBLIC_BASE_URL` to the `cdn_url` output so served card URLs go through it; direct S3 read keeps working either way.
+- A CloudFront distribution in front of the bucket (`cdn.tf`; `cdn.launch.<env>.zk.money`, prod `cdn.launch.zk.money`) reading via Origin Access Control, with the same variable scheme as the API domain: every environment defaults on, its us-east-1 certificate and alias records created in the account root's zone, `-var cdn_domain=""` opts out. Set `OG_IMAGE_PUBLIC_BASE_URL` to the `cdn_url` output so served card URLs go through it; direct S3 read keeps working either way.
 - The campaign's DNS (`dns.tf`): API, CDN, canonical site, invite, and staging preview-wildcard certificates with their validation records and aliases. The legacy `web_domain` / `web_vercel_target` record remains for dev until its cutover.
 - `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires). The deployed API writes with its Lambda role instead; the user is for writers outside AWS.
 - `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for out-of-AWS senders that need static credentials; the broadcast CLI and dev drain otherwise use the ambient credential chain.
-- `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): GitHub Actions assumes it via OIDC for code-only Lambda deploys and front-end publishing; staging additionally has write/delete access under `frontend/previews/*`. Staging's backend job runs on pushes to `next`; the dev role exists but no CI job uses it since the auto dev-tier label path was retired. Point the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret and the `launch-campaign-staging` environment's `AWS_DEPLOY_ROLE_ARN` variable at staging's `ci_deploy_role_arn` output. A later operator `apply` overwrites CI's Lambda code deploy with the locally built zip, so rebuild before applying.
-- `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the canonical host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Staging also creates one shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money`; its viewer-request function maps each host to `previews/pr-<number>/` in the same bucket while keeping API traffic on staging. Both distributions share the basic-auth/origin-stamp KeyValueStore. Hostnames: staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover.
-- `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, dev/staging `invite-aws.<env>.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode turning `<host>/<code>` into the stamped `/invite/<code>` and redirecting every other path to the site. Shares the site certificate as a SAN.
+- `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): GitHub Actions assumes it via OIDC for code-only deploys of the API, worker and authorizer plus front-end publishing; staging additionally has write/delete access under `frontend/previews/*`. Staging's backend job runs on pushes to `next`; the dev role exists but no CI job uses it since the auto dev-tier label path was retired. Point the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret and the `launch-campaign-staging` environment's `AWS_DEPLOY_ROLE_ARN` variable at staging's `ci_deploy_role_arn` output. Code deploys and applies no longer race: those functions `ignore_changes` on their zip attrs, so an apply against an existing environment leaves CI's code in place.
+- `launch-campaign-ci-plan-staging` IAM role (staging only; `plan-role.tf`): the read-only identity `ci-infra.yml`'s `plan-staging-campaign` job assumes on a pull request to `terraform plan` this root, trusted on subject `repo:<repo>:pull_request`. Enumerated reads plus the root's own state key; `secretsmanager:GetSecretValue` is deliberately absent, since an unmerged pull request can assume it. Point the `AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING` repo secret at the `ci_plan_role_arn` output. No apply job exists — applies stay operator-run.
+- `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the canonical host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Staging also creates one shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money`; its viewer-request function maps each host to `previews/pr-<number>/` in the same bucket while keeping API traffic on staging. Both distributions share the basic-auth/origin-stamp KeyValueStore. Hostnames: prod `launch.zk.money`, staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover.
+- `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode turning `<host>/<code>` into the stamped `/invite/<code>` and redirecting other paths to the site. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
 - `launch-campaign-<env>` RDS Proxy for staging/prod when `rds_proxy_enabled=true`: Lambda clients use IAM tokens and verified TLS; the proxy uses the dedicated `launch-campaign-db-proxy-<env>` credential secret for Postgres.
 
@@ -52,13 +59,13 @@ aws secretsmanager put-secret-value \
   --secret-id launch-campaign-api-<env> --secret-string file://secrets.json
 ```
 
-Or from a dotenv file, `pnpm secrets:push <env>` in `packages/launch-campaign-web` (reads `.env.secrets.<env>`, strips local-only keys, pushes, and recycles the Lambda so warm environments pick the change up). The same run also fills the worker's `launch-campaign-push-<env>` secret with the delivery subset (`DATABASE_URL`, the VAPID triple, `DEBUG`) and recycles the worker.
+Or run `pnpm secrets:push <env>` in `packages/launch-campaign-web`: it reads `.env.secrets.<env>`, strips local-only keys, updates the API secret and the worker's delivery subset, then recycles their readers (API, authorizer and worker) with completion waits.
 
 Terraform sets `DATABASE_CONNECTION_MODE`, proxy details, OG-image infrastructure, and certificates directly on the function; function env wins over same-named secret keys. The secret keeps `DATABASE_URL` for direct operation and rollback. Other keys (see `packages/launch-campaign-web/.env.example`): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
 
 ## The database (staging/prod: RDS; dev: Neon)
 
-Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. RDS Proxy (`db-proxy.tf`) absorbs Lambda connection bursts with IAM-authenticated, TLS-only clients. Staging defaults to the proxy; prod remains direct until its explicit rollout. Dev has none of this and keeps Neon.
+Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and the API/worker Lambdas joined to the VPC; the origin authorizer remains outside it. RDS Proxy (`db-proxy.tf`) absorbs Lambda connection bursts with IAM-authenticated, TLS-only clients. Staging defaults to the proxy; prod remains direct until its explicit rollout. Dev has none of this and keeps Neon.
 
 Terraform creates the proxy credential secret as an empty container. On greenfield, create the `campaign_app` role, then manually store its `username` and `password` there. `pnpm secrets:push` does not populate this secret.
 
@@ -106,7 +113,9 @@ The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1
 
 ## The AWS front end
 
-`frontend.tf` and `invite.tf` host the campaign's static bundle. Staging serves the canonical `launch.staging.zk.money` and the scoped preview wildcard `*.launch.staging.zk.money` from AWS; dev serves the parallel `launch-aws.dev.zk.money` beside Vercel's `launch.dev.zk.money` until its own cutover.
+`frontend.tf` and `invite.tf` host the campaign's static bundle. Staging serves the canonical `launch.staging.zk.money`, `invite.staging.zk.money` and the scoped preview wildcard `*.launch.staging.zk.money` from AWS; dev serves the parallel `launch-aws.dev.zk.money` beside Vercel's `launch.dev.zk.money` until its own cutover. The wallet tier's preview distribution holds `*.staging.zk.money` in the same account, so the exact invite alias and record win over it.
+
+Prod defaults to `launch.zk.money`: applying this root creates its certificate, CloudFront alias and Route 53 A/AAAA aliases. An existing CNAME at that name must be removed before creating the aliases. Basic auth is required by default; populate the KeyValueStore keys below before expecting the site to serve. Set `site_domain=""` to provision without the custom hostname.
 
 ```text
 Route 53 -> CloudFront, site distribution (viewer-request function on every behavior)
@@ -125,7 +134,7 @@ The API behaviors use `Managed-CachingDisabled` and `Managed-AllViewerExceptHost
 
 Static behaviors: `/assets/*` uses `Managed-CachingOptimized` (immutable hashed files); everything else uses a policy that honors the object's own `Cache-Control` and otherwise caches for at most a minute, so an upload that forgot its headers cannot pin a stale `index.html` for a day.
 
-Prod has no default hostnames; pass `site_domain` and `invite_domain` when bringing it up (`invite_domain` needs `site_domain`, `-var invite_domain=""` leaves it out). Invite links default to `invite-aws.<env>.zk.money`; generated links follow the API's `INVITE_LINK_BASE_URL` (unset on dev and staging, so they use the path flavor and the invite host is reachable by hand only). Cutting a remaining hostname over is the section below; the `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` spans both hosts.
+Every environment defaults all four hostnames, so an ordinary prod apply enables the site, API, CDN and invite hosts and their certificates and records: `launch.zk.money`, `api.launch.zk.money`, `cdn.launch.zk.money`, `invite.zk.money`. Pass `-var <name>=""` to opt any of them out (`invite_domain` needs `site_domain`). Invite links default to `invite.staging.zk.money` on staging and `invite-aws.dev.zk.money` on dev, which still runs beside Vercel; generated links follow the API's `INVITE_LINK_BASE_URL` (unset on dev and staging, so they use the path flavor and the invite host is reachable by hand only). Cutting a remaining hostname over is the section below; the `.<env>.zk.money` `INVITE_COOKIE_DOMAIN` spans both hosts.
 
 ### Differences from the Vercel host
 
@@ -156,7 +165,7 @@ unset AUTH_USER AUTH_PASS AUTH_VALUE
 
 Set `basic_auth_required = false` only when intentional public access begins; deleting the key while it holds fails closed. Delete an obsolete key with `delete-key --key basic-auth` and a fresh ETag.
 
-`origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps it on every API-bound request; the API believes the viewer address only behind it. Without the stamp the API would key its per-IP limits on CloudFront's own addresses and throttle every viewer as one client, so those paths fail closed instead.
+`origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps every API-bound request and returns 503 if its key is missing. API Gateway rejects missing/incorrect stamps before invoking the API; the application also rejects before DB-backed rate limiting. Only matching stamps authenticate forwarded viewer addresses.
 
 ```shell
 ETAG="$(AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore describe-key-value-store \
@@ -167,7 +176,13 @@ AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore put-key --region us-east
 unset ORIGIN_SECRET
 ```
 
-Rotate the API secret and this key together (plus the remaining dev Vercel middleware secret until dev cuts over); a mismatch collapses every viewer onto one address (the API logs `[originTrust] request carried no edge stamp` once per container).
+`CAMPAIGN_ORIGIN_SECRET_PREVIOUS` allows temporary rotation overlap in the API and authorizer. Mismatched stamps are rejected; gateway authorizer results are cached for 300 seconds. After each reader update (`pnpm secrets:push "$ENV"`), clear those results before switching the KVS value; repeat after removing the previous stamp so no cached allow survives its retirement:
+
+```shell
+API_ID="$(./iac/scripts/tf.sh "$ENV" launch-campaign output -raw api_gateway_id)"
+AWS_PROFILE="zkmoney-$ENV" aws apigatewayv2 reset-authorizers-cache \
+  --api-id "$API_ID" --stage-name '$default'
+```
 
 ### Publish a bundle
 
@@ -236,7 +251,7 @@ Until the dev cutover, Vercel only needs what the dev front-end build and edge m
 | ----------------------- | ---------------------------------------------------------------------------------- |
 | `CAMPAIGN_API_ORIGIN`   | `https://<api_domain>` (alias record managed in `api.tf`)                          |
 | `INVITE_LINK_BASE_URL`  | the invite domain (middleware); also goes in the API secret                        |
-| `BASIC_AUTH_USER/_PASS` | the gate (middleware only; the API runs ungated and ignores these)                |
+| `BASIC_AUTH_USER/_PASS` | the Vercel basic-auth curtain (middleware only; the API ignores these keys)       |
 
 ## Access keys for out-of-AWS writers
 

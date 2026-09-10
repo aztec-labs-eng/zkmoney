@@ -448,6 +448,10 @@ or registration later spends it on `claim_to_l1` with the escrow as `user`. See
 
 ## 3. Other sponsorship mechanisms
 
+Email paylinks use the same voucher and registered rails for L1 withdrawal. Their `claim_to_l1` carries the zkJWT proof for the Ethereum destination and enqueues the registry's public `assert_valid` view. This changes metering for the whole transaction to AVM rates; its per-call budget must not reuse the private direct-exit budget. The model derives registry execution from the measured email/direct L2 claim pair and checks coverage against separately recorded voucher and registered email exits. Email creation plus `gift_voucher` is also recorded by `test/fpc/claimFpcPaylinkExit.test.ts`.
+
+The default open policy and its batch caps are unchanged. Adding a selector to the optional per-call inventory does not alter an already deployed immutable policy; such a deployment needs its own configuration rollout.
+
 ### 3.1 L1 onboarding paymaster
 
 The account-service paymaster handles Ethereum L1 ERC-4337 `PackedUserOperation`s for the

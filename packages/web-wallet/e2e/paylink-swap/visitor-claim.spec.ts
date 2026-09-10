@@ -1,0 +1,97 @@
+import { expect, test } from "@playwright/test"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
+import type { Address } from "viem"
+import { mineBlocks, warpChainBy } from "../support/chain"
+import {
+  addVirtualAuthenticator,
+  forwardBrowserProblems,
+  raceErrorModal,
+  FLOW_TIMEOUT,
+} from "../support/browser"
+import { onboard } from "../support/onboarding"
+import { fundWalletBalance } from "../support/l1"
+import { liveSwapSandbox } from "../../../sdk/test/utils/liveSwapSandbox"
+
+// One onboarded creator; the visitor is a fresh context with no account, paying with the link's
+// voucher. The running relayer must finalize the burn AND execute the advertised swap.
+test("visitor with no account withdraws a direct paylink as USDC through the relayer", async ({
+  browser,
+  context,
+  page,
+}) => {
+  test.setTimeout(2 * FLOW_TIMEOUT)
+  const sandbox = await liveSwapSandbox()
+  const payout = privateKeyToAccount(generatePrivateKey()).address
+  const balanceBefore = await sandbox.balance(sandbox.usdc, payout)
+  await addVirtualAuthenticator(context, page)
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  forwardBrowserProblems(page, "creator")
+  const handle = `pv${Date.now().toString(36)}`
+  const creatorAddress = await onboard(page, handle, FLOW_TIMEOUT)
+  await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
+  await page.getByRole("button", { name: "Create payment link" }).click()
+  await page.getByLabel("Amount", { exact: true }).fill("20")
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Confirm", exact: true }).click()
+  await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
+  await page.getByTestId("paylink-create").click()
+  await raceErrorModal(page, "Additional information")
+  await page.getByRole("button", { name: "Copy paylink" }).click()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toContain("/link#")
+  await mineBlocks(2)
+  await warpChainBy(605)
+
+  const visitorContext = await browser.newContext()
+  try {
+    const visitor = await visitorContext.newPage()
+    forwardBrowserProblems(visitor, "visitor")
+    await visitor.goto(link)
+    await visitor.getByRole("button", { name: "Withdraw to Ethereum" }).click({ timeout: 120_000 })
+    await visitor.getByPlaceholder("Enter or paste address").fill(payout)
+    await visitor.getByRole("button", { name: "Continue", exact: true }).click()
+    await visitor.getByRole("button", { name: "Receive as" }).click()
+    await visitor.getByRole("option", { name: /USDC/ }).click()
+    await expect(visitor.locator('[data-quote-state="ready"]')).toContainText("USDC", {
+      timeout: 60_000,
+    })
+    await visitor.getByRole("button", { name: "Confirm Withdrawal" }).click({ timeout: 180_000 })
+
+    const readSwap = () =>
+      visitor.evaluate((address) => {
+        const key = Object.keys(localStorage).find((k) =>
+          k.endsWith("@obsidion/withdrawals/records"),
+        )
+        const records = Object.values(
+          JSON.parse(key ? localStorage.getItem(key) ?? "{}" : "{}"),
+        ) as {
+          recipient: string
+          phase: string
+          swapOutput?: string
+          swapEscrow?: string
+          swapEstimatedOut?: string
+        }[]
+        return records.find((r) => r.recipient.toLowerCase() === address.toLowerCase()) ?? null
+      }, payout)
+    await expect.poll(readSwap, { timeout: 300_000 }).toMatchObject({ swapOutput: "USDC" })
+    const swap = (await readSwap())!
+    expect(swap.swapEscrow).toMatch(/^0x[0-9a-fA-F]{40}$/)
+    const expectedOutput = BigInt(swap.swapEstimatedOut!)
+    await expect
+      .poll(
+        async () => {
+          await mineBlocks(1)
+          return (await sandbox.balance(sandbox.usdc, payout)) - balanceBefore
+        },
+        { timeout: 240_000, intervals: [10_000] },
+      )
+      .toBe(expectedOutput)
+    expect(await sandbox.balance(sandbox.token, swap.swapEscrow as Address)).toBe(0n)
+    await expect.poll(readSwap, { timeout: 60_000 }).toMatchObject({ phase: "done" })
+    // Reopened, the link reports this browser's own withdrawal rather than "someone claimed it".
+    await visitor.reload()
+    await expect(visitor.getByText("You withdrew")).toBeVisible({ timeout: 60_000 })
+  } finally {
+    await visitorContext.close()
+  }
+})

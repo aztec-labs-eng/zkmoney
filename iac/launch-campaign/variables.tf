@@ -14,7 +14,7 @@ variable "aws_region" {
   default     = null
 
   validation {
-    condition     = var.aws_region == null || var.environment == "dev" || startswith(var.aws_region, "us-")
+    condition     = var.aws_region == null ? true : var.environment == "dev" || startswith(var.aws_region, "us-")
     error_message = "aws_region must be a US region for staging and prod: their campaign database holds user emails and IPs, which must reside in the US."
   }
 }
@@ -32,13 +32,13 @@ variable "bucket_name" {
 }
 
 variable "api_domain" {
-  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Must sit inside the environment's zone (dns.tf), where its certificate and alias record are created. Null uses the per-env default (dev/staging: api.launch.<env>.zk.money; none for prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
+  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Must sit inside the environment's zone (dns.tf), where its certificate and alias record are created. Null uses the per-env default: api.launch.<env>.zk.money for dev and staging, api.launch.zk.money for prod. An empty string skips them even where a default exists."
   type        = string
   default     = null
 }
 
 variable "cdn_domain" {
-  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Must sit inside the environment's zone (dns.tf), where its us-east-1 certificate and alias records are created. Null uses the per-env default (dev/staging: cdn.launch.<env>.zk.money; none for prod, which skips the CDN). An empty string skips it even where a default exists."
+  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Must sit inside the environment's zone (dns.tf), where its us-east-1 certificate and alias records are created. Null uses the per-env default: cdn.launch.<env>.zk.money for dev and staging, cdn.launch.zk.money for prod. An empty string skips it even where a default exists."
   type        = string
   default     = null
 }
@@ -56,7 +56,7 @@ variable "web_vercel_target" {
 }
 
 variable "site_domain" {
-  description = "Hostname of the parallel AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default (dev/staging: launch-aws.<env>.zk.money; none for prod, which serves on the CloudFront hostname). An empty string skips custom DNS even where a default exists."
+  description = "Hostname of the AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default: dev launch-aws.dev.zk.money, staging launch.staging.zk.money, prod launch.zk.money. An empty string skips custom DNS even where a default exists."
   type        = string
   default     = null
 }
@@ -79,13 +79,13 @@ variable "preview_domain" {
   default     = null
 
   validation {
-    condition     = var.preview_domain == null || var.preview_domain == "" || startswith(var.preview_domain, "*.")
+    condition     = var.preview_domain == null ? true : var.preview_domain == "" || startswith(var.preview_domain, "*.")
     error_message = "preview_domain must be null, empty, or a wildcard beginning *."
   }
 }
 
 variable "invite_domain" {
-  description = "Hostname of the parallel bare-domain invite host (invite.tf), the AWS flavor of INVITE_LINK_BASE_URL. Null uses the per-env default (dev/staging: invite-aws.<env>.zk.money; none for prod). An empty string skips it. Needs site_domain: the certificate is shared."
+  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; prod: invite.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel). An empty string skips it. Needs site_domain: the certificate is shared."
   type        = string
   default     = null
 }
@@ -94,6 +94,20 @@ variable "basic_auth_required" {
   description = "The parallel front end answers 503 until its KeyValueStore basic-auth key exists (README). Set false only when intentional public access begins."
   type        = bool
   default     = true
+}
+
+variable "waf_count_mode" {
+  description = "Count the managed rule groups and rate rule instead of blocking. Geo enforcement is controlled separately by the environment. Keep true by default; set false explicitly per environment after its traffic review."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "waf_rate_limit_per_5min" {
+  description = "Approximate per-IP API/invite request ceiling over 300 seconds, shared by every campaign distribution."
+  type        = number
+  default     = 2000
+  nullable    = false
 }
 
 variable "rds_instance_class" {
@@ -120,7 +134,7 @@ variable "database_connection_mode" {
   default     = null
 
   validation {
-    condition     = var.database_connection_mode == null || contains(["direct", "rds-proxy-iam"], var.database_connection_mode)
+    condition     = var.database_connection_mode == null ? true : contains(["direct", "rds-proxy-iam"], var.database_connection_mode)
     error_message = "database_connection_mode must be \"direct\" or \"rds-proxy-iam\"."
   }
 

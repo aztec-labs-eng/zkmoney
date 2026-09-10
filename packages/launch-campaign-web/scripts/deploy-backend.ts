@@ -1,4 +1,4 @@
-// Code-only deploy of both backend Lambdas (API + push worker) to an existing environment, the
+// Code-only deploy of the backend Lambdas (API + push worker + origin authorizer), the
 // local equivalent of CI's deploy-backend-<env> job: build the zips, upload them, wait for the
 // updates, then run the bundled migrations. The environment argument is validated before
 // anything builds, so a missing argument fails instantly.
@@ -10,8 +10,10 @@
 import { execSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import {
+  GetFunctionCommand,
   InvokeCommand,
   LambdaClient,
+  ResourceNotFoundException,
   UpdateFunctionCodeCommand,
   waitUntilFunctionUpdatedV2,
 } from "@aws-sdk/client-lambda"
@@ -29,9 +31,20 @@ execSync("pnpm build:api-lambda && pnpm build:push-lambda", { stdio: "inherit" }
 const functions = [
   { name: `launch-campaign-api-${env}`, zip: "dist-lambda/api-lambda.zip" },
   { name: `launch-campaign-push-worker-${env}`, zip: "dist-lambda/push-lambda.zip" },
+  { name: `launch-campaign-authorizer-${env}`, zip: "dist-lambda/api-lambda.zip" },
 ]
 
 const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? defaultRegion(env) })
+
+// Only a genuine missing authorizer is skippable during infrastructure rollout. Permission or
+// network failures must fail the deploy, otherwise CI can silently leave auth code stale.
+try {
+  await lambda.send(new GetFunctionCommand({ FunctionName: functions[2].name }))
+} catch (error) {
+  if (!(error instanceof ResourceNotFoundException)) throw error
+  console.log(`${functions[2].name}: not created by Terraform yet; skipping`)
+  functions.pop()
+}
 
 for (const fn of functions) {
   const ZipFile = readFileSync(fn.zip)

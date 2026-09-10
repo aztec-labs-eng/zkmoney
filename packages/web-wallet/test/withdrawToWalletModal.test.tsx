@@ -26,8 +26,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: submit }))
 // Config resolves only after boot; the sandbox network is what the quote path below expects.
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-// The quote hook's sandbox path resolves the manifest tuple; an empty one makes the real
-// `requireTupleField` throw, so the estimate is deterministically unavailable with no network fetch.
+// The swap simulation resolves the manifest tuple; an empty one makes the real `requireTupleField`
+// throw, so a swap route is deterministically unavailable with no network fetch.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({}),
@@ -63,15 +63,15 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-// Records what the modal hands the quote while leaving the real hook and estimate in place.
-const quotedAmounts: string[] = []
+// Records what the modal hands the simulation while leaving the real hook and estimate in place.
+const quotedAmounts: (bigint | undefined)[] = []
 vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/features/withdraw/withdrawQuote")>()
   return {
     ...actual,
-    useWithdrawalQuote: (args: Parameters<typeof actual.useWithdrawalQuote>[0]) => {
-      quotedAmounts.push(args.amountDisplay)
-      return actual.useWithdrawalQuote(args)
+    useSwapSimulation: (args: Parameters<typeof actual.useSwapSimulation>[0]) => {
+      quotedAmounts.push(args.amountAtomic)
+      return actual.useSwapSimulation(args)
     },
   }
 })
@@ -149,15 +149,15 @@ describe("WithdrawToWalletModal", () => {
     expect(alias).toBe("Rainbow")
   })
 
-  // The burn is the typed amount plus the tip, and the quote nets that tip off its own input. Quote
-  // the typed amount instead and the tip comes off twice, under-stating every swap estimate.
-  it("quotes the amount that is burned, not the amount typed", async () => {
+  // The burn is the typed amount plus the tip, and the simulation nets that tip off its own input.
+  // Simulate the typed amount instead and the tip comes off twice, under-stating every swap estimate.
+  it("simulates the amount that is burned, not the amount typed", async () => {
     quotedAmounts.length = 0
     await type("2")
-    expect(quotedAmounts.at(-1)).toBe("2.1")
+    expect(quotedAmounts.at(-1)).toBe(parseUnits("2.1", 18))
   })
 
-  it("hands an alternate receive selection to the gateway with the charged amount", async () => {
+  it("closes a swap route whose fee cannot be simulated instead of guessing one", async () => {
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
@@ -173,22 +173,18 @@ describe("WithdrawToWalletModal", () => {
     })
     await type("2")
     expect(container.textContent).toContain("Receive asUSDC")
-    // Sandbox quoting is live now, so unavailability (the empty tuple above) lands only after
-    // the debounce; the flow itself must not block on it.
+    // Unavailability (the empty tuple above) lands only after the debounce.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 350))
     })
     expect(container.textContent).toContain("Estimate unavailable")
+    expect(container.textContent).toContain("Swap fee unavailable, withdraw DAI instead.")
     // The dollar-denominated "You receive" row would restate the DAI INPUT, contradicting the
-    // estimate directly above it — and it asserted a figure even while the estimate was
-    // unavailable. The estimate is the only honest statement of what a swap delivers.
+    // estimate directly above it. The estimate is the only honest statement of what a swap delivers.
     expect(container.textContent).not.toContain("You receive")
-    await click("Withdraw money")
-    await click("Confirm Withdrawal")
-
-    expect(submit).toHaveBeenCalledTimes(1)
-    expect(submit.mock.calls[0][2]).toBe("2.1")
-    expect(submit.mock.calls[0][5]).toBe("USDC")
+    // No simulated tip, nothing to commit the escrow to: the route is closed, not defaulted.
+    expect(button("Withdraw money").disabled).toBe(true)
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it("keeps the dollar You receive row on the direct DAI route", async () => {

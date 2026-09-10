@@ -16,12 +16,17 @@ export type DocPage = {
 }
 
 export type Route =
-  | { kind: "download" }
-  | { kind: "doc"; path: string; page: DocPage }
-  | { kind: "not-found" }
+  { kind: "download" } | { kind: "doc"; path: string; page: DocPage } | { kind: "not-found" }
 
 export type NavItem = { path: string; group: string; label: string }
 export type NavGroup = { group: string; items: NavItem[] }
+
+const DOCS_PREFIX = "docs."
+const DOWNLOAD_PREFIX = "download."
+
+function isDocsHost(hostname: string): boolean {
+  return hostname.startsWith(DOCS_PREFIX)
+}
 
 /** The docs' cross-references point at repo files; on the page they point at each other. */
 function rewriteDocLinks(markdown: string): string {
@@ -75,13 +80,23 @@ export const DOC_PAGES: Record<string, DocPage> = {
 
 /**
  * The site's whole route table. `vercel.json` hands every unmatched path to index.html, so this
- * function — not the CDN — decides what a path renders, and an unknown path says so.
+ * function — not the CDN — decides what a path renders, and an unknown path says so. One deploy
+ * serves an environment's download host and its docs host; the docs host puts the docs index at
+ * its root.
  */
-export function resolveRoute(pathname: string): Route {
-  const path = pathname.replace(/\/+$/, "") || "/"
+export function resolveRoute(pathname: string, hostname: string): Route {
+  const requested = pathname.replace(/\/+$/, "") || "/"
+  const path = requested === "/" && isDocsHost(hostname) ? "/docs" : requested
   if (path === "/") return { kind: "download" }
   if (!Object.hasOwn(DOC_PAGES, path)) return { kind: "not-found" }
   return { kind: "doc", path, page: DOC_PAGES[path] }
+}
+
+/** The download host beside a docs host: docs.zk.money and docs.staging.zk.money each have one. */
+export function downloadPageHref(hostname: string): string {
+  return isDocsHost(hostname)
+    ? `https://${DOWNLOAD_PREFIX}${hostname.slice(DOCS_PREFIX.length)}/`
+    : "/"
 }
 
 /** The sidebar, derived from the route table, so the two can never disagree. */

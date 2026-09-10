@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { continuePastPhoneSteps } from "../support/browser"
 import { expectRegistrationSheet } from "../support/onboarding"
 
 // Invitation-page states (ULT-667) that the full onboarding flow doesn't exercise:
@@ -40,6 +41,7 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await page.getByRole("button", { name: "Log in" }).click()
   await expect(page).toHaveURL(/\/enter$/)
+  await continuePastPhoneSteps(page, 120_000)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel sign-in" }).click()
   await expect(page).toHaveURL(/\/claim$/)

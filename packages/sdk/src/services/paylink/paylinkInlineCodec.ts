@@ -13,7 +13,8 @@ import { EMAIL_LEN } from "../../email/utils.js"
 import { INTERFACE_ID_PATTERN } from "@obsidion/core/constants"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
-// older links (acceptable under the hard-cut, no-back-compat posture).
+// older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
+// is not such a change.
 const FORMAT = 1
 
 // Integer map keys (CBOR byte savings come from these vs string keys).
@@ -27,7 +28,9 @@ const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
 const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
 const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
 const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
-const KEY_ESCROW_INTERFACE = 11 // escrow interface id the address derives from; absent on older links
+// Which deployment's contracts, not which packet layout — an unknown value here is not an error.
+const KEY_CONFIG_VERSION = 11
+const KEY_ESCROW_INTERFACE = 12 // escrow interface id the address derives from; absent on older links
 const INTERFACE_ID_MAX_BYTES = 32
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
@@ -42,6 +45,17 @@ const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode; custom-key payloads s
 const FIELD_BYTES = 32
 const AMOUNT_BYTES = 16 // u128
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
+const MAX_CONFIG_VERSION_BYTES = 64 // real ids are ~5 bytes; the cap is a bound, not a fit
+
+/** Shape only — the `x.y.z` grammar belongs to the config package, which sdk must not know. */
+function isValidConfigVersion(v: unknown): v is string {
+  return (
+    typeof v === "string" &&
+    v.length > 0 &&
+    v.length <= MAX_CONFIG_VERSION_BYTES &&
+    /^[\x21-\x7e]+$/.test(v)
+  )
+}
 
 /** Standard base64 -> base64url (RN Buffer polyfill lacks "base64url"). */
 function toBase64Url(b64: string): string {
@@ -110,6 +124,11 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   // Absent on links whose deposit self-tagged as the escrow — those need no pre-shared point.
   if (params.escrowTagSecret) {
     m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
+  }
+  // Checked on the way in too, so a bad version fails at creation, not in a recipient's hands.
+  if (params.configVersion !== undefined) {
+    if (!isValidConfigVersion(params.configVersion)) throw new Error("invalid config version")
+    m.set(KEY_CONFIG_VERSION, params.configVersion)
   }
   if (params.escrowInterfaceId) {
     if (!INTERFACE_ID_PATTERN.test(params.escrowInterfaceId)) throw new Error("escrowInterfaceId")
@@ -186,6 +205,14 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       escrowTagSecret = Point.fromBuffer(Buffer.from(escrowTagSecretBytes))
     }
 
+    // `has`, not `get`: an explicitly-encoded undefined is malformed presence, not absence.
+    let configVersion: string | undefined
+    if (m.has(KEY_CONFIG_VERSION)) {
+      const v = m.get(KEY_CONFIG_VERSION)
+      if (!isValidConfigVersion(v)) throw new Error("configVersion")
+      configVersion = v
+    }
+
     let escrowInterfaceId: string | undefined
     const escrowInterfaceVal = m.get(KEY_ESCROW_INTERFACE)
     if (escrowInterfaceVal !== undefined) {
@@ -209,6 +236,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       email,
       taggingPublicKey,
       escrowTagSecret,
+      configVersion,
       escrowInterfaceId,
     }
   } catch {

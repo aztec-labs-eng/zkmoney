@@ -20,6 +20,7 @@
  */
 
 import { readFileSync } from "fs"
+import { loadDeploymentJwks } from "./deployOidc.js"
 import { createRequire } from "module"
 import { dirname, resolve as resolvePath } from "path"
 import { fileURLToPath } from "url"
@@ -446,14 +447,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   // OIDC seeding data: current JWKs per issuer, fetched from the issuers themselves.
   const publicKeyRegistry = new PublicKeyRegistry()
-  const issuerJwks = Object.fromEntries(
-    await Promise.all(
-      SUPPORTED_OIDC_ISSUERS.map(async (issuer) => {
-        const keys = await publicKeyRegistry.getPublicKeysByIssuer(issuer)
-        return [issuer, keys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))] as const
-      }),
-    ),
-  )
+  const issuerJwks = await loadDeploymentJwks(publicKeyRegistry, SUPPORTED_OIDC_ISSUERS)
   const auds = [...env.googleClientIds, env.appleAud]
 
   // ─── The step graph ───

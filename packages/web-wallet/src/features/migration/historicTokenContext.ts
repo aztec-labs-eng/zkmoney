@@ -1,8 +1,7 @@
 /**
  * Operating on a retired deployment's l2Token. The live TEE signer is bound to the current portal,
  * so nothing on a historic token — a migration burn, a paylink refund — can be co-signed by it:
- * connect to that tuple's own enclave + portal, pin the token service to its address, and select
- * the retired FPC whose policy pins that token.
+ * connect to that tuple's own enclave + portal, and pin the token service to its address.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -76,9 +75,4 @@ export async function historicTokenContext(
     teeSigner,
   )
   return { tokenService, teeSigner }
-}
-
-/** BY_ADDRESS targets that make `claimSponsorContext` select the retired FPC pinning this token. */
-export function historicSponsorTargets(historic: OxideEnvTuple): AztecAddress[] {
-  return [AztecAddress.fromStringUnsafe(historic.l2Token)]
 }

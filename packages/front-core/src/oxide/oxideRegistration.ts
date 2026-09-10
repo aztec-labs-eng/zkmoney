@@ -382,6 +382,13 @@ export interface OxideResumeDeps {
  * consumes it. `awaiting_deposit` is the normal terminal state of the session — the record is
  * durable and the resume tick carries it to confirmation.
  */
+/**
+ * Why a name could not be taken. They lead different places: a registered name belongs to an
+ * account already, a reserved one is held by another key's live claim, and a blocked one is on the
+ * server's list and will not free up.
+ */
+export type NameTakenReason = "registered" | "reserved" | "blocked"
+
 export type OxideSessionResult =
   | { status: "registered"; name: string; oxideAccount: Address }
   | {
@@ -396,7 +403,7 @@ export type OxideSessionResult =
       /** Deferred-broadcast sessions only: resolves true when the broadcast lands, false if it failed. */
       broadcastDone?: Promise<boolean>
     }
-  | { status: "taken" }
+  | { status: "taken"; reason: NameTakenReason }
   /** The account already holds a different name on-chain — the chain wins. `name` is set only when a
    *  local source maps that nameHash to a tag AND the Registry l2Address matches. */
   | { status: "already_registered"; name: string | null; nameHash: Hex; oxideAccount: Address }
@@ -450,7 +457,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     return { status: "registered", name, oxideAccount }
   }
   if (existing !== zeroAddress) {
-    return { status: "taken" }
+    return { status: "taken", reason: "registered" }
   }
 
   // The account may already hold a DIFFERENT name (a prior claim swept after a crash) — chain wins.
@@ -480,7 +487,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   } catch (err) {
     // A name reserved or blocked by policy is a real loss; the wait-and-retry 409s (our own device)
     // propagate typed so the caller retries.
-    if (isNameReserved(err) || isNameBlocked(err)) return { status: "taken" }
+    if (isNameReserved(err) || isNameBlocked(err)) {
+      return { status: "taken", reason: isNameBlocked(err) ? "blocked" : "reserved" }
+    }
     throw err
   }
   logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
@@ -506,7 +515,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
       recipientL2Address: deps.l2Address,
     })
-    .catch((err) => logger.warn("[oxideRegistration] deposit seed failed (rail re-seeds on retry):", err))
+    .catch((err) =>
+      logger.warn("[oxideRegistration] deposit seed failed (rail re-seeds on retry):", err),
+    )
 
   // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
@@ -771,13 +782,17 @@ async function resumeTickBody(
   // of being silently forgotten.
   if (committed === null || derivation === null || !eqAddr(derivation.sipaAddress, record.sipaAddress)) {
     const custodial =
-      record.fundedAt !== undefined || record.sweptAt !== undefined || record.fundingTxHash !== undefined
+      record.fundedAt !== undefined ||
+      record.sweptAt !== undefined ||
+      record.fundingTxHash !== undefined
     if (custodial) return backoff(RESUME_TRANSIENT_RETRY_MS)
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
     // old address makes the record custodial no matter what the flags say.
-    const held = await deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address).catch(() => 0n)
+    const held = await deposits
+      .readBalance(record.sipaAddress as Address, env.feeToken as Address)
+      .catch(() => 0n)
     if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"

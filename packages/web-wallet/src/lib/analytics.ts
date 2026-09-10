@@ -97,7 +97,10 @@ export type AnalyticsEvent =
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
 /** Absent URL (dev/e2e) disables analytics entirely: fireEvent no-ops. */
-export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
+export const analyticsUrl = (import.meta.env.VITE_ZKMONEY_API_URL as string | undefined)?.replace(
+  /\/$/,
+  "",
+)
 
 /** Build identity, so a funnel regression can be pinned to a deploy. "dev" for un-baked builds. */
 export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev"
@@ -381,7 +384,27 @@ export type FailureCode =
   | "reservation_lapsed"
   | "deposit_below_minimum"
   | "admission_unreachable"
+  | "passkey_wrong_device"
+  | "passkey_device_bound"
+  | "passkey_no_wallet"
+  | "passkey_unsupported_provider"
+  | "passkey_phone_unreachable"
   | "unknown"
+
+/** The passkey policy's refusals, by their stable error names. */
+const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
+  PhoneRequiredError: "passkey_wrong_device",
+  LocalPasskeyRequiredError: "passkey_wrong_device",
+  DeviceBoundPasskeyError: "passkey_device_bound",
+  NoPrfError: "passkey_no_key_material",
+  SingleSaltProviderError: "passkey_no_key_material",
+  UnsupportedProviderError: "passkey_unsupported_provider",
+  PhoneUnreachableError: "passkey_phone_unreachable",
+  RotatedCredentialError: "passkey_no_wallet",
+  NoWalletForPasskeyError: "passkey_no_wallet",
+  AmbiguousPasskeyError: "passkey_no_wallet",
+  PasskeyMismatchError: "passkey_no_wallet",
+}
 
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/is already taken/, "tag_taken"],
@@ -406,6 +429,9 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
 ]
 
 export function failureCode(error: unknown): FailureCode {
+  if (error instanceof Error && POLICY_REFUSAL_CODES[error.name]) {
+    return POLICY_REFUSAL_CODES[error.name]!
+  }
   const message = error instanceof Error ? error.message : String(error)
   for (const [pattern, code] of FAILURE_PATTERNS) if (pattern.test(message)) return code
   return "unknown"

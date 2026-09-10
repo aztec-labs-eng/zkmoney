@@ -119,19 +119,20 @@ describe("paylink escrow adapters", () => {
           expect(() => adapter.refund(escrow, { sender: user, authwitNonce: Fr.ZERO })).toThrow()
         }
 
-        // The L1 exit is direct-only; an email generation's `claim_to_l1` is never driven.
-        const hasL1 =
-          family === "paylinkDirect" && artifact.functions.some((f) => f.name === "claim_to_l1")
-        expect(adapter.claimToL1 !== undefined).toBe(hasL1)
-        if (adapter.claimToL1) {
+        // Positional args as `paylinkL1ClaimArgs` builds them: the email flavor leads with the zkJWT.
+        const l1Abi = artifact.functions.find((f) => f.name === "claim_to_l1")
+        expect(adapter.claimToL1 !== undefined).toBe(l1Abi !== undefined)
+        if (adapter.claimToL1 && l1Abi) {
+          const emailLead =
+            family === "paylinkEmail"
+              ? [
+                  Array.from({ length: arrayLength(l1Abi, "zkjwt_vkey") }, () => Fr.ZERO),
+                  Array.from({ length: arrayLength(l1Abi, "zkjwt_proof") }, () => Fr.ZERO),
+                  ...Array.from({ length: 6 }, () => Fr.ZERO),
+                ]
+              : []
           expect(
-            encodes(
-              adapter.claimToL1(escrow, {
-                l1Recipient: EthAddress.random(),
-                processorTip: 0n,
-                proverTip: 0n,
-              }),
-            ).name,
+            encodes(adapter.claimToL1(escrow, [...emailLead, EthAddress.random(), 0n, 0n])).name,
           ).toBe("claim_to_l1")
         }
       })

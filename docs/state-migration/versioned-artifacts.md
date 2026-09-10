@@ -14,7 +14,7 @@ The wallet never infers a version from a git sha.
 
 - **Oxide manifest.** Each `deployments[]` entry carries a `contracts` block keyed by tuple field, `{ l2Token: { classId, interfaceId }, l2SipaBroadcaster: { classId, interfaceId } }`, parsed onto `OxideEnvTuple.contracts`. An entry without the block is unsupported for retired-lane calls. The sandbox deploy writes the block itself; staging and production depend on oxide publishing it.
 - **Config profile.** Each version's L2 contract entry may carry `meta.interfaceId` beside the `classId` it already carries. The deploy stamps it from `CURRENT_INTERFACE_IDS`; `contractVersions(profile)` in `@obsidion/config-client` lists every version's classes.
-- **Paylinks.** A link carries its escrow interface id in the inline codec (key 11). The persisted row keeps the link, so a refund re-parses it. A link without the field is one an earlier build minted: the claimer tries every known escrow version newest first and takes the first whose derived escrow is initialized on chain, falling back to the current compile for a deposit that has not mined yet.
+- **Paylinks.** A link carries its escrow interface id in the inline codec (key 12; key 11 is the config profile version). The persisted row keeps the link, so a refund re-parses it. A link without the field is one an earlier build minted: the claimer tries every known escrow version newest first and takes the first whose derived escrow is initialized on chain, falling back to the current compile for a deposit that has not mined yet.
 
 ## The artifact store
 

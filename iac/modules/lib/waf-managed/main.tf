@@ -1,4 +1,5 @@
-# Managed rules + IP rate limiting, with count mode, per-rule overrides and redacted logging.
+# Geo blocking, managed rules and IP rate limiting, with count mode, per-rule overrides and
+# redacted logging.
 # CLOUDFRONT callers pass `providers = { aws = aws.us_east_1 }`.
 terraform {
   required_providers {
@@ -10,6 +11,8 @@ terraform {
 }
 
 locals {
+  geo_count         = !var.geo_enforce
+  geo_region_labels = [for r in var.geo_blocked_regions : "awswaf:clientip:geo:region:${r}"]
   managed_groups = merge({
     AWSManagedRulesCommonRuleSet          = { priority = 10, metric = "common-rules" }
     AWSManagedRulesKnownBadInputsRuleSet  = { priority = 20, metric = "bad-inputs" }
@@ -40,6 +43,97 @@ resource "aws_wafv2_web_acl" "this" {
   scope       = var.scope
   default_action {
     allow {}
+  }
+  dynamic "custom_response_body" {
+    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
+    content {
+      key          = "geo-blocked"
+      content      = "Not available in your region."
+      content_type = "TEXT_PLAIN"
+    }
+  }
+  dynamic "rule" {
+    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
+    content {
+      name     = "GeoBlockCountry"
+      priority = 1
+      action {
+        dynamic "count" {
+          for_each = local.geo_count ? [1] : []
+          content {}
+        }
+        dynamic "block" {
+          for_each = local.geo_count ? [] : [1]
+          content {
+            custom_response {
+              response_code            = 403
+              custom_response_body_key = "geo-blocked"
+            }
+          }
+        }
+      }
+      statement {
+        geo_match_statement {
+          country_codes = var.geo_blocked_countries
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-geo-country"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
+  }
+  # Geo labels land after the country rule finishes, so region matching needs its own rule.
+  dynamic "rule" {
+    for_each = length(var.geo_blocked_regions) > 0 ? [1] : []
+    content {
+      name     = "GeoBlockRegion"
+      priority = 2
+      action {
+        dynamic "count" {
+          for_each = local.geo_count ? [1] : []
+          content {}
+        }
+        dynamic "block" {
+          for_each = local.geo_count ? [] : [1]
+          content {
+            custom_response {
+              response_code            = 403
+              custom_response_body_key = "geo-blocked"
+            }
+          }
+        }
+      }
+      statement {
+        dynamic "label_match_statement" {
+          for_each = length(local.geo_region_labels) == 1 ? local.geo_region_labels : []
+          content {
+            scope = "LABEL"
+            key   = label_match_statement.value
+          }
+        }
+        dynamic "or_statement" {
+          for_each = length(local.geo_region_labels) > 1 ? [1] : []
+          content {
+            dynamic "statement" {
+              for_each = local.geo_region_labels
+              content {
+                label_match_statement {
+                  scope = "LABEL"
+                  key   = statement.value
+                }
+              }
+            }
+          }
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-geo-region"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
   }
   dynamic "rule" {
     for_each = local.managed_groups
@@ -176,6 +270,10 @@ resource "aws_wafv2_web_acl" "this" {
   }
   tags = var.tags
   lifecycle {
+    precondition {
+      condition     = length(var.geo_blocked_regions) == 0 || length(var.geo_blocked_countries) > 0
+      error_message = "geo_blocked_regions requires geo_blocked_countries: WAF adds region labels only while a country statement runs."
+    }
     precondition {
       condition     = var.rate_limit_additional_host_path == null || var.rate_limit_uri_regex != null
       error_message = "rate_limit_additional_host_path requires rate_limit_uri_regex for the primary paths."

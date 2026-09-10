@@ -1,5 +1,6 @@
 /**
- * Manually complete a sandbox swap-on-withdraw.
+ * Manually complete a sandbox swap-on-withdraw. The arguments are the withdrawal record's committed
+ * escrow args — the tip is whatever the wallet's simulation priced at confirm, never a constant.
  *
  * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>
  */
@@ -99,6 +100,7 @@ async function main(): Promise<void> {
   console.log(`ESCROW_DAI: ${await daiBalance(publicClient, tuple.token as Address, escrow)}`)
 
   const before = await balanceOf()
+  const callerDaiBefore = await daiBalance(publicClient, tuple.token as Address, account.address)
   const hash = await walletClient.writeContract({
     address: factory,
     abi: SwapEscrowFactoryAbi,
@@ -110,9 +112,12 @@ async function main(): Promise<void> {
   const receipt = await publicClient.waitForTransactionReceipt({ hash })
   if (receipt.status !== "success") throw new Error(`factory.deployAndExecute reverted (${hash})`)
   const after = await balanceOf()
+  const callerDaiAfter = await daiBalance(publicClient, tuple.token as Address, account.address)
 
   console.log(`DEPLOY_TX: ${hash}`)
   console.log(`SWAP_OUTPUT_DELTA: ${after - before}`)
+  // The escrow pays its committed tip to whoever runs it: here the sending account.
+  console.log(`RELAYER_TIP_PAID: ${callerDaiAfter - callerDaiBefore}`)
 }
 
 async function daiBalance(

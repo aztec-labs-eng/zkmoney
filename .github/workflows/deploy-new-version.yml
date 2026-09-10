@@ -1,14 +1,15 @@
-# One-button tier deploy, fanned out the way deploy-backend-staging is: one prepare job runs the
+# One-button tier deploy, fanned out the way deploy-backend is: one prepare job runs the
 # gates and the terraform apply that feeds the facts bus, the Noir toolchain compiles once on the
 # aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
-# the wallet bundle, and a single finalize job rolls the services and performs the deploy's one
-# config-service store write with `current` promoted. Each layer — infra, contracts, backend, web
-# wallet — is a tick-what-you-ship input, all on by default; when no slice layer (infra or
-# contracts) is ticked, finalize skips the promote and the store is untouched. The composed
-# profile document travels between jobs as a workflow artifact, so a failed layer still cannot
-# leave a torn document in the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
-# additionally behind required reviewers — expect up to three approval waves: prepare, the
-# build/contracts fan-out, finalize), and a credential-free guard job refuses prod off main's tip
+# the wallet bundle, a roll job and a publish job each mutate their layer under that layer's
+# mutex, and a single finalize job performs the deploy's one config-service store write with
+# `current` promoted. Each layer — infra, contracts, backend, web wallet — is a tick-what-you-ship
+# input, all on by default; when no slice layer (infra or contracts) is ticked, finalize is skipped
+# and the store is untouched. The composed profile document travels between jobs as a workflow
+# artifact, so a failed layer still cannot leave a torn document in the store. Dispatch-only; every
+# credentialed job sits behind the tier's GH environment (prod additionally behind required
+# reviewers — expect up to four approval waves: prepare, the build/contracts fan-out, roll/publish,
+# finalize), and a credential-free guard job refuses prod off main's tip
 # before any approval is asked. `scripts/deployctl all deploy --promote` remains the
 # workstation-parity path; each job here drives the same layer scripts it does.
 #
@@ -21,7 +22,7 @@
 # (publishes the document), then once with only web_wallet ticked; a run that forgets fails at
 # build-web and publishes nothing.
 
-name: Deploy new version
+name: Deploy zkMoney Version
 
 on:
   workflow_dispatch:
@@ -56,8 +57,9 @@ permissions:
   id-token: write
   contents: read
 
-# One tier-wide mutex with the per-layer deploy workflows: two workflows must never roll the
-# same tier's services or write its registry/profile at once.
+# Serialises all-layer runs of one tier with each other; the terraform apply and the store write
+# have no other guard. The per-layer mutexes shared with deploy-backend and deploy-web-wallet sit
+# on the roll and publish jobs below.
 concurrency:
   group: deploy-${{ inputs.target }}
   cancel-in-progress: false
@@ -173,7 +175,7 @@ jobs:
         run: .github/scripts/init-oxide-submodule.sh
 
       # setup-pnpm's `corepack enable` symlinks into node's prefix; a tool-cache node leading PATH
-      # keeps that writable on any runner (same as deploy-backend-staging).
+      # keeps that writable on any runner (same as deploy-backend).
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -357,6 +359,10 @@ jobs:
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          # Staging must name its campaign; production is exempt until the campaign has a prod
+          # alias (see deploy-web-wallet.yml).
+          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          CAMPAIGN_REQUIRED: ${{ inputs.target != 'prod' }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
@@ -368,6 +374,9 @@ jobs:
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
+          if [ "$CAMPAIGN_REQUIRED" = true ] && [ -z "$V_CAMPAIGN" ]; then
+            missing="$missing WEB_WALLET_CAMPAIGN_URL"
+          fi
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
 
       - uses: actions/checkout@v4
@@ -415,13 +424,33 @@ jobs:
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: /svc/usage
+          VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # The launch campaign (see deploy-web-wallet.yml): a repository variable production would
+          # inherit, so staging only.
+          VITE_CAMPAIGN_URL: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
         run: pnpm --filter @obsidion/web-wallet build
+
+      - name: Assert baked config reached the bundle
+        env:
+          WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
+        run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
+
+      - name: Assert the campaign origin reached the bridge page
+        env:
+          V_CAMPAIGN: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
+        run: |
+          [ -n "$V_CAMPAIGN" ] || exit 0
+          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
+          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -433,12 +462,62 @@ jobs:
   # ── Stage 3: roll, publish the wallet, promote ──────────────────────────────
   # Contracts before the roll, so a freshly rolled service never reads an unwritten slot; the
   # finalize at the end is the deploy's single store write.
-  finalize:
-    name: Roll + promote (${{ inputs.target }})
+  # One job per layer mutation: a job holds exactly one concurrency group, and each must hold the
+  # group its standalone workflow takes. Never cancel-in-progress — the group holds other workflows' runs.
+  roll:
+    name: Roll services (${{ inputs.target }})
     needs: [prepare, toolchain, build-images, contracts, build-web]
-    # Every selected layer must have SUCCEEDED — a layer job that is skipped (which a failed
-    # toolchain also causes) satisfies this only when its input is off.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    # Every selected layer must have SUCCEEDED; a skipped layer job passes only when its input is off.
+    if: ${{ !cancelled() && inputs.backend && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    concurrency:
+      group: deploy-backend-${{ inputs.target }}
+      cancel-in-progress: false
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Roll services
+        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --roll-only
+
+  publish-web:
+    name: Publish web wallet (${{ inputs.target }})
+    needs: [prepare, toolchain, build-images, contracts, build-web]
+    if: ${{ !cancelled() && inputs.web_wallet && needs.prepare.result == 'success' && needs.build-web.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    concurrency:
+      group: deploy-web-${{ inputs.target }}
+      cancel-in-progress: false
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: packages/web-wallet/dist
+
+      - name: Publish web wallet
+        run: scripts/deployctl web deploy --target "${{ inputs.target }}"
+
+  finalize:
+    name: Promote (${{ inputs.target }})
+    needs: [prepare, toolchain, contracts, roll, publish-web]
+    # Only slice layers write the store; a backend- or wallet-only run leaves the profile document
+    # untouched. Every selected layer, the roll and the publish included, must have SUCCEEDED.
+    if: ${{ !cancelled() && (inputs.infra || inputs.contracts) && needs.prepare.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.backend || needs.roll.result == 'success') && (!inputs.web_wallet || needs.publish-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
@@ -450,20 +529,6 @@ jobs:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Roll services
-        if: inputs.backend
-        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --roll-only
-
-      - uses: actions/download-artifact@v4
-        if: inputs.web_wallet
-        with:
-          name: web-dist
-          path: packages/web-wallet/dist
-
-      - name: Publish web wallet
-        if: inputs.web_wallet
-        run: scripts/deployctl web deploy --target "${{ inputs.target }}"
-
       # The most-composed profile document this run produced: contracts' (which contains the
       # infra slice) when the contracts stage ran, prepare's otherwise.
       - uses: actions/download-artifact@v4
@@ -472,7 +537,7 @@ jobs:
           name: profile-contracts
           path: .deploy-state/profiles
       - uses: actions/download-artifact@v4
-        if: ${{ !inputs.contracts && inputs.infra }}
+        if: ${{ !inputs.contracts }}
         with:
           name: profile-infra
           path: .deploy-state/profiles
@@ -480,19 +545,13 @@ jobs:
       # finalize runs the config-service validator over the composed document; it loads
       # @obsidion/config-client from its built dist.
       - uses: actions/setup-node@v4
-        if: ${{ inputs.infra || inputs.contracts }}
         with:
           node-version: 24
       - uses: ./.github/actions/setup-pnpm
-        if: ${{ inputs.infra || inputs.contracts }}
       - name: Build @obsidion/config-client
-        if: ${{ inputs.infra || inputs.contracts }}
         run: pnpm --filter @obsidion/config-client build
 
-      # Only slice layers write the store; a backend- or wallet-only run leaves the profile
-      # document untouched.
       - name: Promote — the single store write
-        if: ${{ inputs.infra || inputs.contracts }}
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
         run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"

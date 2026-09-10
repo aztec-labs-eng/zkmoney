@@ -22,7 +22,6 @@ function resolutionOpts(config: WebWalletConfig, tuple?: OxideEnvTuple) {
     manifestUrl: config.oxideProfile.manifestUrl,
     portal: config.oxideProfile.portal,
     network: config.network,
-    chainId: config.l1ChainId,
     expectedGitSha: config.oxideProfile.expectedGitSha,
     tuple,
   }

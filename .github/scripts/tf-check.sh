@@ -13,23 +13,11 @@
 
 set -euo pipefail
 
-# launch-campaign validates Lambda artifact hashes. CI checks configuration shape without building
-# application code, so create only missing placeholders and remove exactly those on exit.
-campaign_dist="packages/launch-campaign-web/dist-lambda"
-mkdir -p "${campaign_dist}"
-generated_artifacts=()
-for artifact in "${campaign_dist}/api-lambda.zip" "${campaign_dist}/push-lambda.zip"; do
-  if [[ ! -f "${artifact}" ]]; then
-    touch "${artifact}"
-    generated_artifacts+=("${artifact}")
-  fi
-done
-cleanup() {
-  for artifact in "${generated_artifacts[@]}"; do
-    rm -f -- "${artifact}"
-  done
-}
-trap cleanup EXIT
+# launch-campaign validates Lambda artifact hashes; this checks configuration shape without
+# building application code.
+# shellcheck source=.github/scripts/campaign-lambda-placeholders.sh
+source "$(dirname "${BASH_SOURCE[0]}")/campaign-lambda-placeholders.sh"
+campaign_lambda_placeholders
 
 terraform fmt -check -diff -recursive iac/
 

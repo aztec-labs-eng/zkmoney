@@ -4,7 +4,6 @@
 // here; domain logic stays in the sibling modules. Runtime-specific wiring (KMS, Secrets Manager,
 // self-invocation) lives under src/api/aws/, never here.
 
-import { timingSafeEqual } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { Hono } from "hono"
@@ -13,7 +12,7 @@ import { setCookie } from "hono/cookie"
 import { cors } from "hono/cors"
 import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
-import { toHex, type Hex } from "viem"
+import { isAddress, toHex, type Hex } from "viem"
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
@@ -56,6 +55,7 @@ import {
 import { setAccessGranted } from "./access"
 import { resolveCamp, subjectAddress } from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
+import { acceptedStamps, stampMatches } from "./originStamp"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
@@ -66,7 +66,7 @@ import {
 } from "./registration"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
-function apiError(statusCode: 400 | 401 | 404, statusMessage: string): HTTPException {
+function apiError(statusCode: 400 | 401 | 403 | 404 | 409, statusMessage: string): HTTPException {
   return new HTTPException(statusCode, {
     res: Response.json({ statusCode, statusMessage }, { status: statusCode }),
   })
@@ -106,15 +106,10 @@ function warnOnceUnstamped(): void {
   if (unstampedWarned) return
   unstampedWarned = true
   console.warn(
-    "[originTrust] request carried no edge stamp; using the transport peer. Edge traffic reaching " +
+    "[originTrust] request carried no valid edge stamp; rejecting request. Edge traffic reaching " +
       "here unstamped means CAMPAIGN_ORIGIN_SECRET differs between the edge (Vercel, or the " +
       "CloudFront origin-secret key) and the API.",
   )
-}
-
-function stampMatches(header: string | undefined, secret: string): boolean {
-  if (!header || header.length !== secret.length) return false
-  return timingSafeEqual(Buffer.from(header), Buffer.from(secret))
 }
 
 /**
@@ -122,11 +117,15 @@ function stampMatches(header: string | undefined, secret: string): boolean {
  * are believed: Vercel overwrites x-real-ip with the viewer, and the CloudFront function writes the
  * viewer into EDGE_VIEWER_IP_HEADER (CloudFront removes a viewer's x-real-ip and only appends to
  * x-forwarded-for). The API origin is a public domain anything can dial directly and set its own
- * headers on, so an unstamped request counts only its transport peer. With no secret configured
+ * headers on; the global stamp middleware rejects unstamped requests before this runs. Retain
+ * the transport fallback here for callers outside that middleware. With no secret configured
  * there is no stamp to check and the headers are read on their own.
  */
-function clientAddress(c: Context, originSecret: string): string | null {
-  if (originSecret && !stampMatches(c.req.header(ORIGIN_VERIFY_HEADER), originSecret)) {
+function clientAddress(c: Context, originSecret: string, previous?: string): string | null {
+  if (
+    originSecret &&
+    !stampMatches(c.req.header(ORIGIN_VERIFY_HEADER), acceptedStamps(originSecret, previous))
+  ) {
     warnOnceUnstamped()
     return transportAddress(c)
   }
@@ -151,6 +150,7 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   accountServiceUrl: "http://localhost:5060",
   ensDomain: "oxidestaging.eth",
   originSecret: "",
+  originSecretPrevious: undefined,
   trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
   entitlementsToken: "",
@@ -189,6 +189,17 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     c.json({ statusCode: 404, statusMessage: `Cannot find any path matching ${c.req.path}.` }, 404),
   )
 
+  // Global and before all rate limits: direct origin traffic must not reach a DB counter,
+  // including on routes that never ask for a client address. Local dev may omit the secret.
+  const accepted = acceptedStamps(ctx.originSecret, ctx.originSecretPrevious)
+  app.use("*", async (c, next) => {
+    if (ctx.originSecret && !stampMatches(c.req.header(ORIGIN_VERIFY_HEADER), accepted)) {
+      warnOnceUnstamped()
+      throw apiError(403, "Forbidden")
+    }
+    await next()
+  })
+
   /**
    * Per-IP ceilings on the public surface: every unauthenticated route, plus the authenticated
    * ones whose work is worth flooding (the proof verification, the account-service hop). Sized for
@@ -196,7 +207,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * counted separately, so a flood on one route never spends another's allowance.
    */
   const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) =>
-    clientAddress(c, ctx.originSecret),
+    clientAddress(c, ctx.originSecret, ctx.originSecretPrevious),
   )
   app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
   app.use("/api/eligibility/tree", limiter.limit("tree", { limit: 5, windowMs: MINUTE }))
@@ -247,6 +258,43 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     }
   }
 
+  /**
+   * A handle write names the key the name was reserved under. The session cookie is shared by every
+   * tab of this origin and can be replaced between the reservation and this write, so a session
+   * whose user does not own `bootstrapAddress` is refused (409) rather than given the name, and the
+   * answer is the user the name was bound to, so the client never re-reads a session that may have
+   * moved again. Writes without a handle (the contact email) pass through to better-auth untouched.
+   */
+  app.post("/api/auth/update-user", async (c, next) => {
+    const body = (await c.req.raw.clone().json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== "object" || !("handle" in body)) return next()
+    const { bootstrapAddress, ...rest } = body
+    if (typeof bootstrapAddress !== "string" || !isAddress(bootstrapAddress)) {
+      throw apiError(400, "A handle write must name the bootstrap address it was reserved under")
+    }
+    const session = await auth.api.getSession({ headers: c.req.raw.headers })
+    if (!session) throw apiError(401, "Unauthorized")
+    const owned = await dbGet<{ ok: number }>(
+      db,
+      `select 1 as "ok" from "walletAddress" where "user_id" = ? and lower("address") = ?`,
+      [session.user.id, bootstrapAddress.toLowerCase()],
+    )
+    if (!owned) throw apiError(409, "The session belongs to a different key")
+    const written = await auth.handler(
+      new Request(c.req.raw.url, {
+        method: "POST",
+        headers: c.req.raw.headers,
+        body: JSON.stringify(rest),
+      }),
+    )
+    if (!written.ok) return written
+    const bound = await auth.api.getSession({ headers: c.req.raw.headers })
+    if (!bound) throw apiError(401, "Unauthorized")
+    const res = c.json({ user: bound.user })
+    for (const cookie of written.headers.getSetCookie()) res.headers.append("set-cookie", cookie)
+    return res
+  })
+
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
 
   /** Reserves a name through the claim server (registration-fee.md; src/api/registration.ts). No
@@ -265,7 +313,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
         nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
-        viewerAddress: clientAddress(c, ctx.originSecret),
+        viewerAddress: clientAddress(c, ctx.originSecret, ctx.originSecretPrevious),
       },
     )
     if (result.retryAfterSec !== undefined) {
@@ -292,7 +340,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       {
         handle: c.req.query("handle") ?? "",
         ensDomain: ctx.ensDomain,
-        viewerAddress: clientAddress(c, ctx.originSecret),
+        viewerAddress: clientAddress(c, ctx.originSecret, ctx.originSecretPrevious),
       },
     )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
@@ -453,12 +501,14 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json(state)
   })
 
-  /** Admission for the wallet (src/api/admissionVerify.ts): signature-authenticated and
-   * cookie-free, so it is CORS-open for the wallet origin. */
+  /** Admission by key (src/api/admissionVerify.ts): signature-authenticated and cookie-free, so it
+   * is CORS-open for the wallet origin. One address spends this bucket from the campaign's own
+   * sign-in (one call per candidate key), the wallet's campaign anchor and its admission check, so
+   * it is sized for a few retries of all three inside a minute; the signature bounds who can ask. */
   app.use("/api/admission/verify", cors())
   app.use(
     "/api/admission/verify",
-    limiter.limit("admission-verify", { limit: 10, windowMs: MINUTE }),
+    limiter.limit("admission-verify", { limit: 30, windowMs: MINUTE }),
   )
   app.post("/api/admission/verify", async (c) => {
     const req = parseAdmissionVerifyRequest(await c.req.json().catch(() => null))
@@ -555,7 +605,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       }
     }
     await recordInviteVisit(db, link.id, {
-      ip: clientAddress(c, ctx.originSecret),
+      ip: clientAddress(c, ctx.originSecret, ctx.originSecretPrevious),
       userAgent: header("user-agent"),
       referer: header("referer"),
       acceptLanguage: header("accept-language"),

@@ -8,8 +8,9 @@
 // (the production domain is assigned automatically).
 
 import { execSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs"
 import { parseEnv } from "node:util"
+import { checkMetricsArtifact } from "../../../scripts/metrics/build.mjs"
 
 const SLOTS = {
   dev: { slot: "preview", target: "", alias: "launch.dev.zk.money" },
@@ -25,7 +26,20 @@ if (!env || !(env in SLOTS)) {
 const { slot, target, alias } = SLOTS[env as keyof typeof SLOTS]
 
 execSync(`vercel pull --yes --environment=${slot}`, { stdio: "inherit" })
-execSync(`vercel build${target}`, { stdio: "inherit" })
+// Preserve local overrides while making the metrics target explicit for this build.
+const overrideFile = ".env.production.local"
+const previous = existsSync(overrideFile) ? readFileSync(overrideFile, "utf8") : undefined
+try {
+  writeFileSync(
+    overrideFile,
+    `${previous ?? ""}\nVITE_METRICS_ENVIRONMENT=${env === "prod" ? "production" : "staging"}\n`,
+  )
+  execSync(`vercel build${target}`, { stdio: "inherit" })
+  checkMetricsArtifact(".vercel/output/static/metrics-target.json", slot)
+} finally {
+  if (previous === undefined) rmSync(overrideFile, { force: true })
+  else writeFileSync(overrideFile, previous)
+}
 
 // `vercel deploy` recompiles vercel.ts against the bare process env (only `vercel build`
 // composes the pulled project env), so inject the pulled file for the CAMPAIGN_API_ORIGIN

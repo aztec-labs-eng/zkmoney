@@ -774,6 +774,7 @@ export function demoClaimFragments(): { direct: string; email: string } {
       paylinkType: "paylinkDirect",
       amount,
       taggingPublicKey,
+      configVersion: "0.5.0",
     }),
     email: encodePaylinkInline({
       secret: new Fr(0x33n),
@@ -784,6 +785,7 @@ export function demoClaimFragments(): { direct: string; email: string } {
       taggingPublicKey,
       email: "satoshi@gmail.com",
       commitment: new Fr(0x55n),
+      configVersion: "0.5.0",
     }),
   }
 }

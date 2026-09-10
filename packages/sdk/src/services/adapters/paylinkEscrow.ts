@@ -9,7 +9,7 @@
  *
  * Callers select by the interface id a resolution carries and never branch on version.
  */
-import type { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { ContractBase, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { FieldLike } from "@aztec/aztec.js/abi"
@@ -46,17 +46,11 @@ export interface EscrowRefundArgs {
   phase?: RefundPhase
 }
 
-export interface EscrowClaimToL1Args {
-  l1Recipient: EthAddress
-  processorTip: bigint
-  proverTip: bigint
-}
-
 export interface PaylinkEscrowAdapter {
   claim(escrow: ContractBase, args: EscrowClaimArgs): ContractFunctionInteraction
   refund(escrow: ContractBase, args: EscrowRefundArgs): ContractFunctionInteraction
-  /** Absent when the generation has no L1 claim. */
-  claimToL1?(escrow: ContractBase, args: EscrowClaimToL1Args): ContractFunctionInteraction
+  /** `claim_to_l1` with the positional arguments `paylinkL1ClaimArgs` builds; absent when the generation has none. */
+  claimToL1?(escrow: ContractBase, args: readonly unknown[]): ContractFunctionInteraction
   /** A refund sent through the FPC (sender != msg_sender) needs an explicit sender argument. */
   sponsoredRefund: boolean
   /** The generation names its refund branch, so the caller supplies `phase`. */
@@ -100,7 +94,7 @@ const v3: PaylinkEscrowAdapter = {
       ? escrow.methods.claim!(...emailArgs(a.email), a.recipient, a.authwitNonce)
       : escrow.methods.claim!(a.recipient, a.authwitNonce),
   refund: (escrow, a) => escrow.methods.refund!(a.sender, a.authwitNonce),
-  claimToL1: (escrow, a) => escrow.methods.claim_to_l1!(a.l1Recipient, a.processorTip, a.proverTip),
+  claimToL1: (escrow, args) => escrow.methods.claim_to_l1!(...args),
   sponsoredRefund: true,
   refundNeedsPhase: false,
   noteView: (raw) => raw as RawPaylinkNote,
@@ -112,7 +106,7 @@ const v2: PaylinkEscrowAdapter = {
       ? escrow.methods.claim!(...emailArgs(a.email), a.recipient, a.authwitNonce, emptyMeta())
       : escrow.methods.claim!(a.recipient, a.authwitNonce, emptyMeta()),
   refund: (escrow, a) => escrow.methods.refund!(a.sender, a.authwitNonce, emptyMeta()),
-  claimToL1: (escrow, a) => escrow.methods.claim_to_l1!(a.l1Recipient, a.processorTip, a.proverTip),
+  claimToL1: (escrow, args) => escrow.methods.claim_to_l1!(...args),
   sponsoredRefund: true,
   refundNeedsPhase: false,
   noteView: noteWithDefaults,
@@ -143,16 +137,12 @@ const emailV1: PaylinkEscrowAdapter = {
   noteView: noteWithDefaults,
 }
 
-// The L1 exit is a direct-link operation: the email flavor's `claim_to_l1` carries a zkJWT proof
-// the sponsored batch has no budget for, so no adapter drives it.
-const emailFlavor = ({ claimToL1: _, ...rest }: PaylinkEscrowAdapter): PaylinkEscrowAdapter => rest
-
 export const PAYLINK_ESCROW_ADAPTERS: Readonly<Record<string, PaylinkEscrowAdapter>> = {
   "paylink-direct-v3": v3,
   "paylink-direct-v2": v2,
   "paylink-direct-v1": directV1,
-  "paylink-email-v3": emailFlavor(v3),
-  "paylink-email-v2": emailFlavor(v2),
+  "paylink-email-v3": v3,
+  "paylink-email-v2": v2,
   "paylink-email-v1": emailV1,
 }
 

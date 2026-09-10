@@ -103,6 +103,12 @@ export interface SponsoredTeeOperationArgs {
    * address, so they never reach the attestation. Matched by address or `ByAny` — no class witness.
    */
   teeUnsignedInteractions?: ContractFunctionInteraction[]
+  /**
+   * Abort before the enclave signs unless the batch burns exactly this much. Guards a
+   * caller-planned L1 leg (a swap escrow sized off a paylink's advertised amount) against a note
+   * that holds less than the link claims.
+   */
+  expectedWithdrawalAmount?: bigint
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
   /** First-tx subscribe on this rail: ride `subscribe` instead of `sponsor`, with the witnesses
@@ -235,6 +241,16 @@ export async function buildSponsoredTeeOperation(
     const anchorBlockHash = await anchorBlockHeader.hash()
 
     const collected = collectAccountingEffects(tokenContract.address, simResult.offchainEffects)
+
+    if (args.expectedWithdrawalAmount !== undefined) {
+      const burned = collected.withdrawals.reduce((sum, w) => sum + w.amount, 0n)
+      if (burned !== args.expectedWithdrawalAmount) {
+        // No amounts in the message: the simulated burn is private and errors get reported.
+        throw new Error(
+          "buildSponsoredTeeOperation: withdrawal amount does not match the expected amount",
+        )
+      }
+    }
 
     const deposits: SpentDeposit[] = []
     if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {

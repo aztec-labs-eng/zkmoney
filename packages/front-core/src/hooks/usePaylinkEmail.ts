@@ -24,7 +24,7 @@ import {
   paylinkWindows,
 } from "src/core"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
-import { patchClaimRowMemo } from "./readPaylinkMemo"
+import { claimRowAmount, readPaylinkNote } from "./readPaylinkNote"
 import {
   useAccountContext,
   useAssetContext,
@@ -509,6 +509,11 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
+        const note = await readPaylinkNote(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+        )
         const walletAsset = selectWalletAsset(assets, activeTokenAddress)
         const decimals =
           walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
@@ -517,14 +522,14 @@ export const usePaylinkEmail = () => {
           name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
           address: walletAsset?.address ?? "",
           logo: walletAsset?.logo ?? "",
-          amount: Number(paylinkParams.amount) / 10 ** decimals,
+          ...claimRowAmount(note, decimals),
           decimals,
           price: walletAsset?.price ?? 0,
-          hasUnknownAmount: false,
         }
 
         await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
           kind: "paylink-claim",
+          memo: note?.memo,
           action: PaylinkActionEnum.CLAIM,
           flavor: "email",
           token: usedToken,
@@ -552,12 +557,6 @@ export const usePaylinkEmail = () => {
         // Claim only RECEIVES notes; no spend-metadata resolver needed
         // (the SDK's claim path doesn't go through buildTeeOperation
         // with nullified notes).
-        await patchClaimRowMemo(
-          paylinkService,
-          DEFAULT_CONTRACTS.paylinkEmail,
-          paylinkParams,
-          queueId,
-        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
@@ -674,6 +673,11 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
+        const note = await readPaylinkNote(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+        )
         const walletAsset = selectWalletAsset(assets, activeTokenAddress)
         const decimals =
           walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
@@ -682,14 +686,14 @@ export const usePaylinkEmail = () => {
           name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
           address: walletAsset?.address ?? "",
           logo: walletAsset?.logo ?? "",
-          amount: Number(paylinkParams.amount) / 10 ** decimals,
+          ...claimRowAmount(note, decimals),
           decimals,
           price: walletAsset?.price ?? 0,
-          hasUnknownAmount: false,
         }
 
         await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
           kind: "paylink-claim",
+          memo: note?.memo,
           action: PaylinkActionEnum.CLAIM,
           flavor: "zk",
           token: usedToken,
@@ -708,12 +712,6 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
-        await patchClaimRowMemo(
-          paylinkService,
-          DEFAULT_CONTRACTS.paylinkEmail,
-          paylinkParams,
-          queueId,
-        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,

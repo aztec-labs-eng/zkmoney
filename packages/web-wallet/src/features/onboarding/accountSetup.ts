@@ -44,7 +44,8 @@ import {
   type SupportedContractVersion,
 } from "@obsidion/sdk"
 import { CURRENT_INTERFACE_IDS } from "@obsidion/core/constants"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -63,6 +64,7 @@ export interface SponsorLegDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
   config: WebWalletConfig
+  readTuple: () => Promise<OxideEnvTuple>
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   interfaceId?: string
@@ -81,11 +83,11 @@ export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
 
 export interface ClaimSponsorRailOptions {
   /**
-   * BY_ADDRESS call targets the declared rail must cover — selects a retired-generation FPC when
-   * the current one's rail pins a different oxide deployment (intra-rollup migration's
-   * historic-token exit). Omit for the current FPC.
+   * The deployment generation this batch runs against. It both selects that generation's ClaimFPC
+   * and is the tuple that FPC's gate reads, so one caller choice sets both. Omit for the current
+   * deployment.
    */
-  targets?: AztecAddress[]
+  tuple?: OxideEnvTuple
 }
 
 /**
@@ -127,8 +129,10 @@ export async function claimSponsorRail(
 ): Promise<{ sponsor: ClaimSponsorContext; rail: ClaimFpcRailPolicy }> {
   // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
   // start until the rail read has produced one.
-  const { rail, fpcAddress } = opts.targets?.length
-    ? await loadClaimFpcPolicyForTargets(deps.contractService, railName, opts.targets)
+  const { rail, fpcAddress } = opts.tuple
+    ? await loadClaimFpcPolicyForTargets(deps.contractService, railName, [
+        AztecAddress.fromStringUnsafe(opts.tuple.l2Token),
+      ])
     : await loadClaimFpcPolicy(deps.contractService, railName)
   const address = fpcAddress!
   const version = await deployedFpcVersion(deps.wallet, address)
@@ -168,12 +172,20 @@ export async function claimSponsorContext(
   opts: ClaimSponsorRailOptions = {},
 ): Promise<ClaimSponsorContext> {
   const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
+  const config = getConfig()
+  if (opts.tuple && rail.gate !== "registration") {
+    throw new Error(
+      `the ${railName} rail of deployment ${opts.tuple.version} gates on ${rail.gate}, and this ` +
+        "wallet can only satisfy that gate on the current deployment",
+    )
+  }
   return {
     ...sponsor,
     subscribe: await subscribeContext({
       wallet: deps.wallet,
       account: deps.account,
-      config: getConfig(),
+      config,
+      readTuple: async () => opts.tuple ?? (await getOxideTuple(config)),
       fpcAddress: sponsor.fpcAddress,
       fpcArtifact: sponsor.fpcArtifact,
       interfaceId: sponsor.interfaceId,

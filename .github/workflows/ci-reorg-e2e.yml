@@ -27,7 +27,10 @@ jobs:
   reorg-e2e:
     name: Reorg E2E (forced L1 rollbacks)
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     # Each leg can wait out the node's ~2min reorg-detection lag; this is a backstop, not a target.
     timeout-minutes: 60
 

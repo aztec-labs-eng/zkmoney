@@ -10,6 +10,8 @@ const MODE = "${mode}"
 const BASIC_AUTH_REQUIRED = ${basic_auth_required}
 // The site host invite visits belong to; empty in site mode, where the viewer's Host is the site.
 const SITE_HOST = "${site_host}"
+// Match the host-scoped WAF rate rule; the raw CloudFront hostname must not bypass it.
+const INVITE_HOST = "${invite_host}"
 // Preview hostnames are pr-<number>.<suffix>; empty outside preview mode.
 const PREVIEW_HOST_SUFFIX = "${preview_host_suffix}"
 // Same names as lib/originTrust.ts; tests/cloudfront-function.test.ts fails when they drift.
@@ -20,8 +22,14 @@ const PUBLIC_INVITE = /^\/(?:invite|api\/invite-visit)\/[bcdfghjkmnpqrstvwxz2345
 // The invite host's one real path: inviteDomainRewrite in middleware.ts.
 const INVITE_HOST_CODE = /^\/([bcdfghjkmnpqrstvwxz23456789]{7})$/
 
+// The wallet's admission check posts here cross-origin and cannot answer a challenge.
 function isPublicPath(uri) {
-  return uri === "/og.png" || uri.startsWith("/api/og-images/") || PUBLIC_INVITE.test(uri)
+  return (
+    uri === "/og.png" ||
+    uri === "/api/admission/verify" ||
+    uri.startsWith("/api/og-images/") ||
+    PUBLIC_INVITE.test(uri)
+  )
 }
 
 // Behavior selection precedes this function: these paths reach the API origin, the rest S3.
@@ -72,6 +80,10 @@ async function stampForApi(request, viewerIp, siteHost) {
 // <invite host>/<code> is the shared invite link; anything else belongs to the site.
 async function inviteHost(event) {
   const request = event.request
+  const host = request.headers.host && request.headers.host.value.toLowerCase()
+  if (!INVITE_HOST || host !== INVITE_HOST.toLowerCase()) {
+    return { statusCode: 403, statusDescription: "Forbidden" }
+  }
   const match = INVITE_HOST_CODE.exec(request.uri)
   if (!match) {
     return {

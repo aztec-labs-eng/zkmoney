@@ -19,6 +19,7 @@ import {
 } from "@aws-sdk/client-cloudfront"
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm"
+import { checkMetricsArtifact } from "../../../scripts/metrics/build.mjs"
 import { defaultRegion, githubEnvironment, selectAwsProfile } from "./aws-profile"
 import {
   assertBuiltFor,
@@ -54,6 +55,7 @@ if (args.includes("--preview") && !preview) {
   console.error("--preview requires a handle")
   process.exit(1)
 }
+checkMetricsArtifact(join(dist, "metrics-target.json"), env)
 selectAwsProfile(env)
 const region = process.env.AWS_REGION ?? defaultRegion(env)
 const keyPrefix = previewKeyPrefix(preview, env)

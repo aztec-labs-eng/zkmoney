@@ -23,12 +23,15 @@ vi.mock("@obsidion/web-ds", () => ({
 
 vi.mock("@obsidion/front-core", () => ({
   isPaylinkWindowRevert: () => false,
-  useAztecContext: () => ({}),
-  useContractServiceContext: () => ({}),
+  useAztecContext: () => aztec,
+  useContractServiceContext: () => contracts,
   formatDateLabel: () => "Today",
   formatTimeLabel: () => "14:32",
 }))
 
+// Status deps: set by the tests that need the note read; empty means viewLink never runs.
+const aztec: { obsidionWallet?: unknown } = {}
+const contracts: { contractService?: unknown } = {}
 type Stage = (s: string) => void
 const decodeLink = vi.fn()
 const viewLink = vi.fn()
@@ -121,6 +124,8 @@ describe("useClaimLinkFlow", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     decodeLink.mockReturnValue(directLink)
+    delete aztec.obsidionWallet
+    delete contracts.contractService
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
     paylinkDeps = undefined
     chainNowRef.now = undefined
@@ -153,6 +158,20 @@ describe("useClaimLinkFlow", () => {
     expect(container.textContent).toContain("Today, 14:32")
     const link = container.querySelector<HTMLAnchorElement>("a.ww-request-detail__hash")
     expect(link?.href).toBe("https://explorer/0x0093c3aabbccddee")
+  })
+
+  // The fragment's amount is unsigned text; only the escrow note's figure is ever shown.
+  it("shows no amount until the escrow note is read", async () => {
+    decodeLink.mockReturnValue({ ...directLink, amount: undefined })
+    let resolveView: (v: unknown) => void = () => {}
+    viewLink.mockReturnValue(new Promise((r) => (resolveView = r)))
+    aztec.obsidionWallet = {}
+    contracts.contractService = {}
+    await render()
+    expect(container.textContent).not.toContain("$")
+    expect(button("Accept")).toBeDefined()
+    await act(async () => resolveView({ ...directLink, amount: "5" }))
+    expect(container.textContent).toContain("$5")
   })
 
   it("shows a countdown instead of Accept while the grace window is open", async () => {

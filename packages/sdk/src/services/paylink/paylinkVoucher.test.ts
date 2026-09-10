@@ -51,7 +51,7 @@ describe("voucher exit funding hash", () => {
           wallet: { registerSender: vi.fn(), sendTx },
           contractService: { getArtifactForContract: async () => ({}) },
           sponsor: {},
-          l1Recipient: { toString: () => "0xrecipient" },
+          l1Recipient: { toString: () => "0xrecipient", isZero: () => false },
         } as never),
       ).resolves.toMatchObject({ txHash: "0xexit" })
       expect(resolveSpendMetadata).toHaveBeenLastCalledWith(

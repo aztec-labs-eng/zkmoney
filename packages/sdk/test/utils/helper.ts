@@ -159,6 +159,7 @@ export const setupTest = async (): Promise<TestSetupResult> => {
 export const setupAdditionalPXE = async (
   node: AztecNode,
   dataDirectory?: string,
+  options: { proverEnabled?: boolean } = {},
 ): Promise<{
   wallet: ObsidionWalletTest
   accounts: BaseAccount[]
@@ -170,6 +171,7 @@ export const setupAdditionalPXE = async (
   // Create a new PXE with a unique data directory
   const wallet = await ObsidionWalletTest.create(node, {
     dataDirectory: dataDirectory ?? `pxe-${Date.now()}`,
+    ...options,
   })
 
   // Get initial test accounts - create all three accounts for flexibility

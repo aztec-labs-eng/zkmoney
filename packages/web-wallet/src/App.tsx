@@ -47,6 +47,7 @@ import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
@@ -225,10 +226,10 @@ function SipaDepositsMount() {
 /**
  * Wallet routes require an entered identity (a name is NOT required — nameless
  * accounts are prompted to register from Home), waitlist admission (granted, or
- * a confirmed registration — the paid queue-skip), and an unlocked MSK: after a
- * refresh the key is memory-lost, so UnlockGate holds the surface behind a
- * passkey re-assert. Visitors failing the first two go to /claim, whose steps
- * (invite, pending-deposit) are the right surface for both.
+ * a confirmed registration — the paid queue-skip), and an unlocked MSK: a
+ * refresh reopens from the cached key, and UnlockGate holds the surface behind a
+ * passkey re-assert when there is none. Visitors failing the first two go to
+ * /claim, whose steps (invite, pending-deposit) are the right surface for both.
  */
 function WalletGate() {
   const location = useLocation()
@@ -280,6 +281,8 @@ export function App({ boot }: { boot: WebBootConfig }) {
   const [services] = useState(createAppServices)
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
+  // Retain an inbound name grant before routing, and keep the bearer token out of URL history.
+  useState(stashInboundNameGrant)
   // Config hydrates before the rest of the tree (and so before PXE boot):
   // the future remote layer feeds endpoints into that very boot path.
   const [configReady, setConfigReady] = useState(false)

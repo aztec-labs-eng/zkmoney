@@ -63,6 +63,11 @@ output "ci_deploy_role_arn" {
   value       = local.ci_deploy_enabled ? aws_iam_role.ci_deploy[0].arn : null
 }
 
+output "ci_plan_role_arn" {
+  description = "Set the AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING repo secret to this; ci-infra.yml's PR plan job assumes it via OIDC (staging only, read-only)."
+  value       = local.ci_plan_enabled ? aws_iam_role.ci_plan[0].arn : null
+}
+
 output "bastion_instance_id" {
   description = "SSM target for the operator DB tunnel (aws ssm start-session, README's database section); null on dev."
   value       = local.rds_enabled ? aws_instance.bastion[0].id : null
@@ -104,8 +109,8 @@ output "frontend_auth_kvs_arn" {
 }
 
 output "api_endpoint" {
-  description = "The HTTP API's execute-api endpoint; serves the backend even without the custom domain (smoke tests, dev)."
-  value       = aws_apigatewayv2_api.api.api_endpoint
+  description = "Stamped CloudFront origin when no custom domain exists; null when execute-api is disabled. Smoke tests use the site URL."
+  value       = local.api_domain != null ? null : aws_apigatewayv2_api.api.api_endpoint
 }
 
 output "api_custom_domain_target" {
@@ -116,6 +121,25 @@ output "api_custom_domain_target" {
 output "api_secret_name" {
   description = "Fill this Secrets Manager secret with the API's JSON env (see api.tf) before the first invoke."
   value       = aws_secretsmanager_secret.api.name
+}
+
+output "api_gateway_id" {
+  description = "HTTP API id for resetting authorizer caches during origin-secret rotation."
+  value       = aws_apigatewayv2_api.api.id
+}
+
+output "authorizer_lambda_name" {
+  value = aws_lambda_function.authorizer.function_name
+}
+
+output "waf_web_acl_arn" {
+  description = "Campaign CloudFront WAF ACL attached to the site and any enabled preview and invite distributions."
+  value       = module.waf.web_acl_arn
+}
+
+output "waf_log_group_name" {
+  description = "CloudWatch log group receiving redacted campaign WAF logs."
+  value       = module.waf.log_group_name
 }
 
 output "api_kms_key_arn" {
