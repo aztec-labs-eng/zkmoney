@@ -720,6 +720,11 @@ export function OnboardingScreen({
 
   const cancelModalOp = () => {
     if (adoptingRef.current) return
+    // Before a device is chosen, the gate rejects without starting the browser ceremony or claim.
+    // Return to terms so the user can close the sheet and choose another name.
+    if (step === "create" && createBusyPhase === "passkey" && gateState.kind !== "idle") {
+      setStep("terms")
+    }
     opGen.current++
     cancelGate()
     setModalBusy(false)

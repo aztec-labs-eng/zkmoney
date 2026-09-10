@@ -1161,6 +1161,16 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await click("Cancel")
     expect(cancel).toHaveBeenCalled()
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+    const dialog = container.querySelector("dialog")!
+    await act(async () => { dialog.click() })
+    expect(container.querySelector("dialog")).toBe(dialog)
+    const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+    expect(close).not.toBeNull()
+    await act(async () => { close!.click() })
+    expect(container.querySelector("dialog")).toBeNull()
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(getPendingStore().current()).toBeNull()
   })
 
   it("a failed claim after passkey lands on the claim retry modal", async () => {
