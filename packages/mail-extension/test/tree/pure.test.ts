@@ -18,9 +18,11 @@ import {
   HALO_FWD,
   INVOICE_BATCH,
   KIND_FINAL,
+  LEAF_PROOF_SIZE,
   LEAF_WINDOW,
   MAX_BODY_BYTES,
   MAX_INVOICE_LEAVES,
+  VKEY_SIZE,
 } from "../../src/prove/tree/constants"
 import {
   admitted,
@@ -31,9 +33,15 @@ import {
   headSkipAt,
 } from "../../src/prove/tree/plan"
 import {
+  ATTACHMENT_CAPSULE_BASE,
+  attachmentCapsules,
+  INFLATE_CLAIM_FIELDS,
   invoiceCapsules,
   KEYS_CAPSULE_SLOT,
   type LeafProof,
+  MAX_PAGE_LEAVES,
+  OBJECTS_CLAIM_FIELDS,
+  PAGE_LEAF_FIELDS,
   SLOT_CAPSULE_BASE,
 } from "../../src/prove/tree/witness"
 import { compressBlocks, digest, SHA256_IV } from "../../src/prove/tree/sha256"
@@ -163,6 +171,64 @@ describe("planLeaves over an attachment", () => {
     expect(admitted(47)).toBe(true)
     expect(admitted(13)).toBe(true)
     expect([...Array(256).keys()].filter(admitted)).toHaveLength(66)
+  })
+})
+
+describe("attachment capsules", () => {
+  const key = (seed: number) => ({
+    fields: Array.from({ length: VKEY_SIZE }, (_, i) => `0x${(seed * 1000 + i).toString(16)}`),
+    hash: `0x${seed.toString(16)}`,
+  })
+  const proof = (width: number, seed: number) => ({
+    publicInputs: Array.from({ length: width }, (_, i) => `0x${(seed + i).toString(16)}`),
+    proofFields: new Array<string>(LEAF_PROOF_SIZE).fill(`0x${seed.toString(16)}`),
+  })
+  const leaf: LeafProof = {
+    claim: fromPublicInputs(new Array<string>(CLAIM_FIELDS).fill("0x0")),
+    proofFields: new Array<string>(LEAF_PROOF_SIZE).fill("0x1"),
+  }
+  const keys = { leaf: key(1), leafFinal: key(2), leafB64: key(3) }
+
+  it("writes six keys, zero where the body has no attachment", () => {
+    const bare = invoiceCapsules([leaf], keys)[0]
+    expect(bare.slot).toBe(KEYS_CAPSULE_SLOT)
+    expect(bare.fields).toHaveLength(6 * VKEY_SIZE)
+    expect(bare.fields.slice(3 * VKEY_SIZE).every((f) => BigInt(f) === 0n)).toBe(true)
+
+    const attached = invoiceCapsules([leaf], keys, {
+      inflate: key(4),
+      page: key(5),
+      objects: key(6),
+    })[0]
+    expect(attached.fields.slice(3 * VKEY_SIZE, 4 * VKEY_SIZE)).toEqual(key(4).fields)
+    expect(attached.fields.slice(5 * VKEY_SIZE)).toEqual(key(6).fields)
+  })
+
+  it("lays the lanes out where hint.nr reads them: inflate, page leaves by index, objects", () => {
+    const capsules = attachmentCapsules({
+      inflate: proof(INFLATE_CLAIM_FIELDS, 100),
+      pages: [proof(PAGE_LEAF_FIELDS, 200), proof(PAGE_LEAF_FIELDS, 300)],
+      objects: proof(OBJECTS_CLAIM_FIELDS, 400),
+    })
+    expect(capsules.map((c) => c.slot)).toEqual([
+      ATTACHMENT_CAPSULE_BASE,
+      ATTACHMENT_CAPSULE_BASE + 1,
+      ATTACHMENT_CAPSULE_BASE + 2,
+      ATTACHMENT_CAPSULE_BASE + 1 + MAX_PAGE_LEAVES,
+    ])
+    expect(capsules[0].fields).toHaveLength(INFLATE_CLAIM_FIELDS + LEAF_PROOF_SIZE)
+    expect(capsules[1].fields).toHaveLength(PAGE_LEAF_FIELDS + LEAF_PROOF_SIZE)
+    expect(capsules[3].fields.slice(0, 2)).toEqual(["0x190", "0x191"])
+  })
+
+  it("refuses a lane whose claim is the wrong width", () => {
+    expect(() =>
+      attachmentCapsules({
+        inflate: proof(INFLATE_CLAIM_FIELDS + 1, 1),
+        pages: [proof(PAGE_LEAF_FIELDS, 2)],
+        objects: proof(OBJECTS_CLAIM_FIELDS, 3),
+      }),
+    ).toThrow(/inflate publishes 6 fields, not 5/)
   })
 })
 
@@ -369,16 +435,12 @@ describe("invoiceCapsules", () => {
   const at = (capsules: ReturnType<typeof invoiceCapsules>, slot: number) =>
     capsules.find((c) => c.slot === slot)
 
-  it("carries both keys in the order LeafKeys names them", () => {
+  it("carries the leaf keys in the order LeafKeys names them, then three zero attachment keys", () => {
     const capsules = invoiceCapsules([leafOf(0)], keys)
-    expect(at(capsules, KEYS_CAPSULE_SLOT)?.fields).toEqual([
-      "0xaa",
-      "0xab",
-      "0xbb",
-      "0xbc",
-      "0xcc",
-      "0xcd",
-    ])
+    const fields = at(capsules, KEYS_CAPSULE_SLOT)?.fields ?? []
+    expect(fields.slice(0, 6)).toEqual(["0xaa", "0xab", "0xbb", "0xbc", "0xcc", "0xcd"])
+    expect(fields).toHaveLength(6 + 3 * VKEY_SIZE)
+    expect(fields.slice(6).every((f) => BigInt(f) === 0n)).toBe(true)
   })
 
   it("lays the leaves out in batch and slot order", () => {

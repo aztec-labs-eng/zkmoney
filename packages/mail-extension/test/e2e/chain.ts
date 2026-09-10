@@ -26,7 +26,13 @@ import {
 } from "../../src/pay/bridgeWebhook"
 import { CHUNK_BYTES } from "../../src/prove/tree/constants"
 import { foldClaims } from "../../src/prove/tree/claim"
+import { locateDecoded, type DecodedWindow } from "../../src/prove/tree/decoded"
+import { planLeaves } from "../../src/prove/tree/plan"
 import { proveLeaves } from "../../src/prove/tree/orchestrate"
+import { fromPublicInputs as inflateClaim } from "../../src/prove/inflate/claim"
+import { parseDeflate } from "../../src/prove/inflate/parse"
+import { contentStreams, type ContentStream } from "../../src/prove/inflate/span"
+import { inflateInputs } from "../../src/prove/inflate/witness"
 import type { ProvingPort } from "../../src/prove/tree/port"
 import { BridgeUnavailable, openBridgeLeg, type BridgeLeg } from "./bridge.ts"
 import { finalizeDestination, type Destination } from "../../src/pay/destination"
@@ -39,6 +45,8 @@ export interface Pins {
   signature: Pin
   invoice: Pin
   tree: Pin
+  /** The attachment's content stream, proved inflated and held to the base64 leaf's decoded bytes. */
+  stream: Pin
   transfer: Pin
   payout: Pin
   join: Pin
@@ -47,19 +55,21 @@ export interface Pins {
 export const PINS: Record<DemoMessage["name"], Pins> = {
   // The target shape. The tree proves over it and reads nothing out of it, because its signed bytes
   // are base64 and no leaf decodes. That is the demo's gap, and it is step 3's.
-  attached: {
+  "attached": {
     signature: "PASS",
     invoice: "PASS",
     tree: "GAP",
+    stream: "PASS",
     transfer: "PASS",
     payout: "PASS",
     join: "GAP",
   },
   // The shape a leaf can read today. Everything but the root's own proof lands.
-  printed: {
+  "printed": {
     signature: "PASS",
     invoice: "PASS",
     tree: "GAP",
+    stream: "SKIP",
     transfer: "PASS",
     payout: "PASS",
     join: "PASS",
@@ -70,15 +80,17 @@ export const PINS: Record<DemoMessage["name"], Pins> = {
     signature: "ANY",
     invoice: "ANY",
     tree: "ANY",
+    stream: "ANY",
     transfer: "ANY",
     payout: "ANY",
     join: "ANY",
   },
   // A message a human exported. What it does is a measurement, so nothing is pinned.
-  supplied: {
+  "supplied": {
     signature: "ANY",
     invoice: "ANY",
     tree: "ANY",
+    stream: "ANY",
     transfer: "ANY",
     payout: "ANY",
     join: "ANY",
@@ -191,6 +203,7 @@ async function drive(
   if (!options.prove || !options.port) {
     for (const [title, pin] of [
       ["the tree", pins.tree],
+      ["the stream", pins.stream],
       ["the transfer", pins.transfer],
       ["the payout proof", pins.payout],
       ["the join", pins.join],
@@ -202,12 +215,52 @@ async function drive(
   const port = options.port
 
   // ---- 3: the tree -----------------------------------------------------------------------------
+  // The attachment's content streams, and where each sits in a base64 leaf's decoded frame. Named
+  // before the leaves prove, because the leaf holding a stream publishes that window.
+  const pdf = pdfParts(headerBlock(message.raw), signature.signedBody)[0] ?? null
+  let located: { stream: ContentStream; at: DecodedWindow }[] = []
+  let readerProblems: string[] = []
+  let leafClaims: ReturnType<typeof foldClaims>[] = []
+
   const tree = await run.step("the tree", pins.tree, async () => {
     const body = new Uint8Array(signature.canonical)
-    run.say("plan", `${body.length} bytes, ${Math.ceil(body.length / CHUNK_BYTES)} chunk(s)`)
+    const plan = planLeaves(body)
+    run.say(
+      "plan",
+      `${body.length} bytes, ${plan.chunks.length} chunk(s): ${plan.chunks
+        .map((c) => `${c.kind} ${c.len}`)
+        .join(", ")}`,
+    )
+    const decoded = new Map<number, { offset: number; len: number }>()
+    if (pdf) {
+      const streams = await contentStreams(pdf)
+      readerProblems = streams.problems
+      located = streams.streams.map((stream) => ({
+        stream,
+        at: locateDecoded(body, plan, stream.span.offset, stream.span.len),
+      }))
+      for (const { stream, at } of located) {
+        if (!("chunk" in at)) {
+          run.say(`stream page ${stream.page}`, at.refusal)
+        } else if (decoded.has(at.chunk.index)) {
+          run.say(
+            `stream page ${stream.page}`,
+            `chunk ${at.chunk.index} already publishes a window`,
+          )
+        } else {
+          decoded.set(at.chunk.index, { offset: at.decodedOffset, len: at.decodedLen })
+          run.say(
+            `stream page ${stream.page}`,
+            `${stream.span.len} bytes at attachment offset ${stream.span.offset}: chunk ${at.chunk.index}, decoded offset ${at.decodedOffset}`,
+          )
+        }
+      }
+    }
     const report = await proveLeaves(body, port, {
       onProgress: (p) => run.note(`${p.done}/${p.total} ${p.stage} ${p.label} in ${secs(p.ms)}`),
+      decoded,
     })
+    leafClaims = report.leaves.map((leaf) => leaf.claim)
     for (const step of report.timings) {
       run.note(
         `${step.circuit.padEnd(9)} ${step.label.padEnd(14)} execute ${secs(step.executeMs)}` +
@@ -251,7 +304,8 @@ async function drive(
     // chain would not open. Not a hardcoded refusal for much longer, but still not a measurement.
     const escrow = {
       proved: false as const,
-      refusal: "nothing builds its witness yet: the DKIM fields, and the candidate list the chain opens to",
+      refusal:
+        "nothing builds its witness yet: the DKIM fields, and the candidate list the chain opens to",
     }
     run.say("escrow", `not attempted: ${escrow.refusal}`)
 
@@ -275,6 +329,72 @@ async function drive(
       outcome: "GAP" as const,
       detail: `the leaves carry the amount and the account; ${escrow.refusal}`,
       value: { destination },
+    }
+  })
+
+  // ---- 3b: the stream --------------------------------------------------------------------------
+  // The first seam of the attachment join: the inflate proof publishes `decoded_commit` over the
+  // compressed bytes at a window of the attachment, and the base64 leaf holding that window
+  // publishes the same value over its own decoded bytes. The escrow holds them equal; this checks
+  // the equality here, off the two proofs' public inputs.
+  await run.step("the stream", pins.stream, async () => {
+    if (!pdf) return skip("no PDF is attached")
+    if (readerProblems.length > 0) run.say("reader", readerProblems.join("; "))
+    const found = located.find((l) => "chunk" in l.at)
+    if (!found || !("chunk" in found.at)) {
+      const why = located
+        .map((l) => ("refusal" in l.at ? l.at.refusal : ""))
+        .filter(Boolean)
+        .join("; ")
+      return {
+        outcome: "GAP" as const,
+        detail: why || "the PDF has no Flate content stream to prove",
+        value: null,
+      }
+    }
+    const { stream, at } = found
+    const leaf = leafClaims[at.chunk.index]!
+    const trace = parseDeflate(stream.bytes)
+    const started = Date.now()
+    const proof = await port.prove("inflate", {
+      witness: inflateInputs(trace),
+      span: { offset: at.decodedOffset, len: at.decodedLen },
+    })
+    const verified = await port.verify("inflate", proof)
+    const claim = inflateClaim(proof.publicInputs)
+    run.say(
+      "stream",
+      `page ${stream.page}: ${stream.span.len} compressed bytes, ${trace.output.length} inflated, ${trace.tokens.length} tokens`,
+    )
+    run.say("proving", secs(Date.now() - started))
+    run.say("content commit", hex(BigInt(claim.contentCommit)))
+
+    const same = (a: string, b: string) => BigInt(a) === BigInt(b)
+    const seams: [string, string, boolean][] = [
+      ["verifies", "the inflate proof verifies", verified],
+      [
+        "decoded bytes",
+        "the leaf's decoded_commit is the proof's compressed_commit",
+        same(claim.compressedCommit, leaf.decodedCommit),
+      ],
+      [
+        "window",
+        "the proof names the leaf's window",
+        claim.compressedOffset === leaf.decodedOffset && claim.compressedLen === leaf.decodedLen,
+      ],
+      ["closed", "the walk consumed the whole stream", claim.closed],
+    ]
+    for (const [label, name, ok] of seams) run.say(label, `${ok ? "yes" : "NO"}: ${name}`)
+    const open = seams.filter(([, , ok]) => !ok).map(([, name]) => name)
+    if (open.length > 0) {
+      return { outcome: "GAP" as const, detail: `open: ${open.join(", ")}`, value: { claim } }
+    }
+    return {
+      outcome: "PASS" as const,
+      detail:
+        "the base64 leaf and the inflate proof publish one commitment over the stream; the page" +
+        " leaves and the objects proof are the join still owed",
+      value: { claim },
     }
   })
 

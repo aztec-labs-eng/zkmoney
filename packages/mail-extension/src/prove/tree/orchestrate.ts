@@ -83,6 +83,12 @@ export interface LeafReport {
 
 export interface LeafOptions {
   onProgress?: (progress: LeafProgress) => void
+  /**
+   * The decoded window each base64 chunk publishes, by chunk index, in the chunk's own decoded
+   * frame (`locateDecoded`). A chunk with none commits to nothing, and the inflate proof of a
+   * stream inside it has nothing to join to.
+   */
+  decoded?: ReadonlyMap<number, { offset: number; len: number }>
 }
 
 export async function proveLeaves(
@@ -114,8 +120,10 @@ export async function proveLeaves(
   const leaves: LeafProof[] = []
   for (const chunk of plan.chunks) {
     const circuit = CIRCUIT_OF[chunk.kind]
-    // No decoded window is published from here yet: the attachment lanes name one when a stream
-    // is proved, and a base64 leaf with none commits to nothing.
+    const decoded = options.decoded?.get(chunk.index)
+    if (decoded && chunk.kind !== "base64") {
+      throw new Error(`chunk ${chunk.index} is ${chunk.kind} and decodes nothing`)
+    }
     const inputs = leafInputMap({
       chunk,
       window: leafWindow(body, chunk),
@@ -123,6 +131,7 @@ export async function proveLeaves(
       candChainIn: candChain,
       refStateIn: refState,
       inflateBitIn: inflateBit,
+      ...(decoded ? { decodedOffset: decoded.offset, decodedLen: decoded.len } : {}),
     })
     const result = await port.prove(circuit, inputs)
     const claim = assertRoundTrip(result.publicInputs)
@@ -200,8 +209,8 @@ function assertLeafClaim(claim: RangeClaim, chunk: ChunkPlan): void {
   if (claim.byteLen !== chunk.len) throw new Error("leaf claims the wrong length")
   if (claim.kind !== KIND_OF[chunk.kind])
     throw new Error("leaf disagrees with the plan about its kind")
-  if (chunk.kind === "sweep" && chunk.len !== CHUNK_BYTES) {
-    throw new Error("interior chunk is not full")
+  if (chunk.kind === "sweep" && (chunk.len % 64 !== 0 || chunk.len > CHUNK_BYTES)) {
+    throw new Error("interior chunk is not a whole block run")
   }
 }
 
