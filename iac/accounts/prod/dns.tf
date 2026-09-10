@@ -120,7 +120,11 @@ locals {
     "_dmarc" = ["v=DMARC1;p=reject;sp=reject;pct=100;adkim=s;aspf=s;rua=mailto:mailto:hello@aztecprotocol.com;ruf=mailto:mailto:hello@aztecprotocol.com;fo=0:1:d:s"]
     # ENS DNSSEC import anchor, holding the old-account deployer address. Update to the mainnet
     # Safe address before the mainnet ENS claim.
-    "_ens" = ["a=0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601"]
+    "_ens"    = ["a=0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601"]
+    "mailgun" = ["v=spf1 include:mailgun.org ~all"]
+    # Keep long TXT values in one record, with each quoted string at most 255 characters.
+    "krs._domainkey.mailgun" = [join(" ", [for chunk in regexall(".{1,255}", var.mailgun_dkim_record) : jsonencode(chunk)])]
+    "_dmarc.mailgun"         = [join(" ", [for chunk in regexall(".{1,255}", var.mailgun_dmarc_record) : jsonencode(chunk)])]
   }
 }
 
@@ -141,7 +145,19 @@ locals {
     "auth" = { ttl = 300, records = ["28cc64c9d0e55255.vercel-dns-016.com."] }
     # Product docs, served by the desktop-download-web Vercel project. The live download.zk.money
     # CNAME (same target) was created by hand and is not managed here.
-    "docs" = { ttl = 300, records = ["1390e39e9fac466c.vercel-dns-016.com."] }
+    "docs"          = { ttl = 300, records = ["1390e39e9fac466c.vercel-dns-016.com."] }
+    "email.mailgun" = { ttl = 300, records = ["mailgun.org."] }
+  }
+}
+
+######### MX records ###############
+
+locals {
+  mx_records = {
+    "mailgun" = {
+      ttl     = 300
+      records = ["10 mxa.mailgun.org.", "10 mxb.mailgun.org."]
+    }
   }
 }
 
@@ -207,6 +223,15 @@ resource "aws_route53_record" "cname" {
   zone_id  = aws_route53_zone.zk_money.zone_id
   name     = each.key
   type     = "CNAME"
+  ttl      = each.value.ttl
+  records  = each.value.records
+}
+
+resource "aws_route53_record" "mx" {
+  for_each = local.mx_records
+  zone_id  = aws_route53_zone.zk_money.zone_id
+  name     = each.key
+  type     = "MX"
   ttl      = each.value.ttl
   records  = each.value.records
 }
