@@ -141,7 +141,7 @@ export function ClaimProgressModal({
         </>
       ) : (
         <div className="ww-claim-progress__head">
-          <GradientSpinner size={64} />
+          <GradientSpinner size={32} />
           <GradientText size={22} weight={700}>
             Claiming payment…
           </GradientText>
