@@ -121,9 +121,8 @@ mod tests;
 ///
 /// `figures.nr` is the automaton above with the pen deleted: no displacement, no threshold, no
 /// range bound, no text matrix, no operand stack. A number is still tokenised but only a kern's
-/// sign and integer part are kept, and `Td`, `TD`, `TL`, `Tm`, `T*` and `BT` are operators that
-/// do nothing. What replaces the pen is one bit, `sep`, set by every operator and by a kern past
-/// `figures::KERN_SPACE`, and spent by the next glyph.
+/// sign and integer part are kept. What replaces the pen is one bit, `sep`, set by a positioning
+/// operator and by a kern past `figures::KERN_SPACE`, and spent by the next glyph.
 ///
 /// Measured on 2026-09-10 as `page_figures`, the leaf over a window of the stream, at
 /// `WINDOW_BYTES` 248, 496 and 744: 1,595,984, 1,888,838 and 2,181,692 gates. Exactly linear, at
@@ -132,10 +131,15 @@ mod tests;
 /// this crate's - the font table, the content chain, the four text halo commitments and the carried
 /// state - and 1,213,458 is the body leaf's two sweeps run over the drawn text: 903,212 for
 /// `sweep_chunk` and 310,246 for `invoice_destination::scan`, both sized by `CHUNK_BYTES` and
-/// `LEAF_WINDOW` at 5,120 and 5,440 whatever the drawn text's length. Under a 1.8M wall the leaf as
-/// shaped therefore owns 420 bytes; with the sweeps sized to the text it came from - about 470,000
-/// over a 992-byte window at the body leaf's own per-byte and per-slot rates - it owns about 1,000,
-/// at roughly 1,740 a byte all in.
+/// `LEAF_WINDOW` at 5,120 and 5,440 whatever the drawn text's length, and under a 1.8M wall a leaf
+/// so shaped owns 420 bytes.
+///
+/// Sized to the text instead - `sweep_window` and `scan_upto` over the leaf's own text window, with
+/// eight figures, twenty-four probes and eight labels - the leaf at 992 owned bytes measures
+/// 1,711,080, which is 1,725 a byte all in and 89,000 under the wall; at 1,116 it is 1,878,214 and
+/// over. So a page leaf owns 992 bytes, and Telcom's 7,763 is eight leaves. The three body leaves
+/// measure the same to the gate through the generics as before them: 1,622,265, 1,685,671 and
+/// 1,637,843.
 ///
 /// What the same three lengths cost with only this crate's scan, no sweep and no destination, as
 /// `page` measures `show_text`: 195,386 at 128, 343,952 at 256 and 492,519 at 384, which is
@@ -148,6 +152,9 @@ mod tests;
 /// shape, and the shape of about one corpus invoice in ten - which no threshold recovers, and which
 /// `figures.nr` names as the page this scan cannot read. Every threshold from 100 to 300 gives the
 /// same 248 and 258; the corpus writes word gaps at -250 to -333 and letter spacing at 0 to -100.
+/// A gap after every show operator and a gap only after a positioning move read the corpus
+/// identically, because both one-glyph producers place every glyph with its own `Td` or `Tm`; the
+/// rule is the move, which is what the pen would say.
 ///
 /// # Chunking a page
 ///

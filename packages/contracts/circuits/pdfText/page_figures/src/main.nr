@@ -25,24 +25,29 @@
 //! `replay` over a page's flat list accepts them.
 
 use invoice_claim::{
-    boundary::{
-        back_halo_commit, fwd_halo_commit, HALO_BACK, HALO_FWD, head_commit, LEAF_WINDOW,
-        tail_commit,
-    },
+    boundary::{back_halo_commit, fwd_halo_commit, HALO_BACK, HALO_FWD, head_commit, tail_commit},
     candidate::replay,
-    CHUNK_BYTES,
-    MAX_CHUNK_CANDIDATES,
     max_minor,
 };
 use invoice_commit::{content_absorb, PACK_BYTES};
-use invoice_destination::{DEST_STATE_FIELDS, pack, scan::scan as scan_destination};
-use invoice_leaf_lib::sweep::sweep_chunk;
+use invoice_destination::{DEST_STATE_FIELDS, pack, scan::scan_upto as scan_destination};
+use invoice_leaf_lib::sweep::sweep_window;
 use pdf_text::figures::{LEAF_BACK, LEAF_FWD, LeafHints, ScanState, show_figures_leaf, WINDOW_BYTES};
 use pdf_text::font::{assert_sorted, table_commit, FontTable};
 
 /// Drawn text one leaf may hold. A glyph draws at most `font::GLYPH_OUT_MAX` bytes and needs at
 /// least one string byte, so text longer than the window it came from is a leaf of ligatures.
 global TEXT_BYTES: u32 = WINDOW_BYTES;
+
+/// The drawn text with the body leaf's halos either side: what both sweeps read.
+global TEXT_WINDOW: u32 = HALO_BACK + TEXT_BYTES + HALO_FWD;
+
+/// Currency figures one leaf's text may start, and the starts the sweep probes for them, three to
+/// a figure as the body leaf keeps them. The densest corpus page averages under three figures per
+/// window of content; a leaf drawing more is unprovable rather than scanned in part, and each slot
+/// is 23,489 gates of feature extraction, which is what holds the count down.
+global MAX_LEAF_CANDIDATES: u32 = 8;
+global MAX_LEAF_PROBES: u32 = 24;
 
 /// Payout label starts one leaf's text may hold. An invoice names an account under a handful of
 /// labels; a leaf naming more is unprovable rather than scanned in part.
@@ -54,7 +59,7 @@ pub struct LeafWitness {
     pub window: [u8; WINDOW_BYTES + LEAF_BACK + LEAF_FWD],
     /// The drawn text laid into a body leaf's window: the previous leaf's last `HALO_BACK` drawn
     /// bytes, this leaf's own, the next leaf's first `HALO_FWD`, zero beyond.
-    pub text: [u8; LEAF_WINDOW],
+    pub text: [u8; TEXT_WINDOW],
     pub text_len: u32,
     pub hints: LeafHints<WINDOW_BYTES>,
 }
@@ -138,13 +143,13 @@ fn main(
     // The drawn text past its forward halo is zero, so the sweeps see the end of a body there.
     let text_end = HALO_BACK + witness.text_len + HALO_FWD;
     let mut text = witness.text;
-    for i in 0..LEAF_WINDOW {
+    for i in 0..TEXT_WINDOW {
         if i >= text_end {
             text[i] = 0;
         }
     }
 
-    let drawn = show_figures_leaf::<WINDOW_BYTES, LEAF_WINDOW>(
+    let drawn = show_figures_leaf::<WINDOW_BYTES, TEXT_WINDOW>(
         window,
         window_len,
         last,
@@ -157,16 +162,21 @@ fn main(
         witness.hints,
     );
 
-    // The body leaves' sweeps, over the drawn text as one chunk of a body of its own.
-    let (records, cand_count) = sweep_chunk(text, text_offset_in, witness.text_len);
+    // The body leaves' sweeps, over the drawn text as one chunk of a body of its own, sized to it.
+    let (records, cand_count) = sweep_window::<TEXT_WINDOW, TEXT_BYTES, MAX_LEAF_PROBES, MAX_LEAF_CANDIDATES>(
+        text,
+        text_offset_in,
+        witness.text_len,
+    );
     let mut max: Field = 0;
-    for i in 0..MAX_CHUNK_CANDIDATES {
+    for i in 0..MAX_LEAF_CANDIDATES {
         if i < cand_count {
             max = max_minor(max, records[i].minor);
         }
     }
-    let dest = scan_destination::<LEAF_WINDOW, HALO_BACK, HALO_BACK + CHUNK_BYTES, MAX_LEAF_LABELS>(
+    let dest = scan_destination::<TEXT_WINDOW, HALO_BACK, HALO_BACK + TEXT_BYTES, MAX_LEAF_LABELS>(
         text,
+        HALO_BACK + witness.text_len,
     );
 
     LeafClaim {

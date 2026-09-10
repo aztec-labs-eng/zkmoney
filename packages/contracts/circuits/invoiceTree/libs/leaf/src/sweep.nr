@@ -41,7 +41,7 @@
 
 use crate::features;
 use invoice_claim::{
-    boundary::{HALO_BACK, LEAF_WINDOW},
+    boundary::{HALO_BACK, HALO_FWD, LEAF_WINDOW},
     candidate::{CandidateRecord, LABEL_BIAS, NO_CANDIDATE},
     CHUNK_BYTES,
     MAX_CHUNK_CANDIDATES,
@@ -135,14 +135,14 @@ pub fn lower_byte(c: u8) -> u8 {
     }
 }
 
-/// Bytes packed big-endian from window index `i`.
+/// Three bytes packed big-endian from window index `i`.
 ///
 /// Indexed straight, not clamped. Every index reached from an owned offset is inside the window by
 /// construction — see this module's header — so a clamp would only cost a comparison per read to
 /// re-establish what the halos already guarantee.
-fn pack_at<let N: u32>(w: [u8; LEAF_WINDOW], i: u32) -> Field {
+fn pack3_at<let N: u32>(w: [u8; N], i: u32) -> Field {
     let mut p: Field = 0;
-    for j in 0..N {
+    for j in 0..3 {
         p = p * 256 + w[i + j] as Field;
     }
     p
@@ -173,9 +173,9 @@ fn win_pack3(w: [u8; PROBE_WIN], p: u32) -> Field {
 }
 
 /// `\s?` then a `GBP`/`USD`/`EUR` code on a word boundary, starting at `i`.
-fn code_at(w: [u8; LEAF_WINDOW], i: u32) -> (bool, Field) {
-    let tight = pack_at::<3>(w, i);
-    let spaced = pack_at::<3>(w, i + 1);
+fn code_at<let N: u32>(w: [u8; N], i: u32) -> (bool, Field) {
+    let tight = pack3_at(w, i);
+    let spaced = pack3_at(w, i + 1);
     let ends_tight = !is_word(w[i + 3]);
     let ends_spaced = is_space(w[i]) & !is_word(w[i + 4]);
 
@@ -223,7 +223,7 @@ fn keep(out: Num, hit: bool, minor: Field, after: u32) -> Num {
     }
 }
 
-fn look_at(b: [u8; LEAF_WINDOW], anchor: u32) -> Look {
+fn look_at<let N: u32>(b: [u8; N], anchor: u32) -> Look {
     let mut w =
         Look { digit: [false; LOOK], value: [0; LOOK], comma: [false; LOOK], sep: [false; LOOK] };
     for k in 0..LOOK {
@@ -290,7 +290,7 @@ fn amount_in(w: Look, anchor: u32) -> Num {
     out
 }
 
-fn amount_at(b: [u8; LEAF_WINDOW], start: u32) -> Num {
+fn amount_at<let N: u32>(b: [u8; N], start: u32) -> Num {
     amount_in(look_at(b, start), start)
 }
 
@@ -311,7 +311,7 @@ struct Hit {
 /// `end` is the window index one past the chunk's last byte. For the final chunk that is the end of
 /// the body, and the comparison is the reference's `offset < body.len()`; for an interior chunk
 /// every owned offset is under it either way.
-fn scan_at(b: [u8; LEAF_WINDOW], offset: u32, end: u32) -> Hit {
+fn scan_at<let N: u32>(b: [u8; N], offset: u32, end: u32) -> Hit {
     let here = amount_at(b, offset);
     let next = amount_at(b, offset + 1);
     let after = amount_at(b, offset + 2);
@@ -350,16 +350,19 @@ fn scan_at(b: [u8; LEAF_WINDOW], offset: u32, end: u32) -> Hit {
 /// A hint, and treated as one: the sweep below re-derives the same predicate under constraints and
 /// fails unless this list is exactly it, in order. A wrong list makes the chunk unprovable; it
 /// never makes it misscored.
-unconstrained fn probe_hint(b: [u8; LEAF_WINDOW], end: u32) -> BoundedVec<u32, MAX_CHUNK_PROBES> {
-    let mut out: BoundedVec<u32, MAX_CHUNK_PROBES> = BoundedVec::new();
-    for t in 0..CHUNK_BYTES {
+unconstrained fn probe_hint<let N: u32, let CHUNK: u32, let PROBES: u32>(
+    b: [u8; N],
+    end: u32,
+) -> BoundedVec<u32, PROBES> {
+    let mut out: BoundedVec<u32, PROBES> = BoundedVec::new();
+    for t in 0..CHUNK {
         let i = HALO_BACK + t;
         let mut near = false;
         for d in 0..CODE_N {
-            near = near | is_code(pack_at::<3>(b, i + CODE_LO + d));
+            near = near | is_code(pack3_at(b, i + CODE_LO + d));
         }
         let could = could_start(b[i], b[i + 1], b[i + 2], b[i - 1], near) & (i < end);
-        if could & (out.len() < MAX_CHUNK_PROBES) {
+        if could & (out.len() < PROBES) {
             out.push(i);
         }
     }
@@ -376,11 +379,27 @@ pub fn sweep_chunk(
     start_offset: u32,
     byte_len: u32,
 ) -> ([CandidateRecord; MAX_CHUNK_CANDIDATES], u32) {
+    sweep_window::<LEAF_WINDOW, CHUNK_BYTES, MAX_CHUNK_PROBES, MAX_CHUNK_CANDIDATES>(
+        window,
+        start_offset,
+        byte_len,
+    )
+}
+
+/// `sweep_chunk` over a window of any width: `CHUNK` owned bytes between the two halos, `PROBES`
+/// starts and `CANDS` figures at most. A page leaf runs its drawn text through this, sized to the
+/// text rather than to a body chunk; the body leaves are the instance above.
+pub fn sweep_window<let N: u32, let CHUNK: u32, let PROBES: u32, let CANDS: u32>(
+    window: [u8; N],
+    start_offset: u32,
+    byte_len: u32,
+) -> ([CandidateRecord; CANDS], u32) {
+    std::static_assert(N == HALO_BACK + CHUNK + HALO_FWD, "sweep window is a chunk and its halos");
     let end = HALO_BACK + byte_len;
 
     // Safety: nothing downstream trusts this list. The sweep below constrains it to be exactly the
     // window indices `could_start` admits, in order.
-    let probed = unsafe { probe_hint(window, end) };
+    let probed = unsafe { probe_hint::<N, CHUNK, PROBES>(window, end) };
     let probes = probed.storage();
     let m = probed.len();
 
@@ -400,7 +419,7 @@ pub fn sweep_chunk(
     // body's first chunk is the zero the monolithic `back_at` returns off the front.
     let mut prev: u8 = window[HALO_BACK - 1];
 
-    for t in 0..CHUNK_BYTES {
+    for t in 0..CHUNK {
         let i = HALO_BACK + t;
         let mut near = false;
         for d in 0..CODE_N {
@@ -410,7 +429,7 @@ pub fn sweep_chunk(
         // the explicit bound is what makes that independent of the sealing rather than downstream
         // of it.
         let could = could_start(w[0], w[1], w[2], prev, near) & (i < end);
-        let cued = probes[if cursor < MAX_CHUNK_PROBES { cursor } else { 0 }];
+        let cued = probes[if cursor < PROBES { cursor } else { 0 }];
         assert(
             could == ((cursor < m) & (cued == i)),
             "chunk has more currency-figure starts than the scan admits",
@@ -431,13 +450,13 @@ pub fn sweep_chunk(
 
     // The parse, at those offsets only. Every offset the parse would accept is probed here, so a
     // figure omitted from the list is still found and still breaks the lockstep above.
-    let mut list: [CandidateRecord; MAX_CHUNK_CANDIDATES] = [NO_CANDIDATE; MAX_CHUNK_CANDIDATES];
+    let mut list: [CandidateRecord; CANDS] = [NO_CANDIDATE; CANDS];
     // Window index of each figure, kept beside the list so the feature pass reads its 140 bytes
     // without recovering the index from the body offset. Empty slots hold `HALO_BACK`, whose window
     // is inside the array like any real one's.
-    let mut at: [u32; MAX_CHUNK_CANDIDATES] = [HALO_BACK; MAX_CHUNK_CANDIDATES];
+    let mut at: [u32; CANDS] = [HALO_BACK; CANDS];
     let mut taken: u32 = 0;
-    for j in 0..MAX_CHUNK_PROBES {
+    for j in 0..PROBES {
         let live = j < m;
         // A dead slot still parses, so the loop is one shape; `HALO_BACK` keeps its reads inside
         // the window the way every live offset's are.
@@ -445,10 +464,10 @@ pub fn sweep_chunk(
         let hit = scan_at(window, start, end);
         let real = hit.found & live;
         assert(
-            !(real & (taken == MAX_CHUNK_CANDIDATES)),
+            !(real & (taken == CANDS)),
             "chunk carries more currency figures than MAX_CHUNK_CANDIDATES",
         );
-        let slot = if taken < MAX_CHUNK_CANDIDATES { taken } else { 0 };
+        let slot = if taken < CANDS { taken } else { 0 };
         if real {
             list[slot] = CandidateRecord {
                 offset: start_offset + start - HALO_BACK,
@@ -464,7 +483,7 @@ pub fn sweep_chunk(
 
     // `label` and `emph` for the figures, not for the probes: extraction is 140 bytes a figure and
     // there are three probes to a figure, so it runs here rather than in the loop above.
-    for i in 0..MAX_CHUNK_CANDIDATES {
+    for i in 0..CANDS {
         let (label_biased, emph) = features::local(window, at[i]);
         if i < taken {
             list[i].label_biased = label_biased;
