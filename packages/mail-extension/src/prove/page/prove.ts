@@ -10,6 +10,7 @@
  */
 
 import { proveBody, probe, startProvingHost } from "../offscreen/host"
+import { startProvingQueue } from "../queue/runner"
 
 declare global {
   interface Window {
@@ -66,4 +67,9 @@ window.invoiceProve = {
 }
 
 // Harmless when the page is opened by hand: nothing sends on this channel but the worker.
-if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) startProvingHost({ log: record })
+if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+  startProvingHost({ log: record })
+  // Only the document the worker opened, never a copy opened by hand in a tab: two provers would
+  // share one thread pool and take a job each.
+  if (new URLSearchParams(location.search).has("queue")) startProvingQueue({ log: record })
+}

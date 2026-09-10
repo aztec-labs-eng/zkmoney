@@ -2,6 +2,7 @@ import type { JournalEntry } from "./journal"
 /** The vocabulary the popup and the service worker share. Both sides import this file. */
 
 import type { SessionFailure } from "../gmail/session"
+import type { ProofJob } from "../prove/queue/store"
 
 export type ScanPhase = "listing" | "fetching" | "done" | "cancelled" | "error"
 
@@ -117,6 +118,12 @@ export type UiRequest =
   | { type: "PAY_INVOICE"; id: string }
   /** The bytes that message's signature covers, for the page that proves them. */
   | { type: "SIGNED_BODY"; id: string }
+  /** Queue a proof of that message. It runs in the offscreen document, not in the asking page. */
+  | { type: "PROVE_START"; id: string }
+  /** Drop a proof that has not started. */
+  | { type: "PROVE_CANCEL"; id: string }
+  /** Every job, in the order they were asked for. */
+  | { type: "PROVE_QUEUE" }
   | { type: "SCAN_START" }
   | { type: "SCAN_STATUS" }
   | { type: "SCAN_CANCEL" }
@@ -130,6 +137,9 @@ export interface UiResponses {
   VERIFY_MESSAGE: MessageVerdict
   PAY_INVOICE: { opened: boolean }
   SIGNED_BODY: SignedBody
+  PROVE_START: ProofJob
+  PROVE_CANCEL: ProofJob | null
+  PROVE_QUEUE: ProofJob[]
   SCAN_START: ScanProgress
   SCAN_STATUS: ScanProgress | null
   SCAN_CANCEL: ScanProgress | null
@@ -143,6 +153,8 @@ export interface SignedBody {
   id: string
   bytes: number
   base64: string
+  /** `bh=` from the signature that verified, base64 as the sender wrote it. */
+  bodyHash: string | null
 }
 
 export type UiRequestType = UiRequest["type"]
@@ -152,6 +164,7 @@ export type UiResult<T extends UiRequestType> =
   | { ok: false; error: string }
 
 export type BackgroundEvent =
+  | { type: "PROVE_DONE"; id: string }
   | { type: "SCAN_PROGRESS"; progress: ScanProgress }
   | { type: "SCAN_RECORD"; record: ScanRecord }
   | { type: "SCAN_DONE"; progress: ScanProgress }
@@ -185,6 +198,7 @@ export function errorText(error: unknown): string {
 }
 
 const EVENT_TYPES = new Set<BackgroundEvent["type"]>([
+  "PROVE_DONE",
   "SCAN_PROGRESS",
   "SCAN_RECORD",
   "SCAN_DONE",

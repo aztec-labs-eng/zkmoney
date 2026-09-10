@@ -107,6 +107,35 @@ global DISPOSABLE_KIND: [u8; 27] = [
 /// check without a brace matcher.
 global INSTRUCTIONS_SPAN: u32 = 160;
 
+/// `"destination":{"amount":"`, the path down to what the SUPPLIER is paid.
+///
+/// The bare `"amount":"` names the source amount as readily as the destination one, and they are
+/// different numbers in different currencies: the payer funds one, the supplier receives the other.
+/// The path names only the second, on the same reasoning as the funding address above, and it stays
+/// a single literal because DUE serialises the object with `amount` first.
+global DESTINATION_AMOUNT_KEY: [u8; 25] = [
+    0x22, 0x64, 0x65, 0x73, 0x74, 0x69, 0x6e, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x22, 0x3a, 0x7b, 0x22,
+    0x61, 0x6d, 0x6f, 0x75, 0x6e, 0x74, 0x22, 0x3a, 0x22,
+];
+
+/// `"currency":"`. Occurs twice — once for the source, once for the destination — so it is read
+/// after the destination begins rather than from the whole body, and a THIRD occurrence past that
+/// point refuses rather than lets a prover choose.
+global CURRENCY_KEY: [u8; 12] = [
+    0x22, 0x63, 0x75, 0x72, 0x72, 0x65, 0x6e, 0x63, 0x79, 0x22, 0x3a, 0x22,
+];
+
+/// Longest amount this reads. DUE writes a decimal string; the bound is what a value may occupy.
+global AMOUNT_MAX_LEN: u32 = 20;
+
+/// Minor units per major unit, as a power of ten. Every currency this rail settles in uses two.
+///
+/// A zero-decimal currency (JPY) would need its own exponent, and this refuses one rather than
+/// paying a hundredfold: `assert_minor_exponent` holds the code to a currency that uses two.
+global MINOR_DECIMALS: u32 = 2;
+
+global DOT: u8 = 0x2e;
+
 /// `0x`, the prefix an EVM funding address must carry once lowercased.
 global ZERO: u8 = 0x30;
 global LOWER_X: u8 = 0x78;
@@ -121,6 +150,14 @@ pub struct PayoutPublicInputs {
     pub address: [Field; ADDRESS_FIELDS],
     /// The escrow pins its recipient to the address above and nullifies this.
     pub deposit_address_hash: Field,
+    /// What the SUPPLIER receives, in minor units, read out of the signed bytes.
+    ///
+    /// Without this the proof says a disposable address funds a transfer to the right account and
+    /// says nothing about how much: a transfer to the right supplier for one euro would satisfy it.
+    /// The escrow holds this against the invoice's own total.
+    pub amount_minor: Field,
+    /// The currency of that amount, ISO-4217 packed big-endian, as `classify.nr` packs one.
+    pub currency: Field,
 }
 
 fn main(
@@ -163,6 +200,26 @@ fn main(
     );
     let address_fields: [Field; ADDRESS_FIELDS] = pack_le(address_bytes);
 
+    // What the supplier is paid, and in what. Read from the destination side rather than the
+    // source: the payer funds USDC and the supplier receives EUR, and it is the second the invoice
+    // is denominated in.
+    let destination_at = sole_offset(
+        body,
+        DESTINATION_AMOUNT_KEY,
+        "the body does not name exactly one destination amount",
+    );
+    let amount_minor = minor_units_at(body, destination_at + DESTINATION_AMOUNT_KEY.len());
+
+    let currency_at = sole_offset_after(
+        body,
+        CURRENCY_KEY,
+        destination_at,
+        "the body does not name exactly one destination currency",
+    );
+    let (currency_bytes, currency_len): ([u8; 3], u32) =
+        value_at(body, currency_at + CURRENCY_KEY.len());
+    assert(currency_len == 3, "a currency code is three characters");
+
     PayoutPublicInputs {
         due_key_hash: hash_key(pubkey),
         iban_hash: Poseidon2::hash(
@@ -181,7 +238,110 @@ fn main(
             ],
             2 + ADDRESS_FIELDS,
         ),
+        amount_minor,
+        currency: (currency_bytes[0] as Field * 65536)
+            + (currency_bytes[1] as Field * 256)
+            + currency_bytes[2] as Field,
     }
+}
+
+/// Where `key` occurs at or after `from`, when it occurs exactly once there.
+///
+/// `sole_offset` cannot read a key a body carries twice, and `"currency":"` is one: the source
+/// names a currency and so does the destination. Scoping the uniqueness to what follows the
+/// destination is what makes the read sound without a brace matcher, and a further occurrence past
+/// that point still refuses rather than letting a prover pick.
+fn sole_offset_after<let K: u32, let M: u32>(
+    body: BoundedVec<u8, BODY_MAX_LEN>,
+    key: [u8; K],
+    from: u32,
+    refusal: str<M>,
+) -> u32 {
+    let storage = body.storage();
+    let len = body.len();
+    let mut count = 0;
+    let mut at = 0;
+
+    for i in 0..BODY_MAX_LEN - K + 1 {
+        let mut matched = (i + K <= len) & (i >= from);
+        for j in 0..K {
+            matched = matched & (storage[i + j] == key[j]);
+        }
+        if matched {
+            if count == 0 {
+                at = i;
+            }
+            count += 1;
+        }
+    }
+
+    assert(count == 1, refusal);
+    at
+}
+
+/// The decimal amount under a key, in minor units.
+///
+/// DUE writes an amount as digits with at most one `.`, and this refuses anything else rather than
+/// rounding it: a value the circuit cannot read exactly must have no proof, because the number it
+/// would otherwise publish is the one a supplier is paid.
+///
+/// Fewer decimals than `MINOR_DECIMALS` are scaled up, so "101.9" is 10190 and "100" is 10000. More
+/// are refused rather than truncated, for the same reason.
+fn minor_units_at(body: BoundedVec<u8, BODY_MAX_LEN>, at: u32) -> Field {
+    let len = body.len();
+
+    let mut whole: Field = 0;
+    let mut frac: Field = 0;
+    let mut decimals: u32 = 0;
+    let mut seen_dot = false;
+    let mut ended = false;
+    let mut digits = 0;
+
+    for j in 0..AMOUNT_MAX_LEN {
+        let index = at + j;
+        let inside = index < len;
+        let byte = body.get_unchecked(if inside { index } else { 0 });
+        let stop = !inside | (byte == QUOTE);
+
+        let is_digit = (byte >= 0x30) & (byte <= 0x39);
+        let is_dot = byte == DOT;
+        assert(ended | stop | is_digit | is_dot, "an amount is digits and at most one point");
+
+        if !ended & !stop {
+            if is_dot {
+                assert(!seen_dot, "an amount carries more than one point");
+                seen_dot = true;
+            } else {
+                digits += 1;
+                let value = (byte - 0x30) as Field;
+                if seen_dot {
+                    frac = frac * 10 + value;
+                    decimals += 1;
+                } else {
+                    whole = whole * 10 + value;
+                }
+            }
+        }
+        ended = ended | stop;
+    }
+
+    assert(digits != 0, "an amount carries no digit");
+    assert(decimals <= MINOR_DECIMALS, "an amount carries more decimals than the currency has");
+    assert(body.get_unchecked(at + digits + if seen_dot { 1 } else { 0 }) == QUOTE,
+        "an amount is not terminated within its bound");
+
+    let mut scale: Field = 1;
+    for _ in 0..MINOR_DECIMALS {
+        scale = scale * 10;
+    }
+    let mut lift: Field = 1;
+    for k in 0..MINOR_DECIMALS {
+        if k < MINOR_DECIMALS - decimals {
+            lift = lift * 10;
+        }
+    }
+
+    whole * scale + frac * lift
 }
 
 /// The key is named by its own compressed bytes, so the registry admits a key rather than a PEM.

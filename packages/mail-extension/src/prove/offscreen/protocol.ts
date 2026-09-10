@@ -23,7 +23,40 @@ export interface ProbeJob {
   kind: "probe"
 }
 
-export type ProveRequest = ProveJob | ProbeJob
+/** The worker telling the document there is work. Carries nothing: the queue is in storage. */
+export interface PumpJob {
+  channel: typeof PROVE_CHANNEL
+  kind: "pump"
+}
+
+export type ProveRequest = ProveJob | ProbeJob | PumpJob
+
+/**
+ * What the document says while it works through the queue.
+ *
+ * It reports rather than writes, because `chrome.storage` is undefined in an offscreen document —
+ * measured on Chrome 149, where `chrome.runtime` is the only extensions API it has. So the worker
+ * holds the pen. Each report stands on its own: the worker persists what arrives and is free to be
+ * killed between two of them, which is the failure that broke proving through the worker before.
+ * A page listening on the same channel gets the progress live, and one that opens later reads the
+ * same figures back out of storage.
+ */
+export type QueueReport =
+  /** Give me the next job. Answered with `QueuedWork`, or null when the queue is empty. */
+  | { channel: typeof PROVE_CHANNEL; kind: "take" }
+  | { channel: typeof PROVE_CHANNEL; kind: "started"; id: string; total: number }
+  | { channel: typeof PROVE_CHANNEL; kind: "beat"; id: string; done: number; total: number; note: string }
+  | { channel: typeof PROVE_CHANNEL; kind: "done"; id: string; proof: unknown }
+  | { channel: typeof PROVE_CHANNEL; kind: "failed"; id: string; error: string }
+  /** What proving found where it runs, recorded once per document. */
+  | { channel: typeof PROVE_CHANNEL; kind: "env"; env: ProbeResult }
+
+/** A job as the document receives it: the bytes, and nothing about where they came from. */
+export interface QueuedWork {
+  id: string
+  bodyBase64: string
+  bytes: number
+}
 
 export interface ProveProgress {
   channel: typeof PROVE_CHANNEL
@@ -49,7 +82,7 @@ export type ProveReply =
   | { channel: typeof PROVE_CHANNEL; kind: "proved"; result: unknown }
   | { channel: typeof PROVE_CHANNEL; kind: "failed"; error: string; retryable: boolean }
 
-export const isProveMessage = (message: unknown): message is ProveRequest =>
+export const isProveMessage = (message: unknown): message is ProveRequest | QueueReport =>
   typeof message === "object" && message !== null && (message as ProveJob).channel === PROVE_CHANNEL
 
 /**
