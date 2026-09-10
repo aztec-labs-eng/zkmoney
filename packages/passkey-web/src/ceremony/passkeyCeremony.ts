@@ -367,21 +367,25 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     if (!credential) throw new Error("Passkey creation returned no credential")
 
     const response = credential.response as AuthenticatorAttestationResponse
+    const authData =
+      typeof response.getAuthenticatorData === "function"
+        ? new Uint8Array(response.getAuthenticatorData())
+        : undefined
     // Only ES256 was offered, so this catches an authenticator that ignored the request rather
-    // than one taking an option we gave it.
-    if (response.getPublicKeyAlgorithm() !== -7) {
+    // than one taking an option we gave it. The refusal names what came back and who sent it: a
+    // report of this failure has to say which of those it was.
+    const alg = response.getPublicKeyAlgorithm()
+    if (alg !== -7) {
+      const provider = readAaguid(authData) ?? "unknown provider"
       throw new Error(
-        "Passkey was created with a non-ES256 key; the account contract requires P-256",
+        `Passkey was created with algorithm ${String(alg)} by ${provider}, not ES256; the ` +
+          "account contract requires P-256",
       )
     }
     const spki = response.getPublicKey()
     if (!spki) throw new Error("Authenticator returned no public key")
 
     const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
-    const authData =
-      typeof response.getAuthenticatorData === "function"
-        ? new Uint8Array(response.getAuthenticatorData())
-        : undefined
     return {
       credentialId: credential.id,
       pubkey: spkiToRawP256(new Uint8Array(spki)),

@@ -241,6 +241,17 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(sent.pubKeyCredParams).toEqual([{ type: "public-key", alg: -7 }])
   })
 
+  it("names the algorithm and the provider when a key is not ES256", async () => {
+    // Only ES256 is offered, so anything else means the authenticator ignored the request. The
+    // refusal has to say what it got and from whom, or the report cannot be acted on.
+    await expect(stubCreate({ getPublicKeyAlgorithm: () => -257 })).rejects.toThrow(
+      /algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/,
+    )
+    await expect(
+      stubCreate({ getPublicKeyAlgorithm: () => undefined, getAuthenticatorData: undefined }),
+    ).rejects.toThrow(/algorithm undefined by unknown provider/)
+  })
+
   it("reads the manager id and the backup flag from the authenticator data", async () => {
     const result = await stubCreate()
     expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
