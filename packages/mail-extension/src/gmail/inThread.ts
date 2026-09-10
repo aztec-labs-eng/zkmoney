@@ -16,7 +16,10 @@
 
 import { anchorFor, messageSites, type MessageSite } from "./messageNodes"
 import { request, type MessageVerdict } from "../background/messages"
+import { formatMinorUnits } from "../pay/money"
+import { readResult, type ProofJob } from "../prove/queue/store"
 import { proofLine, watchJob } from "../prove/queue/watch"
+import { foldClaims } from "../prove/tree/claim"
 
 const CARD = "obsidion-invoice-card"
 const CLAIMED = "data-obsidion-claimed"
@@ -169,12 +172,10 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
   card.appendChild(rows)
 
   card.appendChild(payButton(verdict))
-  card.appendChild(proofRow(verdict.id))
-
   const note = document.createElement("p")
   note.className = `${CARD}-note`
-  note.textContent =
-    "Read from the signed bytes. Not proved yet, so check the total against the invoice."
+  note.textContent = UNPROVED
+  card.appendChild(proofRow(verdict, note))
   card.appendChild(note)
 }
 
@@ -206,20 +207,45 @@ function payButton(verdict: MessageVerdict): HTMLElement {
  * to without leaving their mail. Hidden until there is a job, because an invoice the queue was too
  * full to take has no progress to report.
  */
-function proofRow(id: string): HTMLElement {
+function proofRow(verdict: MessageVerdict, note: HTMLElement): HTMLElement {
   const row = document.createElement("p")
   row.className = `${CARD}-proof`
   row.hidden = true
   watching.set(
     row,
-    watchJob(id, (job) => {
+    watchJob(verdict.id, (job) => {
       row.hidden = job === null
+      void footer(job, verdict).then((text) => (note.textContent = text))
       if (!job) return
       row.dataset.state = job.status
       row.textContent = proofLine(job)
     }),
   )
   return row
+}
+
+const UNPROVED =
+  "Read from the signed bytes. Not proved yet, so check the total against the invoice."
+
+/**
+ * The line under the button, which has to agree with the proof's state: "not proved yet" beside
+ * "Proved in 3m" is two claims and one of them is false.
+ *
+ * The leaves publish the figures they found and the largest of them, not the total; the choice is
+ * the escrow's. So a finished proof says whether the card's total is that largest figure, and a
+ * proof that read no figure (a total inside a PDF, or printed bare) says so.
+ */
+async function footer(job: ProofJob | null, verdict: MessageVerdict): Promise<string> {
+  if (job?.status !== "done") return UNPROVED
+  const proof = await readResult(job.id)
+  if (!proof) return "The proof was dropped to save space, so check the total against the invoice."
+  const claim = foldClaims(proof.leaves.map((leaf) => leaf.claim))
+  if (claim.candCount === 0)
+    return "The proof read no figure, so check the total against the invoice."
+  const largest = formatMinorUnits(BigInt(claim.maxMinor), verdict.amount!.currency)
+  return largest === `${verdict.amount!.value} ${verdict.amount!.currency.toUpperCase()}`
+    ? "The total is the largest figure the proof found."
+    : "The total is not the largest figure the proof found, so check it against the invoice."
 }
 
 /**
