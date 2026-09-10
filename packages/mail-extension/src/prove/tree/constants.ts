@@ -100,8 +100,8 @@ export const LEAF_TARGET = "noir-recursive-no-zk" as const
  *
  * One number for the whole run on purpose: bb.js caches the CRS in IndexedDB under a single key and
  * only re-downloads when the cached buffer is shorter than the request, so a per-circuit size would
- * make the first small circuit download a CRS the next one throws away. 2^21 covers the final leaf
- * at 1,579,557 gates, and is a 64 MiB download, once.
+ * make the first small circuit download a CRS the next one throws away. 2^21 covers the largest of
+ * the three leaves, the final one at 1,579,567 gates, and is a 64 MiB download, once.
  */
 export const SRS_POINTS = 2 ** 21
 
