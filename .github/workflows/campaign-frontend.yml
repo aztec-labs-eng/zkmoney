@@ -1,4 +1,4 @@
-name: Campaign — Frontend
+name: Helper — Launch Campaign Frontend
 
 # The campaign's front-end build and publish, as one reusable job. Callers:
 # deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).

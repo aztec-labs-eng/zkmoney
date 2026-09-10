@@ -1,4 +1,4 @@
-name: Deploy Launch Campaign
+name: CD — Launch Campaign App
 
 # Canonical AWS code deployments only — the CD half:
 #   push next -> deploy staging Lambdas, migrate, then build and publish the staging front end

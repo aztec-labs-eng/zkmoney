@@ -1,4 +1,4 @@
-name: Deploy Infra
+name: CD — App Tier IAC
 
 # Terraform apply for iac/deployment, one job per tier. No PR event reaches this — review-time
 # fmt/validate and the staging plan are ci-infra.yml.
