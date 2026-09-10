@@ -16,6 +16,10 @@ import { logger } from "src/utils/logger"
 export interface PaylinkRescanDeps {
   source: Pick<TransferEventSource, "headBlock" | "listIncoming" | "blockTimestampMs">
   accountAddress: string
+  /** Rollup identity of the source wallet, captured before scanning. */
+  networkId: string
+  /** Abort when the owning account/network mount is disposed. */
+  signal?: AbortSignal
   paylinkService: Pick<
     PaylinkService,
     "recoverPaylinkFromTransfer" | "isPaylinkClaimed" | "sync_note" | "generatePaymentLink"
@@ -30,14 +34,19 @@ export interface PaylinkRescanDeps {
 
 /** The rows created, oldest funding tx first. */
 export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkTransaction[]> {
+  const created: PaylinkTransaction[] = []
+  if (deps.signal?.aborted) return created
   const me = deps.accountAddress.toLowerCase()
   const head = await deps.source.headBlock()
+  if (deps.signal?.aborted) return created
   const events = await deps.source.listIncoming(deps.fromBlock ?? 1, head + 1)
-  const created: PaylinkTransaction[] = []
   for (const event of [...events].sort((a, b) => a.blockNumber - b.blockNumber)) {
+    if (deps.signal?.aborted) break
     if (!event.paylinkCreated || event.from.toLowerCase() !== me) continue
     if (await deps.store.hasTxHash(event.txHash)) continue
+    if (deps.signal?.aborted) break
     const params = await deps.paylinkService.recoverPaylinkFromTransfer(event)
+    if (deps.signal?.aborted) break
     if (!params) continue
     const spent = await deps.paylinkService.isPaylinkClaimed(
       params.paylinkType,
@@ -45,6 +54,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       params.secret,
       params.taggingPublicKey,
     )
+    if (deps.signal?.aborted) break
     if (spent) continue
     let note
     try {
@@ -58,19 +68,25 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       logger.warn(`[paylinkRescan] note read deferred for ${event.txHash}:`, err)
       continue
     }
+    if (deps.signal?.aborted) break
+    const timestamp =
+      (await deps.source.blockTimestampMs?.(event.blockNumber)) ?? (deps.now ?? Date.now)()
+    if (deps.signal?.aborted) break
+    const paylink = await deps.paylinkService.generatePaymentLink(params)
+    if (deps.signal?.aborted) break
     const { tx, inserted } = await deps.store.addRecoveredPaylinkTransaction({
+      networkId: deps.networkId,
       txHash: event.txHash,
       flavor: event.paylinkCreated.flavor,
       token: buildTokenInTxService({ ...deps.token, rawAmount: event.amount }),
-      timestamp:
-        (await deps.source.blockTimestampMs?.(event.blockNumber)) ?? (deps.now ?? Date.now)(),
+      timestamp,
       blockNumber: event.blockNumber,
       to: params.email,
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
       obsidionAccountAddress: deps.accountAddress,
       tokenAddress: deps.token.address,
-      paylink: await deps.paylinkService.generatePaymentLink(params),
+      paylink,
       taggingSecret: params.taggingSecret.toString(),
       fromClaimable: note.claimableFrom,
       untilClaimable: note.claimableUntil,

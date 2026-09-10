@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
+
+import { TransactionStorage } from "../../src/core/storages/TransactionStorage"
+import { setActiveNetworkId } from "../../src/core/activeNetworkId"
+import { TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 const ME = "0x00aa"
 const secret = Fr.random()
@@ -17,6 +22,7 @@ function event(over: Partial<ScannedTransferEvent>): ScannedTransferEvent {
     amount: "2500000000000000000",
     blockNumber: 10,
     paylinkCreated: lane,
+    memo: "lunch",
     ...over,
   }
 }
@@ -49,7 +55,6 @@ function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> 
       claimableFrom: 100,
       claimableUntil: 200,
       refundableUntil: 200,
-      memo: "lunch",
     })),
     generatePaymentLink: vi.fn(async (p: { txHash: string }) => `https://link/${p.txHash}`),
     ...over,
@@ -62,6 +67,7 @@ function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> 
         blockTimestampMs: vi.fn(async (b: number) => (b === 10 ? 1_000 : undefined)),
       },
       accountAddress: ME.toUpperCase(),
+      networkId: "network-A",
       paylinkService: paylinkService as never,
       store: store as never,
       token: TOKEN,
@@ -103,6 +109,7 @@ describe("rebuildPaylinks", () => {
       untilClaimable: 200,
       refundableUntil: 200,
       memo: "lunch",
+      networkId: "network-A",
       token: { symbol: "DAI", amount: 2.5 },
     })
     expect(store.addRecoveredPaylinkTransaction.mock.calls[1]![0]).toMatchObject({
@@ -125,6 +132,57 @@ describe("rebuildPaylinks", () => {
 
     const rows = await rebuildPaylinks(deps)
     expect(rows).toEqual([])
+    expect(store.addRecoveredPaylinkTransaction).not.toHaveBeenCalled()
+  })
+})
+
+
+describe("paylink rescan ownership", () => {
+  afterEach(() => {
+    setActiveNetworkId(undefined)
+    ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
+  })
+
+  it("persists the source network even if the active network changes during discovery", async () => {
+    const { deps } = makeDeps([event({})], {
+      sync_note: vi.fn(async () => {
+        setActiveNetworkId("network-B")
+        return { claimableFrom: 100, claimableUntil: 200, refundableUntil: 200 }
+      }),
+    })
+    const adapter = new InMemoryStorageAdapter()
+    await adapter.setItem(TRANSACTIONS_STORAGE_KEY, "[]")
+    const storage = TransactionStorage.get(adapter)
+    setActiveNetworkId("network-A")
+
+    await rebuildPaylinks({ ...deps, store: storage })
+
+    expect(await storage.getTransactions()).toEqual([
+      expect.objectContaining({ txHash: "0x1", networkId: "network-A" }),
+    ])
+  })
+
+  it.each(["events", "note", "link"])("does not write after disposal during %s discovery", async (stage) => {
+    const controller = new AbortController()
+    const { deps, store, paylinkService } = makeDeps([event({})])
+    if (stage === "events") {
+      deps.source.listIncoming.mockImplementation(async () => {
+        controller.abort()
+        return [event({})]
+      })
+    } else if (stage === "note") {
+      paylinkService.sync_note.mockImplementation(async () => {
+        controller.abort()
+        return { claimableFrom: 100, claimableUntil: 200, refundableUntil: 200 }
+      })
+    } else {
+      paylinkService.generatePaymentLink.mockImplementation(async () => {
+        controller.abort()
+        return "https://link/0x1"
+      })
+    }
+
+    expect(await rebuildPaylinks({ ...deps, signal: controller.signal })).toEqual([])
     expect(store.addRecoveredPaylinkTransaction).not.toHaveBeenCalled()
   })
 })

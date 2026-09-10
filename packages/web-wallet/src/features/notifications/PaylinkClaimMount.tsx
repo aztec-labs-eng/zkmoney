@@ -38,6 +38,7 @@ export function PaylinkClaimMount(): null {
 
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) return
+    const controller = new AbortController()
     const accountAddress = obsidionAccount.getAddress().toString()
     const paylinkService = new PaylinkService(
       obsidionWallet,
@@ -51,7 +52,11 @@ export function PaylinkClaimMount(): null {
     })
     active = reconciler
     const rescan = async () => {
-      const token = await tokenService.fetchTokenInformation()
+      if (controller.signal.aborted) return
+      const [token, nodeInfo] = await Promise.all([
+        tokenService.fetchTokenInformation(),
+        obsidionWallet.node.getNodeInfo(),
+      ])
       await rebuildPaylinks({
         source: createTransferEventSource({
           wallet: obsidionWallet,
@@ -59,21 +64,26 @@ export function PaylinkClaimMount(): null {
           accountAddress,
         }),
         accountAddress,
+        networkId: nodeInfo.l1ContractAddresses.rollupAddress.toString(),
+        signal: controller.signal,
         paylinkService,
         store: TransactionStorage.get(webStorage),
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
     }
     const run = () => {
-      if (document.visibilityState !== "visible") return
+      if (controller.signal.aborted || document.visibilityState !== "visible") return
       void rescan()
         .catch((err) => console.warn("[PaylinkClaimMount] paylink rescan failed", err))
-        .then(() => reconciler.reconcile())
+        .then(() => {
+          if (!controller.signal.aborted) return reconciler.reconcile()
+        })
     }
     run()
     document.addEventListener("visibilitychange", run)
     const timer = setInterval(run, SWEEP_MS)
     return () => {
+      controller.abort()
       clearInterval(timer)
       document.removeEventListener("visibilitychange", run)
       if (active === reconciler) active = undefined

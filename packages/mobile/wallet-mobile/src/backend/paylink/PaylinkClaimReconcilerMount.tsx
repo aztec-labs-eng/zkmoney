@@ -62,6 +62,7 @@ export function PaylinkClaimReconcilerMount(): null {
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !tokenService) return
 
+    const controller = new AbortController()
     let disposed = false
     let cleanup: (() => void) | undefined
 
@@ -97,7 +98,11 @@ export function PaylinkClaimReconcilerMount(): null {
       // the next trigger re-run rather than queueing behind it.
       const accountAddress = obsidionAccount.getAddress().toString()
       const rescan = async () => {
-        const token = await tokenService.fetchTokenInformation()
+        if (controller.signal.aborted) return
+        const [token, nodeInfo] = await Promise.all([
+          tokenService.fetchTokenInformation(),
+          obsidionWallet.node.getNodeInfo(),
+        ])
         await rebuildPaylinks({
           source: createTransferEventSource({
             wallet: obsidionWallet,
@@ -105,18 +110,20 @@ export function PaylinkClaimReconcilerMount(): null {
             accountAddress,
           }),
           accountAddress,
+          networkId: nodeInfo.l1ContractAddresses.rollupAddress.toString(),
+          signal: controller.signal,
           paylinkService,
           store: TransactionStorage.get(),
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
         })
       }
       const run = async () => {
-        if (!isCanonicalToolchainActive()) return
+        if (controller.signal.aborted || !isCanonicalToolchainActive()) return
         await withCanonicalToolchainLease(async () => {
           await rescan().catch((err) =>
             logger.warn("[PaylinkClaimReconcilerMount] paylink rescan failed:", err),
           )
-          await reconciler.reconcile()
+          if (!controller.signal.aborted) await reconciler.reconcile()
         })
       }
       void run()
@@ -133,6 +140,7 @@ export function PaylinkClaimReconcilerMount(): null {
     })()
 
     return () => {
+      controller.abort()
       disposed = true
       cleanup?.()
     }

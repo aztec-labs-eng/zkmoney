@@ -816,7 +816,7 @@ export class TransactionStorage {
     untilClaimable: number
     refundableUntil: number
     memo?: string
-    networkId?: string
+    networkId: string
   }): Promise<{ tx: PaylinkTransaction; inserted: boolean }> {
     const txHash = normalizeTxHash(input.txHash)
     return this.withSerializedTransactions<{ tx: PaylinkTransaction; inserted: boolean }>(
@@ -830,7 +830,7 @@ export class TransactionStorage {
           action: PaylinkActionEnum.PAY,
           emailPaymentAction: PaylinkActionEnum.PAY,
           status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
-          networkId: networkId ?? getActiveNetworkId(),
+          networkId,
           isClaimed: false,
         }
         transactions.push(transaction)
