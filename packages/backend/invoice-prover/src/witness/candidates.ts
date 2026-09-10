@@ -8,10 +8,15 @@
  *
  * Offsets index the SCAN WINDOW, which is one text part of the canonicalised body with its transfer
  * encoding stripped and its characters folded to one byte each — what `part` and `decode` hand the
- * classifier. Building that window here is the open seam: this function is still handed the whole
- * canonicalised body, so its offsets are the body's and the circuit will refuse them for any
- * message whose text part is encoded or nested. The window belongs beside `textParts` in
- * `@obsidion/mail-core`, so that one definition serves both sides.
+ * classifier. `mail-core`'s `textParts` cuts that window, so one definition serves both sides: the
+ * boundary out of Content-Type, the first `text/*` leaf, and the transfer encoding the part's own
+ * headers name. An offset into the whole body would be an offset into a window the circuit never
+ * scans.
+ *
+ * The boundary is taken from the DELIVERED headers and the circuit takes it from the signed
+ * preimage. Where `h=` does not cover Content-Type the two can differ, and the circuit is the one
+ * that decides: a delimiter carrying a boundary the signature never fixed is not in the signed
+ * body, so it refuses rather than reading a window nobody signed.
  *
  * The window is read as latin1, where one character is one byte and '£' is a single byte, so a
  * string index is a byte offset.
@@ -22,7 +27,7 @@
  */
 
 import { MAX_CANDIDATES, MIN_MARGIN, WEIGHTS } from "./circuit.js"
-import { candidates, classify, poseidon2 } from "./oracle.js"
+import { candidates, classify, poseidon2, textParts } from "./oracle.js"
 
 export interface ClassifyWitness {
   candidateOffsets: number[]
@@ -32,8 +37,23 @@ export interface ClassifyWitness {
 /** Poseidon2 over the compiled-in weights. The circuit's tripwire against an unregenerated corpus. */
 export const weightsHash = (): bigint => poseidon2(WEIGHTS.map((w) => BigInt(w)))
 
-export function classifyWitness(body: Buffer): ClassifyWitness {
-  const text = body.toString("latin1")
+/**
+ * The bytes `part` and `decode` hand the classifier: the first `text/*` leaf of the signed body,
+ * decoded. A body that declares no boundary has one part, which is the body itself — the circuit
+ * refuses that shape, and refusing it here names why instead of spending a proof on it.
+ */
+export function scanWindow(canonical: Buffer, headers: string): string {
+  if (!/^content-type:.*boundary=/ims.test(headers)) {
+    throw new Error("the signed headers declare no MIME boundary")
+  }
+  const { parts } = textParts({ headers, body: canonical.toString("latin1") })
+  const window = parts[0]
+  if (window === undefined) throw new Error("the signed body carries no text part")
+  return window
+}
+
+export function classifyWitness(canonical: Buffer, headers: string): ClassifyWitness {
+  const text = scanWindow(canonical, headers)
   const found = candidates(text)
 
   if (found.length === 0) throw new Error("the signed body carries no currency figure")

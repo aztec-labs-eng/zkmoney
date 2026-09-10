@@ -17,7 +17,13 @@ import { afterAll, describe, expect, it } from "vitest"
 import type { ProvingPort } from "../../src/prove/tree/port"
 import { createNodePort } from "../tree/nodePort"
 import { runChain, type ChainOptions } from "./chain.ts"
-import { attachedMessage, printedMessage, suppliedMessage, type DemoMessage } from "./message.ts"
+import {
+  attachedMessage,
+  printedAndAttachedMessage,
+  printedMessage,
+  suppliedMessage,
+  type DemoMessage,
+} from "./message.ts"
 import type { Run } from "./report.ts"
 
 const MINUTES = 60_000
@@ -33,6 +39,9 @@ const shapes = (): DemoMessage[] => {
   const wanted = process.env.E2E_SHAPE?.trim() ?? "both"
   if (wanted === "attached") return [attachedMessage()]
   if (wanted === "printed") return [printedMessage()]
+  // Not in `both`: it exists to be measured against the monolithic circuit, which is the only
+  // reader that needs a text part cut on a signed boundary.
+  if (wanted === "printed-and-attached") return [printedAndAttachedMessage()]
   return [attachedMessage(), printedMessage()]
 }
 

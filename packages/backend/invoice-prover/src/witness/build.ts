@@ -15,7 +15,7 @@
 import { HttpError } from "../httpError.js"
 import { deriveAnchors, type Anchors } from "./anchors.js"
 import { bodyWitness, canonicalSignedBody, type BodyWitness } from "./body.js"
-import { classifyWitness, type ClassifyWitness } from "./candidates.js"
+import { classifyWitness, scanWindow, type ClassifyWitness } from "./candidates.js"
 import {
   parseDkimPublicKey,
   signatureLimbs,
@@ -161,7 +161,7 @@ export async function buildWitness(
   try {
     anchors = deriveAnchors(chosen.preimage, chosen.sig)
     body = bodyWitness(chosen.canonical, chosen.sig.bh)
-    classify = classifyWitness(chosen.canonical)
+    classify = classifyWitness(chosen.canonical, msg.headers)
   } catch (err) {
     throw refuse(err instanceof Error ? err.message : "witness rejected")
   }
@@ -172,7 +172,9 @@ export async function buildWitness(
   }
   if (anchors.expiry !== 0 && anchors.expiry < now) throw refuse("signature expired")
 
-  const payout = payoutInBody(chosen.canonical.toString("latin1"))
+  // The same window the classifier reads: the circuit scans the destination out of the text
+  // `part` and `decode` produced, not out of the body around it.
+  const payout = payoutInBody(scanWindow(chosen.canonical, msg.headers))
   const destination = payout ? destinationHash(payout) : null
 
   return {

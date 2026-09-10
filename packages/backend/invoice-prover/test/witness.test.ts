@@ -13,11 +13,11 @@ import { createHash } from "node:crypto"
 import { buildWitness } from "../src/witness/build.js"
 import { HEADER_MAX_LEN, MAX_CANDIDATES, SIGNED_MAX_LEN, WEIGHTS } from "../src/witness/circuit.js"
 import { SHA256_IV } from "../src/witness/body.js"
-import { weightsHash } from "../src/witness/candidates.js"
+import { scanWindow, weightsHash } from "../src/witness/candidates.js"
 import { barrettReduction, parseDkimPublicKey, toLimbs } from "../src/witness/limbs.js"
 import { candidates, poseidon2 } from "../src/witness/oracle.js"
 import { withCorpusDns, type CorpusDns } from "./harness/dns.js"
-import { allVectors, messageBytes, vector } from "./harness/vectors.js"
+import { allVectors, headerBlock, messageBytes, vector } from "./harness/vectors.js"
 
 let dns: CorpusDns | null = null
 
@@ -77,9 +77,10 @@ describe("buildWitness", () => {
 
     // The set is a compaction of the reference's own scan, not a selection from it. Checked
     // against the reference rather than against a pattern restated here: a figure the reference
-    // admits and this list omits is one a prover chose to leave out.
-    const body = witness.body.tail.toString("latin1")
-    expect(offsets).toEqual(candidates(body).map((c) => c.offset))
+    // admits and this list omits is one a prover chose to leave out. Over the scan window, which
+    // is the text part the circuit scopes to and not the body around it.
+    const window = scanWindow(witness.body.tail, headerBlock(v))
+    expect(offsets).toEqual(candidates(window).map((c) => c.offset))
   })
 
   it("binds the compiled-in weights", async () => {
@@ -100,10 +101,13 @@ describe("buildWitness", () => {
       const witness = await buildWitness(messageBytes(v), NOW, dns.resolveKey).catch(
         (err: Error) => err,
       )
-      // Only the invoice vector carries a payable total; the rest are canonicalisation cases and
-      // are refused for having no currency figure, which is the classifier's job, not a bug.
+      // Only the invoice vector is a multipart carrying a payable total. The rest are header
+      // canonicalisation cases with plain bodies: the circuit scopes its scan to a text part cut on
+      // a signed boundary, so a body declaring none is refused before a figure is even looked for.
       if (witness instanceof Error) {
-        expect(witness.message, v.name).toMatch(/currency figure|payable total|ambiguous/)
+        expect(witness.message, v.name).toMatch(
+          /currency figure|payable total|ambiguous|MIME boundary|text part/,
+        )
         continue
       }
       built++

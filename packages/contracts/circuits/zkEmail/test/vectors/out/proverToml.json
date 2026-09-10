@@ -1,0 +1,16 @@
+{
+  "shape": "printed-and-attached",
+  "note": "invoice in the text part, and attached as a base64 PDF",
+  "now": 1788998400,
+  "deliveredBytes": 4668,
+  "signedHeaderBytes": 508,
+  "signedBodyBytes": 3733,
+  "prefixBlocks": 0,
+  "candidateOffsets": [
+    144,
+    163,
+    184
+  ],
+  "weightsHash": "0x2f2dde4494aacc487d87070b23373120db141672fbc1004d78aedfe6857ed174",
+  "destination": "0x25e702fbabdc50820331db210dec66c390a1cc68aef59ac9164517b053cb4945"
+}

@@ -28,6 +28,7 @@ export {
   repairCandidates,
   signatures,
   split,
+  textParts,
   verify,
   type Candidate,
   type Message,

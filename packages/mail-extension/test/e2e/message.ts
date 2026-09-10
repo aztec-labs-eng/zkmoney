@@ -10,6 +10,13 @@
  * stand and the target's signed bytes are base64. Running both is what makes the gap between them
  * a measurement rather than a claim.
  *
+ * `printed-and-attached` carries both: the invoice in the text part AND the same invoice attached.
+ * It is the only shape the MONOLITHIC circuit can read, because `zkEmail::part` scopes its scan to a
+ * text part cut on the boundary the signed Content-Type declares - `printed` declares none and
+ * `attached`'s text part is empty. It is not in the default run; `E2E_SHAPE` selects it, and
+ * `circuits/zkEmail/test/vectors/proverToml.ts` builds the monolith's Prover.toml from it, so the
+ * two designs can be measured over one set of signed bytes.
+ *
  * The signatures are real RSA-2048 over real canonicalised bytes; the key is the corpus keypair,
  * which is minted locally and published nowhere. `E2E_EML` replaces all of this with a message a
  * human exported from their own mailbox, verified against DNS.
@@ -36,7 +43,7 @@ const SIGNED_AT = Math.floor(Date.UTC(2026, 8, 9, 9, 0, 0) / 1000)
 const BOUNDARY = "----=_Part_invoice_0413"
 
 export interface DemoMessage {
-  name: "attached" | "printed" | "supplied"
+  name: "attached" | "printed" | "printed-and-attached" | "supplied"
   /** One line, printed above the run. */
   shape: string
   raw: Uint8Array
@@ -138,6 +145,39 @@ export function attachedMessage(pad = 3600): DemoMessage {
     name: "attached",
     shape: "text body EMPTY, invoice in a base64 PDF part",
     raw: signed(envelope(contentType, body, "invoice-attached")),
+    lookupKey: staticLookup(keys().records),
+    pdf,
+  }
+}
+
+/**
+ * The invoice printed in the text part, with the same invoice attached beside it.
+ *
+ * `pad` is the attachment's, and defaults low: this shape exists to be proved by the monolithic
+ * circuit, whose `SIGNED_MAX_LEN` is 8,192 bytes against the tree's unbounded body.
+ */
+export function printedAndAttachedMessage(pad = 1200): DemoMessage {
+  const pdf = pdfInvoice(INVOICE_LINES, pad)
+  const filename = `invoice-${INVOICE.reference}.pdf`
+  const body =
+    `--${BOUNDARY}\r\n` +
+    "Content-Type: text/plain; charset=utf-8\r\n" +
+    "Content-Transfer-Encoding: 7bit\r\n" +
+    "\r\n" +
+    `${INVOICE_LINES.join("\r\n")}\r\n` +
+    `--${BOUNDARY}\r\n` +
+    `Content-Type: application/pdf; name="${filename}"\r\n` +
+    "Content-Transfer-Encoding: base64\r\n" +
+    `Content-Disposition: attachment; filename="${filename}"\r\n` +
+    "\r\n" +
+    `${base64Lines(pdf)}\r\n` +
+    `--${BOUNDARY}--\r\n`
+
+  const contentType = `multipart/mixed; boundary="${BOUNDARY}"`
+  return {
+    name: "printed-and-attached",
+    shape: "invoice in the text part, and attached as a base64 PDF",
+    raw: signed(envelope(contentType, body, "invoice-printed-attached")),
     lookupKey: staticLookup(keys().records),
     pdf,
   }

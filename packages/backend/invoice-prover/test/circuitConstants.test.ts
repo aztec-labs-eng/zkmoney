@@ -27,6 +27,8 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CIRCUIT = resolve(HERE, "../../../contracts/circuits/zkEmail/src")
+/** `HEADER_MAX_LEN` and `DOMAIN_MAX_LEN` are the dkim lib crate's; `main.nr` re-exports the first. */
+const DKIM = resolve(HERE, "../../../contracts/circuits/libs/dkim/src/lib.nr")
 const ZKEMAIL = resolve(HERE, "../../../contracts/contracts/libs/zkemail/src")
 
 const source = (file: string): string => readFileSync(file, "utf8")
@@ -43,10 +45,10 @@ describe("the circuit's globals", () => {
   it("pins the bounds the witness is built to", () => {
     expect(Number(globalValue(main, "BODY_MAX_LEN"))).toBe(BODY_MAX_LEN)
     expect(Number(globalValue(main, "SIGNED_MAX_LEN"))).toBe(SIGNED_MAX_LEN)
-    expect(Number(globalValue(main, "HEADER_MAX_LEN"))).toBe(HEADER_MAX_LEN)
+    expect(Number(globalValue(DKIM, "HEADER_MAX_LEN"))).toBe(HEADER_MAX_LEN)
     expect(Number(globalValue(main, "MAX_CANDIDATES"))).toBe(MAX_CANDIDATES)
     expect(Number(globalValue(main, "MIN_MARGIN"))).toBe(MIN_MARGIN)
-    expect(Number(globalValue(resolve(CIRCUIT, "dkim.nr"), "DOMAIN_MAX_LEN"))).toBe(DOMAIN_MAX_LEN)
+    expect(Number(globalValue(DKIM, "DOMAIN_MAX_LEN"))).toBe(DOMAIN_MAX_LEN)
     expect(Number(globalValue(resolve(ZKEMAIL, "lib.nr"), "KEY_LIMBS_2048"))).toBe(KEY_LIMBS_2048)
   })
 

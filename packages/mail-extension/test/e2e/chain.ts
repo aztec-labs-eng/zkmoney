@@ -59,6 +59,16 @@ export const PINS: Record<DemoMessage["name"], Pins> = {
     payout: "PASS",
     join: "PASS",
   },
+  // The shape the monolithic circuit can read. Outside the default run, so what it does is a
+  // measurement rather than a pin.
+  "printed-and-attached": {
+    signature: "ANY",
+    invoice: "ANY",
+    tree: "ANY",
+    transfer: "ANY",
+    payout: "ANY",
+    join: "ANY",
+  },
   // A message a human exported. What it does is a measurement, so nothing is pinned.
   supplied: {
     signature: "ANY",
