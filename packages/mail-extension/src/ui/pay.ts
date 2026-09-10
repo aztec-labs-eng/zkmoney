@@ -72,7 +72,9 @@ async function main(): Promise<void> {
       add(rows, "Read by", `${METHOD[method]} \u00b7 ${confidence} confidence`)
       if (filename) add(rows, "Document", filename)
     }
-    add(rows, "Payee", verdict.payeeDomain ?? "")
+    // Who the document names, when it does; the signer is a separate fact and gets its own row.
+    add(rows, "Payee", verdict.payee?.name ?? verdict.accountName ?? verdict.payeeDomain ?? "")
+    add(rows, "Signed by", verdict.payeeDomain ?? "")
     if (verdict.extraction?.dueDate) add(rows, "Due", verdict.extraction.dueDate)
     if (verdict.reference) add(rows, "Reference", verdict.reference)
     // The destination as the invoice printed it. A UK invoice names the pair and no IBAN, which is
@@ -88,9 +90,8 @@ async function main(): Promise<void> {
     if (verdict.payoutSource && verdict.payoutSource !== verdict.amount.source) {
       add(rows, "Account from", SOURCE[verdict.payoutSource])
     }
-    // The signer is the payee on an aligned invoice, which is every invoice this page opens for.
     if (verdict.signingDomain && verdict.signingDomain !== verdict.payeeDomain) {
-      add(rows, "Signed by", verdict.signingDomain)
+      add(rows, "Signing key", verdict.signingDomain)
     }
     // Recoverable defects the reader met on the way: a field the document omitted, an amount that
     // did not parse. Silent, they turn into a figure a payer cannot account for.
@@ -365,7 +366,17 @@ function offerServicePayment(id: string, verdict: MessageVerdict): void {
       const raw = await request({ type: "RAW_MESSAGE", id })
 
       say(`Filing ${raw.bytes.toLocaleString()} bytes with the service`)
-      const filed = await fileInvoice({ messageId: id, raw: raw.base64 })
+      const filed = await fileInvoice({
+        messageId: id,
+        raw: raw.base64,
+        extraction: {
+          amount: { value: amount.value, currency: amount.currency },
+          ...(verdict.reference ? { reference: verdict.reference } : {}),
+          ...(verdict.iban ? { iban: verdict.iban } : {}),
+          ...(verdict.ukAccount ? { ukAccount: verdict.ukAccount } : {}),
+          ...(verdict.accountName ? { accountName: verdict.accountName } : {}),
+        },
+      })
 
       say("Quoting")
       const quote = await quotePayment({
