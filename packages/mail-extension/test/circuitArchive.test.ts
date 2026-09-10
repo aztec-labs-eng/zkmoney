@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
 
 import { CIRCUITS, type Circuit, TREE_CIRCUITS, type TreeCircuit } from "../circuitSource"
+import { INFLATE_CLAIM_FIELDS } from "../src/prove/inflate/claim"
+import { CIRCUIT_BOUNDS } from "../src/prove/inflate/witness"
 import { CLAIM_FIELDS } from "../src/prove/tree/constants"
 
 const ROOT = fileURLToPath(new URL("../../contracts/circuits/", import.meta.url))
@@ -26,6 +28,49 @@ const where = (c: Circuit, relative: string) => `${ROOT}${CIRCUITS[c].dir}/${rel
 
 const archived = (c: Circuit) =>
   JSON.parse(gunzipSync(readFileSync(where(c, CIRCUITS[c].archived))).toString("utf8"))
+
+interface AbiType {
+  kind: string
+  length?: number
+  type?: AbiType
+  fields?: { name: string; type: AbiType }[]
+}
+
+/** Fields a value of this type flattens to, which is how many public inputs a return of it is. */
+function flatWidth(t: AbiType): number {
+  switch (t.kind) {
+    case "field":
+    case "integer":
+    case "boolean":
+      return 1
+    case "array":
+      return t.length! * flatWidth(t.type!)
+    case "struct":
+      return t.fields!.reduce((n, f) => n + flatWidth(f.type), 0)
+    default:
+      throw new Error(`unsupported ABI kind ${t.kind}`)
+  }
+}
+
+function field(t: AbiType, name: string): AbiType {
+  const found = t.fields?.find((f) => f.name === name)
+  if (!found) throw new Error(`struct has no field ${name}`)
+  return found.type
+}
+
+/**
+ * A `u32` global of a Noir source, read off the text. Only literals and sums and products of other
+ * globals read the same way are understood, which is all the escrow's widths are.
+ */
+function noirGlobal(source: string, name: string): number {
+  const found = source.match(new RegExp(`global ${name}: u32 = ([^;]+);`))
+  if (!found) throw new Error(`${name} is no longer declared`)
+  const expression = found[1]!.replace(/[A-Z_][A-Z0-9_]*/g, (other) =>
+    String(noirGlobal(source, other)),
+  )
+  if (!/^[\d\s+*()]+$/.test(expression)) throw new Error(`${name} = ${found[1]} is not arithmetic`)
+  return Number(new Function(`return ${expression}`)())
+}
 
 describe("the committed circuits", () => {
   it("are all there", () => {
@@ -68,6 +113,38 @@ describe("the committed circuits", () => {
       const parameters = (archived(c).abi?.parameters ?? []).map((p: { name: string }) => p.name)
       expect(parameters, `${c} parameters`).toEqual(["witness"])
     }
+  })
+
+  it("hold the inflate witness at the bounds this package pads to", () => {
+    // The drift this closes: `P_MAX` moved to 24,576 in the bin and the mirror stayed at 16,384, so
+    // every witness was padded to a shape the circuit refused.
+    const abi = archived("inflate").abi as {
+      parameters: { name: string; type: AbiType }[]
+      return_type: { abi_type: AbiType }
+    }
+    expect(abi.parameters.map((p) => p.name)).toEqual(["witness", "span"])
+    const witness = abi.parameters[0]!.type
+    const blocks = field(witness, "blocks")
+    expect({
+      compressed: field(witness, "c").length,
+      plaintext: field(witness, "p").length,
+      tokens: field(witness, "tok_sym").length,
+      blocks: blocks.length,
+      codeLengthTokens: field(blocks.type!, "cl_sym").length,
+    }).toEqual(CIRCUIT_BOUNDS)
+    expect(field(witness, "tok_dist_sym").length).toBe(CIRCUIT_BOUNDS.tokens)
+    expect(field(witness, "tok_block").length).toBe(CIRCUIT_BOUNDS.tokens)
+    expect(flatWidth(abi.return_type.abi_type)).toBe(INFLATE_CLAIM_FIELDS)
+  })
+
+  it("publish the widths the escrow's attachment reader unpacks", () => {
+    // `invoice_escrow::attachment` reads each lane's public inputs by position, so a lane whose
+    // return flattens to another width verifies a proof about different numbers.
+    const escrow = readFileSync(`${ROOT}invoiceTree/libs/escrow/src/attachment.nr`, "utf8")
+    expect(noirGlobal(escrow, "INFLATE_CLAIM_FIELDS")).toBe(INFLATE_CLAIM_FIELDS)
+    const width = (c: Circuit) => flatWidth(archived(c).abi.return_type.abi_type)
+    expect(width("inflate")).toBe(noirGlobal(escrow, "INFLATE_CLAIM_FIELDS"))
+    expect(width("pageFigures")).toBe(noirGlobal(escrow, "PAGE_LEAF_FIELDS"))
   })
 
   it("match what nargo last compiled, where a compiled copy exists", () => {

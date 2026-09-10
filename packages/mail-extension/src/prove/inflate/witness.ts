@@ -5,6 +5,7 @@
  * slot whether or not it checks it, so a padded symbol still has to be one the tables have.
  */
 
+import type { StreamSpan } from "./claim"
 import { outputLength } from "./expand"
 import type { InflateTrace } from "./trace"
 
@@ -21,10 +22,14 @@ export interface InflateBounds {
   codeLengthTokens: number
 }
 
-/** What `packages/contracts/circuits/inflate/lib/src/lib.nr` is compiled at. */
+/**
+ * What `packages/contracts/circuits/inflate/bin/src/main.nr` is compiled at: its four globals, and
+ * `header::MAX_CL_TOKENS` from the library. `test/circuitArchive.test.ts` holds each to the compiled
+ * artifact's ABI.
+ */
 export const CIRCUIT_BOUNDS: InflateBounds = {
   compressed: 4096,
-  plaintext: 16384,
+  plaintext: 24576,
   tokens: 4096,
   blocks: 2,
   codeLengthTokens: 316,
@@ -108,8 +113,8 @@ export function inflateInputs(trace: InflateTrace, bounds = CIRCUIT_BOUNDS): Inf
   }
 }
 
-/** Render the inputs as the `Prover.toml` `nargo execute` reads. */
-export function proverToml(inputs: InflateInputs): string {
+/** Render the inputs as the `Prover.toml` `nargo execute` reads. The bin takes a `span` beside them. */
+export function proverToml(inputs: InflateInputs, span?: StreamSpan): string {
   const lines = ["[witness]"]
   const scalar = (name: string, value: number) => lines.push(`${name} = "${value}"`)
   const vector = (name: string, values: readonly number[]) =>
@@ -131,6 +136,11 @@ export function proverToml(inputs: InflateInputs): string {
     lines.push(`token_count = "${block.token_count}"`)
     lines.push(`cl_token_count = "${block.cl_token_count}"`)
     vector("cl_sym", block.cl_sym)
+  }
+  if (span) {
+    lines.push("", "[span]")
+    scalar("offset", span.offset)
+    scalar("len", span.len)
   }
   return lines.join("\n") + "\n"
 }

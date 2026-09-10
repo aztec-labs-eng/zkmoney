@@ -221,6 +221,7 @@ fn idle() -> BlockWitness {
   const harness = parseDeflate(
     new Uint8Array(deflateSync(Buffer.from(lines.join("\n")), { level: 9 })),
   )
-  writeFileSync(PROVER, proverToml(inflateInputs(harness)))
+  // The bin's span: the stream at the attachment's first byte, header, DEFLATE data and adler32.
+  writeFileSync(PROVER, proverToml(inflateInputs(harness), { offset: 0, len: harness.endByte + 4 }))
   console.log("wrote", PROVER, "for", harness.output.length, "plaintext bytes")
 })
