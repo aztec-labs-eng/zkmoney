@@ -595,6 +595,7 @@ describe("pending step — escape, custody, and background closes", () => {
     await render()
     expect(button("Start over")).toBeUndefined()
     expect(button("Log out")).toBeUndefined()
+    expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
   })
 
   it("a waived tag can log out: there is nothing to strand", async () => {
@@ -1155,6 +1156,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
     expect(container.textContent).toContain("Get the passkey you signed up with")
     expect(h.createAccount).not.toHaveBeenCalled()
+    expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
 
     await click("Cancel")
     expect(cancel).toHaveBeenCalled()
@@ -1181,6 +1183,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
 
     await click("Cancel")
     expect(container.textContent).not.toContain("Preparing deposit address")
+    // Cancelling the spinner does not cancel the request or make it safe to choose another tag.
+    expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
 
     // The op has no client-side abort — a submission that lands anyway surfaces the true outcome.
     await act(async () =>
@@ -1761,6 +1765,28 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
 })
 
 describe("deposit terms step — before any passkey prompt", () => {
+  it.each(["button", "escape"])("closes paid terms via %s before creating an account", async (method) => {
+    await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
+    expect(container.textContent).toContain("Get instant access")
+    const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+    expect(close).not.toBeNull()
+
+    await act(async () => {
+      if (method === "button") close!.click()
+      else container.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }))
+    })
+
+    expect(container.querySelector("dialog")).toBeNull()
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.resolveHandoff).not.toHaveBeenCalled()
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(getPendingStore().current()).toBeNull()
+
+    await click("landing-signin")
+    expect(container.textContent).toContain("Get instant access")
+  })
+
   it("quotes the terms and the campaign's benefits, then goes on to the passkey", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     try {
