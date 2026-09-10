@@ -52,7 +52,8 @@ import { createMailCore } from "./src/mailcore/index.js"
 import { createProofRunner, createProverClient, type ProofRunner } from "./src/prove/index.js"
 import { silentReporter } from "./src/scan/events.js"
 
-dotenv.config({ path: [".env", "../.env"] })
+// `.env.local` first: dotenv keeps the first value it sees, so a local override beats the shared file.
+dotenv.config({ path: [".env.local", ".env", "../.env.local", "../.env"] })
 
 const ZERO_ADDRESS = `0x${"0".repeat(64)}`
 
