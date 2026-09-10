@@ -17,11 +17,11 @@ The plan for taking an invoice whose total and account exist only inside an atta
 `packages/mail-extension/test/e2e/chain.ts` pins the two demo shapes:
 
 ```
-printed:  signature PASS, invoice PASS, tree GAP, stream SKIP, transfer PASS, payout PASS, join PASS
-attached: signature PASS, invoice PASS, tree GAP, stream PASS, transfer PASS, payout PASS, join GAP
+printed:  signature PASS, invoice PASS, tree GAP, stream SKIP, pages SKIP, transfer PASS, payout PASS, join PASS
+attached: signature PASS, invoice PASS, tree GAP, stream PASS, pages PASS, transfer PASS, payout PASS, join GAP
 ```
 
-`attached` is the target. The tree proves over its base64 leaves and reads nothing from them, because a region provably in the base64 alphabet holds no candidate figure (`src/prove/tree/TOPOLOGY.md`); the `stream` step is the first attachment seam closed end to end on the demo message: the base64 leaf publishes `decoded_commit` over the window holding the PDF's content stream, the inflate proof publishes the same value over the same bytes, and the two are equal, with the window, the offset and `closed` all agreeing (2026-09-10, `test/e2e/chain.ts`).
+`attached` is the target. The tree proves over its base64 leaves and reads nothing from them, because a region provably in the base64 alphabet holds no candidate figure (`src/prove/tree/TOPOLOGY.md`); the `stream` and `pages` steps are two of the three attachment seams closed end to end on the demo message: the base64 leaf publishes `decoded_commit` over the window holding the PDF's content stream, the inflate proof publishes the same value over the same bytes, and the two are equal, with the window, the offset and `closed` all agreeing; the page leaf then proves over the inflated plaintext, reads the invoice's three figures with the total among them, and leaves the content sponge exactly where the inflate proof left it (2026-09-10, `test/e2e/chain.ts`).
 
 Everything the PDF work needs to join to is built: the leaf tree with the planner cut at the attachment, the escrow's attachment join (`invoice_escrow::attachment`, 22 tests), the DKIM verification at deposit, the Bridge payout with the double-SHA signature and the all-rail commitment, the inflate lane and the page lane both proving real Telcom pages in Node, and the capsule layout on this side (`attachmentCapsules`, `pdfInvoiceDepositArgs`). What is not built is the objects lane in a shape that fits a leaf, and the assembly that hands all three lanes' proofs to `deposit_with_pdf_invoice`, which is what flips `tree` to PASS.
 

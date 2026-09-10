@@ -9,7 +9,7 @@ pnpm e2e
 
 A few minutes on a 192-core host: the tree is the cost (measured at 93.6 s for the attached shape over two chunks and 28.6 s for the printed one over a single leaf), and each payout proof is about ten seconds (execute 2.2 s, prove 5.1 s, verify 1.8 s). No network, no credentials, no sandbox. It proves against the committed circuit archives, so a checkout with no `nargo` runs it.
 
-The chain it drives is the product's whole claim, in six steps:
+The chain it drives is the product's whole claim, in eight steps:
 
 **a supplier's own domain signed a document -> the document says pay this account this amount -> a proof says so over the signed bytes -> a payment provider issued an address that funds a transfer to that account -> a proof says so over the bytes the provider signed -> the two proofs publish the same `iban_hash`.**
 
@@ -19,12 +19,12 @@ That last equality is the point. It is what makes paying a deposit address the s
 
 Two message shapes, and the difference between them is the demo's gap rather than a detail.
 
-| | 1 signature | 2 invoice | 3 tree | 4 transfer | 5 payout proof | 6 join |
-| --- | --- | --- | --- | --- | --- | --- |
-| **attached**, body EMPTY and the invoice in a base64 PDF | PASS | PASS | **GAP** | PASS | PASS | **GAP** |
-| **printed**, the same invoice in the signed body | PASS | PASS | **GAP** | PASS | PASS | **PASS** |
+| | 1 signature | 2 invoice | 3 tree | 4 stream | 5 pages | 6 transfer | 7 payout proof | 8 join |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **attached**, body EMPTY and the invoice in a base64 PDF | PASS | PASS | **GAP** | PASS | PASS | PASS | PASS | **GAP** |
+| **printed**, the same invoice in the signed body | PASS | PASS | **GAP** | SKIP | SKIP | PASS | PASS | **PASS** |
 
-`attached` is the target: it is what a supplier's accounting package actually sends. `printed` is not a softer version of it. It is the shape the recursion tree can read TODAY, because a leaf sweeps the signed bytes as they stand and the target's signed bytes are base64. Running both is what turns the gap between them into a measurement.
+`attached` is the target: it is what a supplier's accounting package actually sends. `printed` is not a softer version of it. It is the shape the recursion tree can read on its own, because a leaf sweeps the signed bytes as they stand and the target's signed bytes are base64. Steps 4 and 5 are the attachment lanes over the target: the base64 leaf's decoded window is held to the inflate proof, and the page leaves are held to the inflate proof's plaintext, which is two of the three seams the escrow's `join_attachment` closes. The third, the objects proof, is what still stands between step 3's GAP and a PASS.
 
 Every step is pinned to one of those outcomes, and a step that stops matching its pin fails the run. That works in both directions: a step that breaks is caught, and so is a step that starts passing while this README still calls it a gap. Moving a pin means editing `PINS` in `chain.ts` and the paragraph here beside it.
 
@@ -80,11 +80,15 @@ Two of the three numbers the escrow publishes are therefore already on a claim: 
 
 The escrow itself is **not attempted**, and its circuit is no longer the reason. Both seams are real: `invoice_dkim::verify_dkim` verifies the signature and `score::pick` scores the candidate set. What is missing is the witness, on this side — see "What does not run" below.
 
-**4. The transfer.** A `transfer.created` event reaches the sink, and `pollBridgeWebhook`, the extension's own poller, reads it back and verifies the RSA signature here, over the double SHA-256 Bridge signs, against a key the harness holds rather than one the sink offers. The sink is not trusted and does not have to be: it stores blobs. The reference in the body has to open to the commitment for this intent and this account, or the delivery is walked past. The amount is then checked against the invoice and labelled as parsed rather than proven, because it is a decimal in the body that no uniqueness rule reads: that one is a service check on both sides of this seam, here and in `preparePayout`.
+**4. The stream.** The attachment's content stream, found by `contentStreams` and placed by `locateDecoded` into the base64 chunk whose leaf decodes it, in that chunk's own frame. Step 3 has already had that leaf publish `decoded_commit` over the window; this step proves the stream inflated through the `inflate` bin with the same span and holds the two proofs' public inputs to one another: the commitment, the offset, the length and `closed`. Equal means the plaintext the next step reads is provably the bytes the supplier signed, decoded. On the demo message the plan is `sweep 320, base64 5952, final 204` and the stream sits at decoded offset 343 of chunk 1.
 
-**5. The payout proof.** `payoutAttest` verifies that same signature *inside the circuit*, recomputes the commitment from the intent and the account, and reads two strings out of the bytes it verified: the `client_reference_id`, which has to equal the commitment, and the `to_address` beside it. Both by a uniqueness rule, because the circuit has no JSON parser: a second `"to_address":` in a body is a refusal rather than a choice. It publishes `bridge_key_hash`, `iban_hash`, the packed address, `deposit_address_hash`, which is what the escrow nullifies so one deposit address settles one invoice, and the commitment. No amount and no currency. The harness also checks the circuit and the browser reader read the same values: a disagreement there would mean the extension offering to pay an account no proof can be made about.
+**5. The pages.** The page lane over the same PDF: `scanPage` cuts each page's content into 992-byte leaves with the circuit's own tokeniser and every state that crosses a cut, `page_figures` proves each, and `joinFailure`, the mirror of `join_attachment`'s seam rules, checks each leaf against the one before it. The first page's last leaf leaves the content sponge exactly where the inflate proof said the plaintext ends, which is the seam that ties what the page leaves classified to the stream step 4 bound. The figures the leaves absorbed are printed against the total the reader offered.
 
-**6. The join.** The two `iban_hash` values, side by side: the one the payout proof published over the bytes Bridge signed, the one the leaves published over the bytes the supplier signed, and the one computed here from the document for comparison. Equal means the deposit address IS the printed account. The payout proof's commitment is also held against the one recomputed here, so a transfer minted for another invoice to the same supplier cannot stand in. On the target shape the leaves publish none, so the step reports what it can and calls the rest a gap.
+**6. The transfer.** A `transfer.created` event reaches the sink, and `pollBridgeWebhook`, the extension's own poller, reads it back and verifies the RSA signature here, over the double SHA-256 Bridge signs, against a key the harness holds rather than one the sink offers. The sink is not trusted and does not have to be: it stores blobs. The reference in the body has to open to the commitment for this intent and this account, or the delivery is walked past. The amount is then checked against the invoice and labelled as parsed rather than proven, because it is a decimal in the body that no uniqueness rule reads: that one is a service check on both sides of this seam, here and in `preparePayout`.
+
+**7. The payout proof.** `payoutAttest` verifies that same signature *inside the circuit*, recomputes the commitment from the intent and the account, and reads two strings out of the bytes it verified: the `client_reference_id`, which has to equal the commitment, and the `to_address` beside it. Both by a uniqueness rule, because the circuit has no JSON parser: a second `"to_address":` in a body is a refusal rather than a choice. It publishes `bridge_key_hash`, `iban_hash`, the packed address, `deposit_address_hash`, which is what the escrow nullifies so one deposit address settles one invoice, and the commitment. No amount and no currency. The harness also checks the circuit and the browser reader read the same values: a disagreement there would mean the extension offering to pay an account no proof can be made about.
+
+**8. The join.** The two `iban_hash` values, side by side: the one the payout proof published over the bytes Bridge signed, the one the leaves published over the bytes the supplier signed, and the one computed here from the document for comparison. Equal means the deposit address IS the printed account. The payout proof's commitment is also held against the one recomputed here, so a transfer minted for another invoice to the same supplier cannot stand in. On the target shape the leaves publish none, so the step reports what it can and calls the rest a gap.
 
 ## What does not run, and what closes it
 
@@ -114,7 +118,7 @@ Run it with `pnpm build && pnpm test:browser`, with `PLAYWRIGHT_BROWSERS_PATH` s
 test/e2e/
   README.md          this file
   run.e2e.test.ts    the one command's entry point
-  chain.ts           the six steps, in order, over one message
+  chain.ts           the eight steps, in order, over one message
   report.ts          PASS / GAP / SKIP, the pins, and the transcript
   invoice.ts         the invoice the demo pays, and the lines that print it
   pdf.ts             the smallest PDF that prints an invoice

@@ -33,6 +33,18 @@ import { fromPublicInputs as inflateClaim } from "../../src/prove/inflate/claim"
 import { parseDeflate } from "../../src/prove/inflate/parse"
 import { contentStreams, type ContentStream } from "../../src/prove/inflate/span"
 import { inflateInputs } from "../../src/prove/inflate/witness"
+import { expandObjectStreams, parsePdfObjects } from "../../src/invoice/pdfObjects"
+import { scanPage } from "../../src/prove/page/figures"
+import { buildFontTable } from "../../src/prove/page/font"
+import { pageContentBytes, pdfPages } from "../../src/prove/page/pdf"
+import {
+  claimFromPublicInputs as pageClaim,
+  joinFailure as pageJoinFailure,
+  type PageLeafClaim,
+  pageLeafInputs,
+  planPageLeaves,
+} from "../../src/prove/page/witness"
+import { CAND_CHAIN_SEED } from "../../src/prove/tree/constants"
 import type { ProvingPort } from "../../src/prove/tree/port"
 import { BridgeUnavailable, openBridgeLeg, type BridgeLeg } from "./bridge.ts"
 import { finalizeDestination, type Destination } from "../../src/pay/destination"
@@ -47,6 +59,8 @@ export interface Pins {
   tree: Pin
   /** The attachment's content stream, proved inflated and held to the base64 leaf's decoded bytes. */
   stream: Pin
+  /** The page leaves, proved over the stream's plaintext and chained to the inflate proof's state. */
+  pages: Pin
   transfer: Pin
   payout: Pin
   join: Pin
@@ -60,6 +74,7 @@ export const PINS: Record<DemoMessage["name"], Pins> = {
     invoice: "PASS",
     tree: "GAP",
     stream: "PASS",
+    pages: "PASS",
     transfer: "PASS",
     payout: "PASS",
     join: "GAP",
@@ -70,6 +85,7 @@ export const PINS: Record<DemoMessage["name"], Pins> = {
     invoice: "PASS",
     tree: "GAP",
     stream: "SKIP",
+    pages: "SKIP",
     transfer: "PASS",
     payout: "PASS",
     join: "PASS",
@@ -81,6 +97,7 @@ export const PINS: Record<DemoMessage["name"], Pins> = {
     invoice: "ANY",
     tree: "ANY",
     stream: "ANY",
+    pages: "ANY",
     transfer: "ANY",
     payout: "ANY",
     join: "ANY",
@@ -91,6 +108,7 @@ export const PINS: Record<DemoMessage["name"], Pins> = {
     invoice: "ANY",
     tree: "ANY",
     stream: "ANY",
+    pages: "ANY",
     transfer: "ANY",
     payout: "ANY",
     join: "ANY",
@@ -204,6 +222,7 @@ async function drive(
     for (const [title, pin] of [
       ["the tree", pins.tree],
       ["the stream", pins.stream],
+      ["the pages", pins.pages],
       ["the transfer", pins.transfer],
       ["the payout proof", pins.payout],
       ["the join", pins.join],
@@ -221,6 +240,7 @@ async function drive(
   let located: { stream: ContentStream; at: DecodedWindow }[] = []
   let readerProblems: string[] = []
   let leafClaims: ReturnType<typeof foldClaims>[] = []
+  let streamClaim: ReturnType<typeof inflateClaim> | null = null
 
   const tree = await run.step("the tree", pins.tree, async () => {
     const body = new Uint8Array(signature.canonical)
@@ -362,6 +382,7 @@ async function drive(
     })
     const verified = await port.verify("inflate", proof)
     const claim = inflateClaim(proof.publicInputs)
+    streamClaim = claim
     run.say(
       "stream",
       `page ${stream.page}: ${stream.span.len} compressed bytes, ${trace.output.length} inflated, ${trace.tokens.length} tokens`,
@@ -395,6 +416,88 @@ async function drive(
         "the base64 leaf and the inflate proof publish one commitment over the stream; the page" +
         " leaves and the objects proof are the join still owed",
       value: { claim },
+    }
+  })
+
+  // ---- 3c: the pages ---------------------------------------------------------------------------
+  // The page lane over the same PDF: every leaf of every page proved, chained by
+  // `join_attachment`'s rules, and the first page's final content state held to what the inflate
+  // proof published, which is the second seam of the attachment join.
+  await run.step("the pages", pins.pages, async () => {
+    if (!pdf) return skip("no PDF is attached")
+    const document = parsePdfObjects(pdf)
+    await expandObjectStreams(document)
+    const pages = pdfPages(document)
+    let chain = CAND_CHAIN_SEED
+    let open: string[] = []
+    let figures = 0
+    let largest = 0n
+    let firstPageContent: bigint | null = null
+    let leafCount = 0
+    const started = Date.now()
+    for (const [index, page] of pages.entries()) {
+      const content = await pageContentBytes(document, page)
+      if (content === null) {
+        open.push(`page ${index} has no content stream the reader can inflate`)
+        continue
+      }
+      const table = await buildFontTable(document, page)
+      const leaves = planPageLeaves(scanPage(content, table), index, chain)
+      run.say(
+        `page ${index}`,
+        `${content.length} content bytes, ${leaves.length} leaf(s), ${table.fonts.length} font(s)`,
+      )
+      let prev: PageLeafClaim | null = null
+      for (const leaf of leaves) {
+        const proof = await port.prove("pageFigures", pageLeafInputs(leaf, table))
+        const verified = await port.verify("pageFigures", proof)
+        const claim = pageClaim(proof.publicInputs)
+        leafCount++
+        run.note(
+          `page ${index} leaf ${claim.leafIndex}: execute ${secs(proof.executeMs)} prove ${secs(
+            proof.proveMs,
+          )},` + ` ${claim.candCount} figure(s), ${claim.unmapped} unmapped`,
+        )
+        if (!verified) open.push(`page ${index} leaf ${claim.leafIndex} does not verify`)
+        const failure = pageJoinFailure(prev, claim)
+        if (failure) open.push(`page ${index} leaf ${claim.leafIndex}: ${failure}`)
+        figures += claim.candCount
+        if (claim.maxMinor > largest) largest = claim.maxMinor
+        prev = claim
+      }
+      if (prev && !prev.last) open.push(`page ${index}'s leaves do not reach its last`)
+      if (index === 0 && prev) firstPageContent = prev.contentStateOut
+      if (prev) chain = prev.candChainOut
+    }
+    run.say("proving", `${leafCount} leaf proof(s) in ${secs(Date.now() - started)}`)
+    run.say("figures", `${figures} candidate(s), largest ${decimal(largest)}`)
+    if (figures > 0) {
+      run.say(
+        "amount",
+        largest === invoice.cents
+          ? `${decimal(largest)}, the figure the reader picked`
+          : `${decimal(largest)}, NOT the ${decimal(invoice.cents)} the reader picked`,
+      )
+    }
+    const streamSeam =
+      streamClaim !== null &&
+      firstPageContent !== null &&
+      BigInt(streamClaim.contentCommit) === firstPageContent
+    run.say(
+      "stream state",
+      streamSeam
+        ? "yes: the first page's last leaf leaves the sponge where the inflate proof left it"
+        : "NO: the page leaves and the inflate proof disagree about the plaintext",
+    )
+    if (!streamSeam) open.push("first page did not read the stream")
+    if (open.length > 0)
+      return { outcome: "GAP" as const, detail: `open: ${open.join("; ")}`, value: null }
+    return {
+      outcome: "PASS" as const,
+      detail:
+        `${leafCount} page leaf proof(s) chain, and read ${figures} figure(s) out of the stream the` +
+        " inflate proof bound; the objects proof is the join still owed",
+      value: { figures, largest },
     }
   })
 
