@@ -150,18 +150,20 @@ and `apply` re-plans before applying. PR-time coverage of prod is `check` plus t
 which exercises the same root and the same resource code — what a prod dispatch can newly break is
 confined to the `environment` ternary branches.
 
-## The three roles
+## The five CI roles
 
 Split on whether a pull request can assume them.
 
 | Role | Account | Policy | Trust | Assumed by |
 | --- | --- | --- | --- | --- |
 | `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud` |
-| `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job |
+| `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
+| `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
+| `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
 | `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
 
-The plan role is the only least-privilege one, and the only one a pull request can assume. The two
-admin roles are gated by their GitHub environment: `staging`'s deployment branch policy, and
+The plan roles are the only least-privilege ones, and the only ones a pull request can assume. The
+two admin roles are gated by their GitHub environment: `staging`'s deployment branch policy, and
 `production`'s required reviewers. Prod has no plan role — a human releases every prod token, so a
 preview runs under the admin role behind the same gate.
 
