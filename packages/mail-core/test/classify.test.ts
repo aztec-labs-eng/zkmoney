@@ -89,6 +89,21 @@ describe("the constants the circuit mirrors", () => {
     )
   })
 
+  /**
+   * The escrow scores the four global features itself, so it holds a THIRD copy of the weights.
+   * It cannot import the monolith's: `zkEmail` is a bin crate and nargo does not let one binary
+   * depend on another, which is the same wall the DKIM verifier hit before it became a lib.
+   */
+  it("pins the escrow's copy of the weights, which scores what a payer is paid", () => {
+    expect(Number(escrowGlobal("W_REPEATS"))).toBe(WEIGHTS.repeats)
+    expect(Number(escrowGlobal("W_LABEL"))).toBe(WEIGHTS.label)
+    expect(Number(escrowGlobal("W_IS_MAX"))).toBe(WEIGHTS.isMax)
+    expect(Number(escrowGlobal("W_PAIR_SUM"))).toBe(WEIGHTS.pairSum)
+    expect(Number(escrowGlobal("W_ALL_SUM"))).toBe(WEIGHTS.allSum)
+    expect(Number(escrowGlobal("W_EMPH"))).toBe(WEIGHTS.emph)
+    expect(Number(escrowGlobal("REPEATS_CAP"))).toBe(REPEATS_CAP)
+  })
+
   it("pins the margin the circuit asserts", () => {
     expect(Number(globalValue("main.nr", "MIN_MARGIN"))).toBe(MIN_MARGIN)
   })
