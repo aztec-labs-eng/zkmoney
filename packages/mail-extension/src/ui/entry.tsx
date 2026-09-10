@@ -181,37 +181,38 @@ function Status() {
     <div className="mx-digest">
       <header className="mx-header">
         <h1 className="mx-header__title">Invoices by zk.money</h1>
+        <p className="mx-header__sub">
+          Open an invoice in Gmail. This checks the sender's signature and puts a Pay button on the
+          message. Proving it starts there and then, and takes minutes, so the proof is usually
+          ready before you are.
+        </p>
       </header>
 
-      <p className="mx-empty">
-        Open an invoice in Gmail. This checks the sender's signature and puts a Pay button on the
-        message. Proving it starts there and then, and takes minutes, so the proof is usually ready
-        before you are.
-      </p>
+      <div className="mx-sections">
+        {error && <p className="mx-line mx-line--danger">{error}</p>}
 
-      {error && <p className="mx-empty">{error}</p>}
+        {status && !status.ready && (
+          <p className="mx-line mx-line--warn">
+            {EXPLAIN[status.failure ?? ""] ?? status.detail ?? "Cannot read the Gmail tab."}
+          </p>
+        )}
 
-      {status && !status.ready && (
-        <p className="mx-empty">
-          {EXPLAIN[status.failure ?? ""] ?? status.detail ?? "Cannot read the Gmail tab."}
-        </p>
-      )}
+        {status?.ready && (
+          <p className="mx-line mx-line--ok">
+            Reading {status.messages === 1 ? "1 message" : `${status.messages} messages`} in the
+            open tab. No mailbox scan, and no OAuth: it borrows the session of the Gmail tab you
+            already have open.
+          </p>
+        )}
 
-      {status?.ready && (
-        <p className="mx-empty">
-          Reading {status.messages === 1 ? "1 message" : `${status.messages} messages`} in the open
-          tab. No mailbox scan, and no OAuth: it borrows the session of the Gmail tab you already
-          have open.
-        </p>
-      )}
+        <Proving jobs={jobs} entries={entries} />
 
-      <Proving jobs={jobs} entries={entries} />
-
-      <Journal
-        entries={entries}
-        onReload={loadJournal}
-        onClear={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
-      />
+        <Journal
+          entries={entries}
+          onReload={loadJournal}
+          onClear={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
+        />
+      </div>
     </div>
   )
 }

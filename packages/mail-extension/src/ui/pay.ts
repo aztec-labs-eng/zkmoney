@@ -52,6 +52,11 @@ async function main(): Promise<void> {
     el("sub").textContent = `Verified: ${verdict.payeeDomain} signed this invoice.`
 
     const rows = el("rows")
+    // The figure and where it was read leads, because the two together are what a payer checks
+    // against the document in front of them. `#title` carries the amount as well, and a reader
+    // comparing a total against an invoice should not have to take it out of a heading.
+    add(rows, "Amount", `${verdict.amount.currency} ${verdict.amount.value}`)
+    add(rows, "Read from", SOURCE[verdict.amount.source])
     add(rows, "Payee", verdict.payeeDomain ?? "")
     if (verdict.reference) add(rows, "Reference", verdict.reference)
     // The destination as the invoice printed it. A UK invoice names the pair and no IBAN, which is
@@ -80,6 +85,17 @@ async function main(): Promise<void> {
 }
 
 const detail = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/**
+ * Where a figure was read.
+ *
+ * A total lifted out of an attachment and one decoded from the body are the same number and not the
+ * same claim, and the reader is the one holding the document that settles it.
+ */
+const SOURCE: Record<"text" | "pdf", string> = {
+  text: "the message body",
+  pdf: "the attached PDF",
+}
 
 /**
  * The prove step.

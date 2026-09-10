@@ -1,61 +1,65 @@
 /* Digest styling. Restrained on purpose: the only things allowed to shout are the ones that carry
-   risk, which are the caution badges, the new-payee section, and the debit figure. */
+   risk, which are the caution badges, the new-payee section, and the debit figure.
+
+   Palette mirrored from the web design system, which is the source of truth:
+   packages/design-system/src/styles/styles.css. Its accents are tuned for a near-black ground, so
+   the light values here are those hues darkened enough to carry text on white. */
 
 :root {
-  --mx-bg: #f6f6f8;
+  --mx-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);
+  --mx-bg: #f7f7fa;
   --mx-surface: #ffffff;
   --mx-sunken: #f1f1f5;
-  --mx-border: #e2e2e8;
+  --mx-border: #e3e3ea;
   --mx-border-strong: #c6c6d0;
   --mx-text: #17171c;
   --mx-muted: #5c5c68;
-  --mx-accent: #2c53c8;
+  --mx-accent: #7a1fd0;
   --mx-accent-text: #ffffff;
-  --mx-ok: #146c43;
+  --mx-ok: #0f7a45;
   --mx-ok-bg: #e7f4ec;
-  --mx-warn: #8a4b00;
-  --mx-warn-bg: #fdf1dd;
+  --mx-warn: #8a6300;
+  --mx-warn-bg: #fdf4e0;
   --mx-warn-border: #e8c48a;
-  --mx-danger: #9c1f1f;
-  --mx-danger-bg: #fbe6e6;
-  --mx-danger-border: #e8a3a3;
+  --mx-danger: #c02744;
+  --mx-danger-bg: #fbe7ea;
+  --mx-danger-border: #eda6b1;
   --mx-unknown: #4b4b57;
   --mx-unknown-bg: #ececf1;
-  --mx-new: #5b34a8;
-  --mx-new-bg: #f2ecfd;
-  --mx-new-border: #cdb8f2;
-  --mx-radius: 10px;
+  --mx-new: #7a1fd0;
+  --mx-new-bg: #f4ecfd;
+  --mx-new-border: #d6b8f2;
+  --mx-radius: 12px;
   --mx-shadow: 0 1px 2px rgba(18, 18, 30, 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --mx-bg: #101014;
+    --mx-bg: #0b0b0d;
     --mx-surface: #17171d;
-    --mx-sunken: #1d1d24;
-    --mx-border: #2a2a33;
+    --mx-sunken: #1e1e25;
+    --mx-border: #2b2b34;
     --mx-border-strong: #3c3c48;
-    --mx-text: #f0f0f4;
-    --mx-muted: #a0a0ad;
-    --mx-accent: #6d8cf5;
-    --mx-accent-text: #0d1020;
-    --mx-ok: #4ed08a;
-    --mx-ok-bg: #12241a;
-    --mx-warn: #f0b45c;
-    --mx-warn-bg: #2a1e0c;
-    --mx-warn-border: #6a4c17;
-    --mx-danger: #ff8f8f;
-    --mx-danger-bg: #2c1213;
-    --mx-danger-border: #6d2a2a;
+    --mx-text: #fdfdfd;
+    --mx-muted: #a3a3b2;
+    --mx-accent: #ad33ff;
+    --mx-accent-text: #ffffff;
+    --mx-ok: #56e79d;
+    --mx-ok-bg: #14291f;
+    --mx-warn: #eed04e;
+    --mx-warn-bg: #2a2410;
+    --mx-warn-border: #6a5a17;
+    --mx-danger: #fe708b;
+    --mx-danger-bg: #2d151b;
+    --mx-danger-border: #6d2a38;
     --mx-unknown: #b3b3c0;
     --mx-unknown-bg: #23232b;
-    --mx-new: #b79cf5;
-    --mx-new-bg: #1e1730;
-    --mx-new-border: #47356e;
-    --mx-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --mx-new: #ad33ff;
+    --mx-new-bg: #1d1030;
+    --mx-new-border: #47276e;
+    --mx-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   }
 }
-
 .mx-digest {
   display: flex;
   flex-direction: column;
@@ -127,6 +131,30 @@
   padding: 48px 20px;
   color: var(--mx-muted);
   text-align: center;
+}
+
+/* A status line about the tab, not an empty state. One rail per kind, so the three read apart at a
+   glance rather than by their wording. */
+
+.mx-line {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: var(--mx-radius);
+  border-left: 3px solid currentColor;
+  background: var(--mx-sunken);
+  font-size: 13px;
+}
+.mx-line--ok {
+  color: var(--mx-ok);
+  background: var(--mx-ok-bg);
+}
+.mx-line--warn {
+  color: var(--mx-warn);
+  background: var(--mx-warn-bg);
+}
+.mx-line--danger {
+  color: var(--mx-danger);
+  background: var(--mx-danger-bg);
 }
 
 /* Sections */
@@ -426,10 +454,10 @@
 .mx-pay__button {
   display: block;
   width: 100%;
-  padding: 12px 16px;
+  padding: 13px 16px;
   border: 0;
-  border-radius: 8px;
-  background: var(--mx-accent);
+  border-radius: 999px;
+  background: var(--mx-brand);
   color: var(--mx-accent-text);
   font: inherit;
   font-size: 15px;
@@ -440,8 +468,9 @@
   filter: brightness(1.08);
 }
 .mx-pay__button:disabled {
-  background: var(--mx-border-strong);
-  color: var(--mx-surface);
+  background: none;
+  background-color: var(--mx-sunken);
+  color: var(--mx-muted);
   cursor: default;
 }
 .mx-pay__blocked {
