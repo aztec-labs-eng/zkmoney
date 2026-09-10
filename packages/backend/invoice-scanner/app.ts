@@ -291,6 +291,7 @@ export async function createApp(
       store: invoices,
       query: config.scan.query,
       gate,
+      mail,
       scanner: createMailboxScanner({
         reader: gmail,
         mail,

@@ -3,15 +3,18 @@ import express, { type Request } from "express"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 
 import type { MailboxScanner } from "../src/mailCore.js"
+import type { MailCoreOps } from "../src/scan/index.js"
 import { PgInvoiceStore } from "../src/store/PgInvoiceStore.js"
 import { CREDENTIAL_HEADERS, type TenantCredentialVerifier } from "../src/routes/gate.js"
 import {
   DIGEST_PREIMAGE,
+  INGEST_PREIMAGE,
   MARK_PAID_PREIMAGE,
   SCAN_PREIMAGE,
   createInvoiceRouter,
 } from "../src/routes/invoiceRouter.js"
 import { MAILBOX, TENANT, scanned, testPool, truncateAll, withServer } from "./fixtures.js"
+import { fakeMail } from "./harness/scan.js"
 
 const pool = testPool()
 const store = new PgInvoiceStore(pool)
@@ -35,7 +38,14 @@ class StubVerifier implements TenantCredentialVerifier {
 const credential = (subject: string, preimage: string) =>
   `${subject} ${createHash("sha256").update(preimage).digest("hex")}`
 
-function appWith(over: { verifiers?: TenantCredentialVerifier[]; scanner?: MailboxScanner } = {}) {
+function appWith(
+  over: {
+    verifiers?: TenantCredentialVerifier[]
+    scanner?: MailboxScanner
+    mail?: MailCoreOps
+    testMode?: boolean
+  } = {},
+) {
   const app = express()
   app.use(express.json())
   app.use(
@@ -43,8 +53,13 @@ function appWith(over: { verifiers?: TenantCredentialVerifier[]; scanner?: Mailb
     createInvoiceRouter({
       store,
       query: SCAN_QUERY,
-      gate: { testMode: false, verifiers: over.verifiers ?? [new StubVerifier()], tenants: store },
+      gate: {
+        testMode: over.testMode ?? false,
+        verifiers: over.verifiers ?? [new StubVerifier()],
+        tenants: store,
+      },
       scanner: over.scanner,
+      mail: over.mail,
     }),
   )
   return app
@@ -101,6 +116,87 @@ describe("the gate", () => {
         headers: { [HEADER]: credential("ghost", DIGEST_PREIMAGE("ghost")) },
       })
       expect(res.status).toBe(404)
+    })
+  })
+})
+
+describe("POST /invoices", () => {
+  const RAW = Buffer.from("Subject: Invoice 42\r\n\r\nTotal 760.80 GBP\r\n").toString("base64")
+  const post = (base: string, body: unknown, header?: string) =>
+    fetch(`${base}/tenants/${TENANT}/invoices`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(header ? { [HEADER]: header } : {}),
+      },
+      body: JSON.stringify(body),
+    })
+  const ingest = (base: string, body: { messageId: string; raw: string; threadId?: string }) =>
+    post(base, body, credential(TENANT, INGEST_PREIMAGE(TENANT, body.messageId)))
+
+  it("answers 503 when no mail reader is configured", async () => {
+    await withServer(appWith(), async (base) => {
+      const res = await ingest(base, { messageId: "m-1", raw: RAW })
+      expect(res.status).toBe(503)
+    })
+  })
+
+  it("files a posted message the way the scanner files a fetched one", async () => {
+    await withServer(appWith({ mail: fakeMail() }), async (base) => {
+      const res = await ingest(base, { messageId: "m-1", threadId: "t-1", raw: RAW })
+      expect(res.status).toBe(201)
+      const body = (await res.json()) as { inserted: boolean; invoice: { messageId: string } }
+      expect(body.inserted).toBe(true)
+      expect(body.invoice.messageId).toBe("m-1")
+
+      const row = await store.invoice(TENANT, "m-1")
+      expect(row?.gmailThreadId).toBe("t-1")
+      expect(row?.parsed?.value).toBe("760.80")
+      expect(row?.verification.status).toBe("pass")
+    })
+  })
+
+  it("refreshes the findings of a message already on file, and says so", async () => {
+    await withServer(appWith({ mail: fakeMail() }), async (base) => {
+      expect((await ingest(base, { messageId: "m-1", raw: RAW })).status).toBe(201)
+      const again = await ingest(base, { messageId: "m-1", raw: RAW })
+      expect(again.status).toBe(200)
+      expect(((await again.json()) as { inserted: boolean }).inserted).toBe(false)
+    })
+  })
+
+  it("refuses a message that is not an invoice, naming the verdict it did reach", async () => {
+    await withServer(appWith({ mail: fakeMail({ extract: () => null }) }), async (base) => {
+      const res = await ingest(base, { messageId: "m-1", raw: RAW })
+      expect(res.status).toBe(422)
+      expect(await res.json()).toMatchObject({ error: "message is not an invoice", dkim: "pass" })
+      expect(await store.invoice(TENANT, "m-1")).toBeNull()
+    })
+  })
+
+  it("refuses bytes that are not base64 rather than filing a different message", async () => {
+    await withServer(appWith({ mail: fakeMail() }), async (base) => {
+      const res = await ingest(base, { messageId: "m-1", raw: "not*base64*" })
+      expect(res.status).toBe(400)
+    })
+  })
+
+  it("binds the credential to the one message being filed", async () => {
+    await withServer(appWith({ mail: fakeMail() }), async (base) => {
+      const res = await post(
+        base,
+        { messageId: "m-1", raw: RAW },
+        credential(TENANT, INGEST_PREIMAGE(TENANT, "m-2")),
+      )
+      expect(res.status).toBe(401)
+    })
+  })
+
+  /** The extension has no credential. In test mode the tenant row is all the gate asks for. */
+  it("takes an uncredentialed post in test mode", async () => {
+    await withServer(appWith({ mail: fakeMail(), testMode: true }), async (base) => {
+      const res = await post(base, { messageId: "m-1", raw: RAW })
+      expect(res.status).toBe(201)
     })
   })
 })
