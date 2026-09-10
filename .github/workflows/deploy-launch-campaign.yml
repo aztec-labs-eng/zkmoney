@@ -35,9 +35,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+# No workflow-level group: cancel-in-progress would kill a deploy mid-flight, and each layer
+# carries its own per-target mutex that a manual dispatch shares.
 
 jobs:
   backend:

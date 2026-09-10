@@ -39,6 +39,12 @@ jobs:
       name: launch-campaign-${{ inputs.target == 'prod' && 'production' || 'staging' }}
       url: ${{ steps.publish.outputs.site_url }}
     runs-on: ubuntu-latest
+    # The layer's own mutex, shared by every caller: the CD push and a manual dispatch would
+    # otherwise run this concurrently against one target. Never cancel-in-progress — a killed run
+    # leaves the bundle half-written to the bucket.
+    concurrency:
+      group: campaign-frontend-${{ inputs.target }}
+      cancel-in-progress: false
     env:
       TARGET_ENV: ${{ inputs.target }}
     steps:
