@@ -221,12 +221,27 @@ export async function resolveBeneficiary(
       functionName: fn,
       args: args as never,
     })
+  return chooseBeneficiary(read, preferred, source)
+}
+
+export async function chooseBeneficiary(
+  read: (fn: "beneficiaries" | "nextBeneficiaryId", args?: readonly [bigint]) => Promise<unknown>,
+  preferred: number,
+  controller: Address,
+): Promise<Address> {
   const at = (await read("beneficiaries", [BigInt(preferred)])) as Address
   if (at && at !== zeroAddress) return at
   const next = (await read("nextBeneficiaryId")) as bigint
   if (next > 0n) {
     const newest = (await read("beneficiaries", [next - 1n])) as Address
-    if (newest && newest !== zeroAddress) return newest
+    if (newest && newest !== zeroAddress) {
+      console.warn(
+        `registration fee beneficiary id ${preferred} is not allowlisted on controller ${controller}; ` +
+          `paying the newest allowlisted id ${next - 1n} (${newest}) instead. ` +
+          "The operator must send addBeneficiary(<FPC funder>) as the domain owner.",
+      )
+      return newest
+    }
   }
   throw new Error(
     "the registration controller allowlists no fee beneficiary, so a registration cannot be priced",
