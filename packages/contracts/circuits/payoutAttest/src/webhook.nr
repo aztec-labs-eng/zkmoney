@@ -1,6 +1,6 @@
 //! The webhook Bridge signed, and reading a JSON value out of the bytes its signature covers.
 //!
-//! Bridge signs `"{timestamp}.{body}"` with RSA-SHA256 and delivers the signature on
+//! Bridge signs `"{timestamp}.{body}"` and delivers the signature on
 //! `X-Webhook-Signature: t=…,v0=…`. The whole preimage is opaque here: the timestamp is not split
 //! off and not read, because nothing this circuit proves depends on it. What the signature buys is
 //! that every byte the scan below lands on is a byte Bridge put there.
@@ -20,6 +20,7 @@ mod tests;
 use crate::hash::sealed;
 use crate::SIGNED_MAX_LEN;
 use poseidon::poseidon2::Poseidon2;
+use sha256::sha256_var;
 use zkemail::{dkim::RSAPubkey, KEY_LIMBS_2048};
 
 global QUOTE: u8 = 0x22;
@@ -47,8 +48,12 @@ pub struct SignedEvent {
     pub len: u32,
 }
 
+/// SHA-256 runs twice: Bridge digests the preimage and then signs that digest as if it were the
+/// message, so what RSA covers is 32 bytes rather than the delivery.
 pub fn verify_webhook(witness: WebhookWitness) -> SignedEvent {
-    let _ = witness.pubkey.verify_dkim_signature(witness.signed, witness.signature);
+    let digest = sha256_var(witness.signed.storage(), witness.signed.len() as u64);
+    let signed_digest: BoundedVec<u8, 32> = BoundedVec::from_parts(digest, 32);
+    let _ = witness.pubkey.verify_dkim_signature(signed_digest, witness.signature);
     SignedEvent {
         key_hash: Poseidon2::hash(witness.pubkey.hash(), 2),
         bytes: sealed(witness.signed),

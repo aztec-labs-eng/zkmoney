@@ -15,6 +15,8 @@ import type { AddressInfo } from "node:net"
 
 import express, { type Express } from "express"
 
+import { webhookDigest, webhookPreimage } from "../../src/pay/payout.js"
+
 export interface BridgeCall {
   method: string
   path: string
@@ -57,7 +59,7 @@ const depositAddressFor = (id: string): string =>
 function signEvent(key: KeyObject, rawBody: string): string {
   const stamp = String(Date.now())
   const signature = createSign("RSA-SHA256")
-    .update(`${stamp}.${rawBody}`, "utf8")
+    .update(webhookDigest(webhookPreimage(stamp, rawBody)))
     .sign(key)
     .toString("base64")
   return `t=${stamp},v0=${signature}`

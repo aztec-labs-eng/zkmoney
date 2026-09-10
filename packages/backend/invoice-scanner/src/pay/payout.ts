@@ -38,6 +38,9 @@ import type { PayoutDetails } from "./payoutDetails.js"
 export const PAYOUT_RAIL = "sepa"
 export const PAYOUT_CURRENCY = "eur"
 
+/** Bridge's cap on the remittance line this rail carries. ACH's own field stops at 10 characters. */
+export const SEPA_REFERENCE_MAX_LEN = 140
+
 /** Bridge's holder-verification verdicts. Only the first is unattended. */
 export type MatchLevel = "match" | "close_match" | "no_match" | "pending" | "error"
 
@@ -47,6 +50,7 @@ export interface ExternalAccountRequest {
   account_owner_name: string
   account_owner_type: "business"
   business_name: string
+  /** `country` is alpha-3; alpha-2 is refused. Bridge wants the BIC only off the SEPA rail. */
   iban: { account_number: string; country: string; bic?: string }
   address: {
     street_line_1: string
@@ -84,10 +88,16 @@ export interface TransferRequest {
   amount: string
   client_reference_id: string
   source: { payment_rail: string; currency: string }
+  /**
+   * The escrow chooses the funding address when it releases, so no sender can be named up front.
+   * Bridge otherwise demands `source.from_address` on a crypto source rail and refuses the create.
+   */
+  features: { allow_any_from_address: true }
   destination: {
     payment_rail: typeof PAYOUT_RAIL
     currency: typeof PAYOUT_CURRENCY
     external_account_id: string
+    /** The remittance line, under the name this rail gives it. ACH calls it `ach_reference`. */
     sepa_reference?: string
   }
 }
@@ -227,12 +237,15 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
       // webhook. It is what makes "paying this address pays that IBAN" provable rather than asserted.
       client_reference_id: payoutCommitment(intentId, payout.iban.value),
       source: { payment_rail: config.source.chain, currency: config.source.currency },
+      features: { allow_any_from_address: true },
       destination: {
         payment_rail: PAYOUT_RAIL,
         currency: PAYOUT_CURRENCY,
         external_account_id: account.id,
-        // SEPA carries 140 characters of remittance; the reference is the supplier's own.
-        ...(request.reference ? { sepa_reference: request.reference.slice(0, 140) } : {}),
+        // The remittance line the supplier reconciles against, which is their own reference.
+        ...(request.reference
+          ? { sepa_reference: request.reference.slice(0, SEPA_REFERENCE_MAX_LEN) }
+          : {}),
       },
     },
     idempotencyKey("transfer", intentId, account.id, amount),
@@ -278,8 +291,22 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
 /** How long a webhook may sit before it is a replay rather than a delivery. */
 export const WEBHOOK_MAX_AGE_SECONDS = 600
 
-/** Bridge signs `"{timestamp}.{body}"` with RSA-SHA256 and sends it in this header. */
+/** Bridge's signature header, `t=<ms>,v0=<base64>`. */
 export const WEBHOOK_SIGNATURE_HEADER = "x-webhook-signature"
+
+/**
+ * What Bridge's signature actually covers.
+ *
+ * Bridge hashes `"{timestamp}.{body}"` and then signs that 32-byte digest as if it were the
+ * message, so SHA-256 runs twice and this is the RSA-SHA256 preimage. Feeding the joined string
+ * straight to an RSA-SHA256 verifier fails against every real delivery.
+ */
+export function webhookDigest(signed: string): Buffer {
+  return createHash("sha256").update(signed, "utf8").digest()
+}
+
+/** The bytes Bridge hashes, and the circuit's `WebhookWitness.signed`. */
+export const webhookPreimage = (stamp: string, rawBody: string): string => `${stamp}.${rawBody}`
 
 /**
  * True only for a signature this webhook's public key made over these exact bytes, recently. The
@@ -306,7 +333,7 @@ export function verifyWebhook(args: {
 
   try {
     return createVerify("RSA-SHA256")
-      .update(`${stamp}.${args.rawBody}`, "utf8")
+      .update(webhookDigest(webhookPreimage(stamp, args.rawBody)))
       .verify(args.publicKey, Buffer.from(signature, "base64"))
   } catch {
     return false

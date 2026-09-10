@@ -13,6 +13,8 @@ import {
   preparePayout,
   PayoutRefused,
   verifyWebhook,
+  webhookDigest,
+  webhookPreimage,
   WEBHOOK_MAX_AGE_SECONDS,
   type BridgeApi,
   type ExternalAccount,
@@ -269,7 +271,7 @@ describe("webhook signatures", () => {
 
   const sign = (stamp: number, payload: string) =>
     `t=${stamp},v0=${createSign("RSA-SHA256")
-      .update(`${stamp}.${payload}`, "utf8")
+      .update(webhookDigest(webhookPreimage(String(stamp), payload)))
       .sign(privateKey, "base64")}`
 
   it("accepts a fresh signature over the exact bytes", () => {
@@ -301,7 +303,7 @@ describe("webhook signatures", () => {
   it("rejects a signature from another key, a malformed header and no header", () => {
     const other = generateKeyPairSync("rsa", { modulusLength: 2048 })
     const foreign = `t=${now},v0=${createSign("RSA-SHA256")
-      .update(`${now}.${body}`, "utf8")
+      .update(webhookDigest(webhookPreimage(String(now), body)))
       .sign(other.privateKey, "base64")}`
 
     expect(verifyWebhook({ rawBody: body, header: foreign, publicKey: pem, nowSeconds: now })).toBe(
