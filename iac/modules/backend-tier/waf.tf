@@ -21,7 +21,7 @@ module "waf_cloudfront" {
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
 
-  log_retention_days = 30
+  log_retention_days = var.backend_waf_log_retention_days
   redacted_headers = [
     "authorization",
     "cookie",
