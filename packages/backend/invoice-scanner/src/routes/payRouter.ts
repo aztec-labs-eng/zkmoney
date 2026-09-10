@@ -47,6 +47,8 @@ import {
   type ClaimRecord,
   type ClaimReplyDraft,
   type DepositInstruction,
+  accountLabel,
+  destinationOf,
   type PayoutConfig,
   type PayoutDestination,
   type PayoutFallback,
@@ -449,7 +451,7 @@ export function createPayRouter(deps: PayRouterDeps): Router {
             deps.payout!.remember({
               transferId: deposit.transferId,
               intentId: intent.id,
-              destination: { iban: bank.details.iban.value },
+              destination: destinationOf(bank.details),
               amount: amount.value,
             }),
           )
@@ -541,9 +543,11 @@ async function bankDestination(deps: PayoutDeps, tenantId: string, row: InvoiceR
   const details = completePayout(hints, fallback)
   // Not enough on file to open an account: the wallet route still works, so this is not an error.
   if (!details) return null
+  // The supplier record keeps IBANs, so only an IBAN can have changed against it.
+  const account = accountLabel(details)
   const changed =
-    knownIbans.length > 0 && !knownIbans.includes(details.iban.value)
-      ? { from: knownIbans, to: details.iban.value }
+    knownIbans.length > 0 && !knownIbans.includes(account)
+      ? { from: knownIbans, to: account }
       : null
   return { details, changed }
 }

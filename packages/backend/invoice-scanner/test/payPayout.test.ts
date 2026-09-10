@@ -18,10 +18,12 @@ import {
   WEBHOOK_MAX_AGE_SECONDS,
   type BridgeApi,
   type ExternalAccount,
+  type ExternalAccountRequest,
   type MatchLevel,
   type PayoutConfig,
   type PayoutDetails,
   type Transfer,
+  type TransferRequest,
 } from "../src/pay/index.js"
 
 const IBAN = "IE04MODR99035512826162"
@@ -74,8 +76,8 @@ function fakeBridge(
   } = {},
 ) {
   const calls = {
-    accounts: [] as { body: unknown; key: string }[],
-    transfers: [] as { body: unknown; key: string }[],
+    accounts: [] as { body: ExternalAccountRequest; key: string }[],
+    transfers: [] as { body: TransferRequest; key: string }[],
     reads: [] as string[],
   }
   const api: BridgeApi = {
@@ -183,7 +185,7 @@ describe("preparing a payout", () => {
       currency: "usdc",
       amount: "287.85",
       toAddress: "0xbridge",
-      payout: { externalAccountId: ACCOUNT_ID, iban: IBAN, matchLevel: "match" },
+      payout: { externalAccountId: ACCOUNT_ID, account: IBAN, matchLevel: "match" },
     })
     expect(bridge.calls.accounts[0]?.body).toMatchObject({
       account_type: "iban",
@@ -219,9 +221,55 @@ describe("preparing a payout", () => {
     expect(first.calls.accounts[0]?.key).not.toBe(first.calls.transfers[0]?.key)
   })
 
+  // A British invoice prints an account number and a sort code and never an IBAN.
+  it("files a UK pair on Faster Payments, in the shape Bridge takes", async () => {
+    const bridge = fakeBridge()
+    const ukAccount = { accountNumber: "12345678", sortCode: "20-00-00" }
+    const instruction = await preparePayout(
+      request({
+        bridge: bridge.api,
+        currency: "GBP",
+        details: { ...details(), iban: undefined, ukAccount },
+      }),
+    )
+
+    expect(instruction.payout.account).toBe("12345678/20-00-00")
+    expect(bridge.calls.accounts[0]?.body).toMatchObject({
+      account_type: "gb",
+      currency: "gbp",
+      // Bridge takes six digits; the invoice prints it hyphenated and the hash keeps that form.
+      account: { account_number: "12345678", sort_code: "200000" },
+    })
+    expect(bridge.calls.transfers[0]!.body).toMatchObject({
+      client_reference_id: payoutCommitment("intent-figma", { ukAccount }),
+      destination: { payment_rail: "faster_payments", currency: "gbp" },
+    })
+  })
+
+  /** Bridge's transfer has no remittance field for this rail, so a reference is dropped, not faked. */
+  it("carries no remittance line on a rail that has none", async () => {
+    const bridge = fakeBridge()
+    await preparePayout(
+      request({
+        bridge: bridge.api,
+        currency: "GBP",
+        reference: "INV-20021",
+        details: {
+          ...details(),
+          iban: undefined,
+          ukAccount: { accountNumber: "12345678", sortCode: "20-00-00" },
+        },
+      }),
+    )
+    expect(bridge.calls.transfers[0]!.body).toMatchObject({
+      destination: { payment_rail: "faster_payments" },
+    })
+    expect(bridge.calls.transfers[0]!.body.destination).not.toHaveProperty("sepa_reference")
+  })
+
   it("refuses a currency SEPA would have to convert", async () => {
     await expect(preparePayout(request({ currency: "USD" }))).rejects.toThrow(
-      /not payable over SEPA/,
+      /not payable on its rail/,
     )
   })
 

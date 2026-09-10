@@ -100,7 +100,9 @@ export interface PayoutAddress {
 
 /** Where a payout goes, who it is addressed to, and where they are. Everything a provider files. */
 export interface PayoutDetails {
-  iban: Iban
+  /** Exactly one of these. Which one it is decides the rail, and the rail decides the currency. */
+  iban?: Iban
+  ukAccount?: UkAccount
   /** The account holder. A provider verifies the real owner against this, so a wrong one refuses. */
   accountName: string
   address: PayoutAddress
@@ -128,8 +130,9 @@ export interface PayoutFallback {
  * The hints plus whatever the supplier record fills in. The destination is never taken from the
  * fallback: it comes from the signed invoice or the payout does not happen.
  *
- * IBAN only, because this fills a provider's account object and that rail takes an IBAN. A body
- * that named a UK account and no IBAN belongs on Faster Payments, which is a different filing.
+ * The IBAN wins when a body printed both, which is the rail's own preference and the one
+ * `invoice_destination::finalize` makes in circuit. A body that named only a UK pair is filed for
+ * Faster Payments, and one that named neither is not payable.
  */
 export function completePayout(
   hints: PayoutHints,
@@ -137,12 +140,22 @@ export function completePayout(
 ): PayoutDetails | null {
   const accountName = hints.accountName ?? fallback.accountName
   const address = { ...fallback.address, ...hints.address }
-  const iban = hints.iban
-  if (!iban || !accountName || !address.streetLine1 || !address.city || !address.postalCode) {
+  const destination = hints.iban
+    ? { iban: hints.iban }
+    : hints.ukAccount
+    ? { ukAccount: hints.ukAccount }
+    : null
+  if (
+    !destination ||
+    !accountName ||
+    !address.streetLine1 ||
+    !address.city ||
+    !address.postalCode
+  ) {
     return null
   }
   return {
-    iban,
+    ...destination,
     accountName,
     address: {
       streetLine1: address.streetLine1,
@@ -150,8 +163,9 @@ export function completePayout(
       city: address.city,
       ...(address.state ? { state: address.state } : {}),
       postalCode: address.postalCode,
-      // An account is registered in the country its IBAN belongs to unless a record says otherwise.
-      country: address.country ?? iban.countryAlpha3,
+      // An account is registered where its number belongs unless a record says otherwise. A UK pair
+      // carries no country of its own, so only a record can say.
+      country: address.country ?? hints.iban?.countryAlpha3 ?? "GBR",
     },
   }
 }
