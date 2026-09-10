@@ -55,13 +55,61 @@ const sipas = new SIPASyncer({
   ).map(EthAddress.fromString),
 })
 const operations = new L1OperationSyncer(common)
+let settlement
+let sanctions
+if (config.settlement) {
+  const { DepositRelayer } = await fromRuntime("@oxide/oxide-relayer/deposits/deposit_relayer.js")
+  const { createRelayerL1Client } = await fromRuntime("@oxide/oxide-relayer/relayer_submission.js")
+  const { ChainlinkPriceOracle } = await fromRuntime("@atlatl/atlatl-js/chainlink_price_oracle.js")
+  const { createRelayerL1TxUtils } = await fromRuntime("@atlatl/atlatl-js/relayer_l1_tx_utils.js")
+  const { OfacSdnList } = await fromRuntime("@oxide/watcher-lib/sanctions")
+  const { privateKeyToAccount } = await fromRuntime("viem/accounts")
+  const { foundry } = await fromRuntime("viem/chains")
+  // Anvil account 3, separate from the fixture deployer and sequencer nonce spaces.
+  const signer = privateKeyToAccount(
+    "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6",
+  )
+  const client = createRelayerL1Client(config.l1Url, undefined, signer, foundry)
+  sanctions = await OfacSdnList.start(
+    "data:application/xml," +
+      encodeURIComponent(
+        "<sdnList><sdnEntry><idList><id><idType>Digital Currency Address - ETH</idType><idNumber>0x000000000000000000000000000000000000dead</idNumber></id></idList></sdnEntry></sdnList>",
+      ),
+  )
+  settlement = await DepositRelayer.create({
+    ...common,
+    publicClient,
+    registry,
+    accountMetadataRegistry: EthAddress.fromString(config.metadataRegistry),
+    sipaFactory: EthAddress.fromString(config.factory),
+    pool: EthAddress.fromString(config.pool),
+    portal: EthAddress.fromString(config.portal),
+    rollupVersion: BigInt(config.rollupVersion),
+    chainId: BigInt(config.chainId),
+    resolverScope: "all",
+    resolverAllowlist: [],
+    depositSubsidyManager: EthAddress.fromString(config.settlement.depositSubsidyManager),
+    depositSubmission: { minProfit: 0n, retryBackoffMs: 100, batchSize: 1 },
+    priceOracle: new ChainlinkPriceOracle(publicClient, { chainId: BigInt(config.chainId) }),
+    allowUnprofitable: false,
+    sanctionsList: sanctions,
+    l1TxUtils: createRelayerL1TxUtils(client, {
+      checkIntervalMs: 100,
+      // This local chain has a near-zero base fee. Keep the normal profitability check;
+      // don't spend a production priority-fee floor that exceeds the SIPA's reward.
+      maxGwei: 0.01,
+      minimumPriorityFeePerGas: 0,
+    }),
+  })
+}
 let stopped = false
 process.on("SIGTERM", () => {
   stopped = true
 })
 try {
   while (!stopped) {
-    await sipas.runOnce()
+    if (settlement) await settlement.runOnce()
+    else await sipas.runOnce()
     await operations.runOnce()
     const known = await store.listKnownSIPAs()
     const pending = await store.listPendingL1Operations()
@@ -83,5 +131,9 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
 } finally {
+  sanctions?.stop()
   await store.close()
 }
+// The relayer's crypto/runtime imports can retain native worker handles. All durable state
+// is closed above; this process is the test-owned worker's entrypoint, so finish explicitly.
+process.exit(0)

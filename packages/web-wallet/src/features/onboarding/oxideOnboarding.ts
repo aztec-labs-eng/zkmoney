@@ -12,9 +12,8 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import { Fr } from "@aztec/aztec.js/fields"
-import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
+import { toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
-import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
@@ -24,6 +23,7 @@ import {
   createOxideL1Reader,
   createRegistrationSipaDeriver,
   deriveBootstrapKey,
+  metadataMigrationBinding,
   pubkeyToR1KeyArg,
   resolveOxideAccountFactory,
   resolveRecoveredMsk,
@@ -651,22 +651,11 @@ export async function buildOxideAccountBinding(
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
   nameHash: Hex,
 ): Promise<OxideAccountBinding> {
-  const bootstrap = deriveBootstrapKey(keys.secretKey)
-  const bootstrapPub = toBytes(bootstrap.publicKey) // 0x04 || x || y
-  const bindingSig = await bootstrap.sign({
-    hash: keccak256(
-      concatHex([
-        toHex(new TextEncoder().encode(L2_BINDING_MESSAGE_PREFIX)),
-        keys.account.getAddress().toString() as Hex,
-      ]),
-    ),
-  })
-  return {
-    nameHash: toBytes(nameHash),
-    bootstrapPubKeyX: bootstrapPub.slice(1, 33),
-    bootstrapPubKeyY: bootstrapPub.slice(33, 65),
-    bindingSig: toBytes(bindingSig).slice(0, 64),
-  }
+  return metadataMigrationBinding(
+    keys.secretKey,
+    keys.account.getAddress().toString() as Hex,
+    nameHash,
+  )
 }
 
 /**

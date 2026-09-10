@@ -36,6 +36,13 @@ vi.mock("../src/features/migration/probeAccountResiduals", () => ({
   probeAccountResiduals: h.probe,
   reconcilePendingPaylinks: h.reconcile,
 }))
+vi.mock("../src/features/migration/createWebMetadataMigration", () => ({
+  createWebMetadataMigration: vi.fn(),
+  webMetadataMigrationKey: () => "migration-test",
+}))
+vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
+  webStorage: { getItem: async () => null },
+}))
 vi.mock("../src/features/migration/runIntraRollupMigration", () => ({
   runIntraRollupMigration: vi.fn(),
 }))

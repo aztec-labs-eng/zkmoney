@@ -49,6 +49,57 @@ const deriveFor = (expected: Fr, address: string) => async (candidate: Fr) =>
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+describe("metadata consent challenge", () => {
+  it("passes the exact digest to the active credential without PRF or another signing prefix", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = phone()
+      const created = await service.createPasskey("@alice")
+      await record(service, created, "0xabc")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      const challenge = `0x${"42".repeat(32)}` as const
+      const result = await service.signMetadataChallenge(challenge)
+      const request = ceremony.assertRequests.at(-1)!
+      expect(Buffer.from(request.challenge).toString("hex")).toBe(challenge.slice(2))
+      expect(request.credentialIds).toEqual([created.credentialId])
+      expect(request.prfFirstSalt).toBeUndefined()
+      expect(result.webauthn.clientDataJSON.slice(result.webauthn.challengeIndex)).toMatch(
+        /^"challenge"/,
+      )
+      expect(result.webauthn.clientDataJSON.slice(result.webauthn.typeIndex)).toMatch(/^"type"/)
+    } finally {
+      restore()
+    }
+  })
+
+  it("discards consent when the account changes during the passkey prompt", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony } = phone()
+      const created = await service.createPasskey("@alice")
+      await record(service, created, "0xabc")
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      const assert = ceremony.assert.bind(ceremony)
+      vi.spyOn(ceremony, "assert").mockImplementation(async (request) => {
+        const result = await assert(request)
+        setActiveStorageId("another-account")
+        return result
+      })
+      await expect(service.signMetadataChallenge(`0x${"42".repeat(32)}`)).rejects.toMatchObject({
+        name: "SessionChangedError",
+      })
+    } finally {
+      restore()
+    }
+  })
+})
+
 /** `refuse` names the keys this store rejects writes for; everything else behaves normally. */
 const stubLocalStorage = (refuse: () => readonly string[] = () => []) => {
   const map = new Map<string, string>()

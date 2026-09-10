@@ -174,6 +174,63 @@ afterEach(() => {
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
 describe("ObsidionWallet — local-pipeline cancel", () => {
+  it.each([false, true])(
+    "persists before RPC and closes the cancel/park window (resumed=%s)",
+    async (resumed) => {
+      const { wallet, stubNode, proveTxDeferreds, txHash } = buildStubWallet()
+      const from = await AztecAddress.random()
+      const payload = new ExecutionPayload([], [], [], [])
+      const durable = deferred<void>()
+      const entered = deferred<void>()
+      const beforeSubmit = vi.fn(async (hash: string) => {
+        expect(hash).toBe(txHash)
+        expect(stubNode.sendTx).not.toHaveBeenCalled()
+        entered.resolve()
+        await durable.promise
+      })
+      if (resumed) {
+        const first = wallet.sendTx(payload, { from, wait: NO_WAIT })
+        await settleUntil(() => proveTxDeferreds.length === 1)
+        wallet.suspendCurrentProve({ inputFingerprint: "migration-test" })
+        await first
+        proveTxDeferreds[0]!.resolve(undefined)
+      }
+      const pending = wallet.sendTx(payload, { from, wait: NO_WAIT, beforeSubmit })
+      if (!resumed) {
+        await settleUntil(() => proveTxDeferreds.length === 1)
+        proveTxDeferreds[0]!.resolve(undefined)
+      }
+      await entered.promise
+      expect(wallet.requestLocalCancel().phase).toBe("too-late")
+      if (!resumed)
+        expect(wallet.suspendCurrentProve({ inputFingerprint: "migration-test" }).phase).toBe(
+          "too-late",
+        )
+      expect(stubNode.sendTx).not.toHaveBeenCalled()
+      durable.resolve()
+      await pending
+      expect(beforeSubmit).toHaveBeenCalledTimes(1)
+      expect(stubNode.sendTx).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it("does not submit when durable pre-submission persistence fails", async () => {
+    const { wallet, stubNode, proveTxDeferreds } = buildStubWallet()
+    const pending = wallet.sendTx(new ExecutionPayload([], [], [], []), {
+      from: await AztecAddress.random(),
+      wait: NO_WAIT,
+      beforeSubmit: async () => {
+        throw new Error("storage full")
+      },
+    })
+    const failed = expect(pending).rejects.toThrow("storage full")
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+    await failed
+    expect(stubNode.sendTx).not.toHaveBeenCalled()
+    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
+  })
+
   it("happy path: sendTx with no cancel completes normally and persists the record", async () => {
     const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
@@ -418,7 +475,10 @@ describe("ObsidionWallet — suspend / resume parked-prove", () => {
     const fingerprint = ObsidionWallet.computeInputFingerprint(sampleInputs())
 
     // Tap 1: start + suspend → a ready parked prove with a registered suspended context.
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any) as Promise<any>
+    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
+      from,
+      wait: NO_WAIT,
+    } as any) as Promise<any>
     await settleUntil(() => proveTxDeferreds.length >= 1)
     wallet.suspendCurrentProve({ inputFingerprint: fingerprint })
     await p1
@@ -443,8 +503,14 @@ describe("ObsidionWallet — suspend / resume parked-prove", () => {
     expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
 
     // Confirm: a fresh send registers a scope cleanly (no stranded context).
-    ;(wallet as any).getChainInfo = vi.fn(async () => ({ chainId: new Fr(31337), version: new Fr(1) }))
-    const p3 = wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any) as Promise<any>
+    ;(wallet as any).getChainInfo = vi.fn(async () => ({
+      chainId: new Fr(31337),
+      version: new Fr(1),
+    }))
+    const p3 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
+      from,
+      wait: NO_WAIT,
+    } as any) as Promise<any>
     await settleUntil(() => proveTxDeferreds.length >= 2)
     proveTxDeferreds[1]!.resolve(undefined)
     await expect(p3).resolves.toBeDefined()

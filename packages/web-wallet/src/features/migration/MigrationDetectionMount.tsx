@@ -12,7 +12,7 @@ import { Modal } from "../../ui/Modal"
  * returns next boot until they are migrated. Detection failures are swallowed: this must never
  * break the wallet's boot. Migrate runs `IntraRollupMigrationService` for a private-balance residual.
  */
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   checkSpentViaPaylinkService,
@@ -20,6 +20,9 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
+  metadataMigrationPhaseLabel,
+  runMetadataMigration,
+  type MetadataMigrationRecord,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { IntraRollupMigrationError, PaylinkService } from "@obsidion/sdk"
@@ -29,6 +32,9 @@ import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
+import { createWebMetadataMigration, webMetadataMigrationKey } from "./createWebMetadataMigration"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { runUserFlow } from "../provingGate"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 
@@ -57,6 +63,7 @@ export function MigrationDetectionMount() {
   const { tokenService, loadAssets } = useAssetContext()
   const { contractService } = useContractServiceContext()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
+  const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
   const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [dismissed, setDismissed] = useState(false)
@@ -66,6 +73,11 @@ export function MigrationDetectionMount() {
   const [scanRevision, setScanRevision] = useState(0)
   const repointed = useProfileRepoint()
   const [repointDismissed, setRepointDismissed] = useState(false)
+  const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
+  const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
+  const [fundingAddress, setFundingAddress] = useState<string>()
+  const migrationRun = useRef<AbortController>()
+  useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
 
   const checkSpent = useMemo(
     () =>
@@ -110,11 +122,50 @@ export function MigrationDetectionMount() {
       setCurrent(found.current)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
+      setHistoric(found.historic ?? [])
     })().catch((error) => console.warn("[migration] boot probe failed:", error))
     return () => {
       cancelled = true
     }
   }, [obsidionWallet, obsidionAccount])
+
+  useEffect(() => {
+    if (!obsidionWallet || !obsidionAccount || !current || !historic) return
+    let cancelled = false
+    void (async () => {
+      for (const source of [...historic, current]) {
+        const raw = await webStorage.getItem(
+          webMetadataMigrationKey(current, source, obsidionAccount),
+        )
+        if (cancelled) return
+        if (!raw) continue
+        const record = JSON.parse(raw) as MetadataMigrationRecord
+        if (record.phase === "done") continue
+        setResumeSource(source)
+        setMetadataRecord(record)
+        return
+      }
+      if (
+        historic.length === 0 &&
+        current.updateMetadataSIPAImplementation &&
+        tokenService &&
+        contractService
+      ) {
+        const session = await createWebMetadataMigration({
+          wallet: obsidionWallet,
+          account: obsidionAccount,
+          contractService,
+          toTokenService: tokenService,
+          historic: current,
+          current,
+        })
+        if ((await session.service.needsMigration()) && !cancelled) setResumeSource(current)
+      }
+    })().catch((error) => console.warn("[migration] metadata probe failed:", error))
+    return () => {
+      cancelled = true
+    }
+  }, [obsidionWallet, obsidionAccount, current, historic, tokenService, contractService])
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -124,10 +175,12 @@ export function MigrationDetectionMount() {
   }, [obsidionWallet, checkSpent, scanRevision])
 
   const migratable = residuals.find((r) => r.balance > 0n)
+  const source = resumeSource ?? migratable?.tuple
 
   const onMigrate = async () => {
+    if (migrationRun.current) return
     if (
-      !migratable ||
+      !source ||
       !current ||
       !obsidionWallet ||
       !obsidionAccount ||
@@ -136,15 +189,60 @@ export function MigrationDetectionMount() {
     ) {
       return
     }
+    const run = new AbortController()
+    migrationRun.current = run
     setMigrating(true)
     setPhase("migrating")
     try {
+      if (current.updateMetadataSIPAImplementation) {
+        const session = await createWebMetadataMigration({
+          wallet: obsidionWallet,
+          account: obsidionAccount,
+          contractService,
+          toTokenService: tokenService,
+          historic: source,
+          current,
+        })
+        const unsubscribe = session.controller.subscribe(() => {
+          if (run.signal.aborted) return
+          const record = session.controller.getSnapshot()
+          setMetadataRecord(record)
+          if (record) setPhase(metadataMigrationPhaseLabel[record.phase])
+        })
+        try {
+          await session.controller.load()
+          setResumeSource(source)
+          let shownPlan: string | undefined
+          const record = await runUserFlow(() =>
+            runMetadataMigration(session.controller, {
+              signal: run.signal,
+              onProgress: async () => {
+                const plan = session.controller.getSnapshot()?.plan
+                if (plan && plan !== shownPlan) {
+                  const funding = await session.service.funding(plan)
+                  if (!run.signal.aborted) setFundingAddress(funding.address)
+                  shownPlan = plan
+                }
+              },
+            }),
+          )
+          if (run.signal.aborted) return
+          if (record?.phase === "done") {
+            setResumeSource(null)
+            await loadAssets({ bypassLoadingCheck: true })
+            await refresh()
+          }
+        } finally {
+          unsubscribe()
+        }
+        return
+      }
       await runIntraRollupMigration({
         wallet: obsidionWallet,
         account: obsidionAccount,
         contractService,
         toTokenService: tokenService,
-        historic: migratable.tuple,
+        historic: source,
         current,
       })
       await loadAssets({ bypassLoadingCheck: true })
@@ -155,6 +253,7 @@ export function MigrationDetectionMount() {
       setPhase(phaseLabel ? `failed at ${phaseLabel}` : "failed")
       showReportableError(error, "migration:intra-rollup")
     } finally {
+      if (migrationRun.current === run) migrationRun.current = undefined
       setMigrating(false)
     }
   }
@@ -180,14 +279,20 @@ export function MigrationDetectionMount() {
     )
   }
 
-  if (dismissed || residuals.length === 0) return null
+  if (dismissed || (residuals.length === 0 && !resumeSource)) return null
 
   return (
-    <Modal variant="bare" label="Migration detected" onClose={migrating ? undefined : () => setDismissed(true)}>
+    <Modal
+      variant="bare"
+      label="Migration detected"
+      onClose={migrating ? undefined : () => setDismissed(true)}
+    >
       <div data-testid="migration-detected-modal">
         <h2>Migration detected</h2>
         <p>
-          Your funds live on a retired deployment. Migrate them to keep everything in one place.
+          {residuals.length > 0
+            ? "Your funds live on a retired deployment. Migrate them to keep everything in one place."
+            : "Update your wallet registration for this deployment. With no old funds, you will need to fund the migration address."}
         </p>
         {residuals.map((r) => (
           <p key={r.tuple.portal} className="ww-text-muted">
@@ -210,17 +315,31 @@ export function MigrationDetectionMount() {
           </p>
         ) : null}
         {phase ? <p className="ww-text-muted">{phase}</p> : null}
-        <button type="button" onClick={() => setDismissed(true)} disabled={migrating}>
-          Close
+        {metadataRecord?.error ? <p role="alert">{metadataRecord.error}</p> : null}
+        {fundingAddress && metadataRecord?.phase !== "done" ? (
+          <p>
+            Your prepared migration address is <code>{fundingAddress}</code>. A funded update
+            deducts its deposit fee and deposits the remainder. The metadata update and deposit are
+            visible together on L1.
+          </p>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => {
+            migrationRun.current?.abort()
+            setDismissed(true)
+          }}
+        >
+          {migrating ? "Pause after current step" : "Close"}
         </button>
         {residuals.some((r) => r.incomplete) ? (
           <button type="button" onClick={() => void refresh()} disabled={migrating || refreshing}>
             Retry
           </button>
         ) : null}
-        {migratable ? (
+        {source ? (
           <button type="button" onClick={() => void onMigrate()} disabled={migrating}>
-            {migrating ? "Migrating…" : "Migrate"}
+            {migrating ? "Migrating…" : metadataRecord ? "Continue migration" : "Migrate"}
           </button>
         ) : null}
       </div>

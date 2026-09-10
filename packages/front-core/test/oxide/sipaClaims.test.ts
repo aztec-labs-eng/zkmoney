@@ -22,7 +22,9 @@ const mocks = vi.hoisted(() => ({
 // The composition's collaborators are all unit-tested in their own modules
 // (sdk reads, front-core crypto); here they are mocked so the test pins the
 // ORCHESTRATION: sequencing, store patches, dedup, and failure isolation.
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async () => ({
+  isAlreadyClaimedDepositError: (await import("../../../sdk/src/services/depositReceipt.js"))
+    .isAlreadyClaimedDepositError,
   fetchSipaNotes: mocks.fetchSipaNotes,
   readSweepEvents: mocks.readSweepEvents,
   readDepositMessageKey: mocks.readDepositMessageKey,
@@ -147,7 +149,11 @@ const SECRET_C = fr(`0x${"33".repeat(32)}`)
 
 /** SIPANote-shaped fake for the fetchSipaNotes mock. Plain deposits carry the zero `registration`. */
 function note(secret: ReturnType<typeof fr>) {
-  return { sharedSecretSalt: secret, resweepable: false, registration: `0x${"00".repeat(32)}` as const }
+  return {
+    sharedSecretSalt: secret,
+    resweepable: false,
+    registration: `0x${"00".repeat(32)}` as const,
+  }
 }
 
 beforeEach(() => {
@@ -349,7 +355,9 @@ describe("syncSipaDeposits", () => {
     // intentHash is what maps to SIPA_A; every other note is SIPA_B.
     const intentHashA = intentHashOf(fr("0xhash1111"))
     mocks.computeSIPAAddress.mockImplementation((inputs: { intentHash: Buffer }) =>
-      inputs.intentHash.equals(intentHashA) ? { toString: () => SIPA_A } : { toString: () => SIPA_B },
+      inputs.intentHash.equals(intentHashA)
+        ? { toString: () => SIPA_A }
+        : { toString: () => SIPA_B },
     )
     mocks.readSweepEvents.mockImplementation(async (_client: never, sipa: string) => {
       if (sipa === SIPA_A) throw new Error("rpc hiccup")
@@ -511,7 +519,10 @@ describe("syncSipaDeposits self-initiated records", () => {
     expect(result).toMatchObject({ claimed: 1, failed: 0 })
     expect(mocks.readSweepEvents.mock.calls[0][1]).toBe(SIPA_B)
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
-    expect(store.records.get(SIPA_B)).toMatchObject({ phase: "claimed", claimedInboxIndexes: ["3"] })
+    expect(store.records.get(SIPA_B)).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["3"],
+    })
   })
 
   it("skips another recipient's record and a settled one", async () => {
@@ -555,7 +566,10 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     expect(result).toMatchObject({ claimed: 1, failed: 0 })
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
-    expect(store.records.get(SIPA_C)).toMatchObject({ phase: "claimed", claimedInboxIndexes: ["5"] })
+    expect(store.records.get(SIPA_C)).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["5"],
+    })
     expect(store.records.get(SIPA_A)).toBeUndefined()
   })
 })
@@ -894,7 +908,7 @@ describe("syncSipaDeposits funding attribution", () => {
 
 describe("deposit-implementation memo", () => {
   /** Distinct factory per case: the memo is module-level and keyed by factory + rollup version. */
-  const withFactory = (sipaFactory: string) => ({ ...TUPLE, sipaFactory }) as OxideEnvTuple
+  const withFactory = (sipaFactory: string) => ({ ...TUPLE, sipaFactory } as OxideEnvTuple)
 
   it("re-reads after a failed read instead of serving the rejection forever", async () => {
     const first = makeDeps()

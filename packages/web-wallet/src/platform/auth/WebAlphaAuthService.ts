@@ -328,6 +328,34 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.msk
   }
 
+  /** Sign an Oxide metadata digest as the WebAuthn challenge, without a UserOp or personal-sign wrapper. */
+  async signMetadataChallenge(challenge: `0x${string}`) {
+    const storageId = getActiveStorageId()
+    const credentialId = getActiveCredentialId()
+    if (!storageId || !credentialId || !(await this.getSecretKey()))
+      throw new NoPasskeySessionError()
+    const result = await makeWebauthnSignFn(
+      this.ceremony,
+      this.rpId,
+      credentialId,
+    )(Buffer.from(challenge.slice(2), "hex"))
+    if (getActiveStorageId() !== storageId || getActiveCredentialId() !== credentialId)
+      throw new SessionChangedError()
+    const clientDataJSON =
+      typeof result.clientDataJSON === "string"
+        ? result.clientDataJSON
+        : new TextDecoder().decode(result.clientDataJSON)
+    return {
+      signature: `0x${Buffer.from(result.signature).toString("hex")}`,
+      webauthn: {
+        authenticatorData: `0x${Buffer.from(result.authenticatorData).toString("hex")}`,
+        clientDataJSON,
+        challengeIndex: clientDataJSON.indexOf('"challenge"'),
+        typeIndex: clientDataJSON.indexOf('"type"'),
+      },
+    }
+  }
+
   /**
    * Install the cached key without a ceremony, once every check passes. Runs only while locked and
    * only when the wallet has injected a deriver and an account reader; one restore at a time.

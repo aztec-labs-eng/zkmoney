@@ -68,6 +68,7 @@ export async function probeAccountResiduals(
   account: ObsidionAccount,
 ): Promise<{
   current: OxideEnvTuple
+  historic: OxideEnvTuple[]
   residuals: HistoricResidualSummary[]
   /** Non-terminal withdrawals, surfaced so the user knows they are untouched. */
   pendingWithdrawals: number
@@ -79,7 +80,7 @@ export async function probeAccountResiduals(
   })
   if (historic.length === 0) {
     console.info("[migration] no historic deployments in manifest")
-    return null
+    return { current, historic, residuals: [], pendingWithdrawals: 0 }
   }
 
   const { transactions, pendingPaylinks } = pendingPaylinkService()
@@ -161,6 +162,7 @@ export async function probeAccountResiduals(
   await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
   return {
     current,
+    historic,
     residuals: found.filter((r) => r.hasResiduals),
     pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
   }

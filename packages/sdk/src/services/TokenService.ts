@@ -8,6 +8,7 @@ import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
+import { isAlreadyClaimedDepositError } from "./depositReceipt.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
@@ -274,6 +275,17 @@ export class TokenService extends ServiceContractBase {
         params.sharedSecretSalt,
       )
       .simulate({ from: params.recipient })
+  }
+
+  /** Reconcile a chain-verified deposit after restart, including one already spent by this account. */
+  public async ensureSweptDeposit(
+    params: Parameters<TokenService["claimSweptDeposit"]>[0],
+  ): Promise<void> {
+    try {
+      await this.claimSweptDeposit(params)
+    } catch (error) {
+      if (!isAlreadyClaimedDepositError(error)) throw error
+    }
   }
 
   /**
@@ -808,8 +820,7 @@ export class TokenService extends ServiceContractBase {
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [transferOp],
-        buildOperationCall: (op, capsules) =>
-          buildTokenOperationCall(tokenContract, op, capsules),
+        buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // `transfer` matches by address or the `ByAny` entry — no class witness needed.
@@ -868,6 +879,10 @@ export class TokenService extends ServiceContractBase {
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
       /** Non-token calls riding the burn batch unsigned by the TEE (swap-on-withdraw broadcast). */
       teeUnsignedInteractions?: ContractFunctionInteraction[]
+      /** Persist the proven withdrawal hash before submission; required by resumable migrations. */
+      beforeSubmit?: (txHash: string) => Promise<void>
+      /** A migration quote may offer a larger source execution tip. Deducted from rawAmount. */
+      processorTip?: bigint
     }>,
   ): Promise<{
     txHash: string
@@ -885,6 +900,11 @@ export class TokenService extends ServiceContractBase {
     const user = userAccount.getAddress()
     const useRawAmount = options?.useRawAmount ?? false
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
+
+    const processorTip = options?.processorTip ?? WITHDRAW_PROCESSOR_TIP
+    if (processorTip < 0n || rawAmount <= processorTip) {
+      throw new Error("Withdrawal must leave a positive amount after the processor tip")
+    }
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
@@ -910,7 +930,7 @@ export class TokenService extends ServiceContractBase {
       from: user,
       l1Recipient,
       amount: rawAmount,
-      processorTip: WITHDRAW_PROCESSOR_TIP,
+      processorTip,
       // Compat-only: obsidion does not pay a prover tip.
       proverTip: 0n,
       authwitNonce,
@@ -945,8 +965,7 @@ export class TokenService extends ServiceContractBase {
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [withdrawOp],
-        buildOperationCall: (op, capsules) =>
-          buildTokenOperationCall(tokenContract, op, capsules),
+        buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
@@ -966,6 +985,7 @@ export class TokenService extends ServiceContractBase {
       operationId: options?.operationId,
       kind: "withdraw",
       isCancelled: options?.isCancelled,
+      beforeSubmit: options?.beforeSubmit,
     })
     const receipt = (
       sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }

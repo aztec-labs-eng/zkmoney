@@ -44,6 +44,7 @@ import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   fetchSipaNotes,
+  isAlreadyClaimedDepositError,
   readDepositFee,
   readDepositMessageKey,
   readFundingTransfers,
@@ -184,15 +185,6 @@ export interface SipaDepositSyncResult {
  * All mean the deposit needs no further claim work — retrying forever would
  * wedge every later sweep on the SIPA.
  */
-function isAlreadyClaimedError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err)
-  return (
-    message.includes("deposit already stored") ||
-    message.includes("deposit already spent") ||
-    message.includes("deposit already claimed")
-  )
-}
-
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
@@ -262,7 +254,12 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     if (seen.has(secretHex)) continue
     seen.add(secretHex)
     try {
-      await syncOneNote(deps, note, depositImplementation, result, { head, now, depositFee, localBySalt })
+      await syncOneNote(deps, note, depositImplementation, result, {
+        head,
+        now,
+        depositFee,
+        localBySalt,
+      })
     } catch (err) {
       result.failed += 1
       logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
@@ -284,7 +281,12 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
         resweepable: false,
         intentHash: "0x0",
       }
-      await syncOneNote(deps, pseudo, depositImplementation, result, { head, now, depositFee, localBySalt })
+      await syncOneNote(deps, pseudo, depositImplementation, result, {
+        head,
+        now,
+        depositFee,
+        localBySalt,
+      })
     } catch (err) {
       result.failed += 1
       logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
@@ -569,7 +571,7 @@ async function syncOneNote(
         )} ${deps.token.symbol} — balance should reflect it`,
       )
     } catch (err) {
-      if (isAlreadyClaimedError(err)) {
+      if (isAlreadyClaimedDepositError(err)) {
         await markClaimed()
         result.reconciled += 1
         continue

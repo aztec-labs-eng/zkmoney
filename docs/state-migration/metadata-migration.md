@@ -1,5 +1,7 @@
 # Funded metadata migration
 
+This stack targets `packages/web-wallet`; mobile integration is outside its scope. Shared migration orchestration and persistence belong in `@obsidion/front-core`, contract interaction belongs in `@obsidion/sdk`, and browser signing, storage wiring, and UI belong in `web-wallet`. These existing libraries provide the required boundaries without a separate library extraction.
+
 The metadata migration integration pins the destination Oxide dependency to `7289520966f026140e1c56158142658b1de7522d`. All changes in the wallet stack consume this one pin. `updateMetadataSIPAImplementation` is optional in manifest parsing; preparing a metadata migration requires it and rejects a destination whose factory does not serve that implementation for intent 3.
 
 `prepareMetadataUpdate` in sdk encodes the destination's `UserRecord` from the wallet's destination address, stealth public key, and resolver operator. It never reads or converts the old metadata record. The current destination controller supplies the expected state hash, including zero for an absent record. The wallet binds the live metadata registry, controller, destination rollup, NamePortal, FPC recipient, deposit commitment, and recovery address before asking for consent. Registry and state changes during signing or before submission require preparation again.
@@ -10,7 +12,7 @@ The funded SIPA charges its deployed `depositFee`; preparing reads that immutabl
 
 ## Source proof systems
 
-The destination pin does not select a source refund proof system. The isolated `packages/mobile/generations/v4` snapshot continues to be reproduced from its own pinned source and records that provenance in `SNAPSHOT.json`. Its artifacts and dependencies must never resolve through destination `vendor/oxide`, and generated files or dependency directories must not be shared between worktrees with symlinks.
+The destination pin does not select a source refund proof system. Each frozen source must retain its own pinned toolchain and artifacts, with recorded provenance. Source artifacts and dependencies must never resolve through destination `vendor/oxide`, and generated files or dependency directories must not be shared between worktrees with symlinks. The existing mobile generation runtime is outside this stack; a browser source adapter must consume an isolated source runtime through an explicit interface.
 
 `MigrationService.emitExitL1Operation` requires an explicit source Pool ABI generation. `current` uses Oxide's public `encodeProcessWithdrawalsOperation`; `legacy-floors` retains the existing four-argument encoder for deployed historic Pools. This choice describes deployed bytecode, independently of whether a source rollup is live or frozen. Refund requests must be built in the source toolchain and retain the source portal, Pool, token, subsidy manager, verifier, and proof artifacts.
 
@@ -28,3 +30,11 @@ Run `METADATA_MIGRATION_E2E=1 pnpm exec vitest run test/migration/metadataBootst
 | Installed passkey | 1,152 / large | 9,508 / 16K | 3 | 2,752 | 824,217 |
 
 These local sandbox measurements fit the deployed policy's 16,000 DA / 2,000,000 L2 gas caps. The refund calldata in this measurement fixture carries representative proof-sized bytes; it is not an executable source refund proof. This fixture establishes transaction fit and persistent discovery, not refund settlement or the complete migration.
+
+## Durable browser flow
+
+`MetadataMigrationService` owns contract reads and transaction construction in the SDK. `MetadataMigrationController` and `runMetadataMigration` in front-core persist the signed plan and each transaction hash before RPC submission, reconcile actual chain state on resume, and pause after the current step. The browser supplies account-scoped storage, a cross-tab lock, active-passkey signing, and the migration dialog. An unknown transaction is retained without a fresh broadcast; an unpublished stale plan can be prepared again. A changed destination registry or controller stops funding and sponsorship activation.
+
+Live sources use sponsored withdrawals. Frozen sources supply a generation-bound `FrozenMigrationRuntime`; the source adapter selects a sufficient batch within that runtime's note limit and retains the exact selection for a retry. Remaining batches publish a refund operation and an ordinary DepositSIPA through recurring sponsorship. Completion requires source refund evidence and destination message/receipt evidence. The included `FrozenNotesMigrationRuntime` supports the pinned Aztec 5.2.0 proof generation; an older runtime must execute independently and implement the same public-data interface. The browser's historic-deployment discovery still covers same-rollup deployments; inter-version browser runtime loading and complete inter-rollup tests remain outstanding.
+
+The zero-old-funds settlement test runs the actual wallet transaction, ClaimFPC, independently running Oxide relayer, SIPA sweep, message wait, registered subscription, deposit receipt, and a further sponsored transaction. It restarts both the relayer and wallet controller. Its external principal is test-minted, and its local gas policy reflects Anvil's near-zero base fee; it does not establish production economics or frozen-source settlement.

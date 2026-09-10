@@ -84,10 +84,15 @@ beforeEach(() => {
 })
 
 describe("probeAccountResiduals — pending paylinks", () => {
-  it("never reconciles; with no retired deployments it reads nothing else", async () => {
+  it("retains the current deployment for metadata-only detection without probing absent sources", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [] })
-    await expect(probeAccountResiduals(wallet, account)).resolves.toBeNull()
+    await expect(probeAccountResiduals(wallet, account)).resolves.toEqual({
+      current,
+      historic: [],
+      residuals: [],
+      pendingWithdrawals: 0,
+    })
     expect(h.reconcile).not.toHaveBeenCalled()
     expect(h.latestChainSeconds).not.toHaveBeenCalled()
     expect(h.probe).not.toHaveBeenCalled()

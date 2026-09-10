@@ -1027,6 +1027,8 @@ export class ObsidionWallet extends BaseWallet {
        * appears. Undefined for callers that don't wire cancellation.
        */
       isCancelled?: () => boolean
+      /** Persist the proven transaction hash before the first submission RPC. A rejection prevents submission. */
+      beforeSubmit?: (txHash: string) => Promise<void>
     },
   ): Promise<SendReturn<W>> {
     // Dedicated time-perf benchmark flag (docs/plans/2026-06-03-001). Read
@@ -1570,6 +1572,9 @@ export class ObsidionWallet extends BaseWallet {
           // ignored if fired here, so we make the cancel call return without
           // firing it at all.
           ctx.submitStarted = true
+          // Durability is part of the submission boundary. Parking/cancelling while this
+          // callback writes would leave a recorded tx that a different flow could later submit.
+          await opts.beforeSubmit?.(txHash.toString())
 
           // pass op id so the new
           // `TxLifecycleService.subscribeToProvingProgress` bridge can map this
@@ -2436,6 +2441,7 @@ export class ObsidionWallet extends BaseWallet {
       operationId?: string
       kind?: OriginalFlowKind
       isCancelled?: () => boolean
+      beforeSubmit?: (txHash: string) => Promise<void>
     },
   ): Promise<SendReturn<W> | undefined> {
     if (this.parkedProve === undefined) return undefined
@@ -2513,6 +2519,9 @@ export class ObsidionWallet extends BaseWallet {
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 
+      if (submitCtx) submitCtx.submitStarted = true
+      await opts.beforeSubmit?.(txHash.toString())
+
       // Parked-prove resume: carry the original scope's op id forward so the
       // synth row's bridge keeps tracking the same lifecycle through the
       // park → resume → submit transition. Also pass the real `txHash`
@@ -2522,7 +2531,6 @@ export class ObsidionWallet extends BaseWallet {
       // router needs the real hash before `usePaymentFlow.then`'s late
       // `patchTxHashForQueue` can land.
       provingProgress.emitStageStart(ProvingStage.Mining, submitCtx?.operationId, txHash.toString())
-      if (submitCtx) submitCtx.submitStarted = true
       try {
         try {
           await this.aztecNode.sendTx(tx).catch((err) => {
