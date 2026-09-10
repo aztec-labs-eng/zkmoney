@@ -521,7 +521,10 @@ async function drive(
   const leg = await run.step("the transfer", pins.transfer, async () => {
     let opened: BridgeLeg
     try {
-      opened = await openBridgeLeg(destination)
+      opened = await openBridgeLeg(destination, {
+        value: decimal(invoice.cents),
+        currency: invoice.currency,
+      })
       state.leg = opened
     } catch (error) {
       if (error instanceof BridgeUnavailable) return skip(error.message)
