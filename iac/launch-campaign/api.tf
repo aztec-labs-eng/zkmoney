@@ -149,6 +149,13 @@ resource "aws_lambda_function" "api" {
     }
   }
 
+  # deploy-launch-campaign.yml's update-function-code owns the code; Terraform owns the rest.
+  # Ignoring the zip attrs means applies never regress to a stale zip — the first apply still
+  # ships the built one. Same split as iac/modules/lib/lambda-function.
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
+  }
+
   depends_on = [aws_cloudwatch_log_group.api_lambda]
 }
 
