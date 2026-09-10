@@ -1,5 +1,5 @@
-# Single CloudFront WAF covers all public services; the ALB SG restricts ingress to the CloudFront
-# prefix list, so direct ALB hits get RST.
+# The shared backend CloudFront WAF covers account-service and zkmoney-api. The ALB SG restricts
+# ingress to the CloudFront prefix list, so direct ALB hits get RST.
 
 module "waf_cloudfront" {
   source = "../lib/waf-managed"
@@ -39,6 +39,9 @@ module "waf_web_wallet" {
   geo_blocked_countries = module.geo_policy.countries
   geo_blocked_regions   = module.geo_policy.regions
   geo_enforce           = var.web_wallet_geo_enforce
+
+  # Off deliberately: a privacy wallet must remain usable through Tor, VPNs and corporate proxies.
+  block_anonymous_ips = false
 
   log_retention_days       = 30
   sampled_requests_enabled = false # Staging viewers send basic-auth; redaction does not cover samples.

@@ -97,7 +97,7 @@ variable "basic_auth_required" {
 }
 
 variable "waf_count_mode" {
-  description = "Observe all WAF rules without blocking. Keep true by default; set false explicitly per environment after its traffic review."
+  description = "Count the managed rule groups and rate rule instead of blocking. Geo enforcement is controlled separately by the environment. Keep true by default; set false explicitly per environment after its traffic review."
   type        = bool
   default     = true
 }

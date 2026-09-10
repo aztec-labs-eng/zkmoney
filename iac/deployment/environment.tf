@@ -55,7 +55,7 @@ module "backend_tier" {
   # distributions.
   origin_verify_enabled = var.environment == "prod" ? true : false
   # The live tiers carry different strings; WAFv2 updates in place on description change.
-  waf_description = var.environment == "prod" ? "CloudFront WAF - covers every public prod service" : "CloudFront WAF - covers every public service: account-service, zkmoney-api"
+  waf_description = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
 
   # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.

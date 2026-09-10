@@ -47,9 +47,24 @@ output "oidc_jwk_cron_log_group" {
   value       = module.backend_tier.oidc_jwk_cron_log_group
 }
 
+output "backend_waf_web_acl_arn" {
+  description = "Shared backend CloudFront WAF ACL attached to account-service and zkmoney-api."
+  value       = module.backend_tier.backend_waf_web_acl_arn
+}
+
+output "web_wallet_waf_web_acl_arn" {
+  description = "Dedicated CloudFront WAF ACL attached to the canonical web wallet; null when the wallet is disabled."
+  value       = module.backend_tier.web_wallet_waf_web_acl_arn
+}
+
+output "web_wallet_waf_log_group_name" {
+  description = "CloudWatch log group receiving redacted wallet WAF logs; null when the wallet is disabled."
+  value       = module.backend_tier.web_wallet_waf_log_group_name
+}
+
 output "waf_cloudfront_acl_arn" {
-  description = "Single CloudFront-scoped WAF covers every public service. The regional waf_alb was retired when the public services moved behind CloudFront."
-  value       = module.backend_tier.waf_cloudfront_acl_arn
+  description = "Deprecated alias for backend_waf_web_acl_arn."
+  value       = module.backend_tier.backend_waf_web_acl_arn
 }
 
 output "service_cloudfront_distribution_ids" {
