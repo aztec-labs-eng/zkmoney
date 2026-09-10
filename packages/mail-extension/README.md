@@ -144,7 +144,9 @@ so rather than prove nothing.
 
 ### Why local proving splits the body
 
-The monolithic invoice circuit is 13,613,942 gates. Measured in Chromium against `@aztec/bb.js` v5.2.0, ~1.8M is a hard ceiling and it is one wasm linear memory, not the machine: 1,800,718 gates proves with 33 MiB of 4,096 to spare, 2,001,453 fails inside wasm, and threads do not move it. Process RSS is a larger number than that cap and 7-8 GiB is ordinary, because the V8 heap holds the circuit JSON and the witnesses beside it. So the body scan is split into per-chunk leaves, each its own standalone UltraHonk proof (`packages/contracts/circuits/invoiceTree`), and `src/prove/tree/` drives it.
+The monolithic invoice circuit is 11,131,635 gates, measured on today's sources. Measured in Chromium against `@aztec/bb.js` v5.2.0, ~1.8M is a hard ceiling and it is one wasm linear memory, not the machine: 1,800,718 gates proves with 33 MiB of 4,096 to spare, 2,001,453 fails inside wasm, and threads do not move it. Process RSS is a larger number than that cap and 7-8 GiB is ordinary, because the V8 heap holds the circuit JSON and the witnesses beside it. So the body scan is split into per-chunk leaves, each its own standalone UltraHonk proof (`packages/contracts/circuits/invoiceTree`), and `src/prove/tree/` drives it.
+
+That 11.1M is 18% BELOW the same circuit a day earlier, because promoting the DKIM verifier into a lib crate and narrowing the classifier's label table both cut it. It still cannot be run: `zkEmail/Prover.toml` lists a `[return]` block from before `InvoiceClaim` gained `iban_hash`, and its input values no longer satisfy the circuit, so the monolith compiles and neither executes nor proves. Nothing in the repo regenerates that fixture. Any native comparison against it is therefore a historical figure rather than one this tree can reproduce.
 
 A body of `n` chunks costs `n` proofs and nothing else. Peak memory is the cost of the largest single circuit and does not move with the body, which is the property the whole design buys.
 

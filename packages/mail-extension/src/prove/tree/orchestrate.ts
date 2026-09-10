@@ -1,7 +1,7 @@
 /**
  * Split the body, prove every leaf, and hand the escrow the set.
  *
- * The reason the body is split at all is memory. The monolithic invoice circuit is 13,613,942 gates
+ * The reason the body is split at all is memory. The monolithic invoice circuit is 11,131,635 gates
  * and ~1.8M is the wasm32 ceiling, so it can never prove in a browser however fast the machine is.
  * Every leaf sits under it — measured with `bb gates`, an interior leaf is 1,465,522 and a final
  * leaf 1,579,557 — so a body of any length proves in the memory the larger of them costs, a bound

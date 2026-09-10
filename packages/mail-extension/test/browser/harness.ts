@@ -1,12 +1,11 @@
 /**
  * Serving the BUILT extension over HTTP, and watching what proving costs.
  *
- * Chrome for Testing 149 does not load an unpacked extension headless — `--load-extension` is
- * ignored, with or without `--headless=old` and with or without
- * `--disable-features=DisableLoadExtensionCommandLineSwitch`; `chrome://extensions-internals` lists
- * only the two component extensions, and a `chrome-extension://` navigation comes back
- * `ERR_BLOCKED_BY_CLIENT`. So the run serves `dist/` — the same built page, the same bundled
- * circuits, the same bb.js — over a local origin instead.
+ * Two ways in, and both are used. `openProvingPage` serves `dist/` over a local origin, which is
+ * enough to measure the prover and is what the tree's own runs use. `loadExtension` installs the
+ * unpacked extension for real — `--load-extension` does work headless with Playwright's `chromium`
+ * channel — which is the only way to reach `chrome.offscreen`, and so the only way to measure what
+ * survives a closed tab.
  *
  * The isolation headers are READ OUT OF THE BUILT MANIFEST rather than hard-coded here. A manifest
  * that stops asking for `require-corp` makes this server stop sending it, and the run then fails on
@@ -18,7 +17,7 @@ import { createReadStream, existsSync, readdirSync, readFileSync, statSync } fro
 import { createServer, type Server } from "node:http"
 import { extname, join, normalize } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type BrowserContext, chromium, type Page } from "@playwright/test"
+import { type BrowserContext, chromium, type Page, type Worker } from "@playwright/test"
 
 export const DIST = fileURLToPath(new URL("../../dist/", import.meta.url)).replace(/\/$/, "")
 
@@ -210,5 +209,56 @@ function rssKiB(pid: number): number {
     return match ? Number(match[1]) : 0
   } catch {
     return 0
+  }
+}
+
+
+/**
+ * The unpacked extension, installed.
+ *
+ * `chrome.offscreen` exists only in a real extension, so this is what the background-proving runs
+ * are driven through. The profile is shared with `openProvingPage` on purpose: bb.js caches the
+ * 64 MiB CRS in IndexedDB per origin, and the extension's origin is stable across runs.
+ */
+export async function loadExtension(): Promise<{
+  context: BrowserContext
+  /** The extension's service worker. Playwright keeps it attached, so it does not idle out here. */
+  worker: Worker
+  extensionId: string
+  /** Every browser target, which is how an offscreen document is seen without attaching to it. */
+  targets: () => Promise<{ type: string; url: string }[]>
+  close: () => Promise<void>
+}> {
+  if (!readdirSync(DIST).includes("manifest.json")) {
+    throw new Error(`no built extension at ${DIST} — run pnpm build first`)
+  }
+  const manifest = JSON.parse(readFileSync(join(DIST, "manifest.json"), "utf8")) as Manifest
+  if (!manifest.cross_origin_embedder_policy?.value || !manifest.cross_origin_opener_policy?.value) {
+    throw new Error("the manifest no longer asks for cross-origin isolation — proving needs both keys")
+  }
+
+  const context = await chromium.launchPersistentContext(PROFILE, {
+    channel: "chromium",
+    headless: true,
+    args: [
+      `--disable-extensions-except=${DIST}`,
+      `--load-extension=${DIST}`,
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+    ],
+  })
+  const worker =
+    context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 30_000 }))
+  const browser = context.browser()
+  if (!browser) throw new Error("no browser handle, so no target list")
+  const cdp = await browser.newBrowserCDPSession()
+  return {
+    context,
+    worker,
+    extensionId: new URL(worker.url()).host,
+    targets: async () =>
+      (await cdp.send("Target.getTargets")).targetInfos.map(({ type, url }) => ({ type, url })),
+    close: () => context.close(),
   }
 }

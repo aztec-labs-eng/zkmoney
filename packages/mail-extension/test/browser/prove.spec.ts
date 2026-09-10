@@ -1,7 +1,7 @@
 /**
  * The tree, proved in a browser.
  *
- * This is the run the design exists for. A monolithic invoice circuit is 13,613,942 gates and the
+ * This is the run the design exists for. A monolithic invoice circuit is 11,131,635 gates and the
  * wasm32 ceiling is ~1.8M, so it can never prove here however good the machine is — the host these
  * numbers came from has 192 cores and 752 GB of RAM. What is measured below is that a tree of
  * bounded circuits does.
