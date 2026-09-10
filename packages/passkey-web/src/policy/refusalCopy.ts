@@ -1,6 +1,10 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
 
+export const UNSUPPORTED_BROWSER_MESSAGE =
+  "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
+  "Use a recent version of Chrome, Safari, Edge or Firefox to create your account."
+
 /**
  * The words a screen shows for a refusal, the phone steps, and the iOS floor notice. Data only:
  * each consumer renders it with its own components, so both web fronts say the same thing.
@@ -13,6 +17,7 @@ export type RefusalRow = { title: string; retry: boolean; message?: string }
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
   // about reaching a phone is no longer at hand, and both routes are open on every laptop.
+  RelatedOriginPasskeyError: { title: "Passkeys unavailable on this site", retry: false },
   PhoneRequiredError: { title: "Use your phone or a security key", retry: true },
   LocalPasskeyRequiredError: { title: "Use this phone's own passkey", retry: true },
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },

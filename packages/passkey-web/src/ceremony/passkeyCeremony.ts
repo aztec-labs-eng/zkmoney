@@ -5,6 +5,8 @@
  * fake and Playwright exercises the real one.
  */
 
+import { RelatedOriginPasskeyError } from "../policy/passkeyErrors.js"
+import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { parseAaguid, parseAuthenticatorDataFlags } from "./authenticatorData.js"
 import { base64UrlToBytes } from "./bytes.js"
 
@@ -329,6 +331,21 @@ function spkiToRawP256(spki: Uint8Array): Uint8Array {
   return point.slice(1)
 }
 
+async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<T> {
+  try {
+    return await request()
+  } catch (error) {
+    if (
+      (error as { name?: string })?.name === "SecurityError" &&
+      typeof location !== "undefined" &&
+      !isRpDomainSuffix(location.hostname, rpId)
+    ) {
+      throw new RelatedOriginPasskeyError(rpId)
+    }
+    throw error
+  }
+}
+
 export class BrowserPasskeyCeremony implements PasskeyCeremony {
   constructor(private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING) {}
 
@@ -361,7 +378,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
     }
     const credential = (await withTabSlot(
-      (signal) => navigator.credentials.create({ signal, publicKey }),
+      (signal) => withRpError(request.rpId, () => navigator.credentials.create({ signal, publicKey })),
       this.timing,
     )) as PublicKeyCredential | null
     if (!credential) throw new Error("Passkey creation returned no credential")
@@ -410,7 +427,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       extensions: prfInputs(request.prfFirstSalt, request.prfSecondSalt),
     }
     const credential = (await withTabSlot(
-      (signal) => navigator.credentials.get({ signal, publicKey }),
+      (signal) => withRpError(request.rpId, () => navigator.credentials.get({ signal, publicKey })),
       this.timing,
     )) as PublicKeyCredential | null
     if (!credential) throw new Error("Passkey assertion returned no credential")

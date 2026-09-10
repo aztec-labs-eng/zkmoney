@@ -18,6 +18,8 @@ import {
   __setExtraProvidersForTests,
   completeReservation,
   currentCampaignIdentity,
+  passkeyHandoffHint,
+  rpId,
   reserveName,
   selectCampaignIdentity,
 } from "../src/registration/campaignAccount"
@@ -134,8 +136,9 @@ describe("creation binds the route's slot and carries every candidate", () => {
     expect(identity.candidates.second).toMatch(/^0x[0-9a-f]{64}$/)
     expect(identity.address).toBe(currentCampaignIdentity()?.address)
     const hint = JSON.parse(localStorage.getItem("lcw.passkey-hint") ?? "null")
-    expect(hint.credentialId).toBeTruthy()
-    expect(hint.pubkeyHex).toMatch(/^[0-9a-f]{128}$/)
+    expect(hint.rpId).toBe("localhost")
+    expect(hint.hint.credentialId).toBeTruthy()
+    expect(hint.hint.pubkeyHex).toMatch(/^[0-9a-f]{128}$/)
   })
 
   it("laptop posture derives the account from the first slot", async () => {
@@ -412,5 +415,26 @@ describe("completeReservation binds the name to the selected key", () => {
     __setPostureForTests("phone")
     await selectCampaignIdentity("create", "alice")
     await expect(completeReservation("alice")).rejects.toThrow(/session changed/i)
+  })
+})
+
+describe("RP-scoped handoff hints", () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each([undefined, "wallet.zk.money", "staging.zk.money"])("drops a saved hint from %s", (oldRp) => {
+    __setCeremonyForTests(phoneFake())
+    vi.stubEnv("VITE_PASSKEY_ENVIRONMENT", "production")
+    const hint = { credentialId: "old-credential" }
+    localStorage.setItem("lcw.passkey-hint", JSON.stringify(oldRp ? { rpId: oldRp, hint } : hint))
+    expect(passkeyHandoffHint()).toBeNull()
+    expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+  })
+
+  it("keeps a hint under the deployment RP", () => {
+    __setCeremonyForTests(phoneFake())
+    vi.stubEnv("VITE_PASSKEY_ENVIRONMENT", "production")
+    const hint = { credentialId: "current-credential" }
+    localStorage.setItem("lcw.passkey-hint", JSON.stringify({ rpId: rpId(), hint }))
+    expect(passkeyHandoffHint()).toEqual(hint)
   })
 })
