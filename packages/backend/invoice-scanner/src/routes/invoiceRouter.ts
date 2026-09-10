@@ -14,7 +14,7 @@
  * invoice with ONE payment.
  */
 
-import { json, Router, type Request } from "express"
+import { Router, type Request } from "express"
 import { z } from "zod"
 
 import type { MailboxScanner } from "../mailCore.js"
@@ -69,9 +69,6 @@ const MarkPaidSchema = z.object({
   /** The wallet transaction that settled it. Opaque here; the wallet owns its shape. */
   txReference: z.string().min(1).max(256),
 })
-
-/** A message as delivered, base64. A PDF invoice runs to a few hundred kilobytes of it. */
-const INGEST_MAX_BYTES = "4mb"
 
 const IngestSchema = z.object({
   /** Gmail's id, so the row is the one the reader's card and the digest both name. */
@@ -252,7 +249,6 @@ export function createInvoiceRouter(deps: InvoiceRouterDeps): Router {
    */
   router.post(
     "/:tenantId/invoices",
-    json({ limit: INGEST_MAX_BYTES }),
     validateRequest(IngestSchema),
     requireTenant(deps.gate, (req) =>
       INGEST_PREIMAGE(pathParam(req, "tenantId"), String(req.body.messageId)),

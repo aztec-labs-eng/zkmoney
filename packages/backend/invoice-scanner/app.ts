@@ -215,7 +215,9 @@ export async function createApp(
     createWebhookRouter({ publicKey: config.bridge?.webhookPublicKey ?? null, ledger: payouts }),
   )
 
-  app.use(express.json())
+  // A filed message carries its whole RFC 822 body, base64: a PDF invoice runs to a few hundred
+  // kilobytes of it, and the parser that reads it first is this one.
+  app.use(express.json({ limit: "4mb" }))
 
   // Ahead of the freeze gate: a payee reading a claim page and minting a challenge writes nothing,
   // and a kill-switch that stranded already-funded escrows would be the wrong kind of safe.
