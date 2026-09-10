@@ -154,6 +154,10 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
   const rows = document.createElement("dl")
   // Who the document names. Not the signer: a platform signs for the supplier it bills for.
   if (verdict.payee) add(rows, "Payee", verdict.payee.name)
+  if (verdict.payee?.address) {
+    const a = verdict.payee.address
+    add(rows, "Address", [a.streetLine1, `${a.postalCode} ${a.city}`].join(", "))
+  }
   add(rows, "Amount", `${verdict.amount.currency} ${verdict.amount.value}`)
   // Where the figure came from. A PDF total is what the document says it prints, which is a
   // weaker claim than a figure the signed bytes decode to, and a reader should be told which.
