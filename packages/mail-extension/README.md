@@ -142,17 +142,17 @@ await writeProverConfig({ where: "remote", baseUrl: "https://prover.example", au
 `prover()` throws when nothing is configured. It never falls back — a caller with no prover must say
 so rather than prove nothing.
 
-### Why local proving needs a tree
+### Why local proving splits the body
 
-The monolithic invoice circuit is 8,976,643 gates. Measured in Chromium against `@aztec/bb.js`
-v5.2.0, ~1.8M is a hard ceiling and it is the wasm32 address space, not the machine: 1,800,718 gates
-proves with 33 MiB of 4096 to spare, 2,001,453 fails, and threads do not move it. So the body scan
-is split into per-chunk leaves and folded with a binary UltraHonk recursion tree
-(`packages/contracts/circuits/invoiceTree`), and `src/prove/tree/` drives it.
+The monolithic invoice circuit is 8,976,643 gates. Measured in Chromium against `@aztec/bb.js` v5.2.0, ~1.8M is a hard ceiling and it is the wasm32 address space, not the machine: 1,800,718 gates proves with 33 MiB of 4096 to spare, 2,001,453 fails, and threads do not move it. So the body scan is split into per-chunk leaves, each its own standalone UltraHonk proof (`packages/contracts/circuits/invoiceTree`), and `src/prove/tree/` drives it.
 
-A body of `n` chunks costs `n` leaf proofs, `n - 1` folds and one root — 34 proofs for 85 KiB. Peak
-memory is the cost of the largest single circuit and does not move with the body, which is the
-property the whole design buys.
+A body of `n` chunks costs `n` proofs and nothing else. Peak memory is the cost of the largest single circuit and does not move with the body, which is the property the whole design buys.
+
+### The escrow verifies the leaves
+
+There is nothing above the leaves because there does not need to be. Verifying one leaf proof inside another UltraHonk circuit costs 681,881 gates, which is what made joining them a binary tree of 1.43M-gate nodes — 2N-1 proofs for an N-chunk body, and 14.3M gates of pure overhead on an eleven-chunk one. The same `verify_proof_with_type` opcode compiled as MEGA, which is what an Aztec private function is, costs a twentieth of that.
+
+So `PaylinkEmail::deposit_with_invoice` takes the leaves whole. It verifies every one against the two keys its proof-tier registry admits, joins them under `invoice_claim::fold`, closes both ends under `assert_root_shape`, checks the finished digest against the signature's `bh=`, and scores the candidate set — all in the circuit the deposit transaction was going to prove anyway. Measured with `bb gates -s chonk` on the compiled contract, the whole private function is 71,781 gates at one leaf slot, 231,759 at eleven — about 16,000 a slot, against 1,430,157 for one UltraHonk join.
 
 ### Where proving can run, measured
 
@@ -172,21 +172,18 @@ manifest keys make it possible and all three are load-bearing:
 
 ### What a browser run costs
 
-Chromium 149, 16 threads, one proof at a time. The run was taken against circuits measuring leaf
-1,108,446, leaf_final 1,220,932, node 1,429,541 and root 691,313; they now measure 1,622,178,
-1,685,584, 1,430,157 and 691,756, and proving time tracks the gate count closely enough to scale
-these by eye:
+Chromium 149, 16 threads, one proof at a time, against the circuits as compiled on 2026-09-09
+(`bb gates`: leaf 1,465,522, leaf_final 1,579,557):
 
 ```
 leaf        execute 10.2s   prove 17.9s   verify 7.7s
 leaf_final  execute  9.8s   prove 16.1s   verify 9.7s
-node        execute  0.02s  prove 18.0s   verify 7.7s
 ```
 
-| body     | proofs | tree time | peak RSS, largest process |
+| body     | proofs | wall time | peak RSS, largest process |
 | -------- | ------ | --------- | ------------------------- |
-| 2 chunks | 3      | 121 s     | 4,698 MiB                 |
-| 5 chunks | 9      | 325 s     | 4,668 MiB                 |
+| 2 chunks | 2      | 121 s     | 4,698 MiB                 |
+| 5 chunks | 5      | 325 s     | 4,668 MiB                 |
 
 Peak memory is flat across a body 3.9x longer and 3x the proofs, which is the claim the whole design
 buys. Time is linear in the chunk count, so budget minutes and not seconds.
@@ -199,32 +196,24 @@ at 1024 MiB.
 
 The first run also downloads the 2^21 CRS, 64 MiB, which bb.js caches in IndexedDB per origin — a
 cold run costs about 25 s more than a warm one. The compiled circuits are bundled as extension
-assets (`dist/circuits/`) rather than fetched, because MV3 forbids remote code and the vk hashes the
-root pins are hashes of those exact files.
+assets (`dist/circuits/`) rather than fetched, because MV3 forbids remote code and the vk hashes the escrow admits are hashes of those exact files.
 
 ### A recursive verification decides nothing at proving time
 
-`verify_proof_with_type` does not check a child proof where it is written. It reduces the child to a
-pairing check and defers it into the parent's own accumulator, so a node proves happily over a child
-that does not verify — measured: handing the interior leaf's proof to the node against the FINAL
-leaf's key produced a proof in 8.8 s, and that proof verified false.
+`verify_proof_with_type` does not check a proof where it is written. It reduces the proof to a pairing check and defers it into the verifier's own accumulator, so the escrow would build a transaction over a leaf proof that does not verify, and the lie would surface only when somebody checked the transaction's own proof.
 
-So `orchestrate.ts` verifies every proof where it makes it. Doing it at the top would be cheaper and
-would still catch the lie, but it would report a 44-proof tree as broken instead of naming the
-chunk.
+So `orchestrate.ts` verifies every proof where it makes it. Doing it once at the end would be cheaper and would still catch the lie, but it would report a whole invoice as broken instead of naming the chunk.
 
 ### Running it
 
 ```shell
 pnpm test                                     # everything that does not prove
-pnpm test:prove                               # the tree against the compiled circuits, in Node
+pnpm test:prove                               # the leaves against the compiled circuits, in Node
 pnpm e2e                                      # the whole demo chain: test/e2e/README.md
 PLAYWRIGHT_BROWSERS_PATH=~/.cache/ms-playwright pnpm build && pnpm test:browser
 ```
 
-`INVOICE_TREE_DIR` pins the circuits, for both the build and the Node tests — worth setting while
-another lane is recompiling them, because a leaf artifact that changes mid-run changes its vk hash
-and the tree stops folding.
+`INVOICE_TREE_DIR` pins the circuits, for both the build and the Node tests — worth setting while another lane is recompiling them, because a leaf artifact that changes mid-run changes its vk hash and the escrow stops admitting it.
 
 The browser tests serve the built `dist/` over a local origin rather than loading it as an
 extension: Chrome for Testing 149 ignores `--load-extension` headless, with or without
@@ -235,12 +224,9 @@ run fail the way the extension would.
 
 ### What does not work yet
 
-The tree proves and folds, and a figure straddling a chunk edge is counted once, by the chunk
-holding its first byte, at its full value — `test/tree/boundary.node.test.ts`.
+The leaves prove and their seams join, and a figure straddling a chunk edge is counted once, by the chunk holding its first byte, at its full value — `test/tree/boundary.node.test.ts`.
 
-The root does not prove, and the reasons belong to other lanes: `score::pick` and `verify_dkim` are
-stubs, and so is the reference scanner. `proveRoot` is written and fails by the circuit's own
-assertion until they land, which `pnpm e2e` runs into on purpose and prints by name.
+The escrow's deposit does not prove, and the reasons belong to other lanes: `invoice_escrow::score::pick` and `dkim_seam::verify_dkim` are stubs, and so is the reference scanner. Both fail by their own assertion against witness data, so nothing can be proved through them until they land.
 
 The offscreen path (`src/prove/offscreen/client.ts`) is likewise unexercised, because the same
 Chrome limitation means no run here has had a `chrome.offscreen` to call.

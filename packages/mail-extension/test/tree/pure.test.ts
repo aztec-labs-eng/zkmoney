@@ -1,10 +1,12 @@
-/** The tree's shape and codecs, with no proving in sight. */
+/** The split, the codecs and the seam rules, with no proving in sight. */
 
 import { describe, expect, it } from "vitest"
 import {
   assertRoundTrip,
+  foldClaims,
   foldFailure,
   fromPublicInputs,
+  type RangeClaim,
   toPublicInputs,
 } from "../../src/prove/tree/claim"
 import {
@@ -13,8 +15,9 @@ import {
   HALO_BACK,
   HALO_FWD,
   LEAF_WINDOW,
+  MAX_INVOICE_LEAVES,
 } from "../../src/prove/tree/constants"
-import { planTree, proofCount } from "../../src/prove/tree/plan"
+import { planLeaves, proofCount } from "../../src/prove/tree/plan"
 import { compressBlocks, digest, SHA256_IV } from "../../src/prove/tree/sha256"
 import { leafWindow } from "../../src/prove/tree/window"
 import { createHash } from "node:crypto"
@@ -22,41 +25,37 @@ import { createHash } from "node:crypto"
 const bytes = (n: number, seed = 1) =>
   Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed * 17) % 251)
 
-describe("planTree", () => {
+describe("planLeaves", () => {
   it("covers the body with whole chunks and one short tail", () => {
-    const plan = planTree(CHUNK_BYTES * 3 + 7)
+    const plan = planLeaves(CHUNK_BYTES * 3 + 7)
     expect(plan.chunks.map((c) => c.len)).toEqual([CHUNK_BYTES, CHUNK_BYTES, CHUNK_BYTES, 7])
     expect(plan.chunks.filter((c) => c.final)).toHaveLength(1)
     expect(plan.chunks[3].final).toBe(true)
   })
 
-  it("never makes the final chunk a left child, which fold refuses", () => {
-    // Odd chunk counts are where a naive pairing puts the tail on the left.
-    for (const count of [1, 2, 3, 5, 7, 22]) {
-      const plan = planTree(CHUNK_BYTES * (count - 1) + 1)
+  it("costs one proof a chunk and nothing above them", () => {
+    for (const count of [1, 2, 3, 5, 7, MAX_INVOICE_LEAVES]) {
+      const plan = planLeaves(CHUNK_BYTES * (count - 1) + 1)
       expect(plan.chunks).toHaveLength(count)
-      // planTree runs assertPlanShape, which is where the left-child rule is enforced.
-      expect(plan.tasks).toHaveLength(2 * count - 1)
-      expect(proofCount(plan)).toBe(2 * count)
+      expect(proofCount(plan)).toBe(count)
     }
   })
 
-  it("bounds an 85 KiB body at 17 leaves and 16 folds", () => {
-    const plan = planTree(87_040)
-    expect(plan.chunks).toHaveLength(17)
-    expect(plan.tasks.filter((t) => t.kind === "node")).toHaveLength(16)
-    expect(proofCount(plan)).toBe(34)
+  it("refuses a body with more chunks than the escrow verifies", () => {
+    expect(() => planLeaves(CHUNK_BYTES * MAX_INVOICE_LEAVES + 1)).toThrow(
+      new RegExp(`the escrow verifies ${MAX_INVOICE_LEAVES}`),
+    )
   })
 
   it("refuses an empty body", () => {
-    expect(() => planTree(0)).toThrow(/body is empty/)
+    expect(() => planLeaves(0)).toThrow(/body is empty/)
   })
 })
 
 describe("leafWindow", () => {
   it("is the chunk with its neighbours' bytes on both sides", () => {
     const body = bytes(CHUNK_BYTES * 2)
-    const plan = planTree(body.length)
+    const plan = planLeaves(body.length)
     const window = leafWindow(body, plan.chunks[1])
     expect(window).toHaveLength(LEAF_WINDOW)
     expect(Array.from(window.subarray(0, HALO_BACK))).toEqual(
@@ -69,7 +68,7 @@ describe("leafWindow", () => {
 
   it("reads zero off either end of the body, which is what the monolithic scan reads there", () => {
     const body = bytes(100)
-    const window = leafWindow(body, planTree(body.length).chunks[0])
+    const window = leafWindow(body, planLeaves(body.length).chunks[0])
     expect(Array.from(window.subarray(0, HALO_BACK))).toEqual(new Array(HALO_BACK).fill(0))
     expect(Array.from(window.subarray(HALO_BACK + 100, HALO_BACK + 100 + HALO_FWD))).toEqual(
       new Array(HALO_FWD).fill(0),
@@ -102,7 +101,7 @@ describe("claim codec", () => {
   const fields = Array.from({ length: CLAIM_FIELDS }, (_, i) => `0x${(i + 1).toString(16)}`)
 
   /** `is_final`, and `DestState`'s three split flags. A bool field cannot carry the index. */
-  const BOOLS = new Set([20, 51, 53, 55])
+  const BOOLS = new Set([20, 48, 50, 52])
 
   it("round-trips every field position", () => {
     const sample = fields.map((f, i) => (BOOLS.has(i) ? "0x1" : f))
@@ -119,18 +118,16 @@ describe("claim codec", () => {
 })
 
 describe("foldFailure", () => {
-  const base = fromPublicInputs(
-    Array.from({ length: CLAIM_FIELDS }, (_, i) => (i === 20 ? "0x0" : "0x0")),
-  )
+  const base = fromPublicInputs(Array.from({ length: CLAIM_FIELDS }, () => "0x0"))
   const left = { ...base, chunkCount: 1, byteLen: CHUNK_BYTES }
   const right = { ...base, chunkCount: 1, firstIndex: 1, startOffset: CHUNK_BYTES, byteLen: 9 }
 
-  it("accepts adjacent siblings", () => {
+  it("accepts adjacent leaves", () => {
     expect(foldFailure(left, right)).toBeNull()
   })
 
-  it("names the assertion for each way a pair can fail", () => {
-    expect(foldFailure({ ...left, isFinal: true }, right)).toMatch(/left child cannot be the final/)
+  it("names the assertion for each way a seam can fail", () => {
+    expect(foldFailure({ ...left, isFinal: true }, right)).toMatch(/left range cannot be the final/)
     expect(foldFailure(left, { ...right, startOffset: 0 })).toMatch(/ranges are not adjacent/)
     expect(foldFailure(left, { ...right, firstIndex: 5 })).toMatch(/chunk indices are not adjacent/)
     expect(foldFailure(left, { ...right, headCommit: "0x9" })).toMatch(/forward halo/)
@@ -140,6 +137,40 @@ describe("foldFailure", () => {
     )
     expect(foldFailure(left, { ...right, candChainIn: "0x9" })).toMatch(/candidate chain/)
     expect(foldFailure(left, { ...right, inflateBitIn: 1 })).toMatch(/inflate bit cursor/)
-    expect(foldFailure(left, { ...right, nodeVkHash: "0x9" })).toMatch(/node key/)
+  })
+})
+
+describe("foldClaims", () => {
+  const base = fromPublicInputs(Array.from({ length: CLAIM_FIELDS }, () => "0x0"))
+  const leaf = (i: number, extra: Partial<RangeClaim> = {}): RangeClaim => ({
+    ...base,
+    firstIndex: i,
+    chunkCount: 1,
+    startOffset: i * CHUNK_BYTES,
+    byteLen: CHUNK_BYTES,
+    ...extra,
+  })
+
+  it("joins a run of leaves the way the escrow does", () => {
+    const whole = foldClaims([
+      leaf(0, { candCount: 2, maxMinor: "0x2" }),
+      leaf(1, { candCount: 1, maxMinor: "0x9" }),
+      leaf(2, { byteLen: 7, isFinal: true, bodyDigest: ["0x7", "0x8"] }),
+    ])
+    expect(whole.chunkCount).toBe(3)
+    expect(whole.byteLen).toBe(CHUNK_BYTES * 2 + 7)
+    expect(whole.candCount).toBe(3)
+    // Amounts are ordered as numbers, so the larger wins wherever it sits.
+    expect(whole.maxMinor).toBe("0x9")
+    expect(whole.isFinal).toBe(true)
+    expect(whole.bodyDigest).toEqual(["0x7", "0x8"])
+  })
+
+  it("throws the assertion the escrow would have failed on", () => {
+    expect(() => foldClaims([leaf(0), leaf(2)])).toThrow(/chunk indices are not adjacent/)
+  })
+
+  it("refuses an empty set", () => {
+    expect(() => foldClaims([])).toThrow(/no leaf/)
   })
 })

@@ -15,6 +15,7 @@
  * takes minutes.
  */
 
+import { foldClaims } from "../prove/tree/claim"
 import { formatMinorUnits } from "../pay/money"
 import { decodeBody } from "../prove/offscreen/protocol"
 import { probe, proveBody } from "../prove/offscreen/host"
@@ -112,7 +113,7 @@ function wireProving(id: string, verdict: MessageVerdict): void {
   }
 }
 
-/** What the tree settled about the body. The tree's claim, not the root's. */
+/** What the leaves settled about the body, before the escrow scores it. */
 interface InvoiceProof {
   bytes: number
   bodyDigest: string
@@ -131,34 +132,35 @@ async function prove(id: string, status: HTMLElement): Promise<InvoiceProof> {
     log: (message) => (status.textContent = message),
     onProgress: (p) => (status.textContent = `${p.done} of ${p.total} — ${p.stage} ${p.label}`),
   })
-  const claim = report.top.claim
+  const claim = foldClaims(report.leaves.map((leaf) => leaf.claim))
   return {
     bytes: signed.bytes,
-    // The tree hashes the body it was handed. A digest that is not the signed body's would be a
+    // The leaves hash the body they were handed. A digest that is not the signed body's would be a
     // proof about other bytes, and a reader cannot see that from the figure alone.
     bodyDigest: claim.bodyDigest.join(""),
     candidates: claim.candCount,
     minorUnits: claim.maxMinor,
-    proofFields: report.top.proofFields.length,
+    proofFields: report.leaves.reduce((n, leaf) => n + leaf.proofFields.length, 0),
     totalMs: Date.now() - started,
   }
 }
 
 /**
- * What the tree settles, said as what it is.
+ * What the leaves settle, said as what it is.
  *
  * The claim carries the LARGEST figure the sweep found, not the payable total: choosing among the
- * figures is `root/src/score.nr`, and that is a stub. So this reports a complete set and its
- * maximum, which is what a tree proof actually establishes, and says the choice is unproven. The
- * two coincide on most invoices, which is exactly why calling the maximum "the total" would go
+ * figures is `invoice_escrow::score`, and that is a stub. So this reports a complete set and its
+ * maximum, which is what the leaves actually establish, and says the choice is unproven. The two
+ * coincide on most invoices, which is exactly why calling the maximum "the total" would go
  * unnoticed until an invoice where they differ.
  */
 function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): void {
   const currency = verdict.amount?.currency ?? "GBP"
 
-  // A tree that read no figures did not disagree with the card, it never saw the number. Reporting
-  // the first as the second sends a payer after the wrong thing, and it is the ordinary case: the
-  // tree sweeps the bytes as sent, and a total inside a PDF or a base64 part is not among them.
+  // Leaves that read no figures did not disagree with the card, they never saw the number.
+  // Reporting the first as the second sends a payer after the wrong thing, and it is the ordinary
+  // case: the sweep reads the bytes as sent, and a total inside a PDF or a base64 part is not among
+  // them.
   if (proof.candidates === 0) {
     add(list, "Figures found", "none in the signed bytes")
     add(

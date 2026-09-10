@@ -25,10 +25,15 @@ pub contract PaylinkEmail {
     global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
 
-    // How far behind the L2 head an invoice proof's `now` may sit. The proof asserts the DKIM
-    // signature had not expired at that instant; bounding it is what stops a months-old invoice
-    // funding a fresh escrow.
+    // How far behind the L2 head an invoice's `now` may sit. The DKIM signature is asserted
+    // unexpired at that instant; bounding it is what stops a months-old invoice funding a fresh
+    // escrow.
     global INVOICE_PROOF_MAX_AGE: u64 = 86400;
+
+    // Body chunks one deposit can carry. Every slot costs a recursive verification whether the
+    // invoice fills it or not, so this is a ceiling on the body: MAX_INVOICE_LEAVES *
+    // invoice_claim::CHUNK_BYTES bytes of signed body.
+    global MAX_INVOICE_LEAVES: u32 = 11;
 
     use std::verify_proof_with_type;
 
@@ -36,10 +41,11 @@ pub contract PaylinkEmail {
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         assert_invoice_funding, assert_tier_admits, consume_invoice, execute_claim,
-        execute_claim_to_l1, execute_refund, get_note_and_unpack_data, invoice_public_inputs,
-        InvoiceProof, pack_data, PaylinkNote, ROLE_IDENTITY, ROLE_INVOICE, TIER_EMAIL, TIER_INVOICE,
-        transfer,
+        execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
+        ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_FINAL, TIER_EMAIL, TIER_INVOICE, transfer,
     };
+    use invoice_claim::{CLAIM_FIELDS, recursion::{LEAF_PROOF_SIZE, LeafKeys, VKEY_SIZE as LEAF_VKEY_SIZE}};
+    use invoice_escrow::{CANDIDATE_LIST_FIELDS, dkim_seam::DKIM_WITNESS_FIELDS, prove_invoice};
     use poseidon::poseidon2::Poseidon2;
 
     #[storage]
@@ -94,23 +100,34 @@ pub contract PaylinkEmail {
         mark_as_initialized_from_private_initializer(self.context, false);
     }
 
-    /// Fund an escrow from a DKIM-signed invoice. The invoice proof is verified here, at pay time;
-    /// the payee's identity proof is verified at claim time by `claim`. One note carries both
-    /// because it names a tier rather than a circuit, and the tier defines a slot for each.
+    /// Fund an escrow from a DKIM-signed invoice. The invoice is decided here, at pay time; the
+    /// payee's identity proof is verified at claim time by `claim`. One note carries both because
+    /// it names a tier rather than a circuit, and the tier defines a slot for each.
     ///
-    /// The proof's public inputs are the zkEmail circuit's, in its order. What this enforces:
-    /// the invoice was signed by a domain organizationally aligned with its From address (the
-    /// circuit), the signing key is one TIER_INVOICE admits at ROLE_INVOICE, the escrow holds
-    /// exactly the invoiced total in the settlement token's base units, the signature had not
-    /// expired within `INVOICE_PROOF_MAX_AGE` of the L2 head, and the invoice has not already
-    /// funded an escrow.
+    /// # Why the leaves arrive whole
+    ///
+    /// The body scan is split into per-chunk leaf circuits so that each proves inside the browser's
+    /// 1.8M-gate wasm32 ceiling. Joining them under UltraHonk costs 1.43M gates a join, because one
+    /// recursive verification is 681,881 gates there. This function is MEGA, where the same opcode
+    /// is a twentieth of that — so it takes the leaves directly and does the joins itself, and an
+    /// eleven-chunk invoice costs eleven proofs instead of twenty-three.
+    ///
+    /// `leaf_count` chunks of `leaf_claims` are the body's, in offset order. Every slot is verified
+    /// whether or not it is counted, so the spare ones repeat a leaf the caller already has.
+    ///
+    /// What this enforces: the invoice was signed by a domain organizationally aligned with its
+    /// From address, the leaves were made by the two circuits TIER_INVOICE admits at ROLE_INVOICE
+    /// and ROLE_INVOICE_FINAL, their ranges partition the signed body and their hash chain closes
+    /// on the signature's own `bh=`, the escrow holds exactly the invoiced total in the settlement
+    /// token's base units, the signature had not expired within `INVOICE_PROOF_MAX_AGE` of the L2
+    /// head, and the invoice has not already funded an escrow.
     ///
     /// What it does NOT enforce, both open: that `emailhash` is a mailbox at
     /// `invoice.payee_domain_hash` — the note commits to a full mailbox and the proof to a domain,
     /// and no circuit here relates them, so the payer chooses who claims; and that
-    /// `invoice.iban_hash` is the account the escrow's recipient actually feeds. The invoice proof
-    /// publishes the hash so a ROLE_PAYOUT proof can be held against it, but nothing verifies one
-    /// here yet. See docs/proposals/paylink-proof-tiers.md.
+    /// `invoice.iban_hash` is the account the escrow's recipient actually feeds. The hash is
+    /// published so a ROLE_PAYOUT proof can be held against it, but nothing verifies one here yet.
+    /// See docs/proposals/paylink-proof-tiers.md.
     #[external("private")]
     fn deposit_with_invoice(
         amount: u128,
@@ -121,37 +138,55 @@ pub contract PaylinkEmail {
         until_claimable: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
-        invoice_vkey: [Field; VKEY_SIZE],
-        invoice_proof: [Field; PROOF_SIZE],
-        invoice_vkey_hash: Field,
-        invoice: InvoiceProof,
+        now: u64,
+        leaf_vkey: [Field; LEAF_VKEY_SIZE],
+        leaf_vkey_hash: Field,
+        final_leaf_vkey: [Field; LEAF_VKEY_SIZE],
+        final_leaf_vkey_hash: Field,
+        leaf_claims: [[Field; CLAIM_FIELDS]; MAX_INVOICE_LEAVES],
+        leaf_proofs: [[Field; LEAF_PROOF_SIZE]; MAX_INVOICE_LEAVES],
+        leaf_count: u32,
+        dkim: [Field; DKIM_WITNESS_FIELDS],
+        candidates: [Field; CANDIDATE_LIST_FIELDS],
     ) {
         assert(!sender.is_zero(), "sender required");
         assert(!proof_registry.is_zero(), "proof registry required");
 
-        privately_check_timestamp(Comparator.GTE, invoice.now, self.context);
-        privately_check_timestamp(
-            Comparator.LTE,
-            invoice.now + INVOICE_PROOF_MAX_AGE,
-            self.context,
+        privately_check_timestamp(Comparator.GTE, now, self.context);
+        privately_check_timestamp(Comparator.LTE, now + INVOICE_PROOF_MAX_AGE, self.context);
+
+        let invoice = prove_invoice(
+            leaf_claims,
+            leaf_proofs,
+            leaf_count,
+            LeafKeys {
+                interior: leaf_vkey,
+                interior_hash: leaf_vkey_hash,
+                final_leaf: final_leaf_vkey,
+                final_leaf_hash: final_leaf_vkey_hash,
+            },
+            dkim,
+            candidates,
+            now,
         );
 
-        verify_proof_with_type(
-            invoice_vkey,
-            invoice_proof,
-            invoice_public_inputs(invoice),
-            invoice_vkey_hash,
-            HONK_IDENTIFIER,
-        );
-
+        // Both keys are held to the registry, so rotating a leaf circuit is a registry write rather
+        // than a redeploy of every counterfactual escrow.
         assert_invoice_funding(
             proof_registry,
             TIER_INVOICE,
             ROLE_INVOICE,
-            invoice_vkey_hash,
+            leaf_vkey_hash,
             token_address,
             amount,
             invoice.amount,
+            self.context,
+        );
+        assert_tier_admits(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE_FINAL,
+            final_leaf_vkey_hash,
             self.context,
         );
         consume_invoice(proof_registry, invoice.nullifier, self.context);

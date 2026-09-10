@@ -12,7 +12,7 @@
 //! of each. A back-reference reaches at most 32,768 bytes into the OUTPUT, which is a bounded reach
 //! and therefore a halo; the bit cursor's reach is the whole stream behind it, which no fixed halo
 //! covers. So the cursor chains and the window overlaps, and `HALO_BACK` is what would have to pay
-//! for the second — see `boundary.nr` for what that costs and why this tree does not spend it.
+//! for the second — see `boundary.nr` for what that costs and why the leaves do not spend it.
 //!
 //! # What a real split still owes
 //!
@@ -24,11 +24,11 @@
 
 /// Bit of the compressed stream the first chunk's walk starts at.
 ///
-/// Zero, not sixteen: a zlib wrapper's two header bytes are the composing circuit's to skip, and a
-/// tree that pinned one of the two forms here would refuse the other.
+/// Zero, not sixteen: a zlib wrapper's two header bytes are the composing circuit's to skip, and
+/// pinning one of the two forms here would refuse the other.
 pub global INFLATE_BIT_START: u32 = 0;
 
-/// Close the chain's far end at the root.
+/// Close the chain's far end.
 ///
 /// NOT IMPLEMENTED. The obligation is that the walk consumed the whole stream: `bit_out` lands on
 /// the final block's end-of-block code and the bits between it and the byte boundary are zero,

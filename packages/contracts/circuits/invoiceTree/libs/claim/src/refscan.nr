@@ -1,4 +1,4 @@
-//! The invoice-reference scanner's carried state — the one place the tree uses carry, not overlap.
+//! The invoice-reference scanner's carried state — the one place the split carries, not overlaps.
 //!
 //! `classify.nr`'s `find_reference` matches
 //! `\b(invoice|inv|receipt|bill|statement)\s*(no\.|no|number|#|:)\s*(token)` and keeps the

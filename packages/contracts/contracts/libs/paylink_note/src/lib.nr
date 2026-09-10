@@ -23,12 +23,17 @@ pub global TIER_INVOICE: Field = 2; // zkEmail invoice proof at deposit, zkJWT i
 /// Proof slots within a tier. Which proof fills which slot is fixed by the escrow's code; the
 /// registry only decides which circuit may fill it.
 pub global ROLE_IDENTITY: Field = 0;
+/// The interior-leaf circuit an invoice's chunks are proved by.
 pub global ROLE_INVOICE: Field = 1;
 /// Admits the payout provider's webhook-signing key, by `bridge_key_hash`. The proof at this slot
 /// says a transfer exists to the IBAN the invoice printed and names the deposit address that funds
 /// it, so the escrow can pin its recipient to that address. A rotated provider key is a separate
 /// admission, not a silent substitution.
 pub global ROLE_PAYOUT: Field = 2;
+/// The final-leaf circuit, which is the one that finishes the body hash. A separate admission
+/// because it is a separate circuit and the escrow chooses between the two by the claim's own
+/// `is_final`.
+pub global ROLE_INVOICE_FINAL: Field = 3;
 
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
@@ -69,36 +74,6 @@ pub fn assert_tier_admits(
     PaylinkProofTierRegistry::at(proof_registry).assert_vkey(tier, role, vkey_hash).enqueue_view_incognito(
         context,
     );
-}
-
-/// The zkEmail invoice circuit's public inputs, in proof order: `now` is its only supplied input,
-/// the rest is its returned InvoiceClaim. This layout is the contract between circuit and escrow.
-#[derive(Eq, Packable, Serialize, Deserialize)]
-pub struct InvoiceProof {
-    pub now: u64,
-    pub payee_domain_hash: Field,
-    pub amount: Field,
-    pub currency: Field,
-    pub reference: Field,
-    pub nullifier: Field,
-    pub signer_key_hash: Field,
-    /// The account printed on the invoice. Equal to the ROLE_PAYOUT proof's `iban_hash` for a
-    /// bank-settled invoice, which is what ties the deposit address the escrow pays to the account
-    /// the payee's own signature asked for.
-    pub iban_hash: Field,
-}
-
-pub fn invoice_public_inputs(invoice: InvoiceProof) -> [Field; 8] {
-    [
-        invoice.now as Field,
-        invoice.payee_domain_hash,
-        invoice.amount,
-        invoice.currency,
-        invoice.reference,
-        invoice.nullifier,
-        invoice.signer_key_hash,
-        invoice.iban_hash,
-    ]
 }
 
 /// The invoice-tier funding check: the key is admitted at `role`, and the escrow holds exactly the
@@ -344,20 +319,4 @@ fn test_pack_unpack_timestamp_like_values() {
     assert_eq(unpacked_amount, amount);
     assert_eq(unpacked_from, from_claimable);
     assert_eq(unpacked_until, until_claimable);
-}
-
-#[test]
-fn test_invoice_public_inputs_match_circuit_order() {
-    let invoice = InvoiceProof {
-        now: 1,
-        payee_domain_hash: 2,
-        amount: 3,
-        currency: 4,
-        reference: 5,
-        nullifier: 6,
-        signer_key_hash: 7,
-        iban_hash: 8,
-    };
-
-    assert_eq(invoice_public_inputs(invoice), [1, 2, 3, 4, 5, 6, 7, 8]);
 }

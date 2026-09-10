@@ -1,12 +1,10 @@
 /**
  * `RangeClaim`, on this side of the ABI.
  *
- * A leaf and an aggregation node publish the same 50 public inputs in the same order, so a parent
- * cannot tell them apart and neither can this module. `fromPublicInputs` reads a child's proof back
- * into a claim; `toInputMap` hands it to the parent as a private struct parameter. The two must
- * stay inverse: the node passes `serialize(claim)` to `verify_proof_with_type`, so a field read out
- * of one position and written into another verifies a proof about different numbers, and nothing in
- * the type system catches it. `assertRoundTrip` is what catches it.
+ * `fromPublicInputs` reads a leaf's proof back into a claim; `toPublicInputs` writes it back in the
+ * order the escrow hands to `verify_proof_with_type`. The two must stay inverse, because a field
+ * read out of one position and written into another verifies a proof about different numbers and
+ * nothing in the type system catches it. `assertRoundTrip` is what catches it.
  */
 
 import { CLAIM_FIELDS, DEST_START, INFLATE_START, REF_STATE_FIELDS } from "./constants"
@@ -31,10 +29,7 @@ export interface RangeClaim {
   maxMinor: string
   refStateIn: string[]
   refStateOut: string[]
-  leafVkHash: string
-  finalLeafVkHash: string
-  nodeVkHash: string
-  /** `invoice_destination::DestState`, packed. Appended after the fifty, so no index moved. */
+  /** `invoice_destination::DestState`, packed. */
   dest: DestState
   /** DEFLATE bit cursor entering this range. */
   inflateBitIn: number
@@ -77,9 +72,6 @@ export function fromPublicInputs(fields: readonly string[]): RangeClaim {
     maxMinor: toField(fields[30]),
     refStateIn: refIn.map(toField),
     refStateOut: refOut.map(toField),
-    leafVkHash: toField(fields[47]),
-    finalLeafVkHash: toField(fields[48]),
-    nodeVkHash: toField(fields[49]),
     dest: {
       iban: toField(fields[DEST_START]),
       ibanSplit: fieldToBool(fields[DEST_START + 1]),
@@ -93,7 +85,7 @@ export function fromPublicInputs(fields: readonly string[]): RangeClaim {
   }
 }
 
-/** `invoice_claim::serialize`, mirrored. The order a parent verifies against. */
+/** `invoice_claim::serialize`, mirrored. The order the escrow verifies against. */
 export function toPublicInputs(claim: RangeClaim): string[] {
   const out = new Array<string>(CLAIM_FIELDS).fill(toField(0))
   out[0] = toField(claim.firstIndex)
@@ -119,9 +111,6 @@ export function toPublicInputs(claim: RangeClaim): string[] {
     out[31 + i] = claim.refStateIn[i]
     out[31 + REF_STATE_FIELDS + i] = claim.refStateOut[i]
   }
-  out[47] = claim.leafVkHash
-  out[48] = claim.finalLeafVkHash
-  out[49] = claim.nodeVkHash
   out[DEST_START] = claim.dest.iban
   out[DEST_START + 1] = toField(claim.dest.ibanSplit ? 1 : 0)
   out[DEST_START + 2] = claim.dest.sort
@@ -131,43 +120,6 @@ export function toPublicInputs(claim: RangeClaim): string[] {
   out[INFLATE_START] = toField(claim.inflateBitIn)
   out[INFLATE_START + 1] = toField(claim.inflateBitOut)
   return out
-}
-
-/** The struct as `abiEncode` wants it: Noir's field names, integers as numbers, fields as hex. */
-export function toInputMap(claim: RangeClaim): Record<string, unknown> {
-  return {
-    first_index: claim.firstIndex,
-    chunk_count: claim.chunkCount,
-    start_offset: claim.startOffset,
-    byte_len: claim.byteLen,
-    sha_state_in: claim.shaStateIn,
-    sha_state_out: claim.shaStateOut,
-    is_final: claim.isFinal,
-    body_digest: claim.bodyDigest,
-    head_commit: claim.headCommit,
-    fwd_halo_commit: claim.fwdHaloCommit,
-    tail_commit: claim.tailCommit,
-    back_halo_commit: claim.backHaloCommit,
-    cand_chain_in: claim.candChainIn,
-    cand_chain_out: claim.candChainOut,
-    cand_count: claim.candCount,
-    max_minor: claim.maxMinor,
-    ref_state_in: claim.refStateIn,
-    ref_state_out: claim.refStateOut,
-    leaf_vk_hash: claim.leafVkHash,
-    final_leaf_vk_hash: claim.finalLeafVkHash,
-    node_vk_hash: claim.nodeVkHash,
-    dest: {
-      iban: claim.dest.iban,
-      iban_split: claim.dest.ibanSplit,
-      sort: claim.dest.sort,
-      sort_split: claim.dest.sortSplit,
-      account: claim.dest.account,
-      account_split: claim.dest.accountSplit,
-    },
-    inflate_bit_in: claim.inflateBitIn,
-    inflate_bit_out: claim.inflateBitOut,
-  }
 }
 
 /** A claim read out of a proof and written back must be the same fields, in the same order. */
@@ -183,22 +135,18 @@ export function assertRoundTrip(fields: readonly string[]): RangeClaim {
 }
 
 /**
- * `invoice_claim::fold`'s checks, run before the witness is built.
+ * `invoice_claim::fold`'s checks, run before the deposit is built.
  *
- * The circuit is the authority; this is only here so a doomed fold costs a millisecond instead of a
- * proof. Every message names the assertion it stands in for.
+ * The circuit is the authority; this is only here so a doomed join costs a millisecond instead of a
+ * transaction. Every message names the assertion it stands in for.
  */
 export function foldFailure(left: RangeClaim, right: RangeClaim): string | null {
-  if (left.leafVkHash !== right.leafVkHash) return "children disagree on the leaf key"
-  if (left.finalLeafVkHash !== right.finalLeafVkHash)
-    return "children disagree on the final leaf key"
-  if (left.nodeVkHash !== right.nodeVkHash) return "children disagree on the node key"
   if (left.chunkCount === 0) return "left covers no chunk"
   if (right.chunkCount === 0) return "right covers no chunk"
   if (right.firstIndex !== left.firstIndex + left.chunkCount)
     return "chunk indices are not adjacent"
   if (right.startOffset !== left.startOffset + left.byteLen) return "ranges are not adjacent"
-  if (left.isFinal) return "a left child cannot be the final range"
+  if (left.isFinal) return "a left range cannot be the final one"
   if (!sameWords(left.shaStateOut, right.shaStateIn)) return "sha state does not chain"
   if (left.fwdHaloCommit !== right.headCommit) {
     return "left read a forward halo that is not right's prefix"
@@ -218,3 +166,55 @@ const sameWords = (a: number[], b: number[]) =>
 
 const sameFields = (a: string[], b: string[]) =>
   a.length === b.length && a.every((x, i) => BigInt(x) === BigInt(b[i]))
+
+/**
+ * `invoice_claim::fold` over a whole invoice, on this side.
+ *
+ * The escrow is the authority; this exists so the extension can say what the leaves settled without
+ * building a transaction, and so a set the escrow would reject is named here instead of reverting
+ * on chain. Throws with the assertion the circuit would have failed on.
+ */
+export function foldClaims(claims: readonly RangeClaim[]): RangeClaim {
+  if (claims.length === 0) throw new Error("an invoice has no leaf")
+  return claims.reduce((left, right) => {
+    const failure = foldFailure(left, right)
+    if (failure !== null) throw new Error(failure)
+    return {
+      ...left,
+      chunkCount: left.chunkCount + right.chunkCount,
+      byteLen: left.byteLen + right.byteLen,
+      shaStateOut: right.shaStateOut,
+      isFinal: right.isFinal,
+      bodyDigest: right.bodyDigest,
+      fwdHaloCommit: right.fwdHaloCommit,
+      tailCommit: right.tailCommit,
+      candChainOut: right.candChainOut,
+      candCount: left.candCount + right.candCount,
+      maxMinor: BigInt(left.maxMinor) >= BigInt(right.maxMinor) ? left.maxMinor : right.maxMinor,
+      refStateOut: right.refStateOut,
+      dest: mergeDest(left.dest, right.dest),
+      inflateBitOut: right.inflateBitOut,
+    }
+  })
+}
+
+/** `invoice_destination::merge`: one slot per label, and a disagreement is sticky. */
+function mergeDest(left: DestState, right: DestState): DestState {
+  const [iban, ibanSplit] = mergeSlot(left.iban, left.ibanSplit, right.iban, right.ibanSplit)
+  const [sort, sortSplit] = mergeSlot(left.sort, left.sortSplit, right.sort, right.sortSplit)
+  const [account, accountSplit] = mergeSlot(
+    left.account,
+    left.accountSplit,
+    right.account,
+    right.accountSplit,
+  )
+  return { iban, ibanSplit, sort, sortSplit, account, accountSplit }
+}
+
+function mergeSlot(a: string, aSplit: boolean, b: string, bSplit: boolean): [string, boolean] {
+  const both = BigInt(a) !== 0n && BigInt(b) !== 0n
+  return [
+    BigInt(a) !== 0n ? a : b,
+    aSplit || bSplit || (both && BigInt(a) !== BigInt(b)),
+  ]
+}
