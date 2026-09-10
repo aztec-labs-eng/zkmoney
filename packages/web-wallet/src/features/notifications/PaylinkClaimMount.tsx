@@ -18,7 +18,7 @@ import {
   useAztecContext,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { PaylinkService } from "@obsidion/sdk"
+import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 const SWEEP_MS = 60_000
@@ -67,6 +67,7 @@ export function PaylinkClaimMount(): null {
         networkId: nodeInfo.l1ContractAddresses.rollupAddress.toString(),
         signal: controller.signal,
         paylinkService,
+        linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
         store: TransactionStorage.get(webStorage),
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })

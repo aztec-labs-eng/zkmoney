@@ -56,9 +56,9 @@ function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> 
       claimableUntil: 200,
       refundableUntil: 200,
     })),
-    generatePaymentLink: vi.fn(async (p: { txHash: string }) => `https://link/${p.txHash}`),
     ...over,
   }
+  const linkFor = vi.fn(async (p: { txHash: string }) => `https://link/${p.txHash}`)
   return {
     deps: {
       source: {
@@ -69,12 +69,14 @@ function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> 
       accountAddress: ME.toUpperCase(),
       networkId: "network-A",
       paylinkService: paylinkService as never,
+      linkFor,
       store: store as never,
       token: TOKEN,
       now: () => 9_999,
     },
     store,
     paylinkService,
+    linkFor,
   }
 }
 
@@ -164,7 +166,7 @@ describe("paylink rescan ownership", () => {
 
   it.each(["events", "note", "link"])("does not write after disposal during %s discovery", async (stage) => {
     const controller = new AbortController()
-    const { deps, store, paylinkService } = makeDeps([event({})])
+    const { deps, store, paylinkService, linkFor } = makeDeps([event({})])
     if (stage === "events") {
       deps.source.listIncoming.mockImplementation(async () => {
         controller.abort()
@@ -176,7 +178,7 @@ describe("paylink rescan ownership", () => {
         return { claimableFrom: 100, claimableUntil: 200, refundableUntil: 200 }
       })
     } else {
-      paylinkService.generatePaymentLink.mockImplementation(async () => {
+      linkFor.mockImplementation(async () => {
         controller.abort()
         return "https://link/0x1"
       })

@@ -7,7 +7,7 @@
  * the next pass. Pure over injected collaborators.
  */
 
-import type { PaylinkService, TransferEventSource } from "@obsidion/sdk"
+import type { PaylinkService, RecoveredPaylinkParams, TransferEventSource } from "@obsidion/sdk"
 import type { PaylinkTransaction } from "src/types"
 import type { TransactionStorage } from "../../storages/TransactionStorage"
 import { buildTokenInTxService } from "../transactions/TransferEventScanner"
@@ -20,10 +20,9 @@ export interface PaylinkRescanDeps {
   networkId: string
   /** Abort when the owning account/network mount is disposed. */
   signal?: AbortSignal
-  paylinkService: Pick<
-    PaylinkService,
-    "recoverPaylinkFromTransfer" | "isPaylinkClaimed" | "sync_note" | "generatePaymentLink"
-  >
+  paylinkService: Pick<PaylinkService, "recoverPaylinkFromTransfer" | "isPaylinkClaimed" | "sync_note">
+  /** The share URL the platform writes on a created row, so a rebuilt row opens the same way. */
+  linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
   store: Pick<TransactionStorage, "hasTxHash" | "addRecoveredPaylinkTransaction">
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan. Default 1, the lowest PXE accepts. */
@@ -72,7 +71,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     const timestamp =
       (await deps.source.blockTimestampMs?.(event.blockNumber)) ?? (deps.now ?? Date.now)()
     if (deps.signal?.aborted) break
-    const paylink = await deps.paylinkService.generatePaymentLink(params)
+    const paylink = await deps.linkFor(params)
     if (deps.signal?.aborted) break
     const { tx, inserted } = await deps.store.addRecoveredPaylinkTransaction({
       networkId: deps.networkId,

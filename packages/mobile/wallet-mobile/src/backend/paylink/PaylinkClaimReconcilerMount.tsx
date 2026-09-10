@@ -113,6 +113,7 @@ export function PaylinkClaimReconcilerMount(): null {
           networkId: nodeInfo.l1ContractAddresses.rollupAddress.toString(),
           signal: controller.signal,
           paylinkService,
+          linkFor: (params) => paylinkService.generatePaymentLink(params),
           store: TransactionStorage.get(),
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
         })
