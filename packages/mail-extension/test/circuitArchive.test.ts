@@ -70,4 +70,31 @@ describe("the committed circuits", () => {
       expect(archived(c).hash, `${c} was recompiled without being packed`).toBe(fresh.hash)
     }
   })
+
+  /**
+   * The check above cannot catch the case that actually bit: BOTH the archive and the compiled copy
+   * stale, agreeing with each other about a circuit the sources no longer describe. Then the guard
+   * passes, `dist` unpacks the archive, and the browser proves constraints nobody wrote — which is
+   * how a leaf came to report six chunks for a body the planner had split into five.
+   *
+   * Nothing about the compiled pair can see that. The artifact can: nargo embeds the source of every
+   * file it compiled in `file_map`, so the archive carries its own inputs and they can be held
+   * against the working tree without compiling anything.
+   */
+  it("were compiled from the sources now on disk", () => {
+    for (const c of circuits) {
+      const files = Object.values(
+        (archived(c).file_map ?? {}) as Record<string, { path: string; source: string }>,
+      )
+      // Paths are absolute from the machine that compiled. One compiled elsewhere resolves nothing,
+      // and a guard that silently checks nothing is the hole this closes, so it says so instead.
+      const local = files.filter((f) => f.path.includes("/invoiceTree/") && existsSync(f.path))
+      expect(local.length, `${c}: no file_map path resolves here, so nothing was checked`).toBeGreaterThan(0)
+
+      const stale = local
+        .filter((f) => readFileSync(f.path, "utf8") !== f.source)
+        .map((f) => f.path.slice(f.path.indexOf("/invoiceTree/")))
+      expect(stale, `${c} was packed from older sources — run pnpm build:circuits`).toEqual([])
+    }
+  })
 })
