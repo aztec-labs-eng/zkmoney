@@ -16,10 +16,10 @@
  * ## What replaces the reference
  *
  * Bridge's reference bound the intent as well as the account, which stopped a transfer created for
- * one invoice standing in for another to the same supplier. Here the funding address carries that
+ * one invoice standing in for another to the same supplier. Here the deposit address carries that
  * weight: DUE issues it per transfer and it is valid only until that transfer executes or expires,
  * so the escrow pins its recipient to `depositAddress` and nullifies `depositAddressHash`. One
- * funding address settles one invoice. If DUE ever reused an address the nullifier would refuse the
+ * deposit address settles one invoice. If DUE ever reused an address the nullifier would refuse the
  * second invoice rather than pay it twice, which is the safe direction to be wrong in.
  *
  * ## Reading a field out of signed bytes
@@ -31,7 +31,7 @@
  * match for `"address":`, and each value is charset-checked, so a `\"` escape cannot smuggle a
  * quote into the middle of one.
  *
- * The funding address takes a path rather than a key, because a crypto-funded transfer carries two
+ * The deposit address takes a path rather than a key, because a crypto-funded transfer carries two
  * addresses: `data.source.details.address` is the payer's own wallet and
  * `data.transferInstructions.details.address` funds this one transfer. A rule keyed on
  * `"address":` alone finds both and can only refuse, which is what kept the crypto path unprovable.
@@ -95,7 +95,7 @@ export const IBAN_KEY = '"IBAN":"'
 /** Not a rule on its own: a crypto-funded transfer answers it twice. It opens the path below. */
 export const ADDRESS_KEY = '"address":"'
 
-/** The path down to the funding address, which is the one occurrence there is. */
+/** The path down to the deposit address, which is the one occurrence there is. */
 export const INSTRUCTION_ADDRESS_KEY = `"transferInstructions":{"details":{${ADDRESS_KEY}`
 
 /** How far past the path key the kind may sit and still be inside the same instruction object. */
@@ -103,7 +103,7 @@ export const INSTRUCTIONS_SPAN = 160
 
 export const DUE_SIGNATURE_HEADER = "x-webhook-signature"
 
-/** The event type that carries a transfer, and the instruction kind that carries a funding address. */
+/** The event type that carries a transfer, and the instruction kind that carries a deposit address. */
 export const TRANSFER_EVENT = "transfer.status_changed"
 export const DISPOSABLE_ACCOUNT = "disposable_account"
 
@@ -147,7 +147,7 @@ export interface DueTransferSide {
   memo?: string
   /**
    * The account this side names. A crypto side carries `address`, the payer's own wallet, which is
-   * the second `"address":` key in a body and the reason the funding address is read by path.
+   * the second `"address":` key in a body and the reason the deposit address is read by path.
    */
   details?: { schema?: string; IBAN?: string; address?: string }
 }
@@ -157,8 +157,8 @@ export type DueAttestationRefusal =
   | "webhook is over the provable length"
   | "webhook carries no IBAN"
   | "webhook carries more than one IBAN"
-  | "webhook carries no funding address"
-  | "webhook carries more than one funding address"
+  | "webhook carries no deposit address"
+  | "webhook carries more than one deposit address"
   | "webhook funds no disposable account"
   | "webhook names another account"
 
@@ -183,7 +183,7 @@ export interface DuePayoutPublicInputs {
   ibanHash: FieldHex
   /** The escrow pins its recipient to this. */
   depositAddress: string
-  /** The escrow also nullifies this, so one funding address settles one invoice. */
+  /** The escrow also nullifies this, so one deposit address settles one invoice. */
   depositAddressHash: FieldHex
 }
 
@@ -353,15 +353,15 @@ export function readDueFields(body: string): { iban: string; address: string } {
   const addressAt = soleOffset(
     body,
     INSTRUCTION_ADDRESS_KEY,
-    "webhook carries no funding address",
-    "webhook carries more than one funding address",
+    "webhook carries no deposit address",
+    "webhook carries more than one deposit address",
   )
   const address = valueAt(
     body,
     addressAt + INSTRUCTION_ADDRESS_KEY.length,
     /^0[xX][0-9a-fA-F]+$/,
     ADDRESS_MAX_LEN,
-    "webhook carries no funding address",
+    "webhook carries no deposit address",
   )
 
   // The address is a replay bound only while DUE issues one per transfer. The span is the
@@ -376,7 +376,7 @@ export function readDueFields(body: string): { iban: string; address: string } {
   if (kindAt <= addressAt || kindAt >= addressAt + INSTRUCTIONS_SPAN) {
     throw new DueAttestationRefused(
       "webhook funds no disposable account",
-      `kind is ${kindAt - addressAt} bytes from the funding address`,
+      `kind is ${kindAt - addressAt} bytes from the deposit address`,
     )
   }
 

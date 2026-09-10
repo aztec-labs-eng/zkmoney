@@ -57,7 +57,7 @@
       "signature": "a61c763d9dda646cf2d4c4b028725a0a9f0286a234de90d8e8af712e5b66314ae22a4beff9d2075bef220076f284a9f952285ff194779b01c51602ce46ad750f"
     },
     {
-      "name": "no funding address",
+      "name": "no deposit address",
       "note": "the fiat path funds a bank account, so there is no address to pin",
       "body": "{\"id\":\"wh_evt_01JQZ8K3M7N2P5R8T1V4X6Y9AB\",\"type\":\"transfer.status_changed\",\"data\":{\"id\":\"tf_01JQZ8K3M7N2P5R8T1V4X6Y9AB\",\"ownerId\":\"acct_98765ABCDE\",\"status\":\"awaiting_funds\",\"source\":{\"amount\":\"1250.00\",\"fee\":\"2.50\",\"totalFee\":\"2.50\",\"currency\":\"USDC\",\"rail\":\"base-sepolia\",\"details\":{\"address\":\"0x5E0A056C529b8c9bbd54728C22641b5E9b43E4Ec\",\"schema\":\"evm\"}},\"destination\":{\"amount\":\"1247.50\",\"fee\":\"2.50\",\"totalFee\":\"2.50\",\"currency\":\"EUR\",\"rail\":\"sepa\",\"id\":\"rcp_QWERTY98765\",\"label\":\"Acme Supplies GmbH\",\"details\":{\"IBAN\":\"DE89370400440532013000\",\"accountType\":\"business\",\"companyName\":\"Acme Supplies GmbH\",\"schema\":\"bank_sepa\"},\"memo\":\"Invoice 2026-0417\"},\"fxRate\":0.998,\"fxMarkup\":30,\"transferInstructions\":{\"details\":{\"accountNumber\":\"000026346\",\"schema\":\"bank_uk\",\"sortCode\":\"040392\"},\"kind\":\"details\",\"memo\":\"217113\"},\"createdAt\":\"2026-09-09T12:00:00Z\",\"expiresAt\":\"2026-09-09T14:00:00Z\"},\"occurredAt\":\"2026-09-09T12:00:00Z\",\"attemptedAt\":\"2026-09-09T12:00:00Z\"}",
       "signature": "d910bbaf16b63db588f590e96bf796b950a2bb217c138b15cb85c18ce7d3094a2e9792d3fb611a864721b65ae9cf1e04666c068e27f1ab48557fb4dc8d434407"

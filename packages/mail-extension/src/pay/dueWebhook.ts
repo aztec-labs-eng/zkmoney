@@ -18,7 +18,7 @@
  * friendlier one, so a second occurrence is a refusal rather than a choice. Parsing here instead
  * would accept bodies the circuit rejects, and the two sides would disagree about what is provable.
  *
- * The funding address takes a path rather than a key. A crypto-funded transfer carries two
+ * The deposit address takes a path rather than a key. A crypto-funded transfer carries two
  * addresses - `data.source.details.address` is the payer's own wallet and
  * `data.transferInstructions.details.address` funds this one transfer - so a rule keyed on
  * `"address":` finds both and can only refuse. The path is one literal because DUE serialises a
@@ -81,7 +81,7 @@ const IBAN_KEY = '"IBAN":"'
 /** Not a rule on its own: a crypto-funded transfer answers it twice. It opens the path below. */
 const ADDRESS_KEY = '"address":"'
 
-/** The path down to the funding address, which is the one occurrence there is. */
+/** The path down to the deposit address, which is the one occurrence there is. */
 const INSTRUCTION_ADDRESS_KEY = `"transferInstructions":{"details":{${ADDRESS_KEY}`
 
 /** DUE issues a disposable account per transfer, which is what makes the address a replay bound. */
@@ -106,7 +106,7 @@ export type DuePayoutPublicInputs = {
   ibanHash: bigint
   /** The escrow pins its recipient to this. */
   depositAddress: string
-  /** The escrow also nullifies this, so one funding address settles one invoice. */
+  /** The escrow also nullifies this, so one deposit address settles one invoice. */
   depositAddressHash: bigint
   /**
    * What the SUPPLIER receives, in minor units, and in what currency.
@@ -130,8 +130,8 @@ export type DueRefusal =
   | "webhook is over the provable length"
   | "webhook carries no IBAN"
   | "webhook carries more than one IBAN"
-  | "webhook carries no funding address"
-  | "webhook carries more than one funding address"
+  | "webhook carries no deposit address"
+  | "webhook carries more than one deposit address"
   | "webhook funds no disposable account"
   | "webhook names another account"
   | "webhook names no destination amount"
@@ -270,15 +270,15 @@ export function readDueFields(body: string): {
   const addressAt = soleOffset(
     body,
     INSTRUCTION_ADDRESS_KEY,
-    "webhook carries no funding address",
-    "webhook carries more than one funding address",
+    "webhook carries no deposit address",
+    "webhook carries more than one deposit address",
   )
   const address = valueAt(
     body,
     addressAt + INSTRUCTION_ADDRESS_KEY.length,
     /^0[xX][0-9a-fA-F]+$/,
     ADDRESS_MAX_LEN,
-    "webhook carries no funding address",
+    "webhook carries no deposit address",
   )
 
   // What the supplier receives. A path key for the amount, because the bare one names the source
@@ -324,7 +324,7 @@ export function readDueFields(body: string): {
   if (kindAt <= addressAt || kindAt >= addressAt + INSTRUCTIONS_SPAN) {
     throw new DueRefused(
       "webhook funds no disposable account",
-      `kind is ${kindAt - addressAt} bytes from the funding address`,
+      `kind is ${kindAt - addressAt} bytes from the deposit address`,
     )
   }
 

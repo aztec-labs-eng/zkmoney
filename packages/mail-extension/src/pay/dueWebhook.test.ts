@@ -100,7 +100,7 @@ describe("the browser's copy of the payout rule", () => {
     expect(dueKeyHash(expected.rotatedKeyPem)).not.toBe(dueKeyHash(expected.publicKeyPem))
   })
 
-  it("reads the funding address past the payer's own wallet, on real transfers", () => {
+  it("reads the deposit address past the payer's own wallet, on real transfers", () => {
     for (const [index, transfer] of captured.cryptoTransfers.entries()) {
       const fields = readDueFields(deliveredBody(index))
       expect(fields.address).toBe(transfer.transferInstructions.details?.address)
@@ -161,8 +161,8 @@ describe("what the rule refuses", () => {
   })
 
   it("refuses a fiat-funded transfer, which has no per-transfer address to pin", async () => {
-    expect(await refusalOf(() => witness("no funding address"))).toBe(
-      "webhook carries no funding address",
+    expect(await refusalOf(() => witness("no deposit address"))).toBe(
+      "webhook carries no deposit address",
     )
   })
 
@@ -212,7 +212,7 @@ describe("polling the sink", () => {
       fetch: fetchStub,
     })
 
-  it("waits for the delivery that carries a funding address", async () => {
+  it("waits for the delivery that carries a deposit address", async () => {
     const valid = vector("valid")
     const witness = await poll(
       sinkReturning([], [{ rawBody: valid.body, signature: valid.signature }]),
@@ -234,7 +234,7 @@ describe("polling the sink", () => {
   })
 
   it("gives up rather than hanging when no delivery is provable", async () => {
-    const fiat = vector("no funding address")
+    const fiat = vector("no deposit address")
     await expect(
       poll(sinkReturning([{ rawBody: fiat.body, signature: fiat.signature }])),
     ).rejects.toThrow(DueRefused)

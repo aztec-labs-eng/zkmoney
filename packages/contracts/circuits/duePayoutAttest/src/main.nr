@@ -20,7 +20,7 @@
 //! byte of a value must be ASCII alphanumeric, so a `\"` escape cannot move the closing quote - a
 //! backslash is not in the charset.
 //!
-//! The funding address needs more than a key, because a crypto-funded transfer carries two of
+//! The deposit address needs more than a key, because a crypto-funded transfer carries two of
 //! them: `data.source.details.address` is the payer's own wallet and `data.transferInstructions
 //! .details.address` is the address that funds this one transfer. Both spell `"address":"`, so the
 //! uniqueness rule alone can only refuse. The key here is therefore the whole path down from
@@ -37,7 +37,7 @@
 //! is DUE honouring its own signed statement. The recourse is that the statement is signed.
 //!
 //! The escrow pins its recipient to the exposed address and nullifies `deposit_address_hash`, which
-//! is what stops one funding address settling two invoices. DUE issues the address per transfer, so
+//! is what stops one deposit address settling two invoices. DUE issues the address per transfer, so
 //! spending the address is spending the transfer.
 
 use bignum::bignum::BigNum;
@@ -78,7 +78,12 @@ global QUOTE: u8 = 0x22;
 /// `"IBAN":"`, opening quote included so the key cannot match the tail of a longer name.
 global IBAN_KEY: [u8; 8] = [0x22, 0x49, 0x42, 0x41, 0x4e, 0x22, 0x3a, 0x22];
 
-/// `"transferInstructions":{"details":{"address":"`, the path down to the funding address.
+/// `"transferInstructions":{"details":{"address":"`, the path down to the deposit address.
+///
+/// DUE CALLS THIS THE FUNDING ADDRESS and issues it from `POST /v1/transfers/{id}/funding_address`.
+/// The words are inverted between the two vocabularies and ours is the one kept here: this is the
+/// address funds are deposited INTO, so it is the deposit address, and "funding address" is reserved
+/// for the L1 portal that sends them — `source.details.address`, the only wallet DUE credits from.
 ///
 /// The bare `"address":"` names the payer's own wallet as readily as the funding one. The path
 /// names only the second, and it stays a single literal because DUE serialises a `details` object
@@ -111,7 +116,7 @@ global INSTRUCTIONS_SPAN: u32 = 160;
 ///
 /// The bare `"amount":"` names the source amount as readily as the destination one, and they are
 /// different numbers in different currencies: the payer funds one, the supplier receives the other.
-/// The path names only the second, on the same reasoning as the funding address above, and it stays
+/// The path names only the second, on the same reasoning as the deposit address above, and it stays
 /// a single literal because DUE serialises the object with `amount` first.
 global DESTINATION_AMOUNT_KEY: [u8; 25] = [
     0x22, 0x64, 0x65, 0x73, 0x74, 0x69, 0x6e, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x22, 0x3a, 0x7b, 0x22,
@@ -136,7 +141,7 @@ global MINOR_DECIMALS: u32 = 2;
 
 global DOT: u8 = 0x2e;
 
-/// `0x`, the prefix an EVM funding address must carry once lowercased.
+/// `0x`, the prefix an EVM deposit address must carry once lowercased.
 global ZERO: u8 = 0x30;
 global LOWER_X: u8 = 0x78;
 
@@ -184,7 +189,7 @@ fn main(
     let address_at = sole_offset(
         body,
         INSTRUCTION_ADDRESS_KEY,
-        "the body does not name exactly one funding address",
+        "the body does not name exactly one deposit address",
     );
     let (raw_address, address_len) =
         value_at::<ADDRESS_MAX_LEN>(body, address_at + INSTRUCTION_ADDRESS_KEY.len());
@@ -196,7 +201,7 @@ fn main(
     }
     assert(
         (address_bytes[0] == ZERO) & (address_bytes[1] == LOWER_X),
-        "funding address is not 0x-prefixed",
+        "deposit address is not 0x-prefixed",
     );
     let address_fields: [Field; ADDRESS_FIELDS] = pack_le(address_bytes);
 
@@ -358,10 +363,10 @@ fn assert_disposable(body: BoundedVec<u8, BODY_MAX_LEN>, address_at: u32) {
         DISPOSABLE_KIND,
         "the body does not name exactly one disposable account",
     );
-    assert(kind_at > address_at, "the funding address is not under the disposable account");
+    assert(kind_at > address_at, "the deposit address is not under the disposable account");
     assert(
         kind_at < address_at + INSTRUCTIONS_SPAN,
-        "the funding address is not under the disposable account",
+        "the deposit address is not under the disposable account",
     );
 }
 

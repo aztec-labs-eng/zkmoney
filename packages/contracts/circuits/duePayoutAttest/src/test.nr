@@ -33,7 +33,7 @@ fn address_offset(vec: BoundedVec<u8, BODY_MAX_LEN>) -> u32 {
     sole_offset(
         vec,
         INSTRUCTION_ADDRESS_KEY,
-        "the body does not name exactly one funding address",
+        "the body does not name exactly one deposit address",
     )
 }
 
@@ -72,7 +72,7 @@ fn finds_a_key_at_the_end_of_the_body() {
 }
 
 #[test]
-fn reads_the_funding_address() {
+fn reads_the_deposit_address() {
     let vec = body("{\"details\":{\"schema\":\"evm\",\"address\":\"0x2Fdb8B341f6c26Ee\"}}".as_bytes());
     let (value, len) = sole_value::<11, ADDRESS_MAX_LEN, _>(vec, ADDRESS_KEY, "no sole address");
     assert(len == 18);
@@ -162,9 +162,9 @@ fn lowercases_only_ascii_upper() {
 }
 
 #[test]
-// Two `"address":"` keys, one answer. The path key reads the funding address and walks past the
+// Two `"address":"` keys, one answer. The path key reads the deposit address and walks past the
 // payer's own wallet, which is what the bare key could only refuse over.
-fn reads_the_funding_address_past_the_senders_own() {
+fn reads_the_deposit_address_past_the_senders_own() {
     let vec = two_addresses(FUNDING);
     let at = address_offset(vec);
     let (value, len) = value_at::<ADDRESS_MAX_LEN>(vec, at + INSTRUCTION_ADDRESS_KEY.len());
@@ -184,7 +184,7 @@ fn refuses_an_address_under_another_kind() {
     assert_disposable(vec, address_offset(vec));
 }
 
-#[test(should_fail_with = "the funding address is not under the disposable account")]
+#[test(should_fail_with = "the deposit address is not under the disposable account")]
 // One object holds the address and another holds the kind. Both scans find their key exactly once,
 // and the pair still is not a disposable account.
 fn refuses_a_kind_outside_the_instruction_object() {
@@ -196,10 +196,10 @@ fn refuses_a_kind_outside_the_instruction_object() {
     assert_disposable(vec, address_offset(vec));
 }
 
-#[test(should_fail_with = "the body does not name exactly one funding address")]
-// The fiat path carries no funding address at all: `transferInstructions.details` holds a bank
+#[test(should_fail_with = "the body does not name exactly one deposit address")]
+// The fiat path carries no deposit address at all: `transferInstructions.details` holds a bank
 // account, so the path key matches nothing and there is nothing to pin.
-fn refuses_a_transfer_with_no_funding_address() {
+fn refuses_a_transfer_with_no_deposit_address() {
     let vec = two_addresses(
         "\"transferInstructions\":{\"details\":{\"accountNumber\":\"000026346\",\"schema\":\"bank_uk\"},\"kind\":\"details\"}"
             .as_bytes(),
