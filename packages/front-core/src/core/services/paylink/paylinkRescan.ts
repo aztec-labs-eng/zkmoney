@@ -78,7 +78,8 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       networkId: deps.networkId,
       txHash: event.txHash,
       flavor: event.paylinkCreated.flavor,
-      token: buildTokenInTxService({ ...deps.token, rawAmount: event.amount }),
+      // Single USD-pegged asset; the activity feed multiplies amount × price, as the create rows do.
+      token: { ...buildTokenInTxService({ ...deps.token, rawAmount: event.amount }), price: 1 },
       timestamp,
       blockNumber: event.blockNumber,
       to: params.email,

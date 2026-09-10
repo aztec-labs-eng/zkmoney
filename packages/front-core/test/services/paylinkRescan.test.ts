@@ -110,7 +110,7 @@ describe("rebuildPaylinks", () => {
       refundableUntil: 200,
       memo: "lunch",
       networkId: "network-A",
-      token: { symbol: "DAI", amount: 2.5 },
+      token: { symbol: "DAI", amount: 2.5, price: 1 },
     })
     expect(store.addRecoveredPaylinkTransaction.mock.calls[1]![0]).toMatchObject({
       txHash: "0x2",
