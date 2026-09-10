@@ -95,12 +95,17 @@ vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn()
 import { PaylinkVisitorScreen } from "../src/features/paylink/PaylinkVisitorScreen"
 
 const recipient = "0x2222222222222222222222222222222222222222"
-const record = {
+const record: WithdrawalRecord = {
   localId: "withdrawal-1",
   paylinkId: "paylink-id",
   recipient,
+  recipientProvenance: "saved-recipient",
+  source: "paylink",
+  amount: "24.9",
+  tokenSymbol: "DAI",
+  startTime: 1_700_000_000_000,
   phase: "submitting",
-} as WithdrawalRecord
+}
 let container: HTMLDivElement
 let root: Root
 let link: PaymentLink
