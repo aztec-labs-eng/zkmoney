@@ -982,11 +982,8 @@ export class PaylinkService extends ServiceBase {
     const servedClassId = this.contractService.getConfiguredClassId(escrowtype)
     if (!servedClassId) return
     const actualClassId = instance.currentContractClassId.toString()
-    if (actualClassId.toLowerCase() === servedClassId.toLowerCase()) return
-    // TEMPORARY OVERRIDE: warn instead of throw while the preview runs against staging's
-    // pre-redeploy profile (its paylink class ids predate the `meta` deposit). Restore the assert
-    // once the escrows are redeployed and the profile bumped.
-    console.warn(
+    assert(
+      actualClassId.toLowerCase() === servedClassId.toLowerCase(),
       `Unexpected class ID for ${escrowtype}: got ${actualClassId}, expected ${servedClassId}`,
     )
   }
