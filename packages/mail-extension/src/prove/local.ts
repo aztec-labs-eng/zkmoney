@@ -5,6 +5,10 @@
  * message; this one does not, because the bytes never leave the extension. Nothing else about the
  * contract changes — `src/prove/index.ts` picks one from stored config, and no caller knows which.
  *
+ * `proveInDocument` waits out the whole tree on one message. That suits a caller that can wait
+ * minutes and is fatal in a service worker, which is killed while it waits — `src/prove/queue/` is
+ * the path that survives that, and what the pay page uses.
+ *
  * The signed body is the caller's to supply. Which bytes a signature covers is a DKIM question —
  * the `c=` canonicalization, the `l=` length tag, the MIME boundary — and `@obsidion/mail-core`
  * already answers it (`canonicalizeBody`, `parseDkimSignature`). Guessing at it here would be a

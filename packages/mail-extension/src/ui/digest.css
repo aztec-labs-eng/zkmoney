@@ -504,3 +504,47 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* The proving queue. A progress list, so the states that shout are the finished one and the one
+   that stopped; everything in between is a line that keeps moving. */
+.mx-proofs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mx-proof {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--mx-border);
+  border-left: 3px solid var(--mx-border-strong);
+  border-radius: var(--mx-radius);
+  background: var(--mx-surface);
+  box-shadow: var(--mx-shadow);
+}
+.mx-proof[data-state="done"] {
+  border-left-color: var(--mx-ok);
+}
+.mx-proof[data-state="failed"] {
+  border-left-color: var(--mx-danger);
+}
+.mx-proof__payee {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.mx-proof__line {
+  color: var(--mx-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mx-proof[data-state="done"] .mx-proof__line {
+  color: var(--mx-ok);
+}
+.mx-proof[data-state="failed"] .mx-proof__line {
+  color: var(--mx-danger);
+  white-space: normal;
+}

@@ -7,8 +7,9 @@
  * document, which Chrome gives no lifetime limit when it is opened for `WORKERS`.
  *
  * The service worker stays alive in these runs because Playwright is attached to it, so they do not
- * demonstrate a worker idling out. The last run makes the harder case instead: it reloads the whole
- * extension mid-proof, which destroys the worker AND the document, and the job still finishes.
+ * demonstrate a worker idling out — that needs a run with nothing attached to it. What is
+ * demonstrated here is the harder case for the queue: the document is destroyed mid-proof, and the
+ * job still finishes.
  */
 
 import { expect, test } from "@playwright/test"
@@ -57,6 +58,7 @@ async function seed(ext: Extension, id: string, body: Uint8Array, append = false
         },
         "prove.index": [...index.filter((held) => held !== id), id],
       })
+      await chrome.alarms.create("prove.resume", { periodInMinutes: 1 })
     },
     { id, base64: encodeBody(body), bytes: body.length, append },
   )
@@ -64,7 +66,8 @@ async function seed(ext: Extension, id: string, body: Uint8Array, append = false
 
 const job = (ext: Extension, id: string) =>
   ext.worker.evaluate(
-    async (id) => (await chrome.storage.local.get(`prove.job.${id}`))[`prove.job.${id}`] as ProofJob,
+    async (id) =>
+      (await chrome.storage.local.get(`prove.job.${id}`))[`prove.job.${id}`] as ProofJob,
     id,
   ) as Promise<ProofJob | undefined>
 
@@ -74,7 +77,9 @@ async function settle(ext: Extension, id: string, timeoutMs: number): Promise<Pr
   let last = ""
   while (Date.now() < deadline) {
     const current = await job(ext, id)
-    const line = current ? `${current.status} ${current.done}/${current.total} ${current.note}` : "—"
+    const line = current
+      ? `${current.status} ${current.done}/${current.total} ${current.note}`
+      : "—"
     if (line !== last) {
       console.log(`  [${new Date().toISOString().slice(11, 19)}] ${line}`)
       last = line
@@ -155,6 +160,15 @@ test("a two-chunk proof runs to the end with every tab closed, and is cached whe
       ),
     )
 
+    // What the document found where it proves, recorded by the extension itself rather than by the
+    // test: without cross-origin isolation there is no `SharedArrayBuffer` and so one thread.
+    const env = (await ext.worker.evaluate(
+      async () => (await chrome.storage.local.get("prove.env"))["prove.env"],
+    )) as { crossOriginIsolated: boolean; hardwareConcurrency: number; blocked: string | null }
+    console.log("proving environment:", JSON.stringify(env))
+    expect(env).toMatchObject({ crossOriginIsolated: true, sharedArrayBuffer: true, blocked: null })
+    expect(env.hardwareConcurrency).toBeGreaterThan(1)
+
     expect(proof.leaves).toHaveLength(2)
     expect(proof.bodyDigest).toBe(createHash("sha256").update(body).digest("hex"))
     // The whole point of storing it: a page opened after the fact reads the proof, not a summary.
@@ -174,28 +188,26 @@ test("a two-chunk proof runs to the end with every tab closed, and is cached whe
   }
 })
 
-test("a job survives the extension being reloaded mid-proof, which takes the document with it", async () => {
+test("a job whose proving document dies mid-proof is picked back up by the watchdog", async () => {
   const ext = await loadExtension()
   try {
-    const id = "reloaded"
+    const id = "orphaned"
     await seed(ext, id, makeBody(2))
     await openDocument(ext, `&threads=${THREADS}`)
     for (const page of ext.context.pages()) await page.close()
 
-    // Far enough in that a leaf is under way.
+    // Far enough in that a leaf is under way, then the prover goes away with it.
     await new Promise((resolve) => setTimeout(resolve, 45_000))
-    const before = await job(ext, id)
-    expect(before?.status).toBe("running")
-    await ext.worker.evaluate(() => chrome.runtime.reload()).catch(() => undefined)
+    expect((await job(ext, id))?.status).toBe("running")
+    await ext.worker.evaluate(() => chrome.offscreen.closeDocument())
+    expect((await ext.targets()).some((t) => t.url.includes("prove.html"))).toBe(false)
 
-    const worker =
-      ext.context.serviceWorkers().find((w) => w.url() !== ext.worker.url()) ??
-      (await ext.context.waitForEvent("serviceworker", { timeout: 60_000 }))
-    const revived = { ...ext, worker }
-    const settled = await settle(revived, id, 20 * 60_000)
+    // Nothing is asked of the extension from here: the alarm is what notices.
+    const settled = await settle(ext, id, 20 * 60_000)
     expect(settled.status, settled.error ?? "").toBe("done")
-    // Twice: the run the reload killed, and the one the watchdog started.
+    // Twice: the run that was killed, and the one the watchdog started.
     expect(settled.attempts).toBeGreaterThanOrEqual(2)
+    expect((await ext.targets()).some((t) => t.url.includes("prove.html"))).toBe(true)
   } finally {
     await ext.close()
   }
@@ -267,6 +279,95 @@ test("the same body, proved in a tab and then in the offscreen document", async 
         2,
       ),
     )
+  } finally {
+    await ext.close()
+  }
+})
+
+/**
+ * The largest proof this build can make, across the two limits it has to fit through.
+ *
+ * `chrome.runtime.sendMessage` carries the finished proof in one message and `chrome.storage.local`
+ * keeps it, and neither limit is one a proving run would reach for another quarter of an hour. So the
+ * shape is built rather than proved: eleven leaves of `LEAF_PROOF_SIZE` fields, which is the ceiling
+ * the escrow's registry admits.
+ */
+test("an eleven-leaf proof crosses extension messaging and fits in storage", async () => {
+  const ext = await loadExtension()
+  try {
+    const id = "ceiling"
+    await ext.worker.evaluate(async (id) => {
+      await chrome.storage.local.set({
+        [`prove.job.${id}`]: { id, status: "running", attempts: 1, resultBytes: 0 },
+        "prove.index": [id],
+      })
+    }, id)
+
+    const page = await ext.context.newPage()
+    await page.goto(`chrome-extension://${ext.extensionId}/pay.html`)
+    const written = await page.evaluate(async (id) => {
+      const field = `0x${"ab".repeat(32)}`
+      const leaves = Array.from({ length: 11 }, (_, index) => ({
+        claim: {
+          firstIndex: index,
+          chunkCount: 1,
+          startOffset: index * 13184,
+          byteLen: 13184,
+          shaStateIn: Array.from({ length: 8 }, () => 1),
+          shaStateOut: Array.from({ length: 8 }, () => 2),
+          kind: 1,
+          bodyDigest: [field, field],
+          candChainIn: field,
+          candChainOut: field,
+          candCount: 3,
+          maxMinor: field,
+          refStateIn: Array.from({ length: 6 }, () => field),
+          refStateOut: Array.from({ length: 6 }, () => field),
+          dest: {
+            iban: field,
+            ibanSplit: false,
+            sort: field,
+            sortSplit: false,
+            account: field,
+            accountSplit: false,
+          },
+          inflateBitIn: 0,
+          inflateBitOut: 0,
+        },
+        proofFields: Array.from({ length: 410 }, () => field),
+      }))
+      const proof = {
+        id,
+        bytes: 136_960,
+        bodyDigest: "ab".repeat(32),
+        leaves,
+        keys: {},
+        timings: [],
+        totalMs: 900_000,
+        provedAt: Date.now(),
+      }
+      const reply = await chrome.runtime.sendMessage({
+        channel: "invoice-prove",
+        kind: "done",
+        id,
+        proof,
+      })
+      const stored = (await chrome.storage.local.get(`prove.result.${id}`))[
+        `prove.result.${id}`
+      ] as { leaves: unknown[] } | undefined
+      return {
+        reply,
+        sentBytes: JSON.stringify(proof).length,
+        storedLeaves: stored?.leaves.length ?? 0,
+        usedBytes: await chrome.storage.local.getBytesInUse(null),
+        quota: chrome.storage.local.QUOTA_BYTES,
+      }
+    }, id)
+    console.log(JSON.stringify(written, null, 2))
+
+    expect(written.storedLeaves).toBe(11)
+    expect(written.usedBytes).toBeLessThan(written.quota)
+    expect((await job(ext, id))?.status).toBe("done")
   } finally {
     await ext.close()
   }

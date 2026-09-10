@@ -23,8 +23,8 @@ const bodyKey = (id: string) => `prove.body.${id}`
 /**
  * Finished proofs kept, oldest dropped first.
  *
- * A leaf is 410 proof fields plus a claim, ~30 KB of JSON, so the longest body this build admits
- * costs ~330 KB against `storage.local`'s 10 MB. Six is a working set, not a budget.
+ * A leaf is 410 proof fields plus a claim: 84 KB for a two-chunk proof, 323 KB at the eleven-leaf
+ * ceiling, against `storage.local`'s 10 MB. Six is a working set, not a budget.
  */
 const KEEP_RESULTS = 6
 
@@ -44,7 +44,7 @@ export interface ProofJob {
   /** Leaves finished, and how many there are. Total is 0 until the document has planned. */
   done: number
   total: number
-  /** The last thing the prover said, for a page that arrives mid-run. */
+  /** Where the run has got to, or the last thing said about the job once it is settled. */
   note: string
   /** Runs started. A document Chrome closed mid-proof leaves a job to be picked up again. */
   attempts: number
@@ -66,7 +66,13 @@ export interface StoredProof {
   bytes: number
   leaves: { claim: RangeClaim; proofFields: string[] }[]
   keys: LeafKeys
-  timings: { circuit: string; label: string; executeMs: number; proveMs: number; verifyMs: number }[]
+  timings: {
+    circuit: string
+    label: string
+    executeMs: number
+    proveMs: number
+    verifyMs: number
+  }[]
   totalMs: number
   provedAt: number
 }
@@ -86,7 +92,9 @@ export async function readJobs(): Promise<ProofJob[]> {
   const index = await readIndex()
   if (index.length === 0) return []
   const stored = await chrome.storage.local.get(index.map(jobKey))
-  return index.map((id) => stored[jobKey(id)] as ProofJob | undefined).filter((j) => j !== undefined)
+  return index
+    .map((id) => stored[jobKey(id)] as ProofJob | undefined)
+    .filter((j) => j !== undefined)
 }
 
 export async function writeJob(job: ProofJob): Promise<ProofJob> {
@@ -140,14 +148,23 @@ export async function pruneResults(): Promise<void> {
   const jobs = await readJobs()
   const proved = jobs.filter((job) => job.status === "done").map((job) => job.id)
   const stale = proved.slice(0, Math.max(0, proved.length - KEEP_RESULTS))
-  const orphans = Object.keys(await chrome.storage.local.get(null)).filter(
+  const orphans = (await storedKeys()).filter(
     (key) =>
       (key.startsWith("prove.result.") || key.startsWith("prove.body.")) &&
       !index.includes(key.slice(key.lastIndexOf(".") + 1)),
   )
   const drop = [...stale.map(resultKey), ...stale.map(bodyKey), ...orphans]
   if (drop.length > 0) await chrome.storage.local.remove(drop)
-  for (const id of stale) await patchJob(id, { resultBytes: 0, note: "proof dropped to save space" })
+  for (const id of stale)
+    await patchJob(id, { resultBytes: 0, note: "proof dropped to save space" })
+}
+
+/** Names only: `get(null)` would read every stored proof back to find out what it is called. */
+async function storedKeys(): Promise<string[]> {
+  const area = chrome.storage.local as typeof chrome.storage.local & {
+    getKeys?: () => Promise<string[]>
+  }
+  return area.getKeys ? area.getKeys() : Object.keys(await area.get(null))
 }
 
 export async function readEnv(): Promise<ProbeResult | null> {

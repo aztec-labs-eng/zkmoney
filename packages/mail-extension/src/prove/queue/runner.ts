@@ -7,10 +7,10 @@
  * every reason but `AUDIO_PLAYBACK` an enforcer that always reports the document active. Closing the
  * pay page does not touch a run.
  *
- * Work is PULLED, never pushed. The document asks for the next job when it is ready for one, so a
- * service worker killed at any moment has never handed a job to nobody. Nothing is held across a
- * proof either: every report is complete on arrival, which is what proving through the worker got
- * wrong before — a multi-minute reply outlives the worker that was waiting for it.
+ * Work is PULLED, never pushed. The document asks for the next job when it is ready for one, so no
+ * job is ever handed to a document that has gone. Nothing is held across a proof either: every
+ * report is complete on arrival, so a worker that dies between two of them loses nothing. A reply
+ * that took a whole tree to arrive would outlive the worker waiting for it.
  *
  * `chrome.storage` is undefined here, so the document holds no pen. It reports; the worker writes.
  */
@@ -20,6 +20,8 @@ import {
   decodeBody,
   isProveMessage,
   PROVE_CHANNEL,
+  STAGES,
+  type ProveStage,
   type QueuedWork,
   type QueueReport,
 } from "../offscreen/protocol"
@@ -82,53 +84,44 @@ async function pump(options: HostOptions): Promise<void> {
 async function run(work: QueuedWork, options: HostOptions): Promise<void> {
   const body = decodeBody(work.bodyBase64)
   const total = planLeaves(body).chunks.length
-  const started = Date.now()
   let done = 0
-  // Coarse, and the reader's rather than bb.js's: its own lines say things like "finished relation
-  // check rounds" and belong in this document's log, not on a payment page.
-  let stage = "starting the prover"
-  const beat = () =>
-    send({
-      channel: PROVE_CHANNEL,
-      kind: "beat",
-      id: work.id,
-      done,
-      total,
-      note: `${stage}, ${Math.round((Date.now() - started) / 1000)}s`,
-    })
+  let stage: ProveStage = STAGES.starting
+  const beat = () => send({ channel: PROVE_CHANNEL, kind: "beat", id: work.id, done, total, stage })
 
   await send({ channel: PROVE_CHANNEL, kind: "started", id: work.id, total })
   const ticking = setInterval(() => void beat(), BEAT_MS)
+  let proof: unknown
   try {
     const report = await proveBody(body, {
       ...options,
       onProgress: (progress) => {
         done = progress.done
-        stage = done === total ? "closing the proof" : "proving"
+        stage = done === total ? STAGES.closing : STAGES.proving
         void beat()
       },
     })
-    await send({
-      channel: PROVE_CHANNEL,
-      kind: "done",
+    proof = {
       id: work.id,
-      proof: {
-        id: work.id,
-        bytes: work.bytes,
-        bodyDigest: hex(report.bodyDigest),
-        leaves: report.leaves,
-        keys: report.keys,
-        timings: report.timings.map(({ claim: _claim, ...step }) => step),
-        totalMs: report.totalMs,
-        provedAt: Date.now(),
-      },
-    })
+      bytes: work.bytes,
+      bodyDigest: hex(report.bodyDigest),
+      leaves: report.leaves,
+      keys: report.keys,
+      timings: report.timings.map(({ claim: _claim, ...step }) => step),
+      totalMs: report.totalMs,
+      provedAt: Date.now(),
+    }
   } catch (error) {
     await send({ channel: PROVE_CHANNEL, kind: "failed", id: work.id, error: text(error) })
+    return
   } finally {
     clearInterval(ticking)
     lastWorkAt = Date.now()
   }
+
+  // A proof that cannot be handed over is left as it is: storage still calls the job running, and
+  // the watchdog runs it again. Reporting a delivery failure as a proving failure would throw away a
+  // proof that was made.
+  await send({ channel: PROVE_CHANNEL, kind: "done", id: work.id, proof })
 }
 
 function scheduleClose(options: HostOptions): void {

@@ -23,14 +23,8 @@ import { finalizeDestination } from "../pay/destination"
 import { formatMinorUnits } from "../pay/money"
 import type { Join } from "../pay/join"
 import { runStandInPayout, type PayoutStage, type StandInPayout } from "./payout"
-import {
-  jobKey,
-  readEnv,
-  readJob,
-  readResult,
-  resultKey,
-  type StoredProof,
-} from "../prove/queue/store"
+import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
+import { proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
 
 /** Missing means the page and this script disagree about the markup, which is worth saying. */
@@ -99,24 +93,18 @@ function wireProving(id: string, verdict: MessageVerdict): void {
   const status = el("prove-status")
   const rows = el("prove-rows")
 
-  const render = async (): Promise<void> => {
-    const job = await readJob(id)
+  const render = async (job: ProofJob | null): Promise<void> => {
     if (job === null || job.status === "failed") {
       button.hidden = false
       button.disabled = false
       button.textContent = job === null ? "Prove this invoice" : "Try again"
-      status.textContent = job?.error ? `Proving stopped: ${job.error}` : await ready()
+      status.textContent = job === null ? await ready() : proofLine(job)
       return
     }
 
     button.hidden = true
-    if (job.status === "queued") {
-      status.textContent = "Queued. It starts as soon as the prover is free."
-      return
-    }
-    if (job.status === "running") {
-      const of = job.total > 0 ? `${job.done} of ${job.total} leaves` : "starting"
-      status.textContent = `${of}, ${job.note}. This keeps going if you close the page.`
+    if (job.status !== "done") {
+      status.textContent = `${proofLine(job)}. This keeps going if you close the page.`
       return
     }
 
@@ -137,23 +125,17 @@ function wireProving(id: string, verdict: MessageVerdict): void {
   }
 
   // The document writes through the worker, and both write here, so this is what a page watches.
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && (jobKey(id) in changes || resultKey(id) in changes)) void render()
-  })
+  // It is also how a page opened after the fact reattaches to a run it never started.
+  watchJob(id, (job) => void render(job))
 
   button.onclick = () => {
     button.disabled = true
     status.textContent = "Reading the bytes the signature covers…"
-    void request({ type: "PROVE_START", id }).then(
-      () => render(),
-      (error: unknown) => {
-        button.disabled = false
-        status.textContent = detail(error)
-      },
-    )
+    void request({ type: "PROVE_START", id }).catch((error: unknown) => {
+      button.disabled = false
+      status.textContent = detail(error)
+    })
   }
-
-  void render()
 }
 
 /** What the last proving document found where it runs. Absent until one has started once. */

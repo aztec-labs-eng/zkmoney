@@ -16,6 +16,8 @@ import { selectedRows } from "./totals"
 import { useDigestSelection } from "./useDigestSelection"
 import { request, type SessionStatus } from "../background/messages"
 import type { JournalEntry } from "../background/journal"
+import { proofLine, watchQueue } from "../prove/queue/watch"
+import type { ProofJob } from "../prove/queue/store"
 import "./digest.css"
 
 function Preview() {
@@ -55,11 +57,15 @@ const EXPLAIN: Record<string, string> = {
  * In memory in the service worker and never the message itself, so closing the browser ends it.
  * Downloading is a deliberate act because the extracted state carries an account number.
  */
-function Journal() {
-  const [entries, setEntries] = useState<JournalEntry[]>([])
-  const load = () => void request({ type: "SESSION_LOG" }).then(setEntries)
-  useEffect(load, [])
-
+function Journal({
+  entries,
+  onReload,
+  onClear,
+}: {
+  entries: JournalEntry[]
+  onReload: () => void
+  onClear: () => void
+}) {
   if (entries.length === 0) return <p className="mx-empty">No messages read yet this session.</p>
 
   const download = () => {
@@ -84,13 +90,10 @@ function Journal() {
         >
           Copy
         </button>
-        <button type="button" onClick={load}>
+        <button type="button" onClick={onReload}>
           Refresh
         </button>
-        <button
-          type="button"
-          onClick={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
-        >
+        <button type="button" onClick={onClear}>
           Clear
         </button>
       </div>
@@ -108,14 +111,70 @@ function Journal() {
   )
 }
 
+/**
+ * What the prover is doing, for a reader who is not on a payment page.
+ *
+ * Nothing here starts a proof. Reading an invoice does, in the Gmail tab, and the run then outlives
+ * both that tab and this popup, so the queue in `chrome.storage.local` is the only place either can
+ * be seen from.
+ */
+function Proving({ jobs, entries }: { jobs: ProofJob[]; entries: JournalEntry[] }) {
+  if (jobs.length === 0) return null
+  const running = jobs.filter((job) => job.status === "queued" || job.status === "running").length
+  const named = new Map(entries.map((entry) => [entry.id, entry]))
+
+  return (
+    <section className="mx-section" aria-labelledby="proving">
+      <h2 className="mx-section__title" id="proving">
+        Proving
+      </h2>
+      <p className="mx-section__lead">
+        {running === 0
+          ? "Nothing running. These finished in this browser and nothing left it."
+          : `${running} of ${jobs.length} still running. They keep going with this popup shut.`}
+      </p>
+      <ul className="mx-proofs">
+        {[...jobs].reverse().map((job) => (
+          <li className="mx-proof" key={job.id} data-state={job.status}>
+            <span className="mx-proof__payee">{label(named.get(job.id), job)}</span>
+            <span className="mx-proof__line">{proofLine(job)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The invoice, as the reader would recognise it. Falls back to the message id, which is all the
+ *  queue itself holds. */
+function label(entry: JournalEntry | undefined, job: ProofJob): string {
+  const amount = entry?.amount ? `${entry.amount.currency} ${entry.amount.value}` : null
+  return [entry?.payeeDomain ?? job.id, amount].filter(Boolean).join(" \u00b7 ")
+}
+
 function Status() {
   const [status, setStatus] = useState<SessionStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The journal is what names an invoice, and the queue holds only message ids, so both live here.
+  const [entries, setEntries] = useState<JournalEntry[]>([])
+  const [jobs, setJobs] = useState<ProofJob[]>([])
+  const loadJournal = () => void request({ type: "SESSION_LOG" }).then(setEntries)
 
   useEffect(() => {
     request({ type: "SESSION_STATUS" })
       .then(setStatus)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+    loadJournal()
+    // Re-read on a new job rather than on every report: a running proof rewrites its record once a
+    // second, and none of those rewrites can name an invoice the last one could not.
+    let seen = ""
+    return watchQueue((queue) => {
+      setJobs(queue)
+      const ids = queue.map((job) => job.id).join()
+      if (ids === seen) return
+      seen = ids
+      loadJournal()
+    })
   }, [])
 
   return (
@@ -126,7 +185,8 @@ function Status() {
 
       <p className="mx-empty">
         Open an invoice in Gmail. This checks the sender's signature and puts a Pay button on the
-        message. Invoice rows in the list get one too.
+        message. Proving it starts there and then, and takes minutes, so the proof is usually ready
+        before you are.
       </p>
 
       {error && <p className="mx-empty">{error}</p>}
@@ -145,7 +205,13 @@ function Status() {
         </p>
       )}
 
-      <Journal />
+      <Proving jobs={jobs} entries={entries} />
+
+      <Journal
+        entries={entries}
+        onReload={loadJournal}
+        onClear={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
+      />
     </div>
   )
 }

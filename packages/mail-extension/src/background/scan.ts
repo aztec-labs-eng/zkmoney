@@ -11,6 +11,7 @@
 import { getRawMessage, listOpenMessages, type MessageRef } from "../gmail/client"
 import { emit, errorText, type ScanProgress, type ScanRecord } from "./messages"
 import { processors, type RawMessage } from "./pipeline"
+import { queueScannedInvoice } from "./proveQueue"
 import { appendRecords, clearRecords, readJob, writeJob, type ScanJob } from "./state"
 
 export const RESUME_ALARM = "scan.resume"
@@ -116,6 +117,9 @@ async function fetchOne(ref: MessageRef): Promise<ScanRecord> {
     for (const processor of processors) {
       outputs.push({ processor: processor.name, value: await processor.process(message) })
     }
+    // A scan reads messages nobody has opened, so it queues on the same rule the card does. Held to
+    // three outstanding jobs, so a mailbox cannot queue itself.
+    await queueScannedInvoice(ref.id, bytes)
     return { id: ref.id, threadId: ref.threadId, sizeBytes: bytes.length, outputs }
   } catch (error) {
     // The delivered bytes are the only provable source, so a message whose bytes did not arrive is
