@@ -160,6 +160,18 @@ describe("TxDetailModal", () => {
     expect(seeAll()).toBeNull()
   })
 
+  it("failed send: titled by the action, never as sent", async () => {
+    await show(
+      <TxDetailModal
+        row={{ ...fromContact, amount: "-$5.00", status: "failed", txHash: undefined }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Send")
+    expect(value("Status")).toBe("Failed")
+  })
+
   it("pending send: -- date and hash, Sending badge, no See all", async () => {
     await show(
       <TxDetailModal

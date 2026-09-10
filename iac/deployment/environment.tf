@@ -57,6 +57,7 @@ module "backend_tier" {
   # The live tiers carry different strings; WAFv2 updates in place on description change.
   waf_description                 = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
   backend_waf_count_mode          = var.backend_waf_count_mode
+  backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
   backend_geo_enforce             = var.environment == "prod"
 

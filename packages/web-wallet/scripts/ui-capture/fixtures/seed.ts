@@ -10,8 +10,8 @@ import { seedRegistration } from "./registration-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario) => {
-  await actual(scenario)
-  if (!isDemoMode() || !fixtureState()) return
+  const seeded = await actual(scenario)
+  if (!seeded || !isDemoMode() || !fixtureState()) return seeded
   const config = getConfig()
   if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
   primeOxideTuple(getConfig(), { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactory: SIPA })
@@ -25,4 +25,5 @@ export const seedDemo: typeof actual = async (scenario) => {
     destination.search = query.toString()
     history.replaceState(history.state, "", destination)
   }
+  return seeded
 }
