@@ -18,6 +18,11 @@
 const LEGAL_FORM =
   /\b(?:GmbH|GMBH|Ltd\.?|LTD\.?|Limited|LIMITED|LLP|LLC|Inc\.?|INC\.?|Corp\.?|CORP\.?|Co\.|PLC|plc|SARL|SAS|SpA|S\.?r\.?l\.?|B\.V\.|N\.V\.|ApS|A\/S|Pty\.?|Sp\.? z o\.?o\.?|s\.r\.o\.|d\.o\.o\.|e\.\s?V\.|OHG)(?=[\s,.]|$)|\b[A-Z][\w&'.-]+\s(?:AG|AS|AB|SA|KG|UG|BV|NV|Oy)(?=[\s,.]|$)/
 
+/** Two to four capitalised words and nothing else: a person's name as a letterhead prints it. */
+const PERSON = /^[A-Z][a-z'.-]+(?: [A-Z][a-z'.-]+){1,3}$/
+/** A street line: a number among letters, which no heading and no total has. */
+const STREET = /^(?=.*\d)(?=.*[A-Za-z]{3})[^:€$£]{6,80}$/
+
 /** A heading that introduces the customer, whose name is not the payee's. */
 const CUSTOMER_HEADING =
   /^(?:Payer|Bill(?:ed)? to|Invoice(?:d)? to|Sold to|Ship to|To|Customer|Client|Attention|Attn)\b:?\s*(.*)$/i
@@ -103,6 +108,12 @@ export function findPayee(text: string): Payee | null {
   for (let i = 0; found === null && i < lines.length; i++) {
     const head = company(lines[i]!)
     if (head && !customer(i)) found = { ...head, at: "letterhead" }
+  }
+  // A sole trader has no legal form: a person's name heading the document, with a street under it.
+  for (let i = 0; found === null && i + 1 < lines.length; i++) {
+    if (PERSON.test(lines[i]!) && STREET.test(lines[i + 1]!) && !customer(i)) {
+      found = { name: lines[i]!, at: "letterhead", rest: "" }
+    }
   }
   if (found === null) return null
 

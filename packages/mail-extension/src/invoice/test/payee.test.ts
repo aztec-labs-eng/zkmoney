@@ -107,6 +107,19 @@ describe("the payee a document names", () => {
     expect(findPayee(text)?.name).toBe("Harbour Freight Ltd")
   })
 
+  it("takes a sole trader's name when a street sits under it", () => {
+    const text = [
+      "Jane Example",
+      "18 Quay Road, Bristol",
+      "jane@example.com",
+      "INVOICE",
+      "Issued To: Name: Some Customer",
+      "Total €5.00",
+      "IBAN: DE89 3704 0044 0532 0130 00",
+    ].join("\n")
+    expect(findPayee(text)).toEqual({ name: "Jane Example", at: "letterhead" })
+  })
+
   it("carries no address when nothing under the name reads as one", () => {
     const text = ["Acme Widgets Ltd", "www.acme.example", "Total due 1,350.65 EUR"].join("\n")
     expect(findPayee(text)).toEqual({ name: "Acme Widgets Ltd", at: "letterhead" })
