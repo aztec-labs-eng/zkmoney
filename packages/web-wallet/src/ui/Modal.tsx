@@ -1,5 +1,32 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+
+type ModalLifecycle = { suspend: () => void; resume: () => void }
+const SuspensionContext = createContext<{
+  suspended: boolean
+  register: (modal: ModalLifecycle) => () => void
+} | null>(null)
+
+/** Body-portaled dialogs need native sheets to release both the top layer and background inertness. */
+export function ModalSuspension({ suspended, children }: { suspended: boolean; children: ReactNode }) {
+  const modals = useRef(new Set<ModalLifecycle>())
+  const active = useRef(false)
+  const register = useCallback((modal: ModalLifecycle) => {
+    modals.current.add(modal)
+    if (active.current) modal.suspend()
+    else modal.resume()
+    return () => { modals.current.delete(modal) }
+  }, [])
+  useLayoutEffect(() => {
+    active.current = suspended
+    // Close from the top down; reopen in original show order so nested sheets stay on top.
+    const stack = [...modals.current]
+    if (suspended) stack.reverse().forEach((modal) => modal.suspend())
+    else stack.forEach((modal) => modal.resume())
+  }, [suspended])
+  const value = useMemo(() => ({ suspended, register }), [suspended, register])
+  return <SuspensionContext.Provider value={value}>{children}</SuspensionContext.Provider>
+}
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -17,10 +44,13 @@ function focusDialog(dialog: HTMLDialogElement) {
 
 /** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
+  const suspension = useContext(SuspensionContext)
+  const register = suspension?.register
   const overlay = useRef<HTMLDialogElement>(null)
   const opener = useRef<Element | null>(null)
   const closing = useRef(false)
   const opened = useRef(false)
+  const paused = useRef(false)
   const cleanupCloseEvents = useRef(0)
   useLayoutEffect(() => {
     closing.current = false
@@ -48,11 +78,30 @@ function useDialogFocus() {
     const dialog = overlay.current
     if (!dialog?.isConnected || closing.current) return
     opener.current = document.activeElement
-    dialog.showModal()
     opened.current = true
-    focusDialog(dialog)
-  }, [])
-  return { overlay, closing, opened, cleanupCloseEvents }
+    let returnFocus: HTMLElement | null = null
+    const lifecycle: ModalLifecycle = {
+      suspend() {
+        paused.current = true
+        if (!dialog.open) return
+        const focused = document.activeElement
+        returnFocus = focused instanceof HTMLElement && dialog.contains(focused) ? focused : null
+        cleanupCloseEvents.current += 1
+        dialog.close()
+      },
+      resume() {
+        paused.current = false
+        if (!dialog.isConnected || closing.current || dialog.open) return
+        dialog.showModal()
+        if (returnFocus?.isConnected && dialog.contains(returnFocus)) returnFocus.focus({ preventScroll: true })
+        if (!returnFocus || !dialog.contains(document.activeElement)) focusDialog(dialog)
+        returnFocus = null
+      },
+    }
+    if (register) return register(lifecycle)
+    lifecycle.resume()
+  }, [register])
+  return { overlay, closing, opened, paused, cleanupCloseEvents, suspended: suspension?.suspended ?? false }
 }
 
 const FrameContext = createContext(false)
@@ -65,11 +114,11 @@ export function ModalFrame({ label, role = "dialog", onClose, children }: {
   onClose?: () => void
   children: ReactNode
 }) {
-  const { overlay, closing, opened, cleanupCloseEvents } = useDialogFocus()
+  const { overlay, closing, opened, paused, cleanupCloseEvents, suspended } = useDialogFocus()
   useLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
-    if (opened.current && dialog?.isConnected && !dialog.open && !closing.current) {
+    if (!suspended && !paused.current && opened.current && dialog?.isConnected && !dialog.open && !closing.current) {
       dialog.showModal()
       focusDialog(dialog)
     }
@@ -126,7 +175,7 @@ export function ModalFrame({ label, role = "dialog", onClose, children }: {
           return
         }
         const dialog = e.currentTarget
-        if (closing.current || !dialog.isConnected || dialog.open) return
+        if (suspended || closing.current || !dialog.isConnected || dialog.open) return
         if (onClose) onClose()
         else {
           dialog.showModal()
