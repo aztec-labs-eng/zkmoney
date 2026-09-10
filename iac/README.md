@@ -173,6 +173,8 @@ Split on whether a pull request can assume them.
 | `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
 | `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
 
+Every role but one is defined in `accounts/staging` or `accounts/prod`, roots CI never applies, so no CI role can rewrite the identity it runs as. The exception is `launch-campaign-ci-plan-staging`, which lives in the root it plans — read-only, so a self-edit grants nothing.
+
 The plan roles are the only least-privilege ones, and the only ones a pull request can assume. The
 two admin roles are gated by their GitHub environment: `staging`'s deployment branch policy, and
 `production`'s required reviewers. Prod has no plan role — a human releases every prod token, so a
@@ -208,9 +210,10 @@ code lives once in `modules/`, the per-tier identity in the module call's inline
    and key are injected at `init` — see `iac/deployment/README.md`).
    Chicken-and-egg: the state bucket can't be in TF state. Locking uses S3 conditional writes
    (`use_lockfile = true`); no DynamoDB table required.
-2. **OIDC + IAM** — bootstrap `accounts/<env>` first: it holds every CI OIDC role whose ARN
-   GitHub Actions assumes (staging's two in `staging`, prod's admin role in `prod`; the deployment
-   root defines no IAM of its own).
+2. **OIDC + IAM** — bootstrap `accounts/<env>` first: it holds the CI OIDC roles that must not be
+   applied by CI (staging's three in `staging`, prod's admin role in `prod`; the deployment root
+   defines no IAM of its own). The campaign root defines its own two — a read-only plan role and
+   the narrow code-deploy role — so bring it up before pointing CI at either.
 3. **Secret shells** — `terraform apply -target=module.secrets`. Creates the named entries; values
    are pasted in via the AWS console (one-time) or rotated by an operator.
 4. **Buckets / everything else** — `terraform apply`.

@@ -244,6 +244,31 @@ data "aws_iam_policy_document" "plan" {
   }
 }
 
+# The campaign root's apply identity (deploy-launch-campaign-infra.yml). Here rather than in
+# iac/launch-campaign so CI cannot rewrite the role that applies it: this root is operator-applied
+# only, exactly like the admin role above.
+module "campaign_apply" {
+  source = "../../modules/lib/github-oidc-role"
+
+  env       = local.env
+  role_name = "launch-campaign-ci-apply-staging"
+  repo      = var.github_repo
+
+  # Branch eligibility is the launch-campaign-staging environment's deployment branch policy in
+  # repo settings, not IaC. No pull request carries that subject.
+  allowed_refs = ["environment:launch-campaign-staging"]
+
+  create_oidc_provider       = false
+  existing_oidc_provider_arn = local.oidc_provider_arn
+
+  # An apply creates and destroys everything iac/launch-campaign declares, and the set changes
+  # with the code. The boundary above is an AllowAll no-op, so it is not copied here: a
+  # restriction that restricts nothing would only imply one exists.
+  managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+
+  tags = { githubRepo = var.github_repo }
+}
+
 module "plan" {
   source = "../../modules/lib/github-oidc-role"
 

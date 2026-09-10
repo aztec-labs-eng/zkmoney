@@ -68,11 +68,6 @@ output "ci_plan_role_arn" {
   value       = local.ci_plan_enabled ? aws_iam_role.ci_plan[0].arn : null
 }
 
-output "ci_apply_role_arn" {
-  description = "Set the launch-campaign-staging GitHub environment's AWS_INFRA_APPLY_ROLE_ARN variable to this; deploy-launch-campaign-infra.yml assumes it on a push to next (staging only)."
-  value       = local.ci_apply_enabled ? aws_iam_role.ci_apply[0].arn : null
-}
-
 output "bastion_instance_id" {
   description = "SSM target for the operator DB tunnel (aws ssm start-session, README's database section); null on dev."
   value       = local.rds_enabled ? aws_instance.bastion[0].id : null
