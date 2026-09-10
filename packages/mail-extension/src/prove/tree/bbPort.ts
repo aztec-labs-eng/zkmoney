@@ -110,6 +110,7 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
   // The mirrored constants against what the compiler emitted, once, before any witness is built.
   // A drifted mirror is otherwise a failed assertion minutes into a proof.
   assertArtifactAgrees((await load("leaf")).abi)
+  assertB64ArtifactAgrees((await load("leafB64")).abi)
 
   return {
     async vk(circuit) {

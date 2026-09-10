@@ -21,6 +21,18 @@
 //! break the amount — nothing here feeds `Picked.amount` — but it does let the prover choose the
 //! `reference` the escrow publishes, so unused fields must be pinned to zero by the leaf, not left
 //! floating.
+//!
+//! # What a base64 leaf owes here, and does not yet pay
+//!
+//! A `KIND_BASE64` leaf skips the candidate sweep and the destination scan because its alphabet
+//! proves neither could find anything — see `boundary.nr`. That argument does NOT extend to this
+//! scanner: the keyword, every separator but `no.`, and a token are all spellable in the base64
+//! alphabet, so `+invoiceno1234` is a reference inside a payload. Both leaf kinds pass the state
+//! through today, so they agree by both doing nothing. When the real scanner lands, a base64 leaf
+//! must either run it at the same per-byte cost — which at the design's 90 gates a byte cuts its
+//! width from 13,184 bytes to about 8,150 — or the design must accept that a reference printed
+//! inside a base64 payload goes unfound. Neither the amount nor the payout account is affected
+//! either way.
 
 /// Fields of scanner state carried across a chunk edge.
 pub global REF_STATE_FIELDS: u32 = 8;
