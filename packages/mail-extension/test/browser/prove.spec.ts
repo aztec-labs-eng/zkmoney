@@ -8,6 +8,7 @@
  */
 
 import { expect, test } from "@playwright/test"
+import { createHash } from "node:crypto"
 import { verifyMessage } from "@obsidion/mail-core"
 import { canonicaliseBody } from "@obsidion/mail-core/node"
 import { MemorySampler, openProvingPage } from "./harness"
@@ -52,7 +53,9 @@ async function runTree(body: Uint8Array, label: string) {
     sampler.stop()
 
     const result = report as {
-      claim: { chunkCount: number; byteLen: number; isFinal: boolean }
+      claim: { chunkCount: number; startOffset: number; byteLen: number; isFinal: boolean }
+      chunks: number
+      bodyDigest: string
       timings: {
         circuit: string
         label: string
@@ -81,9 +84,16 @@ async function runTree(body: Uint8Array, label: string) {
       ),
     )
 
-    expect(result.claim.chunkCount).toBe(chunks)
-    expect(result.claim.byteLen).toBe(body.length)
+    // The claim reported is the LAST LEAF's, not a whole-body one: nothing folds in the browser any
+    // more, because the escrow verifies the leaves and joins them in its own circuit. So what is
+    // checked here is that the body was split as planned, that a proof was made for every chunk, and
+    // that the last leaf closes the far end — plus the digest, which is the only whole-body fact the
+    // leaves publish and is what the signature's `bh=` is held against.
+    expect(result.chunks).toBe(chunks)
+    expect(result.timings).toHaveLength(chunks)
     expect(result.claim.isFinal).toBe(true)
+    expect(result.claim.startOffset + result.claim.byteLen).toBe(body.length)
+    expect(result.bodyDigest).toBe(createHash("sha256").update(body).digest("hex"))
     return { ...result, peakProcessMiB: sampler.peakProcessMiB, wallMs }
   } finally {
     sampler.stop()
@@ -91,7 +101,7 @@ async function runTree(body: Uint8Array, label: string) {
   }
 }
 
-test("proves two leaves and folds them, in the browser", async () => {
+test("proves both leaves of a two-chunk body, in the browser", async () => {
   await runTree(makeBody(2), "two synthetic chunks")
 })
 
@@ -110,12 +120,13 @@ test("proves the demo invoice's own signed body, in the browser", async () => {
   expect(verification.outcome).toBe("verified-and-aligned")
   const body = new Uint8Array(canonicaliseBody(verification.signedBody!, "relaxed"))
   const report = await runTree(body, "the demo invoice, base64 PDF and an empty text body")
-  expect(report.claim.byteLen).toBe(body.length)
+  // The tail chunk, so this is the body's length rather than a whole chunk.
+  expect(report.claim.byteLen).toBe(body.length - report.claim.startOffset)
 })
 
 test("peak memory does not grow with the body, which is the whole design", async () => {
-  // Five chunks is nine proofs against two chunks' three. If peak tracked body length rather than
-  // the largest single circuit, this is where it would show.
+  // Five proofs against two. If peak tracked body length rather than the largest single circuit,
+  // this is where it would show.
   const wide = await runTree(makeBody(5), "five synthetic chunks")
-  expect(wide.claim.chunkCount).toBe(5)
+  expect(wide.chunks).toBe(5)
 })
