@@ -24,8 +24,13 @@ pub global CAND_CHAIN_SEED: Field = 0x63616e64; // "cand"
 /// `-3 ..= 3` in `classify.nr`, so a biased weight is `5 ..= 11`.
 pub global LABEL_BIAS: u8 = 8;
 
-/// Largest label weight in magnitude, as `classify.nr`'s table has it.
-pub global LABEL_WEIGHT_MAX: u8 = 3;
+/// Largest label weight in magnitude the chain will carry.
+///
+/// 8 because that is the reference's top band — the weight it gives a label that names the payable
+/// and nothing else, which has to outrank every arithmetic signal at once. At 3 the chain could not
+/// carry that band at all, so an invoice with a prepayment had no witness for the figure it names.
+/// The bias is 8 too, so the carried value stays in `0 ..= 16` and unsigned.
+pub global LABEL_WEIGHT_MAX: u8 = 8;
 
 /// One currency figure, with everything about it that is local to its own chunk.
 ///
@@ -129,6 +134,10 @@ pub fn replay<let N: u32>(seed: Field, list: [CandidateRecord; N], count: u32) -
 mod tests {
     use super::{absorb, CAND_CHAIN_SEED, CandidateRecord, LABEL_BIAS, LABEL_WEIGHT_MAX, replay};
 
+    /// Weights the range admits, and every (weight, flag) pair over them.
+    global WEIGHT_SPAN: u32 = 2 * LABEL_WEIGHT_MAX as u32 + 1;
+    global PAIR_SPACE: u32 = 2 * WEIGHT_SPAN;
+
     fn record(offset: u32, label: i32, emph: bool) -> CandidateRecord {
         CandidateRecord {
             offset,
@@ -151,28 +160,27 @@ mod tests {
         );
     }
 
-    /// Every admissible pair against every other: seven weights, two flags, no two alike.
+    /// Every admissible pair against every other: every weight the range admits, both flags, no two
+    /// alike. Sized from `LABEL_WEIGHT_MAX` so widening the range widens the test with it.
     #[test]
     fn no_two_local_feature_pairs_absorb_alike() {
-        let span = 2 * LABEL_WEIGHT_MAX as u32 + 1;
-        let mut seen: [Field; 14] = [0; 14];
-        for i in 0..14 {
-            let label = (i % span) as i32 - LABEL_WEIGHT_MAX as i32;
-            seen[i] = absorb(CAND_CHAIN_SEED, record(9, label, i >= span));
+        let mut seen: [Field; PAIR_SPACE] = [0; PAIR_SPACE];
+        for i in 0..PAIR_SPACE {
+            let label = (i % WEIGHT_SPAN) as i32 - LABEL_WEIGHT_MAX as i32;
+            seen[i] = absorb(CAND_CHAIN_SEED, record(9, label, i >= WEIGHT_SPAN));
         }
-        for i in 0..14 {
-            for j in 0..14 {
-                assert(!((i < j) & (seen[i] == seen[j])), "two pairs absorb to one value");
+        for i in 0..PAIR_SPACE {
+            for j in 0..PAIR_SPACE {
+                assert(!((i < j) & (seen[i] == seen[j])), "two feature pairs absorb to one value");
             }
         }
     }
 
-    /// The range check that keeps the packing injective: a biased weight one place value above the
-    /// table collides with a real pair, so a weight outside the table has no witness at all.
+    /// A weight the range refuses has no witness, so `score` reads the table's own range back.
     #[test(should_fail_with = "candidate label weight is out of range")]
     fn a_weight_outside_the_table_is_refused() {
         let mut forged = record(9, 0, false);
-        forged.label_biased = LABEL_BIAS + 4;
+        forged.label_biased = LABEL_BIAS + LABEL_WEIGHT_MAX + 1;
         let _ = absorb(CAND_CHAIN_SEED, forged);
     }
 

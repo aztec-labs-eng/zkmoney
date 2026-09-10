@@ -83,8 +83,8 @@ const PENDING_PORT = {
   labels: 26,
   /** Longest label its table is sized for. The reference's longest is shorter, so the port narrows. */
   labelMaxLen: 20,
-  /** Label weights the reference uses that the chain's range check does not yet admit. */
-  weightAboveChainRange: 8,
+  /** The reference's top label band, which the chain now carries. */
+  topLabelWeight: 8,
 }
 
 describe("the constants the circuit mirrors", () => {
@@ -110,16 +110,18 @@ describe("the constants the circuit mirrors", () => {
   })
 
   /**
-   * The one thing the port cannot do quietly. `absorb` carries a label weight as `LABEL_BIAS +
-   * weight` in a u8 and range-checks it against `LABEL_WEIGHT_MAX`, so a reference weight above that
-   * has no witness: the leaf could not report the figure the document names as the payable. Raising
-   * LABEL_WEIGHT_MAX (and the bias with it, since the sum must stay unsigned) is part of the port.
+   * `absorb` carries a label weight as `LABEL_BIAS + weight` in a u8 and range-checks it against
+   * `LABEL_WEIGHT_MAX`, so a reference weight above that would have no witness: the leaf could not
+   * report the figure the document names as the payable. The chain admits the whole reference range,
+   * and the escrow's scorer is tested at the top band, so what is left of the port is the leaf's own
+   * label table.
    */
-  it("names the reference weight the candidate chain would refuse", () => {
+  it("lets the candidate chain carry every weight the reference uses", () => {
     const chainMax = Number(claimGlobal("candidate.nr", "LABEL_WEIGHT_MAX"))
     const top = Math.max(...LABELS.map(([, weight]) => weight))
-    expect(top).toBe(PENDING_PORT.weightAboveChainRange)
-    expect(top).toBeGreaterThan(chainMax)
+    expect(top).toBe(PENDING_PORT.topLabelWeight)
+    expect(top).toBeLessThanOrEqual(chainMax)
+    expect(Math.min(...LABELS.map(([, weight]) => weight))).toBeGreaterThanOrEqual(-chainMax)
   })
 
   it("pins the margin the circuit asserts", () => {
