@@ -88,4 +88,10 @@ Proofs themselves must stay sequential. bb.js already takes every hardware threa
 
 ## What actually moves the total
 
-Only a cheaper leaf. Every gate saved is headroom, headroom is chunk size, and chunk size is the leaf count — so the saving compounds. At 72.8 gates a byte for hashing alone, a leaf that scanned nothing could hold about 24 KiB, which is what makes the sweep's cost the thing that sets the chunk.
+Only a cheaper leaf. Every gate saved is headroom, headroom is chunk size, and chunk size is the leaf count — so the saving compounds. The base64 leaf is that argument taken to its end for the bytes it applies to: at 112.37 gates a byte against a swept chunk's 197.95, and a fifth of the fixed cost, it holds 3.2 times the bytes in one slot.
+
+What is left on it is the hash, which is 72.8 of its 112.37 and cannot be dropped — `bh=` covers every byte of the body. The other 39.6 is the alphabet test, and the cheapest form measured is three range tests and four equalities; folding `A-Z` onto `a-z` with `c | 32` to save a range test costs 1.0 gates a byte more than it saves, because a bitwise operation on a `u8` decomposes it.
+
+### What the base64 leaf still owes
+
+`sweep::scan_reference` is a placeholder in every leaf kind, so the two agree today by both doing nothing. They will not agree when it lands. `\b(invoice|inv|receipt|bill|statement)\s*(no\.|no|number|#|:)\s*(token)` matches inside the base64 alphabet — every byte of `+invoiceno1234` is admitted — so a base64 leaf will then either run the real scanner at the same per-byte cost a swept chunk pays, which at the design's estimated 90 gates a byte would cut its width from 13,184 to about 8,150, or the design will have to accept that a reference printed inside a base64 payload goes unfound. Nothing decides that yet; the amount and the payout account are unaffected either way.

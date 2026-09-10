@@ -200,10 +200,7 @@ async function drive(
       )
     }
     const claim = foldClaims(report.leaves.map((leaf) => leaf.claim))
-    run.say(
-      "whole body",
-      `chunks ${claim.chunkCount}, bytes ${claim.byteLen}, final ${claim.isFinal}`,
-    )
+    run.say("whole body", `chunks ${claim.chunkCount}, bytes ${claim.byteLen}, kind ${claim.kind}`)
     run.say("body digest", `matches SHA-256 over the ${body.length} signed bytes`)
     run.say(
       "figures",

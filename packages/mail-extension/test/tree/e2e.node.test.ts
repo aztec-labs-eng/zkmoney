@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest"
 import { createNodePort } from "./nodePort"
 import { foldClaims } from "../../src/prove/tree/claim"
-import { CHUNK_BYTES } from "../../src/prove/tree/constants"
+import { CHUNK_BYTES, KIND_FINAL } from "../../src/prove/tree/constants"
 import { proveLeaves } from "../../src/prove/tree/orchestrate"
 import { packDigest } from "../../src/prove/tree/sha256"
 
@@ -36,7 +36,7 @@ describe("proveLeaves", () => {
         const whole = foldClaims(report.leaves.map((leaf) => leaf.claim))
         expect(whole.chunkCount).toBe(2)
         expect(whole.byteLen).toBe(CHUNK_BYTES + 100)
-        expect(whole.isFinal).toBe(true)
+        expect(whole.kind).toBe(KIND_FINAL)
         expect(whole.startOffset).toBe(0)
         expect(whole.firstIndex).toBe(0)
         // The leaves hashed the body and nothing else. `proveLeaves` asserts this too; asserting it
@@ -62,7 +62,7 @@ describe("proveLeaves", () => {
         const report = await proveLeaves(body(1, 900), port, {})
         expect(report.leaves).toHaveLength(1)
         expect(report.leaves[0].claim.chunkCount).toBe(1)
-        expect(report.leaves[0].claim.isFinal).toBe(true)
+        expect(report.leaves[0].claim.kind).toBe(KIND_FINAL)
       } finally {
         await port.dispose()
       }

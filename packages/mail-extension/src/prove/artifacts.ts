@@ -21,6 +21,7 @@ const COMPILE = "run pnpm build:circuits then pnpm build:extension, from the rep
 const FILES: Record<CircuitId, string> = {
   leaf: "circuits/invoice_leaf.json",
   leafFinal: "circuits/invoice_leaf_final.json",
+  leafB64: "circuits/invoice_leaf_b64.json",
 }
 
 /** Extension-relative in an extension page; document-relative anywhere else, so a plain http harness works. */
