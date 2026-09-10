@@ -30,6 +30,7 @@ import {
   payoutCommitment,
 } from "../../../../../backend/invoice-scanner/src/pay/payoutAttestation.js"
 import { INTENT_ID_MAX_LEN } from "../../../../../backend/invoice-scanner/src/pay/claim.js"
+import { webhookDigest } from "../../../../../backend/invoice-scanner/src/pay/payout.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const OUT = join(HERE, "out")
@@ -88,8 +89,9 @@ interface Vector {
   tampered?: boolean
 }
 
+/** `signed` is the whole `"{timestamp}.{body}"` preimage; Bridge signs its digest, not the string. */
 const sign = (signed: string, pem: string) =>
-  createSign("RSA-SHA256").update(signed, "utf8").sign({ key: pem })
+  createSign("RSA-SHA256").update(webhookDigest(signed)).sign({ key: pem })
 
 function vector(
   name: string,

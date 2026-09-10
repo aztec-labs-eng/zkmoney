@@ -15,6 +15,8 @@ import {
   ibanHash,
   payoutCommitment,
   verifyAttestation,
+  webhookDigest,
+  webhookPreimage,
 } from "../src/pay/index.js"
 import { createWebhookRouter, type PayoutLedger } from "../src/routes/webhookRouter.js"
 import { withServer } from "./harness/withServer.js"
@@ -49,7 +51,7 @@ function event(over: Record<string, unknown> = {}, transfer: Record<string, unkn
 
 const sign = (body: string, stamp = NOW) =>
   `t=${stamp},v0=${createSign("RSA-SHA256")
-    .update(`${stamp}.${body}`, "utf8")
+    .update(webhookDigest(webhookPreimage(String(stamp), body)))
     .sign(privateKey, "base64")}`
 
 const input = (rawBody: string, over: Record<string, unknown> = {}) => ({
@@ -96,7 +98,7 @@ describe("the address-to-IBAN attestation", () => {
     const body = event()
     const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey
     const foreign = `t=${NOW},v0=${createSign("RSA-SHA256")
-      .update(`${NOW}.${body}`, "utf8")
+      .update(webhookDigest(webhookPreimage(String(NOW), body)))
       .sign(other, "base64")}`
 
     expect(() =>

@@ -26,6 +26,7 @@ import {
   ibanHash,
   payoutCommitment,
   verifyAttestation,
+  webhookDigest,
 } from "../src/pay/index.js"
 
 const CIRCUIT = resolve(
@@ -116,7 +117,7 @@ describe("the payout circuit's fixtures", () => {
     for (const name of ["compact", "pretty", "rotated", "other_invoice", "two_addresses"]) {
       const { signed, signatureHeader } = vector(name)
       const verified = createVerify("RSA-SHA256")
-        .update(signed, "utf8")
+        .update(webhookDigest(signed))
         .verify(PEM, signatureOf(signatureHeader))
       // The rotated vector is the same event under another key, which this one must not verify.
       expect(verified).toBe(name !== "rotated")

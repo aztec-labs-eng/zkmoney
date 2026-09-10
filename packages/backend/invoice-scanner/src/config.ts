@@ -6,6 +6,7 @@
  * service gets them — SSM SecureStrings loaded into process.env at boot, plain env locally.
  */
 
+import { BRIDGE_BASE_URL } from "./pay/bridgeApi.js"
 import { loadScanConfig, type ScanConfig } from "./scan/config.js"
 
 export type { ScanConfig }
@@ -106,7 +107,7 @@ function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
   return {
     apiKey,
     customerId: requireEnv(env, "INVOICE_SCANNER_BRIDGE_CUSTOMER_ID"),
-    baseUrl: env.INVOICE_SCANNER_BRIDGE_BASE_URL?.trim() || "https://api.bridge.xyz/v0",
+    baseUrl: env.INVOICE_SCANNER_BRIDGE_BASE_URL?.trim() || BRIDGE_BASE_URL,
     webhookPublicKey: requireEnv(env, "INVOICE_SCANNER_BRIDGE_WEBHOOK_PUBLIC_KEY").replace(
       /\\n/g,
       "\n",

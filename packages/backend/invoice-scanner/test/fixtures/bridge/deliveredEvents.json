@@ -1,0 +1,42 @@
+{
+  "origin": "Bridge sandbox, api.sandbox.bridge.xyz",
+  "signatureHeaderName": "X-Webhook-Signature",
+  "note": "Bridge issues one public key per developer account, not per endpoint, so a second endpoint verifies the same deliveries. The signature covers SHA-256 of `\"{t}.{body}\"`, signed as a message in its own right.",
+  "capturedAt": "2026-09-10T12:53:35.366Z",
+  "webhookEndpointId": "wep_t85fmi2YyknBSeucMyhhLSf",
+  "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxrV+s8CvC0+s1W6vZG52\n5eozo6W6HzkTcLQMWDoEzQX+ulEoYH2fPuXeupi11MdVLpEqNqYas8LD3BIf/c9H\nkK54V8vnXNwoHa5ROp/Gjp3B17q3wGfjLa8bQJoJZFWd9W+e3TjUohCDNpeD/qv+\nbkY2y3b1QixmXKK3REw35sfiEe5NkGMU4aEfXhZieIZ1mKXLsIgsgrIpv9BFwQr5\n+h3R7Vv3hGKVgSZHnRMa9F1/go8v5Au8gj+9w0LxxRJikoJCubI6igaTCivibxuo\nQXWfFylw6m7eQTvZDQz70pnUEakofRlvKasetbyKmvLzMhuRHeqsxgi8C4ZCx7MP\ndwIDAQAB\n-----END PUBLIC KEY-----\n",
+  "intentId": "int_2026_0413_demo",
+  "iban": "DE89370400440532013000",
+  "deliveries": [
+    {
+      "eventId": "wh_tnXTdu3yDbWR6Stg6LiPmet",
+      "eventType": "transfer.created",
+      "transferId": "15b962ff-64dd-41a6-8ade-5801c0596e81",
+      "clientReferenceId": "0x0cfe53205cb8e6f407aa714ec14c592f0298750da939be8deb897eb6a3f8a674",
+      "depositAddress": "0x9c759a89f4d617fa6a0a0f93e642720522f8fcd9",
+      "receivedAt": "2026-09-10T12:48:22.663Z",
+      "signature": "t=1789044502273,v0=QJ+vzeaa78I2oXakUBw9YKvrkrv0p2BNY4/7eYewG5YfYbynBOBsnwEz/riFmOrvv99wKjyM+VMc3HiYA/8yLwLwOxZPWRDpEQPR7+59eODCZDH4Fxyp9Z9OVMIejoxjCwxp6dKYKK0O8AdUCx8+PvmIwi4mb4vdICbwDerX3JSnef9piUZt6tdwo/+TbaO7zVSCCueKrwbYaGfEIVJyXh25KnGsHNyuvUMn60G2aeA/t87+08LzjD6sNVWform86RHbUQ7l2oufzkBZ5yZVyQuN3CZx35PmHkz2OCR9lIo3W2xohq7I1DzHt70v+oEc8/UswY8AarDye7L8WMNONA==",
+      "rawBody": "{\"api_version\":\"v0\",\"event_id\":\"wh_tnXTdu3yDbWR6Stg6LiPmet\",\"event_developer_id\":\"17e8c184-388b-42ae-b95d-383ccead7035\",\"event_sequence\":98,\"event_category\":\"transfer\",\"event_type\":\"transfer.created\",\"event_object_id\":\"15b962ff-64dd-41a6-8ade-5801c0596e81\",\"event_object_status\":\"awaiting_funds\",\"event_object\":{\"id\":\"15b962ff-64dd-41a6-8ade-5801c0596e81\",\"state\":\"awaiting_funds\",\"amount\":\"101.95\",\"source\":{\"currency\":\"usdc\",\"from_address\":null,\"payment_rail\":\"base\"},\"receipt\":{\"gas_fee\":\"0.0\",\"exchange_fee\":\"0.0\",\"final_amount\":\"101.95\",\"developer_fee\":\"0.0\",\"initial_amount\":\"101.95\",\"subtotal_amount\":\"101.95\"},\"currency\":\"usd\",\"features\":{\"allow_any_from_address\":true},\"created_at\":\"2026-09-10T12:46:22.859Z\",\"updated_at\":\"2026-09-10T12:46:22.957Z\",\"destination\":{\"imad\":\"20260910KX7V7595649262\",\"omad\":\"20260910OG3I5997438576\",\"currency\":\"usd\",\"payment_rail\":\"ach\",\"trace_number\":\"0210000217182685\",\"external_account_id\":\"62121608-514a-44d0-8a61-ce4585154748\"},\"on_behalf_of\":\"e025076c-6a9f-4a38-8ee1-3b7826a63ea5\",\"developer_fee\":\"0.0\",\"client_reference_id\":\"0x0cfe53205cb8e6f407aa714ec14c592f0298750da939be8deb897eb6a3f8a674\",\"source_deposit_instructions\":{\"amount\":\"101.95\",\"currency\":\"usdc\",\"to_address\":\"0x9c759a89f4d617fa6a0a0f93e642720522f8fcd9\",\"payment_rail\":\"base\"}},\"event_object_changes\":{},\"event_created_at\":\"2026-09-10T12:46:23.452Z\"}"
+    },
+    {
+      "eventId": "wh_tafjk87DcLkqM8nRwv5JQQL",
+      "eventType": "transfer.created",
+      "transferId": "9c4d0201-713e-4369-9617-af99bdcf9964",
+      "clientReferenceId": "probe-ref-wire",
+      "depositAddress": "0x9c759a89f4d617fa6a0a0f93e642720522f8fcd9",
+      "receivedAt": "2026-09-10T12:18:12.036Z",
+      "signature": "t=1789042691548,v0=VNbvKXm1ledZgGUViv0iwgkNqOtms0m6Ifo2QJ9JMiwSMyAEGCnfJV2WSYL/mGhHKoSe1uM2eLEOMDGVVfVDO9kzmQIDFgXwYi1Gw7oWDZkZrKTdwyGNe50ojicg3h4V+mvH0pi58sJ8wh+/7PoD9Xq+KwgFmLOnhPEhk8310H13j6BhImFpu50zXa3Kl54q2diz0BBky7GXMpuxP7kipeKiBCmOUCjZzL+OBQNeR16Na80tUIT/qsc4goAMlI2ZO/hr1qtxG1+xJ29d6oKCXqI2RbXriqqhT4DCWDJFhAvfHFRd2Gn5KxBrC0s4hLFn1CHOcegpZyaaugqI5F36Gw==",
+      "rawBody": "{\"api_version\":\"v0\",\"event_id\":\"wh_tafjk87DcLkqM8nRwv5JQQL\",\"event_developer_id\":\"17e8c184-388b-42ae-b95d-383ccead7035\",\"event_sequence\":26,\"event_category\":\"transfer\",\"event_type\":\"transfer.created\",\"event_object_id\":\"9c4d0201-713e-4369-9617-af99bdcf9964\",\"event_object_status\":\"awaiting_funds\",\"event_object\":{\"id\":\"9c4d0201-713e-4369-9617-af99bdcf9964\",\"state\":\"awaiting_funds\",\"amount\":\"10.0\",\"source\":{\"currency\":\"usdc\",\"from_address\":\"0x1111111111111111111111111111111111111111\",\"payment_rail\":\"base\"},\"receipt\":{\"gas_fee\":\"0.0\",\"exchange_fee\":\"0.0\",\"final_amount\":\"10.0\",\"developer_fee\":\"0.0\",\"initial_amount\":\"10.0\",\"subtotal_amount\":\"10.0\"},\"currency\":\"usd\",\"created_at\":\"2026-09-10T12:18:09.961Z\",\"updated_at\":\"2026-09-10T12:18:10.022Z\",\"destination\":{\"imad\":\"20260910W2UF7037355895\",\"omad\":\"20260910KBNH7664937163\",\"currency\":\"usd\",\"payment_rail\":\"wire\",\"trace_number\":\"0210000217182685\",\"external_account_id\":\"62121608-514a-44d0-8a61-ce4585154748\"},\"on_behalf_of\":\"e025076c-6a9f-4a38-8ee1-3b7826a63ea5\",\"developer_fee\":\"0.0\",\"client_reference_id\":\"probe-ref-wire\",\"source_deposit_instructions\":{\"amount\":\"10.0\",\"currency\":\"usdc\",\"to_address\":\"0x9c759a89f4d617fa6a0a0f93e642720522f8fcd9\",\"from_address\":\"0x1111111111111111111111111111111111111111\",\"payment_rail\":\"base\"}},\"event_object_changes\":{},\"event_created_at\":\"2026-09-10T12:18:10.664Z\"}"
+    },
+    {
+      "eventId": "wh_tm5LotXHhvRfyX49aEPhoeW",
+      "eventType": "transfer.updated.status_transitioned",
+      "transferId": "9c4d0201-713e-4369-9617-af99bdcf9964",
+      "clientReferenceId": "probe-ref-wire",
+      "depositAddress": "0x9c759a89f4d617fa6a0a0f93e642720522f8fcd9",
+      "receivedAt": "2026-09-10T12:18:54.986Z",
+      "signature": "t=1789042734507,v0=W2q5RVSvBeSDTCM+OasMF3o3HH+8RdpUqL5V7fCg3aj8UTqmLZLH+HCIf3wGsiL6Vcju4C2qABNmtx+ThLzg5uY71jty98xkUrKewW1NvyyZmNSKsdviobOWDqd1awljCWnECUl2ha8g/JZrIT+yM8iYCwNc0FyvMzQv3jSXb5AdmOnygTvsFzY/tQvowWk2x7ShtDFHAwsk6ilJKF/fmHnKzMZ4l3JP/MB6aNr5BDwYQFWfFrIGxeY+56XJn50dYVe+V3q7KTkuQGBGRp8gTWPFNhTDYlzFbDBn5fjni+h93XynfptX7oorSSsZ8YbRPv1pTGJMPyG9H18Ln4q/Jw==",
+      "rawBody": "{\"api_version\":\"v0\",\"event_id\":\"wh_tm5LotXHhvRfyX49aEPhoeW\",\"event_developer_id\":\"17e8c184-388b-42ae-b95d-383ccead7035\",\"event_sequence\":30,\"event_category\":\"transfer\",\"event_type\":\"transfer.updated.status_transitioned\",\"event_object_id\":\"9c4d0201-713e-4369-9617-af99bdcf9964\",\"event_object_status\":\"funds_received\",\"event_object\":{\"id\":\"9c4d0201-713e-4369-9617-af99bdcf9964\",\"state\":\"funds_received\",\"amount\":\"10.0\",\"source\":{\"currency\":\"usdc\",\"from_address\":\"0x1111111111111111111111111111111111111111\",\"payment_rail\":\"base\"},\"receipt\":{\"gas_fee\":\"0.0\",\"exchange_fee\":\"0.0\",\"final_amount\":\"10.0\",\"developer_fee\":\"0.0\",\"initial_amount\":\"10.0\",\"subtotal_amount\":\"10.0\"},\"currency\":\"usd\",\"created_at\":\"2026-09-10T12:18:09.961Z\",\"updated_at\":\"2026-09-10T12:18:50.958Z\",\"destination\":{\"imad\":\"20260910BSWJ8239162601\",\"omad\":\"20260910XWZF5863292569\",\"currency\":\"usd\",\"payment_rail\":\"wire\",\"trace_number\":\"0210000217182685\",\"external_account_id\":\"62121608-514a-44d0-8a61-ce4585154748\"},\"on_behalf_of\":\"e025076c-6a9f-4a38-8ee1-3b7826a63ea5\",\"developer_fee\":\"0.0\",\"client_reference_id\":\"probe-ref-wire\",\"source_deposit_instructions\":{\"amount\":\"10.0\",\"currency\":\"usdc\",\"to_address\":\"0x9c759a89f4d617fa6a0a0f93e642720522f8fcd9\",\"from_address\":\"0x1111111111111111111111111111111111111111\",\"payment_rail\":\"base\"}},\"event_object_changes\":{\"state\":[\"awaiting_funds\",\"funds_received\"],\"updated_at\":[\"2026-09-10T12:18:10.022Z\",\"2026-09-10T12:18:50.958Z\"],\"destination\":[{\"imad\":\"20260910W2UF7037355895\",\"omad\":\"20260910KBNH7664937163\",\"currency\":\"usd\",\"payment_rail\":\"wire\",\"trace_number\":\"0210000217182685\",\"external_account_id\":\"62121608-514a-44d0-8a61-ce4585154748\"},{\"imad\":\"20260910BSWJ8239162601\",\"omad\":\"20260910XWZF5863292569\",\"currency\":\"usd\",\"payment_rail\":\"wire\",\"trace_number\":\"0210000217182685\",\"external_account_id\":\"62121608-514a-44d0-8a61-ce4585154748\"}]},\"event_created_at\":\"2026-09-10T12:18:51.391Z\"}"
+    }
+  ]
+}

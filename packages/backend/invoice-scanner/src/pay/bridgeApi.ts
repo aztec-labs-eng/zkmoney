@@ -20,6 +20,12 @@ import type {
 
 export const BRIDGE_BASE_URL = "https://api.bridge.xyz/v0"
 
+/**
+ * Sandbox is its own host, not a path on the live one. The live host answers a sandbox key with
+ * `not_allowed`.
+ */
+export const BRIDGE_SANDBOX_BASE_URL = "https://api.sandbox.bridge.xyz/v0"
+
 export interface BridgeApiOptions {
   apiKey: string
   /** Our Bridge customer id. External accounts for suppliers are filed under it. */

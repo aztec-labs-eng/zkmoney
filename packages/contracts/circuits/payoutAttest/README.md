@@ -11,6 +11,8 @@ deposit address for one particular bank account. Two signatures close it:
    address `0xa` and carries reference R". R is set by us at create time to
    `H("eip/payout", intent_id, iban_hash)`, so Bridge signs our own binding back to us.
 
+Bridge hashes that preimage and then signs the 32-byte digest as if it were the message, so SHA-256 runs twice and RSA covers the digest rather than the delivery. `webhook.nr` does the outer hash itself and hands the digest to the library's RSA verifier. A verifier that runs SHA-256 once refuses every real delivery.
+
 This crate is the second half. It recomputes R, finds it in the bytes Bridge signed, and exposes the
 address beside the account it funds. The escrow then requires the invoice proof's `iban_hash` to
 equal this proof's, and pins its recipient to the address.
@@ -67,15 +69,19 @@ Measured with `bb gates` at nargo 1.0.0-beta.25 / bb 5.2.0-nightly.20260807:
 
 | `SIGNED_MAX_LEN` | gates   |
 | ---------------- | ------- |
-| 1024             | 188,361 |
-| 2048             | 313,618 |
-| 4096             | 609,933 |
+| 1024             | 184,972 |
+| 2048             | 317,816 |
+| 4096             | 583,504 |
 
-About 137 gates per byte of bound: ~68 for SHA-256 and ~42 for the two token scans. Against the
-invoice proof's 11,131,635 the payout proof is 2.7% of the pair, so the bound carries headroom rather
-than being cut to today's event shape. A cheaper scan is available if the number ever matters: match
-a shorter distinctive substring for uniqueness, then verify the full key once at the offset it
-found.
+About 130 gates per byte of bound, for SHA-256 and the two token scans. Against the invoice proof's
+11,131,635 the payout proof is 2.8% of the pair, so the bound carries headroom rather than being cut
+to today's event shape. A cheaper scan is available if the number ever matters: match a shorter
+distinctive substring for uniqueness, then verify the full key once at the offset it found.
+
+Real sandbox deliveries measured 1367 to 1447 preimage bytes for `transfer.created`, which is the
+event this proves, and 1913 to 2260 for `transfer.updated.status_transitioned`, which carries
+`event_object_changes` and does not reliably fit. Proving a status transition needs the next bound
+up.
 
 ## Regenerating the vectors
 
