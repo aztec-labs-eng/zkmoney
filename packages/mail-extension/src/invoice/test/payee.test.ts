@@ -5,7 +5,7 @@ import { findPayee } from "../payee"
 describe("the payee a document names", () => {
   it("is the company over the bank block", () => {
     const text = [
-      "Invoice RE0512",
+      "Invoice RE0007",
       "For our services we kindly request the following payment.",
       "Some Client Limited",
       "10 Example Street",
@@ -130,6 +130,63 @@ describe("the payee a document names", () => {
       streetLine1: "4 Wharf House",
       streetLine2: "Quay Road",
       city: "Bristol",
+    })
+  })
+
+  it("reads a one-line British address under the name, commas and all", () => {
+    const text = ["Harbour Freight Ltd", "Unit 4, Quay Road, Bristol, BS1 4DJ", "T: 0117"].join(
+      "\n",
+    )
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "Unit 4, Quay Road",
+      city: "Bristol",
+      postalCode: "BS1 4DJ",
+      country: "GBR",
+    })
+  })
+
+  it("reads an Irish block with the district on the town and an Eircode last", () => {
+    const text = [
+      "Nordwind Ltd",
+      "2 Harbour Square",
+      "Dublin 2",
+      "D01 F5P2",
+      "VAT IE1234567X",
+    ].join("\n")
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "2 Harbour Square",
+      city: "Dublin 2",
+      postalCode: "D01 F5P2",
+      country: "IRL",
+    })
+  })
+
+  it("reads a US block with the state and the ZIP on the last line", () => {
+    const text = ["Acme Widgets Inc.", "500 Main Street", "Suite 210", "Austin, TX 78701"].join(
+      "\n",
+    )
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "500 Main Street",
+      streetLine2: "Suite 210",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701",
+      country: "USA",
+    })
+  })
+
+  it("reads a US address drawn on the letterhead line", () => {
+    const text = ["Acme Widgets Inc. 500 Main Street, Austin, TX 78701", "Invoice 12"].join("\n")
+    expect(findPayee(text)).toEqual({
+      name: "Acme Widgets Inc.",
+      at: "letterhead",
+      address: {
+        streetLine1: "500 Main Street",
+        city: "Austin",
+        state: "TX",
+        postalCode: "78701",
+        country: "USA",
+      },
     })
   })
 

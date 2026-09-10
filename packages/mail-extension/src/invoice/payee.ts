@@ -40,6 +40,10 @@ const NOT_ADDRESS =
 
 /** A UK postcode ending a line, with whatever names the town before it. */
 const UK_POSTCODE = /^(.*?)\s*\b([A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b\s*$/
+/** An Eircode ending a line: a routing key and a unique identifier. */
+const IE_POSTCODE = /^(.*?)\s*\b([A-Z]\d{2}\s?[A-Z\d]{4})\s*$/
+/** A US last line: the city, the state's two letters and the ZIP. */
+const US_POSTCODE = /^([A-Za-z][A-Za-z .'-]*?),?\s+([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$/
 /** A continental line: an optional country letter, four or five digits, then the town. */
 const EU_POSTCODE = /^(?:[A-Z]{1,2}[- ])?(\d{4,5})\s+([^\d]{2,60})$/
 
@@ -50,6 +54,8 @@ export interface PayeeAddress {
   streetLine1: string
   streetLine2?: string
   city: string
+  /** Two letters, where the country prints one. */
+  state?: string
   /** Absent where the document prints none. */
   postalCode?: string
   /** ISO 3166-1 alpha-3 when the postal code's form says which country. */
@@ -136,20 +142,43 @@ export function findPayee(text: string): Payee | null {
 }
 
 /** UK: the town is the word before the postcode, the street everything before that. */
-const UK_INLINE = /^(.+?)\s+([A-Za-z][A-Za-z.'-]+)\s+([A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b/
+const UK_INLINE = /^(.+?),?\s+([A-Za-z][A-Za-z.'-]+),?\s+([A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b/
+/** Ireland: the town, which may carry a district number, then the Eircode. */
+const IE_INLINE = /^(.+?),?\s+([A-Za-z][A-Za-z.'-]+(?: \d{1,2})?),?\s+([A-Z]\d{2}\s?[A-Z\d]{4})\b/
+/** US: the city after the last comma, then the state and the ZIP. */
+const US_INLINE = /^(.+?),\s*([A-Za-z][A-Za-z .'-]*?),?\s+([A-Z]{2})\s+(\d{5}(?:-\d{4})?)\b/
 /** Continental: the street, then the code and the town. */
 const EU_INLINE = /^(.+?),?\s+(\d{4,5})\s+([^\d,]{2,40}?)(?:,|$)/
 
 /** A block drawn on one line: `20 Quay Street Bristol BS1 4DJ United Kingdom`. */
 function inlineAddress(text: string): PayeeAddress | null {
+  return postcodeInline(text) ?? commaAddress(text)
+}
+
+/** A one-line address that carries its postal code, which says which country's form it is in. */
+function postcodeInline(text: string): PayeeAddress | null {
   const line = (s: string) => s.slice(0, LINE_MAX).trim()
   const uk = text.match(UK_INLINE)
   if (uk) {
     return { streetLine1: line(uk[1]!), city: line(uk[2]!), postalCode: uk[3]!, country: "GBR" }
   }
+  const ie = text.match(IE_INLINE)
+  if (ie) {
+    return { streetLine1: line(ie[1]!), city: line(ie[2]!), postalCode: ie[3]!, country: "IRL" }
+  }
+  const us = text.match(US_INLINE)
+  if (us) {
+    return {
+      streetLine1: line(us[1]!),
+      city: line(us[2]!),
+      state: us[3]!,
+      postalCode: us[4]!,
+      country: "USA",
+    }
+  }
   const eu = text.match(EU_INLINE)
   if (eu) return { streetLine1: line(eu[1]!), city: line(eu[3]!), postalCode: eu[2]! }
-  return commaAddress(text)
+  return null
 }
 
 /** A town after the last comma: words only, and not ending in a street word. */
@@ -175,6 +204,21 @@ function commaAddress(text: string): PayeeAddress | null {
   }
 }
 
+/** The line of a block that carries the postal code, and what it says beside it. */
+function lastLine(
+  text: string,
+): { city: string; postalCode: string; state?: string; country?: string } | null {
+  const uk = text.match(UK_POSTCODE)
+  if (uk) return { city: uk[1]!.replace(/,\s*$/, ""), postalCode: uk[2]!, country: "GBR" }
+  const ie = text.match(IE_POSTCODE)
+  if (ie) return { city: ie[1]!.replace(/,\s*$/, ""), postalCode: ie[2]!, country: "IRL" }
+  const us = text.match(US_POSTCODE)
+  if (us) return { city: us[1]!, state: us[2]!, postalCode: us[3]!, country: "USA" }
+  const eu = text.match(EU_POSTCODE)
+  if (eu) return { city: eu[2]!.trim(), postalCode: eu[1]! }
+  return null
+}
+
 /** The lines after `at` as an address: streets, then the line that carries the postal code. */
 function addressAfter(lines: string[], at: number): PayeeAddress | null {
   const block: string[] = []
@@ -183,13 +227,15 @@ function addressAfter(lines: string[], at: number): PayeeAddress | null {
     if (!line || NOT_ADDRESS.test(line) || BANK_LINE.test(line)) break
     block.push(line)
   }
+  // The whole address on the line under the name.
+  const inline = block[0] ? postcodeInline(block[0]) : null
+  if (inline) return inline
   for (let i = 1; i < block.length; i++) {
-    const uk = block[i]!.match(UK_POSTCODE)
-    const eu = uk ? null : block[i]!.match(EU_POSTCODE)
-    if (!uk && !eu) continue
+    const last = lastLine(block[i]!)
+    if (!last) continue
     const streets = block.slice(0, i)
     // A British letterhead often puts the town on its own line above the postcode.
-    let city = uk ? uk[1]!.replace(/,\s*$/, "") : eu![2]!.trim()
+    let city = last.city
     if (!city && streets.length > 1) city = streets.pop()!
     if (!city) return null
     const line = (s: string) => s.slice(0, LINE_MAX).trim()
@@ -197,8 +243,9 @@ function addressAfter(lines: string[], at: number): PayeeAddress | null {
       streetLine1: line(streets[0]!),
       ...(streets[1] ? { streetLine2: line(streets[1]) } : {}),
       city: line(city),
-      postalCode: uk ? uk[2]! : eu![1]!,
-      ...(uk ? { country: "GBR" } : {}),
+      ...(last.state ? { state: last.state } : {}),
+      postalCode: last.postalCode,
+      ...(last.country ? { country: last.country } : {}),
     }
   }
   // No postcode in the block: the first line that reads as `street, town` is the address.

@@ -127,12 +127,13 @@ export async function payeeOf(
   signedBody: string,
 ): Promise<(Payee & { source: "text" | "pdf" }) | null> {
   const fromText = findPayee(readable(headers, signedBody))
-  if (fromText) return { ...fromText, source: "text" }
+  if (fromText?.address) return { ...fromText, source: "text" }
+  // A signature names the supplier and seldom its address; the invoice prints both.
   for (const pdf of pdfParts(headers, signedBody)) {
     const found = findPayee((await readPdfText(pdf)).text)
-    if (found) return { ...found, source: "pdf" }
+    if (found && (found.address || !fromText)) return { ...found, source: "pdf" }
   }
-  return null
+  return fromText ? { ...fromText, source: "text" } : null
 }
 
 export async function payoutOf(headers: string, signedBody: string): Promise<Payout | null> {
