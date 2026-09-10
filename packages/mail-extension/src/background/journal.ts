@@ -23,6 +23,7 @@ export interface JournalEntry {
   aligned: boolean
   signingDomain: string | null
   payeeDomain: string | null
+  payee: MessageVerdict["payee"]
   repair: string | null
   rebuilt: boolean
   amount: { value: string; currency: string; source: string } | null

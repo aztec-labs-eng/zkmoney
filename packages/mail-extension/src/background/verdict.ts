@@ -23,7 +23,7 @@ import { getRawMessage } from "../gmail/client"
 import { record } from "./journal"
 import { queueReadInvoice } from "./proveQueue"
 import { extractInvoice } from "../invoice/extract"
-import { parseTrace, payoutOf, totalOf } from "../invoice/total"
+import { parseTrace, payeeOf, payoutOf, totalOf } from "../invoice/total"
 import type { MessageVerdict } from "./messages"
 
 /** Outcomes where a signature verified. Alignment is a separate question, asked separately. */
@@ -62,6 +62,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     ukAccount: null,
     accountName: null,
     payoutSource: null,
+    payee: null,
     expiredAt: winner?.expiresAt ? new Date(winner.expiresAt * 1000).toISOString() : null,
   }
 
@@ -71,6 +72,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
 
   const invoice = await extractInvoice(raw)
   const payout = message ? await payoutOf(message.headers, verification.signedBody) : null
+  const payee = message ? await payeeOf(message.headers, verification.signedBody) : null
   const total = message ? await totalOf(message.headers, verification.signedBody) : null
 
   const read: MessageVerdict = {
@@ -104,6 +106,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     ukAccount: payout?.ukAccount ?? null,
     accountName: payout?.accountName ?? null,
     payoutSource: payout?.source ?? null,
+    payee,
     parse,
   }
 

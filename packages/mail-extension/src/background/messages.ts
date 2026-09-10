@@ -76,6 +76,8 @@ export interface MessageVerdict {
   /** The account holder. A provider verifies the real owner against this, so a wrong one refuses. */
   accountName: string | null
   payoutSource: "text" | "pdf" | null
+  /** Who the document names as the payee. Not the signer: that is `payeeDomain`, and it binds. */
+  payee: { name: string; at: "bank" | "letterhead"; source: "text" | "pdf" } | null
   /** The signature verified, but its own `x=` window had closed by this date. */
   expiredAt: string | null
   /**
