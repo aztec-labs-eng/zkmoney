@@ -32,13 +32,13 @@ variable "bucket_name" {
 }
 
 variable "api_domain" {
-  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Must sit inside the environment's zone (dns.tf), where its certificate and alias record are created. Null uses the per-env default (dev/staging: api.launch.<env>.zk.money; none for prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
+  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Must sit inside the environment's zone (dns.tf), where its certificate and alias record are created. Null uses the per-env default: api.launch.<env>.zk.money for dev and staging, api.launch.zk.money for prod. An empty string skips them even where a default exists."
   type        = string
   default     = null
 }
 
 variable "cdn_domain" {
-  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Must sit inside the environment's zone (dns.tf), where its us-east-1 certificate and alias records are created. Null uses the per-env default (dev/staging: cdn.launch.<env>.zk.money; none for prod, which skips the CDN). An empty string skips it even where a default exists."
+  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Must sit inside the environment's zone (dns.tf), where its us-east-1 certificate and alias records are created. Null uses the per-env default: cdn.launch.<env>.zk.money for dev and staging, cdn.launch.zk.money for prod. An empty string skips it even where a default exists."
   type        = string
   default     = null
 }
@@ -85,7 +85,7 @@ variable "preview_domain" {
 }
 
 variable "invite_domain" {
-  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel; none for prod). An empty string skips it. Needs site_domain: the certificate is shared."
+  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; prod: invite.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel). An empty string skips it. Needs site_domain: the certificate is shared."
   type        = string
   default     = null
 }
