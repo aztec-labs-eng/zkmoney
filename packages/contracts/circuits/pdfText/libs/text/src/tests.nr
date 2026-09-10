@@ -6,25 +6,34 @@
 //! and a Noir literal would carry the two UTF-8 bytes instead, which is a different page.
 
 use crate::{CONTENT_MAX_LEN, MAX_CODES, MAX_RUNS, TEXT_MAX_LEN};
-use crate::font::{
-    FontDef, FontTable, GlyphRow, KEY_END, MAX_FONTS, MAX_GLYPH_ROWS, NAME_OVERLONG, SLOT_NONE,
-};
+use crate::font::{FontDef, FontTable, GlyphRow, KEY_END, MAX_FONTS, MAX_GLYPH_ROWS, SLOT_NONE};
 use crate::scan::{H_NONE, H_QUOTE, H_TJ, PageWitness, show_text};
 
 pub fn no_fonts() -> FontTable {
-    let blank = GlyphRow { key: 0, out: [0; 2], out_len: 0, adv: 0, has_out: false, next_key: 0 };
+    let blank =
+        GlyphRow { key: 0, span: 0, out: [0; 3], out_len: 0, adv: 0, has_out: false, next_key: 0 };
     FontTable {
-        fonts: [FontDef { name: 0, width: 1, next_name: 0 }; MAX_FONTS],
+        fonts: [FontDef { name: 0, width: 1 }; MAX_FONTS],
         font_count: 0,
         rows: [blank; MAX_GLYPH_ROWS],
         row_count: 0,
     }
 }
 
-/// One simple font named `/F1`, with the rows given.
-pub fn one_font<let R: u32>(width: u32, rows: [(u32, u8, u32); R]) -> FontTable {
+/// A resource name packed the way `scan::name_of` packs it.
+pub fn name<let N: u32>(s: str<N>) -> Field {
+    let b = s.as_bytes();
+    let mut acc: Field = 0;
+    for i in 0..N {
+        acc = acc * 256 + b[i] as Field;
+    }
+    acc
+}
+
+/// One font with the rows given, each a single code drawing one byte.
+pub fn named_font<let R: u32>(font: Field, width: u32, rows: [(u32, u8, u32); R]) -> FontTable {
     let mut t = no_fonts();
-    t.fonts[0] = FontDef { name: 0x4631, width, next_name: NAME_OVERLONG * 2 };
+    t.fonts[0] = FontDef { name: font, width };
     t.font_count = 1;
     for i in 0..R {
         let (code, out, adv) = rows[i];
@@ -35,7 +44,8 @@ pub fn one_font<let R: u32>(width: u32, rows: [(u32, u8, u32); R]) -> FontTable 
         };
         t.rows[i] = GlyphRow {
             key: code as u64,
-            out: [out, 0],
+            span: 0,
+            out: [out, 0, 0],
             out_len: 1,
             adv,
             has_out: true,
@@ -46,8 +56,21 @@ pub fn one_font<let R: u32>(width: u32, rows: [(u32, u8, u32); R]) -> FontTable 
     t
 }
 
+/// One simple font named `/F1`, with the rows given.
+pub fn one_font<let R: u32>(width: u32, rows: [(u32, u8, u32); R]) -> FontTable {
+    named_font(name("F1"), width, rows)
+}
+
+/// `/F1` with no rows, so every code reads through WinAnsi.
+pub fn plain() -> FontTable {
+    one_font(1, [])
+}
+
 fn content<let N: u32>(source: str<N>) -> BoundedVec<u8, CONTENT_MAX_LEN> {
-    let b = source.as_bytes();
+    content_bytes(source.as_bytes())
+}
+
+fn content_bytes<let N: u32>(b: [u8; N]) -> BoundedVec<u8, CONTENT_MAX_LEN> {
     let mut all: [u8; CONTENT_MAX_LEN] = [0; CONTENT_MAX_LEN];
     for i in 0..N {
         all[i] = b[i];
@@ -59,7 +82,16 @@ fn witness<let T: u32, let H: u32, let G: u32>(
     text: [u8; T],
     hints: [u8; H],
     glyphs: [u32; G],
-    font_slot: u32,
+) -> PageWitness {
+    witness_fonts(text, hints, glyphs, [(0, 0)])
+}
+
+/// The same with `(run, slot)` for each `Tf`: the run the operator closes, and the font it selects.
+fn witness_fonts<let T: u32, let H: u32, let G: u32, let F: u32>(
+    text: [u8; T],
+    hints: [u8; H],
+    glyphs: [u32; G],
+    fonts: [(u32, u32); F],
 ) -> PageWitness {
     let mut store: [u8; TEXT_MAX_LEN] = [0; TEXT_MAX_LEN];
     for i in 0..T {
@@ -73,12 +105,12 @@ fn witness<let T: u32, let H: u32, let G: u32>(
     for i in 0..G {
         glyph_hints[i] = glyphs[i];
     }
-    PageWitness {
-        text: BoundedVec::from_parts(store, T),
-        run_hints,
-        font_hints: [font_slot; MAX_RUNS],
-        glyph_hints,
+    let mut font_hints: [u32; MAX_RUNS] = [0; MAX_RUNS];
+    for i in 0..F {
+        let (run, slot) = fonts[i];
+        font_hints[run] = slot;
     }
+    PageWitness { text: BoundedVec::from_parts(store, T), run_hints, font_hints, glyph_hints }
 }
 
 /// `(Total due) Tj` is the shape every producer writes at least once.
@@ -86,12 +118,11 @@ fn witness<let T: u32, let H: u32, let G: u32>(
 fn a_literal_string_is_drawn() {
     let drawn = show_text(
         content("BT /F1 12 Tf (Total due) Tj ET"),
-        no_fonts(),
+        plain(),
         witness(
             "Total due".as_bytes(),
             [H_NONE, H_NONE, H_TJ, H_NONE],
             [0],
-            0,
         ),
     );
     assert_eq(drawn.unmapped, 0);
@@ -102,12 +133,11 @@ fn a_literal_string_is_drawn() {
 fn an_octal_escape_is_the_byte_the_classifier_matches() {
     let _ = show_text(
         content("BT /F1 12 Tf (\\243760.80) Tj ET"),
-        no_fonts(),
+        plain(),
         witness(
             [0xa3, 55, 54, 48, 46, 56, 48],
             [H_NONE, H_NONE, H_TJ, H_NONE],
             [0],
-            0,
         ),
     );
 }
@@ -117,8 +147,8 @@ fn an_octal_escape_is_the_byte_the_classifier_matches() {
 fn a_hex_string_is_drawn() {
     let _ = show_text(
         content("BT /F1 12 Tf <546F74616C> Tj ET"),
-        no_fonts(),
-        witness("Total".as_bytes(), [H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+        plain(),
+        witness("Total".as_bytes(), [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
     );
 }
 
@@ -128,12 +158,11 @@ fn a_hex_string_is_drawn() {
 fn a_large_kern_reads_as_a_word_gap() {
     let _ = show_text(
         content("BT /F1 12 Tf [(Total)-400(due)-400(\\243760.80)] TJ ET"),
-        no_fonts(),
+        plain(),
         witness(
             [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 54, 48, 46, 56, 48],
             [H_NONE, H_NONE, H_TJ, H_NONE],
             [0],
-            0,
         ),
     );
 }
@@ -144,12 +173,11 @@ fn a_large_kern_reads_as_a_word_gap() {
 fn an_array_ending_in_a_kern_closes_both_on_one_byte() {
     let _ = show_text(
         content("BT /F1 12 Tf [(Total)-400(due)-400] TJ ET"),
-        no_fonts(),
+        plain(),
         witness(
             [84, 111, 116, 97, 108, 32, 100, 117, 101],
             [H_NONE, H_NONE, H_TJ, H_NONE],
             [0],
-            0,
         ),
     );
 }
@@ -164,7 +192,7 @@ fn the_gap_threshold_follows_the_font_size() {
         content(
             "BT /F1 12 Tf 1 0 0 1 0 0 Tm (To) Tj 14 0 Td (tal) Tj ET\nBT /F1 3 Tf 1 0 0 1 0 100 Tm (To) Tj 14 0 Td (tal) Tj ET",
         ),
-        no_fonts(),
+        plain(),
         witness(
             [84, 111, 116, 97, 108, 10, 84, 111, 32, 116, 97, 108],
             [
@@ -172,7 +200,6 @@ fn the_gap_threshold_follows_the_font_size() {
                 H_NONE, H_TJ, H_NONE,
             ],
             [0],
-            0,
         ),
     );
 }
@@ -192,7 +219,6 @@ fn a_positioning_step_goes_through_the_text_matrix() {
             [84, 97, 120],
             [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
             [0, 1, 2],
-            0,
         ),
     );
 }
@@ -212,7 +238,6 @@ fn a_subset_font_decodes_through_its_table() {
             [0xa3, 55, 56, 57],
             [H_NONE, H_NONE, H_TJ, H_NONE],
             [0, 1, 2, 3],
-            0,
         ),
     );
 }
@@ -225,7 +250,7 @@ fn a_composite_font_reads_two_byte_codes() {
     let _ = show_text(
         content("BT /F1 12 Tf <00030004> Tj ET"),
         table,
-        witness([55, 56], [H_NONE, H_NONE, H_TJ, H_NONE], [0, 1], 0),
+        witness([55, 56], [H_NONE, H_NONE, H_TJ, H_NONE], [0, 1]),
     );
 }
 
@@ -235,12 +260,11 @@ fn a_composite_font_reads_two_byte_codes() {
 fn a_marked_content_dictionary_draws_nothing() {
     let _ = show_text(
         content("/NonStruct <</MCID 0 >>BDC BT /F1 12 Tf (Total) Tj ET"),
-        no_fonts(),
+        plain(),
         witness(
             "Total".as_bytes(),
             [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE],
             [0],
-            0,
         ),
     );
 }
@@ -251,12 +275,11 @@ fn a_marked_content_dictionary_draws_nothing() {
 fn an_inline_image_is_skipped_whole() {
     let _ = show_text(
         content("BI /W 2 ID (((\\ EI BT /F1 12 Tf (Total) Tj ET"),
-        no_fonts(),
+        plain(),
         witness(
             "Total".as_bytes(),
             [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE],
             [0],
-            0,
         ),
     );
 }
@@ -273,7 +296,6 @@ fn one_glyph_per_show_operator_is_still_one_word() {
             [84, 111],
             [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
             [0, 1],
-            0,
         ),
     );
 }
@@ -283,12 +305,11 @@ fn one_glyph_per_show_operator_is_still_one_word() {
 fn a_quote_operator_opens_a_line() {
     let _ = show_text(
         content("BT /F1 12 Tf 14 TL (one) Tj (two) ' ET"),
-        no_fonts(),
+        plain(),
         witness(
             [111, 110, 101, 10, 116, 119, 111],
             [H_NONE, H_NONE, H_NONE, H_TJ, H_QUOTE, H_NONE],
             [0],
-            0,
         ),
     );
 }
@@ -300,8 +321,8 @@ fn a_quote_operator_opens_a_line() {
 fn a_run_the_witness_declines_to_draw_has_no_proof() {
     let _ = show_text(
         content("BT /F1 12 Tf (Total due) Tj ET"),
-        no_fonts(),
-        witness([0; 0], [H_NONE, H_NONE, H_NONE, H_NONE], [0], 0),
+        plain(),
+        witness([0; 0], [H_NONE, H_NONE, H_NONE, H_NONE], [0]),
     );
 }
 
@@ -313,7 +334,7 @@ fn a_glyph_cannot_be_decoded_through_another_code_s_row() {
     let _ = show_text(
         content("BT /F1 12 Tf <01> Tj ET"),
         table,
-        witness([55], [H_NONE, H_NONE, H_TJ, H_NONE], [1], 0),
+        witness([55], [H_NONE, H_NONE, H_TJ, H_NONE], [1]),
     );
 }
 
@@ -325,7 +346,7 @@ fn a_code_under_the_first_row_falls_through_to_winansi() {
     let _ = show_text(
         content("BT /F1 12 Tf <41> Tj ET"),
         table,
-        witness([65], [H_NONE, H_NONE, H_TJ, H_NONE], [SLOT_NONE], 0),
+        witness([65], [H_NONE, H_NONE, H_TJ, H_NONE], [SLOT_NONE]),
     );
 }
 
@@ -334,17 +355,17 @@ fn a_code_under_the_first_row_falls_through_to_winansi() {
 /// The drawn text may differ from `show_text`'s in whitespace and nothing else: every figure and
 /// every account the cases above draw is drawn here in one piece, under the same label.
 mod figures {
-    use super::{content, no_fonts, one_font, witness};
+    use super::{content, content_bytes, name, named_font, one_font, plain, witness, witness_fonts};
     use crate::figures::show_figures;
-    use crate::font::SLOT_NONE;
+    use crate::font::{FontDef, GlyphRow, KEY_END, SLOT_NONE};
     use crate::scan::{H_NONE, H_QUOTE, H_TJ};
 
     #[test]
     fn a_literal_string_is_drawn() {
         let drawn = show_figures(
             content("BT /F1 12 Tf (Total due) Tj ET"),
-            no_fonts(),
-            witness("Total due".as_bytes(), [H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness("Total due".as_bytes(), [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
         assert_eq(drawn.unmapped, 0);
     }
@@ -353,8 +374,8 @@ mod figures {
     fn an_octal_escape_is_the_byte_the_classifier_matches() {
         let _ = show_figures(
             content("BT /F1 12 Tf (\\243760.80) Tj ET"),
-            no_fonts(),
-            witness([0xa3, 55, 54, 48, 46, 56, 48], [H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness([0xa3, 55, 54, 48, 46, 56, 48], [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -362,8 +383,8 @@ mod figures {
     fn a_hex_string_is_drawn() {
         let _ = show_figures(
             content("BT /F1 12 Tf <546F74616C> Tj ET"),
-            no_fonts(),
-            witness("Total".as_bytes(), [H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness("Total".as_bytes(), [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -372,12 +393,11 @@ mod figures {
     fn a_large_kern_reads_as_a_word_gap() {
         let _ = show_figures(
             content("BT /F1 12 Tf [(Total)-400(due)-400(\\243760.80)] TJ ET"),
-            no_fonts(),
+            plain(),
             witness(
                 [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 54, 48, 46, 56, 48],
                 [H_NONE, H_NONE, H_TJ, H_NONE],
                 [0],
-                0,
             ),
         );
     }
@@ -387,12 +407,11 @@ mod figures {
     fn an_array_ending_in_a_kern_closes_both_on_one_byte() {
         let _ = show_figures(
             content("BT /F1 12 Tf [(Total)-400(due)-400] TJ ET"),
-            no_fonts(),
+            plain(),
             witness(
                 [84, 111, 116, 97, 108, 32, 100, 117, 101],
                 [H_NONE, H_NONE, H_TJ, H_NONE],
                 [0],
-                0,
             ),
         );
     }
@@ -405,7 +424,7 @@ mod figures {
             content(
                 "BT /F1 12 Tf 1 0 0 1 0 0 Tm (To) Tj 14 0 Td (tal) Tj ET\nBT /F1 3 Tf 1 0 0 1 0 100 Tm (To) Tj 14 0 Td (tal) Tj ET",
             ),
-            no_fonts(),
+            plain(),
             witness(
                 [84, 111, 32, 116, 97, 108, 32, 84, 111, 32, 116, 97, 108],
                 [
@@ -413,7 +432,6 @@ mod figures {
                     H_TJ, H_NONE, H_TJ, H_NONE,
                 ],
                 [0],
-                0,
             ),
         );
     }
@@ -431,7 +449,6 @@ mod figures {
                 [84, 32, 97, 32, 120],
                 [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
                 [0, 1, 2],
-                0,
             ),
         );
     }
@@ -442,7 +459,7 @@ mod figures {
         let _ = show_figures(
             content("BT /F1 12 Tf <01020304> Tj ET"),
             table,
-            witness([0xa3, 55, 56, 57], [H_NONE, H_NONE, H_TJ, H_NONE], [0, 1, 2, 3], 0),
+            witness([0xa3, 55, 56, 57], [H_NONE, H_NONE, H_TJ, H_NONE], [0, 1, 2, 3]),
         );
     }
 
@@ -452,7 +469,7 @@ mod figures {
         let _ = show_figures(
             content("BT /F1 12 Tf <00030004> Tj ET"),
             table,
-            witness([55, 56], [H_NONE, H_NONE, H_TJ, H_NONE], [0, 1], 0),
+            witness([55, 56], [H_NONE, H_NONE, H_TJ, H_NONE], [0, 1]),
         );
     }
 
@@ -460,8 +477,8 @@ mod figures {
     fn a_marked_content_dictionary_draws_nothing() {
         let _ = show_figures(
             content("/NonStruct <</MCID 0 >>BDC BT /F1 12 Tf (Total) Tj ET"),
-            no_fonts(),
-            witness("Total".as_bytes(), [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness("Total".as_bytes(), [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -469,8 +486,8 @@ mod figures {
     fn an_inline_image_is_skipped_whole() {
         let _ = show_figures(
             content("BI /W 2 ID (((\\ EI BT /F1 12 Tf (Total) Tj ET"),
-            no_fonts(),
-            witness("Total".as_bytes(), [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness("Total".as_bytes(), [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -486,7 +503,6 @@ mod figures {
                 [84, 32, 111],
                 [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
                 [0, 1],
-                0,
             ),
         );
     }
@@ -496,12 +512,11 @@ mod figures {
     fn a_quote_operator_is_a_word_gap() {
         let _ = show_figures(
             content("BT /F1 12 Tf 14 TL (one) Tj (two) ' ET"),
-            no_fonts(),
+            plain(),
             witness(
                 [111, 110, 101, 32, 116, 119, 111],
                 [H_NONE, H_NONE, H_NONE, H_TJ, H_QUOTE, H_NONE],
                 [0],
-                0,
             ),
         );
     }
@@ -510,8 +525,8 @@ mod figures {
     fn a_run_the_witness_declines_to_draw_has_no_proof() {
         let _ = show_figures(
             content("BT /F1 12 Tf (Total due) Tj ET"),
-            no_fonts(),
-            witness([0; 0], [H_NONE, H_NONE, H_NONE, H_NONE], [0], 0),
+            plain(),
+            witness([0; 0], [H_NONE, H_NONE, H_NONE, H_NONE], [0]),
         );
     }
 
@@ -521,7 +536,7 @@ mod figures {
         let _ = show_figures(
             content("BT /F1 12 Tf <01> Tj ET"),
             table,
-            witness([55], [H_NONE, H_NONE, H_TJ, H_NONE], [1], 0),
+            witness([55], [H_NONE, H_NONE, H_TJ, H_NONE], [1]),
         );
     }
 
@@ -531,7 +546,7 @@ mod figures {
         let _ = show_figures(
             content("BT /F1 12 Tf <41> Tj ET"),
             table,
-            witness([65], [H_NONE, H_NONE, H_TJ, H_NONE], [SLOT_NONE], 0),
+            witness([65], [H_NONE, H_NONE, H_TJ, H_NONE], [SLOT_NONE]),
         );
     }
 
@@ -541,12 +556,11 @@ mod figures {
     fn a_large_kern_parts_a_label_from_its_value() {
         let _ = show_figures(
             content("BT /F1 12 Tf [(Total due)-500(\\243760.80)] TJ ET"),
-            no_fonts(),
+            plain(),
             witness(
                 [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 54, 48, 46, 56, 48],
                 [H_NONE, H_NONE, H_TJ, H_NONE],
                 [0],
-                0,
             ),
         );
     }
@@ -556,8 +570,8 @@ mod figures {
     fn a_small_kern_is_letter_spacing() {
         let _ = show_figures(
             content("BT /F1 12 Tf [(W)-80(e)-20(l)-200(l)] TJ ET"),
-            no_fonts(),
-            witness([87, 101, 108, 108], [H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness([87, 101, 108, 108], [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -566,8 +580,8 @@ mod figures {
     fn the_kern_threshold_reads_the_integer_part() {
         let _ = show_figures(
             content("BT /F1 12 Tf [(a)-200.9(b)-201(c)] TJ ET"),
-            no_fonts(),
-            witness([97, 98, 32, 99], [H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness([97, 98, 32, 99], [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -577,8 +591,8 @@ mod figures {
     fn a_gap_the_bytes_do_not_owe_has_no_proof() {
         let _ = show_figures(
             content("BT /F1 12 Tf [(To)-50(tal)] TJ ET"),
-            no_fonts(),
-            witness([84, 111, 32, 116, 97, 108], [H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness([84, 111, 32, 116, 97, 108], [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -587,12 +601,11 @@ mod figures {
     fn three_cells_in_three_operators_are_three_words() {
         let _ = show_figures(
             content("BT /F1 9 Tf 40 700 Td (150.00) Tj 60 0 Td (20%) Tj 60 0 Td (150.00) Tj ET"),
-            no_fonts(),
+            plain(),
             witness(
                 "150.00 20% 150.00".as_bytes(),
                 [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
                 [0],
-                0,
             ),
         );
     }
@@ -602,8 +615,8 @@ mod figures {
     fn a_figure_split_across_two_strings_stays_whole() {
         let _ = show_figures(
             content("BT /F1 12 Tf [(1,350)(.65)] TJ ET"),
-            no_fonts(),
-            witness("1,350.65".as_bytes(), [H_NONE, H_NONE, H_TJ, H_NONE], [0], 0),
+            plain(),
+            witness("1,350.65".as_bytes(), [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -613,12 +626,11 @@ mod figures {
     fn a_figure_split_across_two_operators_stays_whole() {
         let _ = show_figures(
             content("BT /F1 12 Tf (1,350) Tj 30 0 Td (.65) Tj ET"),
-            no_fonts(),
+            plain(),
             witness(
                 "1,350.65".as_bytes(),
                 [H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
                 [0],
-                0,
             ),
         );
     }
@@ -629,12 +641,11 @@ mod figures {
     fn a_show_after_a_show_continues_the_word_and_a_move_parts_it() {
         let _ = show_figures(
             content("BT /F1 12 Tf (To) Tj (tal) Tj 0 0 Td (due) Tj ET"),
-            no_fonts(),
+            plain(),
             witness(
                 "Total due".as_bytes(),
                 [H_NONE, H_NONE, H_TJ, H_TJ, H_NONE, H_TJ, H_NONE],
                 [0],
-                0,
             ),
         );
     }
@@ -645,12 +656,92 @@ mod figures {
     fn a_gap_is_never_doubled_and_never_first() {
         let _ = show_figures(
             content("BT /F1 12 Tf 0 0 Td (Total due: ) Tj (\\243100.00) Tj ET"),
-            no_fonts(),
+            plain(),
             witness(
                 [84, 111, 116, 97, 108, 32, 100, 117, 101, 58, 32, 0xa3, 49, 48, 48, 46, 48, 48],
                 [H_NONE, H_NONE, H_NONE, H_TJ, H_TJ, H_NONE],
                 [0],
-                0,
+            ),
+        );
+    }
+
+    /// A composite font's two-byte codes written into a literal string carry NULs, and a NUL is a
+    /// byte like any other: the sealed end of the stream is a position, not a value.
+    #[test]
+    fn a_nul_inside_a_literal_is_a_byte_of_a_two_byte_code() {
+        let table = one_font(2, [(0x0041, 65, 500), (0x0072, 114, 500)]);
+        let _ = show_figures(
+            content_bytes([
+                66, 84, 32, 47, 70, 49, 32, 49, 50, 32, 84, 102, 32, 40, 0, 0x41, 0, 0x72, 0, 0x41,
+                41, 32, 84, 106, 32, 69, 84,
+            ]),
+            table,
+            witness([65, 114, 65], [H_NONE, H_NONE, H_TJ, H_NONE], [0, 1, 0]),
+        );
+    }
+
+    /// An odd final nibble is padded and drawn, as the reader pads it.
+    #[test]
+    fn an_odd_trailing_nibble_is_padded_and_drawn() {
+        let _ = show_figures(
+            content("BT /F1 12 Tf <414> Tj ET"),
+            plain(),
+            witness([65, 64], [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
+        );
+    }
+
+    /// The run after the stream's last operator has nothing to close it, so a witness that says it
+    /// draws has no proof.
+    #[test(should_fail_with = "a run after the stream's last operator draws nothing")]
+    fn a_run_after_the_last_operator_cannot_claim_to_draw() {
+        let _ = show_figures(
+            content("BT /F1 12 Tf (a) Tj (b"),
+            plain(),
+            witness([97, 98], [H_NONE, H_NONE, H_TJ, H_TJ], [0]),
+        );
+    }
+
+    /// A range row draws consecutive codes as consecutive bytes; a three-byte row draws a ligature.
+    #[test]
+    fn a_range_row_and_a_ligature_row_decode() {
+        let mut table = one_font(2, [(0x0003, 32, 500)]);
+        table.rows[0].span = 0x23;
+        table.rows[0].next_key = 0x0030;
+        table.rows[1] = GlyphRow {
+            key: 0x0030,
+            span: 0,
+            out: [102, 102, 105],
+            out_len: 3,
+            adv: 700,
+            has_out: true,
+            next_key: KEY_END,
+        };
+        table.row_count = 2;
+        let _ = show_figures(
+            content("BT /F1 12 Tf <0003000400250026003000BB> Tj ET"),
+            table,
+            witness(
+                [32, 33, 66, 67, 102, 102, 105, 0xbb],
+                [H_NONE, H_NONE, H_TJ, H_NONE],
+                [0, 0, 0, 0, 1, 1],
+            ),
+        );
+    }
+
+    /// A font is found by its whole name, up to thirty-one bytes, so two long names are two fonts.
+    #[test]
+    fn a_long_resource_name_selects_its_font() {
+        let mut table = named_font(name("TimesNewRoman,Bold"), 1, [(1, 0xa3, 500)]);
+        table.fonts[1] = FontDef { name: name("TimesNewRoman,Italic"), width: 1 };
+        table.font_count = 2;
+        let _ = show_figures(
+            content("BT /TimesNewRoman,Bold 12 Tf <01> Tj /TimesNewRoman,Italic 12 Tf <41> Tj ET"),
+            table,
+            witness_fonts(
+                [0xa3, 65],
+                [H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
+                [0, 0],
+                [(1, 0), (3, 1)],
             ),
         );
     }
@@ -662,7 +753,7 @@ mod figures {
             content(
                 "BT 68 625 Td /F1 10 Tf [(Account number)] TJ ET BT 177 625 Td /F1 10 Tf [(93950476)] TJ ET BT 68 601 Td /F1 10 Tf [(Sort code)] TJ ET BT 177 601 Td /F1 10 Tf [(20-55-41)] TJ ET",
             ),
-            no_fonts(),
+            plain(),
             witness(
                 "Account number 93950476 Sort code 20-55-41".as_bytes(),
                 [
@@ -670,7 +761,6 @@ mod figures {
                     H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_NONE, H_NONE, H_NONE, H_TJ, H_NONE,
                 ],
                 [0],
-                0,
             ),
         );
     }
@@ -679,7 +769,7 @@ mod figures {
 /// A stream cut into leaves. What crosses the cut is `ScanState`, and these cut inside a string,
 /// an operator, a kern and an inline image to show the carried state is enough.
 mod leaves {
-    use super::{no_fonts, one_font};
+    use super::{one_font, plain};
     use crate::figures::{
         LEAF_BACK, LEAF_FWD, LeafHints, LeafText, SCAN_START, ScanState, show_figures_leaf,
     };
@@ -737,7 +827,7 @@ mod leaves {
             false,
             SCAN_START,
             MAX_FONTS,
-            no_fonts(),
+            plain(),
             0,
             "To".as_bytes(),
             [H_NONE, H_NONE, H_TJ],
@@ -753,7 +843,7 @@ mod leaves {
             true,
             first.state_out,
             first.font_out,
-            no_fonts(),
+            plain(),
             111,
             "tal due".as_bytes(),
             [H_TJ, H_NONE, H_NONE],
@@ -775,7 +865,7 @@ mod leaves {
             false,
             SCAN_START,
             MAX_FONTS,
-            no_fonts(),
+            plain(),
             0,
             "a".as_bytes(),
             [H_NONE, H_TJ],
@@ -790,7 +880,7 @@ mod leaves {
             true,
             first.state_out,
             first.font_out,
-            no_fonts(),
+            plain(),
             97,
             [0; 0],
             [H_TJ, H_NONE, H_NONE],
@@ -808,7 +898,7 @@ mod leaves {
             false,
             SCAN_START,
             MAX_FONTS,
-            no_fonts(),
+            plain(),
             0,
             "a".as_bytes(),
             [H_NONE, H_TJ],
@@ -821,7 +911,7 @@ mod leaves {
             true,
             first.state_out,
             first.font_out,
-            no_fonts(),
+            plain(),
             97,
             [0; 0],
             [H_TJ, H_NONE, H_NONE],
@@ -840,7 +930,7 @@ mod leaves {
             false,
             SCAN_START,
             MAX_FONTS,
-            no_fonts(),
+            plain(),
             0,
             "a".as_bytes(),
             [H_NONE, H_TJ],
@@ -856,7 +946,7 @@ mod leaves {
             true,
             first.state_out,
             first.font_out,
-            no_fonts(),
+            plain(),
             97,
             " b".as_bytes(),
             [H_TJ, H_NONE, H_NONE],
@@ -876,7 +966,7 @@ mod leaves {
             false,
             SCAN_START,
             MAX_FONTS,
-            no_fonts(),
+            plain(),
             0,
             [0; 0],
             [H_NONE, H_NONE],
@@ -890,7 +980,7 @@ mod leaves {
             false,
             first.state_out,
             first.font_out,
-            no_fonts(),
+            plain(),
             0,
             [0; 0],
             [H_NONE, H_NONE, H_TJ],
@@ -904,7 +994,7 @@ mod leaves {
             true,
             second.state_out,
             second.font_out,
-            no_fonts(),
+            plain(),
             0,
             "Total".as_bytes(),
             [H_TJ, H_NONE, H_NONE],
@@ -963,7 +1053,7 @@ mod leaves {
             false,
             SCAN_START,
             MAX_FONTS,
-            no_fonts(),
+            plain(),
             0,
             "a".as_bytes(),
             [H_NONE, H_NONE, H_TJ],

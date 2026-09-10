@@ -141,6 +141,20 @@ mod tests;
 /// measure the same to the gate through the generics as before them: 1,622,265, 1,685,671 and
 /// 1,637,843.
 ///
+/// Three readings the corpus then showed to be wrong, and what their fixes cost, measured at the
+/// same 992 bytes: 1,711,080 before, 1,770,508 after, 30,000 under the wall. A NUL inside a
+/// literal string closed it as if the stream had ended, and 72 of 263 documents write composite
+/// fonts' two-byte codes into literals as `(\0A\0r)`, so the sealed end is now a position, `end`,
+/// and a zero before it is the byte it is; that is one comparison a byte. The glyph table held 256
+/// rows and an identity `bfrange` is 65,536 codes, so a row now covers a range (`font.nr`), which
+/// is a subtraction and a comparison a byte, and the table holds 512 rows over a corpus that
+/// needs 262. Two resource names longer than seven bytes packed to one value, so a name is now a
+/// whole field of up to thirty-one bytes, found by a hinted slot and one equality: a scan of every
+/// slot for the same answer measured 100 gates a byte more, because a content byte pays for the
+/// lookup whether or not it is a `Tf`. Also in that number: a three-byte glyph row for the "ffi"
+/// ligature, a hex string's padded final nibble drawn before its run closes, and the run after the
+/// stream's last operator held to `H_NONE`.
+///
 /// What the same three lengths cost with only this crate's scan, no sweep and no destination, as
 /// `page` measures `show_text`: 195,386 at 128, 343,952 at 256 and 492,519 at 384, which is
 /// 1,161 a byte over 46,819 fixed. The 20 a byte between that and the leaf is the content chain,

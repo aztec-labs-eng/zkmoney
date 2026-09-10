@@ -11,6 +11,27 @@
 //! the table projects a CMap's UTF-16 destination into that encoding, and `WINANSI` below is the
 //! same projection applied to the codes no table covers.
 //!
+//! # The row layout, for the lane that builds the table
+//!
+//! A row covers the codes `key ..= key + span` of one font, and `table_commit` binds every field of
+//! every slot, so the builder and this file have to agree on all of this:
+//!
+//!   - A code whose destination is its own WinAnsi projection needs no row: `decode` reaches the
+//!     same bytes through the fallback. An identity `bfrange` over a whole plane is therefore no
+//!     rows at all, but for the four Windows-1252 code points above Latin-1 (`€ ’ – —`).
+//!   - Consecutive codes whose destinations are consecutive single bytes are one row with a `span`;
+//!     so are consecutive codes with no eight-bit form, as one row with `out_len` 0. A range row
+//!     draws `out[0] + (code - key)`, so `out[0] + span` must stay a byte.
+//!   - A destination longer than `GLYPH_OUT_MAX` gets a row with `has_out` and `out_len` 0, which
+//!     the reader counts as unmapped. Without a row the code would fall to WinAnsi and draw a byte
+//!     the page never printed.
+//!   - A font is found by a hinted slot whose name equals the one asked for, so slots need no
+//!     order; a resource name is packed big-endian into one field, up to `NAME_MAX_LEN` bytes. A
+//!     `Tf` naming a font the table does not hold refuses the page: a content stream names only
+//!     the fonts its `/Resources` holds, and the table is those.
+//!   - Rows are sorted strictly by `key` and ranges do not overlap. A range must stay inside its
+//!     font's code space; that is the builder's, not checked here.
+//!
 //! # What a lookup is allowed to cost
 //!
 //! Every content byte pays for one lookup whether or not it draws, because a circuit takes both
@@ -18,28 +39,31 @@
 //! sort key whole instead of the font and the code that make it, the neighbourhood is two
 //! comparisons rather than four because a slot at or below the code IS the slot the code would sit
 //! after, and the fallback is one table read rather than the dozen byte predicates that spell out
-//! the same map.
+//! the same map. A range costs the lookup one subtraction and one comparison more than a single
+//! code did, and buys the table a bound of 512 rows over a corpus that needs 262 with ranges and
+//! 2,045 without. A font lookup is one slot read and one equality: every content byte pays for it,
+//! so a scan of every slot is not affordable there.
 
 use poseidon::poseidon2::Poseidon2;
 
 /// Fonts one page's `/Resources` may name. The Xero invoice in the corpus names 13 on one page.
 pub global MAX_FONTS: u32 = 24;
 
-/// Resolved glyph rows one page may carry, over all its fonts.
-pub global MAX_GLYPH_ROWS: u32 = 256;
+/// Resolved glyph rows one page may carry, over all its fonts. The corpus needs 262 under the
+/// layout above; the widest page before ranges needed 2,045.
+pub global MAX_GLYPH_ROWS: u32 = 512;
 
-/// Bytes one glyph may decode to. Two covers the ligature destinations a CMap writes ("fi"); a
-/// longer destination has no row rather than a truncated one.
-pub global GLYPH_OUT_MAX: u32 = 2;
+/// Bytes one glyph may decode to. Three covers the ligature destinations a CMap writes ("ffi"); a
+/// longer destination has a row that decodes to nothing rather than a truncated one.
+pub global GLYPH_OUT_MAX: u32 = 3;
 
-/// Bytes of a resource name that fix a font's identity, packed big-endian. Real names are `/F4`,
-/// `/TT2`, `/G3`. Seven so a packed name and the overlong marker both stay inside `u64`, which is
-/// what keeps the sorted lookup off `Field` comparisons.
-pub global NAME_MAX_LEN: u32 = 7;
+/// Bytes of a resource name that fix a font's identity, packed big-endian into one field. Thirty-one
+/// keeps the packing injective under BN254; real names are `/F4`, `/TT2`, `/TimesNewRoman,Bold`.
+pub global NAME_MAX_LEN: u32 = 31;
 
-/// Name a longer resource name packs to. Above any `NAME_MAX_LEN`-byte packing, so an overlong
-/// name matches no font rather than colliding with one.
-pub global NAME_OVERLONG: u64 = 0x100000000000000;
+/// Name a longer resource name packs to, plus its length. Above any `NAME_MAX_LEN`-byte packing, so
+/// an overlong name matches no font rather than colliding with one. Also what an empty name is.
+pub global NAME_OVERLONG: Field = 0x100000000000000000000000000000000000000000000000000000000000000;
 
 /// What a glyph advances when the font declines to say, in thousandths of an em.
 pub global DEFAULT_ADV: u32 = 500;
@@ -47,25 +71,29 @@ pub global DEFAULT_ADV: u32 = 500;
 /// Ceiling on a row's advance, in thousandths of an em. Bounds the pen arithmetic.
 pub global ADV_MAX: u32 = 10_000;
 
+/// Widest range one row may cover: a font's whole two-byte code space.
+pub global SPAN_MAX: u32 = 65535;
+
 /// Sort key past every real glyph row, so the last row's `next_key` has something to be.
 pub global KEY_END: u64 = 0x100000000;
 
 /// A font named in one page's `/Resources`.
 pub struct FontDef {
-    /// Resource name packed big-endian, `NAME_OVERLONG + len` past `NAME_MAX_LEN` bytes.
-    pub name: u64,
+    /// Resource name packed big-endian, `NAME_OVERLONG + len` past `NAME_MAX_LEN` bytes. Zero in a
+    /// slot past `font_count`, which no name packs to.
+    pub name: Field,
     /// Bytes per glyph code. A composite font addresses a two-byte CID, and reading it one byte at
     /// a time looks up a code the CMap has never heard of for every glyph on the page.
     pub width: u32,
-    /// `fonts[i + 1].name`, so a miss needs one slot read rather than two. `assert_sorted` pins it.
-    pub next_name: u64,
 }
 
-/// One code's resolved meaning under one font.
+/// The resolved meaning of the codes `key ..= key + span` under one font.
 pub struct GlyphRow {
-    /// `row_key` of the font slot and the code this row resolves. The key rather than its two
+    /// `row_key` of the font slot and the first code this row resolves. The key rather than its two
     /// halves, so a lookup reads one value and compares it once.
     pub key: u64,
+    /// Codes past `key` this row also covers, each drawing `out[0]` one further on.
+    pub span: u32,
     /// Windows-1252 bytes, zero-padded.
     pub out: [u8; GLYPH_OUT_MAX],
     pub out_len: u32,
@@ -80,7 +108,7 @@ pub struct GlyphRow {
 
 /// The page's decoders, as one sorted table.
 pub struct FontTable {
-    /// Sorted strictly ascending by `name`. Slots past `font_count` are ignored.
+    /// Distinct by `name`. Slots past `font_count` carry name zero.
     pub fonts: [FontDef; MAX_FONTS],
     pub font_count: u32,
     /// Sorted strictly ascending by `key`. Rows past `row_count` are ignored.
@@ -92,7 +120,7 @@ pub struct FontTable {
 /// witness from the left. Any slot the count does not reach says the same thing.
 pub global SLOT_NONE: u32 = 0xffffffff;
 
-/// A witnessed slot and whether it holds what was asked for.
+/// A font slot, selected or not.
 pub struct Hit {
     pub found: bool,
     pub slot: u32,
@@ -115,9 +143,9 @@ pub fn row_key(font: u32, code: u32) -> u64 {
 /// Constrain the table to be sorted and self-consistent, once per page.
 ///
 /// Sortedness is what makes an absent code provably absent: a lookup that misses shows one slot
-/// whose key is below the target and whose successor's key is above it, and no other row can sit
-/// between them. Without it a prover would answer every lookup with "not in the table" and read a
-/// Type 3 subset font as WinAnsi, which turns its digits into punctuation.
+/// whose range ends below the target and whose successor's key is above it, and no other row can
+/// sit between them. Without it a prover would answer every lookup with "not in the table" and
+/// read a Type 3 subset font as WinAnsi, which turns its digits into punctuation.
 pub fn assert_sorted(t: FontTable) {
     assert(t.font_count <= MAX_FONTS, "more fonts than the page table holds");
     assert(t.row_count <= MAX_GLYPH_ROWS, "more glyph rows than the page table holds");
@@ -127,14 +155,12 @@ pub fn assert_sorted(t: FontTable) {
         if i < t.font_count {
             assert(f.name != 0, "a named font slot carries no name");
             assert((f.width == 1) | (f.width == 2), "a glyph code is one or two bytes");
-            let next = if i + 1 < t.font_count {
-                t.fonts[i + 1].name
-            } else {
-                NAME_OVERLONG * 2
-            };
-            assert(f.next_name == next, "font slot does not name its successor");
-            // Strict, so a name cannot appear twice and be read two ways.
-            assert(f.name < next, "fonts are not sorted by name");
+        } else {
+            assert(f.name == 0, "a font slot past the count carries a name");
+        }
+        // Distinct, so a name cannot appear twice and be read two ways.
+        for j in (i + 1)..MAX_FONTS {
+            assert((j >= t.font_count) | (f.name != t.fonts[j].name), "a font is named twice");
         }
     }
 
@@ -144,8 +170,15 @@ pub fn assert_sorted(t: FontTable) {
     for i in 0..MAX_GLYPH_ROWS {
         let r = t.rows[i];
         if i < t.row_count {
-            assert(r.key < key_limit, "glyph row names no font");
+            assert(r.span <= SPAN_MAX, "glyph row spans more than a font's codes");
+            let last = r.key + r.span as u64;
+            assert(last < key_limit, "glyph row names no font");
             assert(r.out_len <= GLYPH_OUT_MAX, "glyph row decodes to more bytes than it holds");
+            assert((r.span == 0) | (r.out_len <= 1), "a range row draws one byte or none");
+            assert(
+                (r.out_len != 1) | (r.out[0] as u32 + r.span < 256),
+                "a range row runs past the last byte",
+            );
             assert(r.adv <= ADV_MAX, "glyph advance is outside the pen's range");
             let next = if i + 1 < t.row_count {
                 t.rows[i + 1].key
@@ -153,7 +186,7 @@ pub fn assert_sorted(t: FontTable) {
                 KEY_END
             };
             assert(r.next_key == next, "glyph row does not name its successor");
-            assert(r.key < next, "glyph rows are not sorted by key");
+            assert(last < next, "glyph rows are not sorted by key");
         }
     }
 }
@@ -169,12 +202,12 @@ pub fn table_commit(t: FontTable) -> Field {
     packed[1] = t.font_count as Field;
     packed[2] = t.row_count as Field;
     for i in 0..MAX_FONTS {
-        packed[3 + i] = t.fonts[i].name as Field * 4 + t.fonts[i].width as Field;
+        packed[3 + i] = t.fonts[i].name * 4 + t.fonts[i].width as Field;
     }
     for i in 0..MAX_GLYPH_ROWS {
         let r = t.rows[i];
-        let out = r.out[0] as Field * 256 + r.out[1] as Field;
-        let head = r.key as Field * 65536 + out;
+        let out = (r.out[0] as Field * 256 + r.out[1] as Field) * 256 + r.out[2] as Field;
+        let head = (r.key as Field * 65536 + r.span as Field) * 16777216 + out;
         packed[3 + MAX_FONTS + i] =
             ((head * 4 + r.out_len as Field) * 16384 + r.adv as Field) * 2 + r.has_out as Field;
     }
@@ -185,21 +218,22 @@ global TABLE_TAG: Field = 0x666f6e7473; // "fonts"
 
 /// The font slot a resource name selects, against a witnessed slot.
 ///
-/// `slot` is a hint and nothing trusts it: a hit is checked by equality and a miss by the sorted
-/// neighbourhood, so a wrong hint makes the page unprovable rather than misread.
-pub fn find_font(t: FontTable, name: u64, slot: u32) -> Hit {
+/// `slot` is a hint and nothing trusts it: when `select` the slot must be live and carry the name,
+/// and `assert_sorted` has made names distinct, so there is no other slot it could have been. A
+/// name no slot carries has no witness, which is what refuses a `Tf` outside the page's fonts.
+pub fn find_font(t: FontTable, name: Field, slot: u32, select: bool) -> Hit {
     let live = slot < t.font_count;
     let i = if live { slot } else { 0 };
     let f = t.fonts[i];
-    let at_or_above = f.name <= name;
-    let inside = live & at_or_above & (name < f.next_name);
-    // A name below every font's has no slot to sit above, so it witnesses the first one instead.
-    let ahead = (t.font_count == 0) | (!live & !at_or_above);
-    assert(inside | ahead, "font slot does not witness the name it was asked for");
-    Hit { found: inside & (f.name == name), slot: i, width: f.width }
+    assert(!select | (live & (f.name == name)), "Tf names a font the table does not hold");
+    Hit { found: select, slot: i, width: f.width }
 }
 
-/// The same for a glyph code, with the WinAnsi fallback applied where the table has no row.
+/// The row a glyph code resolves through, against a witnessed slot, with the WinAnsi fallback
+/// applied where the table has no row.
+///
+/// `slot` is a hint and nothing trusts it: a hit is checked by the range and a miss by the sorted
+/// neighbourhood, so a wrong hint makes the page unprovable rather than misread.
 pub fn decode(t: FontTable, font: u32, code: u32, slot: u32) -> Glyph {
     let live = slot < t.row_count;
     let i = if live { slot } else { 0 };
@@ -210,12 +244,17 @@ pub fn decode(t: FontTable, font: u32, code: u32, slot: u32) -> Glyph {
     // A code below every row has no slot to sit above, so it witnesses the first one instead.
     let ahead = (t.row_count == 0) | (!live & !at_or_above);
     assert(inside | ahead, "glyph row does not witness the code it was asked for");
-    let found = inside & (r.key == key);
+    let delta = if at_or_above { key - r.key } else { 0 };
+    let found = inside & (delta <= r.span as u64);
 
     let (fb, fb_len) = default_decode(code);
     let take_out = found & r.has_out;
+    // Inside a range the row's first byte is shifted by the code's distance from `key`; every
+    // other row has span zero.
+    let shift = if found { delta as u32 } else { 0 };
+    let first = (r.out[0] as u32 + shift) as u8;
     Glyph {
-        out: if take_out { r.out } else { [fb, 0] },
+        out: if take_out { [first, r.out[1], r.out[2]] } else { [fb, 0, 0] },
         out_len: if take_out { r.out_len } else { fb_len },
         adv: if found { r.adv } else { DEFAULT_ADV },
     }
