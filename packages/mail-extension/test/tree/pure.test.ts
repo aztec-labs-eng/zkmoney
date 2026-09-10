@@ -14,10 +14,16 @@ import {
   CLAIM_FIELDS,
   HALO_BACK,
   HALO_FWD,
+  INVOICE_BATCH,
   LEAF_WINDOW,
-  MAX_INVOICE_LEAVES,
 } from "../../src/prove/tree/constants"
-import { planLeaves, proofCount } from "../../src/prove/tree/plan"
+import { batchCount, planLeaves, proofCount } from "../../src/prove/tree/plan"
+import {
+  invoiceCapsules,
+  KEYS_CAPSULE_SLOT,
+  type LeafProof,
+  SLOT_CAPSULE_BASE,
+} from "../../src/prove/tree/witness"
 import { compressBlocks, digest, SHA256_IV } from "../../src/prove/tree/sha256"
 import { leafWindow } from "../../src/prove/tree/window"
 import { createHash } from "node:crypto"
@@ -34,17 +40,25 @@ describe("planLeaves", () => {
   })
 
   it("costs one proof a chunk and nothing above them", () => {
-    for (const count of [1, 2, 3, 5, 7, MAX_INVOICE_LEAVES]) {
+    for (const count of [1, 2, 3, 5, 7, INVOICE_BATCH]) {
       const plan = planLeaves(CHUNK_BYTES * (count - 1) + 1)
       expect(plan.chunks).toHaveLength(count)
       expect(proofCount(plan)).toBe(count)
     }
   })
 
-  it("refuses a body with more chunks than the escrow verifies", () => {
-    expect(() => planLeaves(CHUNK_BYTES * MAX_INVOICE_LEAVES + 1)).toThrow(
-      new RegExp(`the escrow verifies ${MAX_INVOICE_LEAVES}`),
-    )
+  // A batch bounds a fold call, not an invoice. One chunk past a batch is one more call, not a
+  // refusal, and that is the whole point of the batching.
+  it("costs a fold call a batch, and takes a body past one batch", () => {
+    expect(batchCount(planLeaves(CHUNK_BYTES))).toBe(1)
+    expect(batchCount(planLeaves(CHUNK_BYTES * INVOICE_BATCH))).toBe(1)
+    expect(batchCount(planLeaves(CHUNK_BYTES * INVOICE_BATCH + 1))).toBe(2)
+    expect(batchCount(planLeaves(CHUNK_BYTES * INVOICE_BATCH * 4))).toBe(4)
+
+    const long = planLeaves(CHUNK_BYTES * (INVOICE_BATCH * 3 + 2))
+    expect(long.chunks).toHaveLength(INVOICE_BATCH * 3 + 2)
+    expect(proofCount(long)).toBe(INVOICE_BATCH * 3 + 2)
+    expect(batchCount(long)).toBe(4)
   })
 
   it("refuses an empty body", () => {
@@ -172,5 +186,57 @@ describe("foldClaims", () => {
 
   it("refuses an empty set", () => {
     expect(() => foldClaims([])).toThrow(/no leaf/)
+  })
+})
+
+describe("invoiceCapsules", () => {
+  const claimOf = (index: number): RangeClaim =>
+    fromPublicInputs(
+      Array.from({ length: CLAIM_FIELDS }, (_, i) => (i === 0 ? `0x${index.toString(16)}` : "0x0")),
+    )
+  const leafOf = (index: number): LeafProof => ({
+    claim: claimOf(index),
+    proofFields: [`0x${(index + 100).toString(16)}`],
+  })
+  const keys = {
+    leaf: { fields: ["0xaa", "0xab"], hash: "0xa0" },
+    leafFinal: { fields: ["0xbb", "0xbc"], hash: "0xb0" },
+  }
+  const at = (capsules: ReturnType<typeof invoiceCapsules>, slot: number) =>
+    capsules.find((c) => c.slot === slot)
+
+  it("carries both keys in the order LeafKeys names them", () => {
+    const capsules = invoiceCapsules([leafOf(0)], keys)
+    expect(at(capsules, KEYS_CAPSULE_SLOT)?.fields).toEqual(["0xaa", "0xab", "0xbb", "0xbc"])
+  })
+
+  it("lays the leaves out in batch and slot order", () => {
+    const leaves = Array.from({ length: INVOICE_BATCH * 2 }, (_, i) => leafOf(i))
+    const capsules = invoiceCapsules(leaves, keys)
+    expect(capsules).toHaveLength(1 + INVOICE_BATCH * 2)
+    for (let i = 0; i < INVOICE_BATCH * 2; i++) {
+      expect(BigInt(at(capsules, SLOT_CAPSULE_BASE + i)!.fields[0])).toBe(BigInt(i))
+    }
+  })
+
+  // Every slot in a batch is verified whether it is counted or not, so a short last batch has to
+  // carry something that verifies. A leaf that already proved is the only such thing.
+  it("pads a short last batch with the final leaf", () => {
+    const capsules = invoiceCapsules([leafOf(0), leafOf(1), leafOf(2)], keys)
+    expect(capsules).toHaveLength(1 + INVOICE_BATCH)
+    for (let slot = 3; slot < INVOICE_BATCH; slot++) {
+      expect(BigInt(at(capsules, SLOT_CAPSULE_BASE + slot)!.fields[0])).toBe(2n)
+    }
+  })
+
+  it("gives a body over one batch a capsule for every slot of every batch", () => {
+    const leaves = Array.from({ length: INVOICE_BATCH * 3 + 2 }, (_, i) => leafOf(i))
+    const capsules = invoiceCapsules(leaves, keys)
+    expect(capsules).toHaveLength(1 + INVOICE_BATCH * 4)
+    expect(new Set(capsules.map((c) => c.slot)).size).toBe(capsules.length)
+  })
+
+  it("refuses an invoice with no leaf", () => {
+    expect(() => invoiceCapsules([], keys)).toThrow(/no leaf/)
   })
 })

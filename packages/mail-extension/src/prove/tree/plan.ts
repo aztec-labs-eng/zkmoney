@@ -7,10 +7,11 @@
  * order, and the last one short.
  *
  * The escrow verifies every leaf itself, so there is nothing above this: `n` chunks cost `n` proofs
- * and no more.
+ * and no more. Nor is there a ceiling: the escrow folds the leaves a batch at a time, one call per
+ * batch, so the body's length costs calls rather than refusing to fit.
  */
 
-import { CHUNK_BYTES, chunkCount, MAX_INVOICE_LEAVES } from "./constants"
+import { CHUNK_BYTES, chunkCount, INVOICE_BATCH } from "./constants"
 
 export interface ChunkPlan {
   /** Position in the leaf sequence. The claim's `first_index`. */
@@ -30,11 +31,6 @@ export interface LeafPlan {
 
 export function planLeaves(bodyLen: number): LeafPlan {
   const count = chunkCount(bodyLen)
-  if (count > MAX_INVOICE_LEAVES) {
-    throw new Error(
-      `a ${bodyLen}-byte body needs ${count} leaves; the escrow verifies ${MAX_INVOICE_LEAVES}`,
-    )
-  }
   const chunks: ChunkPlan[] = []
   for (let i = 0; i < count; i++) {
     const start = i * CHUNK_BYTES
@@ -54,6 +50,11 @@ export function planLeaves(bodyLen: number): LeafPlan {
 /** Proofs the plan costs. One per chunk; the escrow's own proof is the transaction's. */
 export function proofCount(plan: LeafPlan): number {
   return plan.chunks.length
+}
+
+/** Fold calls the escrow makes for this plan. The last one is short unless the count divides. */
+export function batchCount(plan: LeafPlan): number {
+  return Math.ceil(plan.chunks.length / INVOICE_BATCH)
 }
 
 /**

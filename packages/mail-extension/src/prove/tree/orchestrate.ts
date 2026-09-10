@@ -159,11 +159,7 @@ export class ProofRejected extends Error {
 
 /** A seam the escrow cannot join. Carries both claims, because which field disagrees is the finding. */
 export class SeamRejected extends Error {
-  constructor(
-    readonly assertion: string,
-    readonly left: RangeClaim,
-    readonly right: RangeClaim,
-  ) {
+  constructor(readonly assertion: string, readonly left: RangeClaim, readonly right: RangeClaim) {
     super(`the join would fail: ${assertion}`)
     this.name = "SeamRejected"
   }

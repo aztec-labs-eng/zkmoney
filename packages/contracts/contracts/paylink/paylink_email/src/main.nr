@@ -3,7 +3,7 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkEmail {
     use aztec::{
-        macros::{functions::{authorize_once, external}, storage::storage},
+        macros::{functions::{authorize_once, external, only_self}, storage::storage},
         messages::delivery::MessageDelivery,
         protocol::{address::{AztecAddress, EthAddress}, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
@@ -30,22 +30,32 @@ pub contract PaylinkEmail {
     // escrow.
     global INVOICE_PROOF_MAX_AGE: u64 = 86400;
 
-    // Body chunks one deposit can carry. Every slot costs a recursive verification whether the
-    // invoice fills it or not, so this is a ceiling on the body: MAX_INVOICE_LEAVES *
-    // invoice_claim::CHUNK_BYTES bytes of signed body.
-    global MAX_INVOICE_LEAVES: u32 = 11;
+    // Leaf slots ONE fold call verifies. Not a ceiling on the invoice: `fold_invoice_leaves` calls
+    // itself for the next batch, and each call is a separate MEGA circuit with its own ClientIVC
+    // trace, so a body of any length is folded by a line of calls inside one transaction. What
+    // bounds this number is one circuit's structured trace; what bounds the line is how many
+    // circuits a transaction accumulates.
+    //
+    // Every slot in a batch costs a recursive verification whether the invoice fills it or not, so a
+    // short last batch repeats a leaf the wallet already proved.
+    global INVOICE_BATCH: u32 = 11;
 
     use std::verify_proof_with_type;
 
     use aztec::public_checks::privately_check_timestamp;
+    use invoice_claim::{CLAIM_FIELDS, deserialize, reduce::fold_batch, serialize};
+    use invoice_escrow::{
+        CANDIDATE_LIST_FIELDS,
+        dkim_seam::DKIM_WITNESS_FIELDS,
+        finalize,
+        hint::{batch, leaf_keys},
+    };
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         assert_invoice_funding, assert_tier_admits, consume_invoice, execute_claim,
         execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
         ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_FINAL, TIER_EMAIL, TIER_INVOICE, transfer,
     };
-    use invoice_claim::{CLAIM_FIELDS, recursion::{LEAF_PROOF_SIZE, LeafKeys, VKEY_SIZE as LEAF_VKEY_SIZE}};
-    use invoice_escrow::{CANDIDATE_LIST_FIELDS, dkim_seam::DKIM_WITNESS_FIELDS, prove_invoice};
     use poseidon::poseidon2::Poseidon2;
 
     #[storage]
@@ -139,12 +149,8 @@ pub contract PaylinkEmail {
         token_address: AztecAddress,
         sender: AztecAddress,
         now: u64,
-        leaf_vkey: [Field; LEAF_VKEY_SIZE],
         leaf_vkey_hash: Field,
-        final_leaf_vkey: [Field; LEAF_VKEY_SIZE],
         final_leaf_vkey_hash: Field,
-        leaf_claims: [[Field; CLAIM_FIELDS]; MAX_INVOICE_LEAVES],
-        leaf_proofs: [[Field; LEAF_PROOF_SIZE]; MAX_INVOICE_LEAVES],
         leaf_count: u32,
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
@@ -155,20 +161,20 @@ pub contract PaylinkEmail {
         privately_check_timestamp(Comparator.GTE, now, self.context);
         privately_check_timestamp(Comparator.LTE, now + INVOICE_PROOF_MAX_AGE, self.context);
 
-        let invoice = prove_invoice(
-            leaf_claims,
-            leaf_proofs,
-            leaf_count,
-            LeafKeys {
-                interior: leaf_vkey,
-                interior_hash: leaf_vkey_hash,
-                final_leaf: final_leaf_vkey,
-                final_leaf_hash: final_leaf_vkey_hash,
-            },
-            dkim,
-            candidates,
-            now,
-        );
+        // The chain starts here. `have_carry` false is what makes the first batch's first slot the
+        // body's first chunk, and the sentinel carry it is passed with can reach nothing.
+        let folded = PaylinkEmail::at(self.address)
+            .fold_invoice_leaves(
+                [0; CLAIM_FIELDS],
+                false,
+                0,
+                leaf_count,
+                leaf_vkey_hash,
+                final_leaf_vkey_hash,
+            )
+            .call(self.context);
+
+        let invoice = finalize(deserialize(folded), dkim, candidates, now);
 
         // Both keys are held to the registry, so rotating a leaf circuit is a registry write rather
         // than a redeploy of every counterfactual escrow.
@@ -211,6 +217,65 @@ pub contract PaylinkEmail {
         transfer(sender, self.address, amount, token_address, self.context);
 
         mark_as_initialized_from_private_initializer(self.context, false);
+    }
+
+    /// Verify one batch of leaf proofs, fold them onto the running claim, and hand the result on.
+    ///
+    /// One call is one MEGA circuit with one ClientIVC trace, so `INVOICE_BATCH` bounds a call and
+    /// not an invoice: a longer body is folded by a line of these calls inside the same transaction,
+    /// which is what keeps the settlement atomic and paid for once however many batches it takes.
+    ///
+    /// `carry` is unconstrained here, because a caller states it. What makes that sound is
+    /// `#[only_self]`: nothing outside this contract can call it, so the caller is either
+    /// `deposit_with_invoice`, which passes the sentinel with
+    /// `have_carry` false, or this function itself, holding a value the kernel bound to its callee's
+    /// return. Each seam between calls is checked by the same `fold` that checks a seam inside one,
+    /// and `invoice_escrow::finalize` closes the chain's two open ends once, on the whole body.
+    ///
+    /// The leaves and both keys are read from capsules the transaction request carries rather than
+    /// passed as arguments, which is what leaves a slot costing its verification and nothing else.
+    /// See `invoice_escrow::hint`.
+    #[only_self]
+    #[external("private")]
+    fn fold_invoice_leaves(
+        carry: [Field; CLAIM_FIELDS],
+        have_carry: bool,
+        batch_index: u32,
+        leaf_count: u32,
+        leaf_vkey_hash: Field,
+        final_leaf_vkey_hash: Field,
+    ) -> [Field; CLAIM_FIELDS] {
+        let first = batch_index * INVOICE_BATCH;
+        assert(first < leaf_count, "batch starts past the invoice's last leaf");
+        let left = leaf_count - first;
+        let count = if left < INVOICE_BATCH {
+            left
+        } else {
+            INVOICE_BATCH
+        };
+
+        // Safety: every hinted value is one a verification pins. `fold_batch` holds both keys to the
+        // hashes the registry admitted and each claim to a proof of it, so a wrong hint has no
+        // witness — see `invoice_escrow::hint`.
+        let (claims, proofs) = unsafe { batch::<INVOICE_BATCH>(self.address, batch_index) };
+        let keys = unsafe { leaf_keys(self.address, leaf_vkey_hash, final_leaf_vkey_hash) };
+
+        let mut whole = fold_batch(deserialize(carry), have_carry, claims, proofs, count, keys);
+
+        if first + INVOICE_BATCH < leaf_count {
+            whole = deserialize(PaylinkEmail::at(self.address)
+                .fold_invoice_leaves(
+                    serialize(whole),
+                    true,
+                    batch_index + 1,
+                    leaf_count,
+                    leaf_vkey_hash,
+                    final_leaf_vkey_hash,
+                )
+                .call(self.context));
+        }
+
+        serialize(whole)
     }
 
     // =============================================

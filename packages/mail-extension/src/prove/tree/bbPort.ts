@@ -13,7 +13,13 @@
 
 import { Barretenberg, deflattenFields, UltraHonkBackend } from "@aztec/bb.js"
 import { Noir } from "@aztec/noir-noir_js"
-import { assertArtifactAgrees, LEAF_PROOF_SIZE, LEAF_TARGET, SRS_POINTS, VKEY_SIZE } from "./constants"
+import {
+  assertArtifactAgrees,
+  LEAF_PROOF_SIZE,
+  LEAF_TARGET,
+  SRS_POINTS,
+  VKEY_SIZE,
+} from "./constants"
 import { flattenFields, keyCommitment } from "./field"
 import type { CircuitId, InputMap, ProvedCircuit, ProvingPort, VerificationKey } from "./port"
 

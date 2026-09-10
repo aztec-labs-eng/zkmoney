@@ -57,17 +57,31 @@ pub fn commit(vkey: [Field; VKEY_SIZE]) -> Field {
 
 /// Hold both keys to the values the registry admitted.
 pub fn assert_admitted(keys: LeafKeys) {
-    assert(commit(keys.interior) == keys.interior_hash, "the interior leaf key is not the admitted one");
-    assert(commit(keys.final_leaf) == keys.final_leaf_hash, "the final leaf key is not the admitted one");
+    assert(
+        commit(keys.interior) == keys.interior_hash,
+        "the interior leaf key is not the admitted one",
+    );
+    assert(
+        commit(keys.final_leaf) == keys.final_leaf_hash,
+        "the final leaf key is not the admitted one",
+    );
 }
 
 /// Verify one leaf claim against whichever of the two keys its `is_final` selects.
 pub fn verify_leaf(claim: RangeClaim, proof: [Field; LEAF_PROOF_SIZE], keys: LeafKeys) {
     let mut vkey: [Field; VKEY_SIZE] = [0; VKEY_SIZE];
     for i in 0..VKEY_SIZE {
-        vkey[i] = if claim.is_final { keys.final_leaf[i] } else { keys.interior[i] };
+        vkey[i] = if claim.is_final {
+            keys.final_leaf[i]
+        } else {
+            keys.interior[i]
+        };
     }
-    let vkey_hash = if claim.is_final { keys.final_leaf_hash } else { keys.interior_hash };
+    let vkey_hash = if claim.is_final {
+        keys.final_leaf_hash
+    } else {
+        keys.interior_hash
+    };
 
     let public_inputs: [Field; CLAIM_FIELDS] = serialize(claim);
     verify_proof_with_type(vkey, proof, public_inputs, vkey_hash, HONK_IDENTIFIER);
