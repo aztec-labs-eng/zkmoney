@@ -1,8 +1,10 @@
-import { useState } from "react"
+import { useEffect, useState, type CSSProperties } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import slide1 from "../../../assets/onboarding/slide-1.webp"
 import slide2 from "../../../assets/onboarding/slide-2.webp"
 import slide3 from "../../../assets/onboarding/slide-3.webp"
+
+const SLIDE_DURATION_MS = 10_000
 
 const slides = (handle: string) => [
   {
@@ -23,24 +25,39 @@ const slides = (handle: string) => [
 ]
 
 /**
- * Post-signup onboarding carousel (ULT-667): three full-bleed slides advancing
- * with "Next →" and finishing with "Let's go!", which lands the user on Home.
+ * Slides advance after ten seconds or with "Next →". The final slide waits for
+ * "Let's go!", which lands the user on Home.
  */
 export function OnboardingCarousel({ handle, onDone }: { handle: string; onDone: () => void }) {
   const [index, setIndex] = useState(0)
   const all = slides(handle)
   const { img, title, body } = all[index]
   const last = index === all.length - 1
+
+  useEffect(() => {
+    if (last) return
+    const timer = setTimeout(() => setIndex(index + 1), SLIDE_DURATION_MS)
+    return () => clearTimeout(timer)
+  }, [index, last])
+
   return (
     <div className="ww-carousel" data-testid={`onboarding-slide-${index + 1}`}>
       <img className="ww-carousel__art" src={img} alt="" />
       <h1 className="ww-carousel__title">{title}</h1>
       <p className="ww-carousel__body">{body}</p>
-      <div className="ww-carousel__dots" data-testid="carousel-dots">
+      <div
+        className="ww-carousel__dots"
+        data-testid="carousel-dots"
+        style={{ "--carousel-slide-duration": `${SLIDE_DURATION_MS}ms` } as CSSProperties}
+      >
         {all.map((_, i) => (
           <span
             key={i}
-            className={["ww-carousel__dot", i === index ? "ww-carousel__dot--active" : ""]
+            className={[
+              "ww-carousel__dot",
+              i === index ? "ww-carousel__dot--active" : "",
+              i < index ? "ww-carousel__dot--complete" : "",
+            ]
               .filter(Boolean)
               .join(" ")}
             aria-current={i === index || undefined}

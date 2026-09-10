@@ -1987,13 +1987,26 @@
   overflow: hidden;
   background: rgba(253, 253, 253, 0.25);
 }
-.ww-carousel__dot--active::after {
+.ww-carousel__dot::after {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
-  width: 23px;
+  width: 100%;
   border-radius: 999px;
   background: #fdfdfd;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.ww-carousel__dot--active::after {
+  animation: ww-carousel-progress var(--carousel-slide-duration) linear forwards;
+}
+.ww-carousel__dot--complete::after {
+  transform: scaleX(1);
+}
+@keyframes ww-carousel-progress {
+  to {
+    transform: scaleX(1);
+  }
 }
 
 @media (max-width: 640px) {

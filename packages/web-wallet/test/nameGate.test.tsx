@@ -2,7 +2,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { isDemoMode, resetDemoFlagForTests } from "../src/dev/demoFlag"
+import { resetDemoFlagForTests } from "../src/dev/demoFlag"
 
 const loadWalletIdentity = vi.fn()
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }))
@@ -10,9 +10,9 @@ const useSponsoredRailPending = vi.fn()
 vi.mock("../src/features/onboarding/registrationRail", () => ({ useSponsoredRailPending }))
 const claimSponsorContext = vi.fn()
 vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorContext }))
-let wallet: { node: object } | undefined = { node: {} }
-const account = {}
-const contractService = {}
+let wallet: { node: object } | null
+let account: object | null
+let contractService: object | null
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: wallet }),
@@ -38,7 +38,10 @@ describe("name gate on the sponsored routes", () => {
 
   beforeEach(() => {
     wallet = { node: {} }
-    window.sessionStorage.removeItem("webwallet.demo")
+    account = {}
+    contractService = {}
+    window.history.replaceState({}, "", "/")
+    sessionStorage.removeItem("webwallet.demo")
     resetDemoFlagForTests()
     loadWalletIdentity.mockReset()
     claimSponsorContext.mockReset()
@@ -52,37 +55,23 @@ describe("name gate on the sponsored routes", () => {
     act(() => root.unmount())
     host.remove()
     vi.useRealTimers()
-    window.sessionStorage.removeItem("webwallet.demo")
+    window.history.replaceState({}, "", "/")
+    sessionStorage.removeItem("webwallet.demo")
     resetDemoFlagForTests()
   })
 
-  const mount = () =>
+  const mount = (path = "send") =>
     act(() => {
       root.render(
-        <MemoryRouter initialEntries={["/send"]}>
+        <MemoryRouter initialEntries={[`/${path}`]}>
           <Routes>
             <Route element={<NameGate />}>
-              <Route path="send" element={<div>send screen</div>} />
+              <Route path={path} element={<div>{path} screen</div>} />
             </Route>
           </Routes>
         </MemoryRouter>,
       )
     })
-
-  it("opens demo routes without a live PXE wallet or registration check", () => {
-    window.sessionStorage.setItem("webwallet.demo", "recovery")
-    resetDemoFlagForTests()
-    expect(isDemoMode()).toBe(true)
-    wallet = undefined
-    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
-
-    mount()
-
-    expect(host.textContent).toContain("send screen")
-    expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
-    expect(claimSponsorContext).not.toHaveBeenCalled()
-  })
 
   it("blocks the attempt, and says why, when the account has no name", () => {
     loadWalletIdentity.mockReturnValue({ address: "0xabc" })
@@ -176,5 +165,26 @@ describe("name gate on the sponsored routes", () => {
       resolveCheck({})
     })
     expect(host.textContent).toContain("send screen")
+  })
+
+  it.each(["send", "deposit", "withdraw"])("opens the demo %s route without wallet services", (path) => {
+    window.history.replaceState({}, "", "/?demo=activity")
+    wallet = account = contractService = null
+    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "demo" })
+    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+    mount(path)
+    expect(host.textContent).toContain(`${path} screen`)
+    expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
+    expect(claimSponsorContext).not.toHaveBeenCalled()
+  })
+
+  it("holds a real wallet's deposit route until wallet services are available", () => {
+    wallet = account = contractService = null
+    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+    mount("deposit")
+    expect(host.textContent).toContain("Finishing your registration")
+    expect(host.textContent).not.toContain("deposit screen")
+    expect(claimSponsorContext).not.toHaveBeenCalled()
   })
 })

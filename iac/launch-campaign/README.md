@@ -67,14 +67,14 @@ Terraform sets `DATABASE_CONNECTION_MODE`, proxy details, OG-image infrastructur
 
 Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and the API/worker Lambdas joined to the VPC; the origin authorizer remains outside it. RDS Proxy (`db-proxy.tf`) absorbs Lambda connection bursts with IAM-authenticated, TLS-only clients. Staging defaults to the proxy; prod remains direct until its explicit rollout. Dev has none of this and keeps Neon.
 
-Terraform creates the proxy credential secret as an empty container. On greenfield, create the `campaign_app` role, then manually store its `username` and `password` there. `pnpm secrets:push` does not populate this secret.
+Terraform creates the proxy credential secret as an empty container. `pnpm exec tsx scripts/setup-database.ts <env>` (from `packages/launch-campaign-web`, over the tunnel below) creates the `campaign_app` role and fills this secret plus the API and worker `DATABASE_URL`s, reusing any saved password. `pnpm secrets:push` does not populate this secret.
 
 ### RDS Proxy rollout
 
 An environment without a populated Proxy secret cannot safely provision and cut over in one apply. This sequence is only for greenfield or direct-only environments; staging has completed it and now needs no flags.
 
 1. Apply with `-var rds_proxy_enabled=false -var database_connection_mode=direct`. This creates the empty Proxy secret without changing the database path.
-2. On greenfield, create `campaign_app` below. Otherwise reuse its existing credentials. Manually store `{"username":"campaign_app","password":"<same password as DATABASE_URL>"}` in `launch-campaign-db-proxy-<env>`; no repository script writes this secret.
+2. Run `scripts/setup-database.ts <env>` (above): it creates `campaign_app` on greenfield, otherwise reuses the saved password, and writes `launch-campaign-db-proxy-<env>` when empty.
 3. Apply with `-var rds_proxy_enabled=true -var database_connection_mode=direct` to provision the Proxy without moving traffic.
 4. Wait for its target to report `AVAILABLE`, then smoke-test the still-direct Lambdas.
 5. Apply with `-var rds_proxy_enabled=true -var database_connection_mode=rds-proxy-iam`, then repeat the smoke tests.
@@ -101,15 +101,15 @@ GRANT ALL ON SCHEMA public TO campaign_app;
 SQL
 
 # 2. DATABASE_URL for the campaign secrets (.env.<env>, then pnpm secrets:push <env>):
-#    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=no-verify
-#    (no-verify: encrypted without CA pinning; pin the RDS CA bundle later if wanted.)
+#    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=verify-full&sslrootcert=/var/runtime/ca-cert.pem
+#    (the Lambda nodejs22 runtime's trust store carries the RDS roots, so the URL verifies only there.)
 
 # 3. Apply migrations (needs DATABASE_URL in the secret, so after secrets:push; re-run after
 #    any deploy that ships new migration files). From packages/launch-campaign-web:
 AWS_PROFILE=zkmoney-<env> pnpm db:migrate:aws <env>
 ```
 
-The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match.
+The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match. The same applies if the secret's `DATABASE_URL` is ever pointed at the tunnel: rewrite the host and replace its query with `sslmode=no-verify`, since `verify-full` fails on the hostname and the `sslrootcert` path exists only inside Lambda.
 
 ## The AWS front end
 
@@ -186,7 +186,7 @@ AWS_PROFILE="zkmoney-$ENV" aws apigatewayv2 reset-authorizers-cache \
 
 ### Publish a bundle
 
-Every canonical build input is a variable of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads (`VITE_SITE_ORIGIN` must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host) and `AWS_DEPLOY_ROLE_ARN`. The `publish` job of `deploy-launch-campaign.yml` runs inside that environment, exports the `VITE_*` variables, builds, asserts they are baked in, and runs `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, then an invalidation. Bucket and distribution come from the SSM facts this root publishes (`/launch-campaign/<env>/facts/frontend/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. An operator runs the same two commands, including for prod, which has no CI role yet:
+Every canonical build input is a variable of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads (`VITE_SITE_ORIGIN` must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host) and `AWS_DEPLOY_ROLE_ARN`. `VITE_WALLET_URL` and `VITE_PASSKEY_RP_ID` are required: staging uses `https://wallet.staging.zk.money` and `staging.zk.money`; production uses `https://wallet.zk.money` and `wallet.zk.money`. No staging RP ID is hardcoded in the workflow. The `publish` job of `deploy-launch-campaign.yml` runs inside that environment, exports the `VITE_*` variables, builds, asserts they are baked in, and runs `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, then an invalidation. Bucket and distribution come from the SSM facts this root publishes (`/launch-campaign/<env>/facts/frontend/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. An operator runs the same two commands, including for prod, which has no CI role yet:
 
 ```shell
 cd packages/launch-campaign-web
