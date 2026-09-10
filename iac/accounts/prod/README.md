@@ -6,9 +6,9 @@ This Terraform root owns the `zk.money` public hosted zone, DNSSEC, and the prod
 
 [ULT-856](https://linear.app/aztec-labs/issue/ULT-856/finish-mailgun-domain-setup) configures `mailgun.zk.money` with SPF, DKIM, MX, a tracking CNAME, and DMARC. The two priority-10 MX destinations share one record set. The three TXT record sets use TTL 60; MX and CNAME use TTL 300.
 
-The issue screenshot truncates the DKIM key and DMARC reporting address. Copy the complete, unquoted TXT values from Mailgun's domain settings into `TF_VAR_mailgun_dkim_record` and `TF_VAR_mailgun_dmarc_record`, or provide the equivalent Terraform variables in a local variable file. Both inputs are required for every plan or apply of this root. They are public DNS values, not API credentials. Terraform splits long values into quoted strings within a single TXT record.
+All five record sets are defined in `dns.tf`, including the complete Mailgun DKIM public key and DMARC policy. The DMARC policy lists both Mailgun and OnDMARC as recipients of aggregate and failure reports. Each TXT value fits within the 255-byte limit for a single string.
 
-From the repository root, after setting the variables and AWS credentials:
+From the repository root, after configuring AWS credentials:
 
 ```sh
 terraform -chdir=iac/accounts/prod init
