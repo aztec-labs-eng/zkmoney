@@ -13,18 +13,23 @@ import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
 
-import { TREE_CIRCUITS, type TreeCircuit } from "../circuitSource"
+import { CIRCUITS, type Circuit, TREE_CIRCUITS, type TreeCircuit } from "../circuitSource"
 import { CLAIM_FIELDS } from "../src/prove/tree/constants"
 
-const TREE = fileURLToPath(new URL("../../contracts/circuits/invoiceTree/", import.meta.url))
-const circuits = Object.keys(TREE_CIRCUITS) as TreeCircuit[]
+const ROOT = fileURLToPath(new URL("../../contracts/circuits/", import.meta.url))
+const circuits = Object.keys(CIRCUITS) as Circuit[]
 
-const archived = (c: TreeCircuit) =>
-  JSON.parse(gunzipSync(readFileSync(`${TREE}${TREE_CIRCUITS[c].archived}`)).toString("utf8"))
+/** The leaves alone. The payout circuit answers a different question and has its own shape. */
+const leaves = Object.keys(TREE_CIRCUITS) as TreeCircuit[]
+
+const where = (c: Circuit, relative: string) => `${ROOT}${CIRCUITS[c].dir}/${relative}`
+
+const archived = (c: Circuit) =>
+  JSON.parse(gunzipSync(readFileSync(where(c, CIRCUITS[c].archived))).toString("utf8"))
 
 describe("the committed circuits", () => {
   it("are all there", () => {
-    for (const c of circuits) expect(existsSync(`${TREE}${TREE_CIRCUITS[c].archived}`)).toBe(true)
+    for (const c of circuits) expect(existsSync(where(c, CIRCUITS[c].archived))).toBe(true)
   })
 
   it("came out of one compiler", () => {
@@ -33,9 +38,10 @@ describe("the committed circuits", () => {
   })
 
   it("publish the claim this package mirrors", () => {
+    // Leaves only: `duePayoutAttest` publishes a payout attestation, not a range claim.
     // The drift that cost a day: HALO_FWD and the claim width moved in the circuit and not here,
     // and every leaf witness was refused before proving started.
-    for (const c of circuits) {
+    for (const c of leaves) {
       const fields = archived(c).abi?.return_type?.abi_type?.fields
       expect(fields, `${c} returns a struct`).toBeDefined()
       const flat = fields.reduce(
@@ -53,10 +59,11 @@ describe("the committed circuits", () => {
   })
 
   it("take their bytes from one witness and nothing else", () => {
+    // Leaves only, for the same reason: the payout circuit takes the bytes DUE signed and a key.
     // A leaf's only source of bytes is its window. A second byte-shaped parameter would be bytes
     // the escrow's seam rules never check, which is how a chunk comes to read what the body does
     // not contain.
-    for (const c of circuits) {
+    for (const c of leaves) {
       const parameters = (archived(c).abi?.parameters ?? []).map((p: { name: string }) => p.name)
       expect(parameters, `${c} parameters`).toEqual(["witness"])
     }
@@ -64,7 +71,7 @@ describe("the committed circuits", () => {
 
   it("match what nargo last compiled, where a compiled copy exists", () => {
     for (const c of circuits) {
-      const compiled = `${TREE}${TREE_CIRCUITS[c].compiled}`
+      const compiled = where(c, CIRCUITS[c].compiled)
       if (!existsSync(compiled)) continue
       const fresh = JSON.parse(readFileSync(compiled, "utf8"))
       expect(archived(c).hash, `${c} was recompiled without being packed`).toBe(fresh.hash)
@@ -88,12 +95,15 @@ describe("the committed circuits", () => {
       )
       // Paths are absolute from the machine that compiled. One compiled elsewhere resolves nothing,
       // and a guard that silently checks nothing is the hole this closes, so it says so instead.
-      const local = files.filter((f) => f.path.includes("/invoiceTree/") && existsSync(f.path))
-      expect(local.length, `${c}: no file_map path resolves here, so nothing was checked`).toBeGreaterThan(0)
+      const local = files.filter((f) => f.path.includes("/circuits/") && existsSync(f.path))
+      expect(
+        local.length,
+        `${c}: no file_map path resolves here, so nothing was checked`,
+      ).toBeGreaterThan(0)
 
       const stale = local
         .filter((f) => readFileSync(f.path, "utf8") !== f.source)
-        .map((f) => f.path.slice(f.path.indexOf("/invoiceTree/")))
+        .map((f) => f.path.slice(f.path.indexOf("/circuits/")))
       expect(stale, `${c} was packed from older sources — run pnpm build:circuits`).toEqual([])
     }
   })

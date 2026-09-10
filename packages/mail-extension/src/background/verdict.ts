@@ -52,6 +52,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     rebuilt: wasRebuilt(parseMessage(raw).headers),
     log: trace(raw, verification),
     parse: [],
+    bodyHash: winner?.tags?.bodyHash ?? null,
     amount: null,
     reference: null,
     iban: null,
