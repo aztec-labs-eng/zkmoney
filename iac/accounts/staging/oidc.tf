@@ -39,9 +39,11 @@ module "admin" {
   role_name = "github-actions-admin-staging"
   repo      = var.github_repo
 
-  # Branch eligibility is the staging environment's deployment branch policy in repo settings,
-  # not IaC.
-  allowed_refs = ["environment:staging"]
+  # Branch eligibility is each environment's deployment branch policy in repo settings, not IaC.
+  # The campaign's canonical deploys run in their own environment (its variables are the campaign
+  # front end's build inputs) but under this same identity — one admin role per tier, as everywhere
+  # else. Its PR-preview path keeps the narrow launch-campaign-ci-deploy-staging instead.
+  allowed_refs = ["environment:staging", "environment:launch-campaign-staging"]
 
   # Contract deployment restores, updates, and publishes one registry slot under one credential set.
   max_session_duration = 7200
