@@ -22,10 +22,6 @@ on:
         required: false
         type: boolean
         default: false
-    secrets:
-      deploy_role_arn:
-        description: "The tier's admin role — AWS_DEPLOY_ROLE_STAGING or AWS_DEPLOY_ROLE_PROD"
-        required: true
 
 permissions:
   id-token: write # OIDC -> AWS
@@ -85,7 +81,7 @@ jobs:
       - name: Assume the deploy role
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.deploy_role_arn }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Publish to S3 and invalidate CloudFront

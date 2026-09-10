@@ -48,8 +48,6 @@ jobs:
     uses: ./.github/workflows/campaign-backend.yml
     with:
       target: staging
-    secrets:
-      deploy_role_arn: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
 
   frontend:
     name: Frontend
@@ -60,5 +58,3 @@ jobs:
     uses: ./.github/workflows/campaign-frontend.yml
     with:
       target: staging
-    secrets:
-      deploy_role_arn: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
