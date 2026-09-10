@@ -125,7 +125,12 @@ export function createProverClient(options: ProverClientOptions): ProverClient {
         // keeps them that way even if one day they are not: nothing of the message reaches a column.
         const reason = await res
           .json()
-          .then((b: { reason?: string }) => (typeof b?.reason === "string" ? b.reason : "refused"))
+          .then((b: { reason?: string; field?: string }) => {
+            if (typeof b?.reason !== "string") return "refused"
+            // The field name says which anchor disagreed, which is the whole of what makes a 409
+            // actionable. It names the schema, never the message.
+            return typeof b.field === "string" ? `${b.reason} (${b.field})` : b.reason
+          })
           .catch(() => "refused")
         throw new ProveFailure(
           `the prover refused: ${reason}`,

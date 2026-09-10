@@ -6,15 +6,17 @@
  * quietly. They are never a source of truth — the circuit constrains the candidate set to be every
  * currency figure in the signed body, so a chosen subset has no valid witness.
  *
- * The offsets index the CANONICALISED signed body, which is what the circuit's classifier scans.
- * That body is produced here by the same `mail-core` functions the prover calls, so the two agree
- * by construction rather than by two implementations happening to match.
+ * The offsets index the prover's own scan window, which is the first `text/*` leaf of the
+ * canonicalised signed body rather than the whole of it. `scanWindow` is imported from the prover
+ * for that reason: a second implementation of where the classifier starts reading is a 409 on every
+ * multipart message, which is every real invoice.
  *
  * A message whose signature the prover would pick differently gets no anchors at all. Guessing
  * would turn a provable invoice into a permanent 409, and a hint that is only sometimes right is
  * worse than none.
  */
 
+import { scanWindow } from "../../../invoice-prover/src/witness/candidates.js"
 import { bodyHash, canonicaliseBody, repairCandidates, signatures } from "../mailcore/dkim.js"
 import { candidates } from "../mailcore/classify.js"
 import { split } from "../mailcore/mime.js"
@@ -39,6 +41,13 @@ export function candidateAnchors(raw: Uint8Array, nowSec: number): ProveAnchors 
   if (hashed.length !== 1) return undefined
 
   // latin1 keeps one character to one byte, so a string index is the byte offset the circuit uses.
-  const offsets = candidates(hashed[0]!.toString("latin1")).map((c) => c.offset)
+  let window: string
+  try {
+    window = scanWindow(hashed[0]!, msg.headers)
+  } catch {
+    // A shape the prover refuses outright. It will say so itself, with its own reason.
+    return undefined
+  }
+  const offsets = candidates(window).map((c) => c.offset)
   return offsets.length ? { candidateOffsets: offsets } : undefined
 }
