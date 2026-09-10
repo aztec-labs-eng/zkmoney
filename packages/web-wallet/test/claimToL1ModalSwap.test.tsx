@@ -26,6 +26,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: verify }))
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   WITHDRAW_TIP_DISPLAY: "0.1",
+  withdrawalFeeDisplay: (asset: string, state: { fee?: unknown }) =>
+    asset === "DAI" ? "0.1" : state.fee ? "0.6" : undefined,
   swapFloorAtomic: () => 1n,
   useSwapSimulation: simulation,
   WithdrawalEstimate: ({ state }: { state: { estimate?: { amountOut: bigint } } }) => (

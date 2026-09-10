@@ -45,6 +45,7 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   WITHDRAW_TIP_DISPLAY: "0.1",
+  withdrawalFeeDisplay: () => "0.1",
   useSwapSimulation: () => ({ status: "idle" }),
   swapFloorAtomic: () => 0n,
   WithdrawalEstimate: () => null,

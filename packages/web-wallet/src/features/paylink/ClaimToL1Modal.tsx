@@ -24,8 +24,8 @@ import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGat
 import {
   swapFloorAtomic,
   useSwapSimulation,
-  WITHDRAW_TIP_DISPLAY,
   WithdrawalEstimate,
+  withdrawalFeeDisplay,
   type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import type { PaymentLink } from "./types"
@@ -339,11 +339,7 @@ export function ClaimToL1Modal({
   const gross = link.amount ? usdFigure(link.amount) : undefined
   // The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the direct route pays
   // the processor tip alone.
-  const fee = receiveOption.direct
-    ? WITHDRAW_TIP_DISPLAY
-    : swapMinimumAtomic > 0n
-    ? formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)
-    : undefined
+  const fee = withdrawalFeeDisplay(receiveAsset, shownQuote)
   const needsEmailProof = isEmail && !zkProof
   let confirmTitle = gross ? `Confirm and claim ${gross}` : "Confirm and claim"
   if (!ready || !amountAtomic) confirmTitle = "Connecting…"
