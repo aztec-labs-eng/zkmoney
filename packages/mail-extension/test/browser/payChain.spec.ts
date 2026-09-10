@@ -112,10 +112,12 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
     expect(card["Payee"]).toBe(INVOICE.domain)
     expect(card["Pays to"]?.replace(/\s/g, "")).toBe(INVOICE.iban)
 
+    // ---- the press ----------------------------------------------------------------------------
+    // One button. No invoice service answers here, so the page says so and carries on: the read
+    // has already queued the leaves, and the payout is proved over a delivery the page signs.
+    await page.locator("#pay-service").click()
+
     // ---- the leaves ---------------------------------------------------------------------------
-    // Only when there is something to press: the read has already queued this proof, and a page
-    // that shows a Prove button for a run under way would be offering a second one.
-    if (await page.locator("#prove").isVisible()) await page.locator("#prove").click()
     // The status is the done signal; the rows are what it wrote.
     await settle(page, "#prove-status", /entirely in this browser/, 20 * 60_000)
     await expect(page.locator("#prove-rows")).toContainText("Covers the signed body")
@@ -128,15 +130,14 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
     expect(leaves["Account it read"]).toMatch(/^IBAN/)
 
     // ---- the payout half ----------------------------------------------------------------------
-    await expect(page.locator("#standin")).toBeVisible()
-    expect(await page.locator("#standin h2").textContent()).toMatch(/signed here, not by Bridge/i)
-
+    // Started by the page the moment the leaves landed, so its clock is the leaves' end.
     const payoutStarted = Date.now()
-    await page.locator("#payout").click()
     // Progress rather than a frozen page: every line `settle` prints is one the reader saw.
     await settle(page, "#payout-status", /entirely in this browser/, 15 * 60_000)
     await expect(page.locator("#payout-rows")).toContainText("Delivery")
     const payoutMs = Date.now() - payoutStarted
+    await expect(page.locator("#standin")).toBeVisible()
+    expect(await page.locator("#standin h2").textContent()).toMatch(/signed here, not by Bridge/i)
     const payout = await rows(page, "payout-rows")
     console.log(`  payout: ${JSON.stringify(payout, null, 2)}`)
 

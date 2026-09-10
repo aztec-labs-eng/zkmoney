@@ -5,17 +5,17 @@
  * page that trusted a number handed to it through a URL would be trusting the page it came from.
  * The message id is the only thing that crosses, and it is an identifier, not content.
  *
- * The tree is not proved here. This page asks for it and watches; the work runs in the offscreen
- * document, which is not a tab and outlives every one of them. So the button starts a proof, the
- * reader can close the page, and reopening it reattaches to a run in progress or shows the proof
- * that finished while they were away. Everything the leaves settled is read back out of
- * `chrome.storage`, which is the only thing both the document and this page can reach.
+ * One table holds what was read, and each row carries its own mark: read, verified, or proved. The
+ * marks move as proofs land. What the proofs published in full is folded under Details.
  *
- * The payout half is proved in the page. It is one circuit and about a minute, and nothing outlives
- * the press, so there is nothing to reattach to.
+ * One press does everything: it files, quotes and pays through the service, makes sure the
+ * invoice proof is queued, and once the service has answered and the leaves have landed it proves
+ * the payout over the deposit the service created. A wallet payment has no deposit, so the payout
+ * half is skipped and the claim link shown.
  *
- * Both are buttons rather than work the page starts on load: between them they pull a 64 MiB CRS
- * and then take minutes.
+ * The tree is not proved here. The work runs in the offscreen document, which is not a tab and
+ * outlives every one of them; this page watches the queue and reads the proof back out of
+ * `chrome.storage`. The payout half is proved in the page: one circuit, about a minute.
  */
 
 import { foldClaims } from "../prove/tree/claim"
@@ -37,6 +37,7 @@ import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/q
 import { proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
 import type { InvoiceMethod } from "../invoice/types"
+import "./pay.css"
 
 /** Missing means the page and this script disagree about the markup, which is worth saying. */
 function el(id: string): HTMLElement {
@@ -44,6 +45,11 @@ function el(id: string): HTMLElement {
   if (!found) throw new Error(`pay.html has no #${id}`)
   return found
 }
+
+type Mark = "read" | "verified" | "proved"
+
+/** The rows whose mark a proof can raise. */
+const cells: { account: HTMLElement[]; amount: HTMLElement | null } = { account: [], amount: null }
 
 async function main(): Promise<void> {
   const id = decodeURIComponent(location.hash.replace(/^#/, ""))
@@ -58,61 +64,59 @@ async function main(): Promise<void> {
         verdict.signed ? "The signature is not the supplier's own." : verdict.reason,
       )
     }
+    const amount = verdict.amount
 
-    el("title").textContent = `Pay ${verdict.amount.currency} ${verdict.amount.value}`
-    el("sub").textContent = `Verified: ${verdict.payeeDomain} signed this invoice.`
+    el("title").textContent = `Pay ${amount.currency} ${amount.value}`
+    const sub = el("sub")
+    sub.textContent = `Signed by ${verdict.payeeDomain}`
+    mark(sub, "verified")
 
     const rows = el("rows")
-    // Where the figure was read and what read it, before anything about who to pay. A total lifted
-    // out of a structured invoice and one guessed off a page are not the same claim, and the reader
-    // is the one holding the document that settles it.
-    add(rows, "Read from", SOURCE[verdict.amount.source])
+    const payee = verdict.payee?.name ?? verdict.accountName ?? verdict.payeeDomain ?? ""
+    add(rows, "Payee", payee, "read")
+    if (verdict.reference) add(rows, "Reference", verdict.reference, "read")
+    if (verdict.extraction?.dueDate) add(rows, "Due", verdict.extraction.dueDate, "read")
+    // The destination as the invoice printed it. A UK invoice names the pair and no IBAN.
+    if (verdict.iban) cells.account = [add(rows, "Pays to", group(verdict.iban), "read")]
+    else if (verdict.ukAccount) {
+      cells.account = [
+        add(rows, "Account", verdict.ukAccount.accountNumber, "read"),
+        add(rows, "Sort code", verdict.ukAccount.sortCode, "read"),
+      ]
+    } else add(rows, "Pays to", "a wallet, on claim", "read")
+    // What a provider files the account under, when the document names it apart from the payee.
+    const holder = verdict.accountName ?? verdict.payee?.name ?? null
+    if (holder && holder !== payee) add(rows, "Account name", holder, "read")
+    const address = verdict.payee?.address
+    if (address) {
+      add(
+        rows,
+        "Address",
+        [
+          address.streetLine1,
+          address.streetLine2,
+          [address.postalCode, address.city].filter(Boolean).join(" "),
+        ]
+          .filter(Boolean)
+          .join(", "),
+        "read",
+      )
+    }
+    cells.amount = add(rows, "Amount", `${amount.currency} ${amount.value}`, "read")
+    // Where the figure was read and what read it. A total lifted out of a structured invoice and
+    // one guessed off a page are not the same claim.
+    add(rows, "Source", SOURCE[amount.source])
     if (verdict.extraction) {
       const { method, confidence, filename } = verdict.extraction
-      add(rows, "Read by", `${METHOD[method]} \u00b7 ${confidence} confidence`)
+      add(rows, "Read by", `${METHOD[method]}, ${confidence} confidence`)
       if (filename) add(rows, "Document", filename)
     }
-    // Who the document names, when it does; the signer is a separate fact and gets its own row.
-    add(rows, "Payee", verdict.payee?.name ?? verdict.accountName ?? verdict.payeeDomain ?? "")
-    add(rows, "Signed by", verdict.payeeDomain ?? "")
-    if (verdict.extraction?.dueDate) add(rows, "Due", verdict.extraction.dueDate)
-    if (verdict.reference) add(rows, "Reference", verdict.reference)
-    // The destination as the invoice printed it. A UK invoice names the pair and no IBAN, which is
-    // the ordinary case rather than the exception, and reading only the IBAN offered a payer a
-    // wallet for an invoice that had told them exactly where to send the money.
-    if (verdict.iban) add(rows, "Pays to", group(verdict.iban))
-    else if (verdict.ukAccount) {
-      add(rows, "Account", verdict.ukAccount.accountNumber)
-      add(rows, "Sort code", verdict.ukAccount.sortCode)
-    } else add(rows, "Pays to", "a wallet, on claim")
-    // What a provider files the account under: the labelled holder, else the payee over the block,
-    // and the address under the letterhead. Shown so a reader sees what will be filed, or that
-    // nothing was read.
-    const holder = verdict.accountName ?? verdict.payee?.name ?? null
-    add(rows, "Account name", holder ?? "not printed")
-    const address = verdict.payee?.address
-    add(
-      rows,
-      "Address",
-      address
-        ? [
-            address.streetLine1,
-            address.streetLine2,
-            [address.postalCode, address.city].filter(Boolean).join(" "),
-          ]
-            .filter(Boolean)
-            .join(", ")
-        : "not read",
-    )
-    // Only when the account came from somewhere other than the figure did.
-    if (verdict.payoutSource && verdict.payoutSource !== verdict.amount.source) {
+    if (verdict.payoutSource && verdict.payoutSource !== amount.source) {
       add(rows, "Account from", SOURCE[verdict.payoutSource])
     }
     if (verdict.signingDomain && verdict.signingDomain !== verdict.payeeDomain) {
       add(rows, "Signing key", verdict.signingDomain)
     }
-    // Recoverable defects the reader met on the way: a field the document omitted, an amount that
-    // did not parse. Silent, they turn into a figure a payer cannot account for.
     if (verdict.extraction?.warnings.length) {
       add(rows, "Notes", verdict.extraction.warnings.join("; "))
     }
@@ -124,16 +128,26 @@ async function main(): Promise<void> {
     return fail("Could not read this invoice.", detail(error))
   }
 
-  // Its own try: a proving surface that fails to wire is not a message that failed to read, and
-  // reporting it as one sends a reader back to the invoice for a fault in this page.
+  // Its own try: a proving surface that fails to wire is not a message that failed to read.
   try {
-    wireProving(id, verdict)
+    watchProof(id, verdict)
   } catch (error) {
     el("prove-status").textContent = `Proving is unavailable here: ${detail(error)}`
   }
 
-  offerServicePayment(id, verdict)
+  wirePay(id, verdict)
 }
+
+/** What the press has settled so far. A retry reruns only what did not finish. */
+const run: {
+  job: ProofJob | null
+  proof: InvoiceProof | null
+  /** Settled: the service paid, or there is no service in this build. */
+  route: "bank" | "wallet" | "none" | null
+  paid: PayOutcome | null
+  pressed: boolean
+  payoutStarted: boolean
+} = { job: null, proof: null, route: null, paid: null, pressed: false, payoutStarted: false }
 
 const detail = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -150,12 +164,7 @@ const METHOD: Record<InvoiceMethod, string> = {
   "heuristic": "Text heuristic",
 }
 
-/**
- * Every figure the sweep found, with the picked one marked.
- *
- * The total is a choice among these, and a choice a payer cannot see is one they have to take on
- * trust. Hidden when the sweep found nothing, because an empty rail says less than no rail.
- */
+/** Every figure the sweep found, the picked one in weight. Hidden when it found nothing. */
 function showFigures(verdict: MessageVerdict): void {
   if (verdict.figures.length === 0) return
   const chips = el("figure-chips")
@@ -166,77 +175,65 @@ function showFigures(verdict: MessageVerdict): void {
     chip.textContent = `${figure.currency} ${figure.value}`
     chips.appendChild(chip)
   }
-  el("figures-label").textContent = `Figures found in ${SOURCE[verdict.amount!.source]}`
   el("figures").hidden = false
 }
 
 /**
- * The prove step.
+ * The invoice proof, wherever it is.
  *
- * One press, no cancel once it starts: the tree is minutes of work and stopping it midway leaves
- * nothing to show. What the press buys is a job in the queue — the offscreen document proves it
- * whether or not this page is still open, and this page only ever reads the record back.
+ * Reading the invoice queues it, so a page usually opens onto a run under way. The offscreen
+ * document proves it whether or not this page is still open, and this page only reads the record
+ * back; that is also how a page opened after the fact reattaches to a run it never started.
  */
-function wireProving(id: string, verdict: MessageVerdict): void {
-  const button = el("prove") as HTMLButtonElement
+function watchProof(id: string, verdict: MessageVerdict): void {
   const status = el("prove-status")
   const rows = el("prove-rows")
 
   const render = async (job: ProofJob | null): Promise<void> => {
-    if (job === null || job.status === "failed") {
+    run.job = job
+    if (job === null) {
       stamp(false)
-      button.hidden = false
-      button.disabled = false
-      button.textContent = job === null ? "Prove this invoice" : "Try again"
-      status.textContent = job === null ? await ready() : proofLine(job)
+      status.textContent = await ready()
       return
     }
-
-    button.hidden = true
     if (job.status !== "done") {
-      status.textContent = `${proofLine(job)}. Keeps going if you close this page.`
+      stamp(false)
+      status.textContent = proofLine(job)
+      if (job.status === "failed" && run.pressed) retry()
       return
     }
 
     const proof = await readResult(id)
     if (proof === null) {
-      status.textContent = "Proved, then dropped to save space. Prove it again."
-      button.hidden = false
-      button.textContent = "Prove again"
+      status.textContent = "The proof was dropped to save space. Pay again to prove it again."
       return
     }
-    const kept = (job.resultBytes / 1024).toFixed(0)
-    status.textContent = `Proved in ${(proof.totalMs / 1000).toFixed(
-      1,
-    )}s, entirely in this browser. ${kept} KB kept.`
+    status.textContent = `Invoice ${lower(proofLine(job))}.`
     const summary = summarise(proof, verdict.bodyHash)
     show(rows, summary, verdict)
+    raise(summary, verdict)
     stamp(true)
     covers.invoice = summary
     renderCovers()
-    offerPayout(summary, verdict)
+    run.proof = summary
+    maybePayout(verdict)
   }
 
-  // The document writes through the worker, and both write here, so this is what a page watches.
-  // It is also how a page opened after the fact reattaches to a run it never started.
   watchJob(id, (job) => void render(job))
+}
 
-  button.onclick = () => {
-    button.disabled = true
-    status.textContent = "Reading the bytes the signature covers…"
-    void request({ type: "PROVE_START", id }).catch((error: unknown) => {
-      button.disabled = false
-      status.textContent = detail(error)
-    })
-  }
+const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)
+
+/** The proof is queued, or queued again, when there is none to wait for. */
+async function ensureProof(id: string): Promise<void> {
+  if (run.job === null || run.job.status === "failed") await request({ type: "PROVE_START", id })
 }
 
 /** What the last proving document found where it runs. Absent until one has started once. */
 async function ready(): Promise<string> {
   const env = await readEnv()
   if (env?.blocked) return `Proving cannot run in this browser: ${env.blocked}`
-  const threads = env ? ` on ${env.hardwareConcurrency} threads` : ""
-  return `Runs in the background${threads}. Minutes, and you can close this page.`
+  return "Not proved yet."
 }
 
 /** What the leaves settled about the body, before the escrow scores it. */
@@ -267,8 +264,8 @@ function summarise(proof: StoredProof, bh: string | null): InvoiceProof {
   const digest = digestHex(claim.bodyDigest)
   return {
     bytes: proof.bytes,
-    // The one thing that makes this a proof about the SIGNED bytes rather than about whatever was
-    // handed over: the signature covers `bh=`, and the leaves finished to this digest.
+    // What makes this a proof about the SIGNED bytes rather than about whatever was handed over:
+    // the signature covers `bh=`, and the leaves finished to this digest.
     coversSignedBody: bh === null ? false : digest === hex(bh),
     destination: finalizeDestination(claim.dest),
     bodyDigest: digest,
@@ -279,194 +276,214 @@ function summarise(proof: StoredProof, bh: string | null): InvoiceProof {
   }
 }
 
+/** The largest figure the leaves found, in the page's own wording, or null when they found none. */
+function largestFigure(proof: InvoiceProof, verdict: MessageVerdict): string | null {
+  if (proof.candidates === 0) return null
+  return formatMinorUnits(BigInt(proof.minorUnits), verdict.amount?.currency ?? "GBP")
+}
+
 /**
- * What the leaves settle, said as what it is.
+ * Whether the total shown is the largest figure the leaves proved.
  *
- * The claim carries the LARGEST figure the sweep found, not the payable total. Choosing among the
- * figures is `invoice_escrow::score::pick`, which is real — but it runs inside the escrow's private
- * function, and this page proves leaves and nothing else. So landing the scorer did not make a
- * proven total available here and would not: what would is running the deposit, which needs a
- * witness nothing builds yet.
- *
- * So this reports a complete set and its maximum, which is what the leaves actually establish, and
- * says the choice is unproven. The two coincide on most invoices, which is exactly why calling the
- * maximum "the total" would go unnoticed until an invoice where they differ.
+ * The claim carries the LARGEST figure the sweep found, not the payable total: choosing among the
+ * figures is the escrow's scorer, which runs at deposit and not here. The two coincide on most
+ * invoices, which is exactly why the page says which it has.
  */
+const totalIsLargest = (proof: InvoiceProof, verdict: MessageVerdict): boolean =>
+  largestFigure(proof, verdict) === `${verdict.amount?.value} ${verdict.amount?.currency}`
+
+/** Raises the table's marks to what the leaves established. */
+function raise(proof: InvoiceProof, verdict: MessageVerdict): void {
+  if (proof.destination.named) for (const cell of cells.account) mark(cell, "proved")
+  if (cells.amount && totalIsLargest(proof, verdict)) mark(cells.amount, "proved")
+}
+
+/** What the leaves published, said as what it is. */
 function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): void {
-  const currency = verdict.amount?.currency ?? "GBP"
   list.replaceChildren()
 
-  // Leaves that read no figures did not disagree with the card, they never saw the number.
-  // Reporting the first as the second sends a payer after the wrong thing, and it is the ordinary
-  // case: the sweep reads the bytes as sent, and a total inside a PDF or a base64 part is not among
-  // them.
-  if (proof.candidates === 0) {
+  // Leaves that read no figures never saw the number: the sweep reads the bytes as sent, and a
+  // total inside a PDF or a base64 part is not among them.
+  const largest = largestFigure(proof, verdict)
+  if (largest === null) {
     add(list, "Figures found", "none")
     add(
       list,
       "Why",
       verdict.amount?.source === "pdf"
-        ? "The total is inside the attached PDF. The leaves prove the attachment is part of the " +
-            "signed body and read nothing from inside it, so the figure above is read here, not proved."
-        : "The sweep reads the bytes as sent, and misses a total with no currency mark.",
+        ? "The total is inside the PDF, which the proof covers but does not read."
+        : "No figure with a currency mark in the signed bytes.",
     )
   } else {
-    const largest = formatMinorUnits(BigInt(proof.minorUnits), currency)
     add(list, "Figures found", String(proof.candidates))
-    add(list, "Largest of them", largest)
-    // Not "does the proof agree with the card". The sweep finds a figure by its currency mark, so a
-    // total printed without one is absent from the set, and the largest of what was found says
-    // nothing about what was not. Two of three real invoices print their total bare.
+    add(list, "Largest", largest)
+    // The sweep needs a currency mark, so the largest of what it found says nothing about a
+    // total printed bare.
     add(
       list,
-      "Card's total",
-      largest === `${verdict.amount?.value} ${currency}`
-        ? "the largest of them"
-        : "not the largest",
+      "Total above",
+      totalIsLargest(proof, verdict) ? "the largest found" : "not the largest found",
     )
   }
 
-  // The account the PROOF read, reduced exactly as the escrow reduces it, against the account the
-  // reader showed on the card. A disagreement means the payer is being offered an account no proof
-  // can be made about, which is the one failure this page exists to make visible.
+  // The account the PROOF read, against the account the table shows. A disagreement means the
+  // payer is being offered an account no proof can be made about.
   if (proof.destination.named) {
-    const printed = verdict.iban ?? (verdict.ukAccount ? "the UK account on the card" : null)
+    const printed = verdict.iban ?? (verdict.ukAccount ? "the UK account above" : null)
     add(list, "Account it read", `${proof.destination.via}, from the signed bytes`)
-    add(list, "Card's account", printed === null ? "none read" : "same bytes, not proved here")
+    add(list, "Account above", printed === null ? "none read" : "the same bytes")
   } else {
     add(list, "Account it read", proof.destination.refusal)
   }
 
   add(list, "Signed bytes", `${proof.bytes}`)
   add(list, "Body digest", proof.bodyDigest)
-  // Without this the digest is a number a reader cannot act on. With it, the proof is about the
-  // bytes the supplier's own key signed.
-  add(
-    list,
-    "Covers the signed body",
-    proof.coversSignedBody
-      ? "yes: it finishes at the signature's bh="
-      : "NO: this proof is not about the signed bytes",
-  )
+  add(list, "Covers the signed body", proof.coversSignedBody ? "yes" : "NO, not the signed digest")
   add(list, "Proof size", `${proof.proofFields} fields`)
   el("prove-label").hidden = false
   list.hidden = false
 }
 
 /**
- * Pay through the service: file the message it is looking at, quote it, pay it at the quoted
- * ceiling, and show what came back. On the wallet route that is the zk.money link; on the bank
- * route it is the deposit the escrow funds, and there is no link because the supplier has nothing
- * to claim. A refusal is shown in the service's own words.
+ * The press. The service lane and the proof lane run together; the payout waits on both.
+ *
+ * A service that is not there is not a refusal: this build then has no deposit, and the payout is
+ * proved over a delivery the page signs itself, and says so. A refusal stops the press.
  */
-function offerServicePayment(id: string, verdict: MessageVerdict): void {
+function wirePay(id: string, verdict: MessageVerdict): void {
   const button = el("pay-service") as HTMLButtonElement
   const status = el("pay-service-status")
-  const rows = el("pay-service-rows")
-  const amount = verdict.amount
-  if (!amount) return
+  if (!verdict.amount) return
 
   button.hidden = false
-  status.textContent = `Files this message with ${SERVICE_ORIGIN}, quotes it, and pays.`
+  status.textContent = `Pays through ${new URL(SERVICE_ORIGIN).host}.`
 
   button.onclick = () => {
+    run.pressed = true
     button.disabled = true
-    rows.replaceChildren()
-    rows.hidden = true
-    el("pay-service-label").hidden = true
-    el("pay-service-link").hidden = true
-    const say = (line: string) => {
-      status.textContent = line
-    }
-
+    button.textContent = "Paying…"
     void (async () => {
-      say("Reading the message as Gmail delivered it")
-      const raw = await request({ type: "RAW_MESSAGE", id })
-
-      say(`Filing ${raw.bytes.toLocaleString()} bytes with the service`)
-      const filed = await fileInvoice({
-        messageId: id,
-        raw: raw.base64,
-        extraction: {
-          amount: { value: amount.value, currency: amount.currency },
-          ...(verdict.reference ? { reference: verdict.reference } : {}),
-          ...(verdict.iban ? { iban: verdict.iban } : {}),
-          ...(verdict.ukAccount ? { ukAccount: verdict.ukAccount } : {}),
-          // The block names its holder, or the payee over it is the holder: that is why it wins.
-          ...(verdict.accountName ?? verdict.payee?.name
-            ? { accountName: verdict.accountName ?? verdict.payee!.name }
-            : {}),
-          ...(verdict.payee?.address ? { address: verdict.payee.address } : {}),
-        },
-      })
-
-      say("Quoting")
-      const quote = await quotePayment({
-        messageId: id,
-        invoiced: { value: amount.value, currency: amount.currency },
-      })
-
-      say(`Paying at a ceiling of ${quote.debit.maxDisplay}`)
-      const paid = await payInvoice({
-        messageId: id,
-        invoiced: { value: amount.value, currency: amount.currency },
-        approvedMaxInput: quote.debit.max,
-      })
-
-      say(paid.route === "bank" ? "Paid to the bank route." : "Escrow opened.")
-      showServicePayment(rows, filed.inserted, quote, paid)
-      button.hidden = true
+      await ensureProof(id)
+      if (!run.route) await payThroughService(id, verdict)
+      maybePayout(verdict)
     })().catch((error: unknown) => {
-      button.disabled = false
-      button.textContent = "Try again"
-      if (error instanceof ServiceRefused) {
-        // The service's own wording. Every one of its refusals is written for a person to act on.
-        say(`The service refused: ${error.refusal}`)
-        if (error.details) {
-          add(rows, "Details", JSON.stringify(error.details))
-          rows.hidden = false
-        }
-      } else if (error instanceof ServiceUnreachable) {
-        say(
-          `${error.message}. Start it with: cd packages/backend/invoice-scanner && pnpm db:up && pnpm db:migrate && pnpm start`,
-        )
-      } else {
-        say(`Stopped: ${detail(error)}`)
-      }
+      status.textContent =
+        error instanceof ServiceRefused
+          ? `The service refused: ${error.refusal}`
+          : `Stopped: ${detail(error)}`
+      retry()
     })
   }
 }
 
-/** What the service did, and the one thing to take away from it. */
+/** The press can be taken again. */
+function retry(): void {
+  const button = el("pay-service") as HTMLButtonElement
+  button.hidden = false
+  button.disabled = false
+  button.textContent = "Try again"
+}
+
+/** Nothing left for the press to do. */
+function settle(): void {
+  ;(el("pay-service") as HTMLButtonElement).hidden = true
+}
+
+/**
+ * File the message, quote it, pay at the quoted ceiling, and show what came back. On the wallet
+ * route that is the zk.money link; on the bank route it is the deposit the escrow funds.
+ */
+async function payThroughService(id: string, verdict: MessageVerdict): Promise<void> {
+  const status = el("pay-service-status")
+  const rows = el("pay-service-rows")
+  const amount = verdict.amount!
+  rows.replaceChildren()
+  rows.hidden = true
+  el("pay-service-label").hidden = true
+  el("pay-service-link").hidden = true
+  const say = (line: string) => {
+    status.textContent = line
+  }
+
+  try {
+    say("Reading the message")
+    const raw = await request({ type: "RAW_MESSAGE", id })
+
+    say("Filing with the service")
+    const filed = await fileInvoice({
+      messageId: id,
+      raw: raw.base64,
+      extraction: {
+        amount: { value: amount.value, currency: amount.currency },
+        ...(verdict.reference ? { reference: verdict.reference } : {}),
+        ...(verdict.iban ? { iban: verdict.iban } : {}),
+        ...(verdict.ukAccount ? { ukAccount: verdict.ukAccount } : {}),
+        // The block names its holder, or the payee over it is the holder.
+        ...(verdict.accountName ?? verdict.payee?.name
+          ? { accountName: verdict.accountName ?? verdict.payee!.name }
+          : {}),
+        ...(verdict.payee?.address ? { address: verdict.payee.address } : {}),
+      },
+    })
+
+    say("Quoting")
+    const quote = await quotePayment({
+      messageId: id,
+      invoiced: { value: amount.value, currency: amount.currency },
+    })
+
+    say(`Paying, up to ${quote.debit.maxDisplay}`)
+    const paid = await payInvoice({
+      messageId: id,
+      invoiced: { value: amount.value, currency: amount.currency },
+      approvedMaxInput: quote.debit.max,
+    })
+
+    say(paid.route === "bank" ? "Paid." : "Escrow opened.")
+    showServicePayment(rows, filed.inserted, quote, paid)
+    run.paid = paid
+    run.route = paid.route === "bank" ? "bank" : "wallet"
+  } catch (error) {
+    if (error instanceof ServiceRefused && error.details) {
+      add(rows, "Details", JSON.stringify(error.details))
+      rows.hidden = false
+    }
+    if (!(error instanceof ServiceUnreachable)) throw error
+    // A dev build without the service. The proofs go on; how to start it waits under Details.
+    say(`No invoice service at ${new URL(error.origin).host}.`)
+    add(
+      rows,
+      "Start it",
+      "cd packages/backend/invoice-scanner && pnpm db:up && pnpm db:migrate && pnpm start",
+    )
+    el("pay-service-label").hidden = false
+    rows.hidden = false
+    run.route = "none"
+  }
+  if (run.route === "wallet") settle()
+}
+
+/** What the service did. */
 function showServicePayment(
   list: HTMLElement,
   inserted: boolean,
   quote: PayOutcome,
   paid: PayOutcome,
 ): void {
-  add(list, "Filed", inserted ? "as a new invoice" : "already on file, findings refreshed")
-  add(
-    list,
-    "Evidence",
-    quote.evidence === "proven" ? "a proof binds the total" : "the total as read, not proved",
-  )
+  add(list, "Filed", inserted ? "new" : "already on file")
+  add(list, "Evidence", quote.evidence === "proven" ? "a proof binds the total" : "total as read")
   add(
     list,
     "Payee",
-    `${paid.payee.domain}${
-      paid.payee.firstTime ? ", first payment" : `, paid ${paid.payee.timesPaid} times`
+    `${paid.payee.domain}, ${
+      paid.payee.firstTime ? "first payment" : `paid ${paid.payee.timesPaid} times`
     }`,
   )
-  add(list, "Debit", `${quote.debit.quotedDisplay}, ceiling ${quote.debit.maxDisplay}`)
-  add(
-    list,
-    "Route",
-    paid.route === "bank" ? "bank: the invoice named an account" : "wallet: the supplier claims",
-  )
+  add(list, "Debit", `${quote.debit.quotedDisplay}, up to ${quote.debit.maxDisplay}`)
+  add(list, "Route", paid.route === "bank" ? "bank" : "wallet, the supplier claims")
   add(list, "Intent", paid.intentId)
   add(list, "State", paid.state)
   if (paid.deposit) {
-    bankPayment = { intentId: paid.intentId, transferId: paid.deposit.transferId }
     add(list, "Transfer", paid.deposit.transferId)
     add(list, "Fund", `${paid.deposit.amount} ${paid.deposit.currency} on ${paid.deposit.chain}`)
     add(list, "Deposit address", paid.deposit.toAddress)
@@ -495,88 +512,82 @@ function showServicePayment(
     }
     link.hidden = false
   } else {
-    add(list, "Link", "none: a bank payout has nothing to claim")
+    add(list, "Link", "none, a bank payout has nothing to claim")
   }
 }
 
 /**
- * The payout half, offered once the leaves have landed.
+ * The payout half, once the service has answered and the leaves have landed.
  *
  * It needs a bank account on the invoice, IBAN or UK pair, because the commitment binds one. The
  * account it joins on is the leaves' own where they published one, and the printed account hashed
  * here where they did not; the rows say which, because the two are not the same claim.
  *
- * `render` runs on every storage change, so the wiring is done once and the press is what starts
- * the minute of RSA.
+ * A wallet payment has no deposit and nothing for Bridge to sign, so there is no payout to prove.
  */
-function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
-  const button = el("payout") as HTMLButtonElement
+function maybePayout(verdict: MessageVerdict): void {
+  if (run.route === null || run.route === "wallet" || !run.proof || run.payoutStarted) return
+  const proof = run.proof
   const status = el("payout-status")
   const rows = el("payout-rows")
-  if (button.dataset.wired === "yes") return
-  button.dataset.wired = "yes"
 
   const destination = destinationOf(verdict)
   if (!destination || !verdict.amount) {
     status.textContent = destination
-      ? "No total on this invoice, so there is nothing to pay."
-      : "No bank account on this invoice, so there is no payout to prove."
+      ? "No total on the invoice."
+      : "No bank account on the invoice, so no payout to prove."
+    settle()
     return
   }
   const amount = verdict.amount
+  run.payoutStarted = true
+  settle()
 
-  button.hidden = false
-  el("standin").hidden = false
-  status.textContent = "The signature is checked inside the proof. About a minute."
+  // A bank payment through the service and a sink to read it from make the delivery Bridge's.
+  // Anything less, and the page signs one itself and says so.
+  const source = deliverySource()
+  el("standin").hidden = source.kind === "sink"
 
-  button.onclick = () => {
-    button.hidden = true
-    // Decided at the press: a bank payment through the service and a sink to read it from make the
-    // delivery Bridge's. Anything less, and the page signs one itself and says so.
-    const source = deliverySource()
-    el("standin").hidden = source.kind === "sink"
-
-    const started = Date.now()
-    let stage = "Starting"
-    const say = () => {
-      status.textContent = `${stage}, ${((Date.now() - started) / 1000).toFixed(0)}s`
-    }
-    // The prove step runs in bb.js's workers, so a second hand keeps moving through it. Solving the
-    // witness does not, which is why each stage is named before it takes the thread.
-    const ticking = setInterval(say, 1000)
-
-    void runPayout(
-      {
-        destination,
-        amount: amount.value,
-        currency: amount.currency,
-        provenIbanHash: proof.destination.named ? proof.destination.hash : null,
-        source,
-        ...(PINNED_THREADS !== undefined ? { threads: PINNED_THREADS } : {}),
-      },
-      async (next) => {
-        stage = STAGES[next]
-        say()
-        await paint()
-      },
-    ).then(
-      (result) => {
-        clearInterval(ticking)
-        status.textContent = `Proved in ${(result.totalMs / 1000).toFixed(
-          1,
-        )}s, entirely in this browser.`
-        showPayout(rows, result)
-        covers.payout = result
-        renderCovers()
-      },
-      (error: unknown) => {
-        clearInterval(ticking)
-        status.textContent = `The payout proof stopped: ${detail(error)}`
-        button.hidden = false
-        button.textContent = "Try again"
-      },
-    )
+  const started = Date.now()
+  let stage = "Starting the payout"
+  const say = () => {
+    status.textContent = `${stage}, ${((Date.now() - started) / 1000).toFixed(0)}s`
   }
+  // The prove step runs in bb.js's workers, so a second hand keeps moving through it. Solving the
+  // witness does not, which is why each stage is named before it takes the thread.
+  const ticking = setInterval(say, 1000)
+
+  void runPayout(
+    {
+      destination,
+      amount: amount.value,
+      currency: amount.currency,
+      provenIbanHash: proof.destination.named ? proof.destination.hash : null,
+      source,
+      ...(PINNED_THREADS !== undefined ? { threads: PINNED_THREADS } : {}),
+    },
+    async (next) => {
+      stage = STAGES[next]
+      say()
+      await paint()
+    },
+  ).then(
+    (result) => {
+      clearInterval(ticking)
+      status.textContent = `Payout proved in ${(result.totalMs / 1000).toFixed(
+        1,
+      )}s, entirely in this browser.`
+      showPayout(rows, result)
+      covers.payout = result
+      renderCovers()
+    },
+    (error: unknown) => {
+      clearInterval(ticking)
+      status.textContent = `The payout proof stopped: ${detail(error)}`
+      run.payoutStarted = false
+      retry()
+    },
+  )
 }
 
 /** The account as the invoice printed it, in the shape the commitment takes. */
@@ -593,16 +604,14 @@ function destinationOf(verdict: MessageVerdict): PayoutDestination | null {
 const SINK_URL = (import.meta.env.VITE_BRIDGE_SINK_URL as string | undefined)?.replace(/\/+$/, "")
 const BRIDGE_KEY_PEM = import.meta.env.VITE_BRIDGE_WEBHOOK_PUBLIC_KEY as string | undefined
 
-/** The transfer the service created on the bank route, once it has. */
-let bankPayment: { intentId: string; transferId: string } | null = null
-
 function deliverySource(): DeliverySource {
-  if (bankPayment && SINK_URL && BRIDGE_KEY_PEM) {
+  const deposit = run.paid?.deposit
+  if (run.paid && deposit && SINK_URL && BRIDGE_KEY_PEM) {
     return {
       kind: "sink",
       sinkUrl: SINK_URL,
-      transferId: bankPayment.transferId,
-      intentId: bankPayment.intentId,
+      transferId: deposit.transferId,
+      intentId: run.paid.intentId,
       publicKeyPem: BRIDGE_KEY_PEM.replace(/\\n/g, "\n"),
     }
   }
@@ -614,12 +623,12 @@ const PINNED_THREADS = Number(new URLSearchParams(location.search).get("threads"
 
 const STAGES: Record<PayoutStage, string> = {
   signing: "Signing a stand-in delivery",
-  polling: "Waiting for the delivery at the sink",
-  reading: "Reading it the way the circuit will",
+  polling: "Waiting for the delivery",
+  reading: "Reading the delivery",
   loading: "Loading the payout circuit",
-  executing: "Solving the witness",
-  proving: "Proving the signature inside the circuit",
-  verifying: "Verifying the proof",
+  executing: "Solving the payout witness",
+  proving: "Proving the payout",
+  verifying: "Verifying the payout",
 }
 
 /** One frame, so a status written before a blocking stage is on screen when it starts. */
@@ -629,14 +638,14 @@ const paint = (): Promise<void> =>
 /** The order `join` checks in. Past the one that disagreed, nothing was compared. */
 const JOINED = ["account", "reference"] as const
 
-function joined(verdict: Join, field: (typeof JOINED)[number], agreed: string): string {
-  if (verdict.agrees) return agreed
+function joined(verdict: Join, field: (typeof JOINED)[number]): string {
+  if (verdict.agrees) return "agrees"
   if (verdict.on === field) {
     return `DISAGREES: the invoice says ${verdict.invoice}, the payout says ${verdict.payout}`
   }
   return JOINED.indexOf(field) > JOINED.indexOf(verdict.on)
     ? `not compared: the ${verdict.on} disagreed first`
-    : agreed
+    : "agrees"
 }
 
 const asHex = (value: bigint): string => `0x${value.toString(16)}`
@@ -652,21 +661,17 @@ function showPayout(list: HTMLElement, result: PayoutOutcome): void {
   // otherwise.
   if (result.signedBy === "Bridge") {
     add(list, "Delivery", `signed by Bridge, transfer ${result.transferId}`)
-    add(
-      list,
-      "Its key",
-      `${asHex(proof.bridgeKeyHash)}, the bridge_key_hash the proof verified under`,
-    )
+    add(list, "Its key", `${asHex(proof.bridgeKeyHash)}, Bridge's bridge_key_hash`)
     add(list, "Intent", result.intentId)
   } else {
     add(list, "Delivery", "SIGNED HERE, NOT BY BRIDGE")
     add(list, "Its key", `${asHex(proof.bridgeKeyHash)}, this browser's own bridge_key_hash`)
     add(list, "Intent", `${result.intentId}, minted here`)
   }
-  // Not an identifier for this payment, and not shown as one: a provider reissues an address once
-  // its transfer expires, and the escrow nullifies the hash, so the second one to arrive is refused.
-  add(list, "Deposit address", `${result.depositAddress}, where the payment is sent`)
-  add(list, "Deposit hash", `${asHex(proof.depositAddressHash)}, settles one invoice and no more`)
+  // Not an identifier for this payment: a provider reissues an address once its transfer expires,
+  // and the escrow nullifies the hash, so the second one to arrive is refused.
+  add(list, "Deposit address", result.depositAddress)
+  add(list, "Deposit hash", asHex(proof.depositAddressHash))
   add(list, "Pays account", asHex(proof.ibanHash))
   add(
     list,
@@ -675,17 +680,13 @@ function showPayout(list: HTMLElement, result: PayoutOutcome): void {
       ? `${asHex(invoice.ibanHash)}, published by the leaves`
       : `${asHex(invoice.ibanHash)}, hashed here from the printed account`,
   )
-  add(list, "Commitment", `${asHex(proof.commitment)}, found in the signed bytes`)
+  add(list, "Commitment", asHex(proof.commitment))
 
-  add(list, "Account", joined(result.join, "account", "agrees"))
-  add(
-    list,
-    "Reference",
-    joined(result.join, "reference", "agrees: it opens to this intent and this account"),
-  )
-  // Said here rather than left off: a list of agreements with two rows missing reads as complete.
-  add(list, "Amount", "not proved: the payout proof publishes no amount")
-  add(list, "Currency", "not proved: the payout proof publishes no currency")
+  add(list, "Account", joined(result.join, "account"))
+  add(list, "Reference", joined(result.join, "reference"))
+  // Said rather than left off: a list of agreements with two rows missing reads as complete.
+  add(list, "Amount", "not proved, the circuit publishes none")
+  add(list, "Currency", "not proved, the circuit publishes none")
   el("payout-label").hidden = false
   add(
     list,
@@ -705,7 +706,7 @@ const covers: {
 } = { verdict: null, invoice: null, payout: null }
 
 /**
- * "What the proof covers", from what the proofs on screen established.
+ * What the proofs on screen established, and what they did not.
  *
  * Every line is derived from a proof's own output or from its absence, so the list cannot claim a
  * thing no proof on this page made. A filled marker is something proved here; a hollow one is
@@ -723,109 +724,67 @@ function renderCovers(): void {
   const accountFromPdf = verdict.payoutSource === "pdf"
 
   if (!invoice) {
-    not(
-      "Nothing is proved yet.",
-      "The figures, the account and the signature above are read in this browser.",
-    )
+    not("Nothing is proved yet.", "Everything above is read in this browser.")
   } else {
     if (invoice.coversSignedBody) {
-      yes(
-        "The signed body.",
-        "The proof finishes at the body hash the supplier's signature covers.",
-      )
+      yes("The signed body.", "The proof ends at the body hash the signature covers.")
     } else {
       not("Not the signed body.", "The proof's digest is not the one the signature covers.")
     }
 
     if (invoice.candidates > 0) {
       yes("The figures it found, and the largest.", "Proved over the signed bytes.")
-      not(
-        "Not which figure is the total.",
-        "The card chose it. The escrow scores the set at deposit, and this page does not run it.",
-      )
-      not(
-        "Not every figure.",
-        "The sweep needs a currency mark, so a total printed bare is missing from the set.",
-      )
+      not("Not which figure is the total.", "The escrow scores the set at deposit, not here.")
+      not("Not every figure.", "A total printed without a currency mark is missing from the set.")
     } else if (fromPdf) {
-      not(
-        "Not the total.",
-        "It is inside the attached PDF. The leaves cover the attachment's bytes and read nothing" +
-          " inside it, so the figure above is read here.",
-      )
+      not("Not the total.", "It is inside the PDF, which the proof covers but does not read.")
     } else {
-      not("Not the total.", "The sweep found no figure with a currency mark in the signed bytes.")
+      not("Not the total.", "No figure with a currency mark in the signed bytes.")
     }
 
     if (invoice.destination.named) {
-      yes(
-        "The account the signed bytes name.",
-        "Read from those bytes and reduced the way the escrow reduces it.",
-      )
+      yes("The account the signed bytes name.", "Reduced the way the escrow reduces it.")
     } else if (accountFromPdf) {
-      not(
-        "Not the account.",
-        "It is inside the attached PDF, and the leaves read nothing inside it, so the account" +
-          " above is read here.",
-      )
+      not("Not the account.", "It is inside the PDF, which the proof covers but does not read.")
     } else {
       not("Not the account.", `The leaves published none: ${invoice.destination.refusal}.`)
     }
   }
 
-  not(
-    "Not the supplier's signature here.",
-    "It is checked in this browser now, and proved at deposit: the escrow verifies it inside" +
-      " deposit_with_invoice.",
-  )
+  not("Not the supplier's signature here.", "Checked in this browser now, proved at deposit.")
 
   if (payout) {
     if (payout.signedBy === "Bridge") {
       yes(
         "That Bridge bound the deposit address to the committed account.",
-        "The signature is checked inside the payout proof; the address and the reference are read" +
-          " from the bytes it checked.",
+        "The signature is checked inside the payout proof.",
       )
     } else {
       yes(
         "That a signed delivery binds the deposit address to the committed account.",
-        "The signature is checked inside the payout proof; the address and the reference are read" +
-          " from the bytes it checked.",
+        "The signature is checked inside the payout proof.",
       )
-      not(
-        "Not that Bridge signed anything.",
-        "This build signs the delivery itself, so the key is your browser's.",
-      )
+      not("Not that Bridge signed anything.", "This build signs the delivery with its own key.")
     }
-    not(
-      "Not the amount or the currency.",
-      "The payout proof publishes neither. The transfer's amount is fixed when it is created and" +
-        " checked by the service, not here.",
-    )
+    not("Not the amount or the currency.", "The payout proof publishes neither.")
     if (!payout.join.agrees) {
       not(
         `Not agreement on the ${payout.join.on}.`,
         `The invoice says ${payout.join.invoice}, the payout says ${payout.join.payout}.`,
       )
     } else if (payout.invoice.accountProven) {
-      yes(
-        "That both proofs name one account.",
-        "The payout proof's account hash equals the one the leaves published.",
-      )
+      yes("That both proofs name one account.", "The payout's account hash is the leaves' own.")
     } else {
       not(
         "Not that the account matches the invoice's proof.",
-        "The leaves published no account, so the payout was held against the account read here.",
+        "The leaves published no account, so the payout was held against the one read here.",
       )
     }
   } else if (invoice) {
     not("Not the payout.", "No payout proof yet.")
   }
 
-  not(
-    "Not the deposit.",
-    "Paying the deposit address needs the escrow, and this page does not run it.",
-  )
+  not("Not the deposit.", "That needs the escrow, which this page does not run.")
 }
 
 function item(list: HTMLElement, head: string, rest: string, proved: boolean): void {
@@ -837,11 +796,11 @@ function item(list: HTMLElement, head: string, rest: string, proved: boolean): v
   list.appendChild(li)
 }
 
-/** The heading's own stamp. A section labelled "Proved" before a proof lands is a lie on screen. */
+/** The details' own stamp. A section labelled "Proved" before a proof lands is a lie on screen. */
 function stamp(proved: boolean): void {
   const mark = el("proof-stamp")
   mark.className = proved ? "stamp stamp--proved" : "stamp stamp--read"
-  mark.textContent = proved ? "Proved" : "Not yet"
+  mark.textContent = proved ? "Proved" : "Not proved"
 }
 
 function fail(title: string, detail: string): void {
@@ -850,12 +809,28 @@ function fail(title: string, detail: string): void {
   el("sub").textContent = detail
 }
 
-function add(list: HTMLElement, label: string, value: string): void {
+/** One row. The mark, when given, is the value cell's own and carries no text of its own. */
+function add(list: HTMLElement, label: string, value: string, kind?: Mark): HTMLElement {
   const dt = document.createElement("dt")
   dt.textContent = label
   const dd = document.createElement("dd")
   dd.textContent = value
+  if (/^(0x)?[0-9a-f]{40,}$/.test(value)) dd.className = "hex"
+  if (kind) mark(dd, kind)
   list.append(dt, dd)
+  return dd
+}
+
+function mark(cell: HTMLElement, kind: Mark): void {
+  let span = cell.querySelector<HTMLElement>(".mark")
+  if (!span) {
+    span = document.createElement("span")
+    span.className = "mark"
+    span.setAttribute("role", "img")
+    cell.appendChild(span)
+  }
+  span.dataset.mark = kind
+  span.setAttribute("aria-label", kind)
 }
 
 /** Groups of four, the way a human checks an account against a bank statement. */

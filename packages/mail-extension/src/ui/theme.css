@@ -1,0 +1,69 @@
+/* Tokens shared by the popup and the pay page.
+
+   Mirrored, name for name, from packages/design-system/src/styles/styles.css, which is the source
+   of truth. The system is dark-only, so both surfaces are dark. */
+
+@font-face {
+  font-family: "Sen";
+  src: url("/fonts/Sen-VariableFont.ttf") format("truetype-variations");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  --purple-400: #ad33ff;
+  --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);
+  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%);
+
+  --surface-dark: #070707;
+  --surface-card: rgba(255, 255, 255, 0.05);
+  --surface-faint: rgba(255, 255, 255, 0.03);
+  --border-hairline: rgba(255, 255, 255, 0.08);
+
+  --text-primary: #fdfdfd;
+  --text-secondary: #bfc2d7;
+
+  --accent-green: #56e79d;
+  --accent-gold: #eed04e;
+  --accent-pink: #fe708b;
+  --accent-bluegrey: #7aa8c7;
+
+  --radius-4: 4px;
+  --radius-12: 12px;
+  --radius-full: 9999px;
+
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+
+  --font-body: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Lists below set their own display, which outranks the UA rule for `hidden`. */
+[hidden] {
+  display: none !important;
+}
+
+/* A row's mark: read, verified or proved. Text comes from the attribute so the value cell's own
+   text stays exactly the value. */
+.mark {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.mark::after {
+  content: attr(data-mark);
+}
+.mark[data-mark="verified"],
+.mark[data-mark="proved"] {
+  color: var(--accent-green);
+}

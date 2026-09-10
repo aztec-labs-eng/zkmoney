@@ -77,10 +77,8 @@ const CONTENT_IDS = [
   "rows",
   "figures-label",
   "figure-chips",
-  "prove",
   "prove-status",
   "prove-rows",
-  "payout",
   "payout-status",
   "payout-rows",
   "pay-service",
@@ -494,12 +492,12 @@ test("live: the chain, shot at each stage", async () => {
     await capturePay(pdf, "read-pdf")
     await pdf.close()
 
-    if (await page.locator("#prove").isVisible()) await page.locator("#prove").click()
+    // One press: no service answers here, so the page proves the payout over its own delivery.
+    await page.locator("#pay-service").click()
     await settle(page, "#prove-status", /entirely in this browser/, 20 * 60_000)
     await capturePay(page, "proved")
     await capturePopup(ext, "mid")
 
-    await page.locator("#payout").click()
     await settle(page, "#payout-status", /entirely in this browser/, 15 * 60_000)
     await capturePay(page, "joined")
     await page.locator("details.todo").evaluate((d) => ((d as HTMLDetailsElement).open = true))

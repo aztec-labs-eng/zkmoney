@@ -22,7 +22,7 @@ export function DigestScreen({
   onSelectSafe,
   onPay,
   submitting,
-  emptyMessage = "No invoices in your mailbox right now.",
+  emptyMessage = "No invoices in your mailbox.",
 }: DigestScreenProps) {
   const { known, firstTime } = partitionByHistory(rows)
   const selected = selectedRows(rows, selectedIds)
@@ -41,13 +41,11 @@ export function DigestScreen({
   return (
     <div className="mx-digest">
       <header className="mx-header">
-        <h1 className="mx-header__title">Invoices in your mailbox</h1>
+        <p className="mx-header__brand">zk.money</p>
+        <h1 className="mx-header__title">Invoices</h1>
         <p className="mx-header__sub">
-          {plural(rows.length, "invoice")} found
-          {firstTime.length > 0
-            ? `, ${firstTime.length} from a payee you have not paid before`
-            : ""}
-          .
+          {plural(rows.length, "invoice")}
+          {firstTime.length > 0 ? `, ${plural(firstTime.length, "new payee")}` : ""}
         </p>
         {onSelectSafe && safe.length > 0 ? (
           <button
@@ -56,7 +54,7 @@ export function DigestScreen({
             disabled={submitting}
             onClick={() => onSelectSafe(safe.map((row) => row.id))}
           >
-            Select {plural(safe.length, "verified invoice")} from payees you have paid
+            Select {safe.length} verified
           </button>
         ) : null}
       </header>
@@ -66,7 +64,7 @@ export function DigestScreen({
       ) : (
         <div className="mx-sections">
           {known.length > 0 ? (
-            <Section id="known" title="Payees you have paid before">
+            <Section id="known" title="Paid before">
               {known.map((row) => (
                 <InvoiceCard key={row.id} {...cardProps(row)} />
               ))}
@@ -78,7 +76,7 @@ export function DigestScreen({
               id="first-time"
               title="New payees"
               tone="new"
-              lead="Each needs its own confirmation. A batch payment will not cover them."
+              lead="Each needs its own confirmation."
             >
               {firstTime.map((row) => (
                 <InvoiceCard key={row.id} {...cardProps(row)} />
