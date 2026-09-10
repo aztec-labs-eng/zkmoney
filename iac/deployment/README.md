@@ -50,7 +50,7 @@ TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_
 
 Via `module.backend_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
 (account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
-tier's enable flags say so), ALB, the CloudFront WAF, public DNS/ACM-cert wiring, the
+tier's enable flags say so), ALB, the shared-backend and canonical-wallet CloudFront WAFs, public DNS/ACM-cert wiring, the
 address-registry and config-service static stores, and the SSM parameter layer — REPLACE
 shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
 out-of-band by the seeder on prod so no secret value ever enters TF state.

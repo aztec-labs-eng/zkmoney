@@ -128,10 +128,12 @@ data "aws_iam_policy_document" "ci_plan" {
     resources = ["*"]
   }
 
+  # /facts/* is the only prefix this root writes (frontend.tf), so the grant stops there rather
+  # than covering the whole environment: the code-deploy role is scoped the same way.
   statement {
     sid       = "SsmFactsRead"
     actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:ListTagsForResource"]
-    resources = ["arn:aws:ssm:${local.region}:${data.aws_caller_identity.current.account_id}:parameter/launch-campaign/${var.environment}/*"]
+    resources = ["arn:aws:ssm:${local.region}:${data.aws_caller_identity.current.account_id}:parameter/launch-campaign/${var.environment}/facts/*"]
   }
 
   # ssm:DescribeParameters has no resource-level permission support.
