@@ -18,8 +18,8 @@ Usage: scripts/deployctl <layer> <action> --target <target>
 
   infra deploy      --target staging|prod [--dry-run]
                     terraform apply of iac/deployment (--dry-run plans only)
-  infra plan        --target staging|prod [--pr <number>]
-                    terraform plan; --pr also upserts the plan comment
+  infra plan        --target staging|prod [--root deployment|launch-campaign] [--pr <number>]
+                    terraform plan; --pr also upserts the plan comment (one per root)
   backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target staging|prod [--slot <version>] [--dry-run]
                     always the full contract graph; the on-chain inventory decides what deploys
@@ -45,12 +45,13 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" pr="" dry_run=false services="" slot="" build_only=false roll_only=false
+target="" pr="" root=deployment dry_run=false services="" slot="" build_only=false roll_only=false
 skip_infra=false skip_contracts=false skip_backend=false promote=false web=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
     --pr) pr="${2:?--pr needs a value}"; shift 2 ;;
+    --root) root="${2:?--root needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --services) services="${2:?--services needs a value}"; shift 2 ;;
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
@@ -67,6 +68,9 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "${target}" ] || die "--target is required"
+# Only 'infra plan' has a root to choose; anywhere else --root would be silently ignored.
+[ "${root}" = deployment ] || [ "${layer} ${action}" = "infra plan" ] ||
+  die "--root applies to 'infra plan', not '${layer} ${action}'"
 target_file="targets/${target}.json"
 [ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
 
@@ -101,7 +105,12 @@ case "${layer} ${action}" in
       allowed_args="--target and --dry-run"
       [ -z "${pr}" ] || die "--pr applies to 'infra plan', not 'infra deploy'"
     else
-      allowed_args="--target and --pr"
+      allowed_args="--target, --root and --pr"
+      case "${root}" in deployment | launch-campaign) ;; *) die "unknown root '${root}'" ;; esac
+      # Without --pr a plan falls through to tf-apply.sh's PLAN_ONLY path, which is iac/deployment
+      # only. Refuse rather than silently plan the wrong root.
+      [ "${root}" = deployment ] || [ -n "${pr}" ] ||
+        die "'infra plan --root ${root}' needs --pr; only iac/deployment plans without one"
       [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
       [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
     fi
@@ -112,7 +121,7 @@ case "${layer} ${action}" in
     check_aws_account
     if [ "${action}" = plan ] && [ -n "${pr}" ]; then
       need gh
-      exec .github/scripts/tf-plan.sh "${target}" "${pr}"
+      exec .github/scripts/tf-plan.sh "${root}" "${target}" "${pr}"
     fi
     if [ "${action}" = plan ] || [ "${dry_run}" = true ]; then
       PLAN_ONLY=true exec .github/scripts/tf-apply.sh "${target}"
