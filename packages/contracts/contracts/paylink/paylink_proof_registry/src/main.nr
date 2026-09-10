@@ -35,9 +35,10 @@ pub contract PaylinkProofTierRegistry {
     };
     use crate::scope;
 
-    // Proof slots one tier can define. Four leaves one spare beside the three shipped roles
-    // (identity, invoice, payout), so a residency or sanctions proof lands without a redeploy.
-    global MAX_ROLES: u32 = 4;
+    // Proof slots one tier can define: identity, payout, and the six invoice circuits (`paylink_note`
+    // roles 1 and 3 to 7), which is eight with none spare. A role is an index here, so a role past
+    // the bound cannot be admitted at all.
+    global MAX_ROLES: u32 = 8;
 
     // Keys admitted per role in one generation. More than one so a circuit upgrade can overlap:
     // proofs already generated against the outgoing key stay claimable while the new key rolls out.
