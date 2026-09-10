@@ -119,15 +119,17 @@ Two consequences for `accounts/staging/oidc.tf`:
 
 ## Infra CI
 
-CI plans two roots and applies one. `deployment/` is the applied root; `launch-campaign/` is
-planned at review time only, and stays operator-applied. Two workflows split on the credential
+CI plans and applies two roots. `deployment/` applies through `deploy-infra.yml`;
+`launch-campaign/` applies through its own `deploy-launch-campaign-infra.yml`, staging only for
+now. Two workflows split on the credential
 boundary — `ci-infra.yml` (review time: `check` and the two `plan` jobs, `pull_request` only) and
-`deploy-infra.yml` (`apply` of `deployment/`, on push/dispatch, never reachable from a PR). Every
-job invokes `scripts/deployctl infra plan|deploy --target staging|prod [--root <root>]`, which
-passes the tier and root to `tf-plan.sh` / `tf-apply.sh`. `tf-apply.sh` hard-codes
-`iac/deployment`; `tf-plan.sh` takes the root and derives its state key the same way
-`iac/scripts/tf.sh` does. Both derive the partial backend config and `-var environment` from the
-tier, so tier and root are the only variables anywhere in the path. Neither `ci-infra.yml` job
+`deploy-infra.yml` / `deploy-launch-campaign-infra.yml` (`apply`, on push/dispatch, never
+reachable from a PR). Every `deployment/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod [--root <root>]`, which
+passes the tier and root to `tf-plan.sh` / `tf-apply.sh`; the campaign apply job calls
+`tf-apply.sh` directly, since `deployctl` is the app tier's front door. Both scripts take the root
+and derive its state key the same way `iac/scripts/tf.sh` does, and both derive the partial backend
+config and `-var environment` from the tier, so tier and root are the only variables anywhere in
+the path. Neither `ci-infra.yml` job
 takes an input: reaching the workflow is the gate.
 `detect-domains.mjs` carries one `iac` flag. `.github/scripts/tf-check.sh` format-checks all of
 `iac/` recursively and validates five roots, including the campaign and all account roots.
@@ -158,7 +160,7 @@ and `apply` re-plans before applying. PR-time coverage of prod is `check` plus t
 which exercises the same root and the same resource code — what a prod dispatch can newly break is
 confined to the `environment` ternary branches.
 
-## The five CI roles
+## The six CI roles
 
 Split on whether a pull request can assume them.
 
@@ -167,6 +169,7 @@ Split on whether a pull request can assume them.
 | `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud` |
 | `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
 | `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
+| `launch-campaign-ci-apply-staging` | staging | `AdministratorAccess`, no boundary | `environment:launch-campaign-staging` | the campaign infra apply job |
 | `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
 | `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
 

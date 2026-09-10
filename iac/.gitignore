@@ -9,6 +9,10 @@
 !*.tfvars.example
 tfplan
 *.tfplan
+# tf-plan.sh / tf-apply.sh render these from the plan; plan.json embeds prior_state.
+plan.json
+plan.txt
+plan_output.txt
 crash.log
 override.tf
 override.tf.json
