@@ -16,7 +16,7 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import type { ContractName } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/sdk"
-import { assertFpcPassword } from "../secrets/assertFpcPassword.js"
+import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 
 /** The PasswordFPC fee source threaded to the JWK cron. */
 export interface PasswordFpcSource {

@@ -16,7 +16,7 @@ import dotenv from "dotenv"
 import { createHash } from "node:crypto"
 import { pathToFileURL } from "url"
 
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
 import { createLimiterPool, createPool } from "./src/db/pool.js"

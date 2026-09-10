@@ -19,7 +19,7 @@ import {
 import { NETWORK } from "../utils/constants.js"
 import { profileBootEnv, resolveProfileBoot } from "../profileBoot.js"
 import { resolvePasswordFpc } from "../../../src/fpc/resolvePasswordFpc.js"
-import { assertFpcPassword } from "../../../src/secrets/assertFpcPassword.js"
+import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import { getDeployAdminAccount } from "../../../src/adminAccount.js"
 
 interface Placeholder {

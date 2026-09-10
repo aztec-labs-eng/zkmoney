@@ -26,6 +26,7 @@
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "@obsidion/service-runtime": "workspace:*",
     "dotenv": "^16.4.7",
     "node-cron": "^3.0.3",
     "tsx": "^4.19.3"

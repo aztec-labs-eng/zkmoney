@@ -165,6 +165,10 @@ RUN pnpm --filter @obsidion/sdk build
 # services that resolve their addresses from a served profile import its dist.
 RUN pnpm --filter @obsidion/config-client build
 
+# Second leaf outside the SDK chain. Every entrypoint imports its dist before it serves, so
+# leaving it unbuilt is a boot crash, not a typecheck failure.
+RUN pnpm --filter @obsidion/service-runtime build
+
 # ── Stage 4: runtime ─────────────────────────────────────────────────────────
 # Minimal final image. Same node base + tsx (already in node_modules); no
 # additional toolchain.

@@ -83,6 +83,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@obsidion/service-runtime':
+        specifier: workspace:*
+        version: link:../service-runtime
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
@@ -165,6 +168,9 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
+      '@obsidion/service-runtime':
+        specifier: workspace:*
+        version: link:../../service-runtime
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/l1-contracts
@@ -281,6 +287,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../../sdk
+      '@obsidion/service-runtime':
+        specifier: workspace:*
+        version: link:../../service-runtime
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1
@@ -306,6 +315,9 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
+      '@obsidion/service-runtime':
+        specifier: workspace:*
+        version: link:../../service-runtime
       cors:
         specifier: ^2.8.5
         version: 2.8.6
@@ -1117,6 +1129,22 @@ importers:
       tsx:
         specifier: ^4.21.0
         version: 4.22.4
+
+  packages/service-runtime:
+    dependencies:
+      '@aws-sdk/client-ssm':
+        specifier: ^3.620.0
+        version: 3.1063.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/web-bench:
     dependencies:

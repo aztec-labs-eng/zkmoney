@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Stub the SSM loader so this asserts the boot wiring — the exact service string
 // and the OBSIDION_TIER gating — without touching AWS. The mock path must resolve
-// to packages/backend/src/secrets/index.js, the same module app.ts imports (from
+// to @obsidion/service-runtime/secrets, the same module app.ts imports (from
 // account-service/ that is "../src/…"; from account-service/test/ it is "../../src/…").
 const { loadSecretsIntoEnv } = vi.hoisted(() => ({
   loadSecretsIntoEnv: vi.fn(async () => {}),
 }))
-vi.mock("../../src/secrets/index.js", () => ({ loadSecretsIntoEnv }))
+vi.mock("@obsidion/service-runtime/secrets", () => ({ loadSecretsIntoEnv }))
 
 import { loadTierSecrets } from "../app.js"
 
