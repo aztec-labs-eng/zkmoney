@@ -14,8 +14,9 @@
  * opens a line and one that draws further along the same baseline writes a space, so the columns of
  * a table land in reading order on one line: a figure and the label in the cell beside it have to
  * reach the classifier together or the label counts for nothing. Column geometry is not
- * reconstructed beyond that, and the text matrix is read as points, so a content stream that scales
- * text space through `cm` gets its lines from the same numbers at a different size.
+ * reconstructed beyond that. Baselines are compared in device space, through the CTM as well as the
+ * text matrix, because a producer that positions each run with `cm` restates one text matrix for
+ * every run and would otherwise read as a page on one line.
  */
 
 import {
@@ -386,6 +387,27 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
   let started = false
   let nextLine = false
 
+  // The CTM. A producer that positions every run with `cm` inside `q ... Q` and starts each text
+  // object at the same text matrix draws the whole page at one text-space baseline, so lines and
+  // gaps are compared in device space, where both kinds of producer put their glyphs.
+  let ctm = [1, 0, 0, 1, 0, 0]
+  const saved: number[][] = []
+  const devX = (x: number): number => ctm[0]! * x + ctm[2]! * lineY + ctm[4]!
+  const devY = (): number => ctm[1]! * lineX + ctm[3]! * lineY + ctm[5]!
+  /** `m` applied before the current CTM, as `cm` composes. */
+  const concat = (m: number[]): void => {
+    const [a, b, c, d, e, f] = m as [number, number, number, number, number, number]
+    const [a2, b2, c2, d2, e2, f2] = ctm as [number, number, number, number, number, number]
+    ctm = [
+      a * a2 + b * c2,
+      a * b2 + b * d2,
+      c * a2 + d * c2,
+      c * b2 + d * d2,
+      e * a2 + f * c2 + e2,
+      e * b2 + f * d2 + f2,
+    ]
+  }
+
   const operand = (back: number): number => {
     const value = stack[stack.length - back]
     return typeof value === "number" ? value : 0
@@ -401,9 +423,9 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
    * downstream finds it.
    */
   const gapIsSpace = (): boolean => {
-    const em = size * scale
-    if (em <= 0) return penX !== drawnTo
-    return Math.abs(penX - drawnTo) > em * SPACE_GAP
+    const em = size * scale * Math.hypot(ctm[0]!, ctm[1]!)
+    if (em <= 0) return devX(penX) !== drawnTo
+    return Math.abs(devX(penX) - drawnTo) > em * SPACE_GAP
   }
 
   const draw = (raw: string) => {
@@ -418,17 +440,19 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
       width += font.advance(code)
     }
     if (started && run !== "") {
-      if (nextLine || lineY !== drawnY) text += "\n"
+      // Half a point apart is another line; a producer restating one baseline through different
+      // `cm` chains lands within rounding of it.
+      if (nextLine || Math.abs(devY() - drawnY) > 0.5) text += "\n"
       else if (gapIsSpace() && !splitsAFigure(text, run)) text += " "
     }
     if (run !== "") {
       started = true
       nextLine = false
-      drawnY = lineY
+      drawnY = devY()
     }
     text += run
     penX += width * size * scale
-    drawnTo = penX
+    drawnTo = devX(penX)
   }
 
   while (at < content.length) {
@@ -472,6 +496,12 @@ function showText(content: string, fonts: Map<string, Font>): { text: string; un
         // The bytes between `ID` and `EI` are image samples, and tokenising them derails the scan
         // for the rest of the page: one unbalanced `(` swallows every figure after it.
         at = skipInlineImage(content, at)
+      } else if (op === "q") {
+        saved.push(ctm)
+      } else if (op === "Q") {
+        ctm = saved.pop() ?? ctm
+      } else if (op === "cm") {
+        concat([operand(6), operand(5), operand(4), operand(3), operand(2), operand(1)])
       } else if (op === "BT") {
         scale = 1
         lineX = 0
