@@ -59,7 +59,9 @@ function extensionLayout(): Plugin {
       }
       // Which copy shipped. A build that silently took the committed archive over a recompile
       // nobody noticed had failed would prove the old circuit and say nothing.
-      if (archived > 0) this.info(`proving: ${archived} of 4 circuits from the committed archive`)
+      const total = Object.keys(TREE_CIRCUITS).length
+      if (archived > 0)
+        this.info(`proving: ${archived} of ${total} circuits from the committed archive`)
       // Tolerated, because the extension is buildable before the circuits land. Said out loud,
       // because the alternative is an extension that installs and then cannot prove, and the only
       // symptom is ERR_FILE_NOT_FOUND in a console nobody is watching.

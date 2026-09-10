@@ -1,4 +1,4 @@
-//! One chunk of the signed body.
+//! One chunk of the signed body, swept for every currency figure that starts in it.
 //!
 //! A leaf holds a window of `[back halo | chunk | forward halo]` and publishes a `RangeClaim` over
 //! the chunk. It owns the start offsets in the chunk and no others: every one of them is tested for
@@ -9,7 +9,11 @@
 //! A leaf verifies no proof and pays no recursion cost. Its budget is the three per-byte sweeps
 //! over `CHUNK_BYTES`.
 //!
-//! # Why there are two leaf circuits over one implementation
+//! The `base64` module beside this one is the third leaf circuit, over a wider chunk it does not
+//! sweep at all. It publishes the same `RangeClaim` through the same halo commitments, so `fold`
+//! joins the kinds without knowing there is more than one.
+//!
+//! # Why the two swept leaves are two circuits over one implementation
 //!
 //! `partial_sha256_var_interstitial` and `partial_sha256_var_end` are separate loops over the whole
 //! chunk, and a single circuit carrying both compiles both. Measured at `CHUNK_BYTES = 4096`, with

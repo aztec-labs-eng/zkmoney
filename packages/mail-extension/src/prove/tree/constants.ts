@@ -67,9 +67,9 @@ export const INFLATE_BIT_START = 0
 /**
  * `PaylinkEmail::MAX_INVOICE_LEAVES` — leaf slots one deposit carries.
  *
- * A ceiling on the signed body at `MAX_INVOICE_LEAVES * CHUNK_BYTES` bytes, and a floor on the
- * escrow's cost: every slot is verified whether the invoice fills it or not, so a short invoice
- * repeats a leaf it already has into the spare ones.
+ * A ceiling on the signed body — `MAX_BODY_BYTES` at best, `MAX_INVOICE_LEAVES * CHUNK_BYTES` if
+ * nothing in it is base64 — and a floor on the escrow's cost: every slot is verified whether the
+ * invoice fills it or not, so a short invoice repeats a leaf it already has into the spare ones.
  */
 export const MAX_INVOICE_LEAVES = 11
 
@@ -92,8 +92,8 @@ export const LEAF_TARGET = "noir-recursive-no-zk" as const
  *
  * One number for the whole run on purpose: bb.js caches the CRS in IndexedDB under a single key and
  * only re-downloads when the cached buffer is shorter than the request, so a per-circuit size would
- * make the first small circuit download a CRS the next one throws away. 2^21 covers the final leaf
- * at 1,579,557 gates, and is a 64 MiB download, once.
+ * make the first small circuit download a CRS the next one throws away. 2^21 covers the largest of
+ * the three leaves, the final one at 1,579,567 gates, and is a 64 MiB download, once.
  */
 export const SRS_POINTS = 2 ** 21
 

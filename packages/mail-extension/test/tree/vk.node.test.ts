@@ -1,12 +1,13 @@
 /**
- * The two keys the escrow admits.
+ * The keys the escrow admits, one per leaf kind.
  *
- * `PaylinkEmail::deposit_with_invoice` chooses between them by the claim's own `is_final` and holds
- * both to the proof-tier registry — the interior leaf at `ROLE_INVOICE`, the final leaf at
- * `ROLE_INVOICE_FINAL`. Two properties make that sound and neither is checkable inside a circuit:
- * the hashes are a function of the compiled artifacts and nothing else, and the two differ. If they
- * collided, `is_final` would stop selecting anything and a final leaf could stand in for an
- * interior one.
+ * `PaylinkEmail::deposit_with_invoice` chooses between them by the claim's own `kind` and holds each
+ * to the proof-tier registry — the interior leaf at `ROLE_INVOICE`, the final leaf at
+ * `ROLE_INVOICE_FINAL`, the base64 leaf at `ROLE_INVOICE_B64`. Two properties make that sound and
+ * neither is checkable inside a circuit: the hashes are a function of the compiled artifacts and
+ * nothing else, and they are all distinct. If any two collided, `kind` would stop selecting anything
+ * and a leaf could stand in for another — a base64 leaf, which sweeps no offset, standing in for an
+ * interior one would hand the prover a range nobody looked at.
  *
  * The hashes themselves are not pinned here. They live in the registry, which is why rotating a
  * leaf circuit is a registry write rather than a redeploy of every counterfactual escrow. This run
@@ -16,29 +17,46 @@
 import { describe, expect, it } from "vitest"
 import { createNodePort } from "./nodePort"
 import { VKEY_SIZE } from "../../src/prove/tree/constants"
+import type { CircuitId, ProvingPort } from "../../src/prove/tree/port"
+
+const CIRCUITS: CircuitId[] = ["leaf", "leafFinal", "leafB64"]
+
+async function hashes(port: ProvingPort): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const circuit of CIRCUITS) out[circuit] = (await port.vk(circuit)).hash
+  return out
+}
 
 describe("verification keys", () => {
   it("are the same on every run", async () => {
     const a = await createNodePort()
-    const first = { leaf: (await a.vk("leaf")).hash, leafFinal: (await a.vk("leafFinal")).hash }
+    const first = await hashes(a)
     await a.dispose()
     const b = await createNodePort()
-    const second = { leaf: (await b.vk("leaf")).hash, leafFinal: (await b.vk("leafFinal")).hash }
+    const second = await hashes(b)
     await b.dispose()
-    console.log(`admit at ROLE_INVOICE / ROLE_INVOICE_FINAL: ${JSON.stringify(second, null, 2)}`)
+    console.log(
+      `admit at ROLE_INVOICE / ROLE_INVOICE_FINAL / ROLE_INVOICE_B64: ${JSON.stringify(
+        second,
+        null,
+        2,
+      )}`,
+    )
     expect(second).toEqual(first)
-  }, 600_000)
+  }, 900_000)
 
-  it("are two distinct keys of the length the escrow takes", async () => {
+  it("are three distinct keys of the length the escrow takes", async () => {
     const port = await createNodePort()
     try {
-      const leaf = await port.vk("leaf")
-      const leafFinal = await port.vk("leafFinal")
-      expect(leaf.fields).toHaveLength(VKEY_SIZE)
-      expect(leafFinal.fields).toHaveLength(VKEY_SIZE)
-      expect(leaf.hash).not.toEqual(leafFinal.hash)
+      const keys = []
+      for (const circuit of CIRCUITS) {
+        const key = await port.vk(circuit)
+        expect(key.fields, `${circuit} vk length`).toHaveLength(VKEY_SIZE)
+        keys.push(key.hash)
+      }
+      expect(new Set(keys).size).toBe(CIRCUITS.length)
     } finally {
       await port.dispose()
     }
-  }, 600_000)
+  }, 900_000)
 })
