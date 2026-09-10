@@ -1,8 +1,9 @@
 # CI deploy identity: GitHub Actions assumes a per-env role via OIDC to push Lambda code and publish
 # the canonical or preview front end. Code-only: update all three Lambdas, invoke the API's
 # migration task, write the front-end bucket, invalidate the canonical distribution, delete only preview
-# objects, and read SSM facts. CI never touches Terraform state; infrastructure changes stay
-# operator-applied through tf.sh. Two subjects per role cover the default next branch and the
+# objects, and read SSM facts. This role never touches Terraform state; applies stay
+# operator-run through tf.sh, and the review-time plan uses its own read-only role
+# (plan-role.tf). Two subjects per role cover the default next branch and the
 # `launch-campaign-<env>` GitHub environment used by the front-end jobs. The dev role is currently
 # unused by CI; staging's backend job runs on pushes to next and its front-end jobs use the staging
 # environment. Prod has no role.

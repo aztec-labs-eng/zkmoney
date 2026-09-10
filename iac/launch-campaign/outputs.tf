@@ -63,6 +63,11 @@ output "ci_deploy_role_arn" {
   value       = local.ci_deploy_enabled ? aws_iam_role.ci_deploy[0].arn : null
 }
 
+output "ci_plan_role_arn" {
+  description = "Set the AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING repo secret to this; ci-infra.yml's PR plan job assumes it via OIDC (staging only, read-only)."
+  value       = local.ci_plan_enabled ? aws_iam_role.ci_plan[0].arn : null
+}
+
 output "bastion_instance_id" {
   description = "SSM target for the operator DB tunnel (aws ssm start-session, README's database section); null on dev."
   value       = local.rds_enabled ? aws_instance.bastion[0].id : null
