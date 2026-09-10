@@ -132,7 +132,7 @@ function validateProxies(proxies) {
   return proxies
 }
 
-function loadConfig(resourceRoot) {
+function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-meta.json")) {
   const defaultsPath = path.join(resourceRoot, "config", "default.json")
   const config = readJson(defaultsPath)
 
@@ -149,6 +149,13 @@ function loadConfig(resourceRoot) {
   // which main.js applies onto the proxy table alongside user overrides.
 
   config.hostname = validateHostname(config.hostname)
+  config.passkeyRpId = validateHostname(config.passkeyRpId)
+  if (fs.existsSync(metadataPath)) {
+    const metadata = readJson(metadataPath)
+    if (metadata.pageHostname !== config.hostname || metadata.passkeyRpId !== config.passkeyRpId) {
+      throw new Error("Launcher hostname or RP differs from the bundled wallet; rebuild for this environment")
+    }
+  }
   config.startPath = normalizeStartPath(config.startPath)
   config.certificateDays = Number(config.certificateDays || 3650)
   // With a localhost hostname the port is part of the origin (and of the storage

@@ -18,16 +18,9 @@ name: Release Web Wallet Desktop
 # variables → Actions → Variables). Until then, tag pushes show the workflow
 # as skipped. Delete the variable to disable again.
 #
-# Launcher config: the committed config/default.json is the local-sandbox
-# pairing; the compose step rewrites it for the tier — hostname from
-# WEB_WALLET_PASSKEY_RP_ID (the SAME var the bundle bakes as VITE_PASSKEY_RP_ID,
-# so host ≡ RP ID by construction). A tier build composes NO enclave proxy: the
-# wallet dials the manifest's own enclaveUrl, exactly as the hosted slot does, so
-# the launcher needs no TEE host of its own. A retarget from the settings page
-# still works — with no proxy to rewrite, the launcher injects enclaveUrl into
-# __ZKMONEY_ENDPOINTS__ instead. The committed sandbox config keeps its proxy,
-# because the mock TEE serves no CORS. The smoke test runs BEFORE the rewrite —
-# it asserts that committed sandbox pairing.
+# The page hostname and RP are selected independently for the release tier. The bundle
+# records both in build-meta.json, and every installer composes config from that artifact.
+# Local development uses localhost for both.
 #
 # Trigger: push a tag like `desktop-v0.1.0` (the version after `desktop-v`
 # becomes the installer version via extraMetadata). workflow_dispatch builds
@@ -38,6 +31,12 @@ on:
   push:
     tags: ["desktop-v*"]
   workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment environment
+        type: choice
+        options: [staging, prod]
+        default: staging
 
 env:
   AZTEC_VERSION: 5.2.0
@@ -54,6 +53,26 @@ jobs:
     # Kill switch + config presence check (mirrors deploy-web-wallet.yml).
     if: vars.WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.target.outputs.environment }}
+    steps:
+      - name: Select deployment environment
+        id: target
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          tier=staging
+          if [[ "$EVENT" = push && "${TAG#desktop-v}" != *-* ]] || [[ "$TARGET" = prod ]]; then
+            tier=production
+          fi
+          echo "environment=$tier" >> "$GITHUB_OUTPUT"
+
+  config:
+    needs: gate
+    environment: ${{ needs.gate.outputs.environment }}
+    runs-on: ubuntu-latest
     steps:
       - name: Check deploy config presence
         env:
@@ -62,7 +81,6 @@ jobs:
             var WEB_WALLET_CONFIG_PROFILE_URL ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL != '' }}
             var WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID != '' }}
             var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
-            var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
             secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
             secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
         run: |
@@ -74,7 +92,8 @@ jobs:
 
   bundle:
     # Build the platform-independent wallet bundle (web/) once.
-    needs: gate
+    needs: [gate, config]
+    environment: ${{ needs.gate.outputs.environment }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -188,10 +207,17 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
-          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          VITE_PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.environment }}
+          DESKTOP_PAGE_HOSTNAME: ${{ needs.gate.outputs.environment == 'production' && 'wallet.zk.money' || 'wallet.staging.zk.money' }}
+          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
+          VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-        run: ./packages/web-wallet-desktop/scripts/build-web.sh
+        run: |
+          ./packages/web-wallet-desktop/scripts/build-web.sh
+          node scripts/passkeys/assert-target.mjs packages/web-wallet-desktop/web "$VITE_PASSKEY_ENVIRONMENT" --live
 
       - name: Upload wallet bundle
         uses: actions/upload-artifact@v4
@@ -205,6 +231,7 @@ jobs:
 
   installers:
     needs: [gate, bundle]
+    environment: ${{ needs.gate.outputs.environment }}
     # Architectures are passed explicitly: electron-builder otherwise targets the runner's own
     # arch, which would make the published asset names (mac/linux artifactName carry ${arch}) a
     # function of whichever image the `*-latest` label points at, and the download page's
@@ -252,23 +279,7 @@ jobs:
           path: packages/web-wallet-desktop
 
       - name: Compose launcher config for the tier
-        env:
-          WW_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-        run: |
-          cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
-          const fs = require("fs")
-          const configPath = "config/default.json"
-          const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
-          config.hostname = process.env.WW_RP_ID
-          config.localPort = 0
-          config.proxies = {
-            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly. Config
-            // comes from the profile document, so no registry proxy exists either.
-          }
-          fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
-          console.log("composed launcher config:", JSON.stringify(config))
-          EOF
-          node "$RUNNER_TEMP/compose-config.cjs"
+        run: node scripts/compose-config.js
 
       # Code signing activates when a credential set is complete and degrades to unsigned builds
       # when it is entirely absent, so releases never block on credential procurement. Every set

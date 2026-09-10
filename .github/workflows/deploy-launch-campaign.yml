@@ -143,14 +143,17 @@ jobs:
         env:
           ENV_VARS: ${{ toJSON(vars) }}
         run: |
-          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
-          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | .key' | sed 's/^/  /'
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | .key' | sed 's/^/  /'
 
       - name: Build
         if: steps.ready.outputs.ready == 'true'
         env:
+          VITE_PASSKEY_ENVIRONMENT: ${{ env.TARGET_ENV == 'prod' && 'production' || 'staging' }}
           VITE_METRICS_ENVIRONMENT: ${{ env.TARGET_ENV == 'prod' && 'production' || 'staging' }}
-        run: pnpm --filter "$PKG_NAME" build
+        run: |
+          pnpm --filter "$PKG_NAME" build
+          node scripts/passkeys/assert-target.mjs packages/launch-campaign-web/dist "$VITE_PASSKEY_ENVIRONMENT" --live
 
       - name: Assert the environment config is baked in
         if: steps.ready.outputs.ready == 'true'
@@ -159,7 +162,6 @@ jobs:
           [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           [ -z "${VITE_WALLET_URL:-}" ] || baked "$VITE_WALLET_URL" VITE_WALLET_URL
-          [ -z "${VITE_PASSKEY_RP_ID:-}" ] || baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
           [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
 
       - name: Assume the deploy role

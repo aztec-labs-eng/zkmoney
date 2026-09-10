@@ -153,7 +153,8 @@ export function OnboardingScreen({
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
-  const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle)
+  const handoffRpMatches = params.get("rp") === getConfig().rpId
+  const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle) && handoffRpMatches
   // `?resume=1`: arrived from a signup already begun (the queue card's exit), so the tag they are
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
@@ -167,12 +168,14 @@ export function OnboardingScreen({
   const entryCohort =
     params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
   const untilHint = Number(params.get("until")) || undefined
-  const passkeyHints = {
-    credentialId: params.get("cred") ?? undefined,
-    pubkeyHex: params.get("pk") ?? undefined,
-    expectedL2Address: params.get("l2") ?? undefined,
-    policyVersion: params.get("pv") ?? undefined,
-  }
+  const passkeyHints = handoffRpMatches
+    ? {
+        credentialId: params.get("cred") ?? undefined,
+        pubkeyHex: params.get("pk") ?? undefined,
+        expectedL2Address: params.get("l2") ?? undefined,
+        policyVersion: params.get("pv") ?? undefined,
+      }
+    : {}
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()

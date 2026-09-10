@@ -911,12 +911,20 @@ describe("WebAlphaAuthService cached key restore", () => {
   )
 
   it("no record, a record without an address, or a rotated record: dropped and locked", async () => {
-    for (const shape of ["missing", "no-address", "rotated"] as const) {
+    for (const shape of ["missing", "no-address", "rotated", "wrong-rp"] as const) {
       const { restore, fresh, inject, storage, created } = await committed()
       try {
         const { WebPasskeyIdentityMap } = await import("../src/platform/auth/WebPasskeyIdentityMap")
         const map = new WebPasskeyIdentityMap(storage, "localhost")
         if (shape === "missing") await map.clear()
+        if (shape === "wrong-rp") {
+          await new WebPasskeyIdentityMap(storage, "auth.zk.money").upsert({
+            credentialId: created.credentialId,
+            l2Address: ADDR,
+            pubkey: created.pubkey,
+            isMskRoot: true,
+          })
+        }
         if (shape === "no-address") {
           await map.upsert({
             credentialId: created.credentialId,

@@ -13,6 +13,7 @@ export type RefusalRow = { title: string; retry: boolean; message?: string }
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
   // about reaching a phone is no longer at hand, and both routes are open on every laptop.
+  RelatedOriginPasskeyError: { title: "Passkeys unavailable on this site", retry: false },
   PhoneRequiredError: { title: "Use your phone or a security key", retry: true },
   LocalPasskeyRequiredError: { title: "Use this phone's own passkey", retry: true },
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },

@@ -157,14 +157,16 @@ jobs:
         env:
           ENV_VARS: ${{ toJSON(vars) }}
         run: |
-          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
-          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | .key' | sed 's/^/  /'
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | .key' | sed 's/^/  /'
 
       - name: Assert the artifact was built for staging
         env:
           PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
           PAIRED_WALLET_URL: ${{ needs.gate.outputs.paired_wallet_url }}
         run: |
+          pnpm --filter @obsidion/passkey-web build
+          node scripts/passkeys/assert-target.mjs "$PKG_DIR/dist" preview
           [ "$(cat "$PKG_DIR/dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
           rm "$PKG_DIR/dist/preview-mode.txt"
           if [ "$PREVIEW_MODE" = "full" ]; then
@@ -173,11 +175,9 @@ jobs:
           baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the preview bundle"; exit 1; }; }
           [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on launch-campaign-staging"; exit 1; }
           [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on launch-campaign-staging"; exit 1; }
-          [ -n "${VITE_PASSKEY_RP_ID:-}" ] || { echo "::error::VITE_PASSKEY_RP_ID is not set on launch-campaign-staging"; exit 1; }
           [ -n "${VITE_ENS_DOMAIN:-}" ] || { echo "::error::VITE_ENS_DOMAIN is not set on launch-campaign-staging"; exit 1; }
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
-          baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
           baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
 
       - name: Assume the staging deploy role

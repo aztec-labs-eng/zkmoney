@@ -244,7 +244,6 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key  |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | `https://account.staging.zk.money`                                                                                              |
-| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `staging.zk.money` — MUST be the CDN alias or a registrable-domain suffix of it (`staging.zk.money` shares passkeys with PR previews and with the launch campaign, whose `STAGING_PASSKEY_RP_ID` must equal it); passkeys bind to it permanently |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
@@ -277,7 +276,6 @@ retargeting a tier is a settings change plus a redeploy.
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                          |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | `https://account.staging.zk.money`                                                                                     |
-| `WEB_WALLET_PASSKEY_RP_ID`               | var    | `VITE_PASSKEY_RP_ID`               | `zkmoney-web-wallet.vercel.app`                                                                                        |
 | `WEB_WALLET_PREDICATE_API_KEY`           | secret | `VITE_PREDICATE_API_KEY`           | a rate-limited Predicate key                                                                                           |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                 |
@@ -287,9 +285,7 @@ retargeting a tier is a settings change plus a redeploy.
 | `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID`  | var    | `VITE_CONFIG_EXPECTED_PROFILE_ID`  | the id that document must carry — required with the URL                                                                |
 
 Required settings: `WEB_WALLET_CONFIG_PROFILE_URL` and `_CONFIG_EXPECTED_PROFILE_ID` (the profile
-serves the endpoints; the endpoint settings above are overrides), plus `WEB_WALLET_NETWORK` and
-`WEB_WALLET_PASSKEY_RP_ID` — the network the profile must agree with, and the WebAuthn origin, are
-the deployment's own facts.
+serves the endpoints; the endpoint settings above are overrides), plus `WEB_WALLET_NETWORK`. The workflow sets `VITE_PASSKEY_ENVIRONMENT` directly; the shared policy selects the RP independently of the network.
 
 The two RPC endpoints are secrets because a keyed provider carries its API key in the URL — but
 `VITE_`-prefixed values are baked into a public browser bundle, so that only keeps the key out of
@@ -317,9 +313,9 @@ deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml
 `deploy-web-wallet-preview.yml` publishes over `workflow_run`). `cleanup-previews.yml` runs daily at 23:55 UTC and removes entire wallet and campaign preview prefixes whose newest S3 object is older than three days, regardless of PR state or labels. It waits behind an active publish for the same preview and rechecks the age before deleting. Rebuilding refreshes the three-day window; the existing 14-day S3 lifecycle remains a fallback. The RP ID is the preview zone (`staging.zk.money`), a
 registrable-domain suffix of every preview host, so one passkey and its account work across all
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
-bakes the same `staging.zk.money` (the repository variable), so a passkey made on staging, on a
+uses the same `staging.zk.money` (the shared deployment policy), so a passkey made on staging, on a
 preview, or on the launch campaign is one credential everywhere under that zone; production bakes
-its exact alias `wallet.zk.money`. X sign-in stays bound to the canonical origin. Google
+`auth.zk.money` through the related-origins document. X sign-in stays bound to the canonical origin. Google
 email-claim sign-in uses the bundled Web client ID and requires the exact preview callback URL
 (`https://wallet-pr-<n>.staging.zk.money/auth/google/callback`) to be registered on that OAuth
 client; [Google does not allow wildcard redirect URIs](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#redirect-uri-validation). A
@@ -345,7 +341,7 @@ One-time setup, two halves:
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
    `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
    `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
-   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. Also copy `WEB_WALLET_GOOGLE_CLIENT_ID` under that exact name (no `PREVIEW_` infix); it is the public Google OAuth **Web** client ID. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The RP ID uses the preview host zone. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard; the build also checks that the Google client ID reached the bundle.
+   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. Also copy `WEB_WALLET_GOOGLE_CLIENT_ID` under that exact name (no `PREVIEW_` infix); it is the public Google OAuth **Web** client ID. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The shared preview policy uses `staging.zk.money` as the RP; the host zone does not override it. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard; the build also checks that the Google client ID reached the bundle.
 
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
 all live on Sepolia, and nothing proxies them. The load is small enough for a free tier: the wallet
@@ -413,8 +409,7 @@ without the flag carries none of it. Caveats and how to read a report:
    secret + public L1.
 3. **Aztec version:** v5.1.0 across the repo (the plan to develop on v4.3.0 and flip at release
    completed).
-4. **Web origin:** `wallet.zk.money` (related-origins/AASA asks filed; PRF device-parity testing
-   deferred — software parity runs in CI).
+4. **Web origin:** `wallet.zk.money`, with production passkeys under `auth.zk.money` through the related-origins document. Physical-provider checks are part of the rollout.
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
    source, OPFS-sqlite storage, the MSK cached in the clear in `localStorage` beside the session
    pointers (an accepted risk; see `docs/account/secret-key.md`).
@@ -422,5 +417,10 @@ without the flag carries none of it. Caveats and how to read a report:
 ## External dependencies (tracked in roadmap §3)
 
 oxide: Registry `NameClaimConsumed` event (U6). (The exit-path authwit check (U5) landed —
-withdrawals are live under ClaimFPC sponsorship.) Ops: related-origins/AASA for `wallet.zk.money`
-(U9), X OAuth credentials + `OXIDE_ACCOUNT_X_*` secrets on the staging tier.
+withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the related-origins document at `auth.zk.money` (U9), X OAuth credentials + `OXIDE_ACCOUNT_X_*` secrets on the staging tier.
+
+## Passkey RP policy
+
+`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet and its separately built `bridge.html`: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `local` → `localhost`. Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
+
+The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID`. Production uses its configured `WEB_WALLET_CAMPAIGN_URL=https://launch.zk.money`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers, cached keys and handoff material are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.

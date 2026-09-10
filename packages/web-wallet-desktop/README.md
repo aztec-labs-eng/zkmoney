@@ -31,9 +31,7 @@ Electron here is a packager and process manager only — there is no BrowserWind
    real production origin.
 4. Shuts the server down when Chrome exits.
 
-Because the page origin is the production origin, Chrome's ordinary WebAuthn relying-party check
-passes: passkeys registered under the built bundle's RP ID (`zkmoney-web-wallet.vercel.app` for a
-testnet-tier build — the hosted wallet's RP) are offered by the platform authenticator. Real Chrome
+The page hostname is independent of the passkey RP. Production serves `https://wallet.zk.money` locally and requests `auth.zk.money` credentials using the public related-origins document. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix; local development uses `localhost` for both. Real Chrome
 is required — Electron's own Chromium has no iCloud Keychain / Google Password Manager passkey
 integration. The X-OAuth onboarding callback also works unchanged: account-service's registered
 redirect URI is `<origin>/auth/x/callback`, and that origin resolves to the local server inside the
@@ -65,7 +63,8 @@ VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
   VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/staging-v5.json \
   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
   VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
-  VITE_PASSKEY_RP_ID=zkmoney-web-wallet.vercel.app \
+  VITE_PASSKEY_ENVIRONMENT=staging \
+  DESKTOP_PAGE_HOSTNAME=wallet.staging.zk.money \
   npm run build:web
 
 npm start                                     # dev run (electron .)
@@ -73,20 +72,11 @@ npm test                                      # headless smoke test (server/prox
 npm run dist:mac|dist:win|dist:linux          # installers (signing: see Security notes)
 ```
 
-`scripts/build-web.sh` mirrors `.github/workflows/deploy-web-wallet.yml`: same env keys baked into
-`.env.production`, same build order, same grep guard that the baked values actually reached the
-bundle. Like web-wallet itself, the committed defaults are the local-sandbox values and a
-deployment/packaging pipeline is expected to supply the real tier — for testnet that pipeline must
-also point `config/default.json` at the tier (`hostname` = the passkey RP origin, and drop the
-`/svc/enclave` proxy — a tier wallet dials the manifest's own `enclaveUrl`) before packaging, since
-`default.json` ships inside the app. The desktop deliberately ships without Predicate screening — no
-`VITE_PREDICATE_*` baked, no `/svc/predicate` proxy; oxide's relayer enforces its policy at sweep
-time regardless of sender.
+`scripts/build-web.sh` builds the wallet, validates its page hostname and RP, writes both to `build-meta.json`, and composes `config/default.json` from that metadata. Hosted builds replace the sandbox proxies with `/svc/predicate` pointing to the matching public wallet CDN. Production releases also take the environment's Predicate configuration, as the hosted wallet does. The default environment and hostname are local; a hosted build sets both explicitly.
 
 ## Configuration
 
-`config/default.json` — `hostname` (impersonated origin = passkey RP ID; changing it
-auto-regenerates the TLS cert on next launch), `startPath`, `windowMode` (`app` = chromeless
+`config/default.json` — `hostname` (the page host; changing it regenerates the TLS certificate), `passkeyRpId` (the RP recorded by the bundle), `startPath`, `windowMode` (`app` = chromeless
 window), `proxies` (path prefix → target origin), `spaFallback`, `contentSecurityPolicy` (default
 `null` — production ships no CSP, and a strict one bricks wasm proving), `includeTestTypeFlag`,
 `certificateDays`.
@@ -179,9 +169,7 @@ retryable, and a wallet-side poll timeout strands nothing — a late-approved tr
 ordinary send to the deposit address, which SIPA discovery credits on a later sync. The same
 mechanism is the intended channel for future self-submitted flows (e.g. rollup-exit refunds).
 
-Retargeting (testnet today, `wallet.zk.money` later) is a config + rebundle change: `hostname` +
-enclave proxy target here, the `VITE_*` block via shell env over `config/desktop.env`, re-run
-`build:web`. Keep `hostname` and `VITE_PASSKEY_RP_ID` equal — passkeys fail on any mismatch.
+To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../docs/account/web-passkey-rps.md).
 
 ## Security notes
 
@@ -206,11 +194,9 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
-macos/windows/ubuntu matrix (composing `config/default.json` for the tier — hostname from
-`WEB_WALLET_PASSKEY_RP_ID`, no enclave proxy), and attaches them — plus a `SHA256SUMS` file and
+macos/windows/ubuntu matrix (composing `config/default.json` from the bundle metadata, with page hostname independent of RP and no enclave proxy), and attaches them — plus a `SHA256SUMS` file and
 electron-updater's `latest*.yml` metadata — to a draft GitHub release. Trigger: push a `desktop-v*`
-tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a
-release. **Currently disabled**: it no-ops until the repo variable
+tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release. Stable tags select the `production` GitHub environment; prerelease tags select `staging`. Manual runs select `prod` or `staging`. **Currently disabled**: it no-ops until the repo variable
 `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
 
 **GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
@@ -293,4 +279,3 @@ One maintenance note: the download-verification commands live in two places — 
 - auto-update via electron-updater’s GitHub provider (the releases already attach `latest*.yml`, so
   releases shipped before the updater still count as update targets; viable for macOS once signing
   secrets are configured).
-- `wallet.zk.money` migration once the web wallet itself moves
