@@ -291,7 +291,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       const pseudo: SipaNote = {
         sharedSecretSalt: Fr.fromString(r.messageSecret),
         resweepable: false,
-        intentHash: "0x0",
+        intentHash: NO_NOTE_INTENT,
       }
       await syncOneNote(deps, pseudo, depositImplementation, result, run)
     } catch (err) {
@@ -342,6 +342,9 @@ async function attributeFunding(
   }
 }
 
+/** The intentHash of a record's synthesized note: no note was discovered, so it carries no intent. */
+const NO_NOTE_INTENT = "0x0"
+
 /**
  * The intent a note was minted for. A deposit commits to the recipient, so its hash re-derives here;
  * any other hash is a registration — the only other intent the wallet mints notes to itself for —
@@ -379,12 +382,11 @@ async function syncOneNote(
   const sharedSecretSalt = note.sharedSecretSalt
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
   const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
-  // A recorded address wins (a self-initiated SIPA written at derivation); otherwise the note's
-  // intent decides the implementation and the committed hash.
+  // A recorded address wins (a self-initiated SIPA written at derivation); otherwise the note
+  // decides the committed hash. The intent comes from the record when it holds one, else the note.
   const local = run.localBySalt.get(sharedSecretSalt.toString().toLowerCase())
-  const { intent, intentHash } = local
-    ? { intent: deps.store.get(local)?.intent, intentHash: undefined }
-    : noteIntent(note, recipientCommitment)
+  const fromNote = note.intentHash === NO_NOTE_INTENT ? null : noteIntent(note, recipientCommitment)
+  const intent = (local && deps.store.get(local)?.intent) || fromNote?.intent
   const implementation =
     intent === "registration" ? await run.registrationImplementation() : depositImplementation
   const sipaAddress =
@@ -392,7 +394,7 @@ async function syncOneNote(
     (computeSIPAAddress({
       sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
       implementation,
-      intentHash: intentHash!,
+      intentHash: fromNote!.intentHash,
       recoveryAddress,
       rollupVersion: BigInt(tuple.rollupVersion),
       resweepable: note.resweepable,
@@ -422,6 +424,7 @@ async function syncOneNote(
     if (!existing.messageSecret) backfill.messageSecret = fallback.messageSecret
     if (!existing.recipientHash) backfill.recipientHash = fallback.recipientHash
     if (!existing.recoveryAddress) backfill.recoveryAddress = fallback.recoveryAddress
+    if (intent && !existing.intent) backfill.intent = intent
     if (Object.keys(backfill).length > 0) {
       await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })
     }

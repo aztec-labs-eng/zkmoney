@@ -578,6 +578,29 @@ describe("syncSipaDeposits self-initiated records", () => {
     expect(store.records.get(SIPA_A)).toBeUndefined()
   })
 
+  it("takes a pinned record's missing intent from its note: registration pricing, and backfills it", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_C, {
+      phase: "broadcast",
+      messageSecret: SECRET_C.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+      recipientHash: "0xset",
+      recoveryAddress: "0xset",
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_C, `0x${"77".repeat(32)}`)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    await syncSipaDeposits(deps)
+
+    expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
+      deps.publicClient,
+      expect.objectContaining({ sipa: SIPA_C, implementation: REGISTRATION_IMPLEMENTATION }),
+    )
+    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration" })
+  })
+
   it("prices a registration note's funding probe off the registration implementation", async () => {
     const { deps } = makeDeps()
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A, `0x${"77".repeat(32)}`)])
