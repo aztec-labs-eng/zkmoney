@@ -119,13 +119,16 @@ Two consequences for `accounts/staging/oidc.tf`:
 
 ## Infra CI
 
-`deployment/` is the only root CI plans/applies. Two workflows split on the credential boundary —
-`ci-infra.yml` (review time: `check` and `plan`, `pull_request` only) and `deploy-infra.yml`
-(`apply`, on push/dispatch, never reachable from a PR). Every job invokes
-`scripts/deployctl infra plan|deploy --target staging|prod`, which passes the tier to
-`tf-plan.sh` / `tf-apply.sh`. Both hard-code `iac/deployment` and derive the partial backend config
-and `-var environment` from that one argument, so the tier is the only variable anywhere in the
-path. Neither `ci-infra.yml` job takes an input: reaching the workflow is the gate.
+CI plans two roots and applies one. `deployment/` is the applied root; `launch-campaign/` is
+planned at review time only, and stays operator-applied. Two workflows split on the credential
+boundary — `ci-infra.yml` (review time: `check` and the two `plan` jobs, `pull_request` only) and
+`deploy-infra.yml` (`apply` of `deployment/`, on push/dispatch, never reachable from a PR). Every
+job invokes `scripts/deployctl infra plan|deploy --target staging|prod [--root <root>]`, which
+passes the tier and root to `tf-plan.sh` / `tf-apply.sh`. `tf-apply.sh` hard-codes
+`iac/deployment`; `tf-plan.sh` takes the root and derives its state key the same way
+`iac/scripts/tf.sh` does. Both derive the partial backend config and `-var environment` from the
+tier, so tier and root are the only variables anywhere in the path. Neither `ci-infra.yml` job
+takes an input: reaching the workflow is the gate.
 `detect-domains.mjs` carries one `iac` flag. `.github/scripts/tf-check.sh` format-checks all of
 `iac/` recursively and validates five roots, including the campaign and all account roots.
 
@@ -133,10 +136,15 @@ path. Neither `ci-infra.yml` job takes an input: reaching the workflow is the ga
   `deployment`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`.
   No AWS credentials, no OIDC, no environment — the only job here that
   runs with nothing in the loop, and prod's only PR-time coverage besides the staging plan.
-- **`plan`** — the joint root as staging. Assumes `github-actions-plan-staging` (read-only)
-  via plain `pull_request` with no environment gate, because its trust accepts subject
-  `repo:<repo>:pull_request` — an `environment:` would replace that subject and break the assume.
-  Posts an upserted plan comment.
+- **`plan`** — two jobs, both as staging, both read-only and both with no environment gate: their
+  trust accepts subject `repo:<repo>:pull_request`, and an `environment:` would replace that
+  subject and break the assume. `plan-staging-app` covers the joint root under
+  `github-actions-plan-staging`; `plan-staging-campaign` covers `launch-campaign/` under
+  `launch-campaign-ci-plan-staging`. That root hashes two Lambda ZIPs, so `tf-plan.sh` creates
+  empty placeholders for whichever are missing (`campaign-lambda-placeholders.sh`, shared with
+  `check`) rather than installing the workspace to build them: those functions `ignore_changes`
+  on the zip attrs, so no plan reports their code. Each job posts its own upserted plan comment,
+  keyed by a per-root marker.
 - **`apply`** — each job names its `environment:` literally: `staging` for the staging app,
   `production` for the prod app. Staging applies on a merge to `next`; the prod app is
   `workflow_dispatch`-only and additionally verifies the dispatched ref is `main`'s current HEAD
@@ -158,7 +166,7 @@ Split on whether a pull request can assume them.
 | --- | --- | --- | --- | --- |
 | `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud` |
 | `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
-| `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | reserved for a `launch-campaign/` PR plan job |
+| `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
 | `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
 | `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
 

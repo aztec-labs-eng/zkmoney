@@ -14,7 +14,7 @@ variable "aws_region" {
   default     = null
 
   validation {
-    condition     = var.aws_region == null || var.environment == "dev" || startswith(var.aws_region, "us-")
+    condition     = var.aws_region == null ? true : var.environment == "dev" || startswith(var.aws_region, "us-")
     error_message = "aws_region must be a US region for staging and prod: their campaign database holds user emails and IPs, which must reside in the US."
   }
 }
@@ -79,7 +79,7 @@ variable "preview_domain" {
   default     = null
 
   validation {
-    condition     = var.preview_domain == null || var.preview_domain == "" || startswith(var.preview_domain, "*.")
+    condition     = var.preview_domain == null ? true : var.preview_domain == "" || startswith(var.preview_domain, "*.")
     error_message = "preview_domain must be null, empty, or a wildcard beginning *."
   }
 }
@@ -134,7 +134,7 @@ variable "database_connection_mode" {
   default     = null
 
   validation {
-    condition     = var.database_connection_mode == null || contains(["direct", "rds-proxy-iam"], var.database_connection_mode)
+    condition     = var.database_connection_mode == null ? true : contains(["direct", "rds-proxy-iam"], var.database_connection_mode)
     error_message = "database_connection_mode must be \"direct\" or \"rds-proxy-iam\"."
   }
 
