@@ -30,6 +30,13 @@ export function useWithdrawals(): WithdrawalsState {
     if (!hydrated) return
     reportWithdrawFunnel(records, webStorage)
   }, [records, hydrated])
+  // A `submitting` row left by a closed tab never advances on its own; fail it once storage is read.
+  useEffect(() => {
+    if (!hydrated) return
+    store.failInterruptedSubmissions().catch((err) => {
+      console.warn("[useWithdrawals] could not fail interrupted submissions:", err)
+    })
+  }, [hydrated, store])
 
   useEffect(() => {
     if (!obsidionWallet) return

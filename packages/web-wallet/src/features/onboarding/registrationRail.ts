@@ -138,7 +138,7 @@ export async function sponsoredRailPending(
 const RECHECK_INTERVAL_MS = 12_000
 
 /**
- * {@link sponsoredRailPending} for the route gate: false until the reads answer, then re-asked
+ * {@link sponsoredRailPending} for the route gate: held until the reads answer, then re-asked
  * while pending so the held screen opens on its own. A message the rollup has yet to import is
  * waited on through the node rather than re-scanned from L1.
  */
@@ -146,7 +146,7 @@ export function useSponsoredRailPending(): boolean {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState(true)
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !contractService) return
     let timer: ReturnType<typeof setTimeout> | undefined

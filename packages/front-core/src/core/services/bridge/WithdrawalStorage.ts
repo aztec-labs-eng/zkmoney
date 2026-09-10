@@ -91,6 +91,9 @@ function mergeWithdrawalRecords(
   }
 }
 
+/** Longest a pre-mine `submitting` row may sit before it counts as interrupted; proving takes minutes. */
+export const WITHDRAWAL_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
+
 export class WithdrawalStorage {
   private static instance: WithdrawalStorage | null = null
   private store: RecordStorage<WithdrawalRecord>
@@ -159,6 +162,32 @@ export class WithdrawalStorage {
     const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
     this.indexAddIfPresent(stored)
     return stored
+  }
+
+  /**
+   * Fail `submitting` rows older than `maxAgeMs`. Proving and signing live only in the tab that
+   * started them, so a pre-mine row that old was interrupted before its burn was sent. Returns the
+   * rows failed.
+   */
+  async failInterruptedSubmissions(
+    now: number = Date.now(),
+    maxAgeMs: number = WITHDRAWAL_SUBMIT_TIMEOUT_MS,
+  ): Promise<WithdrawalRecord[]> {
+    await this.load()
+    const failed: WithdrawalRecord[] = []
+    for (const record of this.store.list()) {
+      if (record.phase !== "submitting" || record.l2TxHash) continue
+      if (now - record.startTime < maxAgeMs) continue
+      failed.push(
+        await this.patch(record.localId, {
+          phase: "failed",
+          error:
+            "This withdrawal was interrupted before it finished. The amount is still in your balance.",
+          reorgEpoch: record.reorgEpoch,
+        }),
+      )
+    }
+    return failed
   }
 
   /**

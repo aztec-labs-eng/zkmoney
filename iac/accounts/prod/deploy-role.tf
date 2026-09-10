@@ -1,6 +1,6 @@
 # The prod admin role: every credentialed prod job — terraform apply (deploy-infra.yml's
-# apply-prod-app), the one-button tier deploy (deploy-new-version.yml), and the web-wallet
-# publish (deploy-web-wallet.yml). The `production` environment's required reviewers are the
+# apply-prod-app), the one-button tier deploy (deploy-new-version.yml), the web-wallet
+# publish (deploy-web-wallet.yml), and the campaign's deploys. The `production` environment's required reviewers are the
 # human gate, which is what lets one admin role cover them all.
 #
 # GitHub stamps the production-environment OIDC subject only after required-reviewer approval — a
@@ -29,7 +29,10 @@ module "deploy_oidc" {
   role_name = "github-actions-admin-prod"
   repo      = var.github_repo
 
-  allowed_refs = ["environment:production"]
+  # The campaign's canonical deploys run in their own environment — its variables are the campaign
+  # front end's build inputs — but under this same identity, one admin role per tier. Its
+  # required reviewers are the gate for both.
+  allowed_refs = ["environment:production", "environment:launch-campaign-production"]
 
   create_oidc_provider       = false
   existing_oidc_provider_arn = local.oidc_provider_arn

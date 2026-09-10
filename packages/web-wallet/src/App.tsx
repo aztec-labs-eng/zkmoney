@@ -273,7 +273,8 @@ export function NameGate() {
   const identity = loadWalletIdentity()
   const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return <NameRequiredScreen />
-  if (registrationPending) return <NameRequiredScreen pending />
+  // Demo mode never creates the wallet services needed to check registration.
+  if (registrationPending && !isDemoMode()) return <NameRequiredScreen pending />
   return <Outlet />
 }
 

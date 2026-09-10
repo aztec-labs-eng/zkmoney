@@ -193,7 +193,8 @@ function demoHelp(): string {
   ].join("\n")
 }
 
-export async function seedDemo(scenario: DemoScenario): Promise<void> {
+/** Seeds the scenario; false when this origin holds a real wallet and was left untouched. */
+export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   const config = getConfig()
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
@@ -205,7 +206,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
         "Booting the real app.",
     )
     disableDemoMode()
-    return
+    return false
   }
 
   const now = Date.now()
@@ -215,7 +216,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
   resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
-  if (scenario === "onboarding") return
+  if (scenario === "onboarding") return true
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
   await seedIdentity(config.rpId)
@@ -239,4 +240,5 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,
     )
   }
+  return true
 }
