@@ -6,9 +6,9 @@
  * The message id is the only thing that crosses, and it is an identifier, not content.
  *
  * Proving happens HERE, in this page, not in the service worker. The worker cannot prove — it has
- * no `Worker` at all — and MV3 terminates one long before a tree finishes, so relaying a
+ * no `Worker` at all — and MV3 terminates one long before the leaves finish, so relaying a
  * multi-minute proof through it loses the reply. This page is cross-origin isolated by the
- * manifest's COEP/COOP keys and lives as long as its tab, which is what a tree needs. The worker is
+ * manifest's COEP/COOP keys and lives as long as its tab, which is what proving needs. The worker is
  * asked only which bytes the signature covers, which is a DKIM question and its to answer.
  *
  * It is a button rather than something the page starts on load: it downloads a 64 MiB CRS and then
@@ -148,11 +148,15 @@ async function prove(id: string, status: HTMLElement): Promise<InvoiceProof> {
 /**
  * What the leaves settle, said as what it is.
  *
- * The claim carries the LARGEST figure the sweep found, not the payable total: choosing among the
- * figures is `invoice_escrow::score`, and that is a stub. So this reports a complete set and its
- * maximum, which is what the leaves actually establish, and says the choice is unproven. The two
- * coincide on most invoices, which is exactly why calling the maximum "the total" would go
- * unnoticed until an invoice where they differ.
+ * The claim carries the LARGEST figure the sweep found, not the payable total. Choosing among the
+ * figures is `invoice_escrow::score::pick`, which is real — but it runs inside the escrow's private
+ * function, and this page proves leaves and nothing else. So landing the scorer did not make a
+ * proven total available here and would not: what would is running the deposit, which needs a
+ * witness nothing builds yet.
+ *
+ * So this reports a complete set and its maximum, which is what the leaves actually establish, and
+ * says the choice is unproven. The two coincide on most invoices, which is exactly why calling the
+ * maximum "the total" would go unnoticed until an invoice where they differ.
  */
 function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): void {
   const currency = verdict.amount?.currency ?? "GBP"
