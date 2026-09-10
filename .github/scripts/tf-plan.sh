@@ -1,29 +1,48 @@
 #!/usr/bin/env bash
-# Plan iac/deployment for one tier, render the plan as markdown into the step summary, and upsert
+# Plan one iac root for one tier, render the plan as markdown into the step summary, and upsert
 # it as a PR comment — then exit with the plan's own status. The comment has to be posted even
 # when the plan errored, which is why this does not `set -e`.
 #
-# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <staging|prod> <pr-number>
+# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <deployment|launch-campaign> <staging|prod> <pr-number>
 
 set -uo pipefail
 
-ENV="${1:?environment required}"
-PR="${2:?pr number required}"
+ROOT="${1:?root required}"
+ENV="${2:?environment required}"
+PR="${3:?pr number required}"
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 : "${GITHUB_STEP_SUMMARY:?GITHUB_STEP_SUMMARY not set — run inside GitHub Actions}"
 
+# State keys predate the roots being planned together, so each keeps its own (same mapping as
+# iac/scripts/tf.sh, which operators run).
+case "${ROOT}" in
+  deployment) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
+  launch-campaign) KEY="iac/envs/${ENV}/launch-campaign/terraform.tfstate" ;;
+  *) echo "unknown root: ${ROOT} (deployment|launch-campaign)" >&2; exit 1 ;;
+esac
+
+# The campaign root hashes the Lambda ZIPs at plan time. Those functions ignore_changes on the zip
+# attrs, so the bundles need only exist — a plan never reports their code either way, and building
+# them here would add the whole workspace install to every iac pull request.
+if [ "${ROOT}" = launch-campaign ]; then
+  # shellcheck source=.github/scripts/campaign-lambda-placeholders.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/campaign-lambda-placeholders.sh"
+  campaign_lambda_placeholders
+fi
+
 # The marker is what makes the comment an upsert: a re-plan edits its own comment instead of
-# stacking a new one on every push.
-MARKER="<!-- iac-plan:iac/deployment -->"
+# stacking a new one on every push. One marker per root, so the two comments never overwrite
+# each other.
+MARKER="<!-- iac-plan:iac/${ROOT} -->"
 
-cd iac/deployment
+cd "iac/${ROOT}" || exit 1
 
-# The backend is partial; each tier keeps its pre-consolidation state path.
+# Every root's backend is partial; the bucket is per-account and the key per root.
 terraform init \
   -input=false \
   -backend-config="bucket=obsidion-tfstate-${ENV}" \
-  -backend-config="key=iac/envs/${ENV}/app/terraform.tfstate" &&
+  -backend-config="key=${KEY}" &&
   terraform validate || exit 1
 
 status=0
@@ -34,7 +53,7 @@ outcome=success
 [ "${status}" -eq 0 ] || outcome=failure
 
 {
-  echo "### Terraform plan — \`iac/deployment\` (${ENV}) — ${outcome}"
+  echo "### Terraform plan — \`iac/${ROOT}\` (${ENV}) — ${outcome}"
   echo ""
   if [ -f tfplan ]; then
     terraform show -json tfplan > plan.json

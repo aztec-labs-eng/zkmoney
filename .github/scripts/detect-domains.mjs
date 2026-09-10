@@ -197,6 +197,8 @@ export function computeFlags(rawFiles) {
       all ||
       any(
         "packages/backend/",
+        "packages/web-wallet/",
+        ".github/workflows/ci-postgres.yml",
         "packages/config-client/",
         "packages/core/src/constants/",
         "packages/front-core/src/oxide/",

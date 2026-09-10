@@ -3,6 +3,7 @@ import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
+import { metricsEnvironment } from "../posthog/environment.js"
 import { ipKey } from "./events.js"
 
 /** Free-text fields are size-capped, not shape-validated: the client sends whatever the error was. */
@@ -36,14 +37,17 @@ const globalLimiter = rateLimit({
   message: { error: "Ingest at capacity" },
 })
 
-export function createErrorReportsRouter(pool: Pool): Router {
+export function createErrorReportsRouter(pool: Pool, environment = metricsEnvironment()): Router {
   const router = Router()
 
   router.post("/", globalLimiter, reportsLimiter, async (req, res) => {
     const parsed = ErrorReportSchema.safeParse(req.body)
     if (!parsed.success) {
       // Never log the body — reports carry free text; issue paths only.
-      console.warn("[error-reports] invalid body:", parsed.error.issues.map((i) => i.path.join(".")).join(","))
+      console.warn(
+        "[error-reports] invalid body:",
+        parsed.error.issues.map((i) => i.path.join(".")).join(","),
+      )
       res.status(400).json({ error: "invalid report" })
       return
     }
@@ -51,8 +55,8 @@ export function createErrorReportsRouter(pool: Pool): Router {
     const userAgent = req.headers["user-agent"]?.slice(0, 256) ?? null
     try {
       await pool.query(
-        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, user_agent, report_environment)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
           title,
           message,
@@ -62,6 +66,7 @@ export function createErrorReportsRouter(pool: Pool): Router {
           platform ?? null,
           app_version ?? null,
           userAgent,
+          environment,
         ],
       )
       res.status(204).end()

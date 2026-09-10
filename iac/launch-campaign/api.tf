@@ -149,6 +149,13 @@ resource "aws_lambda_function" "api" {
     }
   }
 
+  # deploy-launch-campaign.yml's update-function-code owns the code; Terraform owns the rest.
+  # Ignoring the zip attrs means applies never regress to a stale zip — the first apply still
+  # ships the built one. Same split as iac/modules/lib/lambda-function.
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
+  }
+
   depends_on = [aws_cloudwatch_log_group.api_lambda]
 }
 
@@ -224,7 +231,12 @@ resource "aws_lambda_permission" "api_gateway" {
 # Custom domain the Vercel rewrite targets; certificate and alias record live in the account root's
 # zone (dns.tf). -var api_domain overrides the per-env default; an empty string disables it.
 locals {
-  default_api_domains = { dev = "api.launch.dev.zk.money", staging = "api.launch.staging.zk.money" }
+  # Prod is the same name without the environment segment: its zone is the zk.money apex.
+  default_api_domains = {
+    dev     = "api.launch.dev.zk.money"
+    staging = "api.launch.staging.zk.money"
+    prod    = "api.launch.zk.money"
+  }
 
   api_domain = var.api_domain == "" ? null : (
     var.api_domain != null ? var.api_domain : lookup(local.default_api_domains, var.environment, null)

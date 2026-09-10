@@ -104,10 +104,12 @@ export function ClaimToL1Modal({
   const [emailError, setEmailError] = useState<string>()
   const [zkProof, setZkProof] = useState<PaylinkL1Proof>()
   const planned = useRef(false)
+  // Editing the form cancels email verification, but an unchanged destination can retain its plan.
+  const planningAttempt = useRef(0)
   const [swapLeg, setSwapLeg] = useState<{
     leg: SwapLeg
     quote: SwapCommit
-    state: WithdrawalQuoteState
+    display: WithdrawalQuoteState
   }>()
   const isEmail = link.flavor === "email"
   const valid = isAddress(recipient)
@@ -120,6 +122,7 @@ export function ClaimToL1Modal({
   useEffect(() => {
     emailAbort.current?.abort()
     attempt.current++
+    planningAttempt.current++
     verifying.current = false
     planned.current = false
     setSwapLeg(undefined)
@@ -128,6 +131,7 @@ export function ClaimToL1Modal({
     setEmailError(undefined)
     return () => {
       attempt.current++
+      planningAttempt.current++
       emailAbort.current?.abort()
     }
   }, [recipient, receiveAsset, link.fragment, config.network, config.nodeUrl, config.l1ChainId])
@@ -186,8 +190,8 @@ export function ClaimToL1Modal({
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.
-  const shownQuote = swapLeg?.state ?? quote
-  const swapMinimumAtomic = swapFloorAtomic(shownQuote)
+  const displayQuote = swapLeg?.display ?? quote
+  const swapMinimumAtomic = swapFloorAtomic(displayQuote)
   const belowSwapFloor =
     !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
   const swapCommit =
@@ -203,15 +207,15 @@ export function ClaimToL1Modal({
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor) return
     planned.current = true
-    const owned = attempt.current
+    const owned = planningAttempt.current
     const commit = swapCommit
-    const state = quote
     planSwap(getAddress(recipient), receiveAsset, commit)
       .then((leg) => {
-        if (attempt.current === owned && leg) setSwapLeg({ leg, quote: commit, state })
+        if (planningAttempt.current === owned && leg)
+          setSwapLeg({ leg, quote: commit, display: quote })
       })
       .catch((e) => {
-        if (attempt.current === owned)
+        if (planningAttempt.current === owned)
           setEmailError(e instanceof Error ? e.message : "Swap unavailable")
       })
   }, [
@@ -339,7 +343,7 @@ export function ClaimToL1Modal({
   const gross = link.amount ? usdFigure(link.amount) : undefined
   // The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the direct route pays
   // the processor tip alone.
-  const fee = withdrawalFeeDisplay(receiveAsset, shownQuote)
+  const fee = withdrawalFeeDisplay(receiveAsset, displayQuote)
   const needsEmailProof = isEmail && !zkProof
   let confirmTitle = gross ? `Confirm and claim ${gross}` : "Confirm and claim"
   if (!ready || !amountAtomic) confirmTitle = "Connecting…"
@@ -354,7 +358,7 @@ export function ClaimToL1Modal({
           <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
         </div>
       ) : (
-        <WithdrawalEstimate receiveAsset={receiveAsset} state={shownQuote} />
+        <WithdrawalEstimate receiveAsset={receiveAsset} state={displayQuote} />
       )}
       {link.memo && (
         <div className="ww-deposit__fact">
