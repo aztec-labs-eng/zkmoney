@@ -63,15 +63,16 @@ export function NewLinkScreen() {
   const link = useRef<PaymentLink | null>(null)
 
   useEffect(() => fireEvent("paylink_create_opened"), [])
-  useProvingOutcome(phase === "working", "paylink-create", stage)
+  const outcome = useProvingOutcome("paylink-create")
 
   // Also the exit for a create that never signs (an already-authorized session). Nothing to show
   // until the link exists, so an early signing-end just leaves the flow on screen.
   const handOff = useCallback(() => {
     if (handedOff.current || !link.current) return
     handedOff.current = true
+    outcome.finish()
     navigate("/activity", { replace: true, state: { openPaylink: link.current.url } })
-  }, [navigate])
+  }, [navigate, outcome])
 
   useEffect(() => {
     if (phase !== "working") return
@@ -127,6 +128,7 @@ export function NewLinkScreen() {
   const create = async () => {
     fireEvent("paylink_create_submitted", { email_locked: emailLocked })
     if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
+    outcome.start("building")
     setPhase("working")
     setStage("building")
     setSigning(false)
@@ -144,6 +146,7 @@ export function NewLinkScreen() {
         amount,
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          outcome.updateStage(s)
           setStage(s)
           progress.stage(s)
         },
@@ -157,15 +160,18 @@ export function NewLinkScreen() {
           voucher: voucher === true,
         },
       )
+      outcome.finish()
       progress.done(created.txHash)
       link.current ??= created
       handOff()
     } catch (e) {
       if (cancelled.current) {
+        outcome.cancel()
         progress.fail("Cancelled")
         setPhase("confirm")
         return
       }
+      outcome.finish()
       progress.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
       if (handedOff.current) return

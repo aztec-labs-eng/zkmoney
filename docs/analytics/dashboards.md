@@ -126,7 +126,7 @@ streams out of the denominator.
 
 | Panel                     | Insight                                                                                                                                                                                                                                     | Events                         |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Proving health            | Funnel-adjacent trends: `proving_cancelled`, `proving_abandoned`, `retry_clicked` by `flow` and by `stage` — filter `stage = proving` for true mid-prove exits vs building/submitting/sign-in; success baseline from `tx_timing` (`status`) | proving outcomes + `tx_timing` |
+| Proving health            | Funnel-adjacent trends: `proving_cancelled`, `proving_abandoned`, `retry_clicked` by `flow` and by `stage` — use `stage` for the coarse flow phase, which can include signing; success baseline from `tx_timing` (`status`) | proving outcomes + `tx_timing` |
 | Tx phase durations        | Trends, percentiles of `sync_ms` / `simulation_ms` / `enclave_ms` / `user_witgen_ms` / `kernel_witgen_ms` / `proving_ms` by `flow`                                                                                                          | `tx_timing`                    |
 | Error rate by FailureCode | Trends, breakdown by `code`                                                                                                                                                                                                                 | `action_failed`                |
 | Screening blocks          | Trends by `flow`                                                                                                                                                                                                                            | `screening_blocked`            |
@@ -155,6 +155,8 @@ streams out of the denominator.
 | Proving success/failure, duration, cancel, try-again | Proving health + Tx phase durations                                                                                                                                  |
 | Error/empty-state impressions                        | **Not instrumented** — error _rates_ come from `action_failed` by FailureCode; state-impression counting would need new events (open in ULT-719)                     |
 | Device / breakpoint split                            | Viewport split                                                                                                                                                       |
+
+Proving outcomes cover an attempt while its initiating screen owns it. `proving_cancelled` records an accepted user cancellation or an in-app exit before handoff or completion; `proving_abandoned` records page teardown during that interval. Normal handoffs to background proving and successful or failed completion emit neither. These events do not confirm that a proof or on-chain transaction was cancelled. The `proving` stage also covers signing in sponsored flows, so it is not a precise proof-execution boundary. Builds before ULT-857 can count normal handoffs as cancellations; use `app_version` to separate those builds when comparing rates.
 
 ## Postgres k=5 views (precision path)
 

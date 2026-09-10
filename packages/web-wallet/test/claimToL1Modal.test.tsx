@@ -3,10 +3,16 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "../src/features/paylink/types"
 
+import { fireEvent } from "../src/lib/analytics"
+import { provingProgress } from "@obsidion/proving-progress"
+
+vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
+
 const m = vi.hoisted(() => ({
   verify: vi.fn(),
   confirm: vi.fn(),
   close: vi.fn(),
+  handOff: vi.fn(),
   error: vi.fn(),
   config: { network: "sandbox" },
   screening: { cleared: true, screener: {} },
@@ -50,7 +56,6 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   WithdrawalEstimate: () => null,
 }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
-vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: () => {} }))
 vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => {} }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
@@ -70,7 +75,7 @@ function render() {
         link={link}
         ready
         onClose={m.close}
-        onHandOff={() => {}}
+        onHandOff={m.handOff}
         onConfirm={m.confirm}
       />,
     ),
@@ -98,6 +103,8 @@ async function review() {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
+  m.close.mockReset()
+  m.handOff.mockReset()
   m.screening.cleared = true
   m.config.network = "sandbox"
   m.verify.mockResolvedValue(proof)
@@ -209,4 +216,27 @@ describe("email withdrawal modal", () => {
     expect(m.verify).not.toHaveBeenCalled()
     expect(m.confirm).toHaveBeenCalledTimes(1)
   })
+
+  it.each([true, false])(
+    "does not report cancellation on a normal claim exit (signing: %s)",
+    async (signing) => {
+      let settle!: () => void
+      m.confirm.mockImplementation((_choice, onStage) => {
+        onStage("proving")
+        return new Promise<void>((resolve) => {
+          settle = resolve
+        })
+      })
+      m.close.mockImplementation(() => root.render(null))
+      m.handOff.mockImplementation(() => root.render(null))
+      link.flavor = "direct"
+      await review()
+      await click("Confirm Withdrawal")
+      if (signing) await act(async () => provingProgress.emitSigningEnd())
+      await act(async () => settle())
+      expect(container.textContent).toBe("")
+      expect(signing ? m.handOff : m.close).toHaveBeenCalledTimes(1)
+      expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+    },
+  )
 })

@@ -1,14 +1,15 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fireEvent } from "../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
 
-const navigate = vi.fn()
-vi.mock("react-router-dom", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react-router-dom")>()),
-  useNavigate: () => navigate,
-}))
+let location: ReturnType<typeof useLocation>
+function LocationProbe() {
+  location = useLocation()
+  return null
+}
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useBalance: () => ({
@@ -105,8 +106,12 @@ describe("NewLinkScreen", () => {
     )
     await act(async () => {
       root.render(
-        <MemoryRouter>
-          <NewLinkScreen />
+        <MemoryRouter initialEntries={["/create"]}>
+          <LocationProbe />
+          <Routes>
+            <Route path="/create" element={<NewLinkScreen />} />
+            <Route path="/activity" element={<div>Activity</div>} />
+          </Routes>
         </MemoryRouter>,
       )
     })
@@ -150,19 +155,20 @@ describe("NewLinkScreen", () => {
     await act(async () => button("Create paylink")?.click())
     expect(trackCreateProgress).toHaveBeenCalledWith(expect.stringContaining("paylink"))
     expect(progress.stage.mock.calls.map(([s]) => s)).toEqual(["building", "proving"])
-    expect(navigate).not.toHaveBeenCalled()
+    expect(location.pathname).toBe("/create")
 
     await act(async () => provingProgress.emitSigningStart())
     expect(container.textContent).toContain("Confirm with passkey")
     await act(async () => provingProgress.emitSigningEnd())
-    expect(navigate).toHaveBeenCalledWith("/activity", {
-      replace: true,
-      state: { openPaylink: link.url },
-    })
+    expect(location.pathname).toBe("/activity")
+    expect(location.state).toEqual({ openPaylink: link.url })
+    expect(container.textContent).toBe("Activity")
+    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
 
     await act(async () => resolveCreate({ ...link, txHash: "0xcreate" }))
     expect(progress.done).toHaveBeenCalledWith("0xcreate")
-    expect(navigate).toHaveBeenCalledOnce()
+    expect(location.pathname).toBe("/activity")
+    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
 
   it.each([true, false])(
@@ -186,10 +192,10 @@ describe("NewLinkScreen", () => {
     await act(async () => button("Create paylink")?.click())
     await act(async () => new Promise((r) => setTimeout(r)))
     expect(progress.done).toHaveBeenCalledWith("0xcreate")
-    expect(navigate).toHaveBeenCalledWith("/activity", {
-      replace: true,
-      state: { openPaylink: link.url },
-    })
+    expect(location.pathname).toBe("/activity")
+    expect(location.state).toEqual({ openPaylink: link.url })
+    expect(container.textContent).toBe("Activity")
+    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
 
   it("a cancelled passkey keeps the review, even with the link already prepared", async () => {
@@ -206,7 +212,7 @@ describe("NewLinkScreen", () => {
     await act(async () => button("Create paylink")?.click())
     await act(async () => provingProgress.emitSigningStart())
     await act(async () => provingProgress.emitSigningEnd(undefined, true))
-    expect(navigate).not.toHaveBeenCalled()
+    expect(location.pathname).toBe("/create")
 
     await act(async () => rejectCreate(new Error("NotAllowedError")))
     expect(progress.fail).toHaveBeenCalledWith("NotAllowedError")
@@ -220,7 +226,47 @@ describe("NewLinkScreen", () => {
     await act(async () => button("Create paylink")?.click())
     expect(progress.fail).toHaveBeenCalledWith("boom")
     expect(showReportableError).toHaveBeenCalled()
-    expect(navigate).not.toHaveBeenCalled()
+    expect(location.pathname).toBe("/create")
     expect(button("Create paylink")).toBeDefined()
+  })
+
+  it("does not report cancellation when an unsigned create completes and navigates away", async () => {
+    let resolveCreate!: (value: unknown) => void
+    createSponsoredLink.mockImplementation((_deps, _amount, onStage, opts) => {
+      onStage("proving")
+      opts.onLink?.(link)
+      return new Promise((resolve) => {
+        resolveCreate = resolve
+      }) as never
+    })
+    await reachCreate()
+    await act(async () => button("Create paylink")?.click())
+    await act(async () => resolveCreate({ ...link, txHash: "0xcreate" }))
+    expect(progress.done).toHaveBeenCalledWith("0xcreate")
+    expect(location.pathname).toBe("/activity")
+    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
+
+  it("reports an accepted Cancel once while returning to confirmation", async () => {
+    let continueCreate!: () => void
+    createSponsoredLink.mockImplementation(async (_deps, _amount, onStage) => {
+      onStage("building")
+      await new Promise<void>((resolve) => {
+        continueCreate = resolve
+      })
+      onStage("proving")
+      return { ...link, txHash: "0xcreate" }
+    })
+    await reachCreate()
+    await act(async () => button("Create paylink")?.click())
+    expect(button("Cancel")?.disabled).toBe(false)
+    await act(async () => button("Cancel")?.click())
+    await act(async () => continueCreate())
+    expect(progress.fail).toHaveBeenCalledWith("Cancelled")
+    expect(button("Create paylink")).toBeDefined()
+    await act(async () => root.render(null))
+    expect(
+      vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "proving_cancelled"),
+    ).toEqual([["proving_cancelled", { flow: "paylink-create", stage: "building" }]])
   })
 })

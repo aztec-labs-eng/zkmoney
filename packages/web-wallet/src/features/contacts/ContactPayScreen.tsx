@@ -101,7 +101,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
   }, [])
 
-  useProvingOutcome(phase === "working" && mode === "send", "send", stage)
+  const outcome = useProvingOutcome("send")
 
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -127,9 +127,10 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const handOff = useCallback(() => {
     if (handedOff.current) return
     handedOff.current = true
+    outcome.finish()
     openNotificationsPanel()
     finish()
-  }, [finish])
+  }, [finish, outcome])
 
   useEffect(() => {
     if (phase !== "working" || !isSend) return
@@ -159,6 +160,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   const submit = async () => {
     if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
+    if (isSend) outcome.start("resolving")
     setPhase("working")
     setStage("resolving")
     setBeat("preparing")
@@ -201,10 +203,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
             },
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          outcome.updateStage(s)
           setStage(s)
           progress?.stage(s)
         },
       )
+      outcome.finish()
       // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
       // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
       if (result.txHash) {
@@ -233,10 +237,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       else setPhase("sent")
     } catch (e) {
       if (cancelled.current) {
+        outcome.cancel()
         progress?.fail("Cancelled")
         setPhase("confirm")
         return
       }
+      outcome.finish()
       progress?.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
