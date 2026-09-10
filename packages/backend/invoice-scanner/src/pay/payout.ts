@@ -108,7 +108,7 @@ export interface ExternalAccountRequest {
     street_line_2?: string
     city: string
     state?: string
-    postal_code: string
+    postal_code?: string
     country: string
   }
 }
@@ -254,7 +254,7 @@ function externalAccountFor(payout: PayoutDetails, rail: PayoutRail): ExternalAc
       ...(payout.address.streetLine2 ? { street_line_2: payout.address.streetLine2 } : {}),
       city: payout.address.city,
       ...(payout.address.state ? { state: payout.address.state } : {}),
-      postal_code: payout.address.postalCode,
+      ...(payout.address.postalCode ? { postal_code: payout.address.postalCode } : {}),
       country: payout.address.country,
     },
   }

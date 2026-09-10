@@ -117,7 +117,20 @@ describe("the payee a document names", () => {
       "Total €5.00",
       "IBAN: DE89 3704 0044 0532 0130 00",
     ].join("\n")
-    expect(findPayee(text)).toEqual({ name: "Jane Example", at: "letterhead" })
+    expect(findPayee(text)).toEqual({
+      name: "Jane Example",
+      at: "letterhead",
+      address: { streetLine1: "18 Quay Road", city: "Bristol" },
+    })
+  })
+
+  it("reads a street and town on one line with no postcode", () => {
+    const text = ["Harbour Freight Ltd", "4 Wharf House, Quay Road,Bristol", "T: 0117"].join("\n")
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "4 Wharf House",
+      streetLine2: "Quay Road",
+      city: "Bristol",
+    })
   })
 
   it("carries no address when nothing under the name reads as one", () => {
