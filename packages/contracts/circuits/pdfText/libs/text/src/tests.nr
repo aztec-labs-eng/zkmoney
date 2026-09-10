@@ -623,6 +623,22 @@ mod figures {
         );
     }
 
+    /// Two shows with no move between them continue one word; a move between them, however
+    /// small, parts two.
+    #[test]
+    fn a_show_after_a_show_continues_the_word_and_a_move_parts_it() {
+        let _ = show_figures(
+            content("BT /F1 12 Tf (To) Tj (tal) Tj 0 0 Td (due) Tj ET"),
+            no_fonts(),
+            witness(
+                "Total due".as_bytes(),
+                [H_NONE, H_NONE, H_TJ, H_TJ, H_NONE, H_TJ, H_NONE],
+                [0],
+                0,
+            ),
+        );
+    }
+
     /// A string that ends in its own space collects no second one, and nothing goes before the
     /// first glyph on the page however many operators precede it.
     #[test]

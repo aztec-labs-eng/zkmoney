@@ -12,12 +12,15 @@
 //!
 //! # Word separation without a pen
 //!
-//! A space goes before the first glyph a show operator draws, and before the first glyph after a
-//! kern wider than `KERN_SPACE` inside a `TJ` array. That keeps a label beside its value,
+//! A space goes before the first glyph drawn after the pen was moved: after a positioning operator
+//! (`Td`, `TD`, `Tm`, `T*`, `BT`, and `'` and `"`, which move before they draw), and after a kern
+//! wider than `KERN_SPACE` inside a `TJ` array. That keeps a label beside its value,
 //! `(Account number) Tj ... (93950476) Tj`, and keeps the cells of a table row apart when each is
-//! its own operator. Two spaces never run together, none goes before the first glyph on the page,
-//! and none goes inside a figure a producer split across two strings (`splits_a_figure`). There
-//! are no newlines: the classifier reads a label across a space and a line break alike.
+//! placed by its own move. A show operator that follows another with no move between continues the
+//! word, as the pen would read it: `(Total) Tj (due) Tj` is "Totaldue". Two spaces never run
+//! together, none goes before the first glyph on the page, and none goes inside a figure a
+//! producer split across two strings (`splits_a_figure`). There are no newlines: the classifier
+//! reads a label across a space and a line break alike.
 //!
 //! A kern narrower than `KERN_SPACE` is letter spacing and draws nothing, so `[(W)-80(e)-20(l)]TJ`
 //! is "Wel" and `[(Total)-400(due)]TJ` is "Total due".
@@ -49,9 +52,9 @@ use crate::font::{decode, find_font, FontTable, MAX_FONTS};
 use crate::scan::{
     alone, DIGIT, H_NONE, H_QUOTE, H_TJ, hex_byte, literal_byte, M_ARR, M_DICT, M_HEX, M_IMG_EI,
     M_IMG_ID, M_LIT, M_NAME, M_NUM, M_OP, M_OUT, M_SKIP_DICT, M_SKIP_OUT, name_of, NAME_BYTE,
-    NUM_BYTE, OP_BI, OP_BYTE, OP_DQUOTE, OP_MAX_LEN, OP_OVERLONG, OP_QUOTE, OP_START, OP_TF,
-    OP_TJ_LOWER, OP_TJ_UPPER, op_cap, PageText, PageWitness, splits_a_figure, StringToken, T_ARR,
-    T_NONE, T_OTHER, T_STR, take_code,
+    NUM_BYTE, OP_BI, OP_BT, OP_BYTE, OP_DQUOTE, OP_MAX_LEN, OP_OVERLONG, OP_QUOTE, OP_START,
+    OP_TD_LOWER, OP_TD_UPPER, OP_TF, OP_TJ_LOWER, OP_TJ_UPPER, OP_TM, OP_TSTAR, op_cap, PageText,
+    PageWitness, splits_a_figure, StringToken, T_ARR, T_NONE, T_OTHER, T_STR, take_code,
 };
 use crate::{CONTENT_MAX_LEN, MAX_CODES, MAX_RUNS, TEXT_MAX_LEN};
 
@@ -61,9 +64,9 @@ use crate::{CONTENT_MAX_LEN, MAX_CODES, MAX_RUNS, TEXT_MAX_LEN};
 pub global KERN_SPACE: u32 = 200;
 
 /// Content bytes one leaf owns: whole 31-byte packs, so the content chain closes. Measured at
-/// 248, 496 and 744 (`crate::CONTENT_MAX_LEN`); twelve packs is the widest leaf under the 1.8M
-/// browser wall with the body leaf's sweeps at their body size.
-pub global WINDOW_BYTES: u32 = 372;
+/// 248, 496, 744 and 992 (`crate::CONTENT_MAX_LEN`); thirty-two packs is the widest leaf under
+/// the 1.8M browser wall with the sweeps sized to the text it draws.
+pub global WINDOW_BYTES: u32 = 992;
 
 /// Bytes a leaf reads around its window: one behind, two ahead.
 pub global LEAF_BACK: u32 = 1;
@@ -471,10 +474,12 @@ fn open_hex(mut s: Fig, ret: u8) -> Fig {
 }
 
 /// Start a drawn run. A dictionary's strings are never drawn, which is what keeps `<</MCID 0>>`
-/// from painting its own contents onto the page.
+/// from painting its own contents onto the page. A run `'` or `"` will draw opens a line, so the
+/// gap is owed before its first glyph rather than after it.
 fn open_run(mut s: Fig) -> Fig {
     s.c.drawing = (s.c.hint != H_NONE) & (s.c.ret != M_DICT);
     if s.c.drawing {
+        s.c.sep = s.c.sep | (s.c.hint == H_QUOTE);
         s.c.code_have = false;
         s.c.code_hi = 0;
     }
@@ -546,8 +551,8 @@ fn take_digit(mut s: Fig, c: u8) -> Fig {
 }
 
 /// Close a number. A wide negative one owes a word gap. Only a kern between two strings of a drawn
-/// array can reach a glyph before an operator does, and every operator owes the gap anyway, so the
-/// number's context is not tested.
+/// array can reach a glyph before an operator does, and a show operator's own operands are behind
+/// it, so the number's context is not tested.
 fn close_number(mut s: Fig) -> Fig {
     if s.c.num_neg & (s.c.num_int > KERN_SPACE) {
         s.c.sep = true;
@@ -556,8 +561,9 @@ fn close_number(mut s: Fig) -> Fig {
     s
 }
 
-/// Close an operator token and apply it. Only `Tf` and `BI` do anything; the show operators are
-/// recomputed against the run's hint, which is what makes the hint forced rather than chosen.
+/// Close an operator token and apply it. `Tf` selects, `BI` opens an image, a positioning operator
+/// owes a gap; the show operators are recomputed against the run's hint, which is what makes the
+/// hint forced rather than chosen.
 fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> Fig {
     let op = if s.c.acc_len <= OP_MAX_LEN {
         s.c.acc
@@ -598,7 +604,15 @@ fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> 
         s.c.mode = M_IMG_ID;
     }
 
-    s.c.sep = true;
+    // `'` and `"` open a line whether or not they had a string to draw; one that drew owed its gap
+    // at `open_run`.
+    let moves = (op == OP_TD_LOWER)
+        | (op == OP_TD_UPPER)
+        | (op == OP_TM)
+        | (op == OP_TSTAR)
+        | (op == OP_BT)
+        | (is_q & (s.c.hint == H_NONE));
+    s.c.sep = s.c.sep | moves;
     s.c.last_name = 0;
     s.c.last_tok = T_NONE;
     s.c.shown = 0;

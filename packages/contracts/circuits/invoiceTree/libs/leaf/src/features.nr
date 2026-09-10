@@ -24,7 +24,7 @@
 //! count, so it belongs there.
 
 use crate::sweep::{is_digit, is_space, lower_byte};
-use invoice_claim::{boundary::LEAF_WINDOW, candidate::LABEL_BIAS};
+use invoice_claim::candidate::LABEL_BIAS;
 
 /// Longest label the window scan matches, in bytes ("total amount payable").
 global LABEL_MAX_LEN: u32 = 20;
@@ -152,8 +152,9 @@ fn emphasised_at(win: [u8; LABEL_SPAN], p: u32) -> bool {
 ///
 /// `offset` is at least `HALO_BACK`, which is wider than `LABEL_SPAN`, so the window is inside the
 /// leaf's bytes and the subtraction cannot wrap. Off the front of the BODY the back halo is zero,
-/// which is what the reference's `back_at` returns there.
-pub fn local(b: [u8; LEAF_WINDOW], offset: u32) -> (u8, bool) {
+/// which is what the reference's `back_at` returns there. Generic over the window width so a page
+/// leaf's text window reads through the same extraction as a body chunk.
+pub fn local<let N: u32>(b: [u8; N], offset: u32) -> (u8, bool) {
     let mut win: [u8; LABEL_SPAN] = [0; LABEL_SPAN];
     for k in 0..LABEL_SPAN {
         win[k] = lower_byte(b[offset - LABEL_SPAN + k]);

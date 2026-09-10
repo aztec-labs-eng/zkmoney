@@ -76,9 +76,22 @@ pub fn could_label(prev: u8, c0: u8, c1: u8, c2: u8) -> bool {
 pub fn scan<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
     window: [u8; N],
 ) -> DestState {
+    scan_upto::<N, OWN_START, OWN_END, PROBES>(window, OWN_END)
+}
+
+/// `scan` over an owned range that ends at `own_end`, a runtime bound at most `OWN_END`.
+///
+/// A page leaf owns as much drawn text as its window drew, which no compile-time bound says; a
+/// label starting past `own_end` is the next leaf's. At a constant `own_end` the bound folds and
+/// this is `scan` to the gate.
+pub fn scan_upto<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
+    window: [u8; N],
+    own_end: u32,
+) -> DestState {
+    assert(own_end <= OWN_END, "owned range ends past the window's bound");
     // Safety: nothing downstream trusts this list. The count, the ordering and the per-entry check
     // below constrain it to be exactly the offsets `could_label` admits.
-    let probed = unsafe { probe_hint::<N, OWN_START, OWN_END, PROBES>(window) };
+    let probed = unsafe { probe_hint::<N, OWN_START, OWN_END, PROBES>(window, own_end) };
     let probes = probed.storage();
     let m = probed.len();
 
@@ -89,8 +102,9 @@ pub fn scan<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
     let mut cursor: u32 = 0;
 
     for i in 0..N {
-        // Comptime, so a leaf pays nothing per byte for owning only its own chunk.
-        let could = (i >= OWN_START) & (i < OWN_END) & could_label(prev, c0, c1, c2);
+        // The comptime bounds cost nothing per byte; the runtime one folds where it is constant.
+        let could =
+            (i >= OWN_START) & (i < OWN_END) & (i < own_end) & could_label(prev, c0, c1, c2);
         cursor += could as u32;
 
         prev = c0;
@@ -120,6 +134,7 @@ pub fn scan<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
         }
         let named = (start >= OWN_START)
             & (start < OWN_END)
+            & (start < own_end)
             & could_label(back(window, start), reach[0], reach[1], reach[2]);
         assert(!live | named, "a listed offset does not start a payout label");
 
@@ -131,11 +146,13 @@ pub fn scan<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
 
 unconstrained fn probe_hint<let N: u32, let OWN_START: u32, let OWN_END: u32, let PROBES: u32>(
     window: [u8; N],
+    own_end: u32,
 ) -> BoundedVec<u32, PROBES> {
     let mut out: BoundedVec<u32, PROBES> = BoundedVec::new();
     for i in 0..N {
         let could = (i >= OWN_START)
             & (i < OWN_END)
+            & (i < own_end)
             & could_label(back(window, i), at(window, i), at(window, i + 1), at(window, i + 2));
         if could & (out.len() < PROBES) {
             out.push(i);
