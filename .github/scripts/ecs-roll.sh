@@ -7,6 +7,11 @@
 # A service that declares a migration entry (packages/backend/images.json) has it applied against
 # the newly registered revision before the service is updated onto it.
 #
+# CONFIG_VERSION (env, optional) pins the config-profile version the new tasks resolve, covering
+# the window before the promote moves `current` onto it. A profile follower's pin is rewritten on
+# every roll — set from CONFIG_VERSION, dropped when it is unset — so a roll carrying no version
+# cannot inherit a stale pin from the revision it copies.
+#
 # Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry]
 
 set -euo pipefail
@@ -43,15 +48,39 @@ fi
 
 echo "Rolling ${SERVICE} (${KIND}) → ${NEW_IMAGE}"
 
+TD_JSON=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --query taskDefinition)
+
+has_env() {
+  jq -e --arg n "$1" '.containerDefinitions[0].environment // [] | any(.name == $n)' \
+    <<<"${TD_JSON}" >/dev/null
+}
+
+# CONFIG_PROFILE_URL is what marks a profile follower; nothing else reads the pin, so touching
+# another service's environment would only churn its task definitions.
+PIN="" FOLLOWS_PROFILE=""
+if has_env CONFIG_PROFILE_URL; then
+  FOLLOWS_PROFILE=1
+  PIN="${CONFIG_VERSION:-}"
+  if [ -n "${PIN}" ]; then
+    echo "Pinning ${SERVICE} to config profile version ${PIN}"
+  elif has_env CONFIG_VERSION; then
+    echo "Dropping ${SERVICE}'s config profile pin — it follows current again"
+  fi
+fi
+
 # The del() list is the server-managed fields register-task-definition rejects.
-NEW_DEF=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --query taskDefinition \
-  | jq --arg image "${NEW_IMAGE}" '
+NEW_DEF=$(jq --arg image "${NEW_IMAGE}" --arg pin "${PIN}" --arg follows "${FOLLOWS_PROFILE}" '
       .containerDefinitions[0].image = $image
+      | (if $follows == "" then . else
+          .containerDefinitions[0].environment =
+            ((.containerDefinitions[0].environment // [] | map(select(.name != "CONFIG_VERSION")))
+             + (if $pin == "" then [] else [{name: "CONFIG_VERSION", value: $pin}] end))
+        end)
       | del(
           .taskDefinitionArn, .revision, .status, .requiresAttributes,
           .compatibilities, .registeredAt, .registeredBy, .enableFaultInjection
         )
-    ')
+    ' <<<"${TD_JSON}")
 
 # A real temp file, not file:///dev/stdin — AWS CLI v2 rejects piped stdin through
 # the file:// URI with "Invalid JSON received" even for valid JSON.
