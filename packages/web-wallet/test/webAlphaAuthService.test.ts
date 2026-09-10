@@ -118,12 +118,12 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(ceremony.creates[0]!.hints).toEqual(["security-key"])
   })
 
-  it("phone: a picked route changes nothing — its own passkey is the only route it has", async () => {
+  it("phone: a picked route changes nothing — a phone's own two classes are fixed", async () => {
     const { service, ceremony } = phone()
     service.useLaptopRoute(["security-key"])
     const result = await service.createPasskey("@alice")
-    expect(ceremony.creates[0]!.hints).toBeUndefined()
-    expect(ceremony.creates[0]!.authenticatorAttachment).toBe("platform")
+    expect(ceremony.creates[0]!.hints).toEqual(["client-device", "security-key"])
+    expect(ceremony.creates[0]!.authenticatorAttachment).toBeUndefined()
     expect(result.prfSlot).toBe("second")
   })
 
@@ -133,8 +133,9 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(result.secretKey.toString()).toBe(msk(ceremony.prfFor(result.credentialId, "second")))
     expect(result.prfSlot).toBe("second")
     const request = ceremony.creates[0]!
-    expect(request.authenticatorAttachment).toBe("platform")
-    expect(request.hints).toBeUndefined()
+    // No class demanded, so the sheet may offer a security key alongside the phone's own passkey.
+    expect(request.authenticatorAttachment).toBeUndefined()
+    expect(request.hints).toEqual(["client-device", "security-key"])
   })
 
   it("laptop: a passkey answered locally is refused before any further prompt", async () => {

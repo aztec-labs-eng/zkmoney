@@ -177,6 +177,13 @@ describe("decodePrfSlot", () => {
       expect(decodePrfSlot({ first: bytes(n), second: bytes(n) }, "second")).toBeUndefined()
     }
   })
+
+  it("treats an explicit null as an absent slot, which is what a key with no PRF returns", () => {
+    // The shape iOS reports for a fingerprint key: the slot is present and empty.
+    expect(decodePrfSlot({ first: null, second: null }, "first")).toBeUndefined()
+    expect(decodePrfSlot({ first: null }, "first")).toBeUndefined()
+    expect(decodePrfSlot({ first: null, second: bytes(32) }, "second")).toHaveLength(32)
+  })
 })
 
 describe("BrowserPasskeyCeremony create", () => {
@@ -192,7 +199,11 @@ describe("BrowserPasskeyCeremony create", () => {
   })
 
   /** A credential whose response carries the extras a case needs (transports, or none). */
-  async function stubCreate(response: Record<string, unknown> = {}) {
+  async function stubCreate(
+    response: Record<string, unknown> = {},
+    request: Record<string, unknown> = {},
+    getClientExtensionResults: () => Record<string, unknown> = () => ({}),
+  ) {
     const { p256 } = await import("@noble/curves/p256")
     const raw = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
     const spkiHeader = hexToBytes("3059301306072a8648ce3d020106082a8648ce3d030107034200")
@@ -206,7 +217,7 @@ describe("BrowserPasskeyCeremony create", () => {
     create.mockResolvedValue({
       id: "cred-1",
       authenticatorAttachment: "cross-platform",
-      getClientExtensionResults: () => ({}),
+      getClientExtensionResults,
       response: {
         getPublicKeyAlgorithm: () => -7,
         getPublicKey: () => spki.buffer,
@@ -220,6 +231,7 @@ describe("BrowserPasskeyCeremony create", () => {
       userName: "@alice",
       prfFirstSalt: new Uint8Array(32),
       prfSecondSalt: new Uint8Array(32),
+      ...request,
     })
   }
 
@@ -228,6 +240,30 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
     expect(result.backupEligible).toBe(true)
     expect(result.authenticatorAttachment).toBe("cross-platform")
+  })
+
+  it("passes the hints and the attachment filter through to the browser as given", async () => {
+    // The driver decides these; this is the only place that proves what the browser receives.
+    await stubCreate({}, { hints: ["client-device", "security-key"] })
+    const sent = create.mock.calls.at(-1)![0].publicKey
+    expect(sent.hints).toEqual(["client-device", "security-key"])
+    expect(sent.authenticatorSelection.authenticatorAttachment).toBeUndefined()
+
+    await stubCreate({}, { authenticatorAttachment: "cross-platform", hints: ["hybrid"] })
+    const laptop = create.mock.calls.at(-1)![0].publicKey
+    expect(laptop.hints).toEqual(["hybrid"])
+    expect(laptop.authenticatorSelection.authenticatorAttachment).toBe("cross-platform")
+
+    await stubCreate()
+    const bare = create.mock.calls.at(-1)![0].publicKey
+    expect(bare.hints).toBeUndefined()
+    expect(bare.authenticatorSelection.authenticatorAttachment).toBeUndefined()
+  })
+
+  it("reads a key that answered with an empty slot as having answered with nothing", async () => {
+    const result = await stubCreate({}, {}, () => ({ prf: { results: { first: null } } }))
+    expect(result.prfFirst).toBeUndefined()
+    expect(result.prfSecond).toBeUndefined()
   })
 
   it("reports the transports the browser lists", async () => {

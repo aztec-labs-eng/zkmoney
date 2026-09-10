@@ -14,9 +14,11 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
   // about reaching a phone is no longer at hand, and both routes are open on every laptop.
   PhoneRequiredError: { title: "Use your phone or a security key", retry: true },
-  LocalPasskeyRequiredError: { title: "Use this phone's own passkey", retry: true },
+  LocalPasskeyRequiredError: { title: "Use this phone or a security key", retry: true },
+  SecurityKeyRequiredError: { title: "Keep using the same security key", retry: true },
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
   NoPrfError: { title: "Try a different passkey manager", retry: true },
+  SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
   UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
   PhoneUnreachableError: { title: "This browser can't reach your phone", retry: true },
