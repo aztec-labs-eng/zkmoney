@@ -292,6 +292,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     proverSubsidy: optionalString(entry.proverSubsidy),
     plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
     l2Broadcaster: optionalString(entry.l2Broadcaster),
+    updateMetadataSIPAImplementation: optionalString(entry.updateMetadataSIPAImplementation),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(entry.frozenDepositRefundVerifier),
     unprocessedDepositRefundVerifier: optionalString(entry.unprocessedDepositRefundVerifier),
