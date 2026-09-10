@@ -253,8 +253,8 @@ const DEMO_PAYLINK = "https://zk.money/link#demo"
 
 /**
  * The creator "Sent via paylink" rows, one per state the detail modal's recovery gate separates: a
- * link still in its grace window (offers Cancel link), an email link past its window (offers
- * Reclaim funds), and a claimed and a refunded row that offer neither. The settled two carry no
+ * link still in its grace window (offers Cancel link), an email and a direct link past their
+ * windows (offer Reclaim funds), and a claimed and a refunded row that offer neither. The settled two carry no
  * `paylink`: `markCreateRowClaimed` / `markCreateRowRefunded` scrub it as they set the flag. Their
  * status pill reads `paylinkStatusFor`, which never looks at the URL.
  */
@@ -293,6 +293,18 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       fromClaimable: 0,
       untilClaimable: sec(now - 10 * DAY),
       refundableUntil: sec(now - 10 * DAY),
+    },
+    {
+      ...base,
+      flavor: "direct",
+      token: daiToken(20),
+      timestamp: now - 30 * DAY,
+      txHash: hash("6b"),
+      payToEmailSecret: `0x${"75".repeat(32)}`,
+      taggingSecret: `0x${"85".repeat(32)}`,
+      fromClaimable: 0,
+      untilClaimable: sec(now - 2 * DAY),
+      refundableUntil: sec(now - 2 * DAY),
     },
     {
       ...base,
@@ -351,6 +363,16 @@ export function demoTransactions(now: number): Transaction[] {
       txHash: "",
       queueId: "demo-send-proving",
     },
+    // A pre-submit row a closed tab left behind: `failInterruptedSends` fails it on the next load.
+    {
+      action: "send",
+      token: daiToken(27),
+      to: cleo,
+      timestamp: now - 2 * HOUR,
+      status: "pending",
+      txHash: "",
+      queueId: "demo-send-interrupted",
+    },
     {
       action: "send",
       token: daiToken(42),
@@ -383,9 +405,10 @@ export function demoTransactions(now: number): Transaction[] {
       token: daiToken(8),
       to: ada,
       timestamp: now - 3 * DAY,
-      // Mobile-only state — see the pending row above.
+      // The send path stores the thrown message verbatim; this is aztec.js's receipt wait giving up
+      // on a transaction the sequencer dropped after it was broadcast.
       status: "failed",
-      error: "Transaction dropped by the sequencer",
+      error: `Transaction ${hash("44")} was dropped. Reason: unknown`,
       txHash: hash("44"),
     },
     {
@@ -458,6 +481,15 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       amount: "75",
       phase: "submitting",
       startTime: now - 40_000,
+    },
+    // Left behind by a closed tab: `failInterruptedSubmissions` fails it on the first hydration.
+    {
+      ...base,
+      localId: "wdraw_demo_9",
+      recipient: l1Recipient("dd"),
+      amount: "33",
+      phase: "submitting",
+      startTime: now - 2 * HOUR,
     },
     {
       ...base,

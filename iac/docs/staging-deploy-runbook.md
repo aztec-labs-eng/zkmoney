@@ -3,7 +3,7 @@
 Staging is **production-shape, on testnet** — ECS/Fargate, ALB, RDS, EventBridge,
 SQS, KMS, Lambdas, all on `eu-west-2`. If staging works, prod works.
 
-This runbook covers the steps **after** `deploy-backend-staging` has run
+This runbook covers the steps **after** `Deploy zkMoney Backend` has run
 successfully — i.e. the per-service images are built and pushed to ECR, but the
 rest of the stack isn't standing yet. For the bring-up that precedes this point
 (Steps 0–4), see the recap below; the detailed work starts at **Step 5**.
@@ -26,13 +26,13 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `Deploy zkMoney Backend` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
 
 `DATABASE_URL` is still `REPLACE` at this point — that's expected.
-`validate-secrets.sh` (the pre-roll gate inside `deploy-backend-staging`)
+`validate-secrets.sh` (the pre-roll gate inside `Deploy zkMoney Backend`)
 allow-lists it as "deferred"; it gets populated in Step 5b.
 
 ---
@@ -115,9 +115,9 @@ aws ecs wait services-stable --region eu-west-2 \
 
 ---
 
-## Step 6 — Deploy contracts (`Deploy new version`)
+## Step 6 — Deploy contracts (`Deploy zkMoney Version`)
 
-Contracts deploy through the one-button lane: dispatch **Deploy new version** with
+Contracts deploy through the one-button lane: dispatch **Deploy zkMoney Version** with
 `target: staging` (optionally `skip_infra`/`skip_backend` for a contracts-focused run), or run
 `scripts/deployctl contracts deploy --target staging [--slot <version>] [--dry-run]` from a
 workstation.
@@ -238,7 +238,7 @@ manifest; the domainOwner signs from the tier's KMS key.
 
 ### AS-1 — Build the image
 
-Dispatch `deploy-backend-staging` with `services: account-service`; note the
+Dispatch `Deploy zkMoney Backend` with `services: account-service`; note the
 8-char `<sha>` from the run summary. On a brand-new service the roll step skips
 with a warning (no ECS service yet) — still a green run.
 
@@ -431,7 +431,7 @@ Same incremental-add shape as account-service. `rds-bootstrap.sh` writes
 `POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_STAGING_API_KEY` (see
 step 3c). Steps mirror AS-1 → AS-8:
 
-1. **Build the image** — dispatch `deploy-backend-staging` with
+1. **Build the image** — dispatch `Deploy zkMoney Backend` with
    `services: zkmoney-api`; the roll step skips green (no service yet). Note the
    8-char `<sha>`.
 2. **Apply** — `-var 'zkmoney_api_image_tag=<sha>'`

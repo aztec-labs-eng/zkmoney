@@ -157,7 +157,14 @@ export function TxDetailModal({
   const outgoing = row.amount.trim().startsWith("-")
   const pending = row.status === "pending"
   const type = outgoing ? "Send" : "Receive"
-  const title = row.paylink ? row.counterparty : pending ? type : outgoing ? "Sent" : "Received"
+  // Only a settled transfer reads as done ("Sent" / "Received"); a pending or failed one keeps the action's name.
+  const title = row.paylink
+    ? row.counterparty
+    : row.status === "success"
+    ? outgoing
+      ? "Sent"
+      : "Received"
+    : type
   const avatarName = row.contact?.name ?? row.counterparty
   // The counterparty's chat is where all of that user's transactions live.
   const contactPath = row.contact ? `/contacts/${encodeURIComponent(row.contact.id)}` : null
@@ -258,6 +265,7 @@ export function TxDetailModal({
           <hr className="ww-divider" />
           <ConfirmationSheetDetailRow label="Amount" value={amountFace} />
           <ConfirmationSheetDetailRow label="Status" value={status} />
+          {row.error && <ConfirmationSheetDetailRow label="Reason" value={row.error} />}
           <ConfirmationSheetDetailRow
             label="Link expiry"
             value={expiryLabel(row.paylinkRow?.untilClaimable, nowSec)}
@@ -275,6 +283,7 @@ export function TxDetailModal({
           )}
           <hr className="ww-divider" />
           <ConfirmationSheetDetailRow label="Status" value={status} />
+          {row.error && <ConfirmationSheetDetailRow label="Reason" value={row.error} />}
         </div>
       )}
 

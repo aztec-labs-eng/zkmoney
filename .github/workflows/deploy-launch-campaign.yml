@@ -23,6 +23,7 @@ on:
       - "pnpm-workspace.yaml"
       - "package.json"
       - ".github/workflows/deploy-launch-campaign.yml"
+      - ".github/scripts/update-campaign-authorizer.sh"
   workflow_dispatch:
 
 env:
@@ -70,6 +71,7 @@ jobs:
 
       - name: Update Lambda code
         run: |
+          bash .github/scripts/update-campaign-authorizer.sh staging "$PKG_DIR/dist-lambda/api-lambda.zip"
           aws lambda update-function-code --function-name launch-campaign-api-staging \
             --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
           aws lambda update-function-code --function-name launch-campaign-push-worker-staging \

@@ -235,6 +235,12 @@ describe("BrowserPasskeyCeremony create", () => {
     })
   }
 
+  it("offers ES256 and nothing else, so no authenticator can mint a key the wallet refuses", async () => {
+    await stubCreate()
+    const sent = create.mock.calls.at(-1)![0].publicKey
+    expect(sent.pubKeyCredParams).toEqual([{ type: "public-key", alg: -7 }])
+  })
+
   it("reads the manager id and the backup flag from the authenticator data", async () => {
     const result = await stubCreate()
     expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")

@@ -29,7 +29,8 @@
     "ui:capture": "node scripts/ui-capture/capture.mjs",
     "test:ui-capture": "node --test --test-concurrency=1 scripts/ui-capture/test/*.test.mjs",
     "test:contacts-layout": "node --test --test-concurrency=1 test/browser/contactsGeometry.browser.mjs",
-    "test:qr": "vitest run --config vitest.qr.config.ts"
+    "test:qr": "vitest run --config vitest.qr.config.ts",
+    "test:reports": "vitest run --config vitest.reports.config.ts"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",
@@ -62,6 +63,7 @@
   "devDependencies": {
     "@aztec/sqlite3mc-wasm": "v5.2.0",
     "@playwright/test": "^1.61.1",
+    "@types/jsdom": "^21.1.7",
     "@types/node": "^18.7.23",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

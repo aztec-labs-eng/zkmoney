@@ -1,6 +1,6 @@
 # Builds the web wallet and publishes dist/ to the tier's S3+CloudFront host
 # (iac/modules/backend-tier/modules/web-wallet) via the deployctl publish script. Fanned out like
-# `Deploy new version`'s web path: the Noir compile runs credential-free on the aztec pool and the
+# `Deploy zkMoney Version`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
 # A merge to next that touches the wallet's own sources publishes STAGING automatically — the
@@ -55,9 +55,10 @@ permissions:
   id-token: write
   contents: read
 
-# Shares the tier-wide deploy mutex: a wallet publish must never race an `all deploy --web`.
+# Web-layer mutex shared with deploy-new-version's publish job: a wallet publish must never race
+# an `all deploy --web`. Backend rolls hold their own group, so a merge here never queues on one.
 concurrency:
-  group: deploy-${{ github.event_name == 'push' && 'staging' || inputs.target }}
+  group: deploy-web-${{ github.event_name == 'push' && 'staging' || inputs.target }}
   cancel-in-progress: false
 
 jobs:
@@ -259,21 +260,18 @@ jobs:
 
       - name: Assert baked config reached the bundle
         env:
-          S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
-          S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          V_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           V_CAMPAIGN: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
         run: |
-          cd packages/web-wallet
-          check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
-          check "$S_NODE" "node URL"
-          check "$S_L1" "L1 RPC URL"
-          [ -z "$V_HASH" ] || check "$V_HASH" "Predicate verification hash"
+          .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
           # The bridge page is its own file, so its origin is asserted there, normalised as the
           # page bakes it.
           if [ -n "$V_CAMPAIGN" ]; then
             origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
-            grep -qF "$origin" dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
+            grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
           fi
 
       - uses: aws-actions/configure-aws-credentials@v4

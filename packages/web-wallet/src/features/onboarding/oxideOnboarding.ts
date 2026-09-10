@@ -68,6 +68,34 @@ import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
 import { anchorTiers, requireResolved } from "./recoveryProbes"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
+const NAME_GRANT_KEY = "obsidion.name-grant"
+let nameGrant: string | undefined
+
+export function stashInboundNameGrant(): void {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has("grant")) return
+
+  nameGrant = url.searchParams.get("grant") || undefined
+  try {
+    if (nameGrant) window.sessionStorage.setItem(NAME_GRANT_KEY, nameGrant)
+    else window.sessionStorage.removeItem(NAME_GRANT_KEY)
+  } catch {
+    // The in-memory copy still keeps this page's claim usable when storage is unavailable.
+  }
+
+  url.searchParams.delete("grant")
+  window.history.replaceState(window.history.state, "", url)
+}
+
+export function nameGrantToken(): string | undefined {
+  if (nameGrant) return nameGrant
+  try {
+    return window.sessionStorage.getItem(NAME_GRANT_KEY) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
 export type ClaimStatus = "reserved" | "claimed"
 
 export type EnterResult =
@@ -470,12 +498,12 @@ export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
 ): AccountServiceClient {
-  return new AccountServiceClient(
-    config.accountServiceUrl,
-    config.accountServiceTestMode
+  return new AccountServiceClient(config.accountServiceUrl, {
+    ...(config.accountServiceTestMode
       ? { testMode: true }
-      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) },
-  )
+      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
+    grantToken: nameGrantToken(),
+  })
 }
 
 /**

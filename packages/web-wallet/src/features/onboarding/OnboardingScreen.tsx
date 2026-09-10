@@ -42,6 +42,7 @@ import {
   collectOnboardingKeys,
   adoptHandoff,
   getClaimStatus,
+  nameGrantToken,
   NameTakenError,
   PasskeyMismatchError,
   resolveHandoff,
@@ -145,6 +146,10 @@ export function OnboardingScreen({
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
   const { pathname } = useLocation()
   const [params] = useSearchParams()
+  // A route-bound grant is the authority for a blocklisted name. The open availability probe does
+  // not receive the bearer token, so its expected `blocked` answer must not stop the user before
+  // the authenticated /domain/sign request can validate the grant.
+  const hasRouteGrant = Boolean(routeHandle && nameGrantToken())
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
@@ -232,7 +237,7 @@ export function OnboardingScreen({
       ? {
           signature: "0x00",
           nonce: "1",
-          deadline: String(Math.floor(Date.now() / 1000) + 3600),
+          deadline: String(Math.floor(Date.now() / 1000) + (mock.expired ? -60 : 3600)),
           ...(mock.free
             ? { waiver: { signature: "0x00", nonce: "1", deadline: "9999999999" } }
             : {}),
@@ -248,7 +253,7 @@ export function OnboardingScreen({
           tag: mock.handle,
           nameHash: `0x${"11".repeat(32)}` as Hex,
           l2Address: `0x${"22".repeat(32)}` as Hex,
-          l1ChainId: config.l1ChainId,
+          l1ChainId: mock.wrongChain ? config.l1ChainId + 1 : config.l1ChainId,
           sipaAddress: `0x${"0".repeat(38)}c3`,
           fee: "0",
           beneficiary: `0x${"0".repeat(38)}b5`,
@@ -1502,7 +1507,7 @@ export function OnboardingScreen({
         busy={inviteBusy}
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
-        checkAvailability={step === "invite"}
+        checkAvailability={step === "invite" && !hasRouteGrant}
         resuming={resuming}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}

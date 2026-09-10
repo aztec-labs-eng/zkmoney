@@ -29,6 +29,15 @@ test("account-service sources set backend", () => {
   assert.equal(flags.backend, true)
 })
 
+test("wallet report changes and the Postgres workflow run the report consent suite", () => {
+  for (const file of [
+    "packages/web-wallet/src/errors/shareErrorReport.ts",
+    "packages/web-wallet/test/integration/reportButton.integration.tsx",
+    ".github/workflows/ci-postgres.yml",
+  ])
+    assert.equal(computeFlags([file]).backend, true, file)
+})
+
 test("xmtp-bot and web-bench route to the sandbox job that has the sdk chain", () => {
   // Not ci-unit: both resolve @obsidion/sdk, whose dist needs the contract artifacts only
   // ci-sandbox's build-contracts job produces.

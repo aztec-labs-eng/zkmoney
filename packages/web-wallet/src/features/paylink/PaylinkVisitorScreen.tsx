@@ -17,12 +17,19 @@ import type { PaymentLink } from "./types"
  * which before either. Without a voucher the only way through is signup, so the page opens on it,
  * and the stashed fragment reopens as the claim prompt once that lands.
  *
- * The choice is a chain read, so the amount lands first and the buttons follow. Rendering the
- * signup form in the meantime would either take the choice away or pull a half-typed tag out from
- * under whoever was answering it.
+ * Both choices stay visible while funding is checked; withdrawal enables once the read succeeds
+ * and the signer connects. A failed check offers retry instead of silently selecting signup.
  */
-export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
-  const { uses, deps } = useLinkVoucher(link)
+export function PaylinkVisitorScreen({
+  link,
+  statusSettled = true,
+}: {
+  link: PaymentLink
+  /** The page's status read is over. The voucher read registers the same escrow, and a PXE
+   *  cannot take two registrations of one contract at once; held until the first is done. */
+  statusSettled?: boolean
+}) {
+  const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
@@ -46,7 +53,7 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
         <span className="ww-paylink-summary__label">
           {withdrawal ? "You withdrew" : "Someone sent you"}
         </span>
-        <span className="ww-paylink-summary__amount">${link.amount}</span>
+        {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
         {link.flavor === "email" && link.email && !withdrawal && (
           <span className="ww-paylink-summary__note">Locked to {link.email}</span>
         )}
@@ -83,34 +90,39 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
       <InvitationChrome>
         <div className="ww-invite__content ww-invite__content--landing">
           {summary}
-          {!known ? (
+          {!known && !error && (
             <span style={{ display: "flex", justifyContent: "center", padding: "12px 0" }}>
               <Spinner size={20} />
             </span>
-          ) : (
+          )}
+          <PrimaryGradientButton
+            title="Receive in zk.money"
+            onClick={() => {
+              fireEvent("paylink_visitor_chose", { choice: "account" })
+              setSignup(true)
+            }}
+          />
+          <PrimaryGradientButton
+            title="Withdraw to Ethereum"
+            buttonStyle="dark"
+            isDisabled={!known || !canCashOut || !deps}
+            onClick={() => {
+              fireEvent("paylink_visitor_chose", { choice: "ethereum" })
+              setCashOut(true)
+            }}
+          />
+          {error && (
             <>
-              <PrimaryGradientButton
-                title="Receive in zk.money"
-                onClick={() => {
-                  fireEvent("paylink_visitor_chose", { choice: "account" })
-                  setSignup(true)
-                }}
-              />
-              <PrimaryGradientButton
-                title="Withdraw to Ethereum"
-                buttonStyle="dark"
-                isDisabled={!deps}
-                onClick={() => {
-                  fireEvent("paylink_visitor_chose", { choice: "ethereum" })
-                  setCashOut(true)
-                }}
-              />
-              <p className="ww-invite-modal-foot">
-                Keep it private in a zk.money account, or send it straight to an Ethereum address
-                without signing up.
-              </p>
+              <p role="alert">{error}</p>
+              <PrimaryGradientButton title="Try again" buttonStyle="dark" onClick={retry} />
             </>
           )}
+          {!known && !error && <p role="status">Checking Ethereum withdrawal availability…</p>}
+          {canCashOut && !deps && <p role="status">Connecting to enable withdrawal…</p>}
+          <p className="ww-invite-modal-foot">
+            Keep it private in a zk.money account, or send it straight to an Ethereum address
+            without signing up.
+          </p>
         </div>
         {cashOut && deps && (
           <ClaimToL1Modal
@@ -126,6 +138,9 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
                 link.fragment,
                 choice.recipient,
                 onStage,
+                choice.receiveAsset,
+                choice.quote,
+                choice.zkProof,
               )
             }
           />

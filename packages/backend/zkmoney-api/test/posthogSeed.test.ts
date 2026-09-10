@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
 
 import { isSubset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
-import { DASHBOARDS, KNOWN_EVENTS, KNOWN_PROPS, SEED_TAG } from "../src/posthog/seedSpec.js"
+import {
+  ERROR_REPORT_DASHBOARD,
+  DASHBOARDS,
+  KNOWN_EVENTS,
+  KNOWN_PROPS,
+  SEED_TAG,
+} from "../src/posthog/seedSpec.js"
 
 // ---------- spec integrity ----------
 
@@ -51,6 +57,13 @@ describe("seed spec", () => {
           if (typeof obj.property === "string") props.push(obj.property)
           if (typeof obj.math_property === "string") props.push(obj.math_property)
           if (obj.operator === "exact" && typeof obj.key === "string") props.push(obj.key)
+          if (obj.kind === "HogQLQuery") {
+            for (const [, prop] of String(obj.query).matchAll(
+              /properties\.([a-zA-Z_][a-zA-Z_0-9]*)/g,
+            )) {
+              props.push(prop)
+            }
+          }
           for (const prop of props) {
             expect(KNOWN_PROPS.has(prop), `${insight.name}: ${prop}`).toBe(true)
           }
@@ -262,5 +275,53 @@ describe("isSubset", () => {
     expect(isSubset({ a: [1, 2] }, { a: [1, 2, 3] })).toBe(false)
     expect(isSubset({ a: { b: 1 } }, { a: { b: 1, c: 3 } })).toBe(true)
     expect(isSubset({ a: 1 }, undefined)).toBe(false)
+  })
+})
+
+describe("error report dashboard", () => {
+  it("seeds independently and idempotently in both projects and prints bookmark URLs", async () => {
+    for (const projectId of ["101", "202"]) {
+      const server = fakeServer()
+      const destination = { ...target(server.fetchFn), projectId }
+      const first = await runSeed(destination, { dashboards: [ERROR_REPORT_DASHBOARD] })
+      expect(first.actions.filter((a) => a.kind === "create")).toHaveLength(4)
+      expect(first.dashboardUrls[0]).toMatchObject({ name: "Error reports" })
+      expect(first.dashboardUrls[0].url).toContain(`/project/${projectId}/dashboard/`)
+      const again = await runSeed(destination, { dashboards: [ERROR_REPORT_DASHBOARD] })
+      expect(again.actions.every((a) => a.kind === "unchanged")).toBe(true)
+      expect(again.dashboardUrls).toEqual(first.dashboardUrls)
+      expect(server.calls.every((c) => c.url.includes(`/projects/${projectId}/`))).toBe(true)
+    }
+  })
+  it("plots deduplicated report counts by day", () => {
+    const insight = ERROR_REPORT_DASHBOARD.insights.find(
+      (item) => item.name === "Error reports per day",
+    )!
+    expect(insight.query).toMatchObject({
+      kind: "DataVisualizationNode",
+      display: "ActionsLineGraph",
+      chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
+    })
+    expect((insight.query.source as Json).query).toContain("count(distinct properties.report_id)")
+  })
+  it("applies dashboard filters and avoids counting delivery retries twice", () => {
+    for (const insight of ERROR_REPORT_DASHBOARD.insights) {
+      const source = insight.query.source as Json
+      expect(source.filters).toMatchObject({ dateRange: { date_to: null } })
+      expect(source.query).toContain("and {filters}")
+      expect(source.query).toContain("distinct")
+    }
+    const query = (ERROR_REPORT_DASHBOARD.insights[0].query.source as Json).query as string
+    expect(query).toContain("order by timestamp desc, report_id desc")
+    for (const prop of [
+      "platform",
+      "app_version",
+      "context",
+      "diagnostic_detail",
+      "message",
+      "title",
+    ]) {
+      expect(query).toContain(`properties.${prop}`)
+    }
   })
 })

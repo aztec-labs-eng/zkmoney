@@ -82,20 +82,23 @@ export const requestedAttachment = (posture: DevicePosture): PasskeyAttachment |
 /** The device's own authenticator, as a transport list names it. */
 const LOCAL_TRANSPORT = "internal"
 
+/** Every route a laptop accepts: a phone over QR, or a hardware key on any physical transport. */
+const CROSS_DEVICE_TRANSPORTS: readonly string[] = ["hybrid", ...PHYSICAL_TRANSPORTS]
+
 /**
- * The transports a ceremony may offer for a recorded credential. A laptop drops the device's own:
- * the route rule refuses an answer from it, so offering the copy synced to this computer would put
- * a dead end at the top of the browser's list. Nothing is invented — a list that empties out is
- * dropped, leaving the browser to offer everything as it does for a credential with no record.
+ * The transports a ceremony may offer for a recorded credential. A laptop never offers the device's
+ * own: the route rule refuses an answer from it, so the copy synced to this computer would sit at
+ * the top of the browser's list as a dead end. A record that names nothing else — no transports at
+ * all, or only `internal` — falls back to the cross-device set rather than to nothing, because an
+ * empty list is what lets the browser hand the ceremony to that synced copy anyway.
  */
 export function offerableTransports(
   posture: DevicePosture,
   transports?: readonly string[],
 ): readonly string[] | undefined {
-  if (!transports?.length) return undefined
-  const offered =
-    posture === "laptop" ? transports.filter((t) => t !== LOCAL_TRANSPORT) : transports
-  return offered.length ? offered : undefined
+  if (posture !== "laptop") return transports?.length ? transports : undefined
+  const offered = transports?.filter((t) => t !== LOCAL_TRANSPORT) ?? []
+  return offered.length ? offered : CROSS_DEVICE_TRANSPORTS
 }
 
 /**

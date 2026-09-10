@@ -1,7 +1,8 @@
 name: CI — Infra
 
-# fmt/validate every iac root, then plan iac/deployment as staging — which also PR-proves the code
-# prod applies. Applying is deploy-infra.yml.
+# fmt/validate every iac root, then plan the two planned roots as staging — which also PR-proves
+# the code prod applies. iac/deployment applies in deploy-infra.yml; iac/launch-campaign has no
+# apply job, so its plan is the only credentialed check a change to it gets.
 #
 # `check` is where the account roots get their coverage: it needs no credentials, and reaching it
 # through ci.yml puts them behind the required gate. CI never plans or applies them.
@@ -13,6 +14,7 @@ on:
   workflow_call:
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: { required: true }
+      AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING: { required: true }
 
 env:
   AWS_REGION: eu-west-2
@@ -59,4 +61,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           scripts/deployctl infra plan --target staging
+          --pr "${{ github.event.pull_request.number }}"
+
+  # Same subject constraint as above, so no `environment:` here either. The campaign root's
+  # region is us-east-1; its state bucket stays in eu-west-2, which main.tf pins on the backend.
+  # No workspace install: the root's Lambdas ignore_changes on their zip attrs, so tf-plan.sh
+  # only has to make the two files exist.
+  plan-staging-campaign:
+    name: Plan — Staging Launch Campaign
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING }}
+          aws-region: us-east-1
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          scripts/deployctl infra plan --target staging --root launch-campaign
           --pr "${{ github.event.pull_request.number }}"

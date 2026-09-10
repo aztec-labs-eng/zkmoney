@@ -40,3 +40,5 @@ export {
   paylinkReclaimableNotificationId,
 } from "./PendingPaylinkMigrationService"
 export type { PendingPaylinkMigrationServiceDeps } from "./PendingPaylinkMigrationService"
+export { paylinkIdentity } from "./paylinkIdentity"
+export { trackPaylinkSubmission } from "./trackPaylinkSubmission"

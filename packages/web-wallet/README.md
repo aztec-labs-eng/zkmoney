@@ -148,7 +148,9 @@ Run `pnpm ui:capture --plan scripts/ui-capture/plans/phone.json --preset all` fo
 ## Demo mode
 
 `pnpm dev` then open `http://localhost:5173/?demo=recovery`. The wallet comes up populated — no
-sandbox, no chain, no passkey — so the UI can be walked through and screenshotted anywhere.
+sandbox, no chain, no passkey, no config service — so the UI can be walked through and screenshotted
+anywhere. Demo mode boots from the in-process profile in `src/dev/demoProfile.ts` on sandbox,
+whatever pair the shell holds; only the UI-capture harness supplies its own profile.
 Dev-only: `import.meta.env.DEV` is a build-time literal, so a production build drops every branch
 and the whole `src/dev/` chunk with them (`pnpm build && grep -r seedDemo dist/` finds nothing).
 
@@ -161,9 +163,9 @@ writing fixtures.
 
 | Scenario   | What it shows                                                                                                                                         |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `recovery` | The SIPA recovery exit: every branch of `recoveryReasonFor` (unsweepable, stuck, too-young, both terminal phases, and one record with no note secret) |
+| `recovery` | The SIPA recovery exit: every branch of `recoveryReasonFor` (unsweepable at both ends of the sweep window, stuck, too-young, both terminal phases, and a self-sweep in flight) |
 | `activity` | The full feed: transactions in every status, withdrawals in every phase, incoming/outgoing/link payment requests, and contacts with chat history      |
-| `onboarding` | Identity-free onboarding; combine with the existing `/claim?mock=create`, `claiming`, `deposit`, or `funded` states |
+| `onboarding` | Identity-free onboarding; combine with the existing `/claim?mock=create`, `claiming`, `deposit`, `deposit-wrong-chain`, `deposit-expired`, or `funded` states |
 | `fresh`    | An onboarded but empty wallet                                                                                                                         |
 
 Wallet scenarios seed a claimed identity, an unlocked session and a balance. The onboarding scenario primes local configuration and leaves the identity and injected provider untouched. `recovery` is the
@@ -173,7 +175,7 @@ injected wallet, and the record flips to `recovered` live.
 
 ### How it fits together
 
-`src/dev/demoFlag.ts` is a small module used by the startup gates; heavier fixtures load through a dynamic import in `main.tsx`. Demo mode seeds state before rendering, skips PXE and contract-service startup, leaves the unlock gate open, skips XMTP, and primes the local Oxide tuple. The demo wagmi configuration creates no connectors, so wallet-connector configuration and analytics requests do not run. Fixtures use the application's real store classes.
+`src/dev/demoFlag.ts` is a small module used by the startup gates; heavier fixtures load through a dynamic import in `main.tsx`. Demo mode boots from the fixture profile, seeds state before rendering, skips PXE and contract-service startup, leaves the unlock gate open, skips XMTP, and primes the local Oxide tuple. The demo wagmi configuration creates no connectors, so wallet-connector configuration and analytics requests do not run. Fixtures use the application's real store classes.
 
 To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtures to
 `demoFixtures.ts` (typed as the real record types), and a branch to `seedDemo`. Cover it in
@@ -185,7 +187,7 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 S3 + CloudFront host (`iac/modules/backend-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). **Dispatch-only** — no merge-triggered publishes and no PR
 previews. The wallet ships when an operator dispatches that workflow (wallet-only), dispatches
-`Deploy new version` with `web_wallet: true`, or runs `scripts/deployctl all deploy --web` /
+`Deploy zkMoney Version` with `web_wallet: true`, or runs `scripts/deployctl all deploy --web` /
 `scripts/deployctl web deploy` from a workstation. The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
 the Aztec/Foundry toolchains the statically-imported contract artifacts need).

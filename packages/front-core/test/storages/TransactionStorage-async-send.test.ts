@@ -187,3 +187,53 @@ describe("TransactionStorage — async-send synth-row API", () => {
     })
   })
 })
+
+describe("TransactionStorage — failInterruptedSends", () => {
+  const NOW = 1_700_000_000_000
+  const HOUR = 60 * 60 * 1000
+
+  beforeEach(() => {
+    resetSingletons()
+  })
+
+  it("fails only hashless pending rows older than the timeout", async () => {
+    const { transactions } = setup()
+    const dateNow = vi.spyOn(Date, "now")
+    dateNow.mockReturnValue(NOW - 2 * HOUR)
+    await transactions.addPreSubmitTokenTransaction("stale", "op-stale", sampleToken(), "0xa")
+    dateNow.mockReturnValue(NOW - 60_000)
+    await transactions.addPreSubmitTokenTransaction("fresh", "op-fresh", sampleToken(), "0xb")
+    dateNow.mockReturnValue(NOW - 2 * HOUR)
+    await transactions.addPreSubmitTokenTransaction("mined", "op-mined", sampleToken(), "0xc")
+    await transactions.updateTransaction(
+      (tx) => tx.queueId === "mined",
+      (tx) => {
+        tx.txHash = "0xhash"
+      },
+    )
+    dateNow.mockRestore()
+
+    const failed = await transactions.failInterruptedSends(NOW)
+
+    expect(failed.map((tx) => tx.queueId)).toEqual(["stale"])
+    const byQueue = Object.fromEntries(
+      (await transactions.getTransactions()).map((tx) => [tx.queueId, tx]),
+    )
+    expect(byQueue.stale).toMatchObject({
+      status: "failed",
+      detailedStatus: QueueStatus.FAILED,
+      error: expect.stringMatching(/interrupted/),
+    })
+    expect(byQueue.fresh.status).toBe("pending")
+    expect(byQueue.mined.status).toBe("pending")
+  })
+
+  it("is idempotent", async () => {
+    const { transactions } = setup()
+    vi.spyOn(Date, "now").mockReturnValue(NOW - 2 * HOUR)
+    await transactions.addPreSubmitTokenTransaction("stale", "op", sampleToken(), "0xa")
+    vi.restoreAllMocks()
+    await transactions.failInterruptedSends(NOW)
+    expect(await transactions.failInterruptedSends(NOW)).toEqual([])
+  })
+})

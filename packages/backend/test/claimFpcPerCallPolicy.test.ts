@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import type { Hex, PublicClient } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
@@ -111,6 +112,21 @@ describe("ClaimFPC per-call policy entries", () => {
     // And they form a valid policy: distinct leaves, u128 budgets, one root.
     const policy = await buildClaimFpcPolicy(entries)
     expect(policy.witnesses).toHaveLength(entries.length)
+  })
+
+  it("commits the email exit selector separately from the direct exit", async () => {
+    const inputs = await surface()
+    const entries = await buildClaimFpcPerCallEntries(inputs)
+    const emailClass = (await getContractClassFromArtifact(inputs.artifacts.paylinkEmail)).id
+    const fn = inputs.artifacts.paylinkEmail.functions.find((f) => f.name === "claim_to_l1")!
+    const selector = (
+      await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters)
+    ).toField()
+    const exit = entries.find(
+      (e) => e.kind === KIND_BY_CLASS && e.target.equals(emailClass) && e.selector.equals(selector),
+    )
+    expect(exit).toBeDefined()
+    expect(exit!.max_fee).toBeGreaterThan(0n)
   })
 })
 

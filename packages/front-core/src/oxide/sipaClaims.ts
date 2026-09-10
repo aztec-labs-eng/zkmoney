@@ -290,6 +290,12 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
     }
   }
+
+  // TODO: a deposit whose discovery note never arrives (resolver or broadcaster failed) has no
+  // record here and no exit; its address and salt are both unknown to the wallet. Recovering it
+  // means brute-forcing the resolver salt over (day, nonce) with the user's key and the registry's
+  // resolver key, deriving each SIPA address, and checking its L1 balance.
+
   return result
 }
 

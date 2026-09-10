@@ -561,10 +561,16 @@ describe("runPasskeyAssertion", () => {
     expect(ceremony.assertRequests[0]!.transports).toEqual(["hybrid"])
   })
 
-  it("laptop: a credential with no recorded transports names none", async () => {
+  it("laptop: a credential with no recorded transports names the cross-device routes", async () => {
     const { ceremony, result } = await assertion("laptop", { route: "cross-device" })
     await result
-    expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+    expect(ceremony.assertRequests[0]!.transports).toEqual([
+      "hybrid",
+      "usb",
+      "nfc",
+      "ble",
+      "smart-card",
+    ])
   })
 
   it("laptop: a local answer is refused, after the observer saw it", async () => {

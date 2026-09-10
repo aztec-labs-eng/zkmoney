@@ -18,7 +18,6 @@ import {
   buildSwapEscrowExecuteCall,
   buildSwapEscrowRecoverCall,
   planSwapOnWithdraw,
-  sandboxSwapOnWithdrawQuote,
   swapBroadcastCall,
   swapRouteForOutput,
 } from "../../src/oxide/swapOnWithdraw.js"
@@ -97,73 +96,6 @@ describe("planSwapOnWithdraw", () => {
     const tip = 100n * 10n ** 18n - 10n ** 17n - 1n
     expect(() => plan({ relayerTip: tip })).not.toThrow()
     expect(() => plan({ relayerTip: tip, fpcFundingCut: 1n })).toThrow(/nothing left/)
-  })
-})
-
-describe("sandboxSwapOnWithdrawQuote", () => {
-  const IMPL = "0x0000000000000000000000000000000000001111"
-  const ROUTER = "0x0000000000000000000000000000000000002222"
-  const POOL = "0x0000000000000000000000000000000000003333"
-  const TOKENS = {
-    USDC: "0x000000000000000000000000000000000000c0c0",
-    USDT: "0x000000000000000000000000000000000000c0c1",
-    WETH: `0x${"ee".repeat(20)}`,
-  } as const
-
-  const client = (rates: Partial<Record<string, bigint>>) =>
-    ({
-      readContract: vi.fn(
-        async ({
-          address,
-          functionName,
-          args,
-        }: {
-          address: string
-          functionName: string
-          args?: unknown[]
-        }) => {
-          switch (functionName) {
-            case "IMPLEMENTATION":
-              return IMPL
-            case "UNISWAP_UNIVERSAL_ROUTER":
-              return ROUTER
-            case "THREE_POOL":
-              return POOL
-            case "USDC":
-            case "USDT":
-            case "WETH":
-              return TOKENS[functionName]
-            case "rate":
-              return rates[`${address}:${String(args?.[0])}`] ?? 0n
-            default:
-              throw new Error(`unexpected read: ${functionName} ${JSON.stringify(args)}`)
-          }
-        },
-      ),
-    } as never)
-
-  it("prices a stable route with the mock 3pool's payout rule: amountIn * rate / 1e18", async () => {
-    const c = client({ [`${POOL}:${TOKENS.USDC}`]: 99n * 10n ** 16n })
-    const quote = await sandboxSwapOnWithdrawQuote(c, FACTORY, "USDC", 2n * 10n ** 18n)
-    expect(quote).toEqual({ amountOut: 198n * 10n ** 16n, decimals: 18 })
-  })
-
-  it("chains the ETH route: 3pool DAI -> USDC, then the router's USDC -> WETH rate", async () => {
-    const c = client({
-      [`${POOL}:${TOKENS.USDC}`]: 99n * 10n ** 16n,
-      [`${ROUTER}:${TOKENS.WETH}`]: 10n ** 18n / 3000n,
-    })
-    const quote = await sandboxSwapOnWithdrawQuote(c, FACTORY, "ETH", 3000n * 10n ** 18n)
-    expect(quote).toEqual({
-      amountOut: (2970n * 10n ** 18n * (10n ** 18n / 3000n)) / 10n ** 18n,
-      decimals: 18,
-    })
-  })
-
-  it("rejects a zero input like the mainnet reader", async () => {
-    await expect(sandboxSwapOnWithdrawQuote(client({}), FACTORY, "USDT", 0n)).rejects.toThrow(
-      /greater than zero/,
-    )
   })
 })
 

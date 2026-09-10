@@ -393,17 +393,17 @@ export const REGISTRATION_FEE = 10n * 10n ** 18n
  */
 export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 
+/** The L1 assets a swap-on-withdraw can deliver in place of DAI. */
+export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
+
 /**
- * What a swap-on-withdraw escrow offers whoever deploys it and runs the swap, in the 18-dec token
- * above.
- *
- * Sized for the sandbox, whose anvil break-even is a few DAI. Mainnet needs a value priced off L1
- * gas for a deploy-and-swap; that calibration is due when oxide first publishes `swapEscrowFactory`
- * in a mainnet manifest, which is the only thing that can offer the route there.
- *
- * TODO(benesjan): Configure this for mainnet! https://linear.app/aztec-labs/issue/OX-1609
+ * The swap-on-withdraw relayer tip as a share of the relayer's break-even, in basis points: 1.5x
+ * what its own quote says the deploy-and-swap costs in L1 gas. The break-even is simulated per
+ * withdrawal (sdk `SwapOnWithdrawSimulator`); the margin covers gas moving between the simulation
+ * and the relayer's send. A tip below the relayer's floor delays the swap (it re-quotes every poll),
+ * it never fails it.
  */
-export const SWAP_ON_WITHDRAW_RELAYER_TIP = 5_000_000_000_000_000_000n
+export const SWAP_ON_WITHDRAW_TIP_MARGIN_BPS = 15_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 

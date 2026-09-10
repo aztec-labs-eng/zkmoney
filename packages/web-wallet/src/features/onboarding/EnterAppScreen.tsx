@@ -20,7 +20,6 @@ import {
 import { PhoneSteps } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
-import { decodeLink } from "../paylink/sponsoredPaylink"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
@@ -52,17 +51,9 @@ export function EnterAppScreen() {
   // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
   const mock = import.meta.env.DEV && params.get("mock") === "confirm"
   const [confirming, setConfirming] = useState(mock)
-  // A stashed paylink is why most visitors reach this screen. Name the amount, so the passkey
-  // prompt reads as the step between them and the money rather than an unexplained interruption.
-  const [claimAmount] = useState(() => {
-    const fragment = peekClaimStash()
-    if (!fragment) return undefined
-    try {
-      return decodeLink(fragment).amount
-    } catch {
-      return undefined
-    }
-  })
+  // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
+  // as the step between them and the money rather than an unexplained interruption.
+  const [claimPending] = useState(() => !!peekClaimStash())
   const [error, setError] = useState<string>()
   // `name` is the error's stable name (`"error"` for anything the policy did not raise).
   const [refusal, setRefusal] = useState<RefusalState>()
@@ -280,10 +271,8 @@ export function EnterAppScreen() {
         <div className="ww-passkey-sheet">
           <div className="ww-invite-spinner" data-testid="enter-passkey">
             <IosFloorNotice />
-            {claimAmount && (
-              <p className="ww-paylink-summary__caption">
-                ${claimAmount} is waiting to be claimed.
-              </p>
+            {claimPending && (
+              <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>
             )}
             <OnboardingSpinnerBody
               label="Signing in with passkey..."

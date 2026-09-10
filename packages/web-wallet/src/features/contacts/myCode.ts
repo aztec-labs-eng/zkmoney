@@ -38,7 +38,6 @@ export async function mintMyConnectLink(deps: MintMyCodeDeps): Promise<string> {
     deps = await (await import("../../dev/contactDemo")).prepareDemoConnectMint(deps)
   }
   const ownXmtpHandle: Address = deriveBootstrapKey(deps.masterSecret).address
-  
   return mintQRHandshakeShare({
     tag: deps.ownTag || undefined,
     ownXmtpHandle,
