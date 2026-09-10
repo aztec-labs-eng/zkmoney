@@ -17,7 +17,6 @@ import {
   M_NUM,
   M_OP,
   M_OUT,
-  NAME_OVERLONG,
   KEY_END,
   MAX_FONTS,
 } from "./constants"
@@ -26,15 +25,17 @@ import { type FontTable } from "./font"
 
 const bytes = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff)
 
-const noFonts: FontTable = { fonts: [], rows: [] }
+/** `/F1` with no rows, so every code reads through WinAnsi. */
+const noFonts: FontTable = { fonts: [{ name: 0x4631n, width: 1 }], rows: [] }
 
 /** One simple font named `/F1`, with the rows given as (code, out, adv). */
 function oneFont(width: 1 | 2, rows: [number, number, number][]): FontTable {
   return {
-    fonts: [{ name: 0x4631n, width, nextName: NAME_OVERLONG * 2n }],
+    fonts: [{ name: 0x4631n, width }],
     rows: rows.map(([code, out, adv], i) => ({
       key: BigInt(code),
-      out: [out, 0],
+      span: 0,
+      out: [out, 0, 0],
       outLen: 1,
       adv,
       hasOut: true,
