@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -6,13 +5,7 @@ import {
   withdrawalAmounts,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import {
-  GradientSpinner,
-  GradientText,
-  Icon,
-  PrimaryGradientButton,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { GradientSpinner, GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { shortAddr, tokenAmount, usdFigure } from "../../ui/format"
@@ -26,19 +19,6 @@ const SETTLED_TITLE: Partial<Record<WithdrawalRecord["phase"], string>> = {
   recovered: "Claim recovered",
   recoverable: "Claim needs recovery",
   failed: "Claim failed",
-}
-
-/** Browser notifications while this tab is open; there is no service worker to push to a closed one. */
-function useNotifyPermission() {
-  const supported = typeof Notification !== "undefined"
-  const [permission, setPermission] = useState<NotificationPermission>(() =>
-    supported ? Notification.permission : "denied",
-  )
-  const request = () => {
-    if (!supported) return
-    Notification.requestPermission().then(setPermission, () => {})
-  }
-  return { supported, permission, request }
 }
 
 /**
@@ -57,7 +37,6 @@ export function ClaimProgressModal({
 }) {
   const title = SETTLED_TITLE[record.phase]
   const status = withdrawalStatus(record)
-  const notify = useNotifyPermission()
   const swap = swapWithdrawalAmounts(record)
   const delivered = record.phase === "done"
   const recovered = record.phase === "recovered"
@@ -83,19 +62,6 @@ export function ClaimProgressModal({
     ? record.recoveryTxHash ?? record.finalizeTxHash
     : record.finalizeTxHash
   const l1Url = l1Hash ? l1TxUrl(l1Hash) : undefined
-
-  useEffect(() => {
-    if (record.phase !== "done" || !notify.supported || Notification.permission !== "granted")
-      return
-    if (document.visibilityState !== "hidden") return
-    try {
-      new Notification("Payment claimed", {
-        body: `${received} sent to ${shortAddr(record.recipient)}`,
-      })
-    } catch {
-      // Some browsers only allow notifications from a service worker.
-    }
-  }, [record.phase, record.recipient, received, notify.supported])
 
   return (
     <Modal
@@ -174,33 +140,15 @@ export function ClaimProgressModal({
           </div>
         </>
       ) : (
-        <>
-          <div className="ww-claim-progress__head">
-            <GradientSpinner size={64} />
-            <GradientText size={22} weight={700}>
-              Claiming payment…
-            </GradientText>
-            <p className="ww-claim-progress__sub" role="status">
-              {status.label}. Usually takes about 15 minutes.
-            </p>
-          </div>
-          {notify.supported && notify.permission !== "denied" && (
-            <div className="ww-claim-progress__push">
-              {notify.permission === "granted" ? (
-                <span>You'll be notified when the transaction completes — keep this tab open.</span>
-              ) : (
-                <>
-                  <PrimaryGradientButton
-                    title="Enable push notifications"
-                    buttonStyle="dark"
-                    onClick={notify.request}
-                  />
-                  <span>Get notified when the transaction completes</span>
-                </>
-              )}
-            </div>
-          )}
-        </>
+        <div className="ww-claim-progress__head">
+          <GradientSpinner size={64} />
+          <GradientText size={22} weight={700}>
+            Claiming payment…
+          </GradientText>
+          <p className="ww-claim-progress__sub" role="status">
+            {status.label}. Usually takes about 15 minutes.
+          </p>
+        </div>
       )}
     </Modal>
   )
