@@ -122,12 +122,12 @@ jobs:
       cancel-in-progress: true
     env:
       HANDLE: pr-${{ needs.gate.outputs.pr_number }}
-      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      AWS_PREVIEW_ROLE_ARN: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
     steps:
       - name: Check the staging preview host is provisioned
         run:
-          '[ -n "$AWS_DEPLOY_ROLE_ARN" ] || { echo "::error::launch-campaign-staging has no
-          AWS_DEPLOY_ROLE_ARN"; exit 1; }'
+          '[ -n "$AWS_PREVIEW_ROLE_ARN" ] || { echo "::error::launch-campaign-staging has no
+          AWS_PREVIEW_ROLE_ARN"; exit 1; }'
 
       - uses: actions/checkout@v4
         with:
@@ -183,7 +183,7 @@ jobs:
       - name: Assume the staging deploy role
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ env.AWS_PREVIEW_ROLE_ARN }}
           aws-region: us-east-1
 
       - name: Publish the preview prefix

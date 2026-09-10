@@ -359,10 +359,11 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         displayName: request.userName,
       },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      pubKeyCredParams: [
-        { type: "public-key", alg: -7 }, // ES256 — the only alg the account contract verifies
-        { type: "public-key", alg: -257 },
-      ],
+      // ES256 alone. The account contract verifies nothing else, so offering a second algorithm
+      // only invites an authenticator to mint a credential this wallet must then refuse — and a
+      // refusal after `create` strands that credential on the authenticator. Offering one lets
+      // the browser refuse before it writes anything.
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       authenticatorSelection: {
         residentKey: "required",
         requireResidentKey: true,
@@ -383,6 +384,8 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     if (!credential) throw new Error("Passkey creation returned no credential")
 
     const response = credential.response as AuthenticatorAttestationResponse
+    // Only ES256 was offered, so this catches an authenticator that ignored the request rather
+    // than one taking an option we gave it.
     if (response.getPublicKeyAlgorithm() !== -7) {
       throw new Error(
         "Passkey was created with a non-ES256 key; the account contract requires P-256",

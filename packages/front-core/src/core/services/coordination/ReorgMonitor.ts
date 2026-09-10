@@ -79,6 +79,13 @@ export interface ReorgPassSummary {
 const DEFAULT_CONCURRENCY = 8
 const DEFAULT_POLL_INTERVAL_MS = 30_000
 const DEFAULT_GRACE_WINDOW_MS = 90_000
+/**
+ * How long to wait before believing a "dropped" answer for a tx that is still being sent. Shorter
+ * than the poll interval, so the very next poll is the one that decides: if the node still says
+ * dropped then, the tx really was dropped. Far longer than the moment the check guards against,
+ * which lasts only as long as one sendTx call.
+ */
+const DROPPED_SETTLE_MS = 10_000
 
 export class ReorgMonitor {
   private readonly deps: ReorgMonitorDeps
@@ -375,6 +382,19 @@ export class ReorgMonitor {
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
       if (row.status !== "failed") {
+        if (status === TxStatus.DROPPED && row.status === "pending" && !demoted) {
+          // A pending row gets its hash a moment before the node receives the tx, and the node
+          // answers "dropped" for any hash it has not seen. So the first dropped answer for a
+          // pending row may only mean the send has not landed yet. Record when we first saw it
+          // and check again on a later pass; fail the row only if it still reads dropped then. If
+          // the node includes the tx in the meantime, the included branch above clears the entry.
+          const entry = this.grace.get(key)
+          if (!entry) {
+            this.grace.set(key, { deadline: this.now() + DROPPED_SETTLE_MS, alerted: false })
+            return
+          }
+          if (this.now() < entry.deadline) return
+        }
         if (demoted) {
           // Already inside a reorg episode: terminalize without opening a new one, so the
           // failure alert shares the episode's epoch and dedupes against a grace-expired alert.

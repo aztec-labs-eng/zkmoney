@@ -240,7 +240,7 @@ export function OnboardingScreen({
       ? {
           signature: "0x00",
           nonce: "1",
-          deadline: String(Math.floor(Date.now() / 1000) + 3600),
+          deadline: String(Math.floor(Date.now() / 1000) + (mock.expired ? -60 : 3600)),
           ...(mock.free
             ? { waiver: { signature: "0x00", nonce: "1", deadline: "9999999999" } }
             : {}),
@@ -256,7 +256,7 @@ export function OnboardingScreen({
           tag: mock.handle,
           nameHash: `0x${"11".repeat(32)}` as Hex,
           l2Address: `0x${"22".repeat(32)}` as Hex,
-          l1ChainId: config.l1ChainId,
+          l1ChainId: mock.wrongChain ? config.l1ChainId + 1 : config.l1ChainId,
           sipaAddress: `0x${"0".repeat(38)}c3`,
           fee: "0",
           beneficiary: `0x${"0".repeat(38)}b5`,
