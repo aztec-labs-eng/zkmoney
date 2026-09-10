@@ -6,7 +6,6 @@ import {
   formatTimeLabel,
   isDecimalAmount,
   isSafeAmountNumber,
-  normalizeAmountInput,
 } from "@obsidion/front-core"
 
 /** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
@@ -14,10 +13,7 @@ export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
-/** Normalize localized input to exact, ungrouped decimal text before storing field state. */
-export function decimalInput(text: string): string {
-  return normalizeAmountInput(text)
-}
+export { normalizeAmountInput as decimalInput } from "@obsidion/front-core"
 
 /** Field message for typed amount text the wallet will not accept; nothing while the field is empty. */
 export function amountError(text: string): string | undefined {

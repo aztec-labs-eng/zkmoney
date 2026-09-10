@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import { amountError, floorToCents, parseAmount } from "../src/ui/format"
 
@@ -31,11 +31,6 @@ describe("floorToCents", () => {
     expect(amountError(floorToCents(parseUnits("4.119999999999999999", 18), 18))).toBeUndefined()
   })
 })
-
-vi.mock("@obsidion/front-core", async () => ({
-  ...(await import("../../front-core/src/utils/validate")),
-  ...(await import("../../front-core/src/utils/amountInput")),
-}))
 
 it("rejects amounts whose cents cannot survive the UI number conversion", () => {
   expect(amountError("9007199254740993")).toBe("Amount is too large")

@@ -7,8 +7,7 @@ import SwiftUI
 func canonicalAmountText(_ text: String) -> String {
     text.map { char -> String in
         if [",", "٫", "．", "，"].contains(char) { return "." }
-        if char.unicodeScalars.count == 1,
-           char.unicodeScalars.first?.properties.numericType == .decimal,
+        if char.unicodeScalars.first?.properties.numericType == .decimal,
            let digit = char.wholeNumberValue {
             return String(digit)
         }
