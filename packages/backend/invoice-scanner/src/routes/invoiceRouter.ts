@@ -7,17 +7,20 @@
  *   POST /tenants/:tenantId/invoices/:messageId/prove   - queue a background proof of one invoice
  *   GET  /tenants/:tenantId/proofs/:jobId               - that proof's state
  *   POST /tenants/:tenantId/scan                        - scan the mailbox for new invoices
+ *   POST /tenants/:tenantId/invoices                    - file one message the caller already holds
  *
  * Middleware order: validate -> gate -> handler. Validation runs first because the mark-paid
  * preimage covers the transaction reference in the body, which binds a credential to settling ONE
  * invoice with ONE payment.
  */
 
-import { Router, type Request } from "express"
+import { json, Router, type Request } from "express"
 import { z } from "zod"
 
 import type { MailboxScanner } from "../mailCore.js"
 import type { ProofRunner } from "../prove/index.js"
+import { readMessage } from "../scan/scanner.js"
+import type { MailCoreOps } from "../scan/index.js"
 import { PAYMENT_STATES, type PaymentState, type PgInvoiceStore } from "../store/PgInvoiceStore.js"
 import { decodeCursor, encodeCursor, invoiceView, proofJobView, syncView } from "./digestView.js"
 import { HttpError, respondHttpError } from "../httpError.js"
@@ -35,6 +38,8 @@ export const PROVE_PREIMAGE = (tenantId: string, messageId: string) =>
   `${NS}:PROVE:${tenantId}:${messageId}`
 export const PROOF_JOB_PREIMAGE = (tenantId: string, jobId: string) =>
   `${NS}:PROOF_JOB:${tenantId}:${jobId}`
+export const INGEST_PREIMAGE = (tenantId: string, messageId: string) =>
+  `${NS}:INGEST:${tenantId}:${messageId}`
 
 const DEFAULT_PAGE = 50
 const MAX_PAGE = 200
@@ -65,6 +70,19 @@ const MarkPaidSchema = z.object({
   txReference: z.string().min(1).max(256),
 })
 
+/** A message as delivered, base64. A PDF invoice runs to a few hundred kilobytes of it. */
+const INGEST_MAX_BYTES = "4mb"
+
+const IngestSchema = z.object({
+  /** Gmail's id, so the row is the one the reader's card and the digest both name. */
+  messageId: z.string().min(1).max(64),
+  threadId: z.string().min(1).max(64).optional(),
+  /** The RFC 822 bytes, base64 in either alphabet. */
+  raw: z.string().min(1),
+  /** Gmail's receipt time, epoch ms. Absent means the Date header, then now. */
+  receivedAt: z.string().regex(/^\d+$/).optional(),
+})
+
 /** Step the `after:` bound back N months, leaving every other clause alone. */
 export function widenQuery(query: string, months: number): string {
   const m = query.match(/after:(\d{4})\/(\d{2})\/(\d{2})/)
@@ -85,6 +103,8 @@ export interface InvoiceRouterDeps {
   scanner?: MailboxScanner
   /** Absent until a prover is reachable; /prove then answers 503 rather than queueing forever. */
   prover?: ProofRunner
+  /** Reads a posted message the way the scanner reads a mailbox. Absent means /invoices answers 503. */
+  mail?: MailCoreOps
 }
 
 export function createInvoiceRouter(deps: InvoiceRouterDeps): Router {
@@ -231,6 +251,55 @@ export function createInvoiceRouter(deps: InvoiceRouterDeps): Router {
    * the same messages.
    */
   router.post(
+    "/:tenantId/invoices",
+    json({ limit: INGEST_MAX_BYTES }),
+    validateRequest(IngestSchema),
+    requireTenant(deps.gate, (req) =>
+      INGEST_PREIMAGE(pathParam(req, "tenantId"), String(req.body.messageId)),
+    ),
+    async (req, res) => {
+      try {
+        const tenant = tenantOf(req)
+        if (!deps.mail) throw new HttpError(503, "no mail reader configured")
+        const body = req.body as z.infer<typeof IngestSchema>
+
+        const raw = decodeBase64(body.raw)
+        if (!raw) throw new HttpError(400, "raw is not base64")
+
+        let read
+        try {
+          read = await readMessage(
+            deps.mail,
+            {
+              id: body.messageId,
+              threadId: body.threadId ?? null,
+              ...(body.receivedAt ? { internalDate: body.receivedAt } : {}),
+              labelIds: [],
+              raw,
+            },
+            Date.now(),
+          )
+        } catch (err) {
+          // mail-core refusing the bytes is a property of the message, so 422 and not 502.
+          throw new HttpError(422, err instanceof Error ? err.message : "unreadable message")
+        }
+        if (!read.invoice) {
+          throw new HttpError(422, "message is not an invoice", {
+            details: { dkim: read.dkim.status },
+          })
+        }
+
+        const { inserted } = await store.upsertScanned(tenant.id, read.invoice)
+        const row = await store.invoice(tenant.id, body.messageId)
+        if (!row) throw new HttpError(500, "filed row did not read back")
+        res.status(inserted ? 201 : 200).json({ inserted, invoice: invoiceView(row) })
+      } catch (err) {
+        respondHttpError(res, err, "ingest")
+      }
+    },
+  )
+
+  router.post(
     "/:tenantId/scan",
     requireTenant(deps.gate, (req) => SCAN_PREIMAGE(pathParam(req, "tenantId"))),
     async (req, res) => {
@@ -278,4 +347,12 @@ export function createInvoiceRouter(deps: InvoiceRouterDeps): Router {
   )
 
   return router
+}
+
+/** Strict in either alphabet. Node skips bytes it does not recognise, which would file a different message. */
+function decodeBase64(encoded: string): Uint8Array | null {
+  const compact = encoded.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/")
+  const padded = compact.padEnd(compact.length + ((4 - (compact.length % 4)) % 4), "=")
+  const bytes = Buffer.from(padded, "base64")
+  return bytes.length > 0 && bytes.toString("base64") === padded ? new Uint8Array(bytes) : null
 }

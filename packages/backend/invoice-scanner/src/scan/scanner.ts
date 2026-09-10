@@ -102,6 +102,44 @@ function receivedAt(message: RawMessage, headers: ParsedHeaders, fallback: numbe
 /** A signature that verified but is not DMARC-aligned proves a relay signed it, not the payee. */
 const isVerified = (dkim: DkimVerdict): boolean => dkim.status === "pass" && dkim.aligned
 
+export interface ReadMessage {
+  /** Null when the message is not an invoice. The verdict is still worth a counter, not a row. */
+  invoice: ScannedInvoice | null
+  dkim: DkimVerdict
+  /** A gateway footer was found and the signed body recovered from under it. */
+  repaired: boolean
+}
+
+/**
+ * One message through mail-core: repair, verify, parse, extract. The scan loop reads a mailbox
+ * this way and the ingest route reads a posted message this way, so a row filed by either is the
+ * same row. A throw is mail-core refusing the message, which is a property of the message.
+ */
+export async function readMessage(
+  mail: MailCoreOps,
+  message: RawMessage,
+  nowMs: number,
+): Promise<ReadMessage> {
+  const repaired = await mail.repairGatewayBodyHash(message.raw)
+  const dkim = await mail.verifyDkim(repaired)
+  const headers = await mail.parseHeaders(repaired.raw)
+  const extraction = await mail.extractInvoice(repaired.raw, headers)
+  if (!extraction) return { invoice: null, dkim, repaired: repaired.outcome.applied !== null }
+  return {
+    invoice: {
+      gmailMessageId: message.id,
+      gmailThreadId: message.threadId,
+      receivedAt: receivedAt(message, headers, nowMs),
+      subject: headers.subject,
+      fromAddress: headers.fromAddress,
+      dkim,
+      extraction,
+    },
+    dkim,
+    repaired: repaired.outcome.applied !== null,
+  }
+}
+
 export async function scanTenant(input: ScanInput, deps: ScanDeps): Promise<ScanOutcome> {
   const { reader, mail, store, config } = deps
   const report = deps.report ?? silentReporter
@@ -201,16 +239,10 @@ export async function scanTenant(input: ScanInput, deps: ScanDeps): Promise<Scan
         continue
       }
 
-      let repaired: RepairedMessage
-      let dkim: DkimVerdict
-      let headers: ParsedHeaders
-      let extraction: InvoiceExtraction | null
+      let read: ReadMessage
       try {
-        repaired = await mail.repairGatewayBodyHash(message.raw)
-        if (repaired.outcome.applied) counts.repaired++
-        dkim = await mail.verifyDkim(repaired)
-        headers = await mail.parseHeaders(repaired.raw)
-        extraction = await mail.extractInvoice(repaired.raw, headers)
+        read = await readMessage(mail, message, now())
+        if (read.repaired) counts.repaired++
       } catch (error) {
         // mail-core refusing to read a message is a property of the message, so a later cycle
         // would fail the same way. It is counted and named, and it does NOT hold the cursor:
@@ -229,21 +261,13 @@ export async function scanTenant(input: ScanInput, deps: ScanDeps): Promise<Scan
         continue
       }
 
-      if (!extraction) {
+      if (!read.invoice) {
         counts.notInvoices++
         outcome = "not-an-invoice"
         continue
       }
+      const { invoice, dkim } = read
 
-      const invoice: ScannedInvoice = {
-        gmailMessageId: message.id,
-        gmailThreadId: message.threadId,
-        receivedAt: receivedAt(message, headers, now()),
-        subject: headers.subject,
-        fromAddress: headers.fromAddress,
-        dkim,
-        extraction,
-      }
       // The verdict is stored, not applied. An unverified invoice still belongs in the digest,
       // flagged; dropping it would hide the thing the tenant most needs to see.
       await store.recordScannedInvoice(tenantId, invoice)
