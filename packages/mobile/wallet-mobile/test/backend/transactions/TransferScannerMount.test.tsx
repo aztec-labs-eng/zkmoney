@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
     scannerStart: vi.fn(async () => undefined),
     scannerStop: vi.fn(),
     scannerTickNow: vi.fn(async () => undefined),
+    readBalanceAssumingSynced: vi.fn(async () => 123n),
     fetchTokenInformation: vi.fn(async () => ({
       address: "0xToken",
       symbol: "DAI",
@@ -49,6 +50,7 @@ vi.mock("@obsidion/front-core", () => ({
   useAssetContext: () => ({
     tokenService: {
       fetchTokenInformation: mocks.fetchTokenInformation,
+      readBalanceAssumingSynced: mocks.readBalanceAssumingSynced,
       account: { getCompleteAddress: () => ({ toString: () => "0xComplete" }) },
     },
   }),
@@ -164,14 +166,24 @@ describe("TransferScannerMount", () => {
   })
 
   it("wires the balance scope, the read, and both store watches into the coordinator", async () => {
-    const { WalletSyncCoordinator } = await import("@obsidion/front-core")
+    const { WalletSyncCoordinator, createWalletSyncSource } = await import("@obsidion/front-core")
     render(<TransferScannerMount asyncStorage={asyncStorage} />)
     await settle()
 
+    expect(createWalletSyncSource).toHaveBeenCalledWith({
+      readBalance: expect.any(Function),
+      wallet: { fake: "wallet" },
+      tokenAddress: "0xToken",
+      accountAddress: "0xAccount",
+    })
+    const sourceOptions = vi.mocked(createWalletSyncSource).mock.calls[0][0]
+    await expect(sourceOptions.readBalance()).resolves.toBe(123n)
+    expect(mocks.readBalanceAssumingSynced).toHaveBeenCalledTimes(1)
+
     expect(vi.mocked(WalletSyncCoordinator)).toHaveBeenCalledWith(
       expect.objectContaining({
+        source: vi.mocked(createWalletSyncSource).mock.results[0].value,
         balance: expect.objectContaining({
-          read: expect.any(Function),
           scope: "sandbox:0xComplete",
           tokenAddress: "0xToken",
         }),
