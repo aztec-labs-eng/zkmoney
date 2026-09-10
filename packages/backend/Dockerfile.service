@@ -195,8 +195,8 @@ COPY packages/backend packages/backend
 # web-wallet, mobile, design-system, vite, vitest — because pnpm resolves the workspace, not the
 # service. This resolves the service.
 #
-# The package NAME comes from the service's manifest rather than a second build arg: oidc-jwk-cron
-# is unscoped and the rest are @obsidion/*, so the directory does not imply it.
+# The filter is the service's directory, not its package name: oidc-jwk-cron is unscoped and the
+# rest are @obsidion/*, so the name cannot be derived from SERVICE_DIR.
 #
 # --ignore-scripts matches every other install in this file. It also stops the workspace root's
 # `prepare` hook, which runs `git submodule update` and would move vendor/oxide out from under the
@@ -206,8 +206,7 @@ FROM build AS deploy
 ARG SERVICE_DIR
 ARG MAX_BYTES
 
-RUN pnpm deploy --prod --ignore-scripts --reporter=silent \
-      --filter "$(node -p "require('"'"'./${SERVICE_DIR}/package.json'"'"').name")" /out
+RUN pnpm deploy --prod --ignore-scripts --reporter=silent --filter "./${SERVICE_DIR}" /out
 
 # Fail the build, not the roll: an unnoticed dependency that drags the aztec stack back in costs
 # ~70s of Fargate image pull on every task start, which is invisible in a green deploy.
@@ -245,5 +244,9 @@ RUN mkdir -p /app/data && chown app:app /app /app/data
 
 USER app
 
+# `exec` so node is PID 1 and receives ECS's SIGTERM: dash skips its exec optimisation for a
+# command carrying a variable expansion, and as PID 1 it forwards nothing, so without this the
+# service is always SIGKILLed after stopTimeout and its shutdown handler never runs.
+#
 # db-migrate.sh overrides this with the migration entry, relative to the same WORKDIR.
-CMD ["sh", "-c", "node --import tsx ${ENTRY}"]
+CMD ["sh", "-c", "exec node --import tsx ${ENTRY}"]
