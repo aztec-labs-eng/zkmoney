@@ -132,6 +132,7 @@ export function NewLinkScreen() {
     setPhase("working")
     setStage("building")
     setSigning(false)
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     link.current = null
@@ -145,7 +146,7 @@ export function NewLinkScreen() {
         deps!,
         amount,
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
           progress.stage(s)
@@ -165,7 +166,7 @@ export function NewLinkScreen() {
       link.current ??= created
       handOff()
     } catch (e) {
-      if (cancelled.current) {
+      if (e === cancellation) {
         outcome.cancel()
         progress.fail("Cancelled")
         setPhase("confirm")

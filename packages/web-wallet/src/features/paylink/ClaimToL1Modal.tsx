@@ -205,6 +205,7 @@ export function ClaimToL1Modal({
     setPhase("working")
     setStage("building")
     setBeat("preparing")
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     try {
@@ -218,7 +219,7 @@ export function ClaimToL1Modal({
           zkProof,
         },
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
         },
@@ -229,7 +230,7 @@ export function ClaimToL1Modal({
     } catch (e) {
       // Past the hand-off the caller's own surface reports the failure.
       if (handedOff.current) return
-      if (cancelled.current) {
+      if (e === cancellation) {
         outcome.cancel()
         setPhase("confirm")
         return

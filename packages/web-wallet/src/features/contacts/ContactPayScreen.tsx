@@ -164,6 +164,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     setPhase("working")
     setStage("resolving")
     setBeat("preparing")
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     const elapsed = lapTimer()
@@ -202,7 +203,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
             },
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
           progress?.stage(s)
@@ -236,7 +237,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       if (isSend) handOff()
       else setPhase("sent")
     } catch (e) {
-      if (cancelled.current) {
+      if (e === cancellation) {
         outcome.cancel()
         progress?.fail("Cancelled")
         setPhase("confirm")

@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   screening: { cleared: true, screener: {} },
 }))
 vi.mock("@obsidion/web-ds", () => ({
+  GradientSpinner: () => null,
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: ({
@@ -59,9 +60,6 @@ vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () =>
 vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => {} }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
-vi.mock("../src/features/contacts/PayWorking", () => ({
-  PayWorking: () => <p>Sending withdrawal</p>,
-}))
 const { ClaimToL1Modal } = await import("../src/features/paylink/ClaimToL1Modal")
 const proof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
 const address = "0x2222222222222222222222222222222222222222"
@@ -239,4 +237,51 @@ describe("email withdrawal modal", () => {
       expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
     },
   )
+  it("reports an accepted pre-prove cancellation exactly once", async () => {
+    let continueClaim!: () => void
+    m.confirm.mockImplementation(async (_choice, onStage) => {
+      await new Promise<void>((resolve) => {
+        continueClaim = resolve
+      })
+      onStage("proving")
+    })
+    link.flavor = "direct"
+    await review()
+    await click("Confirm Withdrawal")
+    await click("Cancel")
+    await act(async () => continueClaim())
+    expect(button("Confirm Withdrawal")).toBeDefined()
+    expect(m.error).not.toHaveBeenCalled()
+    expect(m.close).not.toHaveBeenCalled()
+    await act(async () => root.render(null))
+    expect(
+      vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "proving_cancelled"),
+    ).toEqual([["proving_cancelled", { flow: "paylink-claim-l1", stage: "building" }]])
+  })
+
+  it("preserves a failure after a Cancel click that was too late to abort", async () => {
+    let advance!: (stage: string) => void
+    let rejectClaim!: (error: Error) => void
+    m.confirm.mockImplementation((_choice, onStage) => {
+      advance = onStage
+      return new Promise((_, reject) => {
+        rejectClaim = reject
+      })
+    })
+    link.flavor = "direct"
+    await review()
+    await click("Confirm Withdrawal")
+    const cancel = button("Cancel")
+    expect(cancel.disabled).toBe(false)
+    const error = new Error("Claim failed")
+    await act(async () => {
+      advance("proving")
+      // React has not yet removed the Cancel handler for the new stage.
+      cancel.click()
+      rejectClaim(error)
+    })
+    expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
+    await act(async () => root.render(null))
+    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
 })

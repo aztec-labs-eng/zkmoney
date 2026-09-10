@@ -154,6 +154,7 @@ export function WithdrawToWalletModal({
     setPhase("working")
     setStage("building")
     setBeat("preparing")
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     fireEvent("withdraw_confirmed")
@@ -171,7 +172,7 @@ export function WithdrawToWalletModal({
         recipient,
         charged,
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
         },
@@ -190,7 +191,7 @@ export function WithdrawToWalletModal({
       if (handedOff.current) return
       onDone(record)
     } catch (e) {
-      if (cancelled.current) {
+      if (e === cancellation) {
         outcome.cancel()
         setPhase("confirm")
         return

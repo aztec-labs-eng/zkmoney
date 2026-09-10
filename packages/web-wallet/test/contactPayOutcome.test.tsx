@@ -133,4 +133,29 @@ describe("send outcome tracking", () => {
     expect(m.fireEvent).toHaveBeenCalledWith("action_failed", expect.anything())
     expect(m.fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
+  it("preserves a failure after a Cancel click that was too late to abort", async () => {
+    let advance!: (stage: string) => void
+    let rejectSend!: (error: Error) => void
+    m.pay.mockImplementation((_args, onStage) => {
+      advance = onStage
+      return new Promise((_, reject) => {
+        rejectSend = reject
+      })
+    })
+    await click("Send")
+    const cancel = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Cancel",
+    )!
+    expect(cancel.disabled).toBe(false)
+    await act(async () => {
+      advance("proving")
+      // React has not yet removed the Cancel handler for the new stage.
+      cancel.click()
+      rejectSend(new Error("Send failed"))
+    })
+    expect(m.progress.fail).toHaveBeenCalledWith("Send failed")
+    expect(m.fireEvent).toHaveBeenCalledWith("action_failed", expect.anything())
+    await act(async () => root.render(null))
+    expect(m.fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
 })

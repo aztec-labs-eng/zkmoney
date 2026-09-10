@@ -269,4 +269,29 @@ describe("NewLinkScreen", () => {
       vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "proving_cancelled"),
     ).toEqual([["proving_cancelled", { flow: "paylink-create", stage: "building" }]])
   })
+  it("preserves a failure after a Cancel click that was too late to abort", async () => {
+    let advance!: Stage
+    let rejectCreate!: (error: Error) => void
+    createSponsoredLink.mockImplementation((_deps, _amount, onStage) => {
+      advance = onStage
+      return new Promise((_, reject) => {
+        rejectCreate = reject
+      }) as never
+    })
+    await reachCreate()
+    await act(async () => button("Create paylink")!.click())
+    const cancel = button("Cancel")!
+    expect(cancel.disabled).toBe(false)
+    const error = new Error("Create failed")
+    await act(async () => {
+      advance("proving")
+      // React has not yet removed the Cancel handler for the new stage.
+      cancel.click()
+      rejectCreate(error)
+    })
+    expect(progress.fail).toHaveBeenCalledWith("Create failed")
+    expect(showReportableError).toHaveBeenCalledWith(error, "paylink:create")
+    await act(async () => root.render(null))
+    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
 })
