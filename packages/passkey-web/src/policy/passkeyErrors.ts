@@ -9,7 +9,11 @@ export class PasskeyPolicyError extends Error {}
 /** A laptop ceremony answered from the laptop's own passkey instead of another device. */
 export class PhoneRequiredError extends PasskeyPolicyError {
   constructor() {
-    super("Scan the QR code with the phone that holds your passkey, or plug in your security key.")
+    super(
+      "Scan the QR code with the phone that holds your passkey, or plug in your security key. A " +
+        "passkey saved on this computer can't open the wallet — if the browser's sheet only " +
+        "offers that one, choose “Other options”.",
+    )
     this.name = "PhoneRequiredError"
   }
 }

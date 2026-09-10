@@ -109,6 +109,17 @@ describe("copy", () => {
     expect(noPhone.hero.glyph).toBe("security-key")
   })
 
+  it("tells the user which row to avoid, and where the working ones hide", () => {
+    // Safari implements neither hints nor a way to drop the local entry, and opens on it with the
+    // other routes folded away. Words are the only steering that reaches every browser.
+    for (const steps of [PHONE_STEPS_COPY.steps, PHONE_STEPS_COPY.noPhone.steps]) {
+      expect(steps[1]).toMatch(/not a passkey saved on this computer/i)
+      expect(steps[1]).toMatch(/other options/i)
+    }
+    const refusal = new errors.PhoneRequiredError()
+    expect(refusal.message).toMatch(/other options/i)
+  })
+
   it("names the device to fetch above the steps, for readers who skim", () => {
     expect(PHONE_STEPS_COPY.hero.glyph).toBe("phone")
     // The hero is the loudest line on the sheet, so it may not name one route when both are open.

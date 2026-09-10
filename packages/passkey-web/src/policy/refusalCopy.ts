@@ -59,7 +59,10 @@ export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
   steps: [
     "Get the passkey you signed up with: your phone, or your security key.",
-    "Choose it in the browser's sheet when it opens.",
+    // Every sheet lists a passkey saved on this computer, and some open on it with the routes
+    // that work folded away. Naming that is the only steering that reaches every browser.
+    "In the browser's sheet, pick your phone or your security key — not a passkey saved on this " +
+      "computer. If you don't see them, choose “Other options”.",
   ],
   /**
    * Replaces the second step wherever the routes are offered. Only a creation can be steered — it
@@ -84,7 +87,8 @@ export const PHONE_STEPS_COPY = {
     hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
     steps: [
       "Plug in the security key that holds your passkey.",
-      "Choose it in the browser's passkey sheet.",
+      "Pick it in the browser's sheet — not a passkey saved on this computer. If you don't see " +
+        "it, choose “Other options”.",
     ],
     routeStep: "Say below once it is in, and the browser's sheet opens on it.",
     routes: [
