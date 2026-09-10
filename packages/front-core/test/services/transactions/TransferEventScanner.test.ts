@@ -170,6 +170,26 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
+  it("sheds a hanging contact lookup on a send after repeated timeouts instead of stalling the cursor", async () => {
+    const h = harness({ events: [event({ from: ME, to: ALICE, recipientTag: "alice" })] })
+    const hung = h.scanner as unknown as {
+      opts: { contacts: { findByL2Address: () => Promise<{ tag: string } | null> } }
+    }
+    Object.defineProperty(hung, "sourceTimeoutMs", { value: 20 })
+    hung.opts.contacts.findByL2Address = () => new Promise(() => {})
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(0)
+    await h.scanner.tickNow()
+    await h.scanner.tickNow()
+    await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(1)
+    expect(h.adds[0]).toMatchObject({ action: "send", to: ALICE })
+    expect(h.registered).toEqual([])
+    await h.scanner.tickNow()
+    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    h.scanner.stop()
+  })
+
   it("writes the account's own sends as send rows; no registry lookup without a recipient tag", async () => {
     const resolve = vi.fn(async () => null)
     const h = harness({
