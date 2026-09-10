@@ -27,6 +27,7 @@
     "@aztec/pxe": "v5.2.0",
     "@aztec/stdlib": "v5.2.0",
     "@aztec/simulator": "v5.2.0",
+    "@internationalized/number": "^3.6.8",
     "@noble/curves": "^1.7.0",
     "@obsidion/core": "workspace:*",
     "@obsidion/proving-progress": "workspace:*",

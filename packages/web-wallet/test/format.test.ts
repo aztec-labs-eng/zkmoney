@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import { amountError, decimalInput, parseAmount } from "../src/ui/format"
 
-vi.mock("@obsidion/front-core", () => import("../../front-core/src/utils/validate"))
+vi.mock("@obsidion/front-core", async () => ({
+  ...(await import("../../front-core/src/utils/validate")),
+  ...(await import("../../front-core/src/utils/amountInput")),
+}))
 
 describe("decimalInput", () => {
   it("folds a comma decimal separator to a dot so the amount parses", () => {

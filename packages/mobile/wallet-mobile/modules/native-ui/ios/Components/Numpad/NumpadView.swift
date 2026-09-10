@@ -2,10 +2,18 @@ import SwiftUI
 
 // MARK: - Amount text helpers
 
-/// Dot-canonical form of a user-typed amount ("1,5" → "1.5"). The iOS decimal pad
-/// inserts the locale decimal separator; parsing and JS-bound emits need ".".
+/// Exact ASCII form of localized decimal digits and dot/comma/Arabic separators.
+/// Keep invalid characters for validation; never round the amount during normalization.
 func canonicalAmountText(_ text: String) -> String {
-    text.replacingOccurrences(of: ",", with: ".")
+    text.map { char -> String in
+        if [",", "٫", "．", "，"].contains(char) { return "." }
+        if char.unicodeScalars.count == 1,
+           char.unicodeScalars.first?.properties.numericType == .decimal,
+           let digit = char.wholeNumberValue {
+            return String(digit)
+        }
+        return String(char)
+    }.joined()
 }
 
 /// Numeric value of a user-typed amount, accepting "," or "." decimals.
@@ -21,7 +29,7 @@ func formatDisplayAmount(
 ) -> String {
     if text == "0" || text.isEmpty { return "0\(decimalSeparator)00" }
     guard let value = parseAmount(text) else { return text }
-    if text.contains(".") || text.contains(",") { return text }
+    if canonicalAmountText(text).contains(".") { return text }
     return String(format: "%.0f", value)
 }
 
@@ -44,7 +52,7 @@ func numpadApply(
         if text.count >= maxDigits { return text }
         return text + d
     case .decimal:
-        if text.contains(".") || text.contains(",") { return text }
+        if canonicalAmountText(text).contains(".") { return text }
         return text + decimalSeparator
     case .backspace:
         return text.count > 1 ? String(text.dropLast()) : "0"

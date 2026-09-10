@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { ContactRow } from "@obsidion/front-core"
+import { decimalInput } from "../src/ui/format"
 import { parseRequestAmount, recentContacts } from "../src/features/receive/receiveView"
 
 const row = (tag: string, addressKind: ContactRow["addressKind"] = "aztec-l2"): ContactRow => ({
@@ -42,4 +43,23 @@ describe("parseRequestAmount", () => {
     expect(parseRequestAmount("ten")).toBeNull()
     expect(parseRequestAmount("$")).toBeNull()
   })
+})
+
+vi.mock("@obsidion/front-core", async () => ({
+  ...(await import("../../front-core/src/utils/validate")),
+  ...(await import("../../front-core/src/utils/amountInput")),
+}))
+
+describe("request amount safety", () => {
+  it.each(["1,000", "1,234", "1,23e3", "1.001", "0x10", "Infinity", "9007199254740993"])(
+    "rejects %s instead of changing its value",
+    (input) => {
+      expect(parseRequestAmount(input)).toBeNull()
+      expect(parseRequestAmount(decimalInput(input))).toBeNull()
+    },
+  )
+  it.each(["12,34", "١٢٫٣٤", "۱۲٫۳۴", "१२.३४", "１２．３４"])(
+    "accepts localized input %s",
+    (input) => expect(parseRequestAmount(input)).toBe(12.34),
+  )
 })
