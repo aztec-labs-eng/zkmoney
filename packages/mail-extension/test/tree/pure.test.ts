@@ -10,52 +10,127 @@ import {
   toPublicInputs,
 } from "../../src/prove/tree/claim"
 import {
+  B64_CHUNK_BYTES,
+  B64_LEAF_WINDOW,
   CHUNK_BYTES,
   CLAIM_FIELDS,
   HALO_BACK,
   HALO_FWD,
+  KIND_FINAL,
   LEAF_WINDOW,
+  MAX_BODY_BYTES,
   MAX_INVOICE_LEAVES,
 } from "../../src/prove/tree/constants"
-import { planLeaves, proofCount } from "../../src/prove/tree/plan"
+import { admitted, BASE64_PAD, planLeaves, proofCount } from "../../src/prove/tree/plan"
 import { compressBlocks, digest, SHA256_IV } from "../../src/prove/tree/sha256"
 import { leafWindow } from "../../src/prove/tree/window"
 import { createHash } from "node:crypto"
 
+/** A body of ordinary text bytes: nothing here is a long enough base64 run to earn a base64 leaf. */
 const bytes = (n: number, seed = 1) =>
   Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed * 17) % 251)
 
+/** `n` bytes of the alphabet a base64 leaf admits. */
+const base64 = (n: number) =>
+  Uint8Array.from({ length: n }, (_, i) =>
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".charCodeAt(i % 64),
+  )
+
+/** A text head, then a base64 payload, then a text tail — the shape of a real invoice mail. */
+function attachmentBody(text: number, payload: number, tail: number): Uint8Array {
+  const out = new Uint8Array(text + payload + tail)
+  out.set(bytes(text), 0)
+  out.set(base64(payload), text)
+  out.set(bytes(tail, 7), text + payload)
+  return out
+}
+
 describe("planLeaves", () => {
   it("covers the body with whole chunks and one short tail", () => {
-    const plan = planLeaves(CHUNK_BYTES * 3 + 7)
+    const plan = planLeaves(bytes(CHUNK_BYTES * 3 + 7))
     expect(plan.chunks.map((c) => c.len)).toEqual([CHUNK_BYTES, CHUNK_BYTES, CHUNK_BYTES, 7])
-    expect(plan.chunks.filter((c) => c.final)).toHaveLength(1)
-    expect(plan.chunks[3].final).toBe(true)
+    expect(plan.chunks.map((c) => c.kind)).toEqual(["sweep", "sweep", "sweep", "final"])
   })
 
   it("costs one proof a chunk and nothing above them", () => {
     for (const count of [1, 2, 3, 5, 7, MAX_INVOICE_LEAVES]) {
-      const plan = planLeaves(CHUNK_BYTES * (count - 1) + 1)
+      const plan = planLeaves(bytes(CHUNK_BYTES * (count - 1) + 1))
       expect(plan.chunks).toHaveLength(count)
       expect(proofCount(plan)).toBe(count)
     }
   })
 
   it("refuses a body with more chunks than the escrow verifies", () => {
-    expect(() => planLeaves(CHUNK_BYTES * MAX_INVOICE_LEAVES + 1)).toThrow(
+    expect(() => planLeaves(bytes(CHUNK_BYTES * MAX_INVOICE_LEAVES + 1))).toThrow(
       new RegExp(`the escrow verifies ${MAX_INVOICE_LEAVES}`),
     )
   })
 
   it("refuses an empty body", () => {
-    expect(() => planLeaves(0)).toThrow(/body is empty/)
+    expect(() => planLeaves(new Uint8Array(0))).toThrow(/body is empty/)
+  })
+})
+
+describe("planLeaves over an attachment", () => {
+  it("gives a long base64 run to base64 leaves and the text around it to sweep leaves", () => {
+    const plan = planLeaves(attachmentBody(CHUNK_BYTES, B64_CHUNK_BYTES * 2, 500))
+    expect(plan.chunks.map((c) => c.kind)).toEqual(["sweep", "base64", "base64", "final"])
+    expect(plan.chunks[1].len).toBe(B64_CHUNK_BYTES)
+  })
+
+  it("stops a base64 chunk HALO_FWD short of the run, because the leaf proves its forward halo too", () => {
+    // One base64 leaf's worth of run and no more, so the shortfall is visible in the length.
+    const plan = planLeaves(attachmentBody(0, B64_CHUNK_BYTES, 500))
+    const b64 = plan.chunks.filter((c) => c.kind === "base64")
+    expect(b64).toHaveLength(1)
+    expect(b64[0].len).toBeLessThanOrEqual(B64_CHUNK_BYTES - HALO_FWD)
+    // And it is a whole number of SHA blocks, so the midstate chains without a partial block.
+    expect(b64[0].len % 64).toBe(0)
+  })
+
+  it("leaves a run too short to be worth a slot to the sweep", () => {
+    const plan = planLeaves(attachmentBody(64, CHUNK_BYTES, 64))
+    expect(plan.chunks.every((c) => c.kind !== "base64")).toBe(true)
+  })
+
+  it("never makes a base64 chunk the last one, which assert_root_shape would refuse", () => {
+    for (const payload of [B64_CHUNK_BYTES, B64_CHUNK_BYTES * 3, B64_CHUNK_BYTES + 1000]) {
+      const plan = planLeaves(attachmentBody(200, payload, 0))
+      expect(plan.chunks[plan.chunks.length - 1].kind).toBe("final")
+    }
+  })
+
+  it("reaches a body the sweep alone could not", () => {
+    // Eleven sweep leaves cover 45,056 bytes. This body is nearly three times that and still fits.
+    const body = attachmentBody(CHUNK_BYTES, B64_CHUNK_BYTES * 8, 1000)
+    const plan = planLeaves(body)
+    expect(body.length).toBeGreaterThan(CHUNK_BYTES * MAX_INVOICE_LEAVES)
+    expect(plan.chunks.length).toBeLessThanOrEqual(MAX_INVOICE_LEAVES)
+  })
+
+  it("says what the ceiling is when a body is past it", () => {
+    expect(() => planLeaves(base64(MAX_BODY_BYTES * 2))).toThrow(
+      new RegExp(`up to ${MAX_BODY_BYTES} bytes`),
+    )
+  })
+
+  it("mirrors the circuit's alphabet", () => {
+    expect(admitted(46)).toBe(false) // .
+    expect(admitted(44)).toBe(false) // ,
+    expect(admitted(61)).toBe(false) // = , the one base64 character refused
+    expect(admitted(32)).toBe(false)
+    expect(admitted(0)).toBe(false)
+    expect(admitted(65)).toBe(true)
+    expect(admitted(47)).toBe(true)
+    expect(admitted(13)).toBe(true)
+    expect([...Array(256).keys()].filter(admitted)).toHaveLength(66)
   })
 })
 
 describe("leafWindow", () => {
   it("is the chunk with its neighbours' bytes on both sides", () => {
     const body = bytes(CHUNK_BYTES * 2)
-    const plan = planLeaves(body.length)
+    const plan = planLeaves(body)
     const window = leafWindow(body, plan.chunks[1])
     expect(window).toHaveLength(LEAF_WINDOW)
     expect(Array.from(window.subarray(0, HALO_BACK))).toEqual(
@@ -68,11 +143,22 @@ describe("leafWindow", () => {
 
   it("reads zero off either end of the body, which is what the monolithic scan reads there", () => {
     const body = bytes(100)
-    const window = leafWindow(body, planLeaves(body.length).chunks[0])
+    const window = leafWindow(body, planLeaves(body).chunks[0])
     expect(Array.from(window.subarray(0, HALO_BACK))).toEqual(new Array(HALO_BACK).fill(0))
     expect(Array.from(window.subarray(HALO_BACK + 100, HALO_BACK + 100 + HALO_FWD))).toEqual(
       new Array(HALO_FWD).fill(0),
     )
+  })
+
+  it("is wider for a base64 leaf, and pads the tail no reader touches with an admitted byte", () => {
+    const body = attachmentBody(0, B64_CHUNK_BYTES, 500)
+    const chunk = planLeaves(body).chunks[0]
+    expect(chunk.kind).toBe("base64")
+    const window = leafWindow(body, chunk)
+    expect(window).toHaveLength(B64_LEAF_WINDOW)
+    // Everything from the chunk's first byte on is admitted, which is what the circuit asserts.
+    for (let i = HALO_BACK; i < B64_LEAF_WINDOW; i++) expect(admitted(window[i])).toBe(true)
+    expect(window[HALO_BACK + chunk.len + HALO_FWD]).toBe(BASE64_PAD)
   })
 })
 
@@ -127,7 +213,9 @@ describe("foldFailure", () => {
   })
 
   it("names the assertion for each way a seam can fail", () => {
-    expect(foldFailure({ ...left, isFinal: true }, right)).toMatch(/left range cannot be the final/)
+    expect(foldFailure({ ...left, kind: KIND_FINAL }, right)).toMatch(
+      /left range cannot be the final/,
+    )
     expect(foldFailure(left, { ...right, startOffset: 0 })).toMatch(/ranges are not adjacent/)
     expect(foldFailure(left, { ...right, firstIndex: 5 })).toMatch(/chunk indices are not adjacent/)
     expect(foldFailure(left, { ...right, headCommit: "0x9" })).toMatch(/forward halo/)
@@ -155,14 +243,14 @@ describe("foldClaims", () => {
     const whole = foldClaims([
       leaf(0, { candCount: 2, maxMinor: "0x2" }),
       leaf(1, { candCount: 1, maxMinor: "0x9" }),
-      leaf(2, { byteLen: 7, isFinal: true, bodyDigest: ["0x7", "0x8"] }),
+      leaf(2, { byteLen: 7, kind: KIND_FINAL, bodyDigest: ["0x7", "0x8"] }),
     ])
     expect(whole.chunkCount).toBe(3)
     expect(whole.byteLen).toBe(CHUNK_BYTES * 2 + 7)
     expect(whole.candCount).toBe(3)
     // Amounts are ordered as numbers, so the larger wins wherever it sits.
     expect(whole.maxMinor).toBe("0x9")
-    expect(whole.isFinal).toBe(true)
+    expect(whole.kind).toBe(KIND_FINAL)
     expect(whole.bodyDigest).toEqual(["0x7", "0x8"])
   })
 

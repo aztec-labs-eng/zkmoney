@@ -7,7 +7,7 @@
  * nothing in the type system catches it. `assertRoundTrip` is what catches it.
  */
 
-import { CLAIM_FIELDS, DEST_START, INFLATE_START, REF_STATE_FIELDS } from "./constants"
+import { CLAIM_FIELDS, DEST_START, INFLATE_START, KIND_FINAL, REF_STATE_FIELDS } from "./constants"
 import { fieldToBool, fieldToU32, toField } from "./field"
 
 export interface RangeClaim {
@@ -17,7 +17,8 @@ export interface RangeClaim {
   byteLen: number
   shaStateIn: number[]
   shaStateOut: number[]
-  isFinal: boolean
+  /** `invoice_claim::KIND_*`. Which circuit proved the leaf, and for a join, its rightmost leaf. */
+  kind: number
   bodyDigest: [string, string]
   headCommit: string
   fwdHaloCommit: string
@@ -60,7 +61,7 @@ export function fromPublicInputs(fields: readonly string[]): RangeClaim {
     byteLen: fieldToU32(fields[3]),
     shaStateIn: fields.slice(4, 12).map(fieldToU32),
     shaStateOut: fields.slice(12, 20).map(fieldToU32),
-    isFinal: fieldToBool(fields[20]),
+    kind: fieldToU32(fields[20]),
     bodyDigest: [toField(fields[21]), toField(fields[22])],
     headCommit: toField(fields[23]),
     fwdHaloCommit: toField(fields[24]),
@@ -96,7 +97,7 @@ export function toPublicInputs(claim: RangeClaim): string[] {
     out[4 + i] = toField(claim.shaStateIn[i])
     out[12 + i] = toField(claim.shaStateOut[i])
   }
-  out[20] = toField(claim.isFinal ? 1 : 0)
+  out[20] = toField(claim.kind)
   out[21] = claim.bodyDigest[0]
   out[22] = claim.bodyDigest[1]
   out[23] = claim.headCommit
@@ -146,7 +147,7 @@ export function foldFailure(left: RangeClaim, right: RangeClaim): string | null 
   if (right.firstIndex !== left.firstIndex + left.chunkCount)
     return "chunk indices are not adjacent"
   if (right.startOffset !== left.startOffset + left.byteLen) return "ranges are not adjacent"
-  if (left.isFinal) return "a left range cannot be the final one"
+  if (left.kind === KIND_FINAL) return "a left range cannot be the final one"
   if (!sameWords(left.shaStateOut, right.shaStateIn)) return "sha state does not chain"
   if (left.fwdHaloCommit !== right.headCommit) {
     return "left read a forward halo that is not right's prefix"
@@ -184,7 +185,7 @@ export function foldClaims(claims: readonly RangeClaim[]): RangeClaim {
       chunkCount: left.chunkCount + right.chunkCount,
       byteLen: left.byteLen + right.byteLen,
       shaStateOut: right.shaStateOut,
-      isFinal: right.isFinal,
+      kind: right.kind,
       bodyDigest: right.bodyDigest,
       fwdHaloCommit: right.fwdHaloCommit,
       tailCommit: right.tailCommit,
@@ -213,8 +214,5 @@ function mergeDest(left: DestState, right: DestState): DestState {
 
 function mergeSlot(a: string, aSplit: boolean, b: string, bSplit: boolean): [string, boolean] {
   const both = BigInt(a) !== 0n && BigInt(b) !== 0n
-  return [
-    BigInt(a) !== 0n ? a : b,
-    aSplit || bSplit || (both && BigInt(a) !== BigInt(b)),
-  ]
+  return [BigInt(a) !== 0n ? a : b, aSplit || bSplit || (both && BigInt(a) !== BigInt(b))]
 }

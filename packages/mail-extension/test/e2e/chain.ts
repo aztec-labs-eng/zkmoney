@@ -200,10 +200,7 @@ async function drive(
       )
     }
     const claim = foldClaims(report.leaves.map((leaf) => leaf.claim))
-    run.say(
-      "whole body",
-      `chunks ${claim.chunkCount}, bytes ${claim.byteLen}, final ${claim.isFinal}`,
-    )
+    run.say("whole body", `chunks ${claim.chunkCount}, bytes ${claim.byteLen}, kind ${claim.kind}`)
     run.say("body digest", `matches SHA-256 over the ${body.length} signed bytes`)
     run.say(
       "figures",
@@ -232,7 +229,10 @@ async function drive(
 
     // The escrow publishes the amount, the currency and the destination hash together, out of its
     // own private function. It cannot today: `verify_dkim` and `score::pick` are placeholders.
-    const root = { proved: false as const, refusal: "the escrow's DKIM and scoring seams are stubs" }
+    const root = {
+      proved: false as const,
+      refusal: "the escrow's DKIM and scoring seams are stubs",
+    }
     run.say("escrow", `refused: ${root.refusal}`)
 
     if (claim.candCount === 0) {

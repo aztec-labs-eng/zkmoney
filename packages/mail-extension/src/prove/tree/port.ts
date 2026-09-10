@@ -7,8 +7,9 @@
  * measurable in a browser without two implementations of either.
  */
 
-/** The two compiled circuits. Which one runs is never the prover's choice; the plan decides. */
-export type CircuitId = "leaf" | "leafFinal"
+/** The compiled circuits, one per `invoice_claim::KIND_*`. Which one runs is never the prover's
+ *  choice; the plan decides, and the claim's own `kind` is what the escrow verifies it against. */
+export type CircuitId = "leaf" | "leafFinal" | "leafB64"
 
 /** Inputs as `abiEncode` takes them: Noir field names, integers as numbers, fields as `0x` hex. */
 export type InputMap = Record<string, unknown>

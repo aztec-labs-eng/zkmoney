@@ -10,7 +10,8 @@ import {
   REF_STATE_FIELDS,
 } from "./constants"
 import { toField, ZERO_FIELD } from "./field"
-import type { InputMap, VerificationKey } from "./port"
+import type { LeafKeys } from "./orchestrate"
+import type { InputMap } from "./port"
 import type { ChunkPlan } from "./plan"
 
 /** What the leftmost leaf starts from. The escrow asserts each of these is where the chain began. */
@@ -77,7 +78,7 @@ export interface InvoiceExtras {
  */
 export function invoiceDepositArgs(
   leaves: LeafProof[],
-  keys: { leaf: VerificationKey; leafFinal: VerificationKey },
+  keys: LeafKeys,
   extras: InvoiceExtras,
 ): InputMap {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
@@ -99,6 +100,8 @@ export function invoiceDepositArgs(
     leaf_vkey_hash: keys.leaf.hash,
     final_leaf_vkey: keys.leafFinal.fields,
     final_leaf_vkey_hash: keys.leafFinal.hash,
+    base64_vkey: keys.leafB64.fields,
+    base64_vkey_hash: keys.leafB64.hash,
     leaf_claims: slots.map((slot) => toPublicInputs(slot.claim)),
     leaf_proofs: slots.map((slot) => slot.proofFields),
     leaf_count: leaves.length,

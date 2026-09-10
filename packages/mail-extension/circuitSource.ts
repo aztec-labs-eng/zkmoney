@@ -13,7 +13,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { gunzipSync } from "node:zlib"
 
-export type TreeCircuit = "leaf" | "leafFinal"
+export type TreeCircuit = "leaf" | "leafFinal" | "leafB64"
 
 /** Bundled name, the path `nargo compile` writes, and the committed copy. */
 export const TREE_CIRCUITS: Record<
@@ -29,6 +29,11 @@ export const TREE_CIRCUITS: Record<
     bundled: "circuits/invoice_leaf_final.json",
     compiled: "leaf_final/target/invoice_leaf_final.json",
     archived: "artifacts/invoice_leaf_final.json.gz",
+  },
+  leafB64: {
+    bundled: "circuits/invoice_leaf_b64.json",
+    compiled: "leaf_b64/target/invoice_leaf_b64.json",
+    archived: "artifacts/invoice_leaf_b64.json.gz",
   },
 }
 

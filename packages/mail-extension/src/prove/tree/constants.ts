@@ -12,8 +12,11 @@
  * They fail as an assertion inside a proof, which is slower but still loud.
  */
 
-/** `invoice_claim::CHUNK_BYTES` — body bytes one leaf owns. */
+/** `invoice_claim::CHUNK_BYTES` — body bytes one sweep leaf owns. */
 export const CHUNK_BYTES = 4096
+
+/** `invoice_claim::B64_CHUNK_BYTES` — body bytes one base64 leaf owns. */
+export const B64_CHUNK_BYTES = 13184
 
 /** `invoice_claim::boundary::HALO_BACK` — bytes before its own start a leaf reads. */
 export const HALO_BACK = 192
@@ -23,6 +26,18 @@ export const HALO_FWD = 128
 
 /** `invoice_claim::boundary::LEAF_WINDOW`. */
 export const LEAF_WINDOW = HALO_BACK + CHUNK_BYTES + HALO_FWD
+
+/** `invoice_claim::boundary::B64_LEAF_WINDOW`. */
+export const B64_LEAF_WINDOW = HALO_BACK + B64_CHUNK_BYTES + HALO_FWD
+
+/**
+ * `invoice_claim::KIND_*` — which circuit proved a leaf, and so which key verifies it.
+ *
+ * A claim's field 20. `deserialize` refuses anything outside the range, so these are the only three.
+ */
+export const KIND_INTERIOR = 0
+export const KIND_FINAL = 1
+export const KIND_BASE64 = 2
 
 /** `invoice_destination::DEST_STATE_FIELDS`. */
 export const DEST_STATE_FIELDS = 6
@@ -82,11 +97,8 @@ export const LEAF_TARGET = "noir-recursive-no-zk" as const
  */
 export const SRS_POINTS = 2 ** 21
 
-/** Chunks a body of this length splits into. */
-export function chunkCount(bodyLen: number): number {
-  if (bodyLen <= 0) throw new Error("body is empty")
-  return Math.ceil(bodyLen / CHUNK_BYTES)
-}
+/** Bytes the escrow can reach when every slot but the last holds a base64 leaf. */
+export const MAX_BODY_BYTES = (MAX_INVOICE_LEAVES - 1) * B64_CHUNK_BYTES + CHUNK_BYTES
 
 interface AbiShape {
   parameters: { name: string; type: unknown }[]
@@ -140,5 +152,19 @@ export function assertArtifactAgrees(leafAbi: unknown): void {
   if (!witness) throw new Error("leaf ABI has no `witness` parameter")
   want("LEAF_WINDOW", arrayLength(structField(witness.type, "window")), LEAF_WINDOW)
   want("REF_STATE_FIELDS", arrayLength(structField(witness.type, "ref_state_in")), REF_STATE_FIELDS)
+  want("CLAIM_FIELDS", flatWidth(leaf.return_type?.abi_type), CLAIM_FIELDS)
+}
+
+/**
+ * The same for the base64 leaf, whose window is the one mirrored constant that differs.
+ *
+ * Worth its own check because `B64_CHUNK_BYTES` is what a witness is cut to, and a mirror one block
+ * out builds windows the circuit rejects only after the hash has run.
+ */
+export function assertB64ArtifactAgrees(leafAbi: unknown): void {
+  const leaf = leafAbi as AbiShape
+  const witness = leaf.parameters.find((p) => p.name === "witness")
+  if (!witness) throw new Error("base64 leaf ABI has no `witness` parameter")
+  want("B64_LEAF_WINDOW", arrayLength(structField(witness.type, "window")), B64_LEAF_WINDOW)
   want("CLAIM_FIELDS", flatWidth(leaf.return_type?.abi_type), CLAIM_FIELDS)
 }
