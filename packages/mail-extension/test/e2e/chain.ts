@@ -20,8 +20,9 @@ import { readPdfText } from "../../src/invoice/pdfText"
 import { parseTrace, payoutOf, pdfParts, totalOf } from "../../src/invoice/total"
 import {
   BridgeRefused,
-  ibanHash,
   payoutCommitment,
+  payoutDestinationHash,
+  type PayoutDestination,
   pollBridgeWebhook,
 } from "../../src/pay/bridgeWebhook"
 import { CHUNK_BYTES } from "../../src/prove/tree/constants"
@@ -45,6 +46,7 @@ import {
   planPageLeaves,
 } from "../../src/prove/page/witness"
 import { CAND_CHAIN_SEED } from "../../src/prove/tree/constants"
+import { MAX_PAGE_LEAVES } from "../../src/prove/tree/witness"
 import type { ProvingPort } from "../../src/prove/tree/port"
 import { BridgeUnavailable, openBridgeLeg, type BridgeLeg } from "./bridge.ts"
 import { finalizeDestination, type Destination } from "../../src/pay/destination"
@@ -202,18 +204,31 @@ async function drive(
         : "none",
     )
     run.say("reference", reference(printed) ?? "none")
-    run.say("destination", payout?.iban ? `${payout.iban.value} off the ${payout.source}` : "none")
+    // Whichever the document printed: an IBAN, or a UK account number and sort code.
+    const destination: PayoutDestination | null = payout?.iban
+      ? { iban: payout.iban.value }
+      : payout?.ukAccount
+      ? { ukAccount: payout.ukAccount }
+      : null
+    const printedAccount = destination
+      ? "iban" in destination
+        ? destination.iban
+        : `${destination.ukAccount.accountNumber} at ${destination.ukAccount.sortCode}`
+      : null
+    run.say("destination", printedAccount ? `${printedAccount} off the ${payout!.source}` : "none")
     run.say("account name", payout?.accountName ?? "none")
 
-    if (!total || !payout?.iban) {
+    if (!total || !destination) {
       // What the reader saw, since "no total" has a dozen causes and one wording.
       for (const line of await parseTrace(headers, body)) run.note(line)
-      throw new Error(total ? "the invoice names no IBAN" : "the invoice carries no payable total")
+      throw new Error(
+        total ? "the invoice names no account" : "the invoice carries no payable total",
+      )
     }
     return {
       outcome: "PASS" as const,
-      detail: `${total.currency} ${decimal(total.cents)} to ${payout.iban.value}`,
-      value: { cents: total.cents, currency: total.currency, iban: payout.iban.value },
+      detail: `${total.currency} ${decimal(total.cents)} to ${printedAccount}`,
+      value: { cents: total.cents, currency: total.currency, destination, printedAccount },
     }
   })
   if (!invoice) return finish(run)
@@ -262,10 +277,11 @@ async function drive(
       for (const { stream, at } of located) {
         if (!("chunk" in at)) {
           run.say(`stream page ${stream.page}`, at.refusal)
-        } else if (decoded.has(at.chunk.index)) {
+        } else if (decoded.size > 0) {
+          // One window per body: `fold` refuses a second, so a second stream is not joined today.
           run.say(
             `stream page ${stream.page}`,
-            `chunk ${at.chunk.index} already publishes a window`,
+            `in chunk ${at.chunk.index}, not published: the body carries one decoded window`,
           )
         } else {
           decoded.set(at.chunk.index, { offset: at.decodedOffset, len: at.decodedLen })
@@ -466,6 +482,9 @@ async function drive(
       if (prev) chain = prev.candChainOut
     }
     run.say("proving", `${leafCount} leaf proof(s) in ${secs(Date.now() - started)}`)
+    if (leafCount > MAX_PAGE_LEAVES) {
+      open.push(`${leafCount} page leaves; the escrow verifies ${MAX_PAGE_LEAVES}`)
+    }
     run.say("figures", `${figures} candidate(s), largest ${decimal(largest)}`)
     if (figures > 0) {
       run.say(
@@ -498,7 +517,7 @@ async function drive(
   })
 
   // ---- 4: the transfer -------------------------------------------------------------------------
-  const destination = { iban: invoice.iban }
+  const destination = invoice.destination
   const leg = await run.step("the transfer", pins.transfer, async () => {
     let opened: BridgeLeg
     try {
@@ -603,7 +622,7 @@ async function drive(
 
   // ---- 6: the join -----------------------------------------------------------------------------
   await run.step("the join", pins.join, async () => {
-    const read = ibanHash(invoice.iban)
+    const read = payoutDestinationHash(invoice.destination)
     const proven: Destination | undefined = tree?.destination
     run.say("payout, proven", hex(payout.ibanHash))
     run.say("invoice, read", `${hex(read)} (computed here, from the document)`)

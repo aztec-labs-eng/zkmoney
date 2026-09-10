@@ -23,7 +23,7 @@
  */
 
 import { readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import type { KeyLookup } from "@obsidion/mail-core"
@@ -145,6 +145,38 @@ export function attachedMessage(pad = 3600): DemoMessage {
     name: "attached",
     shape: "text body EMPTY, invoice in a base64 PDF part",
     raw: signed(envelope(contentType, body, "invoice-attached")),
+    lookupKey: staticLookup(keys().records),
+    pdf,
+  }
+}
+
+/**
+ * A real PDF in the attached shape: the file at `path` as the one part, signed with the harness key.
+ * The signature is the harness's and says nothing about the supplier; every step after it runs
+ * over a document a producer wrote, which is what the reader and the lanes are measured against.
+ */
+export function attachedPdfMessage(path: string): DemoMessage {
+  const pdf = new Uint8Array(readFileSync(path))
+  const filename = basename(path)
+  const body =
+    `--${BOUNDARY}\r\n` +
+    "Content-Type: text/plain; charset=utf-8\r\n" +
+    "Content-Transfer-Encoding: 7bit\r\n" +
+    "\r\n" +
+    "\r\n" +
+    `--${BOUNDARY}\r\n` +
+    `Content-Type: application/pdf; name="${filename}"\r\n` +
+    "Content-Transfer-Encoding: base64\r\n" +
+    `Content-Disposition: attachment; filename="${filename}"\r\n` +
+    "\r\n" +
+    `${base64Lines(pdf)}\r\n` +
+    `--${BOUNDARY}--\r\n`
+
+  const contentType = `multipart/mixed; boundary="${BOUNDARY}"`
+  return {
+    name: "supplied",
+    shape: `${filename}, ${pdf.length} bytes, attached and signed with the harness key`,
+    raw: signed(envelope(contentType, body, `invoice-${filename}`)),
     lookupKey: staticLookup(keys().records),
     pdf,
   }

@@ -22,6 +22,7 @@ import {
   printedAndAttachedMessage,
   printedMessage,
   suppliedMessage,
+  attachedPdfMessage,
   type DemoMessage,
 } from "./message.ts"
 import type { Run } from "./report.ts"
@@ -36,6 +37,9 @@ const flag = (name: string, fallback: boolean): boolean => {
 const shapes = (): DemoMessage[] => {
   const supplied = process.env.E2E_EML?.trim()
   if (supplied) return [suppliedMessage(supplied)]
+  // A real PDF, in the attached shape under the harness key: a producer's document, our signature.
+  const pdf = process.env.E2E_PDF?.trim()
+  if (pdf) return [attachedPdfMessage(pdf)]
   const wanted = process.env.E2E_SHAPE?.trim() ?? "both"
   if (wanted === "attached") return [attachedMessage()]
   if (wanted === "printed") return [printedMessage()]
