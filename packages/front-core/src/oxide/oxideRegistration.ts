@@ -372,6 +372,9 @@ export interface OxideResumeDeps {
   /** Lazy + account-scoped: called only when a tick enters the re-broadcast branch. Return null
    *  (or throw) when secrets are unavailable — the tick stays pending and no retry budget is spent. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
+  /** Whether the record's broadcast mined: its discovery SIPANote is in the PXE. Throw when it
+   *  cannot tell (locked, unseeded, no PXE) — the tick then spends nothing. */
+  broadcastSeen?: (record: PendingRegistrationRecord) => Promise<boolean>
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
   now?: () => number
 }
@@ -724,16 +727,23 @@ async function resumeTickBody(
       .catch(() => {})
   }
 
-  // ── Re-broadcast branch: the relayer never heard about the SIPA, or the funded deposit is not
-  //    getting swept. Needs sign deps (re-derive consent, re-request the claim). ──
+  // ── Re-broadcast branch: the relayer never heard about the SIPA. Needs sign deps (re-derive
+  //    consent, re-request the claim). ──
+  // `broadcast` is stamped at submission, not inclusion. Once the window since the last broadcast
+  // has passed with no sweep, the mined SIPANote decides: absent means the tx never landed and the
+  // one-shot registration rail is still unspent, so broadcast again; present means the relayer
+  // already heard it, and a second broadcast the rail would refuse buys nothing. Without the note
+  // read, a funded record is nudged on the window as before.
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
-  // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time, for
-  // as long as the sweep is failing, which is exactly when it never stops. A SIPA that cannot be
-  // swept (an unallowlisted fee beneficiary, say) is a permanent condition, not a slow relayer.
+  // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
   const lastNudge = record.lastBroadcastAt ?? record.fundedAt
-  const fundedTooLong =
-    funded && !swept && lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
-  const needsBroadcast = !record.broadcast || fundedTooLong
+  const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
+  let needsBroadcast = !record.broadcast
+  if (!needsBroadcast && windowPassed && !swept) {
+    needsBroadcast = deps.broadcastSeen
+      ? !(await deps.broadcastSeen(record).catch(() => true))
+      : funded
+  }
   if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)
 

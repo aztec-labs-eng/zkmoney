@@ -54,6 +54,8 @@ export interface SIPADepositRecord {
   reorgEpoch?: number
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
+  /** Set when the SIPA is a registration, not a plain deposit — the intent its address commits to. */
+  intent?: "registration"
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */

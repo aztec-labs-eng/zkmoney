@@ -44,6 +44,7 @@ export function makeRegistrationDepositSeeder(env: {
         tokenSymbol: WALLET_TOKEN_SYMBOL,
         startTime: Date.now(),
         tokenAddress: env.feeToken as Address,
+        intent: "registration",
       },
     )
   }
@@ -82,7 +83,12 @@ export async function healRegistrationDeposits(config: WebWalletConfig): Promise
   if (candidates.length === 0) return 0
 
   const { tuple, env, publicClient } = await oxideEnvFor(config)
-  const derive = createRegistrationSipaDeriver({ publicClient, env, tuple, network: config.network })
+  const derive = createRegistrationSipaDeriver({
+    publicClient,
+    env,
+    tuple,
+    network: config.network,
+  })
   const seeder = makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId })
   let seeded = 0
   for (const record of candidates) {
