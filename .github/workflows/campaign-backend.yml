@@ -37,8 +37,8 @@ jobs:
     name: Backend — ${{ inputs.target }}
     environment: launch-campaign-${{ inputs.target == 'prod' && 'production' || 'staging' }}
     runs-on: ubuntu-latest
-    # The layer's own mutex, shared by every caller: the CD push and a manual dispatch would
-    # otherwise run this concurrently against one target. Never cancel-in-progress — a killed run
+    # The layer's own mutex. Callers also share a whole-run group, which is what stops two runs
+    # interleaving across layers; this one keeps the layer safe for any caller that forgets. Never cancel-in-progress — a killed run
     # leaves new code deployed with its migration unrun.
     concurrency:
       group: campaign-backend-${{ inputs.target }}
