@@ -39,7 +39,7 @@ import {
 } from "./src/routes/index.js"
 import { createPayRouter, type SettlementRoute } from "./src/routes/payRouter.js"
 import type { FieldHex } from "./src/pay/fields.js"
-import type { Attestation } from "./src/pay/payoutAttestation.js"
+import type { Attestation, PayoutDestination } from "./src/pay/payoutAttestation.js"
 import type { ClaimRecord } from "./src/pay/claim.js"
 import { HttpBridgeApi } from "./src/pay/bridgeApi.js"
 import { PgInvoiceStore } from "./src/store/PgInvoiceStore.js"
@@ -91,7 +91,7 @@ export interface PayoutTrail extends PayoutLedger {
   remember(entry: {
     transferId: string
     intentId: string
-    iban: string
+    destination: PayoutDestination
     amount: string
   }): Promise<void>
   /** The last event about this transfer, verified or refused. */
@@ -101,7 +101,10 @@ export interface PayoutTrail extends PayoutLedger {
 }
 
 export function createPayoutTrail(): PayoutTrail {
-  const payouts = new Map<string, { intentId: string; iban: string; amount: string }>()
+  const payouts = new Map<
+    string,
+    { intentId: string; destination: PayoutDestination; amount: string }
+  >()
   const delivered = new Set<string>()
   const events = new Map<string, PayoutTrailEntry>()
   const attested = new Map<string, Attestation>()

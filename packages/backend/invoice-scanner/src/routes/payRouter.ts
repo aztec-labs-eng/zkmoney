@@ -48,6 +48,7 @@ import {
   type ClaimReplyDraft,
   type DepositInstruction,
   type PayoutConfig,
+  type PayoutDestination,
   type PayoutFallback,
   type CommittedAmount,
   type EscrowBinding,
@@ -174,7 +175,7 @@ export interface PayoutDeps {
   remember(entry: {
     transferId: string
     intentId: string
-    iban: string
+    destination: PayoutDestination
     amount: string
   }): Promise<void>
 }
@@ -448,7 +449,7 @@ export function createPayRouter(deps: PayRouterDeps): Router {
             deps.payout!.remember({
               transferId: deposit.transferId,
               intentId: intent.id,
-              iban: bank.details.iban.value,
+              destination: { iban: bank.details.iban.value },
               amount: amount.value,
             }),
           )

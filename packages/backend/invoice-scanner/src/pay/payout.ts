@@ -235,7 +235,7 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
       amount,
       // Our own binding of this intent to this account, which Bridge stores and signs back in the
       // webhook. It is what makes "paying this address pays that IBAN" provable rather than asserted.
-      client_reference_id: payoutCommitment(intentId, payout.iban.value),
+      client_reference_id: payoutCommitment(intentId, { iban: payout.iban.value }),
       source: { payment_rail: config.source.chain, currency: config.source.currency },
       features: { allow_any_from_address: true },
       destination: {

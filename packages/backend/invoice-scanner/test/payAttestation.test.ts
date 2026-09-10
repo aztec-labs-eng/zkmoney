@@ -39,7 +39,7 @@ function event(over: Record<string, unknown> = {}, transfer: Record<string, unkn
     event_object: {
       id: TRANSFER,
       state: "awaiting_funds",
-      client_reference_id: payoutCommitment(INTENT, IBAN),
+      client_reference_id: payoutCommitment(INTENT, { iban: IBAN }),
       amount: AMOUNT,
       source_deposit_instructions: { to_address: ADDRESS, amount: AMOUNT, currency: "usdc" },
       destination: { external_account_id: "ext_1", currency: "eur", payment_rail: "sepa" },
@@ -58,7 +58,7 @@ const input = (rawBody: string, over: Record<string, unknown> = {}) => ({
   webhook: { rawBody, signature: sign(rawBody) },
   bridgePublicKey: PEM,
   intentId: INTENT,
-  iban: IBAN,
+  destination: { iban: IBAN },
   transferId: TRANSFER,
   amount: AMOUNT,
   nowSeconds: NOW,
@@ -75,7 +75,7 @@ describe("the address-to-IBAN attestation", () => {
       ibanHash: ibanHash(IBAN),
       depositAddress: ADDRESS,
       depositAddressHash: depositAddressHash(ADDRESS),
-      commitment: payoutCommitment(INTENT, IBAN),
+      commitment: payoutCommitment(INTENT, { iban: IBAN }),
     })
     expect(attestation.transferId).toBe(TRANSFER)
   })
@@ -83,8 +83,8 @@ describe("the address-to-IBAN attestation", () => {
   // The commitment is what makes the binding provable rather than asserted.
   it("refuses a reference minted for another invoice or another account", () => {
     for (const client_reference_id of [
-      payoutCommitment("intent-other", IBAN),
-      payoutCommitment(INTENT, "GB29NWBK60161331926819"),
+      payoutCommitment("intent-other", { iban: IBAN }),
+      payoutCommitment(INTENT, { iban: "GB29NWBK60161331926819" }),
       INTENT,
       undefined,
     ]) {
@@ -165,7 +165,7 @@ function appWith(deps: Partial<Parameters<typeof createWebhookRouter>[0]> = {}) 
   const recorded: unknown[] = []
   const ledger: PayoutLedger = {
     payout: async (id) =>
-      id === TRANSFER ? { intentId: INTENT, iban: IBAN, amount: AMOUNT } : null,
+      id === TRANSFER ? { intentId: INTENT, destination: { iban: IBAN }, amount: AMOUNT } : null,
     record: async (entry) => void recorded.push(entry),
   }
   const app = express()
@@ -228,7 +228,10 @@ describe("the webhook endpoint", () => {
   it("records a signed event whose reference does not bind, rather than dropping it", async () => {
     const { app, recorded } = appWith()
     await withServer(app, async (base) => {
-      const body = event({}, { client_reference_id: payoutCommitment("intent-other", IBAN) })
+      const body = event(
+        {},
+        { client_reference_id: payoutCommitment("intent-other", { iban: IBAN }) },
+      )
       const res = await post(base, body, sign(body))
 
       expect(res.status).toBe(200)
