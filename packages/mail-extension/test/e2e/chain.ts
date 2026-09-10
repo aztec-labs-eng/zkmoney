@@ -18,12 +18,17 @@ import { canonicaliseBody } from "@obsidion/mail-core/node"
 
 import { readPdfText } from "../../src/invoice/pdfText"
 import { parseTrace, payoutOf, pdfParts, totalOf } from "../../src/invoice/total"
-import { DueRefused, ibanHash, pollDueWebhook } from "../../src/pay/dueWebhook"
+import {
+  BridgeRefused,
+  ibanHash,
+  payoutCommitment,
+  pollBridgeWebhook,
+} from "../../src/pay/bridgeWebhook"
 import { CHUNK_BYTES } from "../../src/prove/tree/constants"
 import { foldClaims } from "../../src/prove/tree/claim"
 import { proveLeaves } from "../../src/prove/tree/orchestrate"
 import type { ProvingPort } from "../../src/prove/tree/port"
-import { DueUnavailable, openDueLeg, type DueLeg } from "./due.ts"
+import { BridgeUnavailable, openBridgeLeg, type BridgeLeg } from "./bridge.ts"
 import { finalizeDestination, type Destination } from "../../src/pay/destination"
 import type { DemoMessage } from "./message.ts"
 import { provePayout } from "./payout.ts"
@@ -93,7 +98,7 @@ export async function runChain(message: DemoMessage, options: ChainOptions): Pro
   const run = new Run("invoice -> proof -> payout, end to end", `${message.name}: ${message.shape}`)
   // A stand-in sink outlives the step that opened it, and the steps after it can end the run early,
   // so closing it belongs here rather than to any one of them.
-  const state: { leg: DueLeg | null } = { leg: null }
+  const state: { leg: BridgeLeg | null } = { leg: null }
   try {
     return await drive(message, options, run, state)
   } finally {
@@ -105,7 +110,7 @@ async function drive(
   message: DemoMessage,
   options: ChainOptions,
   run: Run,
-  state: { leg: DueLeg | null },
+  state: { leg: BridgeLeg | null },
 ): Promise<Run> {
   const pins = PINS[message.name]
 
@@ -274,41 +279,52 @@ async function drive(
   })
 
   // ---- 4: the transfer -------------------------------------------------------------------------
+  const destination = { iban: invoice.iban }
   const leg = await run.step("the transfer", pins.transfer, async () => {
-    let opened: DueLeg
+    let opened: BridgeLeg
     try {
-      opened = await openDueLeg()
+      opened = await openBridgeLeg(destination)
       state.leg = opened
     } catch (error) {
-      if (error instanceof DueUnavailable) return skip(error.message)
+      if (error instanceof BridgeUnavailable) return skip(error.message)
       throw error
     }
     run.say("mode", opened.mode)
     run.say("provenance", opened.provenance)
     run.say("sink", opened.sinkUrl)
     run.say("transfer", opened.transferId)
-    if (opened.says.iban) {
-      run.say("it credits", `${opened.says.iban}, funded by ${opened.says.fundingAddress ?? "?"}`)
-    }
+    run.say("intent", opened.intentId)
+    if (opened.says.depositAddress) run.say("it says", `${opened.says.depositAddress} funds it`)
 
     try {
-      const witness = await pollDueWebhook({
+      const witness = await pollBridgeWebhook({
         sinkUrl: opened.sinkUrl,
         transferId: opened.transferId,
         publicKeyPem: opened.publicKeyPem,
-        iban: invoice.iban,
+        intentId: opened.intentId,
+        destination,
         timeoutMs: opened.mode === "live" ? 180_000 : 15_000,
         intervalMs: opened.mode === "live" ? 3_000 : 250,
       })
-      run.say("delivery", `${witness.signed.rawBody.length} bytes, Ed25519 verified here`)
-      run.say("funding address", witness.publicInputs.depositAddress)
+      run.say(
+        "delivery",
+        `${witness.signed.preimage.length} signed bytes, RSA over the double SHA-256 verified here`,
+      )
+      run.say("deposit address", witness.publicInputs.depositAddress)
+      run.say(
+        "reference",
+        `${hex(witness.publicInputs.commitment)}, opens to this intent and account`,
+      )
 
-      // The amount is the one thing on this side that no proof carries: `"amount"` occurs more than
-      // once in a DUE event, so no uniqueness rule reads it and the circuit does not try. Checking
-      // it here is a service check, and a transfer for the wrong figure is the demo not holding.
-      const paid = statedAmount(witness.signed.rawBody)
+      // The amount is the one thing on this side that no proof carries: it is a decimal in the
+      // body that no uniqueness rule reads, and the circuit does not try. Checking it here is a
+      // service check, and a transfer for the wrong figure is the demo not holding.
+      const paid = statedAmount(witness.signed.preimage)
       run.say("it pays", `${paid.amount ?? "?"} ${paid.currency ?? "?"}, parsed and not proven`)
-      if (paid.amount !== decimal(invoice.cents) || paid.currency !== invoice.currency) {
+      if (
+        paid.amount !== decimal(invoice.cents) ||
+        paid.currency?.toUpperCase() !== invoice.currency
+      ) {
         throw new Error(
           `the transfer pays ${paid.amount} ${paid.currency}, the invoice says` +
             ` ${decimal(invoice.cents)} ${invoice.currency}`,
@@ -322,7 +338,7 @@ async function drive(
     } catch (error) {
       // Live, a delivery that has not arrived is the human's step still outstanding. Stand-in, the
       // harness posted the delivery itself, so a refusal is a real one.
-      if (opened.mode === "live" && error instanceof DueRefused) return skip(error.message)
+      if (opened.mode === "live" && error instanceof BridgeRefused) return skip(error.message)
       throw error
     }
   })
@@ -335,23 +351,29 @@ async function drive(
 
   // ---- 5: the payout proof ---------------------------------------------------------------------
   const payout = await run.step("the payout proof", pins.payout, async () => {
-    const proof = await provePayout(leg.witness, leg.leg.publicKeyPem)
-    run.say("circuit", "duePayoutAttest, Ed25519 verified inside the proof")
+    const proof = await provePayout(leg.witness)
+    run.say("circuit", "payoutAttest, RSA verified inside the proof")
     run.say("iban_hash", hex(proof.ibanHash))
     run.say("deposit hash", hex(proof.depositAddressHash))
-    run.say("due_key_hash", hex(proof.dueKeyHash))
+    run.say("commitment", hex(proof.commitment))
+    run.say("bridge_key_hash", hex(proof.bridgeKeyHash))
     run.say(
       "timing",
       `execute ${secs(proof.executeMs)} prove ${secs(proof.proveMs)} verify ${secs(
         proof.verifyMs,
       )}`,
     )
-    if (proof.ibanHash !== leg.witness.publicInputs.ibanHash) {
-      throw new Error("the circuit and the browser reader read different accounts")
+    const read = leg.witness.publicInputs
+    if (
+      proof.ibanHash !== read.ibanHash ||
+      proof.commitment !== read.commitment ||
+      proof.depositAddressHash !== read.depositAddressHash
+    ) {
+      throw new Error("the circuit and the browser reader read different values")
     }
     return {
       outcome: "PASS" as const,
-      detail: `proved over the bytes DUE signed: iban_hash ${hex(proof.ibanHash)}`,
+      detail: `proved over the signed bytes: iban_hash ${hex(proof.ibanHash)}`,
       value: proof,
     }
   })
@@ -370,7 +392,16 @@ async function drive(
       "invoice, proven",
       proven?.named ? hex(proven.hash) : proven?.refusal ?? "no tree was proved",
     )
+    const expected = payoutCommitment(leg.leg.intentId, destination)
+    run.say(
+      "reference",
+      payout.commitment === expected ? "opens to this intent and account" : "OPENS TO ANOTHER",
+    )
+    run.say("amount, currency", "not on the payout proof: it publishes neither")
 
+    if (payout.commitment !== expected) {
+      throw new Error("the payout proof carries a reference minted for another intent or account")
+    }
     if (payout.ibanHash !== read) {
       throw new Error("the transfer pays an account the invoice does not name")
     }
@@ -404,25 +435,30 @@ function finish(run: Run): Run {
 }
 
 /**
- * The delivered header block, which is what the reader takes beside the signed body. The body is
- * never the delivered one: a relay may write to it after signing, and a figure read from what it
- * wrote is a figure nobody signed.
- */
-/**
  * What the delivered event says it pays. Parsed, and never what the escrow matches on: the proof
- * carries the account and the funding address, and this is the figure beside them.
+ * carries the account, the deposit address and the reference, and this is the figure beside them.
  */
-function statedAmount(rawBody: string): { amount?: string; currency?: string } {
+function statedAmount(preimage: string): { amount?: string; currency?: string } {
   try {
-    const event = JSON.parse(rawBody) as {
-      data?: { destination?: { amount?: string; currency?: string } }
+    const event = JSON.parse(preimage.slice(preimage.indexOf(".") + 1)) as {
+      event_object?: { amount?: string; destination?: { currency?: string } }
     }
-    return event.data?.destination ?? {}
+    return {
+      ...(event.event_object?.amount ? { amount: event.event_object.amount } : {}),
+      ...(event.event_object?.destination?.currency
+        ? { currency: event.event_object.destination.currency }
+        : {}),
+    }
   } catch {
     return {}
   }
 }
 
+/**
+ * The delivered header block, which is what the reader takes beside the signed body. The body is
+ * never the delivered one: a relay may write to it after signing, and a figure read from what it
+ * wrote is a figure nobody signed.
+ */
 function headerBlock(raw: Uint8Array): string {
   const text = Buffer.from(raw).toString("latin1")
   const split = /\r?\n\r?\n/.exec(text)

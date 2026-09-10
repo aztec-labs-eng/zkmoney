@@ -12,8 +12,9 @@
  * of it. That makes the invoice side of the join a PROVEN number rather than one this page hashed
  * from what it was shown, which is the comparison worth running.
  *
- * The delivery the payout half proves over is signed by the page. It is not evidence about DUE, and
- * the assertions below check the page says so.
+ * The delivery the payout half proves over is signed by the page. It is not evidence about Bridge,
+ * and the assertions below check the page says so, and that the page claims nothing the payout
+ * circuit does not publish.
  */
 
 import { readFileSync } from "node:fs"
@@ -128,7 +129,7 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
 
     // ---- the payout half ----------------------------------------------------------------------
     await expect(page.locator("#standin")).toBeVisible()
-    expect(await page.locator("#standin h2").textContent()).toMatch(/signed here, not by DUE/i)
+    expect(await page.locator("#standin h2").textContent()).toMatch(/signed here, not by Bridge/i)
 
     const payoutStarted = Date.now()
     await page.locator("#payout").click()
@@ -159,16 +160,35 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
 
     // Said in the page, not only in this test: the key is the browser's, so the proof is about the
     // mechanism and not about a provider.
-    expect(payout["Delivery"]).toBe("SIGNED HERE, NOT BY DUE")
-    expect(payout["Its key"]).toContain("this browser's own due_key_hash")
+    expect(payout["Delivery"]).toBe("SIGNED HERE, NOT BY BRIDGE")
+    expect(payout["Its key"]).toContain("this browser's own bridge_key_hash")
+    expect(payout["Intent"]).toMatch(/^standin-[0-9a-f]{12}, minted here$/)
 
     // ---- the join -----------------------------------------------------------------------------
     expect(payout["Account"]).toBe("agrees")
-    expect(payout["Currency"]).toBe("agrees")
-    expect(payout["Amount"]).toBe("agrees")
+    expect(payout["Reference"]).toMatch(/^agrees/)
     // The invoice side is the leaves' own published account, not one hashed from the card.
     expect(payout["Invoice account"]).toContain("published by the leaves")
-    expect(payout["It pays"]).toBe(`${INVOICE.total} ${INVOICE.currency}`)
+    // The circuit publishes neither, and the page says so instead of showing agreement.
+    expect(payout["Amount"]).toMatch(/^not proved/)
+    expect(payout["Currency"]).toMatch(/^not proved/)
+
+    // ---- what the page says it covers ---------------------------------------------------------
+    const covers = await page.$$eval("#covers li", (items) =>
+      items.map((li) => ({
+        proved: !li.classList.contains("not"),
+        text: li.textContent?.replace(/\s+/g, " ").trim() ?? "",
+      })),
+    )
+    console.log(`  covers: ${JSON.stringify(covers, null, 2)}`)
+    const said = (head: string) => covers.find((c) => c.text.startsWith(head))
+    expect(said("The signed body.")?.proved).toBe(true)
+    expect(said("The account the signed bytes name.")?.proved).toBe(true)
+    expect(said("That both proofs name one account.")?.proved).toBe(true)
+    expect(said("Not the supplier's signature here.")?.proved).toBe(false)
+    expect(said("Not that Bridge signed anything.")?.proved).toBe(false)
+    expect(said("Not the amount or the currency.")?.proved).toBe(false)
+    expect(said("Not the deposit.")?.proved).toBe(false)
   } finally {
     await ext.close()
   }

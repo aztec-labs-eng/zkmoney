@@ -56,7 +56,7 @@ export function bundledArtifacts(): CircuitSource {
 }
 
 /** The payout circuit. Not a leaf, so it is fetched on its own rather than through the leaf cache. */
-const PAYOUT_FILE = "circuits/duePayoutAttest.json"
+const PAYOUT_FILE = "circuits/payoutAttest.json"
 
 let payout: Promise<PayoutArtifact> | undefined
 

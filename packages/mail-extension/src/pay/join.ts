@@ -1,49 +1,49 @@
 /**
  * The two halves, held together.
  *
- * The invoice half proves what the SUPPLIER'S OWN DOMAIN signed: an account, an amount and a
- * currency, read out of the bytes the DKIM signature covers. The payout half proves what the
- * PAYMENT PROVIDER signed: that a disposable deposit address pays that account, that amount, in that
- * currency. Neither is taken on anybody's word, and this is the comparison that makes paying the
- * deposit address the same act as paying the invoice.
+ * The invoice half proves what the SUPPLIER'S OWN DOMAIN signed: an account, read out of the bytes
+ * the DKIM signature covers. The payout half proves what the PAYMENT PROVIDER signed: that a
+ * deposit address funds a transfer whose reference is our commitment to this intent and that
+ * account. Two checks close it. The accounts must be one hash, proof to proof. The commitment must
+ * be the one recomputed here from the intent and the invoice's account, or the proof is about a
+ * transfer minted for another invoice to the same supplier.
  *
- * Three values, not one. The account alone says nothing about how much: a transfer to the right
- * supplier for one euro names the same IBAN as one for the whole total, and until
- * `duePayoutAttest` published the destination amount that gap was open.
+ * The amount and the currency are NOT here, because the payout circuit publishes neither: the
+ * transfer's amount is a decimal in the body that no uniqueness rule reads. It is fixed by the
+ * service at create time and checked there, and a page that showed it as agreed would be reporting
+ * a comparison no proof made.
  */
 
 import type { PayoutProof } from "./payoutProof"
 
 export interface InvoiceSide {
-  /** `invoice_destination::finalize` over what the leaves read. */
+  /** `invoice_destination::finalize` over what the leaves read, or the printed account hashed. */
   ibanHash: bigint
-  /** The payable total the classifier picked, in minor units, and its currency. */
-  amountMinor: bigint
-  currency: string
+  /** `payoutCommitment` over this intent and that account, computed here. */
+  commitment: bigint
 }
 
 export type Join =
   | { agrees: true }
-  | { agrees: false; on: "account" | "amount" | "currency"; invoice: string; payout: string }
+  | { agrees: false; on: "account" | "reference"; invoice: string; payout: string }
+
+const hex = (value: bigint): string => `0x${value.toString(16)}`
 
 export function join(invoice: InvoiceSide, payout: PayoutProof): Join {
   if (invoice.ibanHash !== payout.ibanHash) {
     return {
       agrees: false,
       on: "account",
-      invoice: `0x${invoice.ibanHash.toString(16)}`,
-      payout: `0x${payout.ibanHash.toString(16)}`,
+      invoice: hex(invoice.ibanHash),
+      payout: hex(payout.ibanHash),
     }
   }
-  if (invoice.currency !== payout.currency) {
-    return { agrees: false, on: "currency", invoice: invoice.currency, payout: payout.currency }
-  }
-  if (invoice.amountMinor !== payout.amountMinor) {
+  if (invoice.commitment !== payout.commitment) {
     return {
       agrees: false,
-      on: "amount",
-      invoice: String(invoice.amountMinor),
-      payout: String(payout.amountMinor),
+      on: "reference",
+      invoice: hex(invoice.commitment),
+      payout: hex(payout.commitment),
     }
   }
   return { agrees: true }

@@ -1,108 +1,154 @@
 /**
- * A provider delivery, signed here rather than by DUE.
+ * A transfer event, signed here rather than by Bridge.
  *
- * The payout half of the chain needs a signed `transfer.status_changed` body to prove over, and a
- * build with no provider configured has none. This makes one of the shape DUE really serialises and
- * signs it with a key generated in the page, so the whole chain can be driven end to end.
+ * The payout half needs a signed delivery to prove over, and a build with no provider has none.
+ * This makes one of the shape Bridge delivers for `transfer.created`, with our commitment as its
+ * `client_reference_id` and a fresh deposit address, and signs it under the double digest with an
+ * RSA-2048 key generated in the page.
  *
- * IT IS NOT EVIDENCE ABOUT DUE, and nothing here pretends otherwise: the key is this browser's, so
- * `due_key_hash` is this browser's too, and a registry that admits DUE's key would refuse the proof.
- * What it demonstrates is the mechanism — that the deposit address, the account, the amount and the
- * currency are read out of signed bytes and held against the invoice. Swapping it for a real
- * delivery changes who holds the key and nothing else.
+ * IT IS NOT EVIDENCE ABOUT BRIDGE. The key is this browser's, so `bridge_key_hash` is this
+ * browser's too, and a registry that admits Bridge's key would refuse the proof. What it shows is
+ * the mechanism: the address and the reference are read out of signed bytes, and the reference is
+ * held against the commitment. A real delivery changes who holds the key and nothing else.
  *
- * The key is fresh per call and never leaves the page. Shipping a private key in an extension would
- * be worse than having no stand-in at all.
+ * The key is fresh per call and never leaves the page.
  */
 
-import { minorUnits } from "./dueWebhook"
+import {
+  payoutCommitment,
+  webhookDigest,
+  webhookPreimage,
+  type PayoutDestination,
+} from "./bridgeWebhook"
+import { fieldToHex } from "./fields"
 
 export interface StandInDelivery {
   rawBody: string
-  /** Hex, as a DUE webhook header carries it. */
+  /** `t=<ms>,v0=<base64>`, as Bridge's `X-Webhook-Signature` header carries it. */
   signature: string
-  /** SPKI PEM, the form `dueKeyBytes` reads. */
+  /** SPKI PEM. */
   publicKeyPem: string
-  /** What a deposit would fund. */
   depositAddress: string
-}
-
-/** Minor units back to the decimal string DUE writes, at the exponent the circuit reads. */
-function decimal(minor: bigint): string {
-  return `${minor / 100n}.${(minor % 100n).toString().padStart(2, "0")}`
+  transferId: string
 }
 
 const pem = (der: ArrayBuffer): string => {
   const base64 = btoa(String.fromCharCode(...new Uint8Array(der)))
-  return `-----BEGIN PUBLIC KEY-----\n${base64.replace(/(.{64})/g, "$1\n")}\n-----END PUBLIC KEY-----\n`
+  return `-----BEGIN PUBLIC KEY-----\n${base64.replace(
+    /(.{64})/g,
+    "$1\n",
+  )}\n-----END PUBLIC KEY-----\n`
 }
 
-const hex = (bytes: ArrayBuffer): string =>
-  Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("")
+const base64 = (bytes: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 
-/**
- * The body DUE signs, field for field in its order.
- *
- * The order is load-bearing, not cosmetic. The circuit reads the deposit address under
- * `"transferInstructions":{"details":{"address":"` and the amount under `"destination":{"amount":"`,
- * so those paths have to open exactly as they do in a real delivery; and it reads the currency as
- * the sole occurrence PAST the destination, which only holds while the source carries its own
- * currency before it. A body assembled in another order would prove nothing about a real one.
- */
+const hex = (bytes: Uint8Array): string =>
+  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+
+const uuid = (): string => crypto.randomUUID()
+
+/** The `transfer.created` event, key for key as the Bridge sandbox delivers it. */
 function body(args: {
-  iban: string
-  amountMinor: bigint
-  currency: string
-  depositAddress: string
   transferId: string
+  reference: string
+  depositAddress: string
+  amount: string
+  currency: string
+  rail: string
+  at: string
 }): string {
-  const amount = decimal(args.amountMinor)
-  return (
-    `{"id":"wh_evt__standin","type":"transfer.status_changed","data":` +
-    `{"id":"${args.transferId}","status":"awaiting_funds",` +
-    `"source":{"amount":"${amount}","currency":"USDC","rail":"base-sepolia",` +
-    `"details":{"address":"0x0000000000000000000000000000000000000000","schema":"evm"}},` +
-    `"destination":{"amount":"${amount}","currency":"${args.currency}","rail":"sepa",` +
-    `"details":{"IBAN":"${args.iban}","schema":"bank_sepa"}},` +
-    `"transferInstructions":{"details":{"address":"${args.depositAddress}","schema":"evm"},` +
-    `"kind":"disposable_account"}}}`
-  )
+  const source = { currency: "usdc", from_address: null, payment_rail: "base" }
+  const receipt = {
+    gas_fee: "0.0",
+    exchange_fee: "0.0",
+    final_amount: args.amount,
+    developer_fee: "0.0",
+    initial_amount: args.amount,
+    subtotal_amount: args.amount,
+  }
+  return JSON.stringify({
+    api_version: "v0",
+    event_id: `wh_standin_${args.transferId.slice(0, 8)}`,
+    event_developer_id: uuid(),
+    event_sequence: 1,
+    event_category: "transfer",
+    event_type: "transfer.created",
+    event_object_id: args.transferId,
+    event_object_status: "awaiting_funds",
+    event_object: {
+      id: args.transferId,
+      state: "awaiting_funds",
+      amount: args.amount,
+      source,
+      receipt,
+      currency: args.currency,
+      features: { allow_any_from_address: true },
+      created_at: args.at,
+      updated_at: args.at,
+      destination: {
+        currency: args.currency,
+        payment_rail: args.rail,
+        external_account_id: uuid(),
+      },
+      on_behalf_of: uuid(),
+      developer_fee: "0.0",
+      client_reference_id: args.reference,
+      source_deposit_instructions: {
+        amount: args.amount,
+        currency: "usdc",
+        to_address: args.depositAddress,
+        payment_rail: "base",
+      },
+    },
+    event_object_changes: {},
+    event_created_at: args.at,
+  })
 }
 
 export async function signStandInDelivery(args: {
-  iban: string
-  /** The invoice's own total, so the delivery pays what the document says. */
+  intentId: string
+  destination: PayoutDestination
+  /** The invoice's own total, so the delivery pays what the document says. Not proved. */
   amount: string
   currency: string
 }): Promise<StandInDelivery> {
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
-    "sign",
-    "verify",
-  ])) as CryptoKeyPair
+  const pair = (await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair
 
-  // Disposable per transfer, which is what makes the deposit address a replay bound. Random here for
-  // the same reason DUE issues a new one: two invoices must not share one.
-  const random = crypto.getRandomValues(new Uint8Array(20))
-  const depositAddress = `0x${Array.from(random, (b) => b.toString(16).padStart(2, "0")).join("")}`
-
+  // Fresh per transfer, as Bridge issues it: the escrow nullifies the hash of it, so two invoices
+  // must not share one.
+  const depositAddress = `0x${hex(crypto.getRandomValues(new Uint8Array(20)))}`
+  const transferId = uuid()
   const rawBody = body({
-    iban: args.iban,
-    amountMinor: minorUnits(args.amount),
-    currency: args.currency,
+    transferId,
+    reference: fieldToHex(payoutCommitment(args.intentId, args.destination)),
     depositAddress,
-    transferId: `tf_standin_${depositAddress.slice(2, 14)}`,
+    amount: args.amount,
+    currency: args.currency.toLowerCase(),
+    rail: "iban" in args.destination ? "sepa" : "faster_payments",
+    at: new Date().toISOString(),
   })
 
+  const stamp = String(Date.now())
   const signature = await crypto.subtle.sign(
-    { name: "Ed25519" },
+    "RSASSA-PKCS1-v1_5",
     pair.privateKey,
-    new TextEncoder().encode(rawBody),
+    await webhookDigest(webhookPreimage(stamp, rawBody)),
   )
 
   return {
     rawBody,
-    signature: hex(signature),
+    signature: `t=${stamp},v0=${base64(signature)}`,
     publicKeyPem: pem(await crypto.subtle.exportKey("spki", pair.publicKey)),
     depositAddress,
+    transferId,
   }
 }

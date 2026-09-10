@@ -56,18 +56,24 @@ One discrepancy remains. The commitment block still reads `invoice = H("eip/invo
 
 The freemail rule is enforced by composition rather than restated: `checkAlignment` already returns `bindingScope`, and `buildPaymentIntent` binds the full address whenever it says `address`. A second copy of that list in this directory would be a place for the two to drift, and the drift would be silent.
 
-## Getting DUE's signed webhook into the browser
+## Getting Bridge's signed webhook into the browser
 
-`dueWebhook.ts` is the payout half, and it is the one part of this directory that talks to something real today. The payout circuit (`packages/contracts/circuits/duePayoutAttest`) proves over exactly the bytes DUE signs: a transfer exists, addressed to the IBAN the invoice printed, and this is the address that funds it. Those bytes arrive as an HTTP POST to a URL DUE was registered with, and an extension has no URL, so `packages/backend/due-sink` catches the delivery and serves it back by transfer id. `pollDueWebhook` reads it, `verifyDueWebhook` checks Ed25519 through WebCrypto against a key that ships with the extension, and `readDueFields` applies the circuit's own scan.
+`bridgeWebhook.ts` is the payout half, and it is the one part of this directory that talks to something real today. The payout circuit (`packages/contracts/circuits/payoutAttest`) proves over exactly the bytes Bridge signs, `"{timestamp}.{body}"`: a transfer exists whose `client_reference_id` is our commitment to this intent and this account, and this is the deposit address that funds it. Those bytes arrive as an HTTP POST to a URL Bridge was registered with, and an extension has no URL, so `packages/backend/due-sink` catches the delivery and serves it back by transfer id. `pollBridgeWebhook` reads it, `verifyBridgeWebhook` checks the RSA signature through WebCrypto against a key that ships with the extension, and `readBridgeFields` applies the circuit's own scan.
 
-The sink is not trusted. It stores blobs verbatim and hands them over; each one is refused unless DUE's key signs it, and a forged blob sitting beside a real delivery is walked past rather than thrown on.
+The signature is the trap. Bridge hashes the preimage and signs the 32-byte digest as if it were the message, so SHA-256 runs twice: the inner digest is computed here and WebCrypto's `RSASSA-PKCS1-v1_5` with `SHA-256` runs the outer. A verifier that hashes once refuses every real delivery, and `bridgeWebhook.test.ts` verifies the three deliveries captured from the Bridge sandbox to keep that from regressing.
 
-Two things about the rule are worth knowing before editing it. The IBAN is found by requiring `"IBAN":"` to occur exactly once, because with two of them a prover would pick the friendlier one. The funding address cannot work that way: a crypto-funded transfer carries the payer's own wallet at `source.details.address` as well, so the key is the whole path `"transferInstructions":{"details":{"address":"`, and `"kind":"disposable_account"` beside it is what says DUE issues the address per transfer rather than keeping it.
+The sink is not trusted. It stores blobs verbatim and hands them over; each one is refused unless Bridge's key signs it, and a forged blob sitting beside a real delivery is walked past rather than thrown on.
 
-This is the third copy of that rule, after the circuit and `packages/backend/invoice-scanner/src/pay/dueAttestation.ts`, which cannot be imported here because it needs `node:crypto`. Drift between copies produces a proof mismatch and no other symptom, so `dueWebhook.test.ts` asserts this copy against the committed output of a real `nargo execute` rather than against itself. Keep that case passing or the copies have already diverged.
+Two things about the rule are worth knowing before editing it. Each of `"client_reference_id":` and `"to_address":` must occur exactly once in the signed bytes, because with two of them a prover would pick the friendlier one; the circuit has no JSON parser and neither does this. And the reference must be exactly `0x` and 64 lowercase hex digits naming a canonical field, because `commitment` and `commitment + p` would otherwise both open the same reference.
+
+This is the third copy of that rule, after the circuit and `packages/backend/invoice-scanner/src/pay/payoutAttestation.ts`, which cannot be imported here because it needs `node:crypto`. Drift between copies produces a proof mismatch and no other symptom, so `bridgeWebhook.test.ts` asserts this copy against the committed public inputs of a real proof rather than against itself, and `test/payout.node.test.ts` proves one behind `PROVE=1`. Keep both passing or the copies have already diverged.
+
+`bridge_key_hash` is the one public input this side does not compute: the circuit names the key by a Poseidon over its limbs that has no TypeScript mirror in this repo, so the page reads it off the proof.
+
+The commitment is `payoutCommitment(intentId, destination)`, Poseidon2 over `eip/payout`, the packed intent id and the destination hash, where the destination hash is `ibanHash` for an IBAN and `ukAccountHash` for a UK account number and sort code. The constants `payDestination.test.ts` pins in invoice-scanner are pinned here too.
 
 ## Not done
 
 No tests in this directory. No DKIM parsing or verification. No challenge builder: `challenge = base64url(H("eip/challenge", link_id, claimer_address))` binds a claimer at claim time and belongs to the claim page, which knows the address. `createInvoiceEscrow` throws.
 
-No escrow. `createInvoiceEscrow` throws, so a verified DUE witness has nowhere to go yet: `dueWebhook.ts` produces the payout proof's public inputs and stops there.
+No escrow. `createInvoiceEscrow` throws, so a verified Bridge witness has nowhere to go yet: `bridgeWebhook.ts` produces the payout proof's public inputs and stops there.

@@ -47,10 +47,10 @@ export const CIRCUITS: Record<Circuit, CircuitPaths> = {
     archived: "artifacts/invoice_leaf_b64.json.gz",
   },
   payout: {
-    dir: "duePayoutAttest",
-    bundled: "circuits/duePayoutAttest.json",
-    compiled: "target/duePayoutAttest.json",
-    archived: "artifacts/duePayoutAttest.json.gz",
+    dir: "payoutAttest",
+    bundled: "circuits/payoutAttest.json",
+    compiled: "target/payoutAttest.json",
+    archived: "artifacts/payoutAttest.json.gz",
   },
 }
 

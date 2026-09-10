@@ -1,44 +1,56 @@
 /**
- * Proving the payout half: this address funds a transfer to that IBAN.
+ * Proving the payout half: this address funds a transfer to the committed account.
  *
- * `duePayoutAttest` verifies the Ed25519 signature over the delivered bytes INSIDE the circuit and
- * reads both fields out of the bytes it verified, so the proof's `iban_hash` is a statement about
- * the account the provider signed for and not about anything a prover chose. `readDueWebhook` runs
- * the same rule in TypeScript, and a caller that shows one and proves the other would be offering
- * to pay an account the circuit refuses.
+ * `payoutAttest` verifies Bridge's RSA signature over the delivered bytes INSIDE the circuit,
+ * recomputes the commitment from the intent and the account, finds it in the bytes it verified, and
+ * publishes the deposit address beside it. `readBridgeWebhook` runs the same rule in TypeScript, and
+ * a caller that shows one and proves the other would be offering to pay an account the circuit
+ * refuses.
+ *
+ * The key limbs are the tree's own, from `prove/tree/dkim.ts`: one place in this package turns an
+ * RSA key into the circuit's eighteen limbs, whether the key is a DKIM record's or Bridge's.
  *
  * The artifact is a PARAMETER rather than a path, which is what lets the pay page prove this: the
- * page fetches the copy the build bundled, and the end-to-end harness reads the one on disk. One
- * implementation either way, because two would be two places for a witness to be built differently.
+ * page fetches the copy the build bundled, and the end-to-end harness reads the one on disk.
  */
 
 import { Noir } from "@aztec/noir-noir_js"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 
-import { decompress, limbs, scalarOf } from "./ed25519"
-import { BODY_MAX_LEN, dueKeyBytes, type DuePayoutWitness } from "./dueWebhook"
+import { barrettReduction, modulusOf, toLimbs } from "../prove/tree/dkim"
+import { toField } from "../prove/tree/field"
+import { INTENT_ID_MAX_LEN, SIGNED_MAX_LEN, spki, type BridgePayoutWitness } from "./bridgeWebhook"
 
-/** The circuit's public inputs, in proof order. The escrow reads them positionally. */
+/** `PayoutClaim`'s public inputs, in proof order. The escrow reads them positionally. */
+export const PAYOUT_PUBLIC_INPUTS = 8
+
+/** The circuit's public inputs, in proof order. */
 export interface PayoutProof {
-  dueKeyHash: bigint
+  /** Poseidon2 over the modulus and Barrett parameter the signature verified under. */
+  bridgeKeyHash: bigint
   ibanHash: bigint
   addressLength: number
+  /** The address packed 31 bytes to a field, three fields. */
   address: string[]
   depositAddressHash: bigint
-  /** What the supplier receives, and in what. The invoice's own total is held against these. */
-  amountMinor: bigint
-  currency: string
+  commitment: bigint
   executeMs: number
   proveMs: number
   verifyMs: number
 }
 
+interface AbiType {
+  kind: string
+  length?: number
+  fields?: { name: string; type: AbiType }[]
+}
+
 export interface PayoutArtifact {
-  abi: { parameters: { name: string; type: unknown }[] }
+  abi: { parameters: { name: string; type: AbiType }[] }
   bytecode: string
 }
 
-/** Where a minute of Ed25519 goes. A page that says nothing for that long reads as hung. */
+/** Where a minute goes. A page that says nothing for that long reads as hung. */
 export type ProvingStage = "executing" | "proving" | "verifying"
 
 export interface ProvePayoutOptions {
@@ -49,39 +61,52 @@ export interface ProvePayoutOptions {
   threads?: number
 }
 
-const hexBytes = (hex: string): Uint8Array =>
-  Uint8Array.from(hex.match(/.{2}/g) ?? [], (byte) => Number.parseInt(byte, 16))
-
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+const padded = (bytes: Uint8Array, to: number): number[] =>
+  Array.from({ length: to }, (_, i) => bytes[i] ?? 0)
+
+const bytesToBigInt = (bytes: Uint8Array): bigint =>
+  bytes.length === 0
+    ? 0n
+    : BigInt(`0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`)
+
+/** The bound the artifact was compiled at. A reader mirroring another bound refuses the wrong bodies. */
+function signedBound(artifact: PayoutArtifact): number | undefined {
+  const webhook = artifact.abi.parameters.find((p) => p.name === "webhook")?.type
+  const signed = webhook?.fields?.find((f) => f.name === "signed")?.type
+  return signed?.fields?.find((f) => f.name === "storage")?.type.length
+}
 
 export async function provePayout(
   artifact: PayoutArtifact,
-  witness: DuePayoutWitness,
-  pem: string,
+  witness: BridgePayoutWitness,
   options: ProvePayoutOptions = {},
 ): Promise<PayoutProof> {
-  const storage = (artifact.abi.parameters[0]?.type as { fields?: { type: { length: number } }[] })
-    ?.fields?.[0]?.type.length
-  if (storage !== BODY_MAX_LEN) {
-    throw new Error(`circuit takes a ${storage}-byte body, the reader mirrors ${BODY_MAX_LEN}`)
+  const bound = signedBound(artifact)
+  if (bound !== SIGNED_MAX_LEN) {
+    throw new Error(`circuit takes a ${bound}-byte preimage, the reader mirrors ${SIGNED_MAX_LEN}`)
   }
 
-  const body = utf8(witness.signed.rawBody)
-  if (body.length > BODY_MAX_LEN) throw new Error(`body is ${body.length} bytes, over the circuit`)
-  const signature = hexBytes(witness.signed.signature)
-  const pubkey = decompress(dueKeyBytes(pem))
-  const point = decompress(signature.subarray(0, 32))
+  const signed = utf8(witness.signed.preimage)
+  if (signed.length > SIGNED_MAX_LEN)
+    throw new Error(`preimage is ${signed.length} bytes, over the circuit`)
+  const intent = utf8(witness.intentId)
+  if (intent.length > INTENT_ID_MAX_LEN)
+    throw new Error(`intent id is ${intent.length} bytes, over the circuit`)
 
+  const modulus = await modulusOf(spki(witness.publicKeyPem))
   const inputs = {
-    body: {
-      storage: Array.from({ length: BODY_MAX_LEN }, (_, i) => body[i] ?? 0),
-      len: body.length,
+    webhook: {
+      signed: { storage: padded(signed, SIGNED_MAX_LEN), len: signed.length },
+      signature: toLimbs(bytesToBigInt(witness.signed.signature)).map(toField),
+      pubkey: {
+        modulus: toLimbs(modulus).map(toField),
+        redc: toLimbs(barrettReduction(modulus)).map(toField),
+      },
     },
-    pubkey_x: limbs(pubkey.x),
-    pubkey_y: limbs(pubkey.y),
-    sig_point_x: limbs(point.x),
-    sig_point_y: limbs(point.y),
-    sig_scalar: `0x${scalarOf(signature).toString(16)}`,
+    intent_id: { storage: padded(intent, INTENT_ID_MAX_LEN), len: intent.length },
+    iban_hash: toField(witness.publicInputs.ibanHash),
   }
 
   const stage = options.onStage ?? (() => {})
@@ -108,29 +133,28 @@ export async function provePayout(
     const verifyMs = Date.now() - verifyStart
     if (!ok) throw new Error("the payout proof does not verify")
 
-    // Positional, in the order `PayoutPublicInputs` declares them: key, iban, address length, the
-    // address fields, the deposit hash, then what the supplier is paid.
-    const [dueKeyHash, ibanHash, addressLength, ...rest] = proof.publicInputs
-    const tail = rest.slice(-3)
-    const address = rest.slice(0, rest.length - 3)
-    const packed = BigInt(tail[2]!)
-    return {
-      dueKeyHash: BigInt(dueKeyHash!),
-      ibanHash: BigInt(ibanHash!),
-      addressLength: Number(BigInt(addressLength!)),
-      address,
-      depositAddressHash: BigInt(tail[0]!),
-      amountMinor: BigInt(tail[1]!),
-      currency: String.fromCharCode(
-        Number((packed >> 16n) & 0xffn),
-        Number((packed >> 8n) & 0xffn),
-        Number(packed & 0xffn),
-      ),
-      executeMs,
-      proveMs,
-      verifyMs,
-    }
+    return { ...readPublicInputs(proof.publicInputs), executeMs, proveMs, verifyMs }
   } finally {
     await api.destroy()
+  }
+}
+
+/** `PayoutClaim` in declaration order: key, account, address length and fields, address hash, commitment. */
+export function readPublicInputs(
+  fields: readonly string[],
+): Omit<PayoutProof, "executeMs" | "proveMs" | "verifyMs"> {
+  if (fields.length !== PAYOUT_PUBLIC_INPUTS) {
+    throw new Error(
+      `payout proof has ${fields.length} public inputs, expected ${PAYOUT_PUBLIC_INPUTS}`,
+    )
+  }
+  const [key, iban, length, word0, word1, word2, hash, commitment] = fields
+  return {
+    bridgeKeyHash: BigInt(key!),
+    ibanHash: BigInt(iban!),
+    addressLength: Number(BigInt(length!)),
+    address: [word0!, word1!, word2!],
+    depositAddressHash: BigInt(hash!),
+    commitment: BigInt(commitment!),
   }
 }

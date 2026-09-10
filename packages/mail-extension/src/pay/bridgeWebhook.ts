@@ -1,343 +1,286 @@
 /**
- * Getting DUE's signed webhook into the browser, and reading the payout out of it.
+ * Bridge's signed webhook in the browser, and the payout the circuit reads out of it.
  *
- * The payout circuit proves over exactly the bytes DUE signed: a transfer exists, addressed to the
- * IBAN the invoice printed, and this is the address that funds it. Those bytes arrive as an HTTP
- * POST to a URL DUE was registered with, and an extension has no URL. `packages/backend/due-sink`
- * catches the delivery and serves it back; this polls it, verifies the signature here, and reads
- * the two fields the circuit reads.
+ * `payoutAttest` proves over exactly the bytes Bridge signed: `"{timestamp}.{body}"`, where the body
+ * is a transfer event carrying our own `client_reference_id` beside the deposit address that funds
+ * it. Those bytes arrive as an HTTP POST, and an extension has no URL, so `packages/backend/due-sink`
+ * catches the delivery and serves it back by transfer id. This polls it, verifies the signature
+ * here, and reads the two values the circuit reads.
  *
- * The sink is not trusted and does not have to be. It stores blobs and hands them over; every one
- * of them is refused unless DUE's own key signs it, and the verification happens in this file,
- * against a key that ships with the extension rather than one the sink offers.
+ * The sink is not trusted and does not have to be. It stores blobs; every one is refused unless
+ * Bridge's key signs it, against a PEM that ships with the extension rather than one the sink offers.
+ *
+ * ## The signature
+ *
+ * Bridge hashes the preimage and signs the 32-byte digest as if it were the message, so SHA-256
+ * runs twice: RSASSA-PKCS1-v1_5 over SHA-256(SHA-256(preimage)). The inner digest is computed here
+ * and handed to WebCrypto, which runs the outer one. A verifier that hashes once refuses every real
+ * delivery. The header's timestamp is not held against a clock: that check protects an HTTP
+ * endpoint from replay, and the commitment already binds a single-use intent.
  *
  * ## Why the fields are scanned rather than parsed
  *
- * The circuit has no JSON parser. It scans the signed bytes for a key and requires exactly one
- * occurrence, which is what makes the read sound: with two `"IBAN":` keys a prover would pick the
- * friendlier one, so a second occurrence is a refusal rather than a choice. Parsing here instead
- * would accept bodies the circuit rejects, and the two sides would disagree about what is provable.
+ * The circuit has no JSON parser. It requires `"client_reference_id":` and `"to_address":` to occur
+ * exactly once each in the signed bytes and reads the string after each, so a body naming two
+ * addresses is refused rather than half-read. Parsing here would accept bodies the circuit rejects,
+ * and the two would disagree about what is provable.
  *
- * The deposit address takes a path rather than a key. A crypto-funded transfer carries two
- * addresses - `data.source.details.address` is the payer's own wallet and
- * `data.transferInstructions.details.address` funds this one transfer - so a rule keyed on
- * `"address":` finds both and can only refuse. The path is one literal because DUE serialises a
- * `details` object with its keys in byte order, and it cannot be forged inside a string value: a
- * `"` written into one is `\"`, and the backslash breaks the match.
- *
- * ## Drift
- *
- * This is the third copy of one rule. `packages/contracts/circuits/duePayoutAttest/src/main.nr`
- * proves it, `packages/backend/invoice-scanner/src/pay/dueAttestation.ts` runs it in Node, and this
- * runs it in a browser, because that one imports `node:crypto` and this package cannot. Two copies
- * that read a different value out of the same bytes produce two numbers the escrow reports as a
- * proof mismatch and nothing else, so `dueWebhook.test.ts` asserts this one against the committed
- * output of a real `nargo execute` rather than against itself.
+ * This is the browser's copy of that rule. `packages/contracts/circuits/payoutAttest/src/main.nr`
+ * proves it and `packages/backend/invoice-scanner/src/pay/payoutAttestation.ts` runs it in Node;
+ * `bridgeWebhook.test.ts` holds this copy against the public inputs of a real proof.
  */
 
 import { decodeBase64 } from "@obsidion/mail-core"
 
-import { hashFields, packBytesToFields, packStringBound, tag } from "./fields"
+import { FIELD_MODULUS, hashFields, packStringBound, tag } from "./fields"
 
-/** Bounds pinned to the circuit. Widening one changes its size and its verifying key. */
+/** Bounds pinned to the circuit. Widening one moves every commitment under it. */
 export const IBAN_MAX_LEN = 34
 export const ADDRESS_MAX_LEN = 66
-export const BODY_MAX_LEN = 2048
+export const INTENT_ID_MAX_LEN = 64
+/** `payoutAttest::SIGNED_MAX_LEN`: the whole `"{timestamp}.{body}"` preimage. */
+export const SIGNED_MAX_LEN = 2048
+/** `payoutAttest::REFERENCE_LEN`: `0x` and 32 bytes of hex, the only reference shape accepted. */
+export const REFERENCE_LEN = 66
 
-/** `duePayoutAttest::DESTINATION_AMOUNT_KEY`, and the bound it reads a value under. */
-export const DESTINATION_AMOUNT_KEY = '"destination":{"amount":"'
-export const CURRENCY_KEY = '"currency":"'
-export const AMOUNT_MAX_LEN = 20
+/** `invoice_destination::UK_ACCOUNT_LEN` and `UK_SORT_LEN`. */
+const UK_ACCOUNT_LEN = 8
+const UK_SORT_LEN = 8
 
-/** `duePayoutAttest::MINOR_DECIMALS`. Two, and a currency with fewer is refused rather than paid. */
-export const MINOR_DECIMALS = 2
-
-/**
- * A decimal amount in minor units, the way the circuit reads one.
- *
- * Fewer decimals are scaled up and more are refused: truncating would publish a number the supplier
- * is not paid, and this has to agree with the circuit exactly or the page shows one figure and the
- * proof carries another.
- */
-export function minorUnits(amount: string): bigint {
-  const [whole, fraction = ""] = amount.split(".")
-  if (fraction.length > MINOR_DECIMALS) {
-    throw new DueRefused("amount carries more decimals than the currency has", amount)
-  }
-  return BigInt(whole! + fraction.padEnd(MINOR_DECIMALS, "0"))
-}
-
-/** Raw Ed25519 public keys are 32 bytes; a PEM is a DER wrapper around exactly those. */
-const PUBLIC_KEY_BYTES = 32
-const SIGNATURE_BYTES = 64
+/** `webhook::MAX_GAP`: whitespace the scan steps over between a key's colon and its value. */
+const MAX_GAP = 8
 
 const TAG_IBAN = tag("eip/iban")
+const TAG_UK = tag("eip/uk")
+const TAG_PAYOUT = tag("eip/payout")
 const TAG_ADDRESS = tag("eip/deposit")
-const TAG_KEY = tag("eip/due/key")
 
-/** The keys the circuit scans for, opening quote included so `bankAddress` is not an `address`. */
-const IBAN_KEY = '"IBAN":"'
+/** The keys the circuit scans for. Each must occur exactly once in the signed bytes. */
+const REFERENCE_KEY = '"client_reference_id":'
+const ADDRESS_KEY = '"to_address":'
 
-/** Not a rule on its own: a crypto-funded transfer answers it twice. It opens the path below. */
-const ADDRESS_KEY = '"address":"'
+export type UkAccount = { accountNumber: string; sortCode: string }
 
-/** The path down to the deposit address, which is the one occurrence there is. */
-const INSTRUCTION_ADDRESS_KEY = `"transferInstructions":{"details":{${ADDRESS_KEY}`
+/** A destination as the commitment names it. One member per rail. */
+export type PayoutDestination = { iban: string } | { ukAccount: UkAccount }
 
-/** DUE issues a disposable account per transfer, which is what makes the address a replay bound. */
-const DISPOSABLE_KIND = '"kind":"disposable_account"'
-
-/** How far past the path key the kind may sit and still be inside the same instruction object. */
-const INSTRUCTIONS_SPAN = 160
-
-/** The event as DUE delivered it: the bytes, and the hex signature over exactly those bytes. */
-export type SignedDueWebhook = {
+/** The event as the sink hands it back: the bytes, and the `X-Webhook-Signature` header. */
+export type SignedBridgeWebhook = {
   /** Exactly the bytes received. Re-serialising a parsed body changes what was signed. */
   rawBody: string
-  /** Hex `X-Webhook-Signature`. No timestamp, no prefix. */
+  /** `t=<ms>,v0=<base64>`, or null when the request carried none. */
   signature: string | null
 }
 
-/** The payout circuit's public inputs, in proof order. */
-export type DuePayoutPublicInputs = {
-  /** Which signing key the webhook verified under. */
-  dueKeyHash: bigint
-  /** Read out of the signed body. Equal to the invoice proof's, which ties the two halves. */
+/** What the reader establishes before proving. `bridge_key_hash` is read off the proof itself. */
+export type BridgePayoutPublicInputs = {
+  /** The destination hash the commitment was minted over. Equal to the invoice proof's. */
   ibanHash: bigint
-  /** The escrow pins its recipient to this. */
+  /** Lowercased, as the circuit publishes it. The escrow pins its recipient to this. */
   depositAddress: string
-  /** The escrow also nullifies this, so one deposit address settles one invoice. */
   depositAddressHash: bigint
-  /**
-   * What the SUPPLIER receives, in minor units, and in what currency.
-   *
-   * The account alone is not the invoice: a transfer to the right supplier for one euro names the
-   * same IBAN as one for the whole total. These are what the invoice's own amount and currency are
-   * held against, so the two halves agree about the payment and not merely about the payee.
-   */
-  amountMinor: bigint
-  currency: string
+  /** Recomputed from the intent and the account, and found in the signed reference. */
+  commitment: bigint
 }
 
-export type DuePayoutWitness = {
-  publicInputs: DuePayoutPublicInputs
-  /** Carried so the prover has the bytes, and a reader can recheck without the delivery. */
-  signed: { rawBody: string; signature: string }
+export type BridgePayoutWitness = {
+  publicInputs: BridgePayoutPublicInputs
+  intentId: string
+  /** What RSA covered: the preimage, and the signature bytes. */
+  signed: { preimage: string; signature: Uint8Array }
+  publicKeyPem: string
 }
 
-export type DueRefusal =
+export type BridgeRefusal =
   | "webhook signature did not verify"
   | "webhook is over the provable length"
-  | "webhook carries no IBAN"
-  | "webhook carries more than one IBAN"
+  | "webhook carries no reference"
+  | "webhook carries more than one reference"
   | "webhook carries no deposit address"
   | "webhook carries more than one deposit address"
-  | "webhook funds no disposable account"
-  | "webhook names another account"
-  | "webhook names no destination amount"
-  | "webhook names more than one destination amount"
-  | "webhook names no destination currency"
-  | "webhook names more than one destination currency"
-  | "amount carries more decimals than the currency has"
+  | "webhook value is not a JSON string"
+  | "webhook reference is not a field"
+  | "webhook reference does not bind this invoice to this account"
 
-export class DueRefused extends Error {
-  constructor(readonly refusal: DueRefusal, readonly detail?: string) {
+export class BridgeRefused extends Error {
+  constructor(readonly refusal: BridgeRefusal, readonly detail?: string) {
     super(detail ? `${refusal}: ${detail}` : refusal)
-    this.name = "DueRefused"
+    this.name = "BridgeRefused"
   }
-}
-
-/** The 32 raw bytes inside an Ed25519 SPKI PEM. A key is named by its bytes, not its wrapper. */
-export function dueKeyBytes(pem: string): Uint8Array {
-  const der = decodeBase64(pem.replace(/-----[^-]+-----/g, ""))
-  if (der === null || der.length < PUBLIC_KEY_BYTES) throw new TypeError("not an ed25519 SPKI PEM")
-  return der.subarray(der.length - PUBLIC_KEY_BYTES)
-}
-
-/** Names the key by the bytes it verifies with, so a rotated key is a different admission. */
-export function dueKeyHash(pem: string): bigint {
-  return hashFields([TAG_KEY, ...packBytesToFields(dueKeyBytes(pem), PUBLIC_KEY_BYTES)])
 }
 
 export function ibanHash(iban: string): bigint {
   return hashFields([TAG_IBAN, ...packStringBound(iban, IBAN_MAX_LEN)])
 }
 
+/** Its own tag, so a UK pair can never be read as an IBAN. The lengths are hashed in regardless. */
+export function ukAccountHash(account: UkAccount): bigint {
+  return hashFields([
+    TAG_UK,
+    ...packStringBound(account.accountNumber, UK_ACCOUNT_LEN),
+    ...packStringBound(account.sortCode, UK_SORT_LEN),
+  ])
+}
+
+/** The one hash rule, whichever rail names the account. */
+export function payoutDestinationHash(destination: PayoutDestination): bigint {
+  return "iban" in destination ? ibanHash(destination.iban) : ukAccountHash(destination.ukAccount)
+}
+
+/**
+ * The reference a transfer is created with, and therefore the one Bridge signs back. Binding the
+ * intent as well as the account is what stops a transfer created for one invoice standing in for
+ * another to the same supplier.
+ */
+export function payoutCommitment(intentId: string, destination: PayoutDestination): bigint {
+  return hashFields([
+    TAG_PAYOUT,
+    ...packStringBound(intentId, INTENT_ID_MAX_LEN),
+    payoutDestinationHash(destination),
+  ])
+}
+
 export function depositAddressHash(address: string): bigint {
   return hashFields([TAG_ADDRESS, ...packStringBound(address.toLowerCase(), ADDRESS_MAX_LEN)])
 }
 
-/**
- * True only for a signature this endpoint's key made over these exact bytes.
- *
- * `occurredAt` and `attemptedAt` are in the body and neither is checked: DUE stamps a re-sent event
- * with a fresh `attemptedAt` and signs it again, so two deliveries of one status change differ in
- * their bytes and both verify. Freshness is the escrow's problem, via the address nullifier.
- */
-export async function verifyDueWebhook(args: {
+/** The bytes Bridge hashes, and the circuit's `WebhookWitness.signed`. */
+export const webhookPreimage = (stamp: string, rawBody: string): string => `${stamp}.${rawBody}`
+
+/** The inner SHA-256. RSA covers the outer one, which WebCrypto runs. */
+export async function webhookDigest(preimage: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(preimage)))
+}
+
+/** `t=<ms>,v0=<base64>`. Null for anything else, which is not a signature and not a forgery either. */
+export function parseSignatureHeader(
+  header: string | null | undefined,
+): { stamp: string; signature: Uint8Array } | null {
+  if (!header) return null
+  const parts: Record<string, string> = {}
+  for (const part of header.split(",")) {
+    const at = part.indexOf("=")
+    if (at > 0) parts[part.slice(0, at).trim()] = part.slice(at + 1).trim()
+  }
+  const stamp = parts.t
+  const v0 = parts.v0
+  if (!stamp || !v0 || !/^[0-9]+$/.test(stamp)) return null
+  const signature = decodeBase64(v0)
+  if (signature === null || signature.length === 0) return null
+  return { stamp, signature }
+}
+
+/** True only for a signature this key made over these exact bytes, under the double digest. */
+export async function verifyBridgeWebhook(args: {
   rawBody: string
   signature: string | null | undefined
   publicKeyPem: string
 }): Promise<boolean> {
-  const hex = args.signature?.trim()
-  if (!hex || !/^[0-9a-fA-F]+$/.test(hex) || hex.length !== SIGNATURE_BYTES * 2) return false
-
+  const parsed = parseSignatureHeader(args.signature)
+  if (parsed === null) return false
+  const der = spki(args.publicKeyPem)
   try {
     const key = await crypto.subtle.importKey(
       "spki",
-      spki(args.publicKeyPem),
-      { name: "Ed25519" },
+      der,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
       false,
       ["verify"],
     )
     return await crypto.subtle.verify(
-      "Ed25519",
+      "RSASSA-PKCS1-v1_5",
       key,
-      hexBytes(hex),
-      new TextEncoder().encode(args.rawBody),
+      parsed.signature,
+      await webhookDigest(webhookPreimage(parsed.stamp, args.rawBody)),
     )
-  } catch (error) {
-    // Chrome carried Ed25519 behind a flag until 137. A missing algorithm is not a bad signature,
-    // and reporting it as one would send someone hunting for a key that is fine.
-    if (error instanceof Error && error.name === "NotSupportedError") {
-      throw new Error("this browser has no WebCrypto Ed25519, so no DUE webhook can be verified")
-    }
+  } catch {
     return false
   }
 }
 
 /**
- * The circuit's constraint set, on bytes DUE signed. It decides what is provable, never what is
- * The transfer id is not in it: `"id"` occurs more than once in a DUE event and no uniqueness rule
- * reads it. The AMOUNT is, under a path key rather than a bare one, for the same reason the funding
- * address is: `"destination":{"amount":"` names what the supplier receives where `"amount":"` alone
- * names the source amount just as readily, and those are different numbers in different currencies.
+ * The circuit's constraint set, on bytes Bridge signed. It decides what is provable, never what is
+ * paid: the transfer's amount is a decimal in the body that no uniqueness rule reads, and it is
+ * fixed by the service at create time.
  */
-export async function readDueWebhook(args: {
-  webhook: SignedDueWebhook
-  /** PEM the endpoint was registered with. Shipped, not taken from the delivery. */
+export async function readBridgeWebhook(args: {
+  webhook: SignedBridgeWebhook
+  /** PEM Bridge signs with. Shipped, not taken from the delivery. */
   publicKeyPem: string
-  /** The IBAN the invoice named. Compared to the one DUE signed; never taken from it. */
-  iban: string
-}): Promise<DuePayoutWitness> {
-  const rawBody = args.webhook.rawBody
-  const bytes = new TextEncoder().encode(rawBody).length
-  if (bytes > BODY_MAX_LEN) {
-    throw new DueRefused("webhook is over the provable length", `${bytes} bytes`)
+  /** The intent this transfer was created for. Bound into the reference Bridge signed back. */
+  intentId: string
+  /** The account the invoice named. Compared to what the reference opens to; never taken from it. */
+  destination: PayoutDestination
+}): Promise<BridgePayoutWitness> {
+  const parsed = parseSignatureHeader(args.webhook.signature)
+  if (parsed === null) throw new BridgeRefused("webhook signature did not verify", "no t=,v0=")
+
+  const preimage = webhookPreimage(parsed.stamp, args.webhook.rawBody)
+  const bytes = utf8(preimage).length
+  if (bytes > SIGNED_MAX_LEN) {
+    throw new BridgeRefused("webhook is over the provable length", `${bytes} bytes`)
   }
 
-  const verified = await verifyDueWebhook({
-    rawBody,
+  const verified = await verifyBridgeWebhook({
+    rawBody: args.webhook.rawBody,
     signature: args.webhook.signature,
     publicKeyPem: args.publicKeyPem,
   })
-  if (!verified) throw new DueRefused("webhook signature did not verify")
+  if (!verified) throw new BridgeRefused("webhook signature did not verify")
 
-  const { iban, address, amountMinor, currency } = readDueFields(rawBody)
-  if (iban.toUpperCase() !== args.iban.toUpperCase()) {
-    throw new DueRefused("webhook names another account", iban)
+  const { reference, address } = readBridgeFields(preimage)
+  const commitment = payoutCommitment(args.intentId, args.destination)
+  if (fieldFromHex(reference) !== commitment) {
+    throw new BridgeRefused(
+      "webhook reference does not bind this invoice to this account",
+      reference,
+    )
   }
 
   return {
     publicInputs: {
-      dueKeyHash: dueKeyHash(args.publicKeyPem),
-      ibanHash: ibanHash(iban),
+      ibanHash: payoutDestinationHash(args.destination),
       depositAddress: address,
       depositAddressHash: depositAddressHash(address),
-      amountMinor,
-      currency,
+      commitment,
     },
-    signed: { rawBody, signature: args.webhook.signature! },
+    intentId: args.intentId,
+    signed: { preimage, signature: parsed.signature },
+    publicKeyPem: args.publicKeyPem,
   }
 }
 
-/** What the circuit reads. Separate from the signature, so bytes can be checked alone. */
-export function readDueFields(body: string): {
-  iban: string
-  address: string
-  amountMinor: bigint
-  currency: string
-} {
-  const iban = valueAt(
-    body,
-    soleOffset(body, IBAN_KEY, "webhook carries no IBAN", "webhook carries more than one IBAN") +
-      IBAN_KEY.length,
-    /^[0-9A-Za-z]+$/,
-    IBAN_MAX_LEN,
-    "webhook carries no IBAN",
+/**
+ * What the circuit reads, off the whole signed preimage. Separate from the signature, so bytes can
+ * be checked alone. The address comes back lowercased, as the circuit publishes it.
+ */
+export function readBridgeFields(signed: string): { reference: string; address: string } {
+  const referenceAt = soleOffset(
+    signed,
+    REFERENCE_KEY,
+    "webhook carries no reference",
+    "webhook carries more than one reference",
   )
-
   const addressAt = soleOffset(
-    body,
-    INSTRUCTION_ADDRESS_KEY,
+    signed,
+    ADDRESS_KEY,
     "webhook carries no deposit address",
     "webhook carries more than one deposit address",
   )
-  const address = valueAt(
-    body,
-    addressAt + INSTRUCTION_ADDRESS_KEY.length,
-    /^0[xX][0-9a-fA-F]+$/,
-    ADDRESS_MAX_LEN,
-    "webhook carries no deposit address",
-  )
-
-  // What the supplier receives. A path key for the amount, because the bare one names the source
-  // amount too; the currency is read past the destination's start, because a body carries the
-  // source's currency as well and scoped uniqueness is what makes the read sound.
-  const amountAt = soleOffset(
-    body,
-    DESTINATION_AMOUNT_KEY,
-    "webhook names no destination amount",
-    "webhook names more than one destination amount",
-  )
-  const amountMinor = minorUnits(
-    valueAt(
-      body,
-      amountAt + DESTINATION_AMOUNT_KEY.length,
-      /^[0-9]+(\.[0-9]+)?$/,
-      AMOUNT_MAX_LEN,
-      "webhook names no destination amount",
-    ),
-  )
-  const currency = valueAt(
-    body,
-    soleOffsetAfter(
-      body,
-      CURRENCY_KEY,
-      amountAt,
-      "webhook names no destination currency",
-      "webhook names more than one destination currency",
-    ) + CURRENCY_KEY.length,
-    /^[A-Z]{3}$/,
-    3,
-    "webhook names no destination currency",
-  )
-
-  // The address is a replay bound only while DUE issues one per transfer. The span is the
-  // instruction object's own width, so a kind belonging to another object does not answer for this.
-  const kindAt = soleOffset(
-    body,
-    DISPOSABLE_KIND,
-    "webhook funds no disposable account",
-    "webhook funds no disposable account",
-  )
-  if (kindAt <= addressAt || kindAt >= addressAt + INSTRUCTIONS_SPAN) {
-    throw new DueRefused(
-      "webhook funds no disposable account",
-      `kind is ${kindAt - addressAt} bytes from the deposit address`,
-    )
+  return {
+    reference: stringValue(signed, referenceAt + REFERENCE_KEY.length, REFERENCE_LEN),
+    address: stringValue(signed, addressAt + ADDRESS_KEY.length, ADDRESS_MAX_LEN).toLowerCase(),
   }
-
-  return { iban, address, amountMinor, currency }
 }
 
-export type DuePollOptions = {
+export type BridgePollOptions = {
   /** Where the sink listens, tunnel included. No trailing slash. */
   sinkUrl: string
   transferId: string
   publicKeyPem: string
-  iban: string
-  /** Give up after this long. A DUE transfer that expires emits no webhook at all. */
+  intentId: string
+  destination: PayoutDestination
+  /** Give up after this long. */
   timeoutMs?: number
   intervalMs?: number
   signal?: AbortSignal
@@ -345,15 +288,14 @@ export type DuePollOptions = {
 }
 
 /**
- * The first delivery for this transfer that DUE signed and the rule accepts.
+ * The first delivery for this transfer that Bridge signed and the rule accepts.
  *
- * Deliveries that verify but say something else - an earlier status, a fiat-funded transfer with no
- * address to pin - are skipped rather than thrown on, because a transfer moves through several
- * events and only some of them carry what the proof needs. A blob that fails outright is skipped
- * for the same reason: the sink takes anything, so a forgery sitting beside a real delivery must
- * not stop the real one being found.
+ * Deliveries that verify but say something else are skipped rather than thrown on: a transfer moves
+ * through several events, and a status transition carries `event_object_changes` that can put it
+ * over the provable length. A blob that fails outright is skipped for the same reason: the sink
+ * takes anything, so a forgery beside a real delivery must not stop the real one being found.
  */
-export async function pollDueWebhook(options: DuePollOptions): Promise<DuePayoutWitness> {
+export async function pollBridgeWebhook(options: BridgePollOptions): Promise<BridgePayoutWitness> {
   const deadline = Date.now() + (options.timeoutMs ?? 120_000)
   const interval = options.intervalMs ?? 2_000
   const get = options.fetch ?? fetch
@@ -364,7 +306,7 @@ export async function pollDueWebhook(options: DuePollOptions): Promise<DuePayout
       { signal: options.signal },
     )
     if (response.ok) {
-      const { deliveries } = (await response.json()) as { deliveries?: SignedDueWebhook[] }
+      const { deliveries } = (await response.json()) as { deliveries?: SignedBridgeWebhook[] }
       for (const webhook of deliveries ?? []) {
         const witness = await accept(webhook, options)
         if (witness) return witness
@@ -372,7 +314,7 @@ export async function pollDueWebhook(options: DuePollOptions): Promise<DuePayout
     }
 
     if (Date.now() + interval >= deadline) {
-      throw new DueRefused(
+      throw new BridgeRefused(
         "webhook signature did not verify",
         `no delivery for ${options.transferId} the payout circuit can prove`,
       )
@@ -382,17 +324,18 @@ export async function pollDueWebhook(options: DuePollOptions): Promise<DuePayout
 }
 
 async function accept(
-  webhook: SignedDueWebhook,
-  options: DuePollOptions,
-): Promise<DuePayoutWitness | null> {
+  webhook: SignedBridgeWebhook,
+  options: BridgePollOptions,
+): Promise<BridgePayoutWitness | null> {
   try {
-    return await readDueWebhook({
+    return await readBridgeWebhook({
       webhook,
       publicKeyPem: options.publicKeyPem,
-      iban: options.iban,
+      intentId: options.intentId,
+      destination: options.destination,
     })
   } catch (error) {
-    if (error instanceof DueRefused) return null
+    if (error instanceof BridgeRefused) return null
     throw error
   }
 }
@@ -412,72 +355,73 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-/** Where `key` occurs, when it occurs exactly once. Two occurrences would let a prover choose. */
-function soleOffset(body: string, key: string, absent: DueRefusal, repeated: DueRefusal): number {
-  let count = 0
-  let at = -1
-  for (let i = body.indexOf(key); i !== -1; i = body.indexOf(key, i + 1)) {
-    if (count === 0) at = i
-    count += 1
-  }
-  if (count === 0) throw new DueRefused(absent)
-  if (count > 1) throw new DueRefused(repeated, `${count} occurrences`)
-  return at
-}
-
-/**
- * `soleOffset`, scoped to what follows `from`.
- *
- * `"currency":"` occurs twice in a DUE event, once for each side of the transfer, so it cannot be
- * read from the whole body. Uniqueness past the destination is what makes the read sound, and a
- * further occurrence beyond that point still refuses rather than letting the prover choose.
- */
-function soleOffsetAfter(
-  body: string,
+/** `webhook::count_token`: where `key` occurs, when it occurs exactly once. */
+function soleOffset(
+  signed: string,
   key: string,
-  from: number,
-  absent: DueRefusal,
-  repeated: DueRefusal,
+  absent: BridgeRefusal,
+  repeated: BridgeRefusal,
 ): number {
   let count = 0
   let at = -1
-  for (let i = body.indexOf(key, from); i !== -1; i = body.indexOf(key, i + 1)) {
+  for (let i = signed.indexOf(key); i !== -1; i = signed.indexOf(key, i + 1)) {
     if (count === 0) at = i
     count += 1
   }
-  if (count === 0) throw new DueRefused(absent)
-  if (count > 1) throw new DueRefused(repeated, `${count} occurrences`)
+  if (count === 0) throw new BridgeRefused(absent)
+  if (count > 1) throw new BridgeRefused(repeated, `${count} occurrences`)
   return at
 }
 
 /**
- * The value from `at` to the closing quote, every byte of it in `charset`. The charset is what
- * stops a `\"` escape from moving the closing quote: a backslash is in no charset here.
+ * `webhook::string_value`: the JSON string after a key's colon. Up to `MAX_GAP` bytes of JSON
+ * whitespace may sit before the opening quote; the closing quote ends it; a backslash before that
+ * is refused, and so is a value over `max`, rather than truncated into a different value.
  */
-function valueAt(
-  body: string,
-  at: number,
-  charset: RegExp,
-  maxLen: number,
-  absent: DueRefusal,
-): string {
-  const end = body.indexOf('"', at)
-  if (end === -1) throw new DueRefused(absent, "value is unterminated")
-  const value = body.slice(at, end)
-  if (value.length === 0 || value.length > maxLen || !charset.test(value)) {
-    throw new DueRefused(absent, `value is not readable: ${JSON.stringify(value)}`)
+function stringValue(signed: string, keyEnd: number, max: number): string {
+  let gap = 0
+  while (gap < MAX_GAP && isJsonSpace(signed[keyEnd + gap])) gap += 1
+  const open = keyEnd + gap
+  if (gap >= MAX_GAP || signed[open] !== '"') {
+    throw new BridgeRefused("webhook value is not a JSON string", `at ${keyEnd}`)
+  }
+  const end = signed.indexOf('"', open + 1)
+  if (end === -1) throw new BridgeRefused("webhook value is not a JSON string", "unterminated")
+  const value = signed.slice(open + 1, end)
+  if (value.includes("\\")) {
+    throw new BridgeRefused("webhook value is not a JSON string", "value carries an escape")
+  }
+  if (value.length === 0) throw new BridgeRefused("webhook value is not a JSON string", "empty")
+  if (value.length > max) {
+    throw new BridgeRefused(
+      "webhook value is not a JSON string",
+      `${value.length} bytes, over ${max}`,
+    )
   }
   return value
 }
 
-function spki(pem: string): Uint8Array {
-  const der = decodeBase64(pem.replace(/-----[^-]+-----/g, ""))
-  if (der === null) throw new TypeError("public key is not a PEM")
-  return der
+const isJsonSpace = (c: string | undefined): boolean =>
+  c === " " || c === "\t" || c === "\n" || c === "\r"
+
+/**
+ * `hash::field_from_hex`: the field a `0x`-prefixed 32-byte lowercase hex string names. Canonical
+ * only, so one reference opens one commitment.
+ */
+function fieldFromHex(text: string): bigint {
+  if (text.length !== REFERENCE_LEN || !/^0x[0-9a-f]{64}$/.test(text)) {
+    throw new BridgeRefused("webhook reference is not a field", text)
+  }
+  const value = BigInt(text)
+  if (value >= FIELD_MODULUS) throw new BridgeRefused("webhook reference is not a field", text)
+  return value
 }
 
-function hexBytes(hex: string): Uint8Array {
-  const out = new Uint8Array(hex.length / 2)
-  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16)
-  return out
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+/** The SPKI DER inside a PEM. */
+export function spki(pem: string): Uint8Array {
+  const der = decodeBase64(pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""))
+  if (der === null) throw new TypeError("public key is not a PEM")
+  return der
 }

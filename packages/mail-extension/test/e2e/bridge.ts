@@ -1,82 +1,49 @@
 /**
- * The payout rail: a transfer that funds one IBAN, and the signed webhook that says so.
+ * The payout rail: a transfer that funds one account, and the signed webhook that says so.
  *
- * DUE issues a funding address per transfer and signs a `transfer.status_changed` event carrying
- * both the address and the destination IBAN. The extension has no URL, so `packages/backend/
- * due-sink` catches the delivery and hands the bytes back untouched; everything downstream verifies
- * Ed25519 itself before reading one of them.
+ * Bridge delivers a `transfer.created` event carrying the deposit address and our own
+ * `client_reference_id`, signed over `"{timestamp}.{body}"` under the double digest. The extension
+ * has no URL, so `packages/backend/due-sink` catches the delivery and hands the bytes back
+ * untouched; everything downstream verifies the signature itself before reading one of them.
  *
  * Two ways to reach a delivery, and the harness says which one it took every time.
  *
- * LIVE. `E2E_DUE_SINK_URL`, `E2E_DUE_TRANSFER_ID` and `E2E_DUE_KEY_PEM` point at a sink behind a
- * tunnel, a transfer a human created in the DUE dashboard, and the PEM DUE published for that
- * webhook endpoint. Nothing here creates the transfer: DUE's transfer API needs an account, a
- * quote and a recipient, and a client written against documentation nobody here can run would be a
- * guess wearing a function signature. Creating it is the human's step; catching it is this one's.
+ * LIVE. `E2E_BRIDGE_SINK_URL`, `E2E_BRIDGE_TRANSFER_ID`, `E2E_BRIDGE_INTENT_ID` and
+ * `E2E_BRIDGE_KEY_PEM` point at a sink behind a tunnel, a transfer the invoice service created for
+ * that intent, and the PEM Bridge publishes for the developer account. Nothing here creates the
+ * transfer: that is `invoice-scanner`'s `preparePayout`, and the intent id is what it minted.
  *
- * STAND-IN. With no credentials the harness starts the real sink on a loopback port and delivers a
- * body it signs with the committed `testKey.INSECURE.pem`. The BODY is not invented: it is the
- * crypto-funded transfer object captured from the DUE sandbox in
- * `packages/backend/invoice-scanner/test/fixtures/due/deliveredEvents.json`, in a real delivery's
- * envelope. The one substitution is who holds the signing key, and the run prints that in capitals
- * rather than letting a reader assume DUE signed it.
- *
- * Why a stand-in exists at all: the sandbox's crypto-funded transfers were captured at
- * `awaiting_funds` and no webhook fired for one, so the only DUE-signed deliveries on file fund a
- * bank account and carry no address for the circuit to pin. A live crypto delivery closes this;
- * see README.
+ * STAND-IN. With no credentials the harness starts the real sink on a loopback port and delivers
+ * the page's own stand-in: the event shaped as Bridge delivers it, signed with an RSA key minted for
+ * this run. It is the same module the pay page proves over, so what the harness measures is the
+ * page's path and not a lookalike. The run prints in capitals that Bridge did not sign it.
  */
 
 import { readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { createPublicKey, sign as signBytes } from "node:crypto"
 
 import { createDueSink, SIGNATURE_HEADER, type DueSink } from "../../../backend/due-sink/sink.ts"
+import type { PayoutDestination } from "../../src/pay/bridgeWebhook"
+import { signStandInDelivery } from "../../src/pay/standInDelivery"
 import { INVOICE } from "./invoice.ts"
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const CAPTURED = resolve(
-  HERE,
-  "../../../backend/invoice-scanner/test/fixtures/due/deliveredEvents.json",
-)
-const STAND_IN_KEY = resolve(
-  HERE,
-  "../../../contracts/circuits/duePayoutAttest/test/vectors/testKey.INSECURE.pem",
-)
-
-interface Captured {
-  origin: string
-  capturedAt: string
-  publicKeyPem: string
-  deliveries: { rawBody: string; signature: string; status?: string }[]
-  cryptoTransfers: {
-    id: string
-    status: string
-    destination: { amount?: string; currency?: string; details?: { IBAN?: string } }
-    transferInstructions: { kind?: string; details?: { address?: string } }
-    /** On the REST form of a transfer and on no delivered event, so it is dropped below. */
-    breakdown?: unknown
-  }[]
-}
-
 /** Something outside this repo is missing, so the step reports SKIP rather than failing the run. */
-export class DueUnavailable extends Error {
+export class BridgeUnavailable extends Error {
   constructor(message: string) {
     super(message)
-    this.name = "DueUnavailable"
+    this.name = "BridgeUnavailable"
   }
 }
 
-export interface DueLeg {
+export interface BridgeLeg {
   mode: "live" | "stand-in"
   /** One line saying exactly what a reader is looking at, stand-in included. */
   provenance: string
   sinkUrl: string
   transferId: string
+  intentId: string
   publicKeyPem: string
-  /** What the transfer says it pays, parsed from the body. Never what the proof reads. */
-  says: { amount?: string; currency?: string; iban?: string; fundingAddress?: string }
+  /** What the stand-in wrote into the body. Parsed by the harness, never read by a proof. */
+  says: { amount?: string; currency?: string; depositAddress?: string }
   close: () => Promise<void>
 }
 
@@ -91,73 +58,57 @@ function readPem(value: string): string {
   try {
     return readFileSync(value, "utf8")
   } catch {
-    throw new DueUnavailable(`E2E_DUE_KEY_PEM names no readable file: ${value}`)
+    throw new BridgeUnavailable(`E2E_BRIDGE_KEY_PEM names no readable file: ${value}`)
   }
 }
 
-export async function openDueLeg(): Promise<DueLeg> {
-  const sinkUrl = env("E2E_DUE_SINK_URL")
-  const transferId = env("E2E_DUE_TRANSFER_ID")
-  const key = env("E2E_DUE_KEY_PEM")
-  if (sinkUrl && transferId && key) return live(sinkUrl, transferId, readPem(key))
-  if (sinkUrl || transferId || key) {
-    throw new DueUnavailable(
-      "live DUE needs all three of E2E_DUE_SINK_URL, E2E_DUE_TRANSFER_ID and E2E_DUE_KEY_PEM",
+export async function openBridgeLeg(destination: PayoutDestination): Promise<BridgeLeg> {
+  const sinkUrl = env("E2E_BRIDGE_SINK_URL")
+  const transferId = env("E2E_BRIDGE_TRANSFER_ID")
+  const intentId = env("E2E_BRIDGE_INTENT_ID")
+  const key = env("E2E_BRIDGE_KEY_PEM")
+  if (sinkUrl && transferId && intentId && key)
+    return live(sinkUrl, transferId, intentId, readPem(key))
+  if (sinkUrl || transferId || intentId || key) {
+    throw new BridgeUnavailable(
+      "live Bridge needs all four of E2E_BRIDGE_SINK_URL, E2E_BRIDGE_TRANSFER_ID," +
+        " E2E_BRIDGE_INTENT_ID and E2E_BRIDGE_KEY_PEM",
     )
   }
-  return standIn()
+  return standIn(destination)
 }
 
-async function live(sinkUrl: string, transferId: string, publicKeyPem: string): Promise<DueLeg> {
+async function live(
+  sinkUrl: string,
+  transferId: string,
+  intentId: string,
+  publicKeyPem: string,
+): Promise<BridgeLeg> {
   const base = sinkUrl.replace(/\/+$/, "")
   const health = await fetch(`${base}/health`).catch((error: unknown) => {
-    throw new DueUnavailable(`the sink at ${base} is unreachable: ${String(error)}`)
+    throw new BridgeUnavailable(`the sink at ${base} is unreachable: ${String(error)}`)
   })
-  if (!health.ok) throw new DueUnavailable(`the sink at ${base} answered HTTP ${health.status}`)
+  if (!health.ok) throw new BridgeUnavailable(`the sink at ${base} answered HTTP ${health.status}`)
   return {
     mode: "live",
-    provenance: `DUE signed it; caught at ${base}, transfer ${transferId}`,
+    provenance: `Bridge signed it; caught at ${base}, transfer ${transferId}, intent ${intentId}`,
     sinkUrl: base,
     transferId,
+    intentId,
     publicKeyPem,
     says: {},
     close: async () => {},
   }
 }
 
-/**
- * The captured crypto transfer, checked against the invoice rather than edited to fit it. A
- * capture that stops paying this invoice fails here, which is the honest failure: the fixture and
- * the demo have drifted apart.
- */
-function transferForInvoice(captured: Captured) {
-  const found = captured.cryptoTransfers.find(
-    (transfer) =>
-      transfer.destination.details?.IBAN === INVOICE.iban &&
-      transfer.destination.amount === INVOICE.total &&
-      transfer.destination.currency === INVOICE.currency,
-  )
-  if (!found) {
-    throw new Error(
-      `no captured DUE transfer pays ${INVOICE.total} ${INVOICE.currency} to ${INVOICE.iban}`,
-    )
-  }
-  return found
-}
-
-async function standIn(): Promise<DueLeg> {
-  const captured = JSON.parse(readFileSync(CAPTURED, "utf8")) as Captured
-  // `breakdown` is on the REST form and on no delivered event, so a body carrying it would not be
-  // the shape DUE posts.
-  const { breakdown: _dropped, ...transfer } = transferForInvoice(captured)
-  const envelope = JSON.parse(captured.deliveries[0]!.rawBody) as Record<string, unknown>
-  const rawBody = JSON.stringify({ ...envelope, data: transfer })
-
-  const privateKey = readFileSync(STAND_IN_KEY, "utf8")
-  const publicKeyPem = createPublicKey(privateKey)
-    .export({ format: "pem", type: "spki" })
-    .toString()
-  const signature = signBytes(null, Buffer.from(rawBody, "utf8"), privateKey).toString("hex")
+async function standIn(destination: PayoutDestination): Promise<BridgeLeg> {
+  const intentId = `e2e-${Date.now().toString(36)}`
+  const delivery = await signStandInDelivery({
+    intentId,
+    destination,
+    amount: INVOICE.total,
+    currency: INVOICE.currency,
+  })
 
   const sink: DueSink = createDueSink()
   await new Promise<void>((listening) => sink.server.listen(0, "127.0.0.1", listening))
@@ -165,25 +116,28 @@ async function standIn(): Promise<DueLeg> {
 
   const delivered = await fetch(`${sinkUrl}/webhooks/due`, {
     method: "POST",
-    headers: { "content-type": "application/json", [SIGNATURE_HEADER]: signature },
-    body: rawBody,
+    headers: { "content-type": "application/json", [SIGNATURE_HEADER]: delivery.signature },
+    body: delivery.rawBody,
   })
   if (!delivered.ok) throw new Error(`the sink refused the delivery: HTTP ${delivered.status}`)
 
+  const event = JSON.parse(delivery.rawBody) as {
+    event_object: { amount: string; destination: { currency: string } }
+  }
   return {
     mode: "stand-in",
     provenance:
-      `SIGNED HERE, NOT BY DUE. The transfer object is the one captured from ${captured.origin} ` +
-      `on ${captured.capturedAt}; the envelope is a real delivery's; the key is the committed ` +
-      `testKey.INSECURE.pem. No money moved.`,
+      "SIGNED HERE, NOT BY BRIDGE. The event is the page's own stand-in, shaped as the" +
+      " transfer.created delivery the Bridge sandbox makes; the key was minted for this run. No" +
+      " money moved.",
     sinkUrl,
-    transferId: transfer.id,
-    publicKeyPem,
+    transferId: delivery.transferId,
+    intentId,
+    publicKeyPem: delivery.publicKeyPem,
     says: {
-      amount: transfer.destination.amount,
-      currency: transfer.destination.currency,
-      iban: transfer.destination.details?.IBAN,
-      fundingAddress: transfer.transferInstructions.details?.address,
+      amount: event.event_object.amount,
+      currency: event.event_object.destination.currency,
+      depositAddress: delivery.depositAddress,
     },
     close: () => sink.close(),
   }

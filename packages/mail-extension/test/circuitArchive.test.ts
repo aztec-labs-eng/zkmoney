@@ -38,7 +38,7 @@ describe("the committed circuits", () => {
   })
 
   it("publish the claim this package mirrors", () => {
-    // Leaves only: `duePayoutAttest` publishes a payout attestation, not a range claim.
+    // Leaves only: `payoutAttest` publishes a payout attestation, not a range claim.
     // The drift that cost a day: HALO_FWD and the claim width moved in the circuit and not here,
     // and every leaf witness was refused before proving started.
     for (const c of leaves) {
@@ -59,7 +59,8 @@ describe("the committed circuits", () => {
   })
 
   it("take their bytes from one witness and nothing else", () => {
-    // Leaves only, for the same reason: the payout circuit takes the bytes DUE signed and a key.
+    // Leaves only, for the same reason: the payout circuit takes the bytes Bridge signed, a key,
+    // an intent and an account.
     // A leaf's only source of bytes is its window. A second byte-shaped parameter would be bytes
     // the escrow's seam rules never check, which is how a chunk comes to read what the body does
     // not contain.
