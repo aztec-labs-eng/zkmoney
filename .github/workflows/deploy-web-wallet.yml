@@ -170,23 +170,22 @@ jobs:
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          # Staging must name its campaign (the bridge accepts nothing without it); production is
-          # exempt until the campaign has a prod alias, and the build step masks the repository
-          # value there.
           V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
-          CAMPAIGN_REQUIRED: ${{ github.event_name == 'push' || inputs.target != 'prod' }}
+          V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
-                      V_RPID:WEB_WALLET_PASSKEY_RP_ID; do
+                      V_RPID:WEB_WALLET_PASSKEY_RP_ID \
+                      V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
-          if [ "$CAMPAIGN_REQUIRED" = true ] && [ -z "$V_CAMPAIGN" ]; then
-            missing="$missing WEB_WALLET_CAMPAIGN_URL"
-          fi
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
+          [ "$V_ADMISSION" = true ] || {
+            echo "::error::WEB_WALLET_ADMISSION_GATE must be true for a canonical wallet deploy"
+            exit 1
+          }
 
       - uses: actions/checkout@v4
 
@@ -246,17 +245,18 @@ jobs:
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # The launch campaign: admission verify, the hand-off anchor tier, and the origin the
-          # bridge page accepts key material from. WEB_WALLET_CAMPAIGN_URL is a repository variable
-          # (staging's), which a production build would inherit, so it is baked for staging only until
-          # the campaign has a prod alias and an environment-scoped value.
-          VITE_CAMPAIGN_URL: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
-          # Arms the waitlist: entry asks the campaign whether this key may enter. Unset bakes ""
-          # and every key is admitted. Belongs on the `staging` environment, not the repository —
-          # the build refuses the flag without a campaign to ask, and production bakes no campaign,
-          # so the same mask keeps a stray repository value from failing the production build.
-          VITE_ADMISSION_GATE: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_ADMISSION_GATE || '' }}
-        run: pnpm --filter @obsidion/web-wallet build
+          # Canonical staging and production wallets both enforce campaign admission. Environment
+          # values override repository defaults, so production names launch.zk.money rather than
+          # inheriting staging's campaign origin.
+          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
+        run: |
+          [ -n "$VITE_CAMPAIGN_URL" ] || { echo "::error::VITE_CAMPAIGN_URL is empty"; exit 1; }
+          [ "$VITE_ADMISSION_GATE" = true ] || {
+            echo "::error::VITE_ADMISSION_GATE must be true"
+            exit 1
+          }
+          pnpm --filter @obsidion/web-wallet build
 
       - name: Assert baked config reached the bundle
         env:
@@ -264,15 +264,13 @@ jobs:
           WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
-          V_CAMPAIGN: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
+          WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: |
           .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
           # The bridge page is its own file, so its origin is asserted there, normalised as the
           # page bakes it.
-          if [ -n "$V_CAMPAIGN" ]; then
-            origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
-            grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
-          fi
+          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_WALLET_CAMPAIGN_URL")"
+          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

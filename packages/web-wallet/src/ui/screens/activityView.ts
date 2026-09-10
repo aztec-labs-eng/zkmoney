@@ -4,6 +4,7 @@
  * fallback labels. Kept UI-free so vitest covers it.
  */
 import { PaylinkActionEnum } from "@obsidion/core/constants"
+import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositAmounts,
   formatDateLabel,
@@ -27,6 +28,7 @@ import {
   type Transaction,
   type TransactionStatus,
   type TxContactDirectory,
+  INTERRUPTED_SEND_ERROR,
 } from "@obsidion/front-core"
 import {
   creatorLinkAction,
@@ -48,12 +50,17 @@ export interface ActivityRowView {
   /** Signed fiat, e.g. "+$25.00" / "-$25.00". */
   amount: string
   /** "Pending" / "Failed", or a settled creator paylink row's link status (`activityStatusLabel`). */
-  statusLabel?: string
+  statusLabel?: StatusLabel
   /**
    * The transaction's own state. Carried so the detail modal can re-derive the badge through
    * `activityStatusLabel` off a refreshed link status instead of parsing the row's wording.
    */
   status: TransactionStatus
+  /**
+   * What the detail sheet says about a failed row. Only the interruption sweep's own message is
+   * carried; other stored errors are raw throws and stay off the screen.
+   */
+  error?: string
   /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
   txHash?: string
   /** Sender-attached memo, when the stored row carries one. */
@@ -136,11 +143,11 @@ export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): 
  */
 export function depositRowStatusLabel(
   record: Pick<SIPADepositRecord, "phase">,
-): string | undefined {
+): StatusLabel | undefined {
   if (record.phase === "recoverable") return "Needs recovery"
   if (!isSettledSipaPhase(record.phase)) return "Pending"
   if (record.phase === "recovered") return "Recovered"
-  if (record.phase === "failed") return "Canceled"
+  if (record.phase === "failed") return "Cancelled"
   return undefined
 }
 
@@ -176,7 +183,7 @@ export function sipaDepositIntentRow(
 export function activityStatusLabel(
   status: TransactionStatus,
   paylinkStatus: PaylinkStatusKind | undefined,
-): string | undefined {
+): StatusLabel | undefined {
   if (status === "pending") return "Pending"
   if (status === "failed") return "Failed"
   return paylinkStatus && PAYLINK_STATUS_LABEL[paylinkStatus]
@@ -299,6 +306,7 @@ export function buildActivityRows(
           : formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, "+"),
         statusLabel: activityStatusLabel(tx.status, paylinkStatus),
         status: tx.status,
+        error: tx.status === "failed" && tx.error === INTERRUPTED_SEND_ERROR ? tx.error : undefined,
         txHash: tx.txHash || undefined,
         note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,
