@@ -4,7 +4,7 @@
     "entry": "app.ts",
     "kind": "service",
     "migrations": "src/db/migrate.ts",
-    "maxBytes": 2000000000,
+    "maxBytes": 576716800,
     "migrationsDir": "packages/backend/account-service/src/db/migrations"
   },
   "zkmoney-api": {
@@ -12,13 +12,13 @@
     "entry": "app.ts",
     "kind": "service",
     "migrations": "src/db/migrate.ts",
-    "maxBytes": 2000000000,
+    "maxBytes": 104857600,
     "migrationsDir": "packages/backend/zkmoney-api/src/db/migrations"
   },
   "oidc-jwk-cron": {
     "dir": "packages/backend/oidc-jwk-cron",
     "entry": "jwk-cron.ts",
     "kind": "scheduled",
-    "maxBytes": 2000000000
+    "maxBytes": 1153433600
   }
 }

@@ -209,7 +209,9 @@ ARG MAX_BYTES
 RUN pnpm deploy --prod --ignore-scripts --reporter=silent --filter "./${SERVICE_DIR}" /out
 
 # Fail the build, not the roll: an unnoticed dependency that drags the aztec stack back in costs
-# ~70s of Fargate image pull on every task start, which is invisible in a green deploy.
+# ~70s of Fargate image pull on every task start, which is invisible in a green deploy. The
+# ceilings sit above the measured trees — 47, 408 and 867 MiB — with room for the amd64 native
+# binaries and ordinary drift; a regression of the kind this catches is an order of magnitude up.
 RUN size=$(du -sb /out | cut -f1) \
  && echo "deploy tree: $((size / 1048576)) MiB (ceiling $((MAX_BYTES / 1048576)) MiB)" \
  && if [ "${size}" -gt "${MAX_BYTES}" ]; then \
