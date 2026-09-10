@@ -11,7 +11,9 @@ module "waf_cloudfront" {
   description = var.waf_description
   scope       = "CLOUDFRONT"
 
-  rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
+  count_mode = var.backend_waf_count_mode
+  # CCIP-Read traffic is heavier per IP than direct ALB.
+  rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
   # Off deliberately: this is a privacy wallet, and the AnonymousIpList blocks Tor/VPN — exactly
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
@@ -34,6 +36,7 @@ module "waf_web_wallet" {
   scope = "CLOUDFRONT"
 
   count_mode           = var.web_wallet_waf_count_mode
+  rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
   rate_limit_uri_regex = "^/svc/"
 
   geo_blocked_countries = module.geo_policy.countries

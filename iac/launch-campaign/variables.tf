@@ -100,12 +100,14 @@ variable "waf_count_mode" {
   description = "Count the managed rule groups and rate rule instead of blocking. Geo enforcement is controlled separately by the environment. Keep true by default; set false explicitly per environment after its traffic review."
   type        = bool
   default     = true
+  nullable    = false
 }
 
 variable "waf_rate_limit_per_5min" {
   description = "Approximate per-IP API/invite request ceiling over 300 seconds, shared by every campaign distribution."
   type        = number
   default     = 2000
+  nullable    = false
 }
 
 variable "rds_instance_class" {

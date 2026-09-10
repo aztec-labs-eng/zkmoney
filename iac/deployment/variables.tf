@@ -25,6 +25,36 @@ variable "publish_dns" {
   default     = true
 }
 
+# ─── WAF rollout ─────────────────────────────────────────────────────────────
+
+variable "backend_waf_count_mode" {
+  description = "Count the shared backend ACL's managed and rate rules instead of blocking. Geo enforcement is controlled separately by the environment policy."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "backend_waf_rate_limit_per_5min" {
+  description = "Approximate per-IP request ceiling over 300 seconds, shared by account-service and zkmoney-api."
+  type        = number
+  default     = 5000
+  nullable    = false
+}
+
+variable "web_wallet_waf_count_mode" {
+  description = "Count the wallet ACL's managed and rate rules instead of blocking. Geo enforcement is controlled separately by the environment policy."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "web_wallet_waf_rate_limit_per_5min" {
+  description = "Approximate per-IP request ceiling over 300 seconds for the canonical wallet's /svc/ routes."
+  type        = number
+  default     = 2000
+  nullable    = false
+}
+
 # ─── Service image tags ──────────────────────────────────────────────────────
 
 variable "oidc_jwk_cron_track_deployed_image" {

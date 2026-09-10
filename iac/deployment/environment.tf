@@ -55,7 +55,9 @@ module "backend_tier" {
   # distributions.
   origin_verify_enabled = var.environment == "prod" ? true : false
   # The live tiers carry different strings; WAFv2 updates in place on description change.
-  waf_description = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
+  waf_description                 = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
+  backend_waf_count_mode          = var.backend_waf_count_mode
+  backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
 
   # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.
@@ -79,8 +81,10 @@ module "backend_tier" {
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
   # Preview hosts serve unreviewed PR bundles — never on prod.
-  enable_web_wallet_previews = var.environment != "prod"
-  web_wallet_geo_enforce     = var.environment == "prod"
+  enable_web_wallet_previews         = var.environment != "prod"
+  web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
+  web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
+  web_wallet_geo_enforce             = var.environment == "prod"
 
   # Both tiers feed account-service from the profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.
