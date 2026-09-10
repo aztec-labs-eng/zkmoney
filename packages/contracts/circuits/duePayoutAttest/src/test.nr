@@ -3,8 +3,9 @@
 //! `packages/backend/invoice-scanner/test/dueAttestation.test.ts`.
 
 use super::{
-    ADDRESS_MAX_LEN, assert_disposable, BODY_MAX_LEN, IBAN_MAX_LEN, INSTRUCTION_ADDRESS_KEY,
-    pack_le, sole_offset, sole_value, to_lower, value_at,
+    ADDRESS_MAX_LEN, assert_disposable, BODY_MAX_LEN, CURRENCY_KEY, IBAN_MAX_LEN,
+    INSTRUCTION_ADDRESS_KEY, minor_units_at, pack_le, sole_offset, sole_offset_after, sole_value,
+    to_lower, value_at,
 };
 
 global IBAN_KEY: [u8; 8] = [0x22, 0x49, 0x42, 0x41, 0x4e, 0x22, 0x3a, 0x22];
@@ -204,4 +205,116 @@ fn refuses_a_transfer_with_no_funding_address() {
             .as_bytes(),
     );
     let _ = address_offset(vec);
+}
+
+// ---- the amount a supplier is paid ------------------------------------------------------------
+
+/// `"x":"<amount>"`, so the value starts where a key would leave it.
+fn amount_body<let N: u32>(amount: [u8; N]) -> (BoundedVec<u8, BODY_MAX_LEN>, u32) {
+    let mut out: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+    for b in [0x22, 0x78, 0x22, 0x3a, 0x22] {
+        out.push(b);
+    }
+    let at = out.len();
+    for b in amount {
+        out.push(b);
+    }
+    out.push(0x22);
+    (out, at)
+}
+
+fn minor<let N: u32>(amount: [u8; N]) -> Field {
+    let (vec, at) = amount_body(amount);
+    minor_units_at(vec, at)
+}
+
+#[test]
+fn reads_a_two_decimal_amount() {
+    // "101.95"
+    assert_eq(minor([0x31, 0x30, 0x31, 0x2e, 0x39, 0x35]), 10195);
+}
+
+/// Fewer decimals than the currency has are scaled up, never taken as written.
+#[test]
+fn scales_a_shorter_amount_up() {
+    // "101.9" and "100"
+    assert_eq(minor([0x31, 0x30, 0x31, 0x2e, 0x39]), 10190);
+    assert_eq(minor([0x31, 0x30, 0x30]), 10000);
+}
+
+#[test]
+fn reads_an_amount_under_one_unit() {
+    // "0.07"
+    assert_eq(minor([0x30, 0x2e, 0x30, 0x37]), 7);
+}
+
+/// Truncating here would publish a number the supplier is not paid, so it refuses instead.
+#[test(should_fail_with = "an amount carries more decimals than the currency has")]
+fn refuses_more_decimals_than_the_currency_has() {
+    // "1.234"
+    let _ = minor([0x31, 0x2e, 0x32, 0x33, 0x34]);
+}
+
+#[test(should_fail_with = "an amount carries more than one point")]
+fn refuses_two_points() {
+    // "1.2.3"
+    let _ = minor([0x31, 0x2e, 0x32, 0x2e, 0x33]);
+}
+
+#[test(should_fail_with = "an amount is digits and at most one point")]
+fn refuses_a_byte_that_is_not_a_digit() {
+    // "1,95", the comma a European locale would write
+    let _ = minor([0x31, 0x2c, 0x39, 0x35]);
+}
+
+// ---- the currency of that amount ---------------------------------------------------------------
+
+/// A source currency and a destination one, which is why the key cannot be read from the body.
+fn two_currencies() -> BoundedVec<u8, BODY_MAX_LEN> {
+    let mut out: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
+    for b in [0x7b, 0x22, 0x73, 0x22, 0x3a, 0x7b] {
+        out.push(b);
+    }
+    for b in CURRENCY_KEY {
+        out.push(b);
+    }
+    for b in [0x55, 0x53, 0x44, 0x22, 0x7d, 0x2c] {
+        out.push(b);
+    }
+    for b in [0x22, 0x64, 0x22, 0x3a, 0x7b] {
+        out.push(b);
+    }
+    for b in CURRENCY_KEY {
+        out.push(b);
+    }
+    for b in [0x45, 0x55, 0x52, 0x22, 0x7d] {
+        out.push(b);
+    }
+    out
+}
+
+/// Where the destination object starts: the source object and its currency, then the comma.
+global DESTINATION_AT: u32 = 6 + 12 + 6;
+
+#[test]
+fn reads_the_currency_past_the_sources_own() {
+    let vec = two_currencies();
+    let at = sole_offset_after(vec, CURRENCY_KEY, DESTINATION_AT, "one currency");
+    let (bytes, len): ([u8; 3], u32) = value_at(vec, at + CURRENCY_KEY.len());
+    assert_eq(len, 3);
+    assert_eq(bytes, [0x45, 0x55, 0x52]);
+}
+
+/// Scoped uniqueness, not none: a further occurrence past the destination is still a choice, and a
+/// choice is what this refuses.
+#[test(should_fail_with = "one currency")]
+fn refuses_a_second_currency_past_the_destination() {
+    let mut vec = two_currencies();
+    for b in CURRENCY_KEY {
+        vec.push(b);
+    }
+    for b in [0x47, 0x42, 0x50, 0x22] {
+        vec.push(b);
+    }
+    let _ = sole_offset_after(vec, CURRENCY_KEY, DESTINATION_AT, "one currency");
 }

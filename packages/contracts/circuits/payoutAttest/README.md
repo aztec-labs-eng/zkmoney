@@ -72,7 +72,7 @@ Measured with `bb gates` at nargo 1.0.0-beta.25 / bb 5.2.0-nightly.20260807:
 | 4096             | 609,933 |
 
 About 137 gates per byte of bound: ~68 for SHA-256 and ~42 for the two token scans. Against the
-invoice proof's 8,976,643 the payout proof is 3.5% of the pair, so the bound carries headroom rather
+invoice proof's 13,613,942 the payout proof is 2.3% of the pair, so the bound carries headroom rather
 than being cut to today's event shape. A cheaper scan is available if the number ever matters: match
 a shorter distinctive substring for uniqueness, then verify the full key once at the offset it
 found.

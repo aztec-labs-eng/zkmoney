@@ -144,7 +144,7 @@ so rather than prove nothing.
 
 ### Why local proving splits the body
 
-The monolithic invoice circuit is 8,976,643 gates. Measured in Chromium against `@aztec/bb.js` v5.2.0, ~1.8M is a hard ceiling and it is the wasm32 address space, not the machine: 1,800,718 gates proves with 33 MiB of 4096 to spare, 2,001,453 fails, and threads do not move it. So the body scan is split into per-chunk leaves, each its own standalone UltraHonk proof (`packages/contracts/circuits/invoiceTree`), and `src/prove/tree/` drives it.
+The monolithic invoice circuit is 13,613,942 gates. Measured in Chromium against `@aztec/bb.js` v5.2.0, ~1.8M is a hard ceiling and it is one wasm linear memory, not the machine: 1,800,718 gates proves with 33 MiB of 4,096 to spare, 2,001,453 fails inside wasm, and threads do not move it. Process RSS is a larger number than that cap and 7-8 GiB is ordinary, because the V8 heap holds the circuit JSON and the witnesses beside it. So the body scan is split into per-chunk leaves, each its own standalone UltraHonk proof (`packages/contracts/circuits/invoiceTree`), and `src/prove/tree/` drives it.
 
 A body of `n` chunks costs `n` proofs and nothing else. Peak memory is the cost of the largest single circuit and does not move with the body, which is the property the whole design buys.
 

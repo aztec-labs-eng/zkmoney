@@ -44,6 +44,29 @@ export const IBAN_MAX_LEN = 34
 export const ADDRESS_MAX_LEN = 66
 export const BODY_MAX_LEN = 2048
 
+/** `duePayoutAttest::DESTINATION_AMOUNT_KEY`, and the bound it reads a value under. */
+export const DESTINATION_AMOUNT_KEY = '"destination":{"amount":"'
+export const CURRENCY_KEY = '"currency":"'
+export const AMOUNT_MAX_LEN = 20
+
+/** `duePayoutAttest::MINOR_DECIMALS`. Two, and a currency with fewer is refused rather than paid. */
+export const MINOR_DECIMALS = 2
+
+/**
+ * A decimal amount in minor units, the way the circuit reads one.
+ *
+ * Fewer decimals are scaled up and more are refused: truncating would publish a number the supplier
+ * is not paid, and this has to agree with the circuit exactly or the page shows one figure and the
+ * proof carries another.
+ */
+export function minorUnits(amount: string): bigint {
+  const [whole, fraction = ""] = amount.split(".")
+  if (fraction.length > MINOR_DECIMALS) {
+    throw new DueRefused("amount carries more decimals than the currency has", amount)
+  }
+  return BigInt(whole! + fraction.padEnd(MINOR_DECIMALS, "0"))
+}
+
 /** Raw Ed25519 public keys are 32 bytes; a PEM is a DER wrapper around exactly those. */
 const PUBLIC_KEY_BYTES = 32
 const SIGNATURE_BYTES = 64
@@ -85,6 +108,15 @@ export type DuePayoutPublicInputs = {
   depositAddress: string
   /** The escrow also nullifies this, so one funding address settles one invoice. */
   depositAddressHash: bigint
+  /**
+   * What the SUPPLIER receives, in minor units, and in what currency.
+   *
+   * The account alone is not the invoice: a transfer to the right supplier for one euro names the
+   * same IBAN as one for the whole total. These are what the invoice's own amount and currency are
+   * held against, so the two halves agree about the payment and not merely about the payee.
+   */
+  amountMinor: bigint
+  currency: string
 }
 
 export type DuePayoutWitness = {
@@ -102,6 +134,11 @@ export type DueRefusal =
   | "webhook carries more than one funding address"
   | "webhook funds no disposable account"
   | "webhook names another account"
+  | "webhook names no destination amount"
+  | "webhook names more than one destination amount"
+  | "webhook names no destination currency"
+  | "webhook names more than one destination currency"
+  | "amount carries more decimals than the currency has"
 
 export class DueRefused extends Error {
   constructor(readonly refusal: DueRefusal, readonly detail?: string) {
@@ -171,8 +208,10 @@ export async function verifyDueWebhook(args: {
 
 /**
  * The circuit's constraint set, on bytes DUE signed. It decides what is provable, never what is
- * paid. The amount and the transfer id are not in it: `"amount"` and `"id"` both occur more than
- * once in a DUE event, so no uniqueness rule reads either.
+ * The transfer id is not in it: `"id"` occurs more than once in a DUE event and no uniqueness rule
+ * reads it. The AMOUNT is, under a path key rather than a bare one, for the same reason the funding
+ * address is: `"destination":{"amount":"` names what the supplier receives where `"amount":"` alone
+ * names the source amount just as readily, and those are different numbers in different currencies.
  */
 export async function readDueWebhook(args: {
   webhook: SignedDueWebhook
@@ -194,7 +233,7 @@ export async function readDueWebhook(args: {
   })
   if (!verified) throw new DueRefused("webhook signature did not verify")
 
-  const { iban, address } = readDueFields(rawBody)
+  const { iban, address, amountMinor, currency } = readDueFields(rawBody)
   if (iban.toUpperCase() !== args.iban.toUpperCase()) {
     throw new DueRefused("webhook names another account", iban)
   }
@@ -205,13 +244,20 @@ export async function readDueWebhook(args: {
       ibanHash: ibanHash(iban),
       depositAddress: address,
       depositAddressHash: depositAddressHash(address),
+      amountMinor,
+      currency,
     },
     signed: { rawBody, signature: args.webhook.signature! },
   }
 }
 
-/** The two values the circuit reads. Separate from the signature, so bytes can be checked alone. */
-export function readDueFields(body: string): { iban: string; address: string } {
+/** What the circuit reads. Separate from the signature, so bytes can be checked alone. */
+export function readDueFields(body: string): {
+  iban: string
+  address: string
+  amountMinor: bigint
+  currency: string
+} {
   const iban = valueAt(
     body,
     soleOffset(body, IBAN_KEY, "webhook carries no IBAN", "webhook carries more than one IBAN") +
@@ -235,6 +281,38 @@ export function readDueFields(body: string): { iban: string; address: string } {
     "webhook carries no funding address",
   )
 
+  // What the supplier receives. A path key for the amount, because the bare one names the source
+  // amount too; the currency is read past the destination's start, because a body carries the
+  // source's currency as well and scoped uniqueness is what makes the read sound.
+  const amountAt = soleOffset(
+    body,
+    DESTINATION_AMOUNT_KEY,
+    "webhook names no destination amount",
+    "webhook names more than one destination amount",
+  )
+  const amountMinor = minorUnits(
+    valueAt(
+      body,
+      amountAt + DESTINATION_AMOUNT_KEY.length,
+      /^[0-9]+(\.[0-9]+)?$/,
+      AMOUNT_MAX_LEN,
+      "webhook names no destination amount",
+    ),
+  )
+  const currency = valueAt(
+    body,
+    soleOffsetAfter(
+      body,
+      CURRENCY_KEY,
+      amountAt,
+      "webhook names no destination currency",
+      "webhook names more than one destination currency",
+    ) + CURRENCY_KEY.length,
+    /^[A-Z]{3}$/,
+    3,
+    "webhook names no destination currency",
+  )
+
   // The address is a replay bound only while DUE issues one per transfer. The span is the
   // instruction object's own width, so a kind belonging to another object does not answer for this.
   const kindAt = soleOffset(
@@ -250,7 +328,7 @@ export function readDueFields(body: string): { iban: string; address: string } {
     )
   }
 
-  return { iban, address }
+  return { iban, address, amountMinor, currency }
 }
 
 export type DuePollOptions = {
@@ -339,6 +417,31 @@ function soleOffset(body: string, key: string, absent: DueRefusal, repeated: Due
   let count = 0
   let at = -1
   for (let i = body.indexOf(key); i !== -1; i = body.indexOf(key, i + 1)) {
+    if (count === 0) at = i
+    count += 1
+  }
+  if (count === 0) throw new DueRefused(absent)
+  if (count > 1) throw new DueRefused(repeated, `${count} occurrences`)
+  return at
+}
+
+/**
+ * `soleOffset`, scoped to what follows `from`.
+ *
+ * `"currency":"` occurs twice in a DUE event, once for each side of the transfer, so it cannot be
+ * read from the whole body. Uniqueness past the destination is what makes the read sound, and a
+ * further occurrence beyond that point still refuses rather than letting the prover choose.
+ */
+function soleOffsetAfter(
+  body: string,
+  key: string,
+  from: number,
+  absent: DueRefusal,
+  repeated: DueRefusal,
+): number {
+  let count = 0
+  let at = -1
+  for (let i = body.indexOf(key, from); i !== -1; i = body.indexOf(key, i + 1)) {
     if (count === 0) at = i
     count += 1
   }

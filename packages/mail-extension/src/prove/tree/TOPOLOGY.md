@@ -95,7 +95,7 @@ Keep per-proof verification behind a flag, default on under test and off in the 
 
 `proveLeaves` runs strictly sequentially, and each leaf reads only the claim before it, so a leaf's witness can be built while the previous one proves. That overlaps witness generation against proving at no gate cost.
 
-Proofs themselves must stay sequential. bb.js already takes every hardware thread for one proof, so two at once split the same cores for no gain, and peak memory measured in the browser is 5–6 GiB for one — two would not fit. The pipeline depth is therefore one witness ahead, not a pool.
+Proofs themselves must stay sequential. bb.js already takes every hardware thread for one proof, so two at once split the same cores for no gain, and peak process memory measured in the browser is 7.5–8.4 GiB for one — two would not fit. The pipeline depth is therefore one witness ahead, not a pool.
 
 ## What actually moves the total
 

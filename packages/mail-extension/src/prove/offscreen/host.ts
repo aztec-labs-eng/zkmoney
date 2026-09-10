@@ -72,6 +72,8 @@ export function startProvingHost(options: HostOptions = {}): void {
       sendResponse({ channel: PROVE_CHANNEL, kind: "probed", result: probe() } satisfies ProveReply)
       return false
     }
+    // The queue's own traffic shares this channel and is served by `queue/runner.ts`.
+    if (message.kind !== "prove") return false
 
     const onProgress = (progress: Omit<ProveProgress, "channel" | "kind">) =>
       chrome.runtime.sendMessage({ channel: PROVE_CHANNEL, kind: "progress", ...progress })

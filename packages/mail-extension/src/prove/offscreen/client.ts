@@ -16,32 +16,43 @@ import {
   type ProveRequest,
 } from "./protocol"
 
-const DOCUMENT = "prove.html"
+/** The query is the document's own mark: only the copy the worker opened works the queue. */
+const DOCUMENT = "prove.html?queue=1"
 
 /** The proving document runs Web Workers, which is the reason Chrome's API recognises. */
 const REASON = "WORKERS" as chrome.offscreen.Reason
 
 let opening: Promise<void> | null = null
 
-async function ensureDocument(): Promise<void> {
+export async function ensureProvingDocument(): Promise<void> {
   opening ??= (async () => {
     const already = await chrome.offscreen.hasDocument()
     if (already) return
-    await chrome.offscreen.createDocument({
-      url: DOCUMENT,
-      reasons: [REASON],
-      justification: "Proves an invoice in the browser so the message never reaches a server.",
-    })
+    await chrome.offscreen
+      .createDocument({
+        url: DOCUMENT,
+        reasons: [REASON],
+        justification: "Proves an invoice in the browser so the message never reaches a server.",
+      })
+      // Two callers can pass `hasDocument` together, and only one of them makes the document.
+      .catch((error: unknown) => {
+        if (!/single offscreen/i.test(String(error))) throw error
+      })
   })().catch((error: unknown) => {
     // A failed open must not poison every later attempt.
     opening = null
     throw error
   })
-  return opening
+  const held = opening
+  // Cleared once open: the document closes itself when it has had nothing to prove for a while,
+  // and a memo that outlived it would answer for a document that is gone.
+  await held
+  opening = null
+  return held
 }
 
 async function ask(request: ProveRequest): Promise<ProveReply> {
-  await ensureDocument()
+  await ensureProvingDocument()
   const reply = (await chrome.runtime.sendMessage(request)) as ProveReply | undefined
   if (!reply || reply.channel !== PROVE_CHANNEL)
     throw new Error("the proving document did not answer")

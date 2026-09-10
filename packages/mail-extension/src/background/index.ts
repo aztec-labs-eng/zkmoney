@@ -11,15 +11,22 @@ import { errorText, type SessionStatus, type UiRequest } from "./messages"
 import { RESUME_ALARM, cancelScan, resume, scanStatus, startScan } from "./scan"
 import { readRecords } from "./state"
 import { signedBodyFor } from "./prove"
+import { cancelProof, enqueueProof, PROVE_ALARM, provingQueue, resumeProving, serveProvingQueue } from "./proveQueue"
 import { verdictFor } from "./verdict"
 import { clearJournal, journal } from "./journal"
 
 chrome.runtime.onInstalled.addListener(() => void resume())
 chrome.runtime.onStartup.addListener(() => void resume())
 
+// A proof outlives this worker, so it is picked back up here rather than remembered.
+chrome.runtime.onInstalled.addListener(() => void resumeProving())
+chrome.runtime.onStartup.addListener(() => void resumeProving())
+serveProvingQueue()
+
 // The watchdog: a scan whose worker was killed mid-slice gets picked back up within a minute.
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === RESUME_ALARM) void resume()
+  if (alarm.name === PROVE_ALARM) void resumeProving()
 })
 
 /**
@@ -34,6 +41,9 @@ const HANDLED = new Set<string>([
   "VERIFY_MESSAGE",
   "PAY_INVOICE",
   "SIGNED_BODY",
+  "PROVE_START",
+  "PROVE_CANCEL",
+  "PROVE_QUEUE",
   "SCAN_START",
   "SCAN_STATUS",
   "SCAN_CANCEL",
@@ -61,6 +71,12 @@ async function handle(request: UiRequest): Promise<unknown> {
       return openPayment(request.id)
     case "SIGNED_BODY":
       return signedBodyFor(request.id)
+    case "PROVE_START":
+      return enqueueProof(request.id)
+    case "PROVE_CANCEL":
+      return cancelProof(request.id)
+    case "PROVE_QUEUE":
+      return provingQueue()
     case "SCAN_START":
       return startScan()
     case "SCAN_STATUS":

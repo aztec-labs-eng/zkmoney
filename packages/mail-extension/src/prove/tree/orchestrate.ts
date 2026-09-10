@@ -1,11 +1,13 @@
 /**
  * Split the body, prove every leaf, and hand the escrow the set.
  *
- * The reason the body is split at all is memory. The monolithic invoice circuit is 8,976,643 gates
+ * The reason the body is split at all is memory. The monolithic invoice circuit is 13,613,942 gates
  * and ~1.8M is the wasm32 ceiling, so it can never prove in a browser however fast the machine is.
  * Every leaf sits under it — measured with `bb gates`, an interior leaf is 1,465,522 and a final
  * leaf 1,579,557 — so a body of any length proves in the memory the larger of them costs, a bound
- * that does not move with the body.
+ * that barely moves with the body: measured in Chromium at 16 threads, a two-chunk body peaks at
+ * 7,450 MiB and a five-chunk one at 8,383 MiB, so 3.9x the bytes costs 7% more memory and 2.4x the
+ * wall time. Bounded by the largest single circuit rather than constant.
  *
  * Nothing above the leaves. `PaylinkEmail::deposit_with_invoice` verifies all of them itself and
  * does the joins in its own circuit, so `n` chunks cost `n` proofs.

@@ -25,6 +25,9 @@ export interface PayoutProof {
   addressLength: number
   address: string[]
   depositAddressHash: bigint
+  /** What the supplier receives, and in what. The invoice's own total is held against these. */
+  amountMinor: bigint
+  currency: string
   executeMs: number
   proveMs: number
   verifyMs: number
@@ -86,14 +89,24 @@ export async function provePayout(
     const verifyMs = Date.now() - verifyStart
     if (!ok) throw new Error("the payout proof does not verify")
 
+    // Positional, in the order `PayoutPublicInputs` declares them: key, iban, address length, the
+    // address fields, the deposit hash, then what the supplier is paid.
     const [dueKeyHash, ibanHash, addressLength, ...rest] = proof.publicInputs
-    const address = rest.slice(0, rest.length - 1)
+    const tail = rest.slice(-3)
+    const address = rest.slice(0, rest.length - 3)
+    const packed = BigInt(tail[2]!)
     return {
       dueKeyHash: BigInt(dueKeyHash!),
       ibanHash: BigInt(ibanHash!),
       addressLength: Number(BigInt(addressLength!)),
       address,
-      depositAddressHash: BigInt(rest[rest.length - 1]!),
+      depositAddressHash: BigInt(tail[0]!),
+      amountMinor: BigInt(tail[1]!),
+      currency: String.fromCharCode(
+        Number((packed >> 16n) & 0xffn),
+        Number((packed >> 8n) & 0xffn),
+        Number(packed & 0xffn),
+      ),
       executeMs,
       proveMs,
       verifyMs,
