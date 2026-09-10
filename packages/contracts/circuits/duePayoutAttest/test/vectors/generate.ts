@@ -2,7 +2,7 @@
  * Real Ed25519-signed DUE events, and what the service says about them.
  *
  * The circuit and `packages/backend/invoice-scanner/src/pay/dueAttestation.ts` have to agree about
- * which bytes are the IBAN, which are the funding address, and how both pack into fields. Two sides
+ * which bytes are the IBAN, which are the deposit address, and how both pack into fields. Two sides
  * that pack the same string into different slots produce two numbers the escrow reports as a proof
  * mismatch and nothing else, so the agreement is generated here from the service's own functions
  * and asserted by `test/dueAttestation.test.ts` rather than restated by hand.
@@ -53,7 +53,7 @@ const INSTRUCTIONS = {
 /**
  * A DUE `transfer.status_changed` body, keyed and ordered the way real deliveries are: `data` is
  * the whole transfer, and every nested `details` object carries its keys in byte order. That
- * ordering is what makes the funding address reachable by one path literal, so a vector that
+ * ordering is what makes the deposit address reachable by one path literal, so a vector that
  * invented its own order would prove the rule against bytes DUE never sends. The shape is checked
  * against real captures in `packages/backend/invoice-scanner/test/dueDeliveredWebhook.test.ts`.
  */
@@ -133,7 +133,7 @@ const vectors = [
     note: "a second key would let the prover choose which account it proved",
   },
   {
-    name: "no funding address",
+    name: "no deposit address",
     body: event({
       transferInstructions: {
         details: { accountNumber: "000026346", schema: "bank_uk", sortCode: "040392" },

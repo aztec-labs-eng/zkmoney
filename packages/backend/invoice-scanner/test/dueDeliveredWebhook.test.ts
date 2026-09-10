@@ -9,7 +9,7 @@
  * `GET /v1/webhook_endpoints/{id}/events`, which records the response a delivery got.
  *
  * The load-bearing thing it settles: DUE's published example event omits `transferInstructions`,
- * and the whole payout design needs it, because that is where the funding address lives. It is
+ * and the whole payout design needs it, because that is where the deposit address lives. It is
  * there. The design holds. The cases at the bottom are the two places real traffic contradicted a
  * constant, kept as the shape of a delivered event rather than as a note about a past bound.
  */
@@ -146,7 +146,7 @@ describe("a webhook DUE really sent", () => {
 
 describe("what the delivered body carries", () => {
   // DUE's documented example event has no transferInstructions. Every delivery does.
-  it("includes transferInstructions, which is where a funding address lives", () => {
+  it("includes transferInstructions, which is where a deposit address lives", () => {
     for (const delivery of captured.deliveries) {
       expect(JSON.parse(delivery.rawBody).data.transferInstructions).toBeDefined()
     }
@@ -166,7 +166,7 @@ describe("what the delivered body carries", () => {
     expect(occurrences(settled.rawBody, '"id":"')).toBeGreaterThan(1)
   })
 
-  it("puts the funding address under transferInstructions once one is issued", () => {
+  it("puts the deposit address under transferInstructions once one is issued", () => {
     const body = deliveredBody(funded)
     expect(funded.transferInstructions.kind).toBe(DISPOSABLE_ACCOUNT)
     expect(funded.transferInstructions.details?.address).toMatch(/^0x[0-9a-fA-F]{40}$/)
@@ -186,7 +186,7 @@ describe("what the constants have to cover", () => {
   })
 
   it("carries two address keys, which is why the funding one is read by path", () => {
-    // The payer's wallet sits at source.details.address, the funding address at
+    // The payer's wallet sits at source.details.address, the deposit address at
     // transferInstructions.details.address. Both answer ADDRESS_KEY; only one answers the path.
     const body = deliveredBody(funded)
     expect(funded.source.details?.address).toMatch(/^0x[0-9a-fA-F]{40}$/)
@@ -196,7 +196,7 @@ describe("what the constants have to cover", () => {
     expect(occurrences(body, DISPOSABLE_KIND)).toBe(1)
   })
 
-  it("reads the funding address and not the payer's own wallet", () => {
+  it("reads the deposit address and not the payer's own wallet", () => {
     for (const transfer of captured.cryptoTransfers) {
       const read = readDueFields(deliveredBody(transfer))
       expect(read.address).toBe(transfer.transferInstructions.details?.address)
@@ -215,6 +215,6 @@ describe("what the constants have to cover", () => {
           iban: captured.recipientIban,
         }),
       ),
-    ).toBe("webhook carries no funding address")
+    ).toBe("webhook carries no deposit address")
   })
 })

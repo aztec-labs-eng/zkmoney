@@ -3,7 +3,7 @@
  *
  * The invoice half proves what the SUPPLIER'S OWN DOMAIN signed: an account, an amount and a
  * currency, read out of the bytes the DKIM signature covers. The payout half proves what the
- * PAYMENT PROVIDER signed: that a disposable funding address pays that account, that amount, in that
+ * PAYMENT PROVIDER signed: that a disposable deposit address pays that account, that amount, in that
  * currency. Neither is taken on anybody's word, and this is the comparison that makes paying the
  * deposit address the same act as paying the invoice.
  *

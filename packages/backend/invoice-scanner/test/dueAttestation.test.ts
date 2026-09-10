@@ -168,11 +168,11 @@ describe("reading a field out of the signed bytes", () => {
     expect(refusalOf(() => attest("two IBANs"))).toBe("webhook carries more than one IBAN")
   })
 
-  it("refuses a transfer with no funding address to pin", () => {
-    expect(refusalOf(() => attest("no funding address"))).toBe("webhook carries no funding address")
+  it("refuses a transfer with no deposit address to pin", () => {
+    expect(refusalOf(() => attest("no deposit address"))).toBe("webhook carries no deposit address")
   })
 
-  it("reads the funding address past the payer's own wallet", () => {
+  it("reads the deposit address past the payer's own wallet", () => {
     // A crypto-funded transfer answers `"address":"` twice and the path once, which is the whole
     // reason the path exists: the first answer is the payer's wallet.
     const { body } = vector("valid")
