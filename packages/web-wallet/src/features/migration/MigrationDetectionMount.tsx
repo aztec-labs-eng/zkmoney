@@ -27,6 +27,9 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
+  metadataMigrationPhaseLabel,
+  runMetadataMigration,
+  type MetadataMigrationRecord,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { PaylinkService } from "@obsidion/sdk"
@@ -49,9 +52,10 @@ import { runIntraRollupMigration } from "./runIntraRollupMigration"
 import { migrationSummary } from "./migrationArrival"
 import { loadMigrationFee, migrationAmounts } from "./migrationFee"
 import { useBusyLabel, useLeavingLosesTransaction } from "../operations/operations"
-import { useUserFlowActive } from "../provingGate"
+import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import "./migration.css"
+import { createWebMetadataMigration, webMetadataMigrationKey } from "./createWebMetadataMigration"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 
@@ -82,6 +86,7 @@ export function MigrationDetectionMount() {
   const { tokenService, loadAssets } = useAssetContext()
   const { contractService } = useContractServiceContext()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
+  const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
   const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [dismissed, setDismissed] = useState(false)
@@ -96,6 +101,11 @@ export function MigrationDetectionMount() {
   const losesTransaction = useLeavingLosesTransaction()
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
+  const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
+  const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
+  const [fundingAddress, setFundingAddress] = useState<string>()
+  const migrationRun = useRef<AbortController>()
+  useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
 
   const checkSpent = useMemo(
     () =>
@@ -144,11 +154,50 @@ export function MigrationDetectionMount() {
       setCurrent(found.current)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
+      setHistoric(found.historic ?? [])
     })().catch((error) => console.warn("[migration] boot probe failed:", error))
     return () => {
       cancelled = true
     }
   }, [obsidionWallet, obsidionAccount])
+
+  useEffect(() => {
+    if (!obsidionWallet || !obsidionAccount || !current || !historic) return
+    let cancelled = false
+    void (async () => {
+      for (const source of [...historic, current]) {
+        const raw = await webStorage.getItem(
+          webMetadataMigrationKey(current, source, obsidionAccount),
+        )
+        if (cancelled) return
+        if (!raw) continue
+        const record = JSON.parse(raw) as MetadataMigrationRecord
+        if (record.phase === "done") continue
+        setResumeSource(source)
+        setMetadataRecord(record)
+        return
+      }
+      if (
+        historic.length === 0 &&
+        current.updateMetadataSIPAImplementation &&
+        tokenService &&
+        contractService
+      ) {
+        const session = await createWebMetadataMigration({
+          wallet: obsidionWallet,
+          account: obsidionAccount,
+          contractService,
+          toTokenService: tokenService,
+          historic: current,
+          current,
+        })
+        if ((await session.service.needsMigration()) && !cancelled) setResumeSource(current)
+      }
+    })().catch((error) => console.warn("[migration] metadata probe failed:", error))
+    return () => {
+      cancelled = true
+    }
+  }, [obsidionWallet, obsidionAccount, current, historic, tokenService, contractService])
 
   useEffect(() => {
     if (!obsidionWallet) return
@@ -158,13 +207,16 @@ export function MigrationDetectionMount() {
   }, [obsidionWallet, checkSpent, scanRevision])
 
   const migratable = residuals.find((r) => r.balance > 0n)
+  const source = resumeSource ?? migratable?.tuple
+  // A destination with the metadata-update SIPA settles every source through it.
+  const metadataFlow = !!current?.updateMetadataSIPAImplementation
   const scanFailed = residuals.some((r) => r.incomplete)
   const amount = migratable ? usd(Number(formatUnits(migratable.balance, DEFAULT_DECIMALS))) : ""
   // Read per deployment pair; a failed read shows no fee and blocks nothing.
   const fee = useQuery({
     queryKey: ["migration-fee", migratable?.tuple.portal, current?.portal],
     queryFn: () => loadMigrationFee(migratable!.tuple, current!),
-    enabled: !!migratable && !!current,
+    enabled: !!migratable && !!current && !metadataFlow,
     staleTime: Infinity,
     retry: false,
   })
@@ -219,8 +271,9 @@ export function MigrationDetectionMount() {
   }, [])
 
   const onMigrate = async () => {
+    if (migrationRun.current) return
     if (
-      !migratable ||
+      !source ||
       !current ||
       !obsidionWallet ||
       !obsidionAccount ||
@@ -229,15 +282,58 @@ export function MigrationDetectionMount() {
     ) {
       return
     }
+    const run = new AbortController()
+    migrationRun.current = run
     setMigrating(true)
     left.current = false
     try {
+      if (metadataFlow) {
+        const session = await createWebMetadataMigration({
+          wallet: obsidionWallet,
+          account: obsidionAccount,
+          contractService,
+          toTokenService: tokenService,
+          historic: source,
+          current,
+        })
+        const unsubscribe = session.controller.subscribe(() => {
+          if (!run.signal.aborted) setMetadataRecord(session.controller.getSnapshot())
+        })
+        try {
+          await session.controller.load()
+          setResumeSource(source)
+          let shownPlan: string | undefined
+          const record = await runUserFlow(() =>
+            runMetadataMigration(session.controller, {
+              signal: run.signal,
+              onProgress: async () => {
+                const plan = session.controller.getSnapshot()?.plan
+                if (plan && plan !== shownPlan) {
+                  const funding = await session.service.funding(plan)
+                  if (!run.signal.aborted) setFundingAddress(funding.address)
+                  shownPlan = plan
+                }
+              },
+            }),
+          )
+          if (run.signal.aborted) return
+          if (record?.phase === "done") {
+            setResumeSource(null)
+            await loadAssets()
+            await refresh()
+          }
+        } finally {
+          unsubscribe()
+        }
+        return
+      }
+      if (!migratable) return
       await runIntraRollupMigration({
         wallet: obsidionWallet,
         account: obsidionAccount,
         contractService,
         toTokenService: tokenService,
-        historic: migratable.tuple,
+        historic: source,
         current,
         summary: migrationSummary(formatUnits(migratable.balance, DEFAULT_DECIMALS)),
       })
@@ -250,6 +346,7 @@ export function MigrationDetectionMount() {
         showReportableError(error, "migration:intra-rollup")
       }
     } finally {
+      if (migrationRun.current === run) migrationRun.current = undefined
       setMigrating(false)
     }
   }
@@ -280,18 +377,22 @@ export function MigrationDetectionMount() {
     )
   }
 
-  if (dismissed || (!migratable && !scanFailed)) return null
+  if (dismissed || (!migratable && !scanFailed && !source)) return null
 
-  const close = () => setDismissed(true)
+  const close = () => {
+    migrationRun.current?.abort()
+    setDismissed(true)
+  }
+  const phase = metadataRecord ? metadataMigrationPhaseLabel[metadataRecord.phase] : undefined
   return (
     <Modal
       variant="bare"
       label="Move your funds"
       className="ww-modal--create"
-      onClose={migrating ? undefined : close}
+      onClose={migrating && !metadataFlow ? undefined : close}
     >
       <div data-testid="migration-detected-modal" className="ww-migration">
-        {migrating ? (
+        {migrating && !metadataFlow ? (
           <OperationHandOff onLeave={onLeave} />
         ) : (
           <>
@@ -299,18 +400,25 @@ export function MigrationDetectionMount() {
               <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
             </div>
             <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-              {migratable ? "Move your funds" : "Couldn't check your old funds"}
+              {migratable
+                ? "Move your funds"
+                : source
+                  ? "Update your wallet registration"
+                  : "Couldn't check your old funds"}
             </GradientText>
             <p className="ww-migration__lead">
               {migratable
                 ? `${amount} sits on a retired version of the network. Move it now. ` +
                   "One tap, your keys stay the same."
-                : "Some funds on a retired version could not be checked. Try again to see them."}
+                : source
+                  ? "Update your wallet registration for this version. With no old funds, you " +
+                    "will need to fund the migration address."
+                  : "Some funds on a retired version could not be checked. Try again to see them."}
             </p>
             {migratable && (
               <div className="ww-pay__summary">
                 <ConfirmationSheetDetailRow label="Amount" value={amount} />
-                {!fee.isError && (
+                {!metadataFlow && !fee.isError && (
                   <>
                     <ConfirmationSheetDetailRow
                       label="Old version fee"
@@ -329,6 +437,19 @@ export function MigrationDetectionMount() {
                 <ConfirmationSheetDetailRow label="Takes" value="About an hour, hands-off" />
               </div>
             )}
+            {phase && <p className="ww-migration__note">{phase}</p>}
+            {metadataRecord?.error && (
+              <p className="ww-migration__note" role="alert">
+                {metadataRecord.error}
+              </p>
+            )}
+            {fundingAddress && metadataRecord?.phase !== "done" && (
+              <p className="ww-migration__note">
+                Your prepared migration address is <code>{fundingAddress}</code>. A funded update
+                deducts its deposit fee and deposits the remainder. The metadata update and deposit
+                are visible together on L1.
+              </p>
+            )}
             {migratable && notes.length > 0 && (
               <p className="ww-migration__note">Also there: {notes.join(" · ")}.</p>
             )}
@@ -337,10 +458,20 @@ export function MigrationDetectionMount() {
                 {pendingWithdrawals} withdrawal(s) in progress are unaffected.
               </p>
             )}
-            {migratable ? (
+            {source ? (
               <PrimaryGradientButton
-                title={busy ? busyLabel : "Move funds"}
-                isDisabled={busy}
+                title={
+                  migrating
+                    ? "Migrating…"
+                    : busy
+                      ? busyLabel
+                      : metadataRecord
+                        ? "Continue migration"
+                        : migratable
+                          ? "Move funds"
+                          : "Migrate"
+                }
+                isDisabled={busy || migrating}
                 onClick={() => void onMigrate()}
               />
             ) : (
@@ -350,12 +481,8 @@ export function MigrationDetectionMount() {
                 onClick={() => void refresh()}
               />
             )}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-migration__later"
-              onClick={() => setDismissed(true)}
-            >
-              Later
+            <button type="button" className="zkm-btn-reset ww-migration__later" onClick={close}>
+              {migrating ? "Pause after current step" : "Later"}
             </button>
           </>
         )}
