@@ -1,6 +1,6 @@
 # Builds the web wallet and publishes dist/ to the tier's S3+CloudFront host
 # (iac/modules/backend-tier/modules/web-wallet) via the deployctl publish script. Fanned out like
-# `Deploy zkMoney Version`'s web path: the Noir compile runs credential-free on the aztec pool and the
+# `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
 # A merge to next that touches the wallet's own sources publishes STAGING automatically — the
@@ -16,7 +16,7 @@
 # from SSM (web-wallet/PREDICATE_API_KEY). VITE_ZKMONEY_API_URL is the same-origin /svc/usage
 # path here; the desktop release bakes the absolute URL instead (its loopback server has no
 # analytics proxy).
-name: Deploy Web Wallet
+name: CD — Web Wallet
 
 on:
   workflow_dispatch:

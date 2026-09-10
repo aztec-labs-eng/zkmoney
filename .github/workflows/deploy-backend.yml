@@ -13,7 +13,7 @@
 # Contract compile and image builds run on gantry spot runners; the install steps keep
 # hosted-runner fallbacks so the pipeline survives gantry being unavailable.
 
-name: Deploy zkMoney Backend
+name: CD — Backend APIs
 
 on:
   workflow_dispatch:
