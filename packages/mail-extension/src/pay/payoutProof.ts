@@ -38,6 +38,17 @@ export interface PayoutArtifact {
   bytecode: string
 }
 
+/** Where a minute of Ed25519 goes. A page that says nothing for that long reads as hung. */
+export type ProvingStage = "executing" | "proving" | "verifying"
+
+export interface ProvePayoutOptions {
+  /** Awaited, so a page can paint before a stage takes the main thread. */
+  onStage?: (stage: ProvingStage) => Promise<void> | void
+  /** bb.js defaults to 2^19 points in a browser. Pinning it shares the CRS the tree already cached. */
+  srsSize?: number
+  threads?: number
+}
+
 const hexBytes = (hex: string): Uint8Array =>
   Uint8Array.from(hex.match(/.{2}/g) ?? [], (byte) => Number.parseInt(byte, 16))
 
@@ -47,6 +58,7 @@ export async function provePayout(
   artifact: PayoutArtifact,
   witness: DuePayoutWitness,
   pem: string,
+  options: ProvePayoutOptions = {},
 ): Promise<PayoutProof> {
   const storage = (artifact.abi.parameters[0]?.type as { fields?: { type: { length: number } }[] })
     ?.fields?.[0]?.type.length
@@ -72,18 +84,25 @@ export async function provePayout(
     sig_scalar: `0x${scalarOf(signature).toString(16)}`,
   }
 
+  const stage = options.onStage ?? (() => {})
   const noir = new Noir(artifact as never)
-  const api = await Barretenberg.new({})
+  const api = await Barretenberg.new({
+    ...(options.srsSize !== undefined ? { srsSize: options.srsSize } : {}),
+    ...(options.threads !== undefined ? { threads: options.threads } : {}),
+  })
   const backend = new UltraHonkBackend(artifact.bytecode, api)
   try {
+    await stage("executing")
     const executeStart = Date.now()
     const solved = await noir.execute(inputs as never)
     const executeMs = Date.now() - executeStart
 
+    await stage("proving")
     const proveStart = Date.now()
     const proof = await backend.generateProof(solved.witness)
     const proveMs = Date.now() - proveStart
 
+    await stage("verifying")
     const verifyStart = Date.now()
     const ok = await backend.verifyProof(proof)
     const verifyMs = Date.now() - verifyStart
