@@ -7,7 +7,14 @@
  * nothing in the type system catches it. `assertRoundTrip` is what catches it.
  */
 
-import { CLAIM_FIELDS, DEST_START, INFLATE_START, KIND_FINAL, REF_STATE_FIELDS } from "./constants"
+import {
+  CLAIM_FIELDS,
+  DECODED_START,
+  DEST_START,
+  INFLATE_START,
+  KIND_FINAL,
+  REF_STATE_FIELDS,
+} from "./constants"
 import { fieldToBool, fieldToU32, toField } from "./field"
 
 export interface RangeClaim {
@@ -36,6 +43,10 @@ export interface RangeClaim {
   inflateBitIn: number
   /** The cursor after it. `fold` requires a left's out to be its right's in. */
   inflateBitOut: number
+  /** Commitment over a window of this range's decoded base64 bytes, zero when it publishes none. */
+  decodedCommit: string
+  decodedOffset: number
+  decodedLen: number
 }
 
 /** Where a range says to pay, one slot per label that names a destination. */
@@ -83,6 +94,9 @@ export function fromPublicInputs(fields: readonly string[]): RangeClaim {
     },
     inflateBitIn: fieldToU32(fields[INFLATE_START]),
     inflateBitOut: fieldToU32(fields[INFLATE_START + 1]),
+    decodedCommit: fields[DECODED_START]!,
+    decodedOffset: fieldToU32(fields[DECODED_START + 1]),
+    decodedLen: fieldToU32(fields[DECODED_START + 2]),
   }
 }
 
@@ -120,6 +134,9 @@ export function toPublicInputs(claim: RangeClaim): string[] {
   out[DEST_START + 5] = toField(claim.dest.accountSplit ? 1 : 0)
   out[INFLATE_START] = toField(claim.inflateBitIn)
   out[INFLATE_START + 1] = toField(claim.inflateBitOut)
+  out[DECODED_START] = claim.decodedCommit
+  out[DECODED_START + 1] = toField(claim.decodedOffset)
+  out[DECODED_START + 2] = toField(claim.decodedLen)
   return out
 }
 
@@ -159,6 +176,9 @@ export function foldFailure(left: RangeClaim, right: RangeClaim): string | null 
   if (!sameFields(left.refStateOut, right.refStateIn))
     return "reference scanner state does not chain"
   if (left.inflateBitOut !== right.inflateBitIn) return "inflate bit cursor does not chain"
+  if (!isZero(left.decodedCommit) && !isZero(right.decodedCommit)) {
+    return "two ranges publish a decoded window"
+  }
   return null
 }
 
@@ -195,6 +215,17 @@ export function foldClaims(claims: readonly RangeClaim[]): RangeClaim {
       refStateOut: right.refStateOut,
       dest: mergeDest(left.dest, right.dest),
       inflateBitOut: right.inflateBitOut,
+      ...(isZero(left.decodedCommit)
+        ? {
+            decodedCommit: right.decodedCommit,
+            decodedOffset: right.decodedOffset,
+            decodedLen: right.decodedLen,
+          }
+        : {
+            decodedCommit: left.decodedCommit,
+            decodedOffset: left.decodedOffset,
+            decodedLen: left.decodedLen,
+          }),
     }
   })
 }
@@ -216,3 +247,6 @@ function mergeSlot(a: string, aSplit: boolean, b: string, bSplit: boolean): [str
   const both = BigInt(a) !== 0n && BigInt(b) !== 0n
   return [BigInt(a) !== 0n ? a : b, aSplit || bSplit || (both && BigInt(a) !== BigInt(b))]
 }
+
+/** A field is zero however it was written: `0x0`, `0x00…0`, or `0`. */
+const isZero = (field: string): boolean => BigInt(field) === 0n

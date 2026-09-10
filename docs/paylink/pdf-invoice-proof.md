@@ -27,7 +27,9 @@ Everything the PDF work needs to join to is built and measured: the leaf tree, t
 
 ## The budget
 
-The ceiling is the goblin ECC op queue, shared by every circuit in one transaction: 3,758 usable ops, 79 per recursive verification, **about 33 leaves per transaction** (`TOPOLOGY.md`, measured as `863 = 79 × 11 − 6` off a fold call's `ecc_op` block). The ECCVM's fixed 32,768 rows may bind sooner, **possibly as low as 12**, and that number is unmeasured.
+Measured on real client-proved `deposit_with_invoice` transactions, 2026-09-10 (`circuits/invoiceTree/ECCVM.md`): **the ECCVM binds, at 6,816 fixed rows plus 1,276 ± 12 per recursive verification against its fixed 32,768.** One batch of eleven proves (21,356 rows); a second batch does not (35,832). The goblin op queue, which the earlier estimate of about 33 leaves reasoned from, admits three batches and was never the limit.
+
+So the transaction holds **11 leaf verifications as batched today, and at most about 19 in one wider batch** (20 is a coin toss, 21 never). Everything past that is the hybrid tree below, or two transactions, which the atomic-settlement decision rules out.
 
 A leaf proves in a browser under 1,800,718 gates (one wasm linear memory) and not at 2,001,453.
 
@@ -37,15 +39,15 @@ A leaf proves in a browser under 1,800,718 gates (one wasm linear memory) and no
 
 Of the 2,371, roughly 925 to 1,000 a byte is the pen: displacements, the gap threshold, the range bound, the text matrix. The pen produces readable text with word separators. A currency figure and an account number do not need layout; they need the glyph-to-byte mapping for digits, separators and currency marks. The file's own ablation measures the slope without the pen at **1,371**. Inflate adds 74 (`circuits/inflate/bin/src/main.nr`).
 
-With the envelope leaves the tree already needs (base64 coverage, at 13,184 bytes a slot):
+With the envelope leaves the tree already needs (base64 coverage, at 13,184 bytes a slot), plus one inflate proof and one objects proof each:
 
-| invoice | envelope leaves | content leaves at 1,445 g/B | total | under 33 | under 12 |
-| --- | --- | --- | --- | --- | --- |
-| Telcom (7,763 B, 2 pages) | 5 | 7 | 12 | yes | just |
-| RE0512 (22,536 B) | 8 | 19 | 27 | yes | no |
-| INV20021 (49,575 B) | 18 | 40 | 58 | no | no |
+| invoice | envelope | content leaves at 1,445 g/B | inflate + objects | total | in 11 | in 19 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Telcom (7,763 B, 2 pages) | 5 | 7 | 2 | 14 | no | yes |
+| RE0512 (22,536 B) | 8 | 19 | 2 | 29 | no | no |
+| INV20021 (49,575 B) | 18 | 40 | 2 | 60 | no | no |
 
-At the full 2,445 the same three are 16, 39 and 86, and only the first fits.
+At the full 2,445 the same three are 18, 41 and 88, and none fits. So on the measured budget: widening the batch to about 18 brings the smallest invoice into one transaction with the pen-free scan, and every other target needs the hybrid tree to fold content leaves in the browser first.
 
 ## The pieces
 
@@ -57,13 +59,13 @@ At the full 2,445 the same three are 16, 39 and 86, and only the first fits.
 
 **4. The font lane.** Three to four days. `font::table_commit` binds the table but not its honesty: a prover presenting an empty table reads digits through WinAnsi as control characters and the invoice appears to print no total. The lane owes that the table IS `/ToUnicode`, then `/Differences`, then WinAnsi, for every font the page's `/Resources` names. Without it the scan is unsound, not merely incomplete.
 
-**5. The joins.** Two to three days once the lanes exist. Four commit equalities: base64 leaf to inflate over the decoded bytes, inflate to page over `content_commit`, page to font over `fonts_commit`, page to classifier over `text_commit`. The base64 leaf grows a decode and a commit; today it proves alphabet membership only. Then the folded claim into the leaf tree so the escrow sees a total and a destination that came out of a PDF, and `attached` flips to `tree: PASS`.
+**5. The joins.** The first two are built and proved on a real file (`39a18164a`, `c11203fee`): the base64 leaf decodes its chunk and commits to the stream's window (1,637,843 gates at 13,184 characters, under the wall; a window is named by `decoded_offset`/`decoded_len` and the planner supplies `head_skip` for a chunk that starts mid-quartet), and the inflate proof publishes the same commitment over the same bytes plus a chained `content_absorb` state over the plaintext (1,538,582 gates at a 24,576-byte plaintext window, which holds RE0512). On Telcom the two commitments are equal. The page leaves chain the same sponge from `CONTENT_SEED`; the escrow holds the first to the seed and the last to the inflate proof's state (`invoice_escrow::attachment`). Then the folded claim into the leaf tree so the escrow sees a total and a destination that came out of a PDF, and `attached` flips to `tree: PASS`. Telcom's envelope is 5 leaves and its inflate proof 1, so 6 of the 18 slots are spent before a content leaf or the objects proof.
 
 **6. The page lane.** Three days, and the piece most likely to be underestimated: it needs a PDF object parser in circuit, which does not exist. One page claim per page of the catalog's page tree, folded so a dropped page is a fold that does not close. Telcom's second page makes it load-bearing. Last, because a one-page proof is the demo and pieces 3 to 5 are what make it sound.
 
-## If the budget is 12
+## The hybrid tree
 
-The hybrid tree. An Ultra circuit verifying UltraHonk proofs costs gates, not goblin ops, so joins proved in the browser do not spend the transaction's budget. `invoiceTree/node` and `invoiceTree/root` existed until `3d37384b1` and are intact at `dbefcd73f`; the join measured 1,430,157 gates for two children, under the wall, and three children do not fit. Ultra joins in the browser only as far as needed to bring the root count under the transaction's budget, and the Mega escrow verifies the roots. Each join reduces the count by one at about 1.43M gates of browser time.
+Needed for every target but the smallest, on the measured budget. An Ultra circuit verifying UltraHonk proofs costs gates, not goblin ops, so joins proved in the browser do not spend the transaction's budget. `invoiceTree/node` and `invoiceTree/root` existed until `3d37384b1` and are intact at `dbefcd73f`; the join measured 1,430,157 gates for two children, under the wall, and three children do not fit. Ultra joins in the browser only as far as needed to bring the root count under the transaction's budget, and the Mega escrow verifies the roots. Each join reduces the count by one at about 1.43M gates of browser time.
 
 ## Order
 

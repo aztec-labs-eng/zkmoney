@@ -319,3 +319,36 @@ describe("invoiceCapsules", () => {
     expect(() => invoiceCapsules([], keys)).toThrow(/no leaf/)
   })
 })
+
+describe("the head skip of a base64 chunk", () => {
+  // A part: a header line the alphabet refuses, a blank line, then payload in 76-column lines.
+  const text = (s: string) => new TextEncoder().encode(s)
+  const header = "Content-Transfer-Encoding: base64\r\n\r\n"
+  const line =
+    "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3".slice(0, 76)
+  const body = text(header + line + "\r\n" + line + "\r\n" + line + "\r\n")
+  const payload = header.length
+
+  it("is zero at the run's origin and at any quartet boundary", () => {
+    expect(headSkipAt(body, payload)).toBe(0)
+    expect(headSkipAt(body, payload + 4)).toBe(0)
+    expect(headSkipAt(body, payload + 76)).toBe(0)
+  })
+
+  it("is what remains of the quartet the previous chunk opened", () => {
+    expect(headSkipAt(body, payload + 1)).toBe(3)
+    expect(headSkipAt(body, payload + 2)).toBe(2)
+    expect(headSkipAt(body, payload + 3)).toBe(1)
+  })
+
+  it("counts a line break inside the partial quartet, and not toward the phase", () => {
+    // 76 payload characters make 19 quartets, so the break sits on a boundary: skip 0 past it.
+    expect(headSkipAt(body, payload + 76)).toBe(0)
+    // Two characters into the second line: two payload characters remain, no break among them.
+    expect(headSkipAt(body, payload + 78 + 2)).toBe(2)
+    // A line of 73 payload characters leaves a quartet one in: the break and three characters are
+    // skipped, which is the leaf's HEAD_SKIP_MAX.
+    const ragged = text(header + line.slice(0, 73) + "\r\n" + line + "\r\n")
+    expect(headSkipAt(ragged, payload + 73)).toBe(5)
+  })
+})

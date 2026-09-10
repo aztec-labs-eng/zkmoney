@@ -42,12 +42,13 @@ export const KIND_BASE64 = 2
 /** `invoice_destination::DEST_STATE_FIELDS`. */
 export const DEST_STATE_FIELDS = 6
 
-/** `invoice_claim::DEST_START` and `INFLATE_START` — where each block of a claim begins. */
+/** `invoice_claim::DEST_START`, `INFLATE_START`, `DECODED_START` — where each block of a claim begins. */
 export const DEST_START = 47
 export const INFLATE_START = DEST_START + DEST_STATE_FIELDS
+export const DECODED_START = INFLATE_START + 2
 
 /** `invoice_claim::CLAIM_FIELDS` — a `RangeClaim` flattened. */
-export const CLAIM_FIELDS = INFLATE_START + 2
+export const CLAIM_FIELDS = DECODED_START + 3
 
 /** `invoice_claim::refscan::REF_STATE_FIELDS`. */
 export const REF_STATE_FIELDS = 8
