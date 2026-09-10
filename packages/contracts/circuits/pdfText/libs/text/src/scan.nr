@@ -151,7 +151,7 @@ struct Scan {
     /// This byte's move, and the value it pushes when that move is a number.
     ops_val: i64,
     ops_move: u8,
-    last_name: u64,
+    last_name: Field,
     last_tok: u8,
     /// Show operands in this run: top-level strings and arrays.
     shown: u32,
@@ -327,7 +327,7 @@ pub struct PageWitness {
     pub text: BoundedVec<u8, TEXT_MAX_LEN>,
     /// Per operand run, the class of operator that closes it. `assert_hint` recomputes it.
     pub run_hints: [u8; MAX_RUNS],
-    /// Per operand run, the font slot its `Tf` selects. Checked against the sorted font list.
+    /// Per operand run, the font slot its `Tf` selects. Checked by name against the slot.
     pub font_hints: [u32; MAX_RUNS],
     /// Per drawn glyph code, the table row it resolves through. Checked against the sorted rows.
     pub glyph_hints: [u32; MAX_CODES],
@@ -421,6 +421,8 @@ pub fn show_text(
         let ci = c as u32;
         let n1 = cs[i + 1];
         let n2 = cs[i + 2];
+        // Past the stream's last byte. A delimiter to every open token, whatever the sealed byte is.
+        let end = i >= clen;
         // Every branch below keys off the mode the byte ARRIVED in, so a token this byte opens is
         // not also read as a byte of itself.
         let m0 = s.mode;
@@ -433,9 +435,10 @@ pub fn show_text(
 
         // ------------------------------------------------------------------ scalar tokens
         let in_scalar = (m0 == M_NAME) | (m0 == M_NUM) | (m0 == M_OP);
-        let keeps = ((m0 == M_NAME) & NAME_BYTE[ci])
+        let keeps = (((m0 == M_NAME) & NAME_BYTE[ci])
             | ((m0 == M_NUM) & NUM_BYTE[ci])
-            | ((m0 == M_OP) & OP_BYTE[ci]);
+            | ((m0 == M_OP) & OP_BYTE[ci]))
+            & !end;
         let closing = in_scalar & !keeps;
 
         if in_scalar & keeps {
@@ -543,14 +546,14 @@ pub fn show_text(
             let (st, b, h, cl) = literal_byte(s.st, c, n1);
             s.st = st;
             byte = b;
-            have = h;
-            closes = cl;
+            have = h & !end;
+            closes = cl | end;
         } else if m0 == M_HEX {
             let (st, b, h, cl) = hex_byte(s.st, c);
             s.st = st;
             byte = b;
-            have = h;
-            closes = cl;
+            have = h & !end;
+            closes = cl | end;
         } else if m0 == M_IMG_ID {
             // `ID` standing alone, so image samples spelling one do not end the scan early.
             let prev = cs[if i > 0 { i - 1 } else { 0 }];
@@ -564,10 +567,6 @@ pub fn show_text(
             }
         }
 
-        if closes {
-            s = close_run(s);
-        }
-
         if have & s.drawing {
             let (hi, held, code, complete) = take_code(s.font_width, s.code_hi, s.code_have, byte);
             s.code_hi = hi;
@@ -575,6 +574,10 @@ pub fn show_text(
             if complete {
                 s = draw_code(s, table, w, ts, code);
             }
+        }
+
+        if closes {
+            s = close_run(s);
         }
 
         // The four push sites are reached under disjoint arrival modes and the operator that
@@ -602,6 +605,8 @@ pub fn show_text(
     }
 
     assert(s.cursor == tlen, "page draws text the witness does not carry");
+    // The run after the last operator has nothing to close it, so its hint is held here.
+    assert(s.hint == H_NONE, "a run after the stream's last operator draws nothing");
     PageText { text: w.text, unmapped: s.unmapped }
 }
 
@@ -614,12 +619,13 @@ pub(crate) fn op_cap(mode: u8) -> u32 {
     }
 }
 
-/// A resource name, saturated past `NAME_MAX_LEN` so an overlong one matches no font.
-pub(crate) fn name_of(acc: Field, acc_len: u32) -> u64 {
-    if acc_len <= NAME_MAX_LEN {
-        acc as u64
+/// A resource name, saturated past `NAME_MAX_LEN` so an overlong one matches no font. An empty
+/// name saturates too, so it never matches the zero a slot past the count carries.
+pub(crate) fn name_of(acc: Field, acc_len: u32) -> Field {
+    if (acc_len == 0) | (acc_len > NAME_MAX_LEN) {
+        NAME_OVERLONG + acc_len as Field
     } else {
-        NAME_OVERLONG + acc_len as u64
+        acc
     }
 }
 
@@ -706,10 +712,9 @@ pub(crate) fn literal_byte(mut s: StringToken, c: u8, n1: u8) -> (StringToken, u
                 byte = c;
                 have = true;
             }
-        } else if c == 0 {
-            // The sealed end of the stream. An unterminated string simply stops.
-            closes = true;
         } else {
+            // Any other byte is itself, a NUL included: a composite font's two-byte codes are
+            // written into literal strings as `(\0A\0r)`.
             byte = c;
             have = true;
         }
@@ -758,8 +763,6 @@ pub(crate) fn hex_byte(mut s: StringToken, c: u8) -> (StringToken, u8, bool, boo
             byte = (s.hex_hi * 16) as u8;
             have = true;
         }
-        closes = true;
-    } else if c == 0 {
         closes = true;
     } else if ok {
         if s.hex_have {
@@ -840,6 +843,9 @@ fn draw_code(
         s = put(s, ts, g.out[0]);
         if g.out_len > 1 {
             s = put(s, ts, g.out[1]);
+        }
+        if g.out_len > 2 {
+            s = put(s, ts, g.out[2]);
         }
     }
     s
@@ -962,12 +968,13 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
     let sy = s.op0 * NUM_SCALE * s.scale_fx;
     let sx = s.op1 * NUM_SCALE * s.scale_fx;
 
+    let hit = find_font(
+        table,
+        s.last_name,
+        w.font_hints[if s.run_idx < MAX_RUNS { s.run_idx } else { 0 }],
+        op == OP_TF,
+    );
     if op == OP_TF {
-        let hit = find_font(
-            table,
-            s.last_name,
-            w.font_hints[if s.run_idx < MAX_RUNS { s.run_idx } else { 0 }],
-        );
         if hit.found {
             s.font = hit.slot;
             s.font_width = hit.width;

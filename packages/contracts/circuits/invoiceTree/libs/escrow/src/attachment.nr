@@ -170,7 +170,7 @@ fn unpack_state(f: [Field; PAGE_LEAF_FIELDS], at: u32) -> ScanState {
         num_dot: as_bool(f[at + 11], "num dot"),
         acc: f[at + 12],
         acc_len: as_u32(f[at + 13], "acc len"),
-        last_name: as_u64(f[at + 14], "last name"),
+        last_name: f[at + 14],
         last_tok: as_u8(f[at + 15], "last tok"),
         shown: as_u32(f[at + 16], "shown"),
         hint: as_u8(f[at + 17], "hint"),
@@ -429,12 +429,6 @@ fn empty_leaf() -> PageLeafClaim {
 
 fn as_u32<let N: u32>(f: Field, what: str<N>) -> u32 {
     let v = f as u32;
-    assert(v as Field == f, what);
-    v
-}
-
-fn as_u64<let N: u32>(f: Field, what: str<N>) -> u64 {
-    let v = f as u64;
     assert(v as Field == f, what);
     v
 }

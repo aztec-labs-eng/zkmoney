@@ -97,7 +97,7 @@ pub struct ScanState {
     /// Name or operator bytes packed big-endian, and how many there were.
     pub acc: Field,
     pub acc_len: u32,
-    pub last_name: u64,
+    pub last_name: Field,
     pub last_tok: u8,
     /// Show operands in this run: top-level strings and arrays.
     pub shown: u32,
@@ -146,7 +146,7 @@ pub global SCAN_START: ScanState = ScanState {
 /// at most one operator per two bytes, plus one carried in from before it.
 pub struct LeafHints<let W: u32> {
     pub run_hints: [u8; W / 2 + 1],
-    /// Per operand run, the font slot its `Tf` selects. Checked against the sorted font list.
+    /// Per operand run, the font slot its `Tf` selects. Checked by name against the slot.
     pub font_hints: [u32; W / 2 + 1],
     /// Per drawn glyph code, the table row it resolves through. Checked against the sorted rows.
     pub glyph_hints: [u32; W],
@@ -219,12 +219,17 @@ pub fn show_figures_leaf<let W: u32, let T: u32>(
     };
 
     for i in 0..W {
-        s = step(s, cs[i], cs[i + 1], cs[i + 2], cs[i + 3], table, w, text, text_start);
+        // Past the stream's last byte is a delimiter to every open token, whatever the sealed byte
+        // is; a NUL before it is the byte it is.
+        let end = i >= own_len;
+        s = step(s, cs[i], cs[i + 1], cs[i + 2], cs[i + 3], end, table, w, text, text_start);
     }
-    // The zero past a stream's last byte is what closes an open token there. Inside the branch, so
-    // an interior leaf neither closes nor asserts on a token its neighbour will finish.
+    // The position past a stream's last byte is what closes an open token there. Inside the
+    // branch, so an interior leaf neither closes nor asserts on a token its neighbour will finish.
     if last {
-        s = step(s, cs[W], 0, 0, 0, table, w, text, text_start);
+        s = step(s, cs[W], 0, 0, 0, true, table, w, text, text_start);
+        // The run after the last operator has nothing to close it, so its hint is held here.
+        assert(s.c.hint == H_NONE, "a run after the stream's last operator draws nothing");
     }
 
     assert(s.cursor == text_len, "leaf draws text the witness does not carry");
@@ -275,13 +280,15 @@ pub fn show_figures(
     PageText { text: w.text, unmapped: drawn.unmapped }
 }
 
-/// One byte of the stream. `prev` is the byte before it and `n1`, `n2` the two after.
+/// One byte of the stream. `prev` is the byte before it and `n1`, `n2` the two after; `end` says
+/// the position is past the stream's last byte.
 fn step<let W: u32, let T: u32>(
     mut s: Fig,
     prev: u8,
     c: u8,
     n1: u8,
     n2: u8,
+    end: bool,
     table: FontTable,
     w: LeafHints<W>,
     ts: [u8; T],
@@ -300,9 +307,10 @@ fn step<let W: u32, let T: u32>(
 
     // ---------------------------------------------------------------------- scalar tokens
     let in_scalar = (m0 == M_NAME) | (m0 == M_NUM) | (m0 == M_OP);
-    let keeps = ((m0 == M_NAME) & NAME_BYTE[ci])
+    let keeps = (((m0 == M_NAME) & NAME_BYTE[ci])
         | ((m0 == M_NUM) & NUM_BYTE[ci])
-        | ((m0 == M_OP) & OP_BYTE[ci]);
+        | ((m0 == M_OP) & OP_BYTE[ci]))
+        & !end;
     let closing = in_scalar & !keeps;
 
     if in_scalar & keeps {
@@ -404,14 +412,14 @@ fn step<let W: u32, let T: u32>(
         let (st, b, h, cl) = literal_byte(string_of(s.c), c, n1);
         s.c = with_string(s.c, st);
         byte = b;
-        have = h;
-        closes = cl;
+        have = h & !end;
+        closes = cl | end;
     } else if m0 == M_HEX {
         let (st, b, h, cl) = hex_byte(string_of(s.c), c);
         s.c = with_string(s.c, st);
         byte = b;
-        have = h;
-        closes = cl;
+        have = h & !end;
+        closes = cl | end;
     } else if m0 == M_IMG_ID {
         // `ID` standing alone, so image samples spelling one do not end the scan early.
         if alone(prev, c, n1, n2, 73, 68) {
@@ -423,10 +431,7 @@ fn step<let W: u32, let T: u32>(
         }
     }
 
-    if closes {
-        s = close_run(s);
-    }
-
+    // Drawn before the run closes, so the padded nibble a hex string ends on is drawn too.
     if have & s.c.drawing {
         let (hi, held, code, complete) = take_code(s.font_width, s.c.code_hi, s.c.code_have, byte);
         s.c.code_hi = hi;
@@ -434,6 +439,10 @@ fn step<let W: u32, let T: u32>(
         if complete {
             s = draw_code(s, table, w, ts, text_start, code);
         }
+    }
+
+    if closes {
+        s = close_run(s);
     }
     s
 }
@@ -527,6 +536,9 @@ fn draw_code<let W: u32, let T: u32>(
         if g.out_len > 1 {
             s.cursor = put_at(ts, text_start, s.cursor, g.out[1]);
         }
+        if g.out_len > 2 {
+            s.cursor = put_at(ts, text_start, s.cursor, g.out[2]);
+        }
     }
     s
 }
@@ -590,12 +602,13 @@ fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> 
     assert(s.c.hint == want, "run hint is not the show operator that closes it");
 
     let runs = W / 2 + 1;
+    let hit = find_font(
+        table,
+        s.c.last_name,
+        w.font_hints[if s.run_idx < runs { s.run_idx } else { 0 }],
+        op == OP_TF,
+    );
     if op == OP_TF {
-        let hit = find_font(
-            table,
-            s.c.last_name,
-            w.font_hints[if s.run_idx < runs { s.run_idx } else { 0 }],
-        );
         if hit.found {
             s.font = hit.slot;
             s.font_width = hit.width;
