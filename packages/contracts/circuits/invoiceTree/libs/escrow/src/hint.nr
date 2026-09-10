@@ -23,7 +23,7 @@
 
 use aztec::{oracle::capsules, protocol::address::AztecAddress};
 use crate::attachment::{
-    INFLATE_CLAIM_FIELDS, MAX_ATTACHMENT_PAGES, OBJECTS_CLAIM_FIELDS, PAGE_CLAIM_FIELDS,
+    INFLATE_CLAIM_FIELDS, MAX_PAGE_LEAVES, OBJECTS_CLAIM_FIELDS, PAGE_LEAF_FIELDS,
 };
 use invoice_claim::{
     CLAIM_FIELDS,
@@ -100,15 +100,15 @@ pub unconstrained fn inflate_slot(
     split::<INFLATE_CLAIM_FIELDS>(flat)
 }
 
-/// Page `i`'s proof and its public inputs.
-pub unconstrained fn page_slot(
+/// Page leaf `i`'s proof and its public inputs, in attachment order across every page.
+pub unconstrained fn page_leaf_slot(
     escrow: AztecAddress,
     i: u32,
-) -> ([Field; PAGE_CLAIM_FIELDS], [Field; LEAF_PROOF_SIZE]) {
-    let flat: [Field; PAGE_CAPSULE_FIELDS] =
+) -> ([Field; PAGE_LEAF_FIELDS], [Field; LEAF_PROOF_SIZE]) {
+    let flat: [Field; PAGE_LEAF_CAPSULE_FIELDS] =
         capsules::load(escrow, ATTACHMENT_CAPSULE_BASE + 1 + i as Field, AztecAddress::zero())
             .unwrap();
-    split::<PAGE_CLAIM_FIELDS>(flat)
+    split::<PAGE_LEAF_FIELDS>(flat)
 }
 
 /// The objects proof and its public inputs.
@@ -117,7 +117,7 @@ pub unconstrained fn objects_slot(
 ) -> ([Field; OBJECTS_CLAIM_FIELDS], [Field; LEAF_PROOF_SIZE]) {
     let flat: [Field; OBJECTS_CAPSULE_FIELDS] = capsules::load(
         escrow,
-        ATTACHMENT_CAPSULE_BASE + 1 + MAX_ATTACHMENT_PAGES as Field,
+        ATTACHMENT_CAPSULE_BASE + 1 + MAX_PAGE_LEAVES as Field,
         AztecAddress::zero(),
     )
         .unwrap();
