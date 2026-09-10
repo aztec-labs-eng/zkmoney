@@ -29,6 +29,7 @@ import {
   type Hex,
 } from "viem"
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
+import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -294,16 +295,19 @@ export async function makeNameClaimWitness(
   user: AztecAddress,
   nameHash: Uint8Array,
   bootstrapPk: Hex,
+  deployed?: { nameRegistry: Hex; accountFactory: Hex; domainOwnerKey: Hex },
 ): Promise<{ witness: NameClaimWitness; identity: SyntheticOxideIdentity }> {
-  const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
+  const domainOwner = privateKeyToAccount(deployed?.domainOwnerKey ?? DOMAIN_OWNER_PK)
   const bootstrap = privateKeyToAccount(bootstrapPk)
-  const oxideAccount = predictOxideAccount(bootstrap.address)
+  const oxideAccount = deployed
+    ? predictAccountAddressLocally(deployed.accountFactory, bootstrap.address)
+    : predictOxideAccount(bootstrap.address)
 
   const nonce = Fr.random().toBuffer()
   const deadlineValue = BigInt(Math.floor(Date.now() / 1000) + 3600)
   const deadline = toBytes(toHex(deadlineValue, { size: 32 }))
 
-  const claimSig = await domainOwner.signTypedData({
+  const claimData = {
     domain: {
       name: "Oxide AccountRegistry",
       version: "1",
@@ -325,7 +329,19 @@ export async function makeNameClaimWitness(
       nonce: BigInt(toHex(nonce)),
       deadline: deadlineValue,
     },
-  })
+  } as const
+  const claimSig = await domainOwner.signTypedData(
+    deployed
+      ? buildNameClaimTypedData({
+          chainId: L1_CHAIN,
+          nameRegistry: deployed.nameRegistry,
+          nameHash: toHex(nameHash),
+          userAddress: oxideAccount,
+          nonce: BigInt(toHex(nonce)),
+          deadline: deadlineValue,
+        })
+      : claimData,
+  )
 
   const [dX, dY] = pubkeyXY(domainOwner)
   const [bX, bY] = pubkeyXY(bootstrap)
@@ -383,13 +399,35 @@ export async function makeTestClaimFpcConfig(
     claimSecret?: Fr
     /** The only L1 sender a registration gate accepts; defaults to `testNamePortalAccount()`. */
     namePortalAddress?: Hex
+    deployedIdentity?: {
+      nameRegistry: Hex
+      accountFactory: Hex
+      accountImplementation: Hex
+      domainOwnerKey: Hex
+    }
   },
 ): Promise<TestClaimFpcConfig> {
-  const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
+  const identity = opts?.deployedIdentity
+  const domainOwner = privateKeyToAccount(identity?.domainOwnerKey ?? DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
   const [xHi, xLo] = bytes32ToFieldPair(ownerX)
   const [yHi, yLo] = bytes32ToFieldPair(ownerY)
-  const [hi, lo] = bytes32ToFieldPair(registryDomainSeparator())
+  const [hi, lo] = bytes32ToFieldPair(
+    identity
+      ? toBytes(
+          domainSeparator({
+            domain: buildNameClaimTypedData({
+              chainId: L1_CHAIN,
+              nameRegistry: identity.nameRegistry,
+              nameHash: `0x${"00".repeat(32)}`,
+              userAddress: identity.accountFactory,
+              nonce: 0n,
+              deadline: 0n,
+            }).domain,
+          }),
+        )
+      : registryDomainSeparator(),
+  )
   const artifact = await getClaimFPCArtifact()
 
   const rails: ClaimFpcRailPolicy[] = []
@@ -412,8 +450,10 @@ export async function makeTestClaimFpcConfig(
     domain_owner_pub_key_y_lo: yLo,
     registry_domain_separator_hi: hi,
     registry_domain_separator_lo: lo,
-    factory_address: new Fr(BigInt(FACTORY_ADDRESS)),
-    implementation_address: new Fr(BigInt(IMPLEMENTATION_ADDRESS)),
+    factory_address: new Fr(BigInt(identity?.accountFactory ?? FACTORY_ADDRESS)),
+    implementation_address: new Fr(
+      BigInt(identity?.accountImplementation ?? IMPLEMENTATION_ADDRESS),
+    ),
     // An EOA: this sender has to be able to put a real message in the Inbox.
     name_portal_address: new Fr(BigInt(opts?.namePortalAddress ?? testNamePortalAccount().address)),
     max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,

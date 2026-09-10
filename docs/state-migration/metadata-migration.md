@@ -16,4 +16,15 @@ The destination pin does not select a source refund proof system. The isolated `
 
 ## Validation
 
-The focused adapter tests exercise absent and existing destination state, signature digest binding, changes during signing, pre-broadcast state changes, missing factory support, installed passkey selection, and cancellation. They do not establish that the complete ClaimFPC batch fits or that a relayer has discovered and settled it. Those require the transaction and integration fixtures in the subsequent wallet PRs.
+The focused adapter tests exercise absent and existing destination state, signature digest binding, changes during signing, pre-broadcast state changes, missing factory support, installed passkey selection, and cancellation.
+
+`prepareMigrationBootstrap` prepares one ClaimFPC transaction with optional account setup, a source refund operation, and the metadata SIPA broadcast. It verifies that the recipient, metadata address, deposit secret and FPC agree, checks the identity's on-chain subscription nullifier before using the bootstrap rail, and rejects batches above four top-level calls. An already subscribed account may use its registered rail instead. Preparing never submits a transaction.
+
+Run `METADATA_MIGRATION_E2E=1 pnpm exec vitest run test/migration/metadataBootstrap.live.test.ts` from `packages/sdk` against a local v5.2.0 sandbox, after `pnpm build-contracts -c claim_fpc`, `pnpm build-contracts -c sipa_broadcaster`, and the backend oxide-relayer runner's `pnpm build`. The fixture registers actual OxideAccount identities, verifies bootstrap/passkey metadata consent through ERC-1271, and submits the real ClaimFPC batch. Oxide's SIPASyncer and L1OperationSyncer discover both broadcasts through the node and retain them across a process restart in SQLite. The wallet never seeds that store or sends a payload to the worker.
+
+| L1 consent | Metadata bytes / tier | Refund calldata bytes / tier | Top-level calls | DA gas | L2 gas |
+| --- | --- | --- | --- | --- | --- |
+| Bootstrap | 768 / large | 9,508 / 16K | 3 | 2,752 | 824,217 |
+| Installed passkey | 1,152 / large | 9,508 / 16K | 3 | 2,752 | 824,217 |
+
+These local sandbox measurements fit the deployed policy's 16,000 DA / 2,000,000 L2 gas caps. The refund calldata in this measurement fixture carries representative proof-sized bytes; it is not an executable source refund proof. This fixture establishes transaction fit and persistent discovery, not refund settlement or the complete migration.

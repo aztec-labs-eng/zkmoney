@@ -1,0 +1,87 @@
+import { createRequire } from "node:module"
+import { readFile, writeFile, rename } from "node:fs/promises"
+import { pathToFileURL } from "node:url"
+import { resolve } from "node:path"
+
+// Resolve the entire relayer in its independently installed module realm.
+const config = JSON.parse(await readFile(process.argv[2], "utf8"))
+const require = createRequire(resolve(config.runtime, "yarn-project/package.json"))
+const fromRuntime = (name) => import(pathToFileURL(require.resolve(name)).href)
+const { createAztecNodeClient } = await fromRuntime("@aztec/aztec.js/node")
+const { AztecAddress, EthAddress } = await fromRuntime("@aztec/aztec.js/addresses")
+const { createPublicClient, http } = await fromRuntime("viem")
+const { readSIPAImplementations } = await fromRuntime("@oxide/l1-contracts")
+const { openSqliteStateStore } = await fromRuntime("@oxide/oxide-relayer/state/sqlite_store.js")
+const { SIPASyncer } = await fromRuntime("@oxide/oxide-relayer/deposits/sipa_syncer.js")
+const { ResolverRegistryReader } = await fromRuntime(
+  "@oxide/oxide-relayer/deposits/resolver_registry.js",
+)
+const { L1OperationSyncer } = await fromRuntime(
+  "@oxide/oxide-relayer/l1_operations/l1_operation_syncer.js",
+)
+const node = createAztecNodeClient(config.nodeUrl)
+const publicClient = createPublicClient({ transport: http(config.l1Url) })
+const store = await openSqliteStateStore(config.database, {
+  chainId: BigInt(config.chainId),
+  portal: config.portal,
+  l2Token: config.l2Token,
+  rollupVersion: BigInt(config.rollupVersion),
+  registry: config.registry,
+  sipaBroadcaster: config.broadcaster,
+})
+const common = {
+  node,
+  store,
+  sipaBroadcaster: AztecAddress.fromStringUnsafe(config.broadcaster),
+  networkName: "migration",
+}
+const registry = EthAddress.fromString(config.registry)
+const resolverReader = new ResolverRegistryReader({
+  publicClient,
+  registry,
+  accountMetadataRegistry: EthAddress.fromString(config.metadataRegistry),
+  scope: "all",
+  resolverRefreshMs: 0,
+})
+const sipas = new SIPASyncer({
+  ...common,
+  publicClient,
+  resolverReader,
+  registry,
+  sipaFactory: EthAddress.fromString(config.factory),
+  rollupVersion: BigInt(config.rollupVersion),
+  blessedSIPAImplementations: (
+    await readSIPAImplementations(publicClient, config.factory, config.pool)
+  ).map(EthAddress.fromString),
+})
+const operations = new L1OperationSyncer(common)
+let stopped = false
+process.on("SIGTERM", () => {
+  stopped = true
+})
+try {
+  while (!stopped) {
+    await sipas.runOnce()
+    await operations.runOnce()
+    const known = await store.listKnownSIPAs()
+    const pending = await store.listPendingL1Operations()
+    await writeFile(
+      `${config.status}.tmp`,
+      JSON.stringify({
+        ready: true,
+        sipas: known.map((s) => ({
+          address: s.sipa.toString(),
+          payload: s.intentPayload.toString("hex"),
+        })),
+        operations: pending.map((o) => ({
+          id: o.operationId,
+          calldata: o.calldata.toString("hex"),
+        })),
+      }),
+    )
+    await rename(`${config.status}.tmp`, config.status)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+} finally {
+  await store.close()
+}

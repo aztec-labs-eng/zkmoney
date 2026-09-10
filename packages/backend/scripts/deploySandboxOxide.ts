@@ -1006,13 +1006,16 @@ export async function deployLocalOxideSandbox(params: {
   // generation's pool exists. `bless` admits them to the shared factory, which then serves each
   // under its rollup version. Each implementation also pins its own sweep fee — the registration
   // one registers a name on the way through, so it charges more than a plain deposit.
-  const { depositSIPAImplementation, registrationSIPAImplementation } =
-    await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory: shared.sipaFactory as Address,
-      depositPool: pool.toString() as Address,
-      depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
-      registrationFee: registrationSweepFee(),
-    })
+  const {
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
+  } = await deploySIPAImplementations(walletClient, publicClient, {
+    sipaFactory: shared.sipaFactory as Address,
+    depositPool: pool.toString() as Address,
+    depositFee: BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE))),
+    registrationFee: registrationSweepFee(),
+  })
   const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
@@ -1127,6 +1130,7 @@ export async function deployLocalOxideSandbox(params: {
     pool: pool.toString(),
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),
