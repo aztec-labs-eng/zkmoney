@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<!-- The geo 403 body. A blocked viewer cannot fetch CSS, fonts or images either, so both SVGs
+     are data: URIs and nothing here is external. The whole file must stay under WAF's
+     10,240-byte custom response body cap. Styles are copied from web-wallet's invite screen
+     (packages/web-wallet/src/ui/shell.css) so this matches the page it replaces. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070707" />
+    <meta name="color-scheme" content="dark" />
+    <title>zk.money</title>
+    <style>
+      /* Design-system tokens, only the ones this page reads. Sen cannot be inlined inside WAF's
+         10,240-byte body, so the stack falls through to the system face. */
+      :root {
+        --text-primary: #fdfdfd;
+        --text-secondary: #bfc2d7;
+        --font-display: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        --font-body: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      html,
+      body {
+        margin: 0;
+        background: #070707;
+        color-scheme: dark;
+        -webkit-text-size-adjust: 100%;
+      }
+      .ww-invite {
+        position: relative;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: #070707;
+        font-family: var(--font-body);
+      }
+      /* The designed canvas: one blurred vector field over #070707, sized and offset to reproduce
+         the frame. The asset is authored upside-down relative to it, hence the flip. */
+      .ww-invite__gradient {
+        position: absolute;
+        left: -40%;
+        top: -91%;
+        width: 188%;
+        height: 187%;
+        transform: scaleY(-1);
+        pointer-events: none;
+      }
+      .ww-invite__topbar {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 24px 32px;
+      }
+      .ww-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .ww-brand__tile {
+        position: relative;
+        width: 44px;
+        height: 44px;
+        flex: none;
+        overflow: hidden;
+        border-radius: 8px;
+        background: #181818;
+        box-shadow: 0 0 10px rgba(0, 0, 0, 0.25);
+        font-family: var(--font-display);
+        font-size: 10.5px;
+        line-height: 0.77;
+        letter-spacing: -0.25px;
+        color: var(--text-primary);
+      }
+      .ww-brand__tile img {
+        position: absolute;
+        left: -16px;
+        top: 26px;
+        width: 73px;
+        height: 34px;
+        max-width: none;
+      }
+      .ww-brand__tile span {
+        position: absolute;
+        left: 6px;
+      }
+      .ww-brand__tile span:nth-of-type(1) {
+        top: 13px;
+      }
+      .ww-brand__tile span:nth-of-type(2) {
+        top: 21px;
+      }
+      .ww-brand__name {
+        font-size: 24px;
+        letter-spacing: -0.6px;
+        color: var(--text-primary);
+      }
+      .ww-invite__center {
+        position: relative;
+        z-index: 1;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 16px;
+      }
+      .ww-invite__content {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: min(440px, 100%);
+        text-align: center;
+      }
+      .ww-invite__title {
+        margin: 0 0 8px;
+        color: var(--text-primary);
+        font-family: var(--font-display);
+        font-size: 44px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      /* Nothing follows the subtitle here, so it drops the invite screen's 28px bottom gap. */
+      .ww-invite__subtitle {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 15px;
+      }
+      @media (max-width: 640px) {
+        .ww-invite__title {
+          font-size: 34px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="ww-invite">
+      <img class="ww-invite__gradient" src="data:image/svg+xml,%3Csvg preserveAspectRatio='none' overflow='visible' style='display: block;' width='2507.48' height='1396.94' viewBox='0 0 2507.48 1396.94' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cg%3E%3Cg filter='url(%23filter0_f_0_4)'%3E%3Cellipse cx='1737.65' cy='746.998' rx='558.583' ry='438.696' fill='%234D3589'/%3E%3C/g%3E%3Cg filter='url(%23filter1_f_0_4)'%3E%3Cellipse cx='530.777' cy='244.261' rx='530.777' ry='244.261' transform='matrix(0.987408 0.158197 -0.211238 0.977435 391.788 250.306)' fill='%230025CE'/%3E%3C/g%3E%3Cg filter='url(%23filter2_f_0_4)'%3E%3Cpath d='M1263.3 566.026C805.919 545.245 665.053 174.158 505.984 184.72C306.023 197.998 343.28 546.071 505.984 678.693C697.767 835.018 1573.26 580.11 1263.3 566.026Z' fill='%230396FF' fill-opacity='0.7'/%3E%3C/g%3E%3Cg filter='url(%23filter3_f_0_4)'%3E%3Cpath d='M772.597 593.137C632.126 593.137 566.093 657.452 566.093 744.181C566.093 925.152 1806.07 989.498 1993.84 838.578C2131.84 727.666 2114.15 571.488 1968.68 516.031C1804.3 453.36 1703.69 466.491 1542.18 516.031C1407.42 557.366 1363.54 596.304 1215.46 631.162C1076.85 663.79 897.372 593.137 772.597 593.137Z' fill='%239907FF'/%3E%3C/g%3E%3C/g%3E%3Cdefs%3E%3Cfilter id='filter0_f_0_4' x='967.815' y='97.0526' width='1539.67' height='1299.89' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='105.625'/%3E%3C/filter%3E%3Cfilter id='filter1_f_0_4' x='55.9519' y='38.203' width='1616.66' height='1069.64' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='140.833'/%3E%3C/filter%3E%3Cfilter id='filter2_f_0_4' x='228.794' y='43.6657' width='1241.12' height='826.404' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='70.4167'/%3E%3C/filter%3E%3Cfilter id='filter3_f_0_4' x='425.26' y='332.975' width='1803.74' height='730.654' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='70.4167'/%3E%3C/filter%3E%3C/defs%3E%3C/svg%3E" alt="" aria-hidden="true" />
+      <header class="ww-invite__topbar">
+        <div class="ww-brand">
+          <span class="ww-brand__tile" aria-hidden="true">
+            <img src="data:image/svg+xml,%3Csvg preserveAspectRatio='none' overflow='visible' style='display: block;' width='89.2886' height='46.6703' viewBox='0 0 89.2886 46.6703' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cg%3E%3Cg filter='url(%23filter0_f_0_521)'%3E%3Cellipse cx='62.0833' cy='24.8463' rx='20.3302' ry='14.949' fill='%234D3589'/%3E%3C/g%3E%3Cg filter='url(%23filter1_f_0_521)'%3E%3Cellipse cx='19.2884' cy='8.34958' rx='19.2884' ry='8.34958' transform='matrix(0.988936 0.148342 -0.224915 0.974378 13.0985 7.92116)' fill='%230025CE'/%3E%3C/g%3E%3Cg filter='url(%23filter2_f_0_521)'%3E%3Cpath d='M44.8186 18.6798C28.1717 17.9717 23.0447 5.32645 17.2552 5.68638C9.97743 6.13884 11.3335 17.9998 17.2552 22.5191C24.2354 27.846 56.1 19.1597 44.8186 18.6798Z' fill='%232E6DFE'/%3E%3C/g%3E%3Cg filter='url(%23filter3_f_0_521)'%3E%3Cpath d='M26.9589 19.6036C21.8463 19.6036 19.443 21.7952 19.443 24.7506C19.443 30.9174 64.5733 33.11 71.4075 27.9673C76.4301 24.1878 75.7861 18.8659 70.4918 16.9761C64.5088 14.8406 60.847 15.288 54.9688 16.9761C50.0642 18.3847 48.4668 19.7115 43.0772 20.8994C38.0326 22.0112 31.5002 19.6036 26.9589 19.6036Z' fill='%239907FF'/%3E%3C/g%3E%3C/g%3E%3Cdefs%3E%3Cfilter id='filter0_f_0_521' x='34.8781' y='3.02226' width='54.4105' height='43.6481' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='3.4375'/%3E%3C/filter%3E%3Cfilter id='filter1_f_0_521' x='1.9603' y='1.12494' width='56.6705' height='35.5863' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='4.58333'/%3E%3C/filter%3E%3Cfilter id='filter2_f_0_521' x='7.70906' y='1.09551' width='44.0872' height='27.7292' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='2.29167'/%3E%3C/filter%3E%3Cfilter id='filter3_f_0_521' x='14.8596' y='10.954' width='64.5642' height='24.4664' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='2.29167'/%3E%3C/filter%3E%3C/defs%3E%3C/svg%3E" alt="" />
+            <span>zk.</span>
+            <span>money</span>
+          </span>
+          <span class="ww-brand__name">zk.money</span>
+        </div>
+      </header>
+      <div class="ww-invite__center">
+        <div class="ww-invite__content">
+          <h1 class="ww-invite__title">We&rsquo;re Sorry!</h1>
+          <p class="ww-invite__subtitle">Site is not available in your region</p>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

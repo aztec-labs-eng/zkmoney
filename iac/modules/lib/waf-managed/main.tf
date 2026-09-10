@@ -48,8 +48,8 @@ resource "aws_wafv2_web_acl" "this" {
     for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
     content {
       key          = "geo-blocked"
-      content      = "Not available in your region."
-      content_type = "TEXT_PLAIN"
+      content      = var.geo_block_body
+      content_type = var.geo_block_content_type
     }
   }
   dynamic "rule" {

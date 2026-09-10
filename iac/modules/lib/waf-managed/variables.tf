@@ -117,6 +117,29 @@ variable "geo_enforce" {
   nullable    = false
 }
 
+variable "geo_block_body" {
+  description = "Response body returned to a blocked viewer. Browser edges pass geo-policy's block_page; API edges keep this default."
+  type        = string
+  default     = "Not available in your region."
+  nullable    = false
+  validation {
+    # Characters, not bytes: a non-ASCII body must stay further under the 10,240-byte cap.
+    condition     = length(var.geo_block_body) > 0 && length(var.geo_block_body) <= 10240
+    error_message = "geo_block_body must be 1-10240 characters; WAF caps a custom response body at 10,240 bytes."
+  }
+}
+
+variable "geo_block_content_type" {
+  description = "Content-Type of geo_block_body. WAF accepts only these three."
+  type        = string
+  default     = "TEXT_PLAIN"
+  nullable    = false
+  validation {
+    condition     = contains(["TEXT_PLAIN", "TEXT_HTML", "APPLICATION_JSON"], var.geo_block_content_type)
+    error_message = "geo_block_content_type must be TEXT_PLAIN, TEXT_HTML or APPLICATION_JSON."
+  }
+}
+
 variable "block_anonymous_ips" {
   description = "Apply AWSManagedRulesAnonymousIpList. Blocks Tor exit nodes / hosting providers / known VPN ranges. Worth turning on for prod; can break legit traffic from corporate VPNs in staging."
   type        = bool

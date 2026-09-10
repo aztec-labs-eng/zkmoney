@@ -17,6 +17,8 @@ module "waf_cloudfront" {
   geo_blocked_countries = module.geo_policy.countries
   geo_blocked_regions   = module.geo_policy.regions
   geo_enforce           = var.backend_geo_enforce
+  # No geo_block_body: account-service and zkmoney-api answer clients, not browsers.
+
   # Off deliberately: this is a privacy wallet, and the AnonymousIpList blocks Tor/VPN — exactly
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
@@ -53,9 +55,11 @@ module "waf_web_wallet" {
   rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
   rate_limit_uri_regex = "^/svc/"
 
-  geo_blocked_countries = module.geo_policy.countries
-  geo_blocked_regions   = module.geo_policy.regions
-  geo_enforce           = var.web_wallet_geo_enforce
+  geo_blocked_countries  = module.geo_policy.countries
+  geo_blocked_regions    = module.geo_policy.regions
+  geo_enforce            = var.web_wallet_geo_enforce
+  geo_block_body         = module.geo_policy.block_page
+  geo_block_content_type = "TEXT_HTML"
 
   # Off deliberately: a privacy wallet must remain usable through Tor, VPNs and corporate proxies.
   block_anonymous_ips = false
