@@ -277,10 +277,12 @@ export class TransferEventScanner {
     // also what keeps a send this client made itself from being filed twice.
     if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
 
-    const counterparty =
+    const counterparty = await this.bounded(
       action === "receive"
-        ? await this.bounded(this.attributeSender(event, ctx, degraded), "attributeSender")
-        : await this.attributeRecipient(event)
+        ? this.attributeSender(event, ctx, degraded)
+        : this.attributeRecipient(event),
+      "attributeCounterparty",
+    )
     const timestamp =
       (await this.bounded(
         Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
