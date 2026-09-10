@@ -9,9 +9,10 @@ For the end-to-end staging sequence (init through deploy and smoke test), see [l
 ## Apply
 
 Build the Lambda bundles first (local artifacts, not committed). The three functions
-`ignore_changes` on `filename` and `source_code_hash`, so an apply against an existing environment
-never touches their code — but a **create** ships whatever ZIP is on disk. Never apply a greenfield
-environment without building:
+`ignore_changes` on `filename` and `source_code_hash`, so an apply against an existing function
+never touches its code — but a **create** ships whatever ZIP is on disk, and that covers a
+replacement as much as a greenfield apply (`function_name` and `package_type` force one, as does
+`-replace`). Never apply without building:
 
 ```shell
 cd packages/launch-campaign-web
