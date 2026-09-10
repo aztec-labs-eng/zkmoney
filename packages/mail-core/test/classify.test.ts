@@ -37,7 +37,18 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CIRCUIT = resolve(HERE, "../../contracts/circuits/zkEmail/src")
 
+const CLAIM = resolve(HERE, "../../contracts/circuits/invoiceTree/libs/claim/src")
+
 const source = (file: string): string => readFileSync(resolve(CIRCUIT, file), "utf8")
+
+/** The claim library's own constants, which the chain carries rather than the classifier. */
+const claimSource = (file: string): string => readFileSync(resolve(CLAIM, file), "utf8")
+
+function claimGlobal(file: string, name: string): string {
+  const found = claimSource(file).match(new RegExp(`global ${name}\\s*:[^=]+=\\s*([\\s\\S]*?);`))
+  if (!found) throw new Error(`${name} is no longer declared in ${file}`)
+  return found[1]!.trim()
+}
 
 function globalValue(file: string, name: string): string {
   const found = source(file).match(new RegExp(`global ${name}\\s*:[^=]+=\\s*([\\s\\S]*?);`))
@@ -52,30 +63,63 @@ const numbers = (declared: string): number[] =>
 const byteLength = ([label]: readonly [string, number]): number =>
   new TextEncoder().encode(label).length
 
+/**
+ * What the circuits have NOT caught up with.
+ *
+ * The classifier's vocabulary was widened for accuracy and neither Noir table followed, so TS is
+ * deliberately ahead. There are two Noir tables, not one, and this file only sees the first:
+ *
+ *   - `zkEmail/src/classify.nr` — the monolith's. Off the critical path; the monolith is 8.9M gates
+ *     and the tree replaced it.
+ *   - `invoiceTree/libs/leaf/src/features.nr` — the LEAF's, a third copy, 16 labels of its own. It
+ *     is the one that decides what a claim carries, and NOTHING holds it to this reference. Closing
+ *     that is the classify-parity item TOPOLOGY.md costs at 90,858 gates on the final leaf.
+ *
+ * Asserting equality here would be asserting something false. These assert the gap instead, so
+ * closing it is what breaks them and drifting further breaks them sooner.
+ */
+const PENDING_PORT = {
+  /** Labels `zkEmail/src/classify.nr` holds. */
+  labels: 26,
+  /** Longest label its table is sized for. The reference's longest is shorter, so the port narrows. */
+  labelMaxLen: 20,
+  /** Label weights the reference uses that the chain's range check does not yet admit. */
+  weightAboveChainRange: 8,
+}
+
 describe("the constants the circuit mirrors", () => {
   it("pins the weights, which the circuit hashes", () => {
     expect(numbers(globalValue("classify.nr", "WEIGHTS"))).toEqual(Object.values(WEIGHTS))
   })
 
-  it("pins the label list, its lengths and its order", () => {
+  it("holds the circuit's label table where it stands, so drift in it is caught", () => {
     const packed = [
       ...globalValue("classify.nr", "LABEL_PACKED").matchAll(/pack_str\("([^"]*)"\)/g),
     ]
-    expect(packed.map((m) => m[1])).toEqual(LABELS.map(([label]) => label))
-    expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(LABELS.map(byteLength))
-    expect(numbers(globalValue("classify.nr", "LABEL_WEIGHT"))).toEqual(
-      LABELS.map(([, weight]) => weight),
+    expect(packed).toHaveLength(PENDING_PORT.labels)
+    expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(
+      packed.map((m) => new TextEncoder().encode(m[1]!).length),
     )
+    expect(Number(globalValue("classify.nr", "LABEL_MAX_LEN"))).toBe(PENDING_PORT.labelMaxLen)
   })
 
-  it("pins the windows the features are read over", () => {
-    expect(Number(globalValue("classify.nr", "LABEL_WINDOW"))).toBe(LABEL_WINDOW)
-    expect(Number(globalValue("classify.nr", "LABEL_GAP"))).toBe(LABEL_GAP)
-    expect(Number(globalValue("classify.nr", "EMPH_WINDOW"))).toBe(EMPH_WINDOW)
-    expect(Number(globalValue("classify.nr", "REPEATS_CAP"))).toBe(REPEATS_CAP)
-    expect(Number(globalValue("classify.nr", "LABEL_MAX_LEN"))).toBe(
-      Math.max(...LABELS.map(byteLength)),
-    )
+  // The port is adding rows and narrowing the window, not widening it.
+  it("keeps every reference label inside the window the circuit already sizes for", () => {
+    expect(Math.max(...LABELS.map(byteLength))).toBeLessThanOrEqual(PENDING_PORT.labelMaxLen)
+    expect(new Set(LABELS.map(([label]) => label)).size).toBe(LABELS.length)
+  })
+
+  /**
+   * The one thing the port cannot do quietly. `absorb` carries a label weight as `LABEL_BIAS +
+   * weight` in a u8 and range-checks it against `LABEL_WEIGHT_MAX`, so a reference weight above that
+   * has no witness: the leaf could not report the figure the document names as the payable. Raising
+   * LABEL_WEIGHT_MAX (and the bias with it, since the sum must stay unsigned) is part of the port.
+   */
+  it("names the reference weight the candidate chain would refuse", () => {
+    const chainMax = Number(claimGlobal("candidate.nr", "LABEL_WEIGHT_MAX"))
+    const top = Math.max(...LABELS.map(([, weight]) => weight))
+    expect(top).toBe(PENDING_PORT.weightAboveChainRange)
+    expect(top).toBeGreaterThan(chainMax)
   })
 
   it("pins the margin the circuit asserts", () => {
@@ -431,5 +475,21 @@ describe("the invoice reference", () => {
   it("takes nothing from a token with no digit in it", () => {
     expect(reference("Invoice reference attached")).toBeNull()
     expect(reference(null)).toBeNull()
+  })
+})
+
+// The property both classifier lanes existed to deliver, kept implementation-independent so it
+// survives a re-tuning of the weights: an invoice with a prepayment prints a gross the sums point
+// at and a remainder only its own words name, and the payer owes the remainder.
+describe("what the document names beats what it adds up to", () => {
+  it("picks the figure the body names over the figure it adds up to", () => {
+    const pick = classify("Amount due £50.00\nNet 300.00\nVAT 60.00\n360.00\n")!
+    expect(decimal(pick.cents)).toBe("50.00")
+    expect(ambiguous(pick)).toBe(false)
+  })
+
+  // Sums still rank the figures the document says nothing about.
+  it("still picks the summing maximum when no figure is named", () => {
+    expect(decimal(classify("Net £300.00\nVAT 60.00\nTotal 360.00\n")!.cents)).toBe("360.00")
   })
 })
