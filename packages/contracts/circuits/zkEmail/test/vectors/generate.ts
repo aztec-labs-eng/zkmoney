@@ -15,6 +15,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { classify, decimal, reference } from "../../../../../backend/invoice-scanner/src/mailcore/classify.js"
+import { textParts } from "../../../../../mail-core/src/node.ts"
 import { verify } from "../../../../../backend/invoice-scanner/src/mailcore/dkim.js"
 import { CASES, type Case } from "./corpus.js"
 import { assemble, canonicaliseBody, sign, type Field } from "./sign.js"
@@ -94,6 +95,18 @@ interface SignatureRecord {
   canonicalBody: string
 }
 
+/**
+ * The scan window the circuit reads: the first text part of the canonicalised signed body.
+ *
+ * `mail-core`'s `textParts` cuts it, which is the same function `invoice-prover`'s witness builder
+ * uses, so the recorded expectations and the built witness index the same bytes.
+ */
+function scanWindow(c: Case, record: SignatureRecord): string {
+  const headers = c.fields.map((f) => `${f.name}:${f.value}`).join("\r\n")
+  const body = Buffer.from(record.canonicalBody, "base64").toString("latin1")
+  return textParts({ headers, body }).parts[0] ?? ""
+}
+
 async function buildVector(c: Case, priv: KeyObject, pub: KeyObject) {
   const dkimFields: Field[] = []
   const records: SignatureRecord[] = []
@@ -127,7 +140,11 @@ async function buildVector(c: Case, priv: KeyObject, pub: KeyObject) {
     )
 
   const n = modulusOf(pub)
-  const pick = classify(c.body)
+  // What `part` and `decode` hand the classifier, over the bytes the signature covers. The whole
+  // body is not it: an offset into the delimiters and the part headers is an offset into a window
+  // the circuit never scans.
+  const window = scanWindow(c, records[0]!)
+  const pick = classify(window)
 
   return {
     name: c.name,
@@ -151,7 +168,7 @@ async function buildVector(c: Case, priv: KeyObject, pub: KeyObject) {
           currency: pick.currency,
           margin: pick.margin,
           candidates: pick.candidates,
-          reference: reference(c.body),
+          reference: reference(window),
         }
       : null,
   }

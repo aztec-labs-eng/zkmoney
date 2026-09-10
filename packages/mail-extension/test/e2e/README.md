@@ -33,7 +33,7 @@ Every step is pinned to one of those outcomes, and a step that stops matching it
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `E2E_PROVE=0` | proving on | Stops after step 2. Seconds instead of minutes, and the only fast way to iterate on the reading steps. |
-| `E2E_SHAPE=attached\|printed\|both` | `both` | Which fixture shapes to drive. |
+| `E2E_SHAPE=attached\|printed\|printed-and-attached\|both` | `both` | Which fixture shapes to drive. `printed-and-attached` is outside `both`: it carries the invoice in the text part AND attached, which is the only shape the monolithic circuit reads, and it exists so the two designs can be measured over one set of signed bytes. |
 | `E2E_EML=<path>` | none | Drive a message a human exported from a real mailbox instead of the fixtures. Its key is resolved over DNS, and nothing about it is pinned. |
 | `E2E_DUE_SINK_URL`, `E2E_DUE_TRANSFER_ID`, `E2E_DUE_KEY_PEM` | none | The live DUE leg. All three or none. |
 

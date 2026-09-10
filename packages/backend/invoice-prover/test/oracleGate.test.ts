@@ -126,8 +126,9 @@ describe("the reference verifier's verdict is the gate", () => {
     dns = withCorpusDns()
     const v = vector("subdomain-alignment")
     expect(v.oracle.aligned).toBe(true)
-    // No currency figure in this one, so the refusal it reaches is the classifier's, not the gate's.
+    // A plain body in this one, so the refusal it reaches is the scan window's, not the gate's:
+    // the circuit scopes its scan to a text part cut on a signed boundary and this declares none.
     const err = await refusal(messageBytes(v), dns.resolveKey)
-    expect(err.options.details?.reason).toBe("the signed body carries no currency figure")
+    expect(err.options.details?.reason).toBe("the signed headers declare no MIME boundary")
   })
 })

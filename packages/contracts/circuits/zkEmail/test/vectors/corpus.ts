@@ -39,8 +39,11 @@ const base = (headerCanon: Canon, bodyCanon: Canon): SignOptions => ({
 
 const PLAIN = "Your March statement is attached.\r\nTelcom Ltd\r\n"
 
+/** RFC 2046 needs one, and `zkEmail::part` scopes its scan to a part cut on the signed one. */
+const BOUNDARY = "=_Part_9f2a1c7b4e8d"
+
 /** Nine currency figures, one payable total. Mirrors the shape of a real Telcom invoice. */
-export const INVOICE_BODY = [
+export const INVOICE_HTML = [
   '<html><body style="font-family:Arial,sans-serif">',
   "<h1>Telcom Ltd</h1>",
   "<p>Invoice #TC-2026-04417</p>",
@@ -65,6 +68,24 @@ export const INVOICE_BODY = [
   "<p>Sort code: 60-16-13<br>Account number: 31926819<br>Account name: Telcom Ltd</p>",
   "<p>Balance due £760.80. Thank you for your business.</p>",
   "</body></html>",
+  "",
+].join("\r\n")
+
+/**
+ * The invoice as a MIME multipart, which is the only shape the circuit reads.
+ *
+ * `zkEmail::part` cuts its scan window at delimiters carrying the boundary the signed Content-Type
+ * declares, so a body that declares none has no text part to scope and no proof. A real invoice is
+ * a multipart whatever else it is; the plain-bodied cases below pin header rules and stop at the
+ * reference verifier, which does not care.
+ */
+export const INVOICE_BODY = [
+  `--${BOUNDARY}`,
+  'Content-Type: text/html; charset="iso-8859-1"',
+  "Content-Transfer-Encoding: 8bit",
+  "",
+  INVOICE_HTML,
+  `--${BOUNDARY}--`,
   "",
 ].join("\r\n")
 
@@ -216,8 +237,7 @@ export const CASES: Case[] = [
       { name: "Subject", value: " Invoice: TC-2026-04417 from Telcom" },
       { name: "Date", value: ` ${DATE}` },
       { name: "MIME-Version", value: " 1.0" },
-      { name: "Content-Type", value: ' text/html; charset="iso-8859-1"' },
-      { name: "Content-Transfer-Encoding", value: " 8bit" },
+      { name: "Content-Type", value: ` multipart/mixed; boundary="${BOUNDARY}"` },
     ],
     body: INVOICE_BODY,
     signatures: [
