@@ -98,6 +98,18 @@ export const PHONE_STEPS_COPY = {
 } as const
 
 /**
+ * A phone's one-tap step before a sign-in's second prompt. The first approval could not settle
+ * which key the passkey holds, and a prompt that opens seconds after the last tap may be refused
+ * by the browser, so the tap is asked for rather than assumed.
+ */
+export const APPROVE_AGAIN_COPY = {
+  title: "One more approval",
+  body: "Confirm with your passkey once more to finish signing in.",
+  continueLabel: "Continue",
+  cancelLabel: "Cancel",
+} as const
+
+/**
  * The steps to show for what the browser said about reaching a phone. Both fronts call this rather
  * than matching on the reach themselves, so the two never drift.
  */

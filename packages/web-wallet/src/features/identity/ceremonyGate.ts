@@ -16,6 +16,13 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
  * which it hands to the auth service for the ceremony that follows. A phone resolves at once and
  * picks nothing: its own passkey is the only route the policy accepts there. Cancel and unmount
  * reject with a cancel, never an error, whether the gate is still probing or already waiting.
+ *
+ * A plain call starts an attempt and resolves with its signal, which the screen's cancel aborts. A
+ * sign-in that needs a second prompt calls the gate again with that signal: a laptop holds at the
+ * phone steps as before, a phone holds for one tap, and a cancelled attempt is refused at once
+ * without touching a newer attempt's waiter. Unmount and `dismiss` abort nothing: a sign-in past
+ * its prompt finishes, and its keys reach the wallet the screen left for — but a gone screen holds
+ * no second prompt, so asking it again is refused.
  */
 export type GateState =
   | { kind: "idle" }
@@ -25,11 +32,24 @@ export type GateState =
    * `proceed` takes the route the user picked where there was one to pick: a creation asks for a
    * cross-device authenticator, so naming the route opens the sheet on it. An assertion offers no
    * choice and passes none — the browser weighs a hint against what it can already reach — and the
-   * gate is then only the moment before the sheet, which is worth having on its own.
+   * gate is then only the moment before the sheet, which is worth having on its own. `prompt` is
+   * what the screen renders: the phone steps, or a phone's one-tap "approve again".
    */
-  | { kind: "awaiting-action"; proceed: (hint?: PasskeyHint) => void; reach: PhoneReach }
+  | {
+      kind: "awaiting-action"
+      proceed: (hint?: PasskeyHint) => void
+      reach: PhoneReach
+      prompt: GatePrompt
+    }
 
-export type CeremonyGate = () => Promise<void>
+export type GatePrompt = "phone-steps" | "approve-again"
+
+export type GateOptions = {
+  /** The attempt whose second passkey prompt this gate precedes. */
+  again?: AbortSignal
+}
+
+export type CeremonyGate = (options?: GateOptions) => Promise<AbortSignal | undefined>
 
 export class GateCancelledError extends Error {
   constructor() {
@@ -58,43 +78,62 @@ async function probe(): Promise<PhoneReach> {
 export function useCeremonyGate(posture: () => DevicePosture = currentDevicePosture): {
   gate: CeremonyGate
   state: GateState
+  /** The user's cancel: the held sheet goes, and so does the attempt behind it. */
   cancel: () => void
+  /** The sheet goes — the screen is moving on — but an attempt past its prompt runs on. */
+  dismiss: () => void
 } {
   const [state, setState] = useState<GateState>(IDLE)
   const pending = useRef<Attempt | undefined>(undefined)
+  const attempt = useRef<AbortController | undefined>(undefined)
+  const mounted = useRef(true)
 
-  const cancel = useCallback(() => {
+  const dismiss = useCallback(() => {
     pending.current?.reject(new GateCancelledError())
     pending.current = undefined
     setState(IDLE)
   }, [])
 
-  useEffect(() => cancel, [cancel])
+  const cancel = useCallback(() => {
+    dismiss()
+    attempt.current?.abort()
+  }, [dismiss])
 
-  const gate = useCallback(async () => {
-    cancel()
-    if (posture() !== "laptop") return
-    // The attempt is registered before the probe, so a cancel during a probe that never settles
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      dismiss()
+    }
+  }, [dismiss])
+
+  /** Hold in `awaiting-action` until the user proceeds; `probeFirst` asks the browser about a phone. */
+  const hold = useCallback(async (prompt: GatePrompt, probeFirst: boolean) => {
+    // The waiter is registered before the probe, so a cancel during a probe that never settles
     // still ends the call at once.
-    const attempt: Attempt = { reject: () => {} }
-    const cancelled = new Promise<never>((_, reject) => (attempt.reject = reject))
-    pending.current = attempt
-    setState({ kind: "probing" })
-    const reach = await Promise.race([probe(), cancelled])
-    if (pending.current !== attempt) throw new GateCancelledError()
-    if (!mayStartLaptopCeremony(reach)) {
-      pending.current = undefined
-      setState(IDLE)
-      throw new PhoneUnreachableError()
+    const waiter: Attempt = { reject: () => {} }
+    const cancelled = new Promise<never>((_, reject) => (waiter.reject = reject))
+    pending.current = waiter
+    let reach: PhoneReach = "unknown"
+    if (probeFirst) {
+      setState({ kind: "probing" })
+      reach = await Promise.race([probe(), cancelled])
+      if (pending.current !== waiter) throw new GateCancelledError()
+      if (!mayStartLaptopCeremony(reach)) {
+        pending.current = undefined
+        setState(IDLE)
+        throw new PhoneUnreachableError()
+      }
     }
     await new Promise<void>((resolve, reject) => {
-      attempt.reject = reject
+      waiter.reject = reject
       setState({
         kind: "awaiting-action",
         reach,
+        prompt,
         proceed: (hint) => {
           // A button from an earlier render must not release a later call's waiter.
-          if (pending.current !== attempt) return
+          if (pending.current !== waiter) return
           pending.current = undefined
           if (hint) getAuthService().useLaptopRoute([hint])
           setState(IDLE)
@@ -102,7 +141,27 @@ export function useCeremonyGate(posture: () => DevicePosture = currentDevicePost
         },
       })
     })
-  }, [cancel, posture])
+    // The screen may have gone between the tap and this continuation; its prompt goes with it.
+    if (!mounted.current) throw new GateCancelledError()
+  }, [])
 
-  return { gate, state, cancel }
+  const gate = useCallback<CeremonyGate>(
+    async (options) => {
+      if (options?.again) {
+        const signal = options.again
+        if (signal.aborted || !mounted.current) throw new GateCancelledError()
+        if (posture() === "laptop") await hold("phone-steps", true)
+        else await hold("approve-again", false)
+        return signal
+      }
+      cancel()
+      const controller = new AbortController()
+      attempt.current = controller
+      if (posture() === "laptop") await hold("phone-steps", true)
+      return controller.signal
+    },
+    [cancel, hold, posture],
+  )
+
+  return { gate, state, cancel, dismiss }
 }
