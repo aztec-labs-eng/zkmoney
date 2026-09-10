@@ -168,7 +168,7 @@ Split on whether a pull request can assume them.
 | `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
 | `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
 | `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
-| `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
+| `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production`, `environment:launch-campaign-production` | prod infra apply, prod backend deploy, and the campaign's prod deploys |
 
 The plan roles are the only least-privilege ones, and the only ones a pull request can assume. The
 two admin roles are gated by their GitHub environment: `staging`'s deployment branch policy, and
