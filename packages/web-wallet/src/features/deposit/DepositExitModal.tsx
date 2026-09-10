@@ -30,7 +30,7 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
-import { PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import {
   canManualRegistrationSweep,
@@ -198,7 +198,11 @@ export function DepositExitModal({
       : "Recover deposit"
 
   return (
-    <Modal variant="bare" label="Deposit recovery" onClose={phase === "working" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Deposit recovery"
+      onClose={phase === "working" ? undefined : onClose}
+    >
       <div
         style={{
           display: "flex",
@@ -288,15 +292,9 @@ export function DepositExitModal({
                 />
               </>
             )}
-            <ConfirmationSheetDetailRow
-              label="Deposit address"
-              value={short(record.sipaAddress)}
-            />
+            <ConfirmationSheetDetailRow label="Deposit address" value={short(record.sipaAddress)} />
             <ConfirmationSheetDetailRow label={paidLabel} value={target ? short(target) : "—"} />
-            <ConfirmationSheetDetailRow
-              label="Network"
-              value={l1ChainFor(config.l1ChainId).name}
-            />
+            <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
 
           {canSweep && !refusal && (
@@ -338,7 +336,7 @@ export function DepositExitModal({
       )}
 
       {phase === "working" && gateState.kind === "awaiting-action" && (
-        <PhoneSteps onChoose={gateState.proceed} onCancel={cancelGate} reach={gateState.reach} />
+        <GateStep state={gateState} onCancel={cancelGate} choose />
       )}
       {phase === "working" && gateState.kind !== "awaiting-action" && (
         <div style={{ padding: "24px 0" }}>

@@ -218,7 +218,7 @@ describe("RegistrationDepositDetailModal", () => {
 
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
   const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
-  type Gate = () => Promise<void>
+  type Gate = () => Promise<AbortSignal | undefined>
   const gatedRecovery = (then: () => unknown) =>
     h.reusePasskeyAccount.mockImplementation(
       async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
@@ -226,6 +226,26 @@ describe("RegistrationDepositDetailModal", () => {
         return then()
       },
     )
+
+  it("closing the modal past the prompt ends the sign-in, so nothing sweeps", async () => {
+    let attempt: AbortSignal | undefined
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+        attempt = await gate()
+        await new Promise(() => {})
+      },
+    )
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(attempt?.aborted).toBe(false)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    expect(attempt?.aborted).toBe(true)
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+  })
 
   it("the manual sweep holds at the phone steps until Continue", async () => {
     gatedRecovery(() => ({ secretKey: "0x1" }))

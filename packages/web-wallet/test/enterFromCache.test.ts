@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
   adoptKnownPasskey: vi.fn(),
-  recoverPasskey: vi.fn(),
+  beginRecovery: vi.fn(),
   recoverFromCache: vi.fn(),
   commitSecret: vi.fn(),
   recordRecoveryMetadata: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
     rpId: "localhost",
     adoptKnownPasskey: h.adoptKnownPasskey,
-    recoverPasskey: h.recoverPasskey,
+    beginRecovery: h.beginRecovery,
     recoverFromCache: h.recoverFromCache,
     commitSecret: h.commitSecret,
     recordRecoveryMetadata: h.recordRecoveryMetadata,
@@ -60,7 +60,7 @@ const wallet = {
   createObsidionAccount: async () => account,
 } as never
 const config = { rpId: "localhost" } as never
-const gate = vi.fn(async () => {})
+const gate = vi.fn(async () => undefined)
 
 const held: RecoverPasskeyResult = {
   authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] } as never,
@@ -86,7 +86,7 @@ describe("enterWithPasskey from the session's key", () => {
     expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
     expect(gate).not.toHaveBeenCalled()
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
-    expect(h.recoverPasskey).not.toHaveBeenCalled()
+    expect(h.beginRecovery).not.toHaveBeenCalled()
     expect(h.commitSecret).toHaveBeenCalledWith(
       expect.objectContaining({ secretKey: msk, authProvider: held.authProvider }),
     )
@@ -102,11 +102,11 @@ describe("enterWithPasskey from the session's key", () => {
   })
 
   it("the chooser ignores the held key and runs the ceremony behind the gate", async () => {
-    h.recoverPasskey.mockResolvedValue(held)
+    h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     await enterWithPasskey(wallet, config, undefined, { gate, tiers: [], discover: true })
     expect(gate).toHaveBeenCalledTimes(1)
-    expect(h.recoverPasskey).toHaveBeenCalledWith({ discover: true })
+    expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
     expect(h.recoverFromCache).not.toHaveBeenCalled()
   })
 })
