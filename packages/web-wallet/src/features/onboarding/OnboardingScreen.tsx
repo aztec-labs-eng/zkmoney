@@ -1268,14 +1268,9 @@ export function OnboardingScreen({
     WALLET_TOKEN_SYMBOL,
   )
 
-  const closeStep =
-    step === "claim"
-      ? !modalBusy
-      : step === "pending"
-      ? gateDismissible
-      : (step === "terms" || step === "create") && termsDismissible
   const modals = step !== "invite" && (
-    <ModalFrame label="Account setup" onClose={closeStep ? () => steerToInvite() : undefined}>
+    // Close through the card's X only; outside clicks and Escape must leave onboarding open.
+    <ModalFrame label="Account setup">
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") && (

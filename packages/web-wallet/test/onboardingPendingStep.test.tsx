@@ -1765,16 +1765,25 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
 })
 
 describe("deposit terms step — before any passkey prompt", () => {
-  it.each(["button", "escape"])("closes paid terms via %s before creating an account", async (method) => {
+  it("closes paid terms only with the X before creating an account", async () => {
     await render("/claim/taga?entry=passkey&cred=cred-1&pk=ab12")
     expect(container.textContent).toContain("Get instant access")
     const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
     expect(close).not.toBeNull()
 
-    await act(async () => {
-      if (method === "button") close!.click()
-      else container.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }))
-    })
+    const dialog = container.querySelector("dialog")!
+    for (const event of [
+      new MouseEvent("click", { bubbles: true }),
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      new Event("cancel", { cancelable: true }),
+    ]) {
+      await act(async () => { dialog.dispatchEvent(event) })
+      expect(container.querySelector("dialog")).toBe(dialog)
+      expect(dialog.open).toBe(true)
+      expect(h.navigate).not.toHaveBeenCalled()
+    }
+
+    await act(async () => { close!.click() })
 
     expect(container.querySelector("dialog")).toBeNull()
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
