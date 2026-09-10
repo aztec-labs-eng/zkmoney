@@ -11,9 +11,9 @@
  *
  * Three readings the reference makes and the circuit does not, kept apart so the pen's share is
  * visible: text is Windows-1252, so the reference's glyphs are projected the way `font.ts` projects
- * a CMap destination before they are compared; a raw NUL byte inside a literal string is the sealed
- * end of the stream to `scan::literal_byte`, so a composite font drawn as `(\0A\0r)` is unreadable;
- * and `payoutInBody` anchors a table label to the head of a line, where
+ * a CMap destination before they are compared; a composite font drawn as a literal `(\0A\0r)` is
+ * two-byte codes to the circuit and text to the reader, so those documents are counted apart; and
+ * `payoutInBody` anchors a table label to the head of a line, where
  * `invoice_destination::could_label` anchors it to a non-letter, so the pen-less text is read with
  * a break before each label start.
  *
@@ -53,7 +53,7 @@ interface Row {
   pages: number
   leaves: number
   unmapped: number
-  /** A content stream carries a raw NUL byte, which closes any literal string it sits in. */
+  /** A content stream carries a raw NUL byte: a composite font drawn as a literal string. */
   nul: boolean
   glyphs: boolean
   figures: boolean
@@ -158,7 +158,7 @@ function report(rows: Row[]): string {
     `glyphs agree       ${count((r) => r.glyphs)}/${n}`,
     `candidate sets     ${count((r) => r.figures)}/${n}`,
     `destinations       ${count((r) => r.destination)}/${n}`,
-    `NUL in a literal   ${count((r) => r.nul)}/${n}  (scan.nr closes the string there)`,
+    `NUL in a literal   ${count((r) => r.nul)}/${n}  (composite fonts drawn as literals)`,
     `  of the rest: glyphs ${count((r) => clean(r) && r.glyphs)}, candidates ${count(
       (r) => clean(r) && r.figures,
     )}, destinations ${count((r) => clean(r) && r.destination)} of ${count(clean)}`,
