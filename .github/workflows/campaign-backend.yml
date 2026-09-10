@@ -3,8 +3,9 @@ name: Campaign — Backend
 # The campaign's Lambda code deploy and its post-deploy migration, as one reusable job. Callers:
 # deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
 #
-# Runs under the tier's shared admin role, like every other canonical deploy; the campaign's own
-# narrow role is the PR-preview path's, not this one.
+# Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
+# variable. The campaign's own narrow role is the PR-preview path's (AWS_PREVIEW_ROLE_ARN), not
+# this one.
 #
 # dry_run builds the bundles and stops: no update-function-code, and no migration, which is the
 # only irreversible step in the layer.
@@ -21,10 +22,6 @@ on:
         required: false
         type: boolean
         default: false
-    secrets:
-      deploy_role_arn:
-        description: "The tier's admin role — AWS_DEPLOY_ROLE_STAGING or AWS_DEPLOY_ROLE_PROD"
-        required: true
 
 permissions:
   id-token: write # OIDC -> AWS
@@ -65,7 +62,7 @@ jobs:
         if: ${{ !inputs.dry_run }}
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.deploy_role_arn }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Update Lambda code

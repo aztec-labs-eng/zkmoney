@@ -4,6 +4,10 @@ name: Campaign — Infra
 # (CD, on a push to next) and deploy-new-campaign.yml (dispatch). Not triggered directly, so the
 # path filter and the branch gate live on the caller.
 #
+# Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
+# variable — a role ARN is not a secret, and an environment variable is the only form both a
+# staging and a prod caller can reach through a reusable workflow.
+#
 # dry_run stops after the plan; the plan is still rendered into the step summary either way.
 
 on:
@@ -18,10 +22,6 @@ on:
         required: false
         type: boolean
         default: false
-    secrets:
-      deploy_role_arn:
-        description: "The tier's admin role — AWS_DEPLOY_ROLE_STAGING or AWS_DEPLOY_ROLE_PROD"
-        required: true
 
 permissions:
   id-token: write # OIDC -> AWS
@@ -63,7 +63,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.deploy_role_arn }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v3
         with:
