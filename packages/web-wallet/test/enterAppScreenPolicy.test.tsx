@@ -127,7 +127,7 @@ async function render(path: string | Entry = "/enter") {
   await flush()
 }
 
-type EnterOptions = { gate: () => Promise<void>; discover?: boolean }
+type EnterOptions = { gate: () => Promise<void>; chooser?: boolean }
 /** An entry that waits at the gate the way the real one does, then answers `result`. */
 const gatedEntry = (result: unknown) =>
   h.enterWithPasskey.mockImplementationOnce(
@@ -359,7 +359,7 @@ describe("EnterAppScreen refusals", () => {
       expect.anything(),
       expect.anything(),
       undefined,
-      expect.objectContaining({ discover: true }),
+      expect.objectContaining({ chooser: true }),
     )
   })
 
@@ -386,9 +386,9 @@ describe("EnterAppScreen refusals", () => {
 /** The confirmation the entry screen offers, and the way out of it to the browser's own list. */
 describe("EnterAppScreen chooser", () => {
   const dismissed = () => new DOMException("closed", "NotAllowedError")
-  const lastDiscover = () => {
+  const lastChooser = () => {
     const calls = h.enterWithPasskey.mock.calls
-    return (calls[calls.length - 1][3] as { discover?: boolean }).discover
+    return (calls[calls.length - 1][3] as { chooser?: boolean }).chooser
   }
   /** An entry that recovers an account and asks the user to confirm its tag. */
   const confirms = () =>
@@ -402,12 +402,12 @@ describe("EnterAppScreen chooser", () => {
   it("asks the browser for the list even though the URL did not, and a dismissal exits", async () => {
     confirms()
     await render()
-    expect(lastDiscover()).toBe(false)
+    expect(lastChooser()).toBe(false)
 
     h.enterWithPasskey.mockRejectedValueOnce(dismissed())
     await act(async () => byTestId("show-passkeys")!.click())
     await flush()
-    expect(lastDiscover()).toBe(true)
+    expect(lastChooser()).toBe(true)
     // Newly reachable: before this there was no chooser to dismiss.
     expect(refused()).toBeNull()
     expect(navigatedToClaim()).toBe(true)
@@ -427,7 +427,7 @@ describe("EnterAppScreen chooser", () => {
     await act(async () => retry().click())
     await flush()
     // The retry inherits the intent: resolving the cache would land back on the confirmation.
-    expect(lastDiscover()).toBe(true)
+    expect(lastChooser()).toBe(true)
   })
 })
 

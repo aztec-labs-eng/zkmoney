@@ -450,7 +450,7 @@ export function OnboardingScreen({
         const hints: PasskeyHints = getActiveStorageId()
           ? credentialId
             ? { credentialId }
-            : { discover: true }
+            : { discover: true, chooser: true }
           : { credentialId: await getAuthService()?.rootCredentialId?.() }
         const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate)
         if (gen === opGen.current) setObsidionAccount(keys.account)

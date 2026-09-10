@@ -632,7 +632,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const posture = this.posture()
     const asked = typeof request === "string" ? { credentialId: request } : request
     // A recorded root passkey is named to the authenticator, so the browser never asks the user
-    // to pick one. The chooser (`discover`) and a fresh device (no record) leave the list open, so
+    // to pick one. A discoverable request, and a fresh device (no record), leave the list open, so
     // the browser's sheet offers every passkey for the relying party.
     const rootId = asked?.discover
       ? undefined
