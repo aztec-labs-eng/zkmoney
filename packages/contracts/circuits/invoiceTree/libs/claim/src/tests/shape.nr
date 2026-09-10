@@ -7,6 +7,7 @@
 
 use crate::{
     assert_root_shape,
+    assert_root_shape_attached,
     boundary::{zero_back_halo, zero_fwd_halo},
     candidate::CAND_CHAIN_SEED,
     inflate::INFLATE_BIT_START,
@@ -46,6 +47,9 @@ fn whole_body() -> RangeClaim {
         dest: DEST_NONE,
         inflate_bit_in: INFLATE_BIT_START,
         inflate_bit_out: INFLATE_BIT_START,
+        decoded_commit: 0,
+        decoded_offset: 0,
+        decoded_len: 0,
     }
 }
 
@@ -153,4 +157,40 @@ fn pack_digest_splits_a_real_body_hash_into_two_fields() {
     let packed = pack_digest(digest);
     assert(packed[0] == 0xc84559298260826dbb8643b175398c25);
     assert(packed[1] == 0x97675dd8569e35b05e6944ff1a4de795);
+}
+
+/// A PDF invoice's body: no figure in the signed text, one decoded window published.
+fn attached_body() -> RangeClaim {
+    let mut body = whole_body();
+    body.cand_count = 0;
+    body.decoded_commit = 77;
+    body.decoded_offset = 40;
+    body.decoded_len = 512;
+    body
+}
+
+#[test]
+fn an_attached_body_passes_and_reports_its_length() {
+    assert(assert_root_shape_attached(attached_body()) == 9216);
+}
+
+#[test(should_fail_with = "body publishes a decoded window it does not read")]
+fn a_text_body_may_not_publish_a_window() {
+    let mut body = whole_body();
+    body.decoded_commit = 77;
+    let _ = assert_root_shape(body);
+}
+
+#[test(should_fail_with = "body carries figures of its own beside an attachment")]
+fn an_attached_body_may_not_print_figures_too() {
+    let mut body = attached_body();
+    body.cand_count = 1;
+    let _ = assert_root_shape_attached(body);
+}
+
+#[test(should_fail_with = "no range published a decoded window")]
+fn an_attached_body_needs_a_window() {
+    let mut body = attached_body();
+    body.decoded_commit = 0;
+    let _ = assert_root_shape_attached(body);
 }

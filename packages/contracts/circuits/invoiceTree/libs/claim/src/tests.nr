@@ -36,6 +36,9 @@ pub(crate) fn chunk(first_index: u32, start_offset: u32, byte_len: u32) -> Range
         dest: DEST_NONE,
         inflate_bit_in: first_index * 10 + 800,
         inflate_bit_out: first_index * 10 + 801,
+        decoded_commit: 0,
+        decoded_offset: 0,
+        decoded_len: 0,
     }
 }
 
