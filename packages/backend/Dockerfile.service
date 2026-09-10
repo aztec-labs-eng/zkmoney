@@ -61,6 +61,12 @@ RUN mkdir -p /repo \
 # The pnpm store as an image layer, keyed on the lockfile family alone. A
 # cache mount was used before: buildkit cache mounts are daemon-local state,
 # so ephemeral CI runners re-downloaded the entire store from npm every build.
+#
+# --ignore-scripts because `pnpm fetch` runs them: bufferutil's node-gyp `install` fails in this
+# base image (no python, no compiler) on every build, and pnpm swallows the ELIFECYCLE so the step
+# still reports success. Under --reporter=silent the same run wedges indefinitely — frozen IO, no
+# network, no CPU. The stages after this one install with --ignore-scripts too, so nothing
+# downstream expects a built native module.
 FROM ${NODE_IMAGE} AS fetch
 
 ENV PNPM_HOME=/pnpm
@@ -72,7 +78,7 @@ WORKDIR /repo
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches patches
 RUN pnpm config set store-dir /pnpm/store \
- && pnpm fetch --reporter=silent
+ && pnpm fetch --ignore-scripts --reporter=silent
 
 # ── Stage 2: deps ────────────────────────────────────────────────────────────
 # --prefer-offline resolves from the fetched store and only touches the
