@@ -446,6 +446,7 @@ async function drive(
     let largest = 0n
     let firstPageContent: bigint | null = null
     let leafCount = 0
+    let pagesDest: bigint[] = [0n, 0n, 0n, 0n, 0n, 0n]
     const started = Date.now()
     for (const [index, page] of pages.entries()) {
       const content = await pageContentBytes(document, page)
@@ -475,6 +476,7 @@ async function drive(
         if (failure) open.push(`page ${index} leaf ${claim.leafIndex}: ${failure}`)
         figures += claim.candCount
         if (claim.maxMinor > largest) largest = claim.maxMinor
+        pagesDest = mergePackedDest(pagesDest, claim.dest)
         prev = claim
       }
       if (prev && !prev.last) open.push(`page ${index}'s leaves do not reach its last`)
@@ -494,6 +496,26 @@ async function drive(
           : `${decimal(largest)}, NOT the ${decimal(invoice.cents)} the reader picked`,
       )
     }
+    // The account the leaves read, reduced the way the escrow reduces it, beside the reader's.
+    const pagesDestination = finalizeDestination({
+      iban: `0x${pagesDest[0]!.toString(16)}`,
+      ibanSplit: pagesDest[1] !== 0n,
+      sort: `0x${pagesDest[2]!.toString(16)}`,
+      sortSplit: pagesDest[3] !== 0n,
+      account: `0x${pagesDest[4]!.toString(16)}`,
+      accountSplit: pagesDest[5] !== 0n,
+    })
+    const readDestination = payoutDestinationHash(invoice.destination)
+    run.say(
+      "destination",
+      pagesDestination.named
+        ? `${pagesDestination.via} ${hex(pagesDestination.hash)}${
+            pagesDestination.hash === readDestination
+              ? ", the account the reader read"
+              : `, NOT the reader's ${hex(readDestination)}`
+          }`
+        : pagesDestination.refusal,
+    )
     const streamSeam =
       streamClaim !== null &&
       firstPageContent !== null &&
@@ -669,6 +691,21 @@ async function drive(
 }
 
 const skip = (detail: string) => ({ outcome: "SKIP" as const, detail, value: null })
+
+/**
+ * `invoice_destination::merge` over the packed state two leaves publish: a value the left did not
+ * name is the right's, and two different values named for one field is a split.
+ */
+function mergePackedDest(left: bigint[], right: bigint[]): bigint[] {
+  const out = [...left]
+  for (const at of [0, 2, 4]) {
+    const l = left[at]!
+    const r = right[at]!
+    out[at] = l === 0n ? r : l
+    out[at + 1] = left[at + 1]! | right[at + 1]! | (l !== 0n && r !== 0n && l !== r ? 1n : 0n)
+  }
+  return out
+}
 
 function finish(run: Run): Run {
   run.summary()
