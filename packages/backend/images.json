@@ -3,13 +3,20 @@
     "dir": "packages/backend/account-service",
     "entry": "app.ts",
     "kind": "service",
-    "migrations": "src/db/migrate.ts"
+    "migrations": "src/db/migrate.ts",
+    "maxBytes": 2000000000
   },
   "zkmoney-api": {
     "dir": "packages/backend/zkmoney-api",
     "entry": "app.ts",
     "kind": "service",
-    "migrations": "src/db/migrate.ts"
+    "migrations": "src/db/migrate.ts",
+    "maxBytes": 2000000000
   },
-  "oidc-jwk-cron": { "dir": "packages/backend/oidc-jwk-cron", "entry": "jwk-cron.ts", "kind": "scheduled" }
+  "oidc-jwk-cron": {
+    "dir": "packages/backend/oidc-jwk-cron",
+    "entry": "jwk-cron.ts",
+    "kind": "scheduled",
+    "maxBytes": 2000000000
+  }
 }
