@@ -39,9 +39,11 @@ module "admin" {
   role_name = "github-actions-admin-staging"
   repo      = var.github_repo
 
-  # Branch eligibility is the staging environment's deployment branch policy in repo settings,
-  # not IaC.
-  allowed_refs = ["environment:staging"]
+  # Branch eligibility is each environment's deployment branch policy in repo settings, not IaC.
+  # The campaign's canonical deploys run in their own environment (its variables are the campaign
+  # front end's build inputs) but under this same identity — one admin role per tier, as everywhere
+  # else. Its PR-preview path keeps the narrow launch-campaign-ci-deploy-staging instead.
+  allowed_refs = ["environment:staging", "environment:launch-campaign-staging"]
 
   # Contract deployment restores, updates, and publishes one registry slot under one credential set.
   max_session_duration = 7200
@@ -242,31 +244,6 @@ data "aws_iam_policy_document" "plan" {
       "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${local.name_prefix}-*",
     ]
   }
-}
-
-# The campaign root's apply identity (deploy-launch-campaign-infra.yml). Here rather than in
-# iac/launch-campaign so CI cannot rewrite the role that applies it: this root is operator-applied
-# only, exactly like the admin role above.
-module "campaign_apply" {
-  source = "../../modules/lib/github-oidc-role"
-
-  env       = local.env
-  role_name = "launch-campaign-ci-apply-staging"
-  repo      = var.github_repo
-
-  # Branch eligibility is the launch-campaign-staging environment's deployment branch policy in
-  # repo settings, not IaC. No pull request carries that subject.
-  allowed_refs = ["environment:launch-campaign-staging"]
-
-  create_oidc_provider       = false
-  existing_oidc_provider_arn = local.oidc_provider_arn
-
-  # An apply creates and destroys everything iac/launch-campaign declares, and the set changes
-  # with the code. The boundary above is an AllowAll no-op, so it is not copied here: a
-  # restriction that restricts nothing would only imply one exists.
-  managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
-
-  tags = { githubRepo = var.github_repo }
 }
 
 module "plan" {
