@@ -26,6 +26,7 @@ import { runStandInPayout, type PayoutStage, type StandInPayout } from "./payout
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
 import { proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
+import type { InvoiceMethod } from "../invoice/types"
 
 /** Missing means the page and this script disagree about the markup, which is worth saying. */
 function el(id: string): HTMLElement {
@@ -52,12 +53,17 @@ async function main(): Promise<void> {
     el("sub").textContent = `Verified: ${verdict.payeeDomain} signed this invoice.`
 
     const rows = el("rows")
-    // The figure and where it was read leads, because the two together are what a payer checks
-    // against the document in front of them. `#title` carries the amount as well, and a reader
-    // comparing a total against an invoice should not have to take it out of a heading.
-    add(rows, "Amount", `${verdict.amount.currency} ${verdict.amount.value}`)
+    // Where the figure was read and what read it, before anything about who to pay. A total lifted
+    // out of a structured invoice and one guessed off a page are not the same claim, and the reader
+    // is the one holding the document that settles it.
     add(rows, "Read from", SOURCE[verdict.amount.source])
+    if (verdict.extraction) {
+      const { method, confidence, filename } = verdict.extraction
+      add(rows, "Read by", `${METHOD[method]} \u00b7 ${confidence} confidence`)
+      if (filename) add(rows, "Document", filename)
+    }
     add(rows, "Payee", verdict.payeeDomain ?? "")
+    if (verdict.extraction?.dueDate) add(rows, "Due", verdict.extraction.dueDate)
     if (verdict.reference) add(rows, "Reference", verdict.reference)
     // The destination as the invoice printed it. A UK invoice names the pair and no IBAN, which is
     // the ordinary case rather than the exception, and reading only the IBAN offered a payer a
@@ -68,9 +74,21 @@ async function main(): Promise<void> {
       add(rows, "Sort code", verdict.ukAccount.sortCode)
     } else add(rows, "Pays to", "a wallet, on claim")
     if (verdict.accountName) add(rows, "Account name", verdict.accountName)
-    if (verdict.payoutSource === "pdf") add(rows, "Details from", "the attached PDF")
-    add(rows, "Signed by", verdict.signingDomain ?? "")
+    // Only when the account came from somewhere other than the figure did.
+    if (verdict.payoutSource && verdict.payoutSource !== verdict.amount.source) {
+      add(rows, "Account from", SOURCE[verdict.payoutSource])
+    }
+    // The signer is the payee on an aligned invoice, which is every invoice this page opens for.
+    if (verdict.signingDomain && verdict.signingDomain !== verdict.payeeDomain) {
+      add(rows, "Signed by", verdict.signingDomain)
+    }
+    // Recoverable defects the reader met on the way: a field the document omitted, an amount that
+    // did not parse. Silent, they turn into a figure a payer cannot account for.
+    if (verdict.extraction?.warnings.length) {
+      add(rows, "Notes", verdict.extraction.warnings.join("; "))
+    }
     rows.hidden = false
+    showFigures(verdict)
   } catch (error) {
     return fail("Could not read this invoice.", detail(error))
   }
@@ -86,15 +104,37 @@ async function main(): Promise<void> {
 
 const detail = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-/**
- * Where a figure was read.
- *
- * A total lifted out of an attachment and one decoded from the body are the same number and not the
- * same claim, and the reader is the one holding the document that settles it.
- */
 const SOURCE: Record<"text" | "pdf", string> = {
   text: "the message body",
   pdf: "the attached PDF",
+}
+
+/** Three of these parse a document; the fourth guesses at one. Naming them apart is the point. */
+const METHOD: Record<InvoiceMethod, string> = {
+  "factur-x": "Factur-X",
+  "cii-xml": "CII XML",
+  "ubl-xml": "UBL XML",
+  "heuristic": "Text heuristic",
+}
+
+/**
+ * Every figure the sweep found, with the picked one marked.
+ *
+ * The total is a choice among these, and a choice a payer cannot see is one they have to take on
+ * trust. Hidden when the sweep found nothing, because an empty rail says less than no rail.
+ */
+function showFigures(verdict: MessageVerdict): void {
+  if (verdict.figures.length === 0) return
+  const chips = el("figure-chips")
+  chips.replaceChildren()
+  for (const figure of verdict.figures) {
+    const chip = document.createElement("span")
+    chip.className = figure.picked ? "chip chip--picked" : "chip"
+    chip.textContent = `${figure.currency} ${figure.value}`
+    chips.appendChild(chip)
+  }
+  el("figures-label").textContent = `Figures found in ${SOURCE[verdict.amount!.source]}`
+  el("figures").hidden = false
 }
 
 /**
@@ -111,6 +151,7 @@ function wireProving(id: string, verdict: MessageVerdict): void {
 
   const render = async (job: ProofJob | null): Promise<void> => {
     if (job === null || job.status === "failed") {
+      stamp(false)
       button.hidden = false
       button.disabled = false
       button.textContent = job === null ? "Prove this invoice" : "Try again"
@@ -120,23 +161,24 @@ function wireProving(id: string, verdict: MessageVerdict): void {
 
     button.hidden = true
     if (job.status !== "done") {
-      status.textContent = `${proofLine(job)}. This keeps going if you close the page.`
+      status.textContent = `${proofLine(job)}. Keeps going if you close this page.`
       return
     }
 
     const proof = await readResult(id)
     if (proof === null) {
-      status.textContent = "Proved, but the proof has been dropped to save space. Prove it again."
+      status.textContent = "Proved, then dropped to save space. Prove it again."
       button.hidden = false
       button.textContent = "Prove again"
       return
     }
     const kept = (job.resultBytes / 1024).toFixed(0)
-    status.textContent = `${(proof.totalMs / 1000).toFixed(
+    status.textContent = `Proved in ${(proof.totalMs / 1000).toFixed(
       1,
-    )}s, entirely in this browser. ${kept} KB kept here.`
+    )}s, entirely in this browser. ${kept} KB kept.`
     const summary = summarise(proof, verdict.bodyHash)
     show(rows, summary, verdict)
+    stamp(true)
     offerPayout(summary, verdict)
   }
 
@@ -158,8 +200,8 @@ function wireProving(id: string, verdict: MessageVerdict): void {
 async function ready(): Promise<string> {
   const env = await readEnv()
   if (env?.blocked) return `Proving cannot run in this browser: ${env.blocked}`
-  const threads = env ? `on ${env.hardwareConcurrency} threads ` : ""
-  return `Proving runs in the background ${threads}and takes minutes. You can close this page.`
+  const threads = env ? ` on ${env.hardwareConcurrency} threads` : ""
+  return `Runs in the background${threads}. Minutes, and you can close this page.`
 }
 
 /** What the leaves settled about the body, before the escrow scores it. */
@@ -224,12 +266,8 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
   // case: the sweep reads the bytes as sent, and a total inside a PDF or a base64 part is not among
   // them.
   if (proof.candidates === 0) {
-    add(list, "Figures found", "none in the signed bytes")
-    add(
-      list,
-      "Why",
-      "The sweep reads the bytes as sent. A total inside an attachment, inside an encoded part, or printed with no currency mark is not among them.",
-    )
+    add(list, "Figures found", "none")
+    add(list, "Why", "The sweep reads the bytes as sent, and misses a total with no currency mark.")
   } else {
     const largest = formatMinorUnits(BigInt(proof.minorUnits), currency)
     add(list, "Figures found", String(proof.candidates))
@@ -239,8 +277,10 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
     // nothing about what was not. Two of three real invoices print their total bare.
     add(
       list,
-      "Card's total among them",
-      largest === `${verdict.amount?.value} ${currency}` ? "it is the largest" : "not the largest",
+      "Card's total",
+      largest === `${verdict.amount?.value} ${currency}`
+        ? "the largest of them"
+        : "not the largest",
     )
   }
 
@@ -250,11 +290,7 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
   if (proof.destination.named) {
     const printed = verdict.iban ?? (verdict.ukAccount ? "the UK account on the card" : null)
     add(list, "Account it read", `${proof.destination.via}, from the signed bytes`)
-    add(
-      list,
-      "Card's account",
-      printed === null ? "the card read none" : "read from the same bytes, unproven here",
-    )
+    add(list, "Card's account", printed === null ? "none read" : "same bytes, not proved here")
   } else {
     add(list, "Account it read", proof.destination.refusal)
   }
@@ -271,6 +307,7 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
       : "NO: this proof is not about the signed bytes",
   )
   add(list, "Proof size", `${proof.proofFields} fields`)
+  el("prove-label").hidden = false
   list.hidden = false
 }
 
@@ -295,14 +332,14 @@ function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
   const iban = verdict.iban
   if (!iban || !verdict.amount) {
     status.textContent = iban
-      ? "The invoice names no total, so there is nothing to pay."
-      : "The payout half signs a SEPA delivery, and this invoice names no IBAN."
+      ? "No total on this invoice, so there is nothing to pay."
+      : "No IBAN on this invoice, and the payout signs a SEPA delivery."
     return
   }
   const amount = verdict.amount
 
   button.hidden = false
-  status.textContent = "The signature is verified inside the proof, which takes about a minute."
+  status.textContent = "The signature is checked inside the proof. About a minute."
 
   button.onclick = () => {
     button.hidden = true
@@ -334,7 +371,9 @@ function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
     ).then(
       (result) => {
         clearInterval(ticking)
-        status.textContent = `${(result.totalMs / 1000).toFixed(1)}s, entirely in this browser.`
+        status.textContent = `Proved in ${(result.totalMs / 1000).toFixed(
+          1,
+        )}s, entirely in this browser.`
         showPayout(rows, result)
       },
       (error: unknown) => {
@@ -406,6 +445,7 @@ function showPayout(list: HTMLElement, result: StandInPayout): void {
   add(list, "Account", joined(result.join, "account", "agrees"))
   add(list, "Currency", joined(result.join, "currency", "agrees"))
   add(list, "Amount", joined(result.join, "amount", "agrees"))
+  el("payout-label").hidden = false
   add(
     list,
     "Timing",
@@ -416,7 +456,15 @@ function showPayout(list: HTMLElement, result: StandInPayout): void {
   list.hidden = false
 }
 
+/** The heading's own stamp. A section labelled "Proved" before a proof lands is a lie on screen. */
+function stamp(proved: boolean): void {
+  const mark = el("proof-stamp")
+  mark.className = proved ? "stamp stamp--proved" : "stamp stamp--read"
+  mark.textContent = proved ? "Proved" : "Not yet"
+}
+
 function fail(title: string, detail: string): void {
+  document.body.dataset.state = "failed"
   el("title").textContent = title
   el("sub").textContent = detail
 }

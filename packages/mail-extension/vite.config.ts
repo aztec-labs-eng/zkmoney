@@ -15,9 +15,18 @@ const MANIFEST = at("public/manifest.json")
  */
 const CIRCUIT_DIR = process.env.INVOICE_CIRCUITS_DIR ?? at("../contracts/circuits")
 
-/** Content-script assets Chrome loads by name. A stylesheet the script injects itself would be
- *  subject to the host page's CSP; one the manifest declares is not. */
-const CONTENT_ASSETS = [["content/inThread.css", at("public/content/inThread.css")]] as const
+/**
+ * Files Chrome loads by name rather than through the bundler.
+ *
+ * The stylesheet, because one the script injects itself is subject to the host page's CSP and one
+ * the manifest declares is not. The font, because all three surfaces are the same product and the
+ * brand face is half of what says so; it is read from the design system rather than copied, so
+ * there is one Sen in this repo and a build fails loudly if it moves.
+ */
+const CONTENT_ASSETS = [
+  ["content/inThread.css", at("public/content/inThread.css")],
+  ["fonts/Sen-VariableFont.ttf", at("../design-system/fonts/Sen-VariableFont.ttf")],
+] as const
 
 // The popup ships with the UI module. Making it a conditional input keeps the extension buildable
 // (background + manifest only) before that module lands.

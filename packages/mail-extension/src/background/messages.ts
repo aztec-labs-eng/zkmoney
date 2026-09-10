@@ -2,6 +2,7 @@ import type { JournalEntry } from "./journal"
 /** The vocabulary the popup and the service worker share. Both sides import this file. */
 
 import type { SessionFailure } from "../gmail/session"
+import type { InvoiceConfidence, InvoiceMethod } from "../invoice/types"
 import type { ProofJob } from "../prove/queue/store"
 
 export type ScanPhase = "listing" | "fetching" | "done" | "cancelled" | "error"
@@ -49,6 +50,24 @@ export interface MessageVerdict {
    */
   bodyHash: string | null
   amount: { value: string; currency: string; source: "text" | "pdf" } | null
+  /**
+   * What the reader made of the document, before any circuit runs.
+   *
+   * A structured e-invoice and a text guess are not the same claim, and a page that renders them
+   * identically tells a payer nothing about how far to trust the figure in front of them.
+   */
+  extraction: {
+    method: InvoiceMethod
+    confidence: InvoiceConfidence
+    issuer: string | null
+    dueDate: string | null
+    issueDate: string | null
+    /** The file the winning evidence came out of, carrier PDF before embedded XML. */
+    filename: string | null
+    warnings: string[]
+  } | null
+  /** Every distinct figure found where the total was picked, largest first. */
+  figures: { value: string; currency: string; picked: boolean }[]
   reference: string | null
   /** The account printed on the invoice, electronic format. Null when it named none. */
   iban: string | null

@@ -3,57 +3,45 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <title>Pay invoice</title>
     <style>
-      /* Palette mirrored from the web design system, which is the source of truth:
-         packages/design-system/src/styles/styles.css. Its accents are tuned for a near-black
-         ground, so the light values here are those hues darkened enough to carry text on white.
-
-         The reader's scheme, not a pinned one: this page opens out of a mailbox that has its own
-         dark mode, and a payment surface that flashes white at someone reading in the dark is the
-         one moment to avoid it. */
-      :root {
-        color-scheme: light dark;
-
-        --brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);
-        --ok: #0f7a45;
-        --warn: #8a6300;
-
-        --canvas: #f7f7fa;
-        --surface: #ffffff;
-        --sunken: #f1f1f5;
-        --border: #e3e3ea;
-        --text: #17171c;
-        --muted: #5c5c68;
-        --tint: 9%;
-        --shadow: 0 1px 2px rgba(18, 18, 30, 0.06), 0 8px 24px rgba(18, 18, 30, 0.04);
-        --glow: radial-gradient(
-          60rem 22rem at 50% -14rem,
-          rgba(160, 0, 255, 0.12),
-          transparent 70%
-        );
+      /* The web design system's own surface, token for token:
+         packages/design-system/src/styles/styles.css is the source of truth and the values below
+         are mirrored from it. The system is dark-only, so this page is dark rather than carrying an
+         invented light theme beside it. */
+      @font-face {
+        font-family: "Sen";
+        src: url("/fonts/Sen-VariableFont.ttf") format("truetype-variations");
+        font-weight: 400 800;
+        font-style: normal;
+        font-display: swap;
       }
 
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --ok: #56e79d;
-          --warn: #eed04e;
+      :root {
+        color-scheme: dark;
 
-          --canvas: #0b0b0d;
-          --surface: #17171d;
-          --sunken: #1e1e25;
-          --border: #2b2b34;
-          --text: #fdfdfd;
-          --muted: #a3a3b2;
-          --tint: 13%;
-          --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
-          --glow: radial-gradient(
-            60rem 22rem at 50% -14rem,
-            rgba(160, 0, 255, 0.22),
-            transparent 70%
-          );
-        }
+        --purple-500: #a000ff;
+        --blue-500: #0099ff;
+        --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);
+        --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%);
+
+        --surface-dark: #070707;
+        --surface-canvas: #181818;
+        --surface-card: rgba(255, 255, 255, 0.05);
+        --surface-faint: rgba(255, 255, 255, 0.03);
+        --surface-strong: rgba(255, 255, 255, 0.2);
+
+        --text-primary: #fdfdfd;
+        --text-secondary: #bfc2d7;
+
+        --accent-green: #56e79d;
+        --accent-gold: #eed04e;
+        --accent-pink: #fe708b;
+        --accent-bluegrey: #7aa8c7;
+
+        --border-hairline: rgba(255, 255, 255, 0.08);
+        --font: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
 
       /* `dl` and the panels below set their own display, which outranks the UA rule for `hidden`.
@@ -69,75 +57,167 @@
       body {
         margin: 0;
         min-height: 100vh;
-        background: var(--glow), var(--canvas);
-        background-repeat: no-repeat;
-        color: var(--text);
-        font: 14px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--surface-dark);
+        color: var(--text-primary);
+        font-family: var(--font);
+        font-size: 14px;
+        line-height: 1.45;
         -webkit-font-smoothing: antialiased;
       }
 
-      main {
-        max-width: 40rem;
-        margin: 0 auto;
-        padding: 3.5rem 1.25rem 5rem;
+      /* The system's own backgroundGradient, held to the top of the page so the money sits in it
+         and everything below it settles onto flat black. */
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0 0 auto;
+        height: 26rem;
+        background: linear-gradient(
+          to top,
+          #070707 0%,
+          #070707 40%,
+          #0d0b17 62%,
+          #1a1046 82%,
+          #2e1865 100%
+        );
+        opacity: 0.85;
+        pointer-events: none;
       }
 
-      /* Whose page this is. Small: the amount below it is the thing being read. */
+      main {
+        position: relative;
+        max-width: 33rem;
+        margin: 0 auto;
+        padding: 2.5rem 1.5rem 6rem;
+      }
+
       .brand {
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        margin: 0 0 1.75rem;
-        color: var(--muted);
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
+        margin: 0 0 2.5rem;
+        color: var(--text-secondary);
+        font-size: 13px;
+        font-weight: 500;
       }
       .brand::before {
         content: "";
-        width: 0.6rem;
-        height: 0.6rem;
-        border-radius: 999px;
-        background: var(--brand);
+        width: 1.35rem;
+        height: 1.35rem;
+        border-radius: 9999px;
+        background: var(--gradient-brand);
       }
 
+      /* The money. One thing on this page is allowed to be large and it is the figure being paid. */
+      .hero {
+        margin: 0 0 2rem;
+      }
+      .hero-label {
+        margin: 0 0 0.5rem;
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
       h1 {
-        margin: 0 0 0.35rem;
-        font-size: 2rem;
-        font-weight: 700;
+        margin: 0;
+        background-image: var(--gradient-title);
+        background-clip: text;
+        -webkit-background-clip: text;
+        color: transparent;
+        font-size: 44px;
+        font-weight: 600;
+        line-height: 1.1;
         letter-spacing: -0.02em;
-        line-height: 1.15;
+        font-variant-numeric: tabular-nums;
       }
       .sub {
-        margin: 0 0 2rem;
-        color: var(--muted);
-        font-size: 15px;
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        margin: 0.85rem 0 0;
+        color: var(--text-secondary);
+        font-size: 14px;
+      }
+      /* The tick is the verified state, so it is off whenever the page is saying why it cannot pay. */
+      .sub:not(:empty)::before {
+        content: "";
+        flex: none;
+        width: 0.45rem;
+        height: 0.45rem;
+        border-radius: 9999px;
+        background: var(--accent-green);
+        box-shadow: 0 0 0 3px rgba(86, 231, 157, 0.15);
+      }
+      body[data-state="failed"] .sub::before {
+        background: var(--accent-pink);
+        box-shadow: 0 0 0 3px rgba(254, 112, 139, 0.15);
+      }
+
+      /* Sections. Above the first is what the browser read; below it is what a circuit published. */
+      .part {
+        margin-top: 2.75rem;
+      }
+      .part-head {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin: 0 0 1rem;
+      }
+      .part-title {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .part-rule {
+        flex: 1;
+        height: 1px;
+        background: var(--border-hairline);
+      }
+      .stamp {
+        flex: none;
+        padding: 0.2rem 0.6rem;
+        border-radius: 9999px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      .stamp--read {
+        background: var(--surface-faint);
+        box-shadow: inset 0 0 0 1px var(--border-hairline);
+        color: var(--text-secondary);
+      }
+      .stamp--proved {
+        background: rgba(86, 231, 157, 0.12);
+        color: var(--accent-green);
       }
 
       dl {
         display: grid;
         grid-template-columns: auto 1fr;
-        gap: 0 1.5rem;
-        margin: 0 0 1.5rem;
-        padding: 0.4rem 1.15rem;
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        background: var(--surface);
-        box-shadow: var(--shadow);
+        gap: 0;
+        margin: 0;
+        padding: 0 1rem;
+        border-radius: 12px;
+        background: var(--surface-card);
+        box-shadow: inset 0 0 0 1px var(--border-hairline);
       }
-      /* Hairlines between pairs, drawn on both cells so a wrapped value keeps the rule straight.
-         `:nth-child(-n + 2)` is the first pair, which has nothing above it to separate from. */
       dt,
       dd {
-        padding: 0.7rem 0;
-        border-top: 1px solid var(--border);
+        padding: 0.8rem 0;
+        border-top: 1px solid var(--border-hairline);
       }
       dl > :nth-child(-n + 2) {
         border-top: 0;
       }
       dt {
-        color: var(--muted);
+        color: var(--text-secondary);
+        font-size: 13px;
+        padding-right: 1.5rem;
       }
       dd {
         margin: 0;
@@ -147,122 +227,146 @@
         overflow-wrap: anywhere;
       }
 
+      /* The sweep's own set. Chips rather than a sentence, because the point is that the reader can
+         see the rivals the total was chosen over. */
+      .figures {
+        margin-top: 0.75rem;
+        padding: 0.9rem 1rem;
+        border-radius: 12px;
+        background: var(--surface-faint);
+        box-shadow: inset 0 0 0 1px var(--border-hairline);
+      }
+      .figures-label {
+        margin: 0 0 0.6rem;
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+      }
+      .chip {
+        padding: 0.3rem 0.7rem;
+        border-radius: 9999px;
+        background: var(--surface-card);
+        color: var(--text-secondary);
+        font-size: 13px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+      }
+      .chip--picked {
+        background: var(--surface-strong);
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
       button {
-        padding: 0.75rem 1.5rem;
+        display: block;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        height: 52px;
         border: 0;
-        border-radius: 999px;
-        background: var(--brand);
+        border-radius: 9999px;
+        background: var(--gradient-brand);
         color: #fff;
-        font: inherit;
-        font-size: 15px;
+        font-family: var(--font);
+        font-size: 16px;
         font-weight: 600;
         cursor: pointer;
-        transition: transform 0.15s ease, filter 0.15s ease;
-      }
-      button:hover:not([disabled]) {
-        filter: brightness(1.1);
+        transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
       }
       button:active:not([disabled]) {
-        transform: scale(0.98);
+        transform: scale(0.97);
+        opacity: 0.7;
       }
       button[disabled] {
-        background: none;
-        background-color: var(--sunken);
-        color: var(--muted);
+        background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
+          #1a1a1a;
+        color: rgba(255, 255, 255, 0.5);
         cursor: default;
+      }
+      /* One gradient per screen and it goes on the first press. The payout half is a second step
+         on a page already committed to, so it is quiet. */
+      #payout {
+        height: 44px;
+        background: var(--surface-card);
+        box-shadow: inset 0 0 0 1px var(--border-hairline);
+        color: var(--text-primary);
+        font-size: 14px;
       }
 
       .status {
-        margin: 0.85rem 0 0;
-        color: var(--muted);
+        margin: 0.75rem 0 0;
+        color: var(--text-secondary);
+        font-size: 13px;
         font-variant-numeric: tabular-nums;
       }
-      .status:not(:empty) + dl {
+      .status:not(:empty) ~ dl {
+        margin-top: 0.75rem;
+      }
+      .part--proof button + .status {
+        margin-top: 0.9rem;
+      }
+
+      .row-label {
+        margin: 1.25rem 0 0.5rem;
+        color: var(--text-secondary);
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .panel {
         margin-top: 1.25rem;
+        padding: 1rem 1.15rem;
+        border-radius: 12px;
+        background: var(--surface-card);
+        box-shadow: inset 0 0 0 1px var(--border-hairline);
       }
-
-      /* The one distinction on this page. Above the rule is what the reader's own browser read out
-         of the invoice, which nothing stands behind; below it is what a circuit published. Every
-         figure on screen sits under one of the two headings, so which kind it is takes no reading. */
-      .part {
-        margin-top: 2.5rem;
-        padding-top: 2rem;
-        border-top: 1px solid var(--border);
-      }
-      .part-head {
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
-        margin: 0 0 0.35rem;
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--muted);
-      }
-      .chip {
-        padding: 0.15rem 0.5rem;
-        border-radius: 999px;
-        font-size: 11px;
-        letter-spacing: 0.04em;
-      }
-      .chip--read {
-        background: var(--sunken);
-        color: var(--muted);
-        box-shadow: inset 0 0 0 1px var(--border);
-      }
-      .chip--proved {
-        background: color-mix(in srgb, var(--ok) var(--tint), transparent);
-        color: var(--ok);
-      }
-      .part-lead {
-        margin: 0 0 1.25rem;
-        color: var(--muted);
-      }
-
-      .todo,
-      .standin {
-        margin: 2rem 0 0;
-        padding: 1.15rem 1.25rem;
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        background: var(--surface);
-      }
-      .todo h2,
-      .standin h2 {
+      .panel h2 {
         margin: 0 0 0.6rem;
         font-size: 14px;
         font-weight: 600;
       }
 
-      /* A caveat, not a refusal: this is the build saying what its own signature is worth. */
+      /* A caveat about what this build's own signature is worth, not a refusal. */
       .standin {
-        margin: 0 0 1.5rem;
-        border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
-        border-left: 3px solid var(--warn);
-        background: color-mix(in srgb, var(--warn) var(--tint), var(--surface));
+        background: rgba(238, 208, 78, 0.06);
+        box-shadow: inset 0 0 0 1px rgba(238, 208, 78, 0.22);
       }
       .standin h2 {
-        color: var(--warn);
+        color: var(--accent-gold);
       }
       .standin p {
         margin: 0 0 0.5rem;
-        color: var(--muted);
+        color: var(--text-secondary);
+        font-size: 13px;
       }
       .standin p:last-child {
         margin-bottom: 0;
       }
 
+      .todo summary {
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .todo[open] summary {
+        margin-bottom: 0.6rem;
+      }
       .todo ul {
         margin: 0;
         padding: 0;
         list-style: none;
       }
       .todo li {
-        padding: 0.7rem 0 0.7rem 1.5rem;
-        border-top: 1px solid var(--border);
-        color: var(--muted);
         position: relative;
+        padding: 0.65rem 0 0.65rem 1.4rem;
+        border-top: 1px solid var(--border-hairline);
+        color: var(--text-secondary);
+        font-size: 13px;
       }
       .todo li:first-child {
         border-top: 0;
@@ -271,50 +375,51 @@
         content: "";
         position: absolute;
         left: 0;
-        top: 1.15rem;
-        width: 0.5rem;
-        height: 0.5rem;
-        border-radius: 999px;
-        background: var(--ok);
+        top: 1.05rem;
+        width: 0.4rem;
+        height: 0.4rem;
+        border-radius: 9999px;
+        background: var(--accent-green);
+      }
+      /* Half this list is exclusions. A hollow marker separates them without reading the words. */
+      .todo li.not::before {
+        background: none;
+        box-shadow: inset 0 0 0 1px var(--accent-pink);
       }
       .todo li strong {
         display: block;
-        color: var(--text);
+        color: var(--text-primary);
         font-weight: 600;
-      }
-      /* What it does not cover, marked as such. Half this list is exclusions, and a reader running
-         one eye down it has to be able to tell the two apart without reading every word. */
-      .todo li.not::before {
-        background: none;
-        box-shadow: inset 0 0 0 1.5px var(--muted);
       }
 
       code {
         padding: 0.1em 0.35em;
-        border-radius: 5px;
-        background: var(--sunken);
+        border-radius: 4px;
+        background: var(--surface-faint);
         font-size: 0.9em;
       }
 
-      @media (max-width: 32rem) {
+      @media (max-width: 30rem) {
         main {
-          padding: 2rem 1rem 3rem;
+          padding: 2rem 1rem 4rem;
         }
         h1 {
-          font-size: 1.6rem;
+          font-size: 34px;
         }
         dl {
           grid-template-columns: 1fr;
-          gap: 0;
         }
         dt {
-          padding-bottom: 0;
-          border-bottom: 0;
+          padding: 0.75rem 0 0;
+          border-top: 1px solid var(--border-hairline);
         }
         dd {
-          padding-top: 0.15rem;
+          padding: 0.15rem 0 0.75rem;
           border-top: 0;
           text-align: left;
+        }
+        dl > :nth-child(2) {
+          border-top: 0;
         }
       }
     </style>
@@ -322,34 +427,39 @@
   <body>
     <main>
       <p class="brand">Invoices by zk.money</p>
-      <h1 id="title">Loading…</h1>
-      <p class="sub" id="sub"></p>
+
+      <div class="hero">
+        <p class="hero-label">Amount due</p>
+        <h1 id="title">Loading…</h1>
+        <p class="sub" id="sub"></p>
+      </div>
 
       <section class="part">
-        <p class="part-head">
-          Read from the invoice <span class="chip chip--read">Not proved</span>
-        </p>
-        <p class="part-lead">
-          What your browser read out of the signed message and its attachment. Check it against the
-          invoice.
-        </p>
+        <div class="part-head">
+          <p class="part-title">Read from the invoice</p>
+          <span class="stamp stamp--read">Not proved</span>
+          <span class="part-rule"></span>
+        </div>
         <dl id="rows" hidden></dl>
+        <div class="figures" id="figures" hidden>
+          <p class="figures-label" id="figures-label">Figures found</p>
+          <div class="chips" id="figure-chips"></div>
+        </div>
       </section>
 
-      <section class="part">
-        <p class="part-head">
-          Proved in your browser <span class="chip chip--proved">Proved</span>
-        </p>
-        <p class="part-lead">
-          What a circuit published. Nothing here was uploaded, and nothing above it is covered until
-          it appears below.
-        </p>
+      <section class="part part--proof">
+        <div class="part-head">
+          <p class="part-title">Proved in this browser</p>
+          <span class="stamp stamp--read" id="proof-stamp">Not yet</span>
+          <span class="part-rule"></span>
+        </div>
 
         <button id="prove" type="button" hidden>Prove this invoice</button>
         <p class="status" id="prove-status"></p>
+        <p class="row-label" id="prove-label" hidden>What the invoice proof published</p>
         <dl id="prove-rows" hidden></dl>
 
-        <div class="standin" id="standin" hidden>
+        <div class="panel standin" id="standin" hidden>
           <h2>This delivery is signed here, not by DUE</h2>
           <p>
             No payment provider is configured in this build. The page mints a key, signs a delivery
@@ -367,10 +477,11 @@
 
         <button id="payout" type="button" hidden>Prove the payout</button>
         <p class="status" id="payout-status"></p>
+        <p class="row-label" id="payout-label" hidden>What the payout proof published</p>
         <dl id="payout-rows" hidden></dl>
 
-        <div class="todo">
-          <h2>What the proof covers</h2>
+        <details class="panel todo">
+          <summary>What the proof covers</summary>
           <ul>
             <li>
               <strong>The figures it found, and their largest.</strong> Proved here in your browser.
@@ -412,7 +523,7 @@
               this page does not run it.
             </li>
           </ul>
-        </div>
+        </details>
       </section>
     </main>
 

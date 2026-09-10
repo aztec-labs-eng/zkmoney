@@ -29,6 +29,18 @@ import { readPdfText } from "./pdfText"
 export interface Total extends Pick {
   /** Which artifact the figure came from. A PDF total is worth saying out loud. */
   source: "text" | "pdf"
+  /**
+   * Every distinct figure the sweep found in that same artifact, largest first.
+   *
+   * The pick is one of these. Showing the set is what makes the choice inspectable rather than
+   * asserted: a payer who can see the rivals can see why the total is the total.
+   */
+  figures: Figure[]
+}
+
+export interface Figure {
+  cents: bigint
+  currency: string
 }
 
 /**
@@ -66,16 +78,28 @@ function signedParts(headers: string, signedBody: string) {
 const READABLE_GLYPHS = 0.9
 
 export async function totalOf(headers: string, signedBody: string): Promise<Total | null> {
-  const fromText = classify(readable(headers, signedBody))
-  if (fromText && !ambiguous(fromText)) return { ...fromText, source: "text" }
+  const text = readable(headers, signedBody)
+  const fromText = classify(text)
+  if (fromText && !ambiguous(fromText)) {
+    return { ...fromText, source: "text", figures: figuresIn(text) }
+  }
 
   for (const pdf of pdfParts(headers, signedBody)) {
     const read = await readPdfText(pdf)
     if (read.unmapped > (read.text.length + read.unmapped) * (1 - READABLE_GLYPHS)) continue
     const pick = classify(read.text)
-    if (pick && !ambiguous(pick)) return { ...pick, source: "pdf" }
+    if (pick && !ambiguous(pick)) return { ...pick, source: "pdf", figures: figuresIn(read.text) }
   }
   return null
+}
+
+/** The sweep's own set, deduplicated and largest first. The same figure twice is one figure. */
+function figuresIn(body: string): Figure[] {
+  const held = new Map<string, Figure>()
+  for (const found of candidates(body)) {
+    held.set(`${found.currency} ${found.cents}`, { cents: found.cents, currency: found.currency })
+  }
+  return [...held.values()].sort((a, b) => (a.cents === b.cents ? 0 : a.cents > b.cents ? -1 : 1))
 }
 
 /** PDF attachments of the signed body, transfer-decoded. */

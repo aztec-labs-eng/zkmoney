@@ -43,6 +43,12 @@
       "css": ["content/inThread.css"]
     }
   ],
+  "web_accessible_resources": [
+    {
+      "resources": ["fonts/Sen-VariableFont.ttf"],
+      "matches": ["https://mail.google.com/*"]
+    }
+  ],
   "action": {
     "default_title": "Invoices by zk.money",
     "default_popup": "popup.html"

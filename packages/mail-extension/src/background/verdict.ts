@@ -55,6 +55,8 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     parse: [],
     bodyHash: winner?.tags?.bodyHash ?? null,
     amount: null,
+    extraction: null,
+    figures: [],
     reference: null,
     iban: null,
     ukAccount: null,
@@ -78,6 +80,25 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     amount: total
       ? { value: decimal(total.cents), currency: total.currency, source: total.source }
       : null,
+    extraction: invoice
+      ? {
+          method: invoice.method,
+          confidence: invoice.confidence,
+          issuer: invoice.issuer,
+          dueDate: invoice.dueDate,
+          issueDate: invoice.issueDate,
+          // The carrier names the document a reader recognises; the embedded XML is inside it.
+          filename: invoice.origin.containerFilename ?? invoice.origin.filename,
+          warnings: invoice.warnings,
+        }
+      : null,
+    // Minor units are bigint and this crosses extension messaging, so the set is decimal here.
+    figures:
+      total?.figures.map((figure) => ({
+        value: decimal(figure.cents),
+        currency: figure.currency,
+        picked: figure.cents === total.cents && figure.currency === total.currency,
+      })) ?? [],
     reference: invoice?.reference ?? null,
     iban: payout?.iban?.value ?? null,
     ukAccount: payout?.ukAccount ?? null,

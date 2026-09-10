@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <title>Invoices in your mailbox</title>
     <style>
       html,
@@ -12,14 +12,10 @@
       }
       body {
         margin: 0;
-        background: #f7f7fa;
+        /* AppTheme.surfaceDark, the design system's card and modal base. */
+        background: #070707;
         /* A popup sizes to its content. Chrome caps it at 800x600, so the list scrolls inside. */
         min-width: 460px;
-      }
-      @media (prefers-color-scheme: dark) {
-        body {
-          background: #0b0b0d;
-        }
       }
       #digest-root {
         min-height: 100%;
