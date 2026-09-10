@@ -103,7 +103,7 @@ const IngestSchema = z.object({
           streetLine2: z.string().min(1).max(35).optional(),
           city: z.string().min(1).max(35),
           state: z.string().min(1).max(35).optional(),
-          postalCode: z.string().min(1).max(16),
+          postalCode: z.string().min(1).max(16).optional(),
           country: z.string().length(3).optional(),
         })
         .optional(),

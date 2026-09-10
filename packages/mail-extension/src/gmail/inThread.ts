@@ -156,7 +156,11 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
   if (verdict.payee) add(rows, "Payee", verdict.payee.name)
   if (verdict.payee?.address) {
     const a = verdict.payee.address
-    add(rows, "Address", [a.streetLine1, `${a.postalCode} ${a.city}`].join(", "))
+    add(
+      rows,
+      "Address",
+      [a.streetLine1, [a.postalCode, a.city].filter(Boolean).join(" ")].join(", "),
+    )
   }
   add(rows, "Amount", `${verdict.amount.currency} ${verdict.amount.value}`)
   // Where the figure came from. A PDF total is what the document says it prints, which is a

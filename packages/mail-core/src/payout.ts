@@ -93,7 +93,8 @@ export interface PayoutAddress {
   streetLine2?: string
   city: string
   state?: string
-  postalCode: string
+  /** Absent where the invoice prints none; a provider takes it as optional outside the US. */
+  postalCode?: string
   /** ISO 3166-1 alpha-3. */
   country: string
 }
@@ -145,13 +146,7 @@ export function completePayout(
     : hints.ukAccount
     ? { ukAccount: hints.ukAccount }
     : null
-  if (
-    !destination ||
-    !accountName ||
-    !address.streetLine1 ||
-    !address.city ||
-    !address.postalCode
-  ) {
+  if (!destination || !accountName || !address.streetLine1 || !address.city) {
     return null
   }
   return {
@@ -162,7 +157,7 @@ export function completePayout(
       ...(address.streetLine2 ? { streetLine2: address.streetLine2 } : {}),
       city: address.city,
       ...(address.state ? { state: address.state } : {}),
-      postalCode: address.postalCode,
+      ...(address.postalCode ? { postalCode: address.postalCode } : {}),
       // An account is registered where its number belongs unless a record says otherwise. A UK pair
       // carries no country of its own, so only a record can say.
       country: address.country ?? hints.iban?.countryAlpha3 ?? "GBR",

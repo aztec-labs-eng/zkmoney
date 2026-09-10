@@ -7,7 +7,7 @@
  * neither is presented as the other.
  *
  * A supplier names itself in two places a reader can find without layout: the line above its bank
- * block, where "Bachmann Catalyst GmbH" sits over "IBAN: DE…", and the letterhead, which is the
+ * block, where "Nordwind GmbH" sits over "IBAN: DE…", and the letterhead, which is the
  * first line of the document. The bank block wins because it is the name on the account.
  */
 
@@ -50,7 +50,8 @@ export interface PayeeAddress {
   streetLine1: string
   streetLine2?: string
   city: string
-  postalCode: string
+  /** Absent where the document prints none. */
+  postalCode?: string
   /** ISO 3166-1 alpha-3 when the postal code's form says which country. */
   country?: string
 }
@@ -118,10 +119,11 @@ export function findPayee(text: string): Payee | null {
   if (found === null) return null
 
   // The address sits under the name wherever it is printed as a heading, usually the letterhead,
-  // or after it on the same line.
+  // or after it on the same line. A sole trader's name is the whole line.
   const { rest, ...payee } = found
   for (let i = 0; i < lines.length; i++) {
-    const line = company(lines[i]!)
+    const line =
+      company(lines[i]!) ?? (lines[i] === payee.name ? { name: payee.name, rest: "" } : null)
     if (!line || line.name !== payee.name) continue
     const address = line.rest ? inlineAddress(line.rest) : addressAfter(lines, i)
     if (address) return { ...payee, address }
@@ -147,7 +149,30 @@ function inlineAddress(text: string): PayeeAddress | null {
   }
   const eu = text.match(EU_INLINE)
   if (eu) return { streetLine1: line(eu[1]!), city: line(eu[3]!), postalCode: eu[2]! }
-  return null
+  return commaAddress(text)
+}
+
+/** A town after the last comma: words only, and not ending in a street word. */
+const TOWN = /^[A-Za-z][A-Za-z .'-]{1,30}$/
+const STREET_WORD =
+  /\b(?:Road|Rd|Street|St|Lane|Ln|Avenue|Ave|Way|Drive|Dr|Close|Court|Place|Square|Row|Crescent|Terrace|Gardens|Strasse|Straße|Str|Weg|Platz|Allee|Gasse)\.?$/i
+
+/**
+ * `4 Wharf House, Quay Road, Bristol`: streets before the last comma, the town after it, and no
+ * postal code printed anywhere.
+ */
+function commaAddress(text: string): PayeeAddress | null {
+  const parts = text.split(",").map((p) => p.trim())
+  if (parts.length < 2 || !/\d/.test(parts[0]!)) return null
+  const city = parts[parts.length - 1]!
+  if (!TOWN.test(city) || STREET_WORD.test(city)) return null
+  const line = (s: string) => s.slice(0, LINE_MAX).trim()
+  const streets = parts.slice(0, -1)
+  return {
+    streetLine1: line(streets[0]!),
+    ...(streets[1] ? { streetLine2: line(streets.slice(1).join(", ")) } : {}),
+    city: line(city),
+  }
 }
 
 /** The lines after `at` as an address: streets, then the line that carries the postal code. */
@@ -175,6 +200,11 @@ function addressAfter(lines: string[], at: number): PayeeAddress | null {
       postalCode: uk ? uk[2]! : eu![1]!,
       ...(uk ? { country: "GBR" } : {}),
     }
+  }
+  // No postcode in the block: the first line that reads as `street, town` is the address.
+  for (const candidate of block) {
+    const address = commaAddress(candidate)
+    if (address) return address
   }
   return null
 }

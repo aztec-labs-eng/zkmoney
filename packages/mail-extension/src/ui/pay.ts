@@ -95,7 +95,11 @@ async function main(): Promise<void> {
       rows,
       "Address",
       address
-        ? [address.streetLine1, address.streetLine2, `${address.postalCode} ${address.city}`]
+        ? [
+            address.streetLine1,
+            address.streetLine2,
+            [address.postalCode, address.city].filter(Boolean).join(" "),
+          ]
             .filter(Boolean)
             .join(", ")
         : "not read",
