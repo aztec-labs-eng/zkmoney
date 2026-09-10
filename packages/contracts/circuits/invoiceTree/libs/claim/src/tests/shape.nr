@@ -10,6 +10,8 @@ use crate::{
     boundary::{zero_back_halo, zero_fwd_halo},
     candidate::CAND_CHAIN_SEED,
     inflate::INFLATE_BIT_START,
+    KIND_FINAL,
+    KIND_INTERIOR,
     MAX_CANDIDATES,
     pack_digest,
     RangeClaim,
@@ -27,7 +29,7 @@ fn whole_body() -> RangeClaim {
         byte_len: 9216,
         sha_state_in: SHA256_IV,
         sha_state_out: [0; 8],
-        is_final: true,
+        kind: KIND_FINAL,
         body_digest: [1, 2],
         // Meaningless here: they exist for a neighbour and the whole body has none.
         head_commit: 12345,
@@ -96,7 +98,7 @@ fn a_chosen_starting_midstate_is_rejected() {
 #[test(should_fail_with = "the leaves do not reach the end of the body")]
 fn a_reduction_that_stops_short_is_rejected() {
     let mut claim = whole_body();
-    claim.is_final = false;
+    claim.kind = KIND_INTERIOR;
     let _ = assert_root_shape(claim);
 }
 
@@ -144,8 +146,9 @@ fn more_candidates_than_the_score_pass_can_take_is_rejected() {
 #[test]
 fn pack_digest_splits_a_real_body_hash_into_two_fields() {
     let digest: [u8; 32] = [
-        0xc8, 0x45, 0x59, 0x29, 0x82, 0x60, 0x82, 0x6d, 0xbb, 0x86, 0x43, 0xb1, 0x75, 0x39, 0x8c, 0x25,
-        0x97, 0x67, 0x5d, 0xd8, 0x56, 0x9e, 0x35, 0xb0, 0x5e, 0x69, 0x44, 0xff, 0x1a, 0x4d, 0xe7, 0x95,
+        0xc8, 0x45, 0x59, 0x29, 0x82, 0x60, 0x82, 0x6d, 0xbb, 0x86, 0x43, 0xb1, 0x75, 0x39, 0x8c,
+        0x25, 0x97, 0x67, 0x5d, 0xd8, 0x56, 0x9e, 0x35, 0xb0, 0x5e, 0x69, 0x44, 0xff, 0x1a, 0x4d,
+        0xe7, 0x95,
     ];
     let packed = pack_digest(digest);
     assert(packed[0] == 0xc84559298260826dbb8643b175398c25);

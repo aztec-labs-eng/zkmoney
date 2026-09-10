@@ -9,6 +9,7 @@ use crate::{
     boundary::{zero_back_halo, zero_fwd_halo},
     candidate::CAND_CHAIN_SEED,
     inflate::INFLATE_BIT_START,
+    KIND_FINAL,
     RangeClaim,
     reduce::join,
     refscan::REF_STATE_START,
@@ -32,7 +33,7 @@ fn body<let N: u32>() -> [RangeClaim; N] {
     }
 
     let last = N - 1;
-    out[last].is_final = true;
+    out[last].kind = KIND_FINAL;
     out[last].sha_state_out = [0; 8];
     out[last].body_digest = [7, 8];
     out[last].fwd_halo_commit = zero_fwd_halo();

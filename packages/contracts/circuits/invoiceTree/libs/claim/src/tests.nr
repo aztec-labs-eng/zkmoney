@@ -9,7 +9,7 @@ mod join;
 mod keys;
 mod shape;
 
-use super::RangeClaim;
+use super::{KIND_INTERIOR, RangeClaim};
 use invoice_destination::DEST_NONE;
 
 /// One interior chunk's claim, with every field distinct so a check reading the wrong one fails.
@@ -21,7 +21,7 @@ pub(crate) fn chunk(first_index: u32, start_offset: u32, byte_len: u32) -> Range
         byte_len,
         sha_state_in: [first_index + 100; 8],
         sha_state_out: [first_index + 101; 8],
-        is_final: false,
+        kind: KIND_INTERIOR,
         body_digest: [0, 0],
         head_commit: (first_index as Field) + 200,
         fwd_halo_commit: (first_index as Field) + 300,

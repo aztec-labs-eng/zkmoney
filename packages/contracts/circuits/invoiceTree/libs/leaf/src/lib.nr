@@ -46,23 +46,26 @@
 //! opens, measured standalone. It is the widest reader in the leaf, and `boundary::HALO_FWD` is
 //! sized against it.
 //!
-//! Both return `RangeClaim`, and which one made a claim is already visible in `is_final`, which
-//! each hard-codes. That is also which key the escrow verifies the claim against. `fold` rejects a
-//! final claim as a left operand and `assert_root_shape` requires one at the end, so an interior
-//! leaf can never be last and a final leaf can never be anywhere else.
+//! Both return `RangeClaim`, and which one made a claim is already visible in `kind`, which each
+//! hard-codes. That is also which key the escrow verifies the claim against. `fold` rejects a
+//! `KIND_FINAL` claim as a left operand and `assert_root_shape` requires one at the end, so an
+//! interior leaf can never be last and a final leaf can never be anywhere else.
 //!
 //! WHAT IS NOT DONE. `sweep::scan_reference` is a placeholder: the state passes through untouched,
 //! so `refscan::finalize` publishes no reference. Everything else is real — the bytes are hashed,
 //! every owned offset is tested for a currency figure and for a payout label, and `label` and
 //! `emph` are extracted from the leaf's own window.
 
+pub mod base64;
 pub mod features;
 mod tests;
 pub mod sweep;
 
 use invoice_claim::{
-    boundary::{halo_commit, HALO_BACK, HALO_FWD, LEAF_WINDOW},
+    boundary::{back_halo_commit, fwd_halo_commit, HALO_BACK, head_commit, LEAF_WINDOW, tail_commit},
     CHUNK_BYTES,
+    KIND_FINAL,
+    KIND_INTERIOR,
     MAX_CHUNK_CANDIDATES,
     MAX_CHUNK_LABELS,
     max_minor,
@@ -79,7 +82,7 @@ use zkemail::partial_hash::{partial_sha256_var_end, partial_sha256_var_interstit
 /// before and `HALO_FWD` after are the neighbours' bytes, which this circuit commits to and `fold`
 /// checks against the neighbours' own commitments.
 ///
-/// There is no `is_final`: which leaf circuit ran decides it, so it is not the prover's to pick.
+/// There is no `kind`: which leaf circuit ran decides it, so it is not the prover's to pick.
 pub struct LeafWitness {
     pub window: [u8; LEAF_WINDOW],
     /// Index of this chunk. The reduction cares only that the indices run contiguously from zero.
@@ -110,7 +113,13 @@ pub fn prove_interior(witness: LeafWitness) -> RangeClaim {
         chunk_of(witness.window),
         witness.byte_len,
     );
-    claim(witness, witness.window, false, sha_state_out, [0, 0])
+    claim(
+        witness,
+        witness.window,
+        KIND_INTERIOR,
+        sha_state_out,
+        [0, 0],
+    )
 }
 
 /// The last chunk of the body. Pads and finishes the hash.
@@ -131,14 +140,14 @@ pub fn prove_final(witness: LeafWitness) -> RangeClaim {
     );
     // The midstate is zeroed rather than left free: a final claim's is never checked against a
     // right sibling, so anything it carried would be the prover's to choose.
-    claim(witness, sealed, true, [0; 8], pack_digest(digest))
+    claim(witness, sealed, KIND_FINAL, [0; 8], pack_digest(digest))
 }
 
 /// Everything a leaf publishes that does not depend on which end of the body it is.
 fn claim(
     witness: LeafWitness,
     sealed: [u8; LEAF_WINDOW],
-    is_final: bool,
+    kind: u32,
     sha_state_out: [u32; 8],
     body_digest: [Field; 2],
 ) -> RangeClaim {
@@ -171,14 +180,18 @@ fn claim(
         byte_len: witness.byte_len,
         sha_state_in: witness.sha_state_in,
         sha_state_out,
-        is_final,
+        kind,
         body_digest,
         head_commit: head_commit(sealed),
         fwd_halo_commit: fwd_halo_commit(sealed, witness.byte_len),
         tail_commit: tail_commit(sealed, witness.byte_len),
         back_halo_commit: back_halo_commit(sealed),
         cand_chain_in: witness.cand_chain_in,
-        cand_chain_out: invoice_claim::candidate::replay(witness.cand_chain_in, records, cand_count),
+        cand_chain_out: invoice_claim::candidate::replay(
+            witness.cand_chain_in,
+            records,
+            cand_count,
+        ),
         cand_count,
         max_minor: max,
         ref_state_in: witness.ref_state_in,
@@ -215,45 +228,4 @@ fn chunk_of(window: [u8; LEAF_WINDOW]) -> [u8; CHUNK_BYTES] {
         chunk[i] = window[HALO_BACK + i];
     }
     chunk
-}
-
-/// `H(body[start .. start + HALO_FWD))` — what a left neighbour must have read as its forward halo.
-///
-/// Reaches into this chunk's own forward halo when the chunk is shorter than `HALO_FWD`. That is
-/// correct: the bytes there are still the body's.
-fn head_commit(window: [u8; LEAF_WINDOW]) -> Field {
-    let mut head: [u8; HALO_FWD] = [0; HALO_FWD];
-    for i in 0..HALO_FWD {
-        head[i] = window[HALO_BACK + i];
-    }
-    halo_commit(head)
-}
-
-fn back_halo_commit(window: [u8; LEAF_WINDOW]) -> Field {
-    let mut halo: [u8; HALO_BACK] = [0; HALO_BACK];
-    for i in 0..HALO_BACK {
-        halo[i] = window[i];
-    }
-    halo_commit(halo)
-}
-
-fn fwd_halo_commit(window: [u8; LEAF_WINDOW], byte_len: u32) -> Field {
-    let mut halo: [u8; HALO_FWD] = [0; HALO_FWD];
-    for i in 0..HALO_FWD {
-        halo[i] = window[HALO_BACK + byte_len + i];
-    }
-    halo_commit(halo)
-}
-
-/// `H(body[end - HALO_BACK .. end))` — what a right neighbour must have read as its back halo.
-///
-/// Reaches into this chunk's own back halo when the chunk is shorter than `HALO_BACK`, for the same
-/// reason `head_commit` reaches forward. Window index `byte_len + i` is body offset
-/// `start + byte_len - HALO_BACK + i`.
-fn tail_commit(window: [u8; LEAF_WINDOW], byte_len: u32) -> Field {
-    let mut tail: [u8; HALO_BACK] = [0; HALO_BACK];
-    for i in 0..HALO_BACK {
-        tail[i] = window[byte_len + i];
-    }
-    halo_commit(tail)
 }

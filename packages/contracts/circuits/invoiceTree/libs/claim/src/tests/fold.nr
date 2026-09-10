@@ -4,7 +4,15 @@
 //! the binding between a claim and the proof of it — that is `verify_leaf`'s job and only shows up
 //! at proving time.
 
-use crate::{boundary::{zero_back_halo, zero_fwd_halo}, candidate::CAND_CHAIN_SEED, fold, RangeClaim, refscan::REF_STATE_START, SHA256_IV};
+use crate::{
+    boundary::{zero_back_halo, zero_fwd_halo},
+    candidate::CAND_CHAIN_SEED,
+    fold,
+    KIND_FINAL,
+    RangeClaim,
+    refscan::REF_STATE_START,
+    SHA256_IV,
+};
 use crate::tests::{behind, chunk};
 use invoice_destination::{DEST_NONE, DestState};
 
@@ -46,14 +54,14 @@ fn a_joined_claim_joins_again() {
     let inner = fold(left, right);
 
     let mut third = behind(inner, chunk(2, 8192, 1024));
-    third.is_final = true;
+    third.kind = KIND_FINAL;
     third.sha_state_out = [0; 8];
     third.body_digest = [7, 8];
 
     let whole = fold(inner, third);
     assert(whole.chunk_count == 3);
     assert(whole.byte_len == 9216);
-    assert(whole.is_final);
+    assert(whole.kind == KIND_FINAL);
     assert(whole.body_digest == [7, 8]);
 }
 
@@ -98,7 +106,7 @@ fn fold_rejects_an_empty_left() {
 #[test(should_fail_with = "a left range cannot be the final one")]
 fn fold_rejects_a_final_left_operand() {
     let (mut left, right) = adjacent_pair();
-    left.is_final = true;
+    left.kind = KIND_FINAL;
     let _ = fold(left, right);
 }
 

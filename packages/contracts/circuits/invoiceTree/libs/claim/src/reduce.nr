@@ -21,9 +21,9 @@
 //!
 //! Identical to the tree's, with the joins in a line instead of a tree:
 //!
-//!   - `assert_admitted` binds the two keys to the hashes the escrow's registry admitted, and
-//!     `verify_leaf` binds each claim to a proof of it, made by whichever of the two the claim's own
-//!     `is_final` names;
+//!   - `assert_admitted` binds every leaf key to the hash the escrow's registry admitted, and
+//!     `verify_leaf` binds each claim to a proof of it, made by whichever circuit the claim's own
+//!     `kind` names;
 //!   - `fold` joins slot `i` to slot `i + 1` under the adjacency, hash-chain, halo, candidate,
 //!     reference and destination rules;
 //!   - `assert_root_shape` closes the two ends no join can reach.

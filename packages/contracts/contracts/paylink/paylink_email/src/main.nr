@@ -31,8 +31,12 @@ pub contract PaylinkEmail {
     global INVOICE_PROOF_MAX_AGE: u64 = 86400;
 
     // Body chunks one deposit can carry. Every slot costs a recursive verification whether the
-    // invoice fills it or not, so this is a ceiling on the body: MAX_INVOICE_LEAVES *
-    // invoice_claim::CHUNK_BYTES bytes of signed body.
+    // invoice fills it or not, and what bounds the count is ClientIVC's structured trace rather than
+    // any gate wall — see TOPOLOGY.md in the mail extension.
+    //
+    // A ceiling on the body, and which one depends on what the chunks are: 11 *
+    // invoice_claim::CHUNK_BYTES if every chunk is swept, and 10 * invoice_claim::B64_CHUNK_BYTES
+    // plus one swept chunk when the body is mostly a base64 attachment, which a real invoice is.
     global MAX_INVOICE_LEAVES: u32 = 11;
 
     use std::verify_proof_with_type;
@@ -42,7 +46,8 @@ pub contract PaylinkEmail {
     use paylink_note::{
         assert_invoice_funding, assert_tier_admits, consume_invoice, execute_claim,
         execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
-        ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_FINAL, TIER_EMAIL, TIER_INVOICE, transfer,
+        ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_B64, ROLE_INVOICE_FINAL, TIER_EMAIL,
+        TIER_INVOICE, transfer,
     };
     use invoice_claim::{CLAIM_FIELDS, recursion::{LEAF_PROOF_SIZE, LeafKeys, VKEY_SIZE as LEAF_VKEY_SIZE}};
     use invoice_escrow::{CANDIDATE_LIST_FIELDS, dkim_seam::DKIM_WITNESS_FIELDS, prove_invoice};
@@ -116,8 +121,9 @@ pub contract PaylinkEmail {
     /// whether or not it is counted, so the spare ones repeat a leaf the caller already has.
     ///
     /// What this enforces: the invoice was signed by a domain organizationally aligned with its
-    /// From address, the leaves were made by the two circuits TIER_INVOICE admits at ROLE_INVOICE
-    /// and ROLE_INVOICE_FINAL, their ranges partition the signed body and their hash chain closes
+    /// From address, the leaves were made by the three circuits TIER_INVOICE admits at ROLE_INVOICE,
+    /// ROLE_INVOICE_FINAL and ROLE_INVOICE_B64, their ranges partition the signed body and their
+    /// hash chain closes
     /// on the signature's own `bh=`, the escrow holds exactly the invoiced total in the settlement
     /// token's base units, the signature had not expired within `INVOICE_PROOF_MAX_AGE` of the L2
     /// head, and the invoice has not already funded an escrow.
@@ -143,6 +149,8 @@ pub contract PaylinkEmail {
         leaf_vkey_hash: Field,
         final_leaf_vkey: [Field; LEAF_VKEY_SIZE],
         final_leaf_vkey_hash: Field,
+        base64_vkey: [Field; LEAF_VKEY_SIZE],
+        base64_vkey_hash: Field,
         leaf_claims: [[Field; CLAIM_FIELDS]; MAX_INVOICE_LEAVES],
         leaf_proofs: [[Field; LEAF_PROOF_SIZE]; MAX_INVOICE_LEAVES],
         leaf_count: u32,
@@ -164,14 +172,16 @@ pub contract PaylinkEmail {
                 interior_hash: leaf_vkey_hash,
                 final_leaf: final_leaf_vkey,
                 final_leaf_hash: final_leaf_vkey_hash,
+                base64: base64_vkey,
+                base64_hash: base64_vkey_hash,
             },
             dkim,
             candidates,
             now,
         );
 
-        // Both keys are held to the registry, so rotating a leaf circuit is a registry write rather
-        // than a redeploy of every counterfactual escrow.
+        // Every leaf key is held to the registry, so rotating a leaf circuit is a registry write
+        // rather than a redeploy of every counterfactual escrow.
         assert_invoice_funding(
             proof_registry,
             TIER_INVOICE,
@@ -187,6 +197,13 @@ pub contract PaylinkEmail {
             TIER_INVOICE,
             ROLE_INVOICE_FINAL,
             final_leaf_vkey_hash,
+            self.context,
+        );
+        assert_tier_admits(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE_B64,
+            base64_vkey_hash,
             self.context,
         );
         consume_invoice(proof_registry, invoice.nullifier, self.context);
