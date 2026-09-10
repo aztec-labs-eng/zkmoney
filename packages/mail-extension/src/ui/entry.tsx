@@ -2,8 +2,8 @@
  * Popup entry.
  *
  * The extension works in the Gmail page, not here: it puts a card on the message you are reading
- * and a Pay button on invoice rows. So the popup is a status panel, not a second surface. It
- * answers one question — can the extension read this tab — and names what is wrong when it cannot.
+ * and a Pay button on invoice rows. So the popup is a status panel, not a second surface. It says
+ * whether the extension can read this tab, what the prover is doing, and what was read.
  *
  * A dev build still renders the digest over fixtures, because that screen has to be workable
  * somewhere and Gmail is not it.
@@ -40,15 +40,14 @@ function Preview() {
   )
 }
 
-/** Each named failure gets its own sentence. "It did not work" is not a status. */
+/** Each named failure gets its own line. "It did not work" is not a status. */
 const EXPLAIN: Record<string, string> = {
-  "no-gmail-tab": "Open Gmail in a tab and reopen this.",
-  "unexpected-account-path": "Open Gmail on a mailbox, not on a settings or compose screen.",
-  "no-inbox-key": "Gmail's page has changed shape and the extension cannot read it any more.",
-  "not-a-raw-message":
-    "Gmail answered with something that is not an email. The session may have expired.",
-  "http-error": "Gmail refused the request. Try reloading the Gmail tab.",
-  "content-script-unreachable": "Reload the Gmail tab so the extension can attach to it.",
+  "no-gmail-tab": "Open Gmail in a tab, then reopen this.",
+  "unexpected-account-path": "Open a mailbox in Gmail, not settings or compose.",
+  "no-inbox-key": "Gmail's page has changed and cannot be read.",
+  "not-a-raw-message": "Gmail's session may have expired. Reload the tab.",
+  "http-error": "Gmail refused the request. Reload the tab.",
+  "content-script-unreachable": "Reload the Gmail tab.",
 }
 
 /**
@@ -66,8 +65,6 @@ function Journal({
   onReload: () => void
   onClear: () => void
 }) {
-  if (entries.length === 0) return <p className="mx-empty">No invoices read yet.</p>
-
   const download = () => {
     const blob = new Blob([JSON.stringify(entries, null, 2)], { type: "application/json" })
     const url = URL.createObjectURL(blob)
@@ -79,35 +76,46 @@ function Journal({
   }
 
   return (
-    <>
-      <div className="mx-journal__actions">
-        <button type="button" onClick={download}>
-          Download {entries.length} read{entries.length === 1 ? "" : "s"}
-        </button>
-        <button
-          type="button"
-          onClick={() => void navigator.clipboard.writeText(JSON.stringify(entries, null, 2))}
-        >
-          Copy
-        </button>
-        <button type="button" onClick={onReload}>
-          Refresh
-        </button>
-        <button type="button" onClick={onClear}>
-          Clear
-        </button>
+    <section className="mx-section" aria-labelledby="read">
+      <div className="mx-section__head">
+        <h2 className="mx-section__title" id="read">
+          Read
+        </h2>
+        {entries.length > 0 ? (
+          <div className="mx-journal__actions">
+            <button type="button" onClick={download}>
+              Download
+            </button>
+            <button
+              type="button"
+              onClick={() => void navigator.clipboard.writeText(JSON.stringify(entries, null, 2))}
+            >
+              Copy
+            </button>
+            <button type="button" onClick={onReload}>
+              Refresh
+            </button>
+            <button type="button" onClick={onClear}>
+              Clear
+            </button>
+          </div>
+        ) : null}
       </div>
-      {entries.map((entry) => (
-        <details key={`${entry.id}-${entry.at}`} className="mx-journal">
-          <summary>
-            {entry.amount ? `${entry.amount.currency} ${entry.amount.value}` : entry.outcome}
-            {" \u00b7 "}
-            {entry.payee?.name ?? entry.payeeDomain ?? entry.id}
-          </summary>
-          <pre className="mx-journal__log">{[...entry.log, ...entry.parse].join("\n")}</pre>
-        </details>
-      ))}
-    </>
+      {entries.length === 0 ? (
+        <p className="mx-empty">Open an invoice in Gmail to check it.</p>
+      ) : (
+        entries.map((entry) => (
+          <details key={`${entry.id}-${entry.at}`} className="mx-journal">
+            <summary>
+              {entry.amount ? `${entry.amount.currency} ${entry.amount.value}` : entry.outcome}
+              {" · "}
+              {entry.payee?.name ?? entry.payeeDomain ?? entry.id}
+            </summary>
+            <pre className="mx-journal__log">{[...entry.log, ...entry.parse].join("\n")}</pre>
+          </details>
+        ))
+      )}
+    </section>
   )
 }
 
@@ -125,14 +133,14 @@ function Proving({ jobs, entries }: { jobs: ProofJob[]; entries: JournalEntry[] 
 
   return (
     <section className="mx-section" aria-labelledby="proving">
-      <h2 className="mx-section__title" id="proving">
-        Proving
-      </h2>
-      <p className="mx-section__lead">
-        {running === 0
-          ? "All done, in this browser. Nothing left it."
-          : `${running} of ${jobs.length} running. They finish with this shut.`}
-      </p>
+      <div className="mx-section__head">
+        <h2 className="mx-section__title" id="proving">
+          Proving
+        </h2>
+        <span className="mx-section__meta">
+          {running === 0 ? "Done" : `${running} of ${jobs.length} running`}
+        </span>
+      </div>
       <ul className="mx-proofs">
         {[...jobs].reverse().map((job) => (
           <li className="mx-proof" key={job.id} data-state={job.status}>
@@ -150,7 +158,7 @@ function Proving({ jobs, entries }: { jobs: ProofJob[]; entries: JournalEntry[] 
 function label(entry: JournalEntry | undefined, job: ProofJob): string {
   const amount = entry?.amount ? `${entry.amount.currency} ${entry.amount.value}` : null
   const who = entry?.payee?.name ?? entry?.payeeDomain ?? job.id
-  return [who, amount].filter(Boolean).join(" \u00b7 ")
+  return [who, amount].filter(Boolean).join(" · ")
 }
 
 function Status() {
@@ -183,9 +191,6 @@ function Status() {
       <header className="mx-header">
         <p className="mx-header__brand">zk.money</p>
         <h1 className="mx-header__title">Invoices</h1>
-        <p className="mx-header__sub">
-          Open an invoice in Gmail. The card checks the signature and starts the proof.
-        </p>
       </header>
 
       <div className="mx-sections">
@@ -198,24 +203,18 @@ function Status() {
         )}
 
         {status?.ready && (
-          <p className="mx-line mx-line--ok">
-            Reading {status.messages === 1 ? "1 message" : `${status.messages} messages`} in the
-            open tab. No scan, no OAuth.
+          <p className="mx-line">
+            Gmail tab open, {status.messages === 1 ? "1 message" : `${status.messages} messages`}.
           </p>
         )}
 
         <Proving jobs={jobs} entries={entries} />
 
-        <section className="mx-section" aria-labelledby="read">
-          <h2 className="mx-section__title" id="read">
-            Read this session
-          </h2>
-          <Journal
-            entries={entries}
-            onReload={loadJournal}
-            onClear={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
-          />
-        </section>
+        <Journal
+          entries={entries}
+          onReload={loadJournal}
+          onClear={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
+        />
       </div>
     </div>
   )

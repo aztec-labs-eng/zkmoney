@@ -5,465 +5,50 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>Pay invoice</title>
-    <style>
-      /* The web design system's own surface, token for token:
-         packages/design-system/src/styles/styles.css is the source of truth and the values below
-         are mirrored from it. The system is dark-only, so this page is dark rather than carrying an
-         invented light theme beside it.
-
-         One column, read top to bottom: the money, what the browser read, what a circuit proved.
-         Spacing and weight hold the three apart; nothing is boxed. Green means one thing here, a
-         proof that has finished. */
-      @font-face {
-        font-family: "Sen";
-        src: url("/fonts/Sen-VariableFont.ttf") format("truetype-variations");
-        font-weight: 400 800;
-        font-style: normal;
-        font-display: swap;
-      }
-
-      :root {
-        color-scheme: dark;
-
-        --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);
-        --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%);
-
-        --surface-dark: #070707;
-        --surface-card: rgba(255, 255, 255, 0.05);
-        --surface-faint: rgba(255, 255, 255, 0.03);
-
-        --text-primary: #fdfdfd;
-        --text-secondary: #bfc2d7;
-
-        --accent-green: #56e79d;
-        --accent-gold: #eed04e;
-        --accent-pink: #fe708b;
-
-        --font: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      }
-
-      /* `dl` and the lists below set their own display, which outranks the UA rule for `hidden`. */
-      [hidden] {
-        display: none !important;
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        margin: 0;
-        min-height: 100vh;
-        background: var(--surface-dark);
-        color: var(--text-primary);
-        font-family: var(--font);
-        font-size: 14px;
-        line-height: 1.5;
-        -webkit-font-smoothing: antialiased;
-      }
-
-      /* The system's own backgroundGradient, held to the top of the page so the money sits in it
-         and everything below it settles onto flat black. */
-      body::before {
-        content: "";
-        position: absolute;
-        inset: 0 0 auto;
-        height: 24rem;
-        background: linear-gradient(
-          to top,
-          #070707 0%,
-          #070707 40%,
-          #0d0b17 62%,
-          #1a1046 82%,
-          #2e1865 100%
-        );
-        opacity: 0.75;
-        pointer-events: none;
-      }
-
-      main {
-        position: relative;
-        max-width: 32rem;
-        margin: 0 auto;
-        padding: 2.5rem 1.5rem 5rem;
-      }
-
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin: 0 0 3rem;
-        color: var(--text-secondary);
-        font-size: 13px;
-        font-weight: 500;
-      }
-      .brand::before {
-        content: "";
-        width: 1.25rem;
-        height: 1.25rem;
-        border-radius: 9999px;
-        background: var(--gradient-brand);
-      }
-
-      /* The money. One thing on this page is allowed to be large and it is the figure being paid. */
-      .hero {
-        margin: 0 0 3rem;
-      }
-      h1 {
-        margin: 0;
-        background-image: var(--gradient-title);
-        background-clip: text;
-        -webkit-background-clip: text;
-        color: transparent;
-        font-size: 44px;
-        font-weight: 600;
-        line-height: 1.1;
-        letter-spacing: -0.02em;
-        font-variant-numeric: tabular-nums;
-      }
-      .sub {
-        margin: 0.6rem 0 0;
-        color: var(--text-secondary);
-        font-size: 14px;
-      }
-      /* A refusal is the one thing the lead line says in colour. */
-      body[data-state="failed"] .sub {
-        color: var(--accent-pink);
-      }
-
-      /* Sections. Above is what the browser read; below is what a circuit published. */
-      .part {
-        margin-top: 3rem;
-      }
-      .part-head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 1rem;
-        margin: 0 0 0.5rem;
-      }
-      .part-title {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-      /* Whether the section is proved, in a word. Green only once a proof has finished. */
-      .stamp {
-        flex: none;
-        color: var(--text-secondary);
-        font-size: 12px;
-        font-weight: 500;
-      }
-      .stamp--proved {
-        color: var(--accent-green);
-        font-weight: 600;
-      }
-
-      dl {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: 0;
-        margin: 0;
-        padding: 0;
-      }
-      dt,
-      dd {
-        padding: 0.45rem 0;
-      }
-      dt {
-        padding-right: 1.5rem;
-        color: var(--text-secondary);
-        font-size: 13px;
-      }
-      dd {
-        margin: 0;
-        font-weight: 500;
-        font-variant-numeric: tabular-nums;
-        text-align: right;
-        overflow-wrap: anywhere;
-      }
-
-      /* The sweep's own set, as one more row: every figure it found, the picked one in weight, so
-         the reader can see the rivals the total was chosen over. */
-      .figures {
-        display: grid;
-        grid-template-columns: auto 1fr;
-      }
-      .figures-label {
-        margin: 0;
-        padding: 0.45rem 1.5rem 0.45rem 0;
-        color: var(--text-secondary);
-        font-size: 13px;
-        white-space: nowrap;
-      }
-      .chips {
-        padding: 0.45rem 0;
-        text-align: right;
-        font-variant-numeric: tabular-nums;
-      }
-      .chip {
-        color: var(--text-secondary);
-        font-size: 13px;
-        font-weight: 500;
-        white-space: nowrap;
-      }
-      .chip + .chip::before {
-        content: "\00b7";
-        margin: 0 0.45rem;
-        color: var(--text-secondary);
-        font-weight: 400;
-      }
-      .chip--picked {
-        color: var(--text-primary);
-        font-weight: 600;
-      }
-
-      button {
-        display: block;
-        width: 100%;
-        margin: 0;
-        padding: 0 1.25rem;
-        height: 46px;
-        border: 0;
-        border-radius: 9999px;
-        background: var(--surface-card);
-        color: var(--text-primary);
-        font-family: var(--font);
-        font-size: 15px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
-      }
-      button:active:not([disabled]) {
-        transform: scale(0.97);
-        opacity: 0.7;
-      }
-      button[disabled] {
-        color: rgba(255, 255, 255, 0.4);
-        cursor: default;
-      }
-      /* One gradient on the page, on the press it exists for. The proof steps are quiet. */
-      #pay-service {
-        height: 52px;
-        background: var(--gradient-brand);
-        color: #fff;
-        font-size: 16px;
-      }
-      #pay-service[disabled] {
-        background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
-          #1a1a1a;
-        color: rgba(255, 255, 255, 0.5);
-      }
-      .part--proof > button {
-        margin-top: 1.25rem;
-      }
-
-      .status {
-        margin: 0.6rem 0 0;
-        color: var(--text-secondary);
-        font-size: 13px;
-        font-variant-numeric: tabular-nums;
-      }
-      .status:empty {
-        display: none;
-      }
-
-      .row-label {
-        margin: 1.5rem 0 0.1rem;
-        color: var(--text-secondary);
-        font-size: 13px;
-        font-weight: 500;
-      }
-
-      .link {
-        display: flex;
-        gap: 0.6rem;
-        align-items: center;
-        margin-top: 0.75rem;
-      }
-      .link code {
-        flex: 1;
-        min-width: 0;
-        padding: 0.5rem 0.65rem;
-        border-radius: 8px;
-        overflow-wrap: anywhere;
-        font-size: 12px;
-      }
-      .link button {
-        flex: none;
-        width: auto;
-        height: auto;
-        margin: 0;
-        padding: 0.4rem 0.9rem;
-        font-size: 12px;
-      }
-
-      /* A caveat about what this build's own signature is worth, not a refusal: gold, in the margin. */
-      .standin {
-        margin-top: 1.5rem;
-        padding-left: 0.9rem;
-        border-left: 2px solid var(--accent-gold);
-      }
-      .standin h2 {
-        margin: 0 0 0.35rem;
-        color: var(--accent-gold);
-        font-size: 14px;
-        font-weight: 600;
-      }
-      .standin p {
-        margin: 0 0 0.4rem;
-        color: var(--text-secondary);
-        font-size: 13px;
-      }
-      .standin p:last-child {
-        margin-bottom: 0;
-      }
-
-      .todo {
-        margin-top: 2.5rem;
-      }
-      .todo summary {
-        color: var(--text-secondary);
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        cursor: pointer;
-      }
-      .todo ul {
-        margin: 0.75rem 0 0;
-        padding: 0;
-        list-style: none;
-      }
-      .todo li {
-        position: relative;
-        padding: 0.4rem 0 0.4rem 1.2rem;
-        color: var(--text-secondary);
-        font-size: 13px;
-      }
-      /* A filled marker is a fact a finished proof established; a hollow one is read, or not made. */
-      .todo li::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 0.85rem;
-        width: 0.4rem;
-        height: 0.4rem;
-        border-radius: 9999px;
-        background: var(--accent-green);
-      }
-      .todo li.not::before {
-        background: none;
-        box-shadow: inset 0 0 0 1px var(--text-secondary);
-      }
-      .todo li strong {
-        display: block;
-        color: var(--text-primary);
-        font-weight: 600;
-      }
-
-      code {
-        padding: 0.1em 0.35em;
-        border-radius: 4px;
-        background: var(--surface-faint);
-        font-size: 0.9em;
-      }
-
-      @media (max-width: 30rem) {
-        main {
-          padding: 2rem 1rem 4rem;
-        }
-        h1 {
-          font-size: 34px;
-        }
-        dl,
-        .figures {
-          grid-template-columns: 1fr;
-        }
-        dt,
-        .figures-label {
-          padding: 0.6rem 0 0;
-          white-space: normal;
-        }
-        dd,
-        .chips {
-          padding: 0.1rem 0 0.5rem;
-          text-align: left;
-        }
-      }
-    </style>
   </head>
   <body>
     <main>
-      <p class="brand">Invoices by zk.money</p>
+      <p class="brand">zk.money</p>
 
-      <div class="hero">
+      <header class="hero">
         <h1 id="title">Loading…</h1>
         <p class="sub" id="sub"></p>
+      </header>
+
+      <dl id="rows" hidden></dl>
+      <div class="figures" id="figures" hidden>
+        <p class="figures-label" id="figures-label">Figures found</p>
+        <div class="chips" id="figure-chips"></div>
       </div>
 
-      <section class="part">
-        <div class="part-head">
-          <p class="part-title">Read from the invoice</p>
-          <span class="stamp stamp--read">Not proved</span>
-        </div>
-        <dl id="rows" hidden></dl>
-        <div class="figures" id="figures" hidden>
-          <p class="figures-label" id="figures-label">Figures found</p>
-          <div class="chips" id="figure-chips"></div>
-        </div>
-      </section>
+      <button id="pay-service" type="button" hidden>Pay this invoice</button>
 
-      <section class="part part--proof">
-        <div class="part-head">
-          <p class="part-title">Proved in this browser</p>
-          <span class="stamp stamp--read" id="proof-stamp">Not yet</span>
-        </div>
-
-        <button id="prove" type="button" hidden>Prove this invoice</button>
-        <p class="status" id="prove-status"></p>
-        <p class="row-label" id="prove-label" hidden>What the invoice proof published</p>
-        <dl id="prove-rows" hidden></dl>
-
-        <div class="standin" id="standin" hidden>
-          <h2>This delivery is signed here, not by Bridge</h2>
-          <p>
-            No payment provider is configured in this build. The page mints an RSA key, signs a
-            transfer event of the shape Bridge delivers, and proves over that.
-          </p>
-          <p>
-            The key is this browser's, so <code>bridge_key_hash</code> is this browser's. A registry
-            that admits Bridge's key would refuse this proof.
-          </p>
-          <p>
-            What it shows is the mechanism. The deposit address and the reference are read out of
-            bytes a signature covers, and the reference is held against the commitment to this
-            account.
-          </p>
-        </div>
-
-        <button id="payout" type="button" hidden>Prove the payout</button>
-        <p class="status" id="payout-status"></p>
-        <p class="row-label" id="payout-label" hidden>What the payout proof published</p>
-        <dl id="payout-rows" hidden></dl>
-
-        <button id="pay-service" type="button" hidden>Pay this invoice</button>
+      <section class="run">
         <p class="status" id="pay-service-status"></p>
-        <p class="row-label" id="pay-service-label" hidden>What the service did</p>
-        <dl id="pay-service-rows" hidden></dl>
+        <p class="status" id="prove-status"></p>
+        <p class="status" id="payout-status"></p>
+        <div class="standin" id="standin" hidden>
+          <h2>Signed here, not by Bridge</h2>
+          <p>No provider in this build, so the page signs the delivery with its own key.</p>
+        </div>
         <div class="link" id="pay-service-link" hidden>
           <code id="pay-service-url"></code>
           <button id="pay-service-copy" type="button">Copy</button>
         </div>
-
-        <details class="todo">
-          <summary>What the proof covers</summary>
-          <ul id="covers"></ul>
-        </details>
       </section>
+
+      <details class="todo">
+        <summary>
+          Details <span class="stamp stamp--read" id="proof-stamp">Not proved</span>
+        </summary>
+        <p class="row-label" id="prove-label" hidden>Invoice proof</p>
+        <dl id="prove-rows" hidden></dl>
+        <p class="row-label" id="payout-label" hidden>Payout proof</p>
+        <dl id="payout-rows" hidden></dl>
+        <p class="row-label" id="pay-service-label" hidden>Payment</p>
+        <dl id="pay-service-rows" hidden></dl>
+        <ul id="covers"></ul>
+      </details>
     </main>
 
     <script type="module" src="../src/ui/pay.ts"></script>

@@ -68,9 +68,7 @@ export function InvoiceCard({
 
         <div className="mx-card__badges">
           <VerificationBadge result={row.verification} />
-          {guessed ? (
-            <span className="mx-badge mx-badge--unknown">Read from the email text</span>
-          ) : null}
+          {guessed ? <span className="mx-badge mx-badge--unknown">Read from text</span> : null}
         </div>
         <VerificationNote result={row.verification} />
 
@@ -117,7 +115,7 @@ function FirstTimeConfirm({
 }) {
   return (
     <div className={cx("mx-confirm", confirmed && "mx-confirm--done")}>
-      <p className="mx-confirm__title">You have not paid this payee before</p>
+      <p className="mx-confirm__title">First payment</p>
       <label className="mx-confirm__check">
         <input
           type="checkbox"
@@ -125,11 +123,9 @@ function FirstTimeConfirm({
           disabled={disabled || !selected}
           onChange={(e) => onToggleConfirm(row.id, e.currentTarget.checked)}
         />
-        <span>
-          I checked {row.reference} and the bank details against {row.payeeDomain}
-        </span>
+        <span>I checked the bank details against {row.payeeDomain}</span>
       </label>
-      {!selected ? <p className="mx-confirm__hint">Select this invoice to confirm it.</p> : null}
+      {!selected ? <p className="mx-confirm__hint">Select the invoice first.</p> : null}
     </div>
   )
 }

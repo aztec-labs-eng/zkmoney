@@ -1,49 +1,10 @@
-/* The popup, on the product's own surface.
-
-   Palette mirrored from packages/design-system/src/styles/styles.css, which is the source of truth.
-   The system is dark-only, so this is dark rather than carrying an invented light theme beside it.
+/* The popup.
 
    Restrained on purpose: the only things allowed to shout are the ones that carry risk, which are
    the caution badges, the new-payee section, and the debit figure. Green means one thing, a proof
    that has finished. */
 
-@font-face {
-  font-family: "Sen";
-  src: url("/fonts/Sen-VariableFont.ttf") format("truetype-variations");
-  font-weight: 400 800;
-  font-style: normal;
-  font-display: swap;
-}
-
-:root {
-  color-scheme: dark;
-
-  --mx-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);
-  --mx-bg: #070707;
-  --mx-surface: rgba(255, 255, 255, 0.05);
-  --mx-sunken: rgba(255, 255, 255, 0.03);
-  --mx-strong: rgba(255, 255, 255, 0.2);
-  --mx-border: rgba(255, 255, 255, 0.08);
-  --mx-border-strong: rgba(255, 255, 255, 0.16);
-  --mx-text: #fdfdfd;
-  --mx-muted: #bfc2d7;
-  --mx-accent: #ad33ff;
-  --mx-accent-text: #ffffff;
-  --mx-ok: #56e79d;
-  --mx-warn: #eed04e;
-  --mx-warn-bg: rgba(238, 208, 78, 0.12);
-  --mx-warn-border: rgba(238, 208, 78, 0.22);
-  --mx-danger: #fe708b;
-  --mx-danger-bg: rgba(254, 112, 139, 0.12);
-  --mx-danger-border: rgba(254, 112, 139, 0.22);
-  --mx-unknown: #7aa8c7;
-  --mx-unknown-bg: rgba(122, 168, 199, 0.12);
-  --mx-new: #ad33ff;
-  --mx-new-bg: rgba(173, 51, 255, 0.1);
-  --mx-new-border: rgba(173, 51, 255, 0.24);
-  --mx-radius: 12px;
-  --mx-font: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-}
+@import "./theme.css";
 
 .mx-digest {
   display: flex;
@@ -52,18 +13,18 @@
   box-sizing: border-box;
   margin: 0 auto;
   max-width: 720px;
-  background: var(--mx-bg);
-  color: var(--mx-text);
-  font-family: var(--mx-font);
+  background: var(--surface-dark);
+  color: var(--text-primary);
+  font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
 
 .mx-digest *:focus-visible {
-  outline: 2px solid var(--mx-accent);
+  outline: 2px solid var(--purple-400);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-4);
 }
 
 .mx-visually-hidden {
@@ -80,14 +41,14 @@
 /* Header */
 
 .mx-header {
-  padding: 18px 20px 12px;
+  padding: var(--space-16) var(--space-24) var(--space-12);
 }
 .mx-header__brand {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 10px;
-  color: var(--mx-muted);
+  gap: var(--space-8);
+  margin: 0 0 var(--space-12);
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
 }
@@ -95,34 +56,31 @@
   content: "";
   width: 18px;
   height: 18px;
-  border-radius: 9999px;
-  background: var(--mx-brand);
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
 }
 .mx-header__title {
   margin: 0;
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.2px;
+  line-height: 1.2;
 }
 .mx-header__sub {
-  margin: 3px 0 0;
-  color: var(--mx-muted);
+  margin: var(--space-4) 0 0;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 .mx-header__bulk {
-  margin-top: 12px;
-  padding: 6px 12px;
-  border: 1px solid var(--mx-border-strong);
-  border-radius: 999px;
-  background: var(--mx-surface);
-  color: var(--mx-text);
+  margin-top: var(--space-12);
+  padding: 6px var(--space-12);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  color: var(--text-primary);
   font: inherit;
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-}
-.mx-header__bulk:hover:not(:disabled) {
-  border-color: var(--mx-accent);
-  color: var(--mx-accent);
 }
 .mx-header__bulk:disabled {
   opacity: 0.5;
@@ -131,8 +89,8 @@
 
 .mx-empty {
   margin: 0;
-  padding: 8px 0 0;
-  color: var(--mx-muted);
+  padding: var(--space-8) 0 0;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -141,9 +99,9 @@
 .mx-line {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin: 0 0 16px;
-  color: var(--mx-muted);
+  gap: var(--space-8);
+  margin: 0;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 .mx-line::before {
@@ -151,25 +109,37 @@
   flex: none;
   width: 6px;
   height: 6px;
-  border-radius: 9999px;
-  background: currentColor;
+  border-radius: var(--radius-full);
+  background: var(--accent-green);
   transform: translateY(-1px);
 }
 .mx-line--warn {
-  color: var(--mx-warn);
+  color: var(--accent-gold);
+}
+.mx-line--warn::before {
+  background: currentColor;
 }
 .mx-line--danger {
-  color: var(--mx-danger);
+  color: var(--accent-pink);
+}
+.mx-line--danger::before {
+  background: currentColor;
 }
 
 /* Sections */
 
 .mx-sections {
   flex: 1;
-  padding: 0 20px 20px;
+  padding: 0 var(--space-24) var(--space-24);
 }
-.mx-section + .mx-section {
-  margin-top: 24px;
+.mx-section {
+  margin-top: var(--space-24);
+}
+.mx-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
 }
 .mx-section__title {
   margin: 0;
@@ -177,64 +147,64 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--mx-muted);
+  color: var(--text-secondary);
+}
+.mx-section__meta {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .mx-section__lead {
-  margin: 3px 0 8px;
-  color: var(--mx-muted);
+  margin: var(--space-4) 0 0;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
-/* The new-payee group is a container of its own, not a run of rows with a different border. The
-   boundary is the point: everything inside it is unproven. */
+/* The new-payee group is a container of its own: everything inside it is unproven. */
 .mx-section--new {
-  padding: 14px;
-  border: 1px solid var(--mx-new-border);
-  border-left: 3px solid var(--mx-new);
-  border-radius: var(--mx-radius);
-  background: var(--mx-new-bg);
+  padding: var(--space-12) var(--space-16);
+  border-left: 2px solid var(--purple-400);
+  border-radius: var(--radius-4);
+  background: var(--surface-faint);
 }
 .mx-section--new .mx-section__title {
-  color: var(--mx-new);
-}
-.mx-section--new .mx-section__lead {
-  color: var(--mx-text);
+  color: var(--purple-400);
 }
 
 .mx-list {
-  margin: 10px 0 0;
+  margin: var(--space-12) 0 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /* Invoice card */
 
 .mx-card {
   display: flex;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: var(--mx-radius);
-  background: var(--mx-surface);
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
 }
 .mx-card--selected {
-  box-shadow: inset 0 0 0 1px var(--mx-accent), inset 3px 0 0 var(--mx-accent);
+  box-shadow: inset 0 0 0 1px var(--purple-400);
 }
 .mx-card--caution {
-  box-shadow: inset 0 0 0 1px var(--mx-warn-border);
+  box-shadow: inset 0 0 0 1px rgba(238, 208, 78, 0.3);
 }
 .mx-card--danger {
-  background: var(--mx-danger-bg);
-  box-shadow: inset 0 0 0 1px var(--mx-danger-border);
+  background: rgba(254, 112, 139, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(254, 112, 139, 0.3);
 }
 .mx-card__pick {
   flex: none;
-  width: 17px;
-  height: 17px;
-  margin: 2px 0 0;
-  accent-color: var(--mx-accent);
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--purple-400);
   cursor: pointer;
 }
 .mx-card__body {
@@ -244,7 +214,7 @@
 .mx-card__head {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .mx-card__payee {
   flex: 1;
@@ -259,21 +229,20 @@
   font-variant-numeric: tabular-nums;
 }
 .mx-card__meta {
-  margin: 2px 0 8px;
-  color: var(--mx-muted);
+  margin: 2px 0 var(--space-8);
+  color: var(--text-secondary);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 .mx-card__ref {
   font-variant-numeric: tabular-nums;
-  color: var(--mx-text);
 }
 .mx-card__sep {
   margin: 0 6px;
 }
 .mx-card__subject {
-  margin: 8px 0 0;
-  color: var(--mx-muted);
+  margin: var(--space-8) 0 0;
+  color: var(--text-secondary);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -292,7 +261,7 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px 3px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: 12px;
   font-weight: 500;
 }
@@ -302,62 +271,57 @@
   flex: none;
 }
 .mx-badge--ok {
-  background: var(--mx-surface);
-  color: var(--mx-text);
+  background: var(--surface-card);
+  color: var(--text-primary);
 }
 .mx-badge--warn {
-  background: var(--mx-warn-bg);
-  color: var(--mx-warn);
+  background: rgba(238, 208, 78, 0.12);
+  color: var(--accent-gold);
 }
 .mx-badge--danger {
-  background: var(--mx-danger-bg);
-  color: var(--mx-danger);
+  background: rgba(254, 112, 139, 0.12);
+  color: var(--accent-pink);
 }
 .mx-badge--unknown {
-  background: var(--mx-unknown-bg);
-  color: var(--mx-unknown);
+  background: rgba(122, 168, 199, 0.12);
+  color: var(--accent-bluegrey);
 }
 
 .mx-note {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   padding-left: 9px;
   border-left: 2px solid currentColor;
   font-size: 13px;
 }
 .mx-note--warn {
-  color: var(--mx-warn);
+  color: var(--accent-gold);
 }
 .mx-note--danger {
-  color: var(--mx-danger);
+  color: var(--accent-pink);
   font-weight: 500;
 }
 .mx-note--unknown {
-  color: var(--mx-unknown);
+  color: var(--accent-bluegrey);
 }
 
 /* Per-item confirmation */
 
 .mx-confirm {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--mx-new-border);
-  border-radius: 10px;
-  background: var(--mx-new-bg);
-}
-.mx-confirm--done {
-  border-color: var(--mx-border-strong);
-  background: var(--mx-sunken);
+  margin-top: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-4);
+  background: var(--surface-faint);
 }
 .mx-confirm__title {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--mx-new);
+  color: var(--purple-400);
 }
 .mx-confirm--done .mx-confirm__title {
-  color: var(--mx-muted);
+  color: var(--text-secondary);
 }
 .mx-confirm__check {
   display: flex;
@@ -370,10 +334,7 @@
   width: 16px;
   height: 16px;
   margin: 2px 0 0;
-  accent-color: var(--mx-accent);
-}
-.mx-confirm__check input:disabled {
-  cursor: default;
+  accent-color: var(--purple-400);
 }
 .mx-confirm__check:has(input:disabled) {
   cursor: default;
@@ -381,7 +342,7 @@
 }
 .mx-confirm__hint {
   margin: 6px 0 0 25px;
-  color: var(--mx-muted);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -390,54 +351,49 @@
 .mx-pay {
   position: sticky;
   bottom: 0;
-  padding: 14px 20px 20px;
-  border-top: 1px solid var(--mx-border);
-  background: var(--mx-bg);
+  padding: var(--space-12) var(--space-24) var(--space-24);
+  border-top: 1px solid var(--border-hairline);
+  background: var(--surface-dark);
 }
 .mx-pay__idle,
 .mx-pay__quoting {
-  margin: 0 0 12px;
-  color: var(--mx-muted);
+  margin: 0 0 var(--space-12);
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 .mx-pay__count {
-  margin: 0 0 10px;
-  font-weight: 600;
+  margin: 0 0 var(--space-8);
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .mx-settle {
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--mx-sunken);
+  margin: 0 0 var(--space-12);
+  padding: 0;
 }
 .mx-settle__row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 16px;
-}
-.mx-settle__row + .mx-settle__row {
-  margin-top: 6px;
+  gap: var(--space-16);
+  padding: 6px 0;
+  border-top: 1px solid var(--border-hairline);
 }
 .mx-settle__row dt {
-  color: var(--mx-muted);
+  color: var(--text-secondary);
 }
 .mx-settle__row dd {
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* The approved figure and the debited figure carry the same weight. Shrinking either one is how a
-   user ends up surprised by their balance. */
+/* The approved figure and the debited figure carry the same weight. */
 .mx-settle__figure {
   font-size: 16px;
   font-weight: 600;
 }
 .mx-settle__qualifier {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--mx-warn-bg);
-  color: var(--mx-warn);
+  color: var(--accent-gold);
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
@@ -446,11 +402,11 @@
 .mx-settle__row--minor dt,
 .mx-settle__row--minor dd {
   font-size: 13px;
-  color: var(--mx-muted);
+  color: var(--text-secondary);
 }
 .mx-settle__note {
-  margin: 0 0 12px;
-  color: var(--mx-muted);
+  margin: 0 0 var(--space-12);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -460,9 +416,9 @@
   height: 52px;
   padding: 0;
   border: 0;
-  border-radius: 9999px;
-  background: var(--mx-brand);
-  color: var(--mx-accent-text);
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
+  color: #fff;
   font: inherit;
   font-size: 16px;
   font-weight: 600;
@@ -480,8 +436,8 @@
   cursor: default;
 }
 .mx-pay__blocked {
-  margin: 8px 0 0;
-  color: var(--mx-warn);
+  margin: var(--space-8) 0 0;
+  color: var(--accent-gold);
   font-size: 13px;
 }
 
@@ -489,11 +445,11 @@
   .mx-header,
   .mx-sections,
   .mx-pay {
-    padding-left: 14px;
-    padding-right: 14px;
+    padding-left: var(--space-16);
+    padding-right: var(--space-16);
   }
   .mx-section--new {
-    padding: 12px 10px;
+    padding: var(--space-12);
   }
 }
 
@@ -501,55 +457,53 @@
 .mx-journal__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
-  margin: 8px 0 4px;
+  gap: var(--space-12);
 }
 .mx-journal__actions button {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--mx-muted);
+  color: var(--text-secondary);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 .mx-journal__actions button:hover {
-  color: var(--mx-text);
+  color: var(--text-primary);
 }
 .mx-journal {
   padding: 6px 0;
-  color: var(--mx-text);
-  font-size: 12px;
+  font-size: 13px;
 }
 .mx-journal summary {
-  color: var(--mx-muted);
   cursor: pointer;
+  font-variant-numeric: tabular-nums;
 }
 .mx-journal summary:hover {
-  color: var(--mx-text);
+  color: var(--text-secondary);
 }
 .mx-journal__log {
   max-height: 16rem;
   margin: 6px 0 0;
-  padding: 10px;
+  padding: var(--space-12);
   overflow: auto;
-  border-radius: 8px;
-  background: var(--mx-sunken);
-  color: var(--mx-muted);
+  border-radius: var(--radius-4);
+  background: var(--surface-faint);
+  color: var(--text-secondary);
   font: 11px/1.5 ui-monospace, monospace;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-/* The proving queue. A progress list: the line moves while a proof runs, turns green when it has
-   finished, and pink when it stopped. */
+/* The proving queue. The line moves while a proof runs, turns green when it has finished, and
+   pink when it stopped. */
 .mx-proofs {
   list-style: none;
-  margin: 0;
+  margin: var(--space-12) 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-12);
 }
 .mx-proof__payee {
   display: block;
@@ -560,14 +514,14 @@
 .mx-proof__line {
   display: block;
   margin-top: 1px;
-  color: var(--mx-muted);
+  color: var(--text-secondary);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .mx-proof[data-state="done"] .mx-proof__line {
-  color: var(--mx-ok);
+  color: var(--accent-green);
 }
 .mx-proof[data-state="failed"] .mx-proof__line {
-  color: var(--mx-danger);
+  color: var(--accent-pink);
   white-space: normal;
 }

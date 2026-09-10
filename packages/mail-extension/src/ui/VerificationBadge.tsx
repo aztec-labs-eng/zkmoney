@@ -75,13 +75,13 @@ function UnknownIcon() {
 
 /** Exhaustive over the DKIM lane's outcomes: a new one there stops this compiling. */
 const UNVERIFIED_COPY: Record<UnverifiedOutcome, string> = {
-  "no-signature": "This email carried no signature.",
-  "selector-missing": "The signing key is no longer published. Common for older email.",
-  "expired": "The signature on this email has expired.",
-  "rejected-l-tag": "The signature covers only part of this email, so it was refused.",
-  "unsupported-algorithm": "The signature uses an algorithm too weak to rely on.",
+  "no-signature": "No signature.",
+  "selector-missing": "The signing key is gone. Common for older email.",
+  "expired": "The signature has expired.",
+  "rejected-l-tag": "The signature covers only part of the email.",
+  "unsupported-algorithm": "The signature algorithm is too weak.",
   "malformed": "The signature could not be read.",
-  "dns-error": "Could not reach DNS to check the signature.",
+  "dns-error": "DNS could not be reached.",
 }
 
 type Face = { tone: Tone; label: string; icon: ReactNode; note: string | null }
@@ -101,7 +101,7 @@ function face(result: VerificationResult): Face {
         tone: "warn",
         label: `Signed by ${signingDomain}`,
         icon: <UnalignedIcon />,
-        note: `Signed by ${signingDomain}, not ${payeeDomain}. Proves the sender, not the payee.`,
+        note: `Not ${payeeDomain}'s own signature.`,
       }
     }
     case "tampered":
@@ -109,7 +109,7 @@ function face(result: VerificationResult): Face {
         tone: "danger",
         label: "Altered after signing",
         icon: <UnalignedIcon />,
-        note: "The signed content does not match this email. Treat it as forged.",
+        note: "Treat it as forged.",
       }
     case "unverified":
       return {
