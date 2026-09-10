@@ -59,6 +59,7 @@ import {
   hasCustody,
   runDetectionTick,
 } from "./webRegistration"
+import { registrationBroadcastSeen } from "./registrationResume"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -846,6 +847,9 @@ export function OnboardingScreen({
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     setBusyStage("checking")
     const deps = await buildWebDetectionDeps(config, {
+      ...(obsidionWallet
+        ? { broadcastSeen: (r) => registrationBroadcastSeen(r, config, obsidionWallet) }
+        : {}),
       getSignDeps: async () => {
         if (!keysRef.current) return null
         const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)

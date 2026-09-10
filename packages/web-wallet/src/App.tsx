@@ -16,6 +16,7 @@ import {
   ScreeningProvider,
   createOxideTeeSignerSource,
   passThroughScreener,
+  useAztecContext,
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
@@ -29,7 +30,12 @@ import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
-import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
+import {
+  buildWebDetectionDeps,
+  runBootDetection,
+  startDetectionLoop,
+} from "./features/onboarding/webRegistration"
+import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/registrationRail"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -137,12 +143,26 @@ function createAppServices() {
  * identity is retracted if the name was lost and settled once the Registry confirms; the tag
  * presentation gate stays in claiming-in-progress until this first tick settles. The detection
  * loop then keeps polling while a record is open, so an in-session claim settles without a reload.
+ * Once the wallet is up, the loop also carries the unlocked session's sign deps, so a broadcast
+ * that never mined is re-sent in the background instead of waiting on a user gesture.
  */
 function RegistrationDetectionMount() {
+  const { obsidionWallet } = useAztecContext()
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
-    return startDetectionLoop(getConfig())
   }, [])
+  useEffect(() => {
+    const config = getConfig()
+    return startDetectionLoop(
+      config,
+      obsidionWallet
+        ? {
+            buildDeps: () =>
+              buildWebDetectionDeps(config, walletResumeExtras(config, obsidionWallet)),
+          }
+        : {},
+    )
+  }, [obsidionWallet])
   return null
 }
 
