@@ -1,4 +1,4 @@
-name: Deploy New Campaign
+name: Deploy Launch Campaign (AWS)
 
 # One-button campaign deploy, the dispatch counterpart to the two CD workflows: each layer —
 # infra, backend, frontend — is a tick-what-you-ship input, all on by default, and each is the

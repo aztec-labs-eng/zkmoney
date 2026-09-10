@@ -1,4 +1,4 @@
-name: Campaign — Backend
+name: Helper — Launch Campaign Backend
 
 # The campaign's Lambda code deploy and its post-deploy migration, as one reusable job. Callers:
 # deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).

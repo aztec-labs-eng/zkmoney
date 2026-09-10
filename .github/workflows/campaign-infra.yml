@@ -1,4 +1,4 @@
-name: Campaign — Infra
+name: Helper — Launch Campaign Infra
 
 # The campaign's terraform apply, as one reusable job. Callers: deploy-launch-campaign-infra.yml
 # (CD, on a push to next) and deploy-new-campaign.yml (dispatch). Not triggered directly, so the
