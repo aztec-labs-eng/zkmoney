@@ -72,14 +72,11 @@ npm test                                      # headless smoke test (server/prox
 npm run dist:mac|dist:win|dist:linux          # installers (signing: see Security notes)
 ```
 
-`scripts/build-web.sh` builds the wallet, validates its page hostname and RP, writes both to `build-meta.json`, and composes `config/default.json` from that metadata. Hosted builds replace the sandbox proxies with `/svc/predicate` pointing to the matching public wallet CDN. Production releases also take the environment's Predicate configuration, as the hosted wallet does. The default environment and hostname are local; a hosted build sets both explicitly.
+`scripts/build-web.sh` builds the wallet, validates its page hostname and RP, writes both to `build-meta.json`, and composes `config/generated.json` from that metadata and the committed `config/default.json`. Each build reads the committed defaults; local proxy customizations belong in that file. Hosted builds replace the sandbox proxies with `/svc/predicate` pointing to the matching public wallet CDN. Production releases also take the environment's Predicate configuration, as the hosted wallet does. The default environment and hostname are local; a hosted build sets both explicitly.
 
 ## Configuration
 
-`config/default.json` — `hostname` (the page host; changing it regenerates the TLS certificate), `passkeyRpId` (the RP recorded by the bundle), `startPath`, `windowMode` (`app` = chromeless
-window), `proxies` (path prefix → target origin), `spaFallback`, `contentSecurityPolicy` (default
-`null` — production ships no CSP, and a strict one bricks wasm proving), `includeTestTypeFlag`,
-`certificateDays`.
+The launcher loads `config/generated.json` when present, otherwise `config/default.json`. The generated file is included in installers and ignored by Git. Rebuild after changing the committed defaults. Configuration fields: `hostname` (the page host; changing it regenerates the TLS certificate), `passkeyRpId` (the RP recorded by the bundle), `startPath`, `windowMode` (`app` = chromeless window), `proxies` (path prefix → target origin), `spaFallback`, `contentSecurityPolicy` (default `null`; a strict policy can prevent WASM proving), `includeTestTypeFlag`, `certificateDays`.
 
 The committed defaults are the local-sandbox pairing of web-wallet's dev setup:
 `hostname: "localhost"`, `localPort: 5173` and the same proxy targets as `vite.config.ts`'s
@@ -96,9 +93,7 @@ real hostname gets the MAP rule so the production origin resolves to the local s
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
 target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
 
-Runtime env overrides: `OBSIDION_LOCAL_HOSTNAME`, `OBSIDION_LOCAL_START_PATH`,
-`OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET`, `OBSIDION_L1_RPC_URL`, `OBSIDION_NODE_URL`,
-`CHROME_PATH`.
+Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET`, `OBSIDION_L1_RPC_URL`, `OBSIDION_NODE_URL`, `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
 
 Branding: `build/icon.png` (the wallet logo, from front-core's `obsidionLogos`) is the
 electron-builder app-icon source — auto-converted to icns/ico/png per platform at package time.

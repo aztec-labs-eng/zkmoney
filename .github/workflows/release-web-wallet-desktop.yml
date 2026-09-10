@@ -268,7 +268,7 @@ jobs:
       - name: Install launcher dependencies
         run: npm ci --workspaces=false
 
-      # Runs against the COMMITTED sandbox config — keep before the compose step.
+      # Tests the committed defaults and generated launcher configuration in isolated fixtures.
       - name: Check + smoke test
         run: npm run check && npm test
 

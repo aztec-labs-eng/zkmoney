@@ -21,12 +21,15 @@ function composeLauncherConfig(config, metadata) {
   }
 }
 
-if (require.main === module) {
-  const root = path.resolve(__dirname, "..")
-  const configPath = path.join(root, "config/default.json")
-  const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
+function writeLauncherConfig(root) {
+  const config = JSON.parse(fs.readFileSync(path.join(root, "config/default.json"), "utf8"))
   const metadata = JSON.parse(fs.readFileSync(path.join(root, "build-meta.json"), "utf8"))
-  fs.writeFileSync(configPath, JSON.stringify(composeLauncherConfig(config, metadata), null, 2) + "\n")
+  fs.writeFileSync(
+    path.join(root, "config/generated.json"),
+    JSON.stringify(composeLauncherConfig(config, metadata), null, 2) + "\n",
+  )
 }
 
-module.exports = { composeLauncherConfig }
+if (require.main === module) writeLauncherConfig(path.resolve(__dirname, ".."))
+
+module.exports = { composeLauncherConfig, writeLauncherConfig }

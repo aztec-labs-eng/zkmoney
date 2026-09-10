@@ -1,6 +1,10 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
 
+export const UNSUPPORTED_BROWSER_MESSAGE =
+  "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
+  "Use a recent version of Chrome, Safari, Edge or Firefox to create your account."
+
 /**
  * The words a screen shows for a refusal, the phone steps, and the iOS floor notice. Data only:
  * each consumer renders it with its own components, so both web fronts say the same thing.

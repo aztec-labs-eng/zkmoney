@@ -134,7 +134,8 @@ function validateProxies(proxies) {
 
 function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-meta.json")) {
   const defaultsPath = path.join(resourceRoot, "config", "default.json")
-  const config = readJson(defaultsPath)
+  const generatedPath = path.join(resourceRoot, "config", "generated.json")
+  const config = readJson(fs.existsSync(generatedPath) ? generatedPath : defaultsPath)
 
   if (process.env.OBSIDION_LOCAL_HOSTNAME) {
     config.hostname = process.env.OBSIDION_LOCAL_HOSTNAME
