@@ -1,20 +1,40 @@
-# Promotes next to prod: fast-forwards main to the tip of next with a GitHub App token (the only
-# identity allowed to move main). Checks out the dispatched ref, not main — the script operates on
-# origin refs, so the run never depends on main already containing it.
+# Promotes next to prod in one approved operation: fast-forwards main to the exact next commit the
+# operator dispatched, then creates its immutable vX.Y.Z tag. The GitHub App token is the only
+# identity allowed to move main or create release tags.
 
 name: Release Prod
 
+run-name: Release v${{ inputs.version }}
+
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, no prefix (e.g. 1.2.0) — promotes next and creates v<version>"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-prod
+  cancel-in-progress: false
+
 jobs:
-  promote:
+  promote-and-tag:
     runs-on: ubuntu-latest
-    environment: production
+    environment: release-production
     steps:
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be bare semver with no prefix (e.g. 1.2.0)"
+            exit 1
+          fi
+
       - name: Generate GitHub App token
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -25,8 +45,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
-      - name: Promote main (FF only)
-        run: .github/scripts/release-ff-main.sh
+      - name: Promote main and create release tag
+        env:
+          VERSION: ${{ inputs.version }}
+          EXPECTED_NEXT_SHA: ${{ github.sha }}
+        run: .github/scripts/release-prod.sh
