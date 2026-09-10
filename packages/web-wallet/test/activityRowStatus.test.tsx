@@ -9,7 +9,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { PAYLINK_STATUS_LABEL } from "@obsidion/front-core"
-import { ActivityListRow } from "@obsidion/web-ds"
+import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -33,7 +33,7 @@ describe("ActivityListRow status badge", () => {
   })
 
   // Every word a creator paylink row can put under its amount, so none of them silently draws blank.
-  it.each([
+  it.each<StatusLabel>([
     "Needs recovery",
     "Pending",
     "Recovered",

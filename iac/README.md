@@ -169,8 +169,8 @@ Split on whether a pull request can assume them.
 | `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging`, `environment:launch-campaign-staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud`, and the campaign's canonical deploys |
 | `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
 | `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
-| `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | the PR-preview publish and cleanup |
-| `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
+| `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
+| `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production`, `environment:launch-campaign-production` | prod infra apply, prod backend deploy, and the campaign's prod deploys |
 
 One admin role per tier covers every canonical deploy, the campaign's included: it runs in its own GitHub environment, because that environment's variables are the campaign front end's build inputs, but under the same identity. The campaign's PR-preview path is the exception, keeping `launch-campaign-ci-deploy-staging` — it publishes unreviewed pull-request bundles, and that role's `s3:DeleteObject` is scoped to `previews/*` so CI cannot touch canonical objects.
 

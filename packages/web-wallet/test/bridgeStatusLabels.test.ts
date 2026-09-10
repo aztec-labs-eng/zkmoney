@@ -9,6 +9,7 @@ import type { Hex } from "viem"
 import type { SIPADepositPhase, SIPADepositRecord } from "@obsidion/front-core"
 import { depositRowStatusLabel } from "../src/ui/screens/activityView"
 import { depositStatus } from "../src/ui/screens/DepositDetailModal"
+import { statusBadgeStyle } from "@obsidion/web-ds"
 import { WITHDRAWAL_PHASE_LABEL } from "../src/ui/screens/useActivityEntries"
 
 const SWEEP_TX = `0x${"5e".repeat(32)}` as Hex
@@ -63,7 +64,7 @@ describe("depositStatus", () => {
 
   it("uses Figma's Completed / Canceled on the terminal phases the sheet draws", () => {
     expect(depositStatus(deposit("claimed")).label).toBe("Completed")
-    expect(depositStatus(deposit("failed")).label).toBe("Canceled")
+    expect(depositStatus(deposit("failed")).label).toBe("Cancelled")
   })
 
   it("hands every phase a record can hold both a label and a badge", () => {
@@ -89,7 +90,7 @@ describe("depositRowStatusLabel", () => {
   it("names each settled phase that never credited, and badges the one that did with nothing", () => {
     expect(depositRowStatusLabel(deposit("claimed"))).toBeUndefined()
     expect(depositRowStatusLabel(deposit("recovered"))).toBe("Recovered")
-    expect(depositRowStatusLabel(deposit("failed"))).toBe("Canceled")
+    expect(depositRowStatusLabel(deposit("failed"))).toBe("Cancelled")
   })
 
   it("never contradicts the sheet: a badged phase reads the same word in both", () => {
@@ -104,20 +105,21 @@ describe("depositRowStatusLabel", () => {
 })
 
 describe("WITHDRAWAL_PHASE_LABEL", () => {
-  it("names each leg between the burn and the release distinctly", () => {
+  it("names each leg between the burn and the release, each with a badge the row draws", () => {
     const releasing = ["l2_mined", "awaiting_proven", "finalizing_l1"] as const
     expect(releasing.map((phase) => WITHDRAWAL_PHASE_LABEL[phase])).toEqual([
       "Mined",
       "Proving",
       "Finalizing",
     ])
+    for (const phase of releasing) {
+      expect(statusBadgeStyle(WITHDRAWAL_PHASE_LABEL[phase]!), phase).toBe("pending")
+    }
   })
 
   it("separates the unmined burn, the failure, and the released withdrawal that shows nothing", () => {
     expect(WITHDRAWAL_PHASE_LABEL.done).toBeUndefined()
-    expect(WITHDRAWAL_PHASE_LABEL.submitting).toBeTruthy()
-    expect(WITHDRAWAL_PHASE_LABEL.submitting).not.toBe(WITHDRAWAL_PHASE_LABEL.l2_mined)
-    expect(WITHDRAWAL_PHASE_LABEL.failed).toBeTruthy()
-    expect(WITHDRAWAL_PHASE_LABEL.failed).not.toBe(WITHDRAWAL_PHASE_LABEL.finalizing_l1)
+    expect(WITHDRAWAL_PHASE_LABEL.submitting).toBe("Pending")
+    expect(WITHDRAWAL_PHASE_LABEL.failed).toBe("Failed")
   })
 })

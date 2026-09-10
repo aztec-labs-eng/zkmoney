@@ -447,3 +447,37 @@ describe("WithdrawalStorage", () => {
     })
   })
 })
+
+describe("failInterruptedSubmissions", () => {
+  const NOW = 1_700_000_000_000
+  const HOUR = 60 * 60 * 1000
+
+  it("fails only pre-mine rows older than the timeout", async () => {
+    const store = await newStore()
+    await store.create(makeRecord({ localId: "stale", startTime: NOW - 2 * HOUR }))
+    await store.create(makeRecord({ localId: "fresh", startTime: NOW - 60_000 }))
+    await store.create(
+      makeRecord({
+        localId: "mined",
+        phase: "l2_mined",
+        startTime: NOW - 2 * HOUR,
+        l2TxHash: VALID_TX,
+      }),
+    )
+
+    const failed = await store.failInterruptedSubmissions(NOW)
+
+    expect(failed.map((r) => r.localId)).toEqual(["stale"])
+    expect(store.get("stale")?.phase).toBe("failed")
+    expect(store.get("stale")?.error).toMatch(/interrupted/)
+    expect(store.get("fresh")?.phase).toBe("submitting")
+    expect(store.get("mined")?.phase).toBe("l2_mined")
+  })
+
+  it("is idempotent", async () => {
+    const store = await newStore()
+    await store.create(makeRecord({ localId: "stale", startTime: NOW - 2 * HOUR }))
+    await store.failInterruptedSubmissions(NOW)
+    expect(await store.failInterruptedSubmissions(NOW)).toEqual([])
+  })
+})
