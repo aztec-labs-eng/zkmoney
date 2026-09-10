@@ -20,6 +20,11 @@ export function listOpenMessages(): Promise<MessageRef[]> {
   return ask({ type: "GMAIL_MESSAGES" })
 }
 
+/** The same octets, still base64 as the tab handed them over. For a caller that only forwards them. */
+export function getRawMessageBase64(id: string): Promise<string> {
+  return ask({ type: "GMAIL_RAW", id })
+}
+
 /**
  * The message exactly as it arrived: RFC 822 octets, headers and body untouched.
  *
@@ -28,7 +33,7 @@ export function listOpenMessages(): Promise<MessageRef[]> {
  * and the signature stops verifying.
  */
 export async function getRawMessage(id: string): Promise<Uint8Array> {
-  const base64 = await ask({ type: "GMAIL_RAW", id })
+  const base64 = await getRawMessageBase64(id)
   const bytes = decodeBase64(base64)
   if (bytes === null) {
     throw new GmailSessionError("not-a-raw-message", `message ${id} came back undecodable`)
