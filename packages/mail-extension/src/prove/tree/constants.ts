@@ -50,11 +50,15 @@ export const CAND_CHAIN_SEED = 0x63616e64n
 export const INFLATE_BIT_START = 0
 
 /**
- * `PaylinkEmail::MAX_INVOICE_LEAVES` — leaf slots one deposit carries.
+ * `PaylinkEmail::INVOICE_BATCH` — leaf slots ONE fold call verifies.
  *
- * A ceiling on the signed body at `MAX_INVOICE_LEAVES * CHUNK_BYTES` bytes, and a floor on the
- * escrow's cost: every slot is verified whether the invoice fills it or not, so a short invoice
- * repeats a leaf it already has into the spare ones.
+ * Not a ceiling on the body. `fold_invoice_leaves` calls itself for the next batch, and each call is
+ * a separate MEGA circuit with its own ClientIVC trace, so a long invoice is folded by a line of
+ * calls inside one transaction. What bounds this number is one circuit's trace; what bounds the line
+ * is how many circuits a transaction accumulates.
+ *
+ * Every slot in a batch costs a recursive verification whether the invoice fills it or not, so a
+ * short last batch repeats a leaf that already proved.
  */
 export const ROOT_ADMITS = {
   leaf: "0x1eba3760c99249ed0fc1b82c1e48920590d54ac088cc5b3efbd02eeb3e8e5da1",

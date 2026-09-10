@@ -1,26 +1,13 @@
 //! What a DKIM-signed invoice claims, decided from its leaves.
 //!
-//! This is the whole verdict: every leaf proof verified, the leaves reduced to one claim over the
-//! body, the RSA signature checked, the finished digest held against `bh=`, and the candidate set
-//! scored. It runs inside `PaylinkEmail::deposit_with_invoice` as a MEGA circuit, which is the only
-//! reason it can afford to verify the leaves itself — the same verification opcode costs 681,881
-//! gates as Ultra and about a twentieth of that as Mega.
+//! This is the verdict over a body already folded: the RSA signature checked, the finished digest
+//! held against `bh=`, the two open ends of the fold chain closed, and the candidate set scored. The
+//! leaves themselves are verified and folded by `PaylinkEmail::fold_invoice_leaves`, which is the
+//! only reason an invoice of any length is reachable — see `invoice_claim::reduce`.
 //!
-//! Budget, measured with `bb gates -s chonk` on the compiled contract function, which is what
-//! reports a Mega circuit. Whole private function, escrow's own note, transfer and registry calls
-//! included:
-//!
-//!      71,781   one leaf slot
-//!     119,743   four
-//!     231,759   eleven
-//!     407,783   twenty-two
-//!
-//! Exactly linear: 16,002 a slot and 55,787 fixed, of which 42,692 is `PaylinkEmail::deposit` with
-//! no proof in it at all. Eleven slots against 14,301,570 for the ten UltraHonk joins they replace.
-//!
-//! What bounds `N` is not the 1.8M wasm32 wall the leaves face — it is ClientIVC's structured
-//! trace, whose per-block capacities are fixed ahead of proving. See `TOPOLOGY.md` in the mail
-//! extension for the budget and for the argument-hashing lever that moves the slope.
+//! It runs inside `PaylinkEmail::deposit_with_invoice` as a MEGA circuit, which is also what makes
+//! verifying a leaf affordable at all: the same verification opcode costs 681,881 gates as Ultra and
+//! about a twentieth of that as Mega.
 //!
 //! # Not provable today
 //!
@@ -29,17 +16,19 @@
 //! than skipped, so that landing them is a body swap and not a redesign.
 
 pub mod dkim_seam;
+pub mod hint;
 pub mod score;
 
 use dkim_seam::{DKIM_WITNESS_FIELDS, verify_dkim};
 use invoice_claim::{
-    candidate::{CAND_CHAIN_SEED, CAND_RECORD_FIELDS, CandidateRecord, replay, unpack as unpack_candidate},
-    CLAIM_FIELDS,
+    assert_root_shape,
+    candidate::{
+        CAND_CHAIN_SEED, CAND_RECORD_FIELDS, CandidateRecord, replay, unpack as unpack_candidate,
+    },
     inflate,
     MAX_CANDIDATES,
     pack_digest,
-    recursion::{LEAF_PROOF_SIZE, LeafKeys},
-    reduce::reduce,
+    RangeClaim,
     refscan,
 };
 
@@ -64,26 +53,28 @@ pub struct InvoiceClaim {
 /// Arguments the flat candidate list occupies.
 pub global CANDIDATE_LIST_FIELDS: u32 = MAX_CANDIDATES * CAND_RECORD_FIELDS;
 
-/// Prove that the named sender DKIM-signed this invoice and that `amount` is its payable total.
+/// Decide what a DKIM-signed invoice claims, from the claim its leaves folded to.
 ///
-/// `leaf_count` slots of `claims` are the body's, in offset order; the rest are padding the
-/// reduction verifies and ignores. `now` is the instant the signature's expiry is checked against —
-/// the escrow bounds it against the L2 head, because this circuit cannot.
+/// `body` is the whole-body range `PaylinkEmail::fold_invoice_leaves` returned. Its two open ends
+/// are closed here rather than in the fold, because only this layer knows the chain has finished:
+/// a fold call cannot tell a partial claim from a whole one.
 ///
-/// `candidates` is the flat list the leaves' chain opens to; slots past the reduced claim's
-/// `cand_count` are ignored by `replay`. There is no payout destination among the arguments and no
-/// amount: the leaves read both out of the signed bytes and `fold` merged their readings, so
-/// neither is a number the caller hands in.
-pub fn prove_invoice<let N: u32>(
-    claims: [[Field; CLAIM_FIELDS]; N],
-    proofs: [[Field; LEAF_PROOF_SIZE]; N],
-    leaf_count: u32,
-    keys: LeafKeys,
+/// `now` is the instant the signature's expiry is checked against — the escrow bounds it against
+/// the L2 head, because this circuit cannot.
+///
+/// `candidates` is the flat list the leaves' chain opens to; slots past `body.cand_count` are
+/// ignored by `replay`. There is no payout destination among the arguments and no amount: the leaves
+/// read both out of the signed bytes and `fold` merged their readings, so neither is a number the
+/// caller hands in.
+pub fn finalize(
+    body: RangeClaim,
     dkim: [Field; DKIM_WITNESS_FIELDS],
     candidates: [Field; CANDIDATE_LIST_FIELDS],
     now: u64,
 ) -> InvoiceClaim {
-    let (body, body_len) = reduce(claims, proofs, leaf_count, keys);
+    // The near end of every chain the leaves carry, and the far end that says they reached the
+    // body's last byte. Until this runs, a fold chain is only internally consistent.
+    let body_len = assert_root_shape(body);
 
     let verified = verify_dkim(dkim, now);
     assert(body.body_digest == pack_digest(verified.body_hash), "body hash does not match bh=");
@@ -120,7 +111,8 @@ pub fn prove_invoice<let N: u32>(
 }
 
 fn unpack_candidates(flat: [Field; CANDIDATE_LIST_FIELDS]) -> [CandidateRecord; MAX_CANDIDATES] {
-    let mut out: [CandidateRecord; MAX_CANDIDATES] = [invoice_claim::candidate::NO_CANDIDATE; MAX_CANDIDATES];
+    let mut out: [CandidateRecord; MAX_CANDIDATES] =
+        [invoice_claim::candidate::NO_CANDIDATE; MAX_CANDIDATES];
     for i in 0..MAX_CANDIDATES {
         let mut record: [Field; CAND_RECORD_FIELDS] = [0; CAND_RECORD_FIELDS];
         for j in 0..CAND_RECORD_FIELDS {

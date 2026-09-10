@@ -28,11 +28,7 @@ pub struct Picked {
 /// same feature definitions, the same first-wins tie-break, and the same "best DIFFERENT amount"
 /// rule for the margin. The set it runs over is the union of every leaf's, which
 /// `invoice_claim::boundary` proves is every currency figure in the signed body.
-pub fn pick(
-    candidates: [CandidateRecord; MAX_CANDIDATES],
-    count: u32,
-    max_minor: Field,
-) -> Picked {
+pub fn pick(candidates: [CandidateRecord; MAX_CANDIDATES], count: u32, max_minor: Field) -> Picked {
     assert(count != 0, "body carries no currency figure");
     assert(candidates[0].minor != STUB_SENTINEL, "global scoring is not implemented");
     assert(max_minor != STUB_SENTINEL, "global scoring is not implemented");

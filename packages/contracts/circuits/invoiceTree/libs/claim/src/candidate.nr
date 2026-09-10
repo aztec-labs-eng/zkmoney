@@ -82,7 +82,13 @@ pub fn unpack(fields: [Field; CAND_RECORD_FIELDS]) -> CandidateRecord {
     assert(label_biased as Field == fields[3], "candidate label weight is not a u8");
     let emph = fields[4] != 0;
     assert(fields[4] * (fields[4] - 1) == 0, "candidate emphasis is not a bool");
-    CandidateRecord { offset: fields[0] as u32, minor: fields[1], currency: fields[2], label_biased, emph }
+    CandidateRecord {
+        offset: fields[0] as u32,
+        minor: fields[1],
+        currency: fields[2],
+        label_biased,
+        emph,
+    }
 }
 
 /// Replay a list into the chain, in the order given.

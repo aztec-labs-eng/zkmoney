@@ -4,7 +4,14 @@
 //! the binding between a claim and the proof of it — that is `verify_leaf`'s job and only shows up
 //! at proving time.
 
-use crate::{boundary::{zero_back_halo, zero_fwd_halo}, candidate::CAND_CHAIN_SEED, fold, RangeClaim, refscan::REF_STATE_START, SHA256_IV};
+use crate::{
+    boundary::{zero_back_halo, zero_fwd_halo},
+    candidate::CAND_CHAIN_SEED,
+    fold,
+    RangeClaim,
+    refscan::REF_STATE_START,
+    SHA256_IV,
+};
 use crate::tests::{behind, chunk};
 use invoice_destination::{DEST_NONE, DestState};
 
@@ -196,7 +203,14 @@ fn the_sha_iv_is_the_fips_initial_state() {
 // ---------------------------------------------------------------------------------------------
 
 fn naming(account: Field) -> DestState {
-    DestState { iban: account, iban_split: false, sort: 0, sort_split: false, account: 0, account_split: false }
+    DestState {
+        iban: account,
+        iban_split: false,
+        sort: 0,
+        sort_split: false,
+        account: 0,
+        account_split: false,
+    }
 }
 
 /// The destination folds rather than chains, so a chunk that named nothing takes its neighbour's

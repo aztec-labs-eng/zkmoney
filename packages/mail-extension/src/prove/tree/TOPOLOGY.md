@@ -4,22 +4,55 @@ Timings measured on a 192-core host, node build, over a body of three chunks —
 
 ## Where the gates go
 
-An invoice costs one leaf proof per 4,096 bytes of signed body, and one private function on the escrow that verifies all of them. Measured with `bb gates`, and with `bb gates -s chonk` for the contract function, which is MEGA:
+An invoice costs one leaf proof per 5,120 bytes of signed body, and two private functions on the escrow: one that verifies a batch of leaves and folds them, and one that decides what the folded body claims. Measured with `bb gates`, and with `bb gates -s chonk` for the contract functions, which are MEGA:
 
 | | gates |
 | --- | --- |
-| interior leaf | 1,465,532 |
-| final leaf | 1,579,567 |
-| `PaylinkEmail::deposit_with_invoice`, one leaf slot | 71,781 |
-| four slots | 119,743 |
-| eleven slots | 231,759 |
-| twenty-two slots | 407,783 |
+| interior leaf | 1,622,188 |
+| final leaf | 1,685,594 |
+| `PaylinkEmail::deposit`, no proof in it at all | 42,692 |
+| `PaylinkEmail::deposit_with_invoice`, no leaves in it at all | 52,704 |
+| `PaylinkEmail::fold_invoice_leaves`, one leaf slot | 22,804 |
+| four slots | 55,015 |
+| eleven slots | 130,111 |
 
-Exactly linear: 55,787 fixed and 16,002 a slot, at every count measured.
+Linear to within 36 gates across those three counts: **12,067 fixed a fold call and 10,730 a slot.**
 
-So an eleven-chunk body is 14,655,320 + 1,579,567 of leaves and 231,759 of escrow — the escrow is 1.4% of the total, and the leaves are everything. Of its fixed 55,800, `PaylinkEmail::deposit` with no proof in it at all is 42,692.
+So an eleven-chunk body is 16,221,880 + 1,685,594 of leaves against 182,815 of escrow — the escrow is 1% of the total, and the leaves are everything.
 
 That is the whole reason there is no aggregation tree. Verifying one leaf proof inside another **Ultra** circuit costs 681,881 gates, which caps a verifier at two children and makes an N-chunk body 2N−1 proofs; the joins alone were 1,430,157 gates each, 14.3M on an eleven-chunk invoice and 46% of its total. The same `verify_proof_with_type` opcode compiled as MEGA is a twentieth of that, and an Aztec private function is MEGA — so the deposit transaction, which had to be proved anyway, absorbs the whole reduction.
+
+## Why the escrow folds in batches
+
+`INVOICE_BATCH` is eleven slots and an invoice may have more leaves than that. `fold_invoice_leaves` calls itself for the next batch, handing the running claim across as its return value, and `invoice_escrow::finalize` closes the chain's two open ends once at the end. One transaction, one fee, one atomic claim, and no note between batches. A conditional private self-call at witness-determined depth is what that rests on, and it is not assumed: `packages/contracts/contracts/private_call_chain` is a TXE test that drives one to depths 1, 4 and 9.
+
+What batching buys is not a bigger ceiling. It is a cost proportional to the invoice. A slot count fixed in one function's ABI has to be chosen for the longest invoice the escrow will ever accept, and then every invoice pays it — eleven slots is 130,111 gates and 863 ECC ops whether the body is one chunk or eleven. In batches a one-chunk body pays one batch, and a thirty-chunk body pays three.
+
+### What actually bounds the leaf count
+
+Not the circuit. `CONST_FOLDING_LOG_N` is 24, so 16,777,216 rows, and eleven slots is 0.8% of that.
+
+Not a structured trace either. `AZTEC_TRACE_STRUCTURE`, `TraceStructure` and the per-block `fixed_size` capacities they carried were **removed from barretenberg before v5.2.0** and are absent from the pinned source, so the 242,024-row figure earlier drafts of this file reasoned from does not describe anything that ships. Circuits well above it prove routinely: `private_kernel_reset` is 323,345 Mega rows, and it runs in every reset transaction.
+
+What binds is the **goblin ECC op queue, and it is shared by every circuit in the transaction**. `OP_QUEUE_SIZE` is 4,096 ops, of which `UltraEccOpsTable::merge_with_fixed_append_offset` leaves 3,758 usable. One recursive verification is 79 ops: a fold call's `ecc_op` block is 1,726 rows at eleven slots, two rows to the op, so 863 = 79 x 11 − 6. Each kernel costs the same 79 per app circuit it verifies, and `deposit_with_invoice` now costs 0 because it verifies nothing itself.
+
+So the budget is spent by the transaction and not by the call, and **batching does not multiply it**: three batches is 2,589 ops plus roughly 630 of kernels, inside 3,758; four batches is 3,452 plus roughly 710, outside it. About thirty-three leaves, then — and what the batching contributes is making those reachable without charging a one-chunk invoice for thirty-three verifications.
+
+One limit is still unmeasured and could bind sooner. The ECCVM is fixed at 32,768 rows for the whole transaction, and its cost turns on how many of a verification's 79 ops are multiplications, which nobody has measured. Depending on that fraction the true ceiling could be as low as twelve. The experiment that closes it is one real transaction proved with bb verbose logging, reading `Num rows in the ECCVM:` against a measured op count.
+
+At 5,120 bytes a chunk, thirty-three leaves is 168,960 bytes of signed body. The other half of the reach is the leaf kind rather than the slot count: a base64 leaf owns 13,184 bytes for 1,493,307 gates, because a region provably in the base64 alphabet contains no candidate at all. The batching lifts how many slots a body may use; the cheaper leaf lifts how many bytes a slot covers.
+
+## The proofs ride in capsules, not in arguments
+
+A slot costs 10,730 gates rather than the 16,002 it cost when the leaves were arguments, and the difference is arg hashing. A private function hashes every argument into its own `args_hash`, and a slot's arguments are 459 fields — a 410-field proof and a 49-field claim. Passing those down a chain of calls would have hashed them twice over, once in each circuit, and would have forced every batch's arguments into its caller's, which is quadratic in the batch count.
+
+So `fold_invoice_leaves` takes neither the leaves nor the two verification keys as arguments. It reads them from capsules the transaction request carries. Nothing is weakened by that, and for a sharper reason than "a proof is prover-chosen": `verify_leaf` passes the CLAIM as the proof's public inputs, so the statement every verification accepts is still hashed — only the witness satisfying it moves out. A hinted claim must still be the public inputs of a real leaf proof, and a hinted key must still commit to the hash the registry admitted.
+
+Capsules rather than PXE's `resolveCustomRequest` hook, which would also have worked and measures identically, because PXE re-executes the private functions when it proves: a hook answering per call could answer differently between simulating and proving, and the proof would then be of a different set than the wallet checked. A capsule is fixed for the request.
+
+This cuts cost and not the ceiling — the `ecc_op` block is unchanged by it. `deposit_with_invoice` fell from 231,759 gates to 52,704 for the same reason, having stopped carrying about 5,000 fields of leaves it never read.
+
+What it costs, and it is worth naming: the account's passkey signature over `args_hash` no longer covers which proof set was proved against. That is a determinism property, not a soundness one — a substituted proof is a different witness for a bit-identical statement. `claim` must not get the same treatment, because it is `#[authorize_once]` and its `args_hash` IS the authwit inner hash.
 
 ## The wall, and what it forecloses
 

@@ -5,8 +5,8 @@ import {
   CAND_CHAIN_SEED,
   CAND_RECORD_FIELDS,
   INFLATE_BIT_START,
+  INVOICE_BATCH,
   MAX_CANDIDATES,
-  MAX_INVOICE_LEAVES,
   REF_STATE_FIELDS,
 } from "./constants"
 import { toField, ZERO_FIELD } from "./field"
@@ -72,8 +72,9 @@ export interface InvoiceExtras {
 /**
  * `PaylinkEmail::deposit_with_invoice`'s invoice arguments.
  *
- * Slots past the leaf count repeat the last leaf. Every slot costs a recursive verification whether
- * it is counted or not, and repeating a leaf that already proved is the only padding that verifies.
+ * No leaves and no keys among them, only the two key hashes the registry admits and how many leaves
+ * the body has. The escrow's fold calls read the leaves and the keys out of capsules instead, which
+ * is what leaves a slot costing its verification and nothing else — see `invoiceCapsules`.
  */
 export function invoiceDepositArgs(
   leaves: LeafProof[],
@@ -81,28 +82,66 @@ export function invoiceDepositArgs(
   extras: InvoiceExtras,
 ): InputMap {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
-  if (leaves.length > MAX_INVOICE_LEAVES) {
-    throw new Error(`${leaves.length} leaves; the escrow verifies ${MAX_INVOICE_LEAVES}`)
-  }
   if (extras.candidates.length !== MAX_CANDIDATES * CAND_RECORD_FIELDS) {
     throw new Error(
       `the escrow takes ${MAX_CANDIDATES} candidate slots of ${CAND_RECORD_FIELDS} fields`,
     )
   }
 
-  const padding = leaves[leaves.length - 1]
-  const slots = Array.from({ length: MAX_INVOICE_LEAVES }, (_, i) => leaves[i] ?? padding)
-
   return {
     now: extras.now,
-    leaf_vkey: keys.leaf.fields,
     leaf_vkey_hash: keys.leaf.hash,
-    final_leaf_vkey: keys.leafFinal.fields,
     final_leaf_vkey_hash: keys.leafFinal.hash,
-    leaf_claims: slots.map((slot) => toPublicInputs(slot.claim)),
-    leaf_proofs: slots.map((slot) => slot.proofFields),
     leaf_count: leaves.length,
     dkim: extras.dkim,
     candidates: extras.candidates,
   }
+}
+
+/** `invoice_escrow::hint`'s capsule slots. Slot 0 is never valid, so a missed capsule reads as one. */
+export const KEYS_CAPSULE_SLOT = 1
+export const SLOT_CAPSULE_BASE = 2
+
+/** One capsule the transaction request carries: where it sits, and what it holds. */
+export interface InvoiceCapsule {
+  slot: number
+  fields: string[]
+}
+
+/**
+ * The capsules `fold_invoice_leaves` reads its leaves and keys out of.
+ *
+ * A fold call reads the batch it is about to verify rather than taking it as an argument, because a
+ * private function hashes its own arguments and a leaf slot is 459 fields of which 410 are the proof.
+ * Nothing is given away: `verify_leaf` passes the claim as the proof's public inputs, so the
+ * statement stays hashed and only the witness satisfying it moves. A wrong capsule fails the
+ * verification rather than buying anything.
+ *
+ * Capsules rather than a live PXE hook because PXE re-executes the private functions when it proves,
+ * and a hook could answer differently the second time.
+ *
+ * Slots past the last leaf repeat the final one. Every slot in a batch costs a recursive verification
+ * whether it is counted or not, and a leaf that already proved is the only padding that verifies.
+ */
+export function invoiceCapsules(
+  leaves: LeafProof[],
+  keys: { leaf: VerificationKey; leafFinal: VerificationKey },
+): InvoiceCapsule[] {
+  if (leaves.length === 0) throw new Error("an invoice has no leaf")
+
+  const out: InvoiceCapsule[] = [
+    { slot: KEYS_CAPSULE_SLOT, fields: [...keys.leaf.fields, ...keys.leafFinal.fields] },
+  ]
+
+  const batches = Math.ceil(leaves.length / INVOICE_BATCH)
+  for (let batch = 0; batch < batches; batch++) {
+    for (let slot = 0; slot < INVOICE_BATCH; slot++) {
+      const leaf = leaves[batch * INVOICE_BATCH + slot] ?? leaves[leaves.length - 1]
+      out.push({
+        slot: SLOT_CAPSULE_BASE + batch * INVOICE_BATCH + slot,
+        fields: [...toPublicInputs(leaf.claim), ...leaf.proofFields],
+      })
+    }
+  }
+  return out
 }

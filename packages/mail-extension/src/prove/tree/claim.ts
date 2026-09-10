@@ -213,8 +213,5 @@ function mergeDest(left: DestState, right: DestState): DestState {
 
 function mergeSlot(a: string, aSplit: boolean, b: string, bSplit: boolean): [string, boolean] {
   const both = BigInt(a) !== 0n && BigInt(b) !== 0n
-  return [
-    BigInt(a) !== 0n ? a : b,
-    aSplit || bSplit || (both && BigInt(a) !== BigInt(b)),
-  ]
+  return [BigInt(a) !== 0n ? a : b, aSplit || bSplit || (both && BigInt(a) !== BigInt(b))]
 }
