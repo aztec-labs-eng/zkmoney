@@ -394,7 +394,9 @@ function offerServicePayment(id: string, verdict: MessageVerdict): void {
           rows.hidden = false
         }
       } else if (error instanceof ServiceUnreachable) {
-        say(`${error.message}. Start it with: cd packages/backend/invoice-scanner && pnpm start`)
+        say(
+          `${error.message}. Start it with: cd packages/backend/invoice-scanner && pnpm db:up && pnpm db:migrate && pnpm start`,
+        )
       } else {
         say(`Stopped: ${detail(error)}`)
       }

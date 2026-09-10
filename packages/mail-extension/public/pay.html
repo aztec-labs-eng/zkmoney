@@ -9,7 +9,11 @@
       /* The web design system's own surface, token for token:
          packages/design-system/src/styles/styles.css is the source of truth and the values below
          are mirrored from it. The system is dark-only, so this page is dark rather than carrying an
-         invented light theme beside it. */
+         invented light theme beside it.
+
+         One column, read top to bottom: the money, what the browser read, what a circuit proved.
+         Spacing and weight hold the three apart; nothing is boxed. Green means one thing here, a
+         proof that has finished. */
       @font-face {
         font-family: "Sen";
         src: url("/fonts/Sen-VariableFont.ttf") format("truetype-variations");
@@ -21,16 +25,12 @@
       :root {
         color-scheme: dark;
 
-        --purple-500: #a000ff;
-        --blue-500: #0099ff;
         --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%);
         --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%);
 
         --surface-dark: #070707;
-        --surface-canvas: #181818;
         --surface-card: rgba(255, 255, 255, 0.05);
         --surface-faint: rgba(255, 255, 255, 0.03);
-        --surface-strong: rgba(255, 255, 255, 0.2);
 
         --text-primary: #fdfdfd;
         --text-secondary: #bfc2d7;
@@ -38,14 +38,11 @@
         --accent-green: #56e79d;
         --accent-gold: #eed04e;
         --accent-pink: #fe708b;
-        --accent-bluegrey: #7aa8c7;
 
-        --border-hairline: rgba(255, 255, 255, 0.08);
         --font: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
 
-      /* `dl` and the panels below set their own display, which outranks the UA rule for `hidden`.
-         Without this the page paints empty bordered boxes for every list waiting on a proof. */
+      /* `dl` and the lists below set their own display, which outranks the UA rule for `hidden`. */
       [hidden] {
         display: none !important;
       }
@@ -61,7 +58,7 @@
         color: var(--text-primary);
         font-family: var(--font);
         font-size: 14px;
-        line-height: 1.45;
+        line-height: 1.5;
         -webkit-font-smoothing: antialiased;
       }
 
@@ -69,9 +66,9 @@
          and everything below it settles onto flat black. */
       body::before {
         content: "";
-        position: fixed;
+        position: absolute;
         inset: 0 0 auto;
-        height: 26rem;
+        height: 24rem;
         background: linear-gradient(
           to top,
           #070707 0%,
@@ -80,45 +77,37 @@
           #1a1046 82%,
           #2e1865 100%
         );
-        opacity: 0.85;
+        opacity: 0.75;
         pointer-events: none;
       }
 
       main {
         position: relative;
-        max-width: 33rem;
+        max-width: 32rem;
         margin: 0 auto;
-        padding: 2.5rem 1.5rem 6rem;
+        padding: 2.5rem 1.5rem 5rem;
       }
 
       .brand {
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        margin: 0 0 2.5rem;
+        margin: 0 0 3rem;
         color: var(--text-secondary);
         font-size: 13px;
         font-weight: 500;
       }
       .brand::before {
         content: "";
-        width: 1.35rem;
-        height: 1.35rem;
+        width: 1.25rem;
+        height: 1.25rem;
         border-radius: 9999px;
         background: var(--gradient-brand);
       }
 
       /* The money. One thing on this page is allowed to be large and it is the figure being paid. */
       .hero {
-        margin: 0 0 2rem;
-      }
-      .hero-label {
-        margin: 0 0 0.5rem;
-        color: var(--text-secondary);
-        font-size: 12px;
-        font-weight: 500;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
+        margin: 0 0 3rem;
       }
       h1 {
         margin: 0;
@@ -133,67 +122,44 @@
         font-variant-numeric: tabular-nums;
       }
       .sub {
-        display: flex;
-        align-items: center;
-        gap: 0.45rem;
-        margin: 0.85rem 0 0;
+        margin: 0.6rem 0 0;
         color: var(--text-secondary);
         font-size: 14px;
       }
-      /* The tick is the verified state, so it is off whenever the page is saying why it cannot pay. */
-      .sub:not(:empty)::before {
-        content: "";
-        flex: none;
-        width: 0.45rem;
-        height: 0.45rem;
-        border-radius: 9999px;
-        background: var(--accent-green);
-        box-shadow: 0 0 0 3px rgba(86, 231, 157, 0.15);
-      }
-      body[data-state="failed"] .sub::before {
-        background: var(--accent-pink);
-        box-shadow: 0 0 0 3px rgba(254, 112, 139, 0.15);
+      /* A refusal is the one thing the lead line says in colour. */
+      body[data-state="failed"] .sub {
+        color: var(--accent-pink);
       }
 
-      /* Sections. Above the first is what the browser read; below it is what a circuit published. */
+      /* Sections. Above is what the browser read; below is what a circuit published. */
       .part {
-        margin-top: 2.75rem;
+        margin-top: 3rem;
       }
       .part-head {
         display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        margin: 0 0 1rem;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1rem;
+        margin: 0 0 0.5rem;
       }
       .part-title {
         margin: 0;
         color: var(--text-secondary);
         font-size: 12px;
         font-weight: 600;
-        letter-spacing: 0.1em;
+        letter-spacing: 0.08em;
         text-transform: uppercase;
       }
-      .part-rule {
-        flex: 1;
-        height: 1px;
-        background: var(--border-hairline);
-      }
+      /* Whether the section is proved, in a word. Green only once a proof has finished. */
       .stamp {
         flex: none;
-        padding: 0.2rem 0.6rem;
-        border-radius: 9999px;
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-      }
-      .stamp--read {
-        background: var(--surface-faint);
-        box-shadow: inset 0 0 0 1px var(--border-hairline);
         color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
       }
       .stamp--proved {
-        background: rgba(86, 231, 157, 0.12);
         color: var(--accent-green);
+        font-weight: 600;
       }
 
       dl {
@@ -201,23 +167,16 @@
         grid-template-columns: auto 1fr;
         gap: 0;
         margin: 0;
-        padding: 0 1rem;
-        border-radius: 12px;
-        background: var(--surface-card);
-        box-shadow: inset 0 0 0 1px var(--border-hairline);
+        padding: 0;
       }
       dt,
       dd {
-        padding: 0.8rem 0;
-        border-top: 1px solid var(--border-hairline);
-      }
-      dl > :nth-child(-n + 2) {
-        border-top: 0;
+        padding: 0.45rem 0;
       }
       dt {
+        padding-right: 1.5rem;
         color: var(--text-secondary);
         font-size: 13px;
-        padding-right: 1.5rem;
       }
       dd {
         margin: 0;
@@ -227,37 +186,37 @@
         overflow-wrap: anywhere;
       }
 
-      /* The sweep's own set. Chips rather than a sentence, because the point is that the reader can
-         see the rivals the total was chosen over. */
+      /* The sweep's own set, as one more row: every figure it found, the picked one in weight, so
+         the reader can see the rivals the total was chosen over. */
       .figures {
-        margin-top: 0.75rem;
-        padding: 0.9rem 1rem;
-        border-radius: 12px;
-        background: var(--surface-faint);
-        box-shadow: inset 0 0 0 1px var(--border-hairline);
+        display: grid;
+        grid-template-columns: auto 1fr;
       }
       .figures-label {
-        margin: 0 0 0.6rem;
+        margin: 0;
+        padding: 0.45rem 1.5rem 0.45rem 0;
         color: var(--text-secondary);
-        font-size: 12px;
-        font-weight: 500;
+        font-size: 13px;
+        white-space: nowrap;
       }
       .chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.4rem;
+        padding: 0.45rem 0;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
       }
       .chip {
-        padding: 0.3rem 0.7rem;
-        border-radius: 9999px;
-        background: var(--surface-card);
         color: var(--text-secondary);
         font-size: 13px;
         font-weight: 500;
-        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .chip + .chip::before {
+        content: "\00b7";
+        margin: 0 0.45rem;
+        color: var(--text-secondary);
+        font-weight: 400;
       }
       .chip--picked {
-        background: var(--surface-strong);
         color: var(--text-primary);
         font-weight: 600;
       }
@@ -266,14 +225,14 @@
         display: block;
         width: 100%;
         margin: 0;
-        padding: 0;
-        height: 52px;
+        padding: 0 1.25rem;
+        height: 46px;
         border: 0;
         border-radius: 9999px;
-        background: var(--gradient-brand);
-        color: #fff;
+        background: var(--surface-card);
+        color: var(--text-primary);
         font-family: var(--font);
-        font-size: 16px;
+        font-size: 15px;
         font-weight: 600;
         cursor: pointer;
         transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
@@ -283,85 +242,79 @@
         opacity: 0.7;
       }
       button[disabled] {
+        color: rgba(255, 255, 255, 0.4);
+        cursor: default;
+      }
+      /* One gradient on the page, on the press it exists for. The proof steps are quiet. */
+      #pay-service {
+        height: 52px;
+        background: var(--gradient-brand);
+        color: #fff;
+        font-size: 16px;
+      }
+      #pay-service[disabled] {
         background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
           #1a1a1a;
         color: rgba(255, 255, 255, 0.5);
-        cursor: default;
       }
-      /* One gradient per screen and it goes on the first press. The payout half is a second step
-         on a page already committed to, so it is quiet. */
-      #payout {
-        height: 44px;
-        background: var(--surface-card);
-        box-shadow: inset 0 0 0 1px var(--border-hairline);
-        color: var(--text-primary);
-        font-size: 14px;
+      .part--proof > button {
+        margin-top: 1.25rem;
       }
 
       .status {
-        margin: 0.75rem 0 0;
+        margin: 0.6rem 0 0;
         color: var(--text-secondary);
         font-size: 13px;
         font-variant-numeric: tabular-nums;
       }
-      .status:not(:empty) ~ dl {
-        margin-top: 0.75rem;
-      }
-      .link {
-        display: flex;
-        gap: 0.5rem;
-        align-items: center;
-        margin-top: 0.75rem;
-        padding: 0.6rem 0.75rem;
-        border: 1px solid var(--border-hairline);
-        border-radius: 12px;
-        background: var(--surface-card);
-      }
-      .link code {
-        flex: 1;
-        min-width: 0;
-        overflow-wrap: anywhere;
-        font-size: 12px;
-      }
-      .link button {
-        flex: none;
-        padding: 0.35rem 0.8rem;
-        font-size: 12px;
-      }
-      .part--proof button + .status {
-        margin-top: 0.9rem;
+      .status:empty {
+        display: none;
       }
 
       .row-label {
-        margin: 1.25rem 0 0.5rem;
+        margin: 1.5rem 0 0.1rem;
         color: var(--text-secondary);
         font-size: 13px;
         font-weight: 500;
       }
 
-      .panel {
-        margin-top: 1.25rem;
-        padding: 1rem 1.15rem;
-        border-radius: 12px;
-        background: var(--surface-card);
-        box-shadow: inset 0 0 0 1px var(--border-hairline);
+      .link {
+        display: flex;
+        gap: 0.6rem;
+        align-items: center;
+        margin-top: 0.75rem;
       }
-      .panel h2 {
-        margin: 0 0 0.6rem;
+      .link code {
+        flex: 1;
+        min-width: 0;
+        padding: 0.5rem 0.65rem;
+        border-radius: 8px;
+        overflow-wrap: anywhere;
+        font-size: 12px;
+      }
+      .link button {
+        flex: none;
+        width: auto;
+        height: auto;
+        margin: 0;
+        padding: 0.4rem 0.9rem;
+        font-size: 12px;
+      }
+
+      /* A caveat about what this build's own signature is worth, not a refusal: gold, in the margin. */
+      .standin {
+        margin-top: 1.5rem;
+        padding-left: 0.9rem;
+        border-left: 2px solid var(--accent-gold);
+      }
+      .standin h2 {
+        margin: 0 0 0.35rem;
+        color: var(--accent-gold);
         font-size: 14px;
         font-weight: 600;
       }
-
-      /* A caveat about what this build's own signature is worth, not a refusal. */
-      .standin {
-        background: rgba(238, 208, 78, 0.06);
-        box-shadow: inset 0 0 0 1px rgba(238, 208, 78, 0.22);
-      }
-      .standin h2 {
-        color: var(--accent-gold);
-      }
       .standin p {
-        margin: 0 0 0.5rem;
+        margin: 0 0 0.4rem;
         color: var(--text-secondary);
         font-size: 13px;
       }
@@ -369,43 +322,42 @@
         margin-bottom: 0;
       }
 
+      .todo {
+        margin-top: 2.5rem;
+      }
       .todo summary {
-        font-size: 14px;
+        color: var(--text-secondary);
+        font-size: 12px;
         font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
         cursor: pointer;
       }
-      .todo[open] summary {
-        margin-bottom: 0.6rem;
-      }
       .todo ul {
-        margin: 0;
+        margin: 0.75rem 0 0;
         padding: 0;
         list-style: none;
       }
       .todo li {
         position: relative;
-        padding: 0.65rem 0 0.65rem 1.4rem;
-        border-top: 1px solid var(--border-hairline);
+        padding: 0.4rem 0 0.4rem 1.2rem;
         color: var(--text-secondary);
         font-size: 13px;
       }
-      .todo li:first-child {
-        border-top: 0;
-      }
+      /* A filled marker is a fact a finished proof established; a hollow one is read, or not made. */
       .todo li::before {
         content: "";
         position: absolute;
         left: 0;
-        top: 1.05rem;
+        top: 0.85rem;
         width: 0.4rem;
         height: 0.4rem;
         border-radius: 9999px;
         background: var(--accent-green);
       }
-      /* Half this list is exclusions. A hollow marker separates them without reading the words. */
       .todo li.not::before {
         background: none;
-        box-shadow: inset 0 0 0 1px var(--accent-pink);
+        box-shadow: inset 0 0 0 1px var(--text-secondary);
       }
       .todo li strong {
         display: block;
@@ -427,20 +379,19 @@
         h1 {
           font-size: 34px;
         }
-        dl {
+        dl,
+        .figures {
           grid-template-columns: 1fr;
         }
-        dt {
-          padding: 0.75rem 0 0;
-          border-top: 1px solid var(--border-hairline);
+        dt,
+        .figures-label {
+          padding: 0.6rem 0 0;
+          white-space: normal;
         }
-        dd {
-          padding: 0.15rem 0 0.75rem;
-          border-top: 0;
+        dd,
+        .chips {
+          padding: 0.1rem 0 0.5rem;
           text-align: left;
-        }
-        dl > :nth-child(2) {
-          border-top: 0;
         }
       }
     </style>
@@ -450,7 +401,6 @@
       <p class="brand">Invoices by zk.money</p>
 
       <div class="hero">
-        <p class="hero-label">Amount due</p>
         <h1 id="title">Loading…</h1>
         <p class="sub" id="sub"></p>
       </div>
@@ -459,7 +409,6 @@
         <div class="part-head">
           <p class="part-title">Read from the invoice</p>
           <span class="stamp stamp--read">Not proved</span>
-          <span class="part-rule"></span>
         </div>
         <dl id="rows" hidden></dl>
         <div class="figures" id="figures" hidden>
@@ -472,7 +421,6 @@
         <div class="part-head">
           <p class="part-title">Proved in this browser</p>
           <span class="stamp stamp--read" id="proof-stamp">Not yet</span>
-          <span class="part-rule"></span>
         </div>
 
         <button id="prove" type="button" hidden>Prove this invoice</button>
@@ -480,7 +428,7 @@
         <p class="row-label" id="prove-label" hidden>What the invoice proof published</p>
         <dl id="prove-rows" hidden></dl>
 
-        <div class="panel standin" id="standin" hidden>
+        <div class="standin" id="standin" hidden>
           <h2>This delivery is signed here, not by Bridge</h2>
           <p>
             No payment provider is configured in this build. The page mints an RSA key, signs a
@@ -511,7 +459,7 @@
           <button id="pay-service-copy" type="button">Copy</button>
         </div>
 
-        <details class="panel todo">
+        <details class="todo">
           <summary>What the proof covers</summary>
           <ul id="covers"></ul>
         </details>
