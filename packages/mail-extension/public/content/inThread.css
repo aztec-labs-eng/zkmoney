@@ -10,6 +10,10 @@
  * things for two readers. It keeps Gmail's density and radius so it sits in the thread, and its own
  * ground and accent so it is plainly a guest.
  *
+ * One quiet control: a title, the rows, the button. A card that warns or refuses says so in the
+ * colour of its title; a card that verified carries no colour at all. Green means one thing, a proof
+ * that has finished.
+ *
  * Palette mirrored from packages/design-system/src/styles/styles.css, which is the source of truth.
  */
 
@@ -26,7 +30,6 @@
   --oi-dark: #070707;
   --oi-card: rgba(255, 255, 255, 0.05);
   --oi-faint: rgba(255, 255, 255, 0.03);
-  --oi-strong: rgba(255, 255, 255, 0.2);
   --oi-text: #fdfdfd;
   --oi-secondary: #bfc2d7;
   --oi-green: #56e79d;
@@ -35,57 +38,45 @@
   --oi-bluegrey: #7aa8c7;
   --oi-hairline: rgba(255, 255, 255, 0.08);
 
-  display: block;
+  /* A row of items, so the button and the proof's progress line share a line while everything
+     else takes the full width. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  position: relative;
   /* Gmail's message column runs the width of the window. A payment panel that stretches with it
      puts a hand's width of nothing between a label and its figure. */
   max-width: 620px;
   margin: 0 0 14px;
-  padding: 14px 16px 16px;
+  padding: 14px 16px 15px;
   border-radius: 12px;
   background: var(--oi-dark);
-  box-shadow: inset 0 0 0 1px var(--oi-hairline), 0 1px 3px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   color: var(--oi-text);
   font-family: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
   line-height: 1.45;
 }
-
-/* The verdict, as a hairline rail down the left edge. One hue per state, and nothing else on the
-   card carries it, so the state is read once. */
-.obsidion-invoice-card::before {
-  content: "";
-  position: absolute;
-  margin: -14px 0 0 -16px;
-  width: 3px;
-  height: calc(100% + 30px);
-  border-radius: 12px 0 0 12px;
-  background: var(--oi-bluegrey);
+/* The progress line sets its own display, which outranks the UA rule for `hidden`. */
+.obsidion-invoice-card [hidden] {
+  display: none !important;
 }
-.obsidion-invoice-card {
-  position: relative;
-  overflow: hidden;
-}
-.obsidion-invoice-card[data-state="verified"]::before,
-.obsidion-invoice-card[data-state="expired"]::before {
-  background: var(--oi-green);
-}
-/* A rotated key or an unreachable one: grey-blue, because red here would read as an accusation. */
-.obsidion-invoice-card[data-state="aged"]::before {
-  background: var(--oi-bluegrey);
-}
-.obsidion-invoice-card[data-state="unaligned"]::before {
-  background: var(--oi-gold);
-}
-.obsidion-invoice-card[data-state="unsigned"]::before,
-.obsidion-invoice-card[data-state="unknown"]::before {
-  background: var(--oi-pink);
+.obsidion-invoice-card > div,
+.obsidion-invoice-card > dl,
+.obsidion-invoice-card > details,
+.obsidion-invoice-card > .obsidion-invoice-card-note {
+  flex: 1 1 100%;
 }
 
 .obsidion-invoice-card strong {
   display: block;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.1px;
+}
+/* A rotated key or an unreachable one: blue-grey, because red here would read as an accusation. */
+.obsidion-invoice-card[data-state="aged"] strong {
+  color: var(--oi-bluegrey);
 }
 .obsidion-invoice-card[data-state="unaligned"] strong {
   color: var(--oi-gold);
@@ -99,18 +90,12 @@
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0;
-  margin: 12px 0;
-  padding: 0 12px;
-  border-radius: 10px;
-  background: var(--oi-card);
+  margin: 10px 0 12px;
+  padding: 0;
 }
 .obsidion-invoice-card dt,
 .obsidion-invoice-card dd {
-  padding: 7px 0;
-  border-top: 1px solid var(--oi-hairline);
-}
-.obsidion-invoice-card dl > :nth-child(-n + 2) {
-  border-top: 0;
+  padding: 4px 0;
 }
 .obsidion-invoice-card dt {
   padding-right: 16px;
@@ -126,20 +111,24 @@
 }
 
 .obsidion-invoice-card-note {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
   color: var(--oi-secondary);
   font-size: 12px;
 }
+.obsidion-invoice-card > .obsidion-invoice-card-note {
+  margin-top: 10px;
+}
 
 .obsidion-invoice-card-pay {
-  margin-top: 4px;
-  padding: 10px 20px;
+  flex: none;
+  margin: 0;
+  padding: 9px 18px;
   border: 0;
   border-radius: 9999px;
   background: var(--oi-gradient);
   color: #fff;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
@@ -153,12 +142,6 @@
     #1a1a1a;
   color: rgba(255, 255, 255, 0.5);
   cursor: default;
-}
-
-.obsidion-invoice-card-list .obsidion-invoice-card-pay {
-  padding: 4px 12px;
-  font-size: 12px;
-  white-space: nowrap;
 }
 
 /* Secondary by position: the copy button in the trace is the same element as Pay, and the gradient
@@ -193,23 +176,18 @@
   word-break: break-all;
 }
 
-/* The proof of this invoice, while it runs. Muted: it is a progress line, not a verdict, and the
-   one state worth colouring is the one that stopped. */
+/* The proof of this invoice, beside the button while it runs. A progress line, not a verdict, and
+   the two states worth colouring are the one that finished and the one that stopped. */
 .obsidion-invoice-card-proof {
-  display: inline-block;
-  margin: 12px 0 0;
-  padding: 5px 12px;
-  border-radius: 9999px;
-  background: var(--oi-card);
+  flex: 1 1 auto;
+  margin: 0;
   color: var(--oi-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .obsidion-invoice-card-proof[data-state="done"] {
-  background: rgba(86, 231, 157, 0.12);
   color: var(--oi-green);
 }
 .obsidion-invoice-card-proof[data-state="failed"] {
-  background: rgba(254, 112, 139, 0.12);
   color: var(--oi-pink);
 }
