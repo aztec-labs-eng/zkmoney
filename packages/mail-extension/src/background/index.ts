@@ -5,9 +5,9 @@
  * every wake-up, and a listener added later than the first tick misses the event that woke it.
  */
 
-import { listOpenMessages } from "../gmail/client"
+import { getRawMessageBase64, listOpenMessages } from "../gmail/client"
 import { GmailSessionError } from "../gmail/session"
-import { errorText, type SessionStatus, type UiRequest } from "./messages"
+import { errorText, type RawMessageBytes, type SessionStatus, type UiRequest } from "./messages"
 import { RESUME_ALARM, cancelScan, resume, scanStatus, startScan } from "./scan"
 import { readRecords } from "./state"
 import { signedBodyFor } from "./prove"
@@ -48,6 +48,7 @@ const HANDLED = new Set<string>([
   "VERIFY_MESSAGE",
   "PAY_INVOICE",
   "SIGNED_BODY",
+  "RAW_MESSAGE",
   "PROVE_START",
   "PROVE_CANCEL",
   "PROVE_QUEUE",
@@ -90,6 +91,8 @@ async function handle(request: UiRequest): Promise<unknown> {
       return openPayment(request.id)
     case "SIGNED_BODY":
       return signedBodyFor(request.id)
+    case "RAW_MESSAGE":
+      return rawMessageFor(request.id)
     case "PROVE_START":
       return enqueueProof(request.id)
     case "PROVE_CANCEL":
@@ -112,6 +115,12 @@ async function handle(request: UiRequest): Promise<unknown> {
     default:
       throw new Error(`unknown request: ${(request as { type: string }).type}`)
   }
+}
+
+/** Forwarded as the tab handed it over. Nothing here keeps it: the page files it and drops it. */
+async function rawMessageFor(id: string): Promise<RawMessageBytes> {
+  const base64 = await getRawMessageBase64(id)
+  return { id, bytes: Math.floor((base64.replace(/=+$/, "").length * 3) / 4), base64 }
 }
 
 /** The payment surface is an extension page: a content script cannot be trusted with one, and a

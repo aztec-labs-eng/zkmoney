@@ -1,0 +1,131 @@
+/**
+ * The invoice service, as the pay page calls it.
+ *
+ * Three calls, in order: file the message the reader is looking at, quote it, pay it. The service
+ * does the work the page cannot: it prices the debit, opens the escrow or the bank transfer, and
+ * mints the claim link. The page holds the bytes and the approval, and hands both over.
+ *
+ * Every refusal the service gives is written to be read by a person, so it is carried verbatim in
+ * `ServiceRefused` rather than mapped to a code and lost.
+ */
+
+/** Where the service answers, written into the manifest at build time beside this default. */
+export const SERVICE_ORIGIN = new URL(
+  import.meta.env.VITE_INVOICE_SCANNER_ORIGIN ?? "http://localhost:8090",
+).origin
+
+/** The one mailbox tenant a single-mailbox deployment has. */
+export const SERVICE_TENANT = import.meta.env.VITE_INVOICE_SCANNER_TENANT ?? "aztec"
+
+export class ServiceRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly refusal: string,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(refusal)
+    this.name = "ServiceRefused"
+  }
+}
+
+export class ServiceUnreachable extends Error {
+  constructor(readonly origin: string, cause: unknown) {
+    super(`the invoice service at ${origin} did not answer`, { cause })
+    this.name = "ServiceUnreachable"
+  }
+}
+
+/** What `/invoices` files. `raw` is the message as Gmail delivered it. */
+export interface FileInvoiceInput {
+  messageId: string
+  threadId?: string
+  raw: string
+  receivedAt?: string
+}
+
+export interface FiledInvoice {
+  inserted: boolean
+  invoice: { messageId: string; threadId: string | null; receivedAt: string }
+}
+
+/** The service's `PayResponse`, as much of it as the page renders. */
+export interface PayOutcome {
+  intentId: string
+  state: string
+  evidence: "proven" | "parsed" | "none"
+  invoiced: { value: string; currency: string }
+  payee: { domain: string; firstTime: boolean; timesPaid: number; replyTo: string }
+  debit: { quoted: string; quotedDisplay: string; max: string; maxDisplay: string }
+  route: "wallet" | "bank"
+  /** Wallet route only. `walletUrl` is the zk.money paylink, the one link the wallet opens. */
+  claim?: { url: string; walletUrl: string; intentId: string; escrowAddress: string }
+  /** Bank route only: what to fund, and the transfer it settles. */
+  deposit?: {
+    transferId: string
+    chain: string
+    currency: string
+    amount: string
+    toAddress: string
+    payout: { externalAccountId: string; accountName: string; account: string; matchLevel: string }
+  }
+  accountChanged?: { from: string[]; to: string }
+}
+
+export interface PayInput {
+  messageId: string
+  invoiced: { value: string; currency: string }
+}
+
+export function fileInvoice(input: FileInvoiceInput): Promise<FiledInvoice> {
+  return call("POST", `/tenants/${SERVICE_TENANT}/invoices`, input)
+}
+
+export function quotePayment(input: PayInput): Promise<PayOutcome> {
+  return call("POST", `/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/pay`, {
+    mode: "quote",
+    invoiced: input.invoiced,
+  })
+}
+
+/**
+ * Pays at the ceiling the quote named. A first-time payee is acknowledged here because the page is
+ * the approval: the person pressing the button has the invoice in front of them.
+ */
+export function payInvoice(input: PayInput & { approvedMaxInput: string }): Promise<PayOutcome> {
+  return call("POST", `/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/pay`, {
+    mode: "pay",
+    invoiced: input.invoiced,
+    approvedMaxInput: input.approvedMaxInput,
+    acknowledgeFirstTimePayee: true,
+    acknowledgeAccountChange: true,
+  })
+}
+
+async function call<T>(method: string, path: string, body: unknown): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${SERVICE_ORIGIN}${path}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+  } catch (error) {
+    throw new ServiceUnreachable(SERVICE_ORIGIN, error)
+  }
+  const text = await response.text()
+  let parsed: unknown = null
+  try {
+    parsed = text ? JSON.parse(text) : null
+  } catch {
+    parsed = null
+  }
+  if (!response.ok) {
+    const answer = (parsed ?? {}) as { error?: string; details?: Record<string, unknown> }
+    throw new ServiceRefused(
+      response.status,
+      answer.error ?? `${response.status} from the service`,
+      answer.details,
+    )
+  }
+  return parsed as T
+}

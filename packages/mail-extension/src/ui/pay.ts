@@ -20,6 +20,15 @@
 
 import { foldClaims } from "../prove/tree/claim"
 import { finalizeDestination } from "../pay/destination"
+import {
+  ServiceRefused,
+  ServiceUnreachable,
+  fileInvoice,
+  payInvoice,
+  quotePayment,
+  SERVICE_ORIGIN,
+  type PayOutcome,
+} from "../pay/service"
 import { formatMinorUnits } from "../pay/money"
 import type { Join } from "../pay/join"
 import { runStandInPayout, type PayoutStage, type StandInPayout } from "./payout"
@@ -100,6 +109,8 @@ async function main(): Promise<void> {
   } catch (error) {
     el("prove-status").textContent = `Proving is unavailable here: ${detail(error)}`
   }
+
+  offerServicePayment(id, verdict)
 }
 
 const detail = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -321,6 +332,135 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
  * `render` runs on every storage change, so the wiring is done once and the press is what starts a
  * minute of Ed25519.
  */
+/**
+ * Pay through the service: file the message it is looking at, quote it, pay it at the quoted
+ * ceiling, and show what came back. On the wallet route that is the zk.money link; on the bank
+ * route it is the deposit the escrow funds, and there is no link because the supplier has nothing
+ * to claim. A refusal is shown in the service's own words.
+ */
+function offerServicePayment(id: string, verdict: MessageVerdict): void {
+  const button = el("pay-service") as HTMLButtonElement
+  const status = el("pay-service-status")
+  const rows = el("pay-service-rows")
+  const amount = verdict.amount
+  if (!amount) return
+
+  button.hidden = false
+  status.textContent = `Files this message with ${SERVICE_ORIGIN}, quotes it, and pays.`
+
+  button.onclick = () => {
+    button.disabled = true
+    rows.replaceChildren()
+    rows.hidden = true
+    el("pay-service-label").hidden = true
+    el("pay-service-link").hidden = true
+    const say = (line: string) => {
+      status.textContent = line
+    }
+
+    void (async () => {
+      say("Reading the message as Gmail delivered it")
+      const raw = await request({ type: "RAW_MESSAGE", id })
+
+      say(`Filing ${raw.bytes.toLocaleString()} bytes with the service`)
+      const filed = await fileInvoice({ messageId: id, raw: raw.base64 })
+
+      say("Quoting")
+      const quote = await quotePayment({
+        messageId: id,
+        invoiced: { value: amount.value, currency: amount.currency },
+      })
+
+      say(`Paying at a ceiling of ${quote.debit.maxDisplay}`)
+      const paid = await payInvoice({
+        messageId: id,
+        invoiced: { value: amount.value, currency: amount.currency },
+        approvedMaxInput: quote.debit.max,
+      })
+
+      say(paid.route === "bank" ? "Paid to the bank route." : "Escrow opened.")
+      showServicePayment(rows, filed.inserted, quote, paid)
+      button.hidden = true
+    })().catch((error: unknown) => {
+      button.disabled = false
+      button.textContent = "Try again"
+      if (error instanceof ServiceRefused) {
+        // The service's own wording. Every one of its refusals is written for a person to act on.
+        say(`The service refused: ${error.refusal}`)
+        if (error.details) {
+          add(rows, "Details", JSON.stringify(error.details))
+          rows.hidden = false
+        }
+      } else if (error instanceof ServiceUnreachable) {
+        say(`${error.message}. Start it with: cd packages/backend/invoice-scanner && pnpm start`)
+      } else {
+        say(`Stopped: ${detail(error)}`)
+      }
+    })
+  }
+}
+
+/** What the service did, and the one thing to take away from it. */
+function showServicePayment(
+  list: HTMLElement,
+  inserted: boolean,
+  quote: PayOutcome,
+  paid: PayOutcome,
+): void {
+  add(list, "Filed", inserted ? "as a new invoice" : "already on file, findings refreshed")
+  add(
+    list,
+    "Evidence",
+    quote.evidence === "proven" ? "a proof binds the total" : "the total as read, not proved",
+  )
+  add(
+    list,
+    "Payee",
+    `${paid.payee.domain}${
+      paid.payee.firstTime ? ", first payment" : `, paid ${paid.payee.timesPaid} times`
+    }`,
+  )
+  add(list, "Debit", `${quote.debit.quotedDisplay}, ceiling ${quote.debit.maxDisplay}`)
+  add(
+    list,
+    "Route",
+    paid.route === "bank" ? "bank: the invoice named an account" : "wallet: the supplier claims",
+  )
+  add(list, "Intent", paid.intentId)
+  add(list, "State", paid.state)
+  if (paid.deposit) {
+    add(list, "Transfer", paid.deposit.transferId)
+    add(list, "Fund", `${paid.deposit.amount} ${paid.deposit.currency} on ${paid.deposit.chain}`)
+    add(list, "Deposit address", paid.deposit.toAddress)
+    add(list, "Pays", `${paid.deposit.payout.accountName}, ${paid.deposit.payout.account}`)
+    add(list, "Holder check", paid.deposit.payout.matchLevel)
+  }
+  if (paid.accountChanged) {
+    add(
+      list,
+      "Account changed",
+      `was ${paid.accountChanged.from.join(", ")}, now ${paid.accountChanged.to}`,
+    )
+  }
+  el("pay-service-label").hidden = false
+  list.hidden = false
+
+  // The zk.money link is what a supplier opens. On the bank route there is none, by design.
+  if (paid.claim) {
+    const link = el("pay-service-link")
+    const url = el("pay-service-url")
+    url.textContent = paid.claim.walletUrl
+    ;(el("pay-service-copy") as HTMLButtonElement).onclick = () => {
+      void navigator.clipboard.writeText(paid.claim!.walletUrl).then(() => {
+        el("pay-service-copy").textContent = "Copied"
+      })
+    }
+    link.hidden = false
+  } else {
+    add(list, "Link", "none: a bank payout has nothing to claim")
+  }
+}
+
 function offerPayout(proof: InvoiceProof, verdict: MessageVerdict): void {
   const button = el("payout") as HTMLButtonElement
   const status = el("payout-status")

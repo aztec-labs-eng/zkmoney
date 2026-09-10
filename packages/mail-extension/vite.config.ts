@@ -28,6 +28,21 @@ const CONTENT_ASSETS = [
   ["fonts/Sen-VariableFont.ttf", at("../design-system/fonts/Sen-VariableFont.ttf")],
 ] as const
 
+/**
+ * Where the invoice service answers. The pay page files a message there and asks it to pay, so the
+ * origin has to be a host permission, and a manifest is static: it is written in at build time.
+ */
+export const SERVICE_ORIGIN = new URL(
+  process.env.VITE_INVOICE_SCANNER_ORIGIN ?? "http://localhost:8090",
+).origin
+
+function manifestWithService(): string {
+  const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as { host_permissions: string[] }
+  const pattern = `${SERVICE_ORIGIN}/*`
+  if (!manifest.host_permissions.includes(pattern)) manifest.host_permissions.push(pattern)
+  return `${JSON.stringify(manifest, null, 2)}\n`
+}
+
 // The popup ships with the UI module. Making it a conditional input keeps the extension buildable
 // (background + manifest only) before that module lands.
 const popup = [at("src/ui/index.html"), at("public/index.html")].find(existsSync)
@@ -45,7 +60,7 @@ function extensionLayout(): Plugin {
     enforce: "post",
     buildStart() {
       this.addWatchFile(MANIFEST)
-      this.emitFile({ type: "asset", fileName: "manifest.json", source: readFileSync(MANIFEST) })
+      this.emitFile({ type: "asset", fileName: "manifest.json", source: manifestWithService() })
       for (const [fileName, source] of CONTENT_ASSETS) {
         this.addWatchFile(source)
         this.emitFile({ type: "asset", fileName, source: readFileSync(source) })

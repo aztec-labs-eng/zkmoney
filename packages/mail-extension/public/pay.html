@@ -307,6 +307,27 @@
       .status:not(:empty) ~ dl {
         margin-top: 0.75rem;
       }
+      .link {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        margin-top: 0.75rem;
+        padding: 0.6rem 0.75rem;
+        border: 1px solid var(--border-hairline);
+        border-radius: 12px;
+        background: var(--surface-card);
+      }
+      .link code {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        font-size: 12px;
+      }
+      .link button {
+        flex: none;
+        padding: 0.35rem 0.8rem;
+        font-size: 12px;
+      }
       .part--proof button + .status {
         margin-top: 0.9rem;
       }
@@ -479,6 +500,15 @@
         <p class="status" id="payout-status"></p>
         <p class="row-label" id="payout-label" hidden>What the payout proof published</p>
         <dl id="payout-rows" hidden></dl>
+
+        <button id="pay-service" type="button" hidden>Pay this invoice</button>
+        <p class="status" id="pay-service-status"></p>
+        <p class="row-label" id="pay-service-label" hidden>What the service did</p>
+        <dl id="pay-service-rows" hidden></dl>
+        <div class="link" id="pay-service-link" hidden>
+          <code id="pay-service-url"></code>
+          <button id="pay-service-copy" type="button">Copy</button>
+        </div>
 
         <details class="panel todo">
           <summary>What the proof covers</summary>

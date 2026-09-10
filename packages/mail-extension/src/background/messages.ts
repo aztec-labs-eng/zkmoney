@@ -137,6 +137,8 @@ export type UiRequest =
   | { type: "PAY_INVOICE"; id: string }
   /** The bytes that message's signature covers, for the page that proves them. */
   | { type: "SIGNED_BODY"; id: string }
+  /** The whole message as delivered, for filing with the service. */
+  | { type: "RAW_MESSAGE"; id: string }
   /** Queue a proof of that message. It runs in the offscreen document, not in the asking page. */
   | { type: "PROVE_START"; id: string }
   /** Drop a proof that has not started. */
@@ -156,6 +158,7 @@ export interface UiResponses {
   VERIFY_MESSAGE: MessageVerdict
   PAY_INVOICE: { opened: boolean }
   SIGNED_BODY: SignedBody
+  RAW_MESSAGE: RawMessageBytes
   PROVE_START: ProofJob
   PROVE_CANCEL: ProofJob | null
   PROVE_QUEUE: ProofJob[]
@@ -165,6 +168,13 @@ export interface UiResponses {
   SCAN_RESULTS: ScanRecord[]
   SESSION_LOG: JournalEntry[]
   SESSION_LOG_CLEAR: { cleared: true }
+}
+
+/** The RFC 822 bytes as Gmail delivered them, base64. Handed on, never kept. */
+export interface RawMessageBytes {
+  id: string
+  bytes: number
+  base64: string
 }
 
 /** The bytes `bh=` covers, base64 because extension messaging carries JSON and not bytes. */
