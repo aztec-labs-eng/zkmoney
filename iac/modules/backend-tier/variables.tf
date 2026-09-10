@@ -82,7 +82,7 @@ variable "waf_description" {
 variable "backend_waf_count_mode" {
   description = "Count the shared backend ACL's managed and rate rules instead of blocking."
   type        = bool
-  default     = false
+  default     = true
   nullable    = false
 }
 
@@ -90,6 +90,12 @@ variable "backend_waf_rate_limit_per_5min" {
   description = "Approximate per-IP request ceiling over 300 seconds, shared by account-service and zkmoney-api."
   type        = number
   default     = 5000
+  nullable    = false
+}
+
+variable "backend_geo_enforce" {
+  description = "Block geo-policy matches on the shared backend ACL instead of counting them."
+  type        = bool
   nullable    = false
 }
 

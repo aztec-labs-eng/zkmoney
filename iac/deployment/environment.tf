@@ -58,6 +58,7 @@ module "backend_tier" {
   waf_description                 = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
   backend_waf_count_mode          = var.backend_waf_count_mode
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
+  backend_geo_enforce             = var.environment == "prod"
 
   # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.

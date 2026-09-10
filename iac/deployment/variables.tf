@@ -30,7 +30,7 @@ variable "publish_dns" {
 variable "backend_waf_count_mode" {
   description = "Count the shared backend ACL's managed and rate rules instead of blocking. Geo enforcement is controlled separately by the environment policy."
   type        = bool
-  default     = false
+  default     = true
   nullable    = false
 }
 

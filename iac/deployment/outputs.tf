@@ -52,6 +52,11 @@ output "backend_waf_web_acl_arn" {
   value       = module.backend_tier.backend_waf_web_acl_arn
 }
 
+output "backend_waf_log_group_name" {
+  description = "CloudWatch log group receiving redacted shared-backend WAF logs."
+  value       = module.backend_tier.backend_waf_log_group_name
+}
+
 output "web_wallet_waf_web_acl_arn" {
   description = "Dedicated CloudFront WAF ACL attached to the canonical web wallet; null when the wallet is disabled."
   value       = module.backend_tier.web_wallet_waf_web_acl_arn

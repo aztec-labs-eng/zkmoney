@@ -13,10 +13,23 @@ module "waf_cloudfront" {
 
   count_mode = var.backend_waf_count_mode
   # CCIP-Read traffic is heavier per IP than direct ALB.
-  rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
+  rate_limit_per_5min   = var.backend_waf_rate_limit_per_5min
+  geo_blocked_countries = module.geo_policy.countries
+  geo_blocked_regions   = module.geo_policy.regions
+  geo_enforce           = var.backend_geo_enforce
   # Off deliberately: this is a privacy wallet, and the AnonymousIpList blocks Tor/VPN — exactly
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
+
+  log_retention_days = 30
+  redacted_headers = [
+    "authorization",
+    "cookie",
+    "x-metrics-key",
+    "x-obsidion-bootstrap-signature",
+    "x-obsidion-proxy-token",
+  ]
+  sampled_requests_enabled = false # Log redaction does not protect request samples.
 }
 
 module "geo_policy" {
