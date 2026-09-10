@@ -97,8 +97,6 @@ jobs:
     with:
       target: ${{ inputs.target }}
       dry_run: ${{ inputs.dry_run }}
-    secrets:
-      deploy_role_arn: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
 
   # Each layer names guard explicitly: an unticked predecessor is `skipped`, not `success`, so
   # `!cancelled()` alone would let a failed guard through.
@@ -115,8 +113,6 @@ jobs:
     with:
       target: ${{ inputs.target }}
       dry_run: ${{ inputs.dry_run }}
-    secrets:
-      deploy_role_arn: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
 
   frontend:
     name: Frontend
@@ -132,5 +128,3 @@ jobs:
     with:
       target: ${{ inputs.target }}
       dry_run: ${{ inputs.dry_run }}
-    secrets:
-      deploy_role_arn: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
