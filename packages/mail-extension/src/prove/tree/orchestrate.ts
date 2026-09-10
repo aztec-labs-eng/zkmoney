@@ -20,13 +20,33 @@
  */
 
 import { assertRoundTrip, foldFailure, type RangeClaim } from "./claim"
-import { CHUNK_BYTES } from "./constants"
+import { CHUNK_BYTES, KIND_BASE64, KIND_FINAL, KIND_INTERIOR } from "./constants"
 import { compressBlocks, digest, packDigest, SHA256_IV } from "./sha256"
 import { toField } from "./field"
-import { type ChunkPlan, type LeafPlan, planLeaves } from "./plan"
+import { type ChunkKind, type ChunkPlan, type LeafPlan, planLeaves } from "./plan"
 import type { CircuitId, ProvedCircuit, ProvingPort, VerificationKey } from "./port"
 import { CHAIN_START, type LeafProof, leafInputMap } from "./witness"
 import { chunkBytes, leafWindow } from "./window"
+
+/** Which circuit proves a chunk of each kind, and which `KIND_*` its claim must then carry. */
+const CIRCUIT_OF: Record<ChunkKind, CircuitId> = {
+  sweep: "leaf",
+  final: "leafFinal",
+  base64: "leafB64",
+}
+
+const KIND_OF: Record<ChunkKind, number> = {
+  sweep: KIND_INTERIOR,
+  final: KIND_FINAL,
+  base64: KIND_BASE64,
+}
+
+/** The keys the escrow verifies against, and holds to its proof-tier registry. One per kind. */
+export interface LeafKeys {
+  leaf: VerificationKey
+  leafFinal: VerificationKey
+  leafB64: VerificationKey
+}
 
 export interface LeafProgress {
   /** Leaves finished, out of `plan.chunks.length`. */
@@ -52,8 +72,7 @@ export interface LeafReport {
   plan: LeafPlan
   /** In offset order, which is the order the escrow joins them in. */
   leaves: LeafProof[]
-  /** The two keys the escrow verifies against, and holds to its proof-tier registry. */
-  keys: { leaf: VerificationKey; leafFinal: VerificationKey }
+  keys: LeafKeys
   /** SHA-256 of the body, computed here, against which the last leaf's `bodyDigest` is checked. */
   bodyDigest: Uint8Array
   timings: LeafStep[]
@@ -70,7 +89,7 @@ export async function proveLeaves(
   options: LeafOptions = {},
 ): Promise<LeafReport> {
   const started = Date.now()
-  const plan = planLeaves(body.length)
+  const plan = planLeaves(body)
   const timings: LeafReport["timings"] = []
 
   // Chunk i's `sha_state_in` is chunk i-1's `sha_state_out`. The leaf circuit recomputes it from
@@ -80,7 +99,7 @@ export async function proveLeaves(
   const shaStates: number[][] = []
   for (const chunk of plan.chunks) {
     shaStates.push(shaState)
-    if (!chunk.final) shaState = compressBlocks(shaState, chunkBytes(body, chunk))
+    if (chunk.kind !== "final") shaState = compressBlocks(shaState, chunkBytes(body, chunk))
   }
 
   // The candidate list, the reference scanner and the inflate cursor chain the same way, but their
@@ -92,7 +111,7 @@ export async function proveLeaves(
 
   const leaves: LeafProof[] = []
   for (const chunk of plan.chunks) {
-    const circuit: CircuitId = chunk.final ? "leafFinal" : "leaf"
+    const circuit = CIRCUIT_OF[chunk.kind]
     const inputs = leafInputMap({
       chunk,
       window: leafWindow(body, chunk),
@@ -138,11 +157,15 @@ export async function proveLeaves(
   const bodyDigest = digest(body)
   assertWholeBody(leaves, plan, bodyDigest)
 
-  const [leaf, leafFinal] = await Promise.all([port.vk("leaf"), port.vk("leafFinal")])
+  const [leaf, leafFinal, leafB64] = await Promise.all([
+    port.vk("leaf"),
+    port.vk("leafFinal"),
+    port.vk("leafB64"),
+  ])
   return {
     plan,
     leaves,
-    keys: { leaf, leafFinal },
+    keys: { leaf, leafFinal, leafB64 },
     bodyDigest,
     timings,
     totalMs: Date.now() - started,
@@ -171,8 +194,11 @@ function assertLeafClaim(claim: RangeClaim, chunk: ChunkPlan): void {
   if (claim.chunkCount !== 1) throw new Error("leaf claims more than one chunk")
   if (claim.startOffset !== chunk.start) throw new Error("leaf claims the wrong start offset")
   if (claim.byteLen !== chunk.len) throw new Error("leaf claims the wrong length")
-  if (claim.isFinal !== chunk.final) throw new Error("leaf disagrees with the plan about finality")
-  if (!chunk.final && chunk.len !== CHUNK_BYTES) throw new Error("interior chunk is not full")
+  if (claim.kind !== KIND_OF[chunk.kind])
+    throw new Error("leaf disagrees with the plan about its kind")
+  if (chunk.kind === "sweep" && chunk.len !== CHUNK_BYTES) {
+    throw new Error("interior chunk is not full")
+  }
 }
 
 /**
@@ -191,7 +217,7 @@ function assertWholeBody(leaves: LeafProof[], plan: LeafPlan, bodyDigest: Uint8A
   if (last.startOffset + last.byteLen !== plan.bodyLen) {
     throw new Error("the leaves do not cover the body")
   }
-  if (!last.isFinal) throw new Error("the leaves do not reach the end of the body")
+  if (last.kind !== KIND_FINAL) throw new Error("the leaves do not reach the end of the body")
   const [hi, lo] = packDigest(bodyDigest)
   if (BigInt(last.bodyDigest[0]) !== hi || BigInt(last.bodyDigest[1]) !== lo) {
     throw new Error("the leaves hashed something other than the body")

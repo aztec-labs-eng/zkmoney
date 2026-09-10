@@ -5,10 +5,10 @@
 //! escrow's private function holds both to its proof-tier registry before it verifies anything, so
 //! a proof made by a third circuit has no key to be verified against.
 //!
-//! Which of the two keys a leaf is verified against is chosen by the claim's own `is_final`, so an
-//! interior claim can only be satisfied by an interior-leaf proof and a final claim only by a
-//! final-leaf proof. That is what stops a final leaf standing in for an interior one, and it is
-//! stricter than admitting either key for either claim.
+//! Which key a leaf is verified against is chosen by the claim's own `kind`, so a claim can only be
+//! satisfied by a proof from the one circuit that publishes that kind. That is what stops a final
+//! leaf standing in for an interior one, or a base64 leaf — which sweeps nothing — standing in for
+//! either, and it is stricter than admitting any key for any claim.
 //!
 //! # The registry admits `commit`, not the hash bb reports
 //!
@@ -23,7 +23,7 @@
 //! `verify_proof_with_type` runs, which is why the escrow holds ITS value to the registry rather
 //! than anything bb hands back.
 
-use super::{CLAIM_FIELDS, RangeClaim, serialize};
+use super::{CLAIM_FIELDS, KIND_BASE64, KIND_FINAL, RangeClaim, serialize};
 use poseidon::poseidon2::Poseidon2;
 use std::verify_proof_with_type;
 
@@ -39,7 +39,8 @@ pub global LEAF_PROOF_SIZE: u32 = 410;
 /// 458 and costs more; leaves are internal to one transaction, so they take the cheap one.
 pub global HONK_IDENTIFIER: u32 = 0;
 
-/// The two circuits an invoice's leaves may come from, with the key each was proved against.
+/// The circuits an invoice's leaves may come from, with the key each was proved against. One per
+/// `KIND_*`.
 ///
 /// `*_hash` is what the escrow's proof-tier registry admitted; `assert_admitted` is what holds the
 /// keys beside it to those values.
@@ -48,6 +49,8 @@ pub struct LeafKeys {
     pub interior_hash: Field,
     pub final_leaf: [Field; VKEY_SIZE],
     pub final_leaf_hash: Field,
+    pub base64: [Field; VKEY_SIZE],
+    pub base64_hash: Field,
 }
 
 /// The escrow's commitment to one verification key.
@@ -55,7 +58,7 @@ pub fn commit(vkey: [Field; VKEY_SIZE]) -> Field {
     Poseidon2::hash(vkey, VKEY_SIZE)
 }
 
-/// Hold both keys to the values the registry admitted.
+/// Hold every key to the value the registry admitted.
 pub fn assert_admitted(keys: LeafKeys) {
     assert(
         commit(keys.interior) == keys.interior_hash,
@@ -65,20 +68,28 @@ pub fn assert_admitted(keys: LeafKeys) {
         commit(keys.final_leaf) == keys.final_leaf_hash,
         "the final leaf key is not the admitted one",
     );
+    assert(commit(keys.base64) == keys.base64_hash, "the base64 leaf key is not the admitted one");
 }
 
-/// Verify one leaf claim against whichever of the two keys its `is_final` selects.
+/// Verify one leaf claim against the key its `kind` selects.
+///
+/// `deserialize` has already refused a kind outside `LEAF_KINDS`, so the fall-through here is
+/// unreachable rather than a default a prover can steer into.
 pub fn verify_leaf(claim: RangeClaim, proof: [Field; LEAF_PROOF_SIZE], keys: LeafKeys) {
     let mut vkey: [Field; VKEY_SIZE] = [0; VKEY_SIZE];
     for i in 0..VKEY_SIZE {
-        vkey[i] = if claim.is_final {
+        vkey[i] = if claim.kind == KIND_FINAL {
             keys.final_leaf[i]
+        } else if claim.kind == KIND_BASE64 {
+            keys.base64[i]
         } else {
             keys.interior[i]
         };
     }
-    let vkey_hash = if claim.is_final {
+    let vkey_hash = if claim.kind == KIND_FINAL {
         keys.final_leaf_hash
+    } else if claim.kind == KIND_BASE64 {
+        keys.base64_hash
     } else {
         keys.interior_hash
     };

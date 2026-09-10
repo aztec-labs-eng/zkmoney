@@ -10,7 +10,8 @@ import {
   REF_STATE_FIELDS,
 } from "./constants"
 import { toField, ZERO_FIELD } from "./field"
-import type { InputMap, VerificationKey } from "./port"
+import type { LeafKeys } from "./orchestrate"
+import type { InputMap } from "./port"
 import type { ChunkPlan } from "./plan"
 
 /** What the leftmost leaf starts from. The escrow asserts each of these is where the chain began. */
@@ -78,7 +79,7 @@ export interface InvoiceExtras {
  */
 export function invoiceDepositArgs(
   leaves: LeafProof[],
-  keys: { leaf: VerificationKey; leafFinal: VerificationKey },
+  keys: LeafKeys,
   extras: InvoiceExtras,
 ): InputMap {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
@@ -125,12 +126,12 @@ export interface InvoiceCapsule {
  */
 export function invoiceCapsules(
   leaves: LeafProof[],
-  keys: { leaf: VerificationKey; leafFinal: VerificationKey },
+  keys: LeafKeys,
 ): InvoiceCapsule[] {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
 
   const out: InvoiceCapsule[] = [
-    { slot: KEYS_CAPSULE_SLOT, fields: [...keys.leaf.fields, ...keys.leafFinal.fields] },
+    { slot: KEYS_CAPSULE_SLOT, fields: [...keys.leaf.fields, ...keys.leafFinal.fields, ...keys.leafB64.fields] },
   ]
 
   const batches = Math.ceil(leaves.length / INVOICE_BATCH)

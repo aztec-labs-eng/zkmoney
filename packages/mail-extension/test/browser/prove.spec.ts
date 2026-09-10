@@ -12,7 +12,8 @@ import { createHash } from "node:crypto"
 import { verifyMessage } from "@obsidion/mail-core"
 import { canonicaliseBody } from "@obsidion/mail-core/node"
 import { MemorySampler, openProvingPage } from "./harness"
-import { CHUNK_BYTES, chunkCount } from "../../src/prove/tree/constants"
+import { CHUNK_BYTES, KIND_FINAL } from "../../src/prove/tree/constants"
+import { planLeaves } from "../../src/prove/tree/plan"
 import { attachedMessage } from "../e2e/message.ts"
 
 const THREADS = Number(process.env.PROVE_THREADS ?? 16)
@@ -37,7 +38,7 @@ test("the proving document is cross-origin isolated and multi-threaded", async (
 })
 
 async function runTree(body: Uint8Array, label: string) {
-  const chunks = chunkCount(body.length)
+  const chunks = planLeaves(body).chunks.length
   const { page, browserPid, close } = await openProvingPage()
   const sampler = new MemorySampler(browserPid ?? process.pid)
   try {
@@ -53,7 +54,7 @@ async function runTree(body: Uint8Array, label: string) {
     sampler.stop()
 
     const result = report as {
-      claim: { chunkCount: number; startOffset: number; byteLen: number; isFinal: boolean }
+      claim: { chunkCount: number; startOffset: number; byteLen: number; kind: number }
       chunks: number
       bodyDigest: string
       timings: {
@@ -91,7 +92,7 @@ async function runTree(body: Uint8Array, label: string) {
     // leaves publish and is what the signature's `bh=` is held against.
     expect(result.chunks).toBe(chunks)
     expect(result.timings).toHaveLength(chunks)
-    expect(result.claim.isFinal).toBe(true)
+    expect(result.claim.kind).toBe(KIND_FINAL)
     expect(result.claim.startOffset + result.claim.byteLen).toBe(body.length)
     expect(result.bodyDigest).toBe(createHash("sha256").update(body).digest("hex"))
     return { ...result, peakProcessMiB: sampler.peakProcessMiB, wallMs }

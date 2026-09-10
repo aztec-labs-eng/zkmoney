@@ -31,13 +31,15 @@ pub contract PaylinkEmail {
     global INVOICE_PROOF_MAX_AGE: u64 = 86400;
 
     // Leaf slots ONE fold call verifies. Not a ceiling on the invoice: `fold_invoice_leaves` calls
-    // itself for the next batch, and each call is a separate MEGA circuit with its own ClientIVC
-    // trace, so a body of any length is folded by a line of calls inside one transaction. What
-    // bounds this number is one circuit's structured trace; what bounds the line is how many
-    // circuits a transaction accumulates.
+    // itself for the next batch, so a body of any length is folded by a line of calls inside one
+    // transaction. What bounds the line is the transaction's shared ECC op budget rather than any
+    // gate wall — see TOPOLOGY.md in the mail extension.
     //
     // Every slot in a batch costs a recursive verification whether the invoice fills it or not, so a
-    // short last batch repeats a leaf the wallet already proved.
+    // short last batch repeats a leaf the wallet already proved. How many BYTES a batch reaches
+    // therefore depends on what its chunks are: `invoice_claim::CHUNK_BYTES` where a chunk is swept,
+    // and `B64_CHUNK_BYTES` — 3.2 times as many — where it is base64, which is most of a real
+    // invoice.
     global INVOICE_BATCH: u32 = 11;
 
     use std::verify_proof_with_type;
@@ -54,7 +56,8 @@ pub contract PaylinkEmail {
     use paylink_note::{
         assert_invoice_funding, assert_tier_admits, consume_invoice, execute_claim,
         execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
-        ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_FINAL, TIER_EMAIL, TIER_INVOICE, transfer,
+        ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_B64, ROLE_INVOICE_FINAL, TIER_EMAIL,
+        TIER_INVOICE, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -126,8 +129,9 @@ pub contract PaylinkEmail {
     /// whether or not it is counted, so the spare ones repeat a leaf the caller already has.
     ///
     /// What this enforces: the invoice was signed by a domain organizationally aligned with its
-    /// From address, the leaves were made by the two circuits TIER_INVOICE admits at ROLE_INVOICE
-    /// and ROLE_INVOICE_FINAL, their ranges partition the signed body and their hash chain closes
+    /// From address, the leaves were made by the three circuits TIER_INVOICE admits at ROLE_INVOICE,
+    /// ROLE_INVOICE_FINAL and ROLE_INVOICE_B64, their ranges partition the signed body and their
+    /// hash chain closes
     /// on the signature's own `bh=`, the escrow holds exactly the invoiced total in the settlement
     /// token's base units, the signature had not expired within `INVOICE_PROOF_MAX_AGE` of the L2
     /// head, and the invoice has not already funded an escrow.
@@ -151,6 +155,7 @@ pub contract PaylinkEmail {
         now: u64,
         leaf_vkey_hash: Field,
         final_leaf_vkey_hash: Field,
+        base64_vkey_hash: Field,
         leaf_count: u32,
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
@@ -171,13 +176,14 @@ pub contract PaylinkEmail {
                 leaf_count,
                 leaf_vkey_hash,
                 final_leaf_vkey_hash,
+                base64_vkey_hash,
             )
             .call(self.context);
 
         let invoice = finalize(deserialize(folded), dkim, candidates, now);
 
-        // Both keys are held to the registry, so rotating a leaf circuit is a registry write rather
-        // than a redeploy of every counterfactual escrow.
+        // Every leaf key is held to the registry, so rotating a leaf circuit is a registry write
+        // rather than a redeploy of every counterfactual escrow.
         assert_invoice_funding(
             proof_registry,
             TIER_INVOICE,
@@ -193,6 +199,13 @@ pub contract PaylinkEmail {
             TIER_INVOICE,
             ROLE_INVOICE_FINAL,
             final_leaf_vkey_hash,
+            self.context,
+        );
+        assert_tier_admits(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE_B64,
+            base64_vkey_hash,
             self.context,
         );
         consume_invoice(proof_registry, invoice.nullifier, self.context);
@@ -244,6 +257,7 @@ pub contract PaylinkEmail {
         leaf_count: u32,
         leaf_vkey_hash: Field,
         final_leaf_vkey_hash: Field,
+        base64_vkey_hash: Field,
     ) -> [Field; CLAIM_FIELDS] {
         let first = batch_index * INVOICE_BATCH;
         assert(first < leaf_count, "batch starts past the invoice's last leaf");
@@ -258,7 +272,8 @@ pub contract PaylinkEmail {
         // hashes the registry admitted and each claim to a proof of it, so a wrong hint has no
         // witness — see `invoice_escrow::hint`.
         let (claims, proofs) = unsafe { batch::<INVOICE_BATCH>(self.address, batch_index) };
-        let keys = unsafe { leaf_keys(self.address, leaf_vkey_hash, final_leaf_vkey_hash) };
+        let keys =
+            unsafe { leaf_keys(self.address, leaf_vkey_hash, final_leaf_vkey_hash, base64_vkey_hash) };
 
         let mut whole = fold_batch(deserialize(carry), have_carry, claims, proofs, count, keys);
 
@@ -271,6 +286,7 @@ pub contract PaylinkEmail {
                     leaf_count,
                     leaf_vkey_hash,
                     final_leaf_vkey_hash,
+                    base64_vkey_hash,
                 )
                 .call(self.context));
         }

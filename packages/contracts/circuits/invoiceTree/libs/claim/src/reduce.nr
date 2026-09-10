@@ -32,11 +32,11 @@
 //!
 //! # What holds the answer together
 //!
-//! `assert_admitted` binds the two keys to the hashes the escrow's registry admitted, and
-//! `verify_leaf` binds each claim to a proof of it, made by whichever of the two the claim's own
-//! `is_final` names. `fold` joins slot `i` to slot `i + 1` under the adjacency, hash-chain, halo,
-//! candidate, reference and destination rules, and joins the first slot of a batch onto the carry
-//! under those same rules — a seam between two calls is checked exactly like a seam inside one.
+//! `assert_admitted` binds every leaf key to the hash the escrow's registry admitted, and
+//! `verify_leaf` binds each claim to a proof of it, made by whichever circuit the claim's own `kind`
+//! names. `fold` joins slot `i` to slot `i + 1` under the adjacency, hash-chain, halo, candidate,
+//! reference and destination rules, and joins the first slot of a batch onto the carry under those
+//! same rules — a seam between two calls is checked exactly like a seam inside one.
 //! `assert_root_shape` closes the two ends no join can reach, and runs once on the whole body in
 //! `invoice_escrow::finalize`.
 //!

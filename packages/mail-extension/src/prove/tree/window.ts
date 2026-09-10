@@ -7,18 +7,28 @@
  * same bytes, so a window built from the wrong offsets fails at the seam.
  */
 
-import { HALO_BACK, HALO_FWD, LEAF_WINDOW } from "./constants"
-import type { ChunkPlan } from "./plan"
+import { B64_LEAF_WINDOW, HALO_BACK, HALO_FWD, LEAF_WINDOW } from "./constants"
+import { BASE64_PAD, type ChunkPlan } from "./plan"
+
+/** Bytes the leaf of this kind holds. The two kinds differ only in how wide the chunk between the
+ *  halos is. */
+export function windowWidth(chunk: ChunkPlan): number {
+  return chunk.kind === "base64" ? B64_LEAF_WINDOW : LEAF_WINDOW
+}
 
 /** `body[start - HALO_BACK, start + len + HALO_FWD)`, zero-filled where that runs off the body. */
 export function leafWindow(body: Uint8Array, chunk: ChunkPlan): Uint8Array {
   if (chunk.start + chunk.len > body.length) throw new Error("chunk runs past the body")
-  const window = new Uint8Array(LEAF_WINDOW)
+  const window = new Uint8Array(windowWidth(chunk))
   const from = chunk.start - HALO_BACK
   const to = chunk.start + chunk.len + HALO_FWD
   for (let i = from; i < to; i++) {
     if (i >= 0 && i < body.length) window[i - from] = body[i]
   }
+  // A base64 leaf asserts its whole window from the chunk's first byte on is in the alphabet, and a
+  // chunk shorter than `B64_CHUNK_BYTES` leaves a tail past `to` that no reader touches. Zero is not
+  // an admitted byte, so the tail is filled with one that is.
+  if (chunk.kind === "base64") window.fill(BASE64_PAD, to - from)
   return window
 }
 

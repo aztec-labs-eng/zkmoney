@@ -37,13 +37,14 @@ async function proveBoth(
   source: Uint8Array,
   corrupt?: (window: Uint8Array) => void,
 ): Promise<LeafProof[]> {
-  const plan = planLeaves(source.length)
+  const plan = planLeaves(source)
   let shaState = Array.from(SHA256_IV)
   const out: LeafProof[] = []
   for (const chunk of plan.chunks) {
-    const circuit = chunk.final ? "leafFinal" : "leaf"
+    const final = chunk.kind === "final"
+    const circuit = final ? "leafFinal" : "leaf"
     const window = leafWindow(source, chunk)
-    if (!chunk.final) corrupt?.(window)
+    if (!final) corrupt?.(window)
     const result = await port.prove(
       circuit,
       leafInputMap({
@@ -56,7 +57,7 @@ async function proveBoth(
       }),
     )
     out.push({ claim: assertRoundTrip(result.publicInputs), proofFields: result.proofFields })
-    if (!chunk.final) shaState = compressBlocks(shaState, chunkBytes(source, chunk))
+    if (!final) shaState = compressBlocks(shaState, chunkBytes(source, chunk))
   }
   return out
 }

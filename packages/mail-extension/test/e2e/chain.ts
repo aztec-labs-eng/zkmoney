@@ -24,7 +24,7 @@ import { foldClaims } from "../../src/prove/tree/claim"
 import { proveLeaves } from "../../src/prove/tree/orchestrate"
 import type { ProvingPort } from "../../src/prove/tree/port"
 import { DueUnavailable, openDueLeg, type DueLeg } from "./due.ts"
-import { finalizeDestination, type Destination } from "./join.ts"
+import { finalizeDestination, type Destination } from "../../src/pay/destination"
 import type { DemoMessage } from "./message.ts"
 import { provePayout } from "./payout.ts"
 import { hex, kib, Run, secs, type Pin } from "./report.ts"
@@ -200,10 +200,7 @@ async function drive(
       )
     }
     const claim = foldClaims(report.leaves.map((leaf) => leaf.claim))
-    run.say(
-      "whole body",
-      `chunks ${claim.chunkCount}, bytes ${claim.byteLen}, final ${claim.isFinal}`,
-    )
+    run.say("whole body", `chunks ${claim.chunkCount}, bytes ${claim.byteLen}, kind ${claim.kind}`)
     run.say("body digest", `matches SHA-256 over the ${body.length} signed bytes`)
     run.say(
       "figures",

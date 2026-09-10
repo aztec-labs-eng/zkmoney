@@ -29,15 +29,18 @@ fn two_different_keys_commit_differently() {
 }
 
 #[test]
-fn a_matching_pair_is_admitted() {
+fn a_matching_set_is_admitted() {
     let interior = counting_key(1);
     let final_leaf = counting_key(2);
+    let base64 = counting_key(3);
     assert_admitted(
         LeafKeys {
             interior,
             interior_hash: commit(interior),
             final_leaf,
             final_leaf_hash: commit(final_leaf),
+            base64,
+            base64_hash: commit(base64),
         },
     );
 }
@@ -55,6 +58,8 @@ fn a_key_that_is_not_the_admitted_one_is_refused() {
             interior_hash: commit(admitted),
             final_leaf: substitute,
             final_leaf_hash: commit(substitute),
+            base64: substitute,
+            base64_hash: commit(substitute),
         },
     );
 }
@@ -69,6 +74,26 @@ fn a_substituted_final_leaf_key_is_refused() {
             interior_hash: commit(admitted),
             final_leaf: substitute,
             final_leaf_hash: commit(admitted),
+            base64: admitted,
+            base64_hash: commit(admitted),
+        },
+    );
+}
+
+/// The base64 leaf sweeps nothing, so admitting its key where an interior leaf's belongs would let a
+/// range that searched no offset stand in for one that searched every offset.
+#[test(should_fail_with = "the base64 leaf key is not the admitted one")]
+fn a_substituted_base64_key_is_refused() {
+    let admitted = counting_key(1);
+    let substitute = counting_key(2);
+    assert_admitted(
+        LeafKeys {
+            interior: admitted,
+            interior_hash: commit(admitted),
+            final_leaf: admitted,
+            final_leaf_hash: commit(admitted),
+            base64: substitute,
+            base64_hash: commit(admitted),
         },
     );
 }

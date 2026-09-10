@@ -10,6 +10,8 @@ use crate::{
     boundary::{zero_back_halo, zero_fwd_halo},
     candidate::CAND_CHAIN_SEED,
     inflate::INFLATE_BIT_START,
+    KIND_FINAL,
+    KIND_INTERIOR,
     MAX_CANDIDATES,
     pack_digest,
     RangeClaim,
@@ -27,7 +29,7 @@ fn whole_body() -> RangeClaim {
         byte_len: 9216,
         sha_state_in: SHA256_IV,
         sha_state_out: [0; 8],
-        is_final: true,
+        kind: KIND_FINAL,
         body_digest: [1, 2],
         // Meaningless here: they exist for a neighbour and the whole body has none.
         head_commit: 12345,
@@ -96,7 +98,7 @@ fn a_chosen_starting_midstate_is_rejected() {
 #[test(should_fail_with = "the leaves do not reach the end of the body")]
 fn a_reduction_that_stops_short_is_rejected() {
     let mut claim = whole_body();
-    claim.is_final = false;
+    claim.kind = KIND_INTERIOR;
     let _ = assert_root_shape(claim);
 }
 

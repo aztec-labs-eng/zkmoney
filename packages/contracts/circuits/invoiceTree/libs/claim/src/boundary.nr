@@ -147,15 +147,55 @@
 //! figure is owned by the chunk holding its first byte rather than by whichever chunk happens to
 //! contain it whole.
 //!
-//! `CHUNK_BYTES` IS A FREE PARAMETER OF THIS ARGUMENT. No step above names it. Step 2 turns on
-//! `fold` and the root making the ranges partition `[0, body_len)`, which is a statement about the
-//! `byte_len` values a claim carries and not about how wide they are; step 5 turns on `HALO_BACK`
-//! covering the 140-byte feature window and `HALO_FWD` covering the destination scan's 71-byte
-//! reach, neither of which moves with the chunk. Changing the chunk width re-places every boundary
-//! at once, and that is the same free move, made everywhere rather than in one place. What the
-//! chunk width does constrain is elsewhere and mechanical: it must be a run of whole SHA blocks,
-//! and `LEAF_WINDOW` must still hold the widest read from the last owned offset — 18 bytes past it
-//! for the candidate scan, 72 for the destination scan, against `HALO_FWD` of 128.
+//! # A base64 leaf proves its range holds no figure, instead of searching it
+//!
+//! Step 5 above makes a leaf's verdict at an owned offset equal the monolithic circuit's by running
+//! the same scan over the same bytes. A `KIND_BASE64` leaf runs no scan and reaches the same verdict
+//! from the bytes themselves. Over its own range AND the forward halo it publishes, it proves every
+//! byte is one of
+//!
+//!     A-Z   a-z   0-9   +   /   CR   LF
+//!
+//! and then publishes an empty candidate set, `DEST_NONE`, and every carried value unmoved. Because
+//! the alphabet is proven rather than witnessed, a prover cannot present a text region as one of
+//! these: text carries the bytes the argument turns on. Which region is base64 is therefore as free
+//! a choice as where a boundary goes, and for the same reason.
+//!
+//! Why each of the three published zeros is the answer the sweep would have reached, at every offset
+//! the range owns.
+//!
+//! FIGURES. `classify.nr`'s figure is `\d{1,3}(?:,\d{3}){1,2}\.\d{2}`,
+//! `\d{1,3}(?:\.\d{3}){1,2},\d{2}` or `\d{1,9}[.,]\d{2}`, and `sweep::amount_in` is those three
+//! shapes. Every one requires a `.` or a `,`, and it sits at most `3 + 4 * MAX_GROUPS = 11` bytes
+//! past the figure's first digit — the widest is the two-group comma form. Neither byte is admitted,
+//! and 11 is far under `HALO_FWD`, so no `amount_in` anchored at an owned offset can match.
+//! `scan_at`'s only other shape needs a currency symbol AT the offset, and none of `£`, `$` and `€`
+//! is admitted. So `scan_at` reports nothing at every owned offset. The bytes BEHIND an owned offset
+//! need no argument: `scan_at` reads two of them, and both only ever refuse a match.
+//!
+//! DESTINATIONS. A label can genuinely start inside the alphabet — `iban`, `acc` and `sor` are
+//! alphabetic, and `a/c`'s slash is an alphabet character — so this half is not an alphabet argument
+//! about the label. It is one about the value: all three of `read_at`'s slots are gated on
+//! `value_start`'s `introduced`, which is a run of `[ \t:=]`. None of space, tab, colon and equals
+//! is admitted, and every byte `value_start` reads lies within `DEST_REACH` of the label, which is
+//! under `HALO_FWD`. So the reading is `DEST_NONE` however many labels the range opens.
+//!
+//! `=` is the one base64 character NOT admitted, and that gap class is why. Admit it and
+//! `iban=GB29NWBK60161331926819` is a payout destination read out of a range nothing swept. What `=`
+//! encodes is the one or two padding bytes at the very end of a payload, so a range that stops short
+//! of them costs a boundary move.
+//!
+//! REFERENCES. Not argued, and not skipped. `sweep::scan_reference` returns its input untouched in
+//! both leaf kinds, so today they agree by both doing nothing, and a base64 leaf asserts the
+//! pass-through rather than omitting the field. They will NOT agree when the real scanner lands:
+//! `\b(invoice|inv|receipt|bill|statement)\s*(no\.|no|number|#|:)\s*(token)` matches inside this
+//! alphabet — every byte of `+invoiceno1234` is admitted — so a base64 leaf will then either run the
+//! real scanner at the same per-byte cost a sweep leaf pays, or the design will have to accept that
+//! a reference printed inside a base64 payload goes unfound. `refscan.nr` is where that is owed.
+//!
+//! Nothing else about the argument moves. The SHA chain, the two halo seams, the range partition and
+//! ownership by start offset are the same rules over the same fields, and `fold` cannot tell the
+//! kinds apart.
 //!
 //! # What is NOT closed here
 //!
@@ -180,6 +220,13 @@ pub global HALO_FWD: u32 = 128;
 
 /// Bytes a leaf holds in total: its chunk plus both halos.
 pub global LEAF_WINDOW: u32 = HALO_BACK + super::CHUNK_BYTES + HALO_FWD;
+
+/// The same for a base64 leaf, whose chunk is wider because it sweeps nothing.
+///
+/// Both halos are the sweep leaf's, unchanged: `fold` compares a leaf's halo commitment against its
+/// neighbour's commitment over the same bytes, so the two kinds could not fold at all if either
+/// halo were a different width.
+pub global B64_LEAF_WINDOW: u32 = HALO_BACK + super::B64_CHUNK_BYTES + HALO_FWD;
 
 /// Bytes per field in a halo commitment. 31 keeps the packing injective under BN254.
 global PACK_BYTES: u32 = 31;
@@ -210,6 +257,57 @@ pub fn halo_commit<let N: u32>(bytes: [u8; N]) -> Field {
 
 fn poseidon_over<let N: u32>(fields: [Field; N]) -> Field {
     Poseidon2::hash(fields, N)
+}
+
+// ---------------------------------------------------------------------------------------------
+// the four commitments a leaf publishes about its edges
+// ---------------------------------------------------------------------------------------------
+//
+// Generic over the window width so both leaf kinds share one definition of each. `fold` compares
+// these across a seam and cannot tell which kind produced one, so a second copy of any of them
+// would be a way for the kinds to disagree about the same bytes.
+
+/// `H(range[0 .. HALO_FWD))` — what a left neighbour must have read as its forward halo.
+///
+/// Reaches into this range's own forward halo when the range is shorter than `HALO_FWD`. That is
+/// correct: the bytes there are still the body's.
+pub fn head_commit<let N: u32>(window: [u8; N]) -> Field {
+    let mut head: [u8; HALO_FWD] = [0; HALO_FWD];
+    for i in 0..HALO_FWD {
+        head[i] = window[HALO_BACK + i];
+    }
+    halo_commit(head)
+}
+
+/// `H` of the `HALO_BACK` bytes this range read before its own start.
+pub fn back_halo_commit<let N: u32>(window: [u8; N]) -> Field {
+    let mut halo: [u8; HALO_BACK] = [0; HALO_BACK];
+    for i in 0..HALO_BACK {
+        halo[i] = window[i];
+    }
+    halo_commit(halo)
+}
+
+/// `H` of the `HALO_FWD` bytes this range read past its own end.
+pub fn fwd_halo_commit<let N: u32>(window: [u8; N], byte_len: u32) -> Field {
+    let mut halo: [u8; HALO_FWD] = [0; HALO_FWD];
+    for i in 0..HALO_FWD {
+        halo[i] = window[HALO_BACK + byte_len + i];
+    }
+    halo_commit(halo)
+}
+
+/// `H(body[end - HALO_BACK .. end))` — what a right neighbour must have read as its back halo.
+///
+/// Reaches into this range's own back halo when the range is shorter than `HALO_BACK`, for the same
+/// reason `head_commit` reaches forward. Window index `byte_len + i` is body offset
+/// `start + byte_len - HALO_BACK + i`.
+pub fn tail_commit<let N: u32>(window: [u8; N], byte_len: u32) -> Field {
+    let mut tail: [u8; HALO_BACK] = [0; HALO_BACK];
+    for i in 0..HALO_BACK {
+        tail[i] = window[byte_len + i];
+    }
+    halo_commit(tail)
 }
 
 /// The commitment a leaf publishes when its forward halo runs off the end of the body. The root

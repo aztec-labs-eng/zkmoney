@@ -31,9 +31,13 @@ pub global ROLE_INVOICE: Field = 1;
 /// admission, not a silent substitution.
 pub global ROLE_PAYOUT: Field = 2;
 /// The final-leaf circuit, which is the one that finishes the body hash. A separate admission
-/// because it is a separate circuit and the escrow chooses between the two by the claim's own
-/// `is_final`.
+/// because it is a separate circuit, and the escrow chooses between the leaf circuits by the claim's
+/// own `kind`.
 pub global ROLE_INVOICE_FINAL: Field = 3;
+/// The base64-leaf circuit, which hashes a chunk and proves it holds no currency figure rather than
+/// searching it for one. Its own admission because admitting it where `ROLE_INVOICE` belongs would
+/// let a range that swept no offset stand in for one that swept every offset.
+pub global ROLE_INVOICE_B64: Field = 4;
 
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH

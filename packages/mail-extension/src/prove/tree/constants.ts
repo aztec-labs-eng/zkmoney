@@ -12,8 +12,11 @@
  * They fail as an assertion inside a proof, which is slower but still loud.
  */
 
-/** `invoice_claim::CHUNK_BYTES` — body bytes one leaf owns. */
+/** `invoice_claim::CHUNK_BYTES` — body bytes one sweep leaf owns. */
 export const CHUNK_BYTES = 5120
+
+/** `invoice_claim::B64_CHUNK_BYTES` — body bytes one base64 leaf owns. */
+export const B64_CHUNK_BYTES = 13184
 
 /** `invoice_claim::boundary::HALO_BACK` — bytes before its own start a leaf reads. */
 export const HALO_BACK = 192
@@ -23,6 +26,18 @@ export const HALO_FWD = 128
 
 /** `invoice_claim::boundary::LEAF_WINDOW`. */
 export const LEAF_WINDOW = HALO_BACK + CHUNK_BYTES + HALO_FWD
+
+/** `invoice_claim::boundary::B64_LEAF_WINDOW`. */
+export const B64_LEAF_WINDOW = HALO_BACK + B64_CHUNK_BYTES + HALO_FWD
+
+/**
+ * `invoice_claim::KIND_*` — which circuit proved a leaf, and so which key verifies it.
+ *
+ * A claim's field 20. `deserialize` refuses anything outside the range, so these are the only three.
+ */
+export const KIND_INTERIOR = 0
+export const KIND_FINAL = 1
+export const KIND_BASE64 = 2
 
 /** `invoice_destination::DEST_STATE_FIELDS`. */
 export const DEST_STATE_FIELDS = 6
@@ -52,13 +67,14 @@ export const INFLATE_BIT_START = 0
 /**
  * `PaylinkEmail::INVOICE_BATCH` — leaf slots ONE fold call verifies.
  *
- * Not a ceiling on the body. `fold_invoice_leaves` calls itself for the next batch, and each call is
- * a separate MEGA circuit with its own ClientIVC trace, so a long invoice is folded by a line of
- * calls inside one transaction. What bounds this number is one circuit's trace; what bounds the line
- * is how many circuits a transaction accumulates.
+ * Not a ceiling on the body. `fold_invoice_leaves` calls itself for the next batch, so a long invoice
+ * is folded by a line of calls inside one transaction, and what bounds the line is the transaction's
+ * shared ECC op budget rather than any gate wall.
  *
  * Every slot in a batch costs a recursive verification whether the invoice fills it or not, so a
- * short last batch repeats a leaf that already proved.
+ * short last batch repeats a leaf that already proved. How many BYTES a batch reaches therefore
+ * depends on what its chunks are: `CHUNK_BYTES` where a chunk is swept, and `B64_CHUNK_BYTES` where
+ * it is base64.
  */
 export const INVOICE_BATCH = 11
 
@@ -81,16 +97,27 @@ export const LEAF_TARGET = "noir-recursive-no-zk" as const
  *
  * One number for the whole run on purpose: bb.js caches the CRS in IndexedDB under a single key and
  * only re-downloads when the cached buffer is shorter than the request, so a per-circuit size would
- * make the first small circuit download a CRS the next one throws away. 2^21 covers the final leaf
- * at 1,579,557 gates, and is a 64 MiB download, once.
+ * make the first small circuit download a CRS the next one throws away. 2^21 covers the largest of
+ * the three leaves, the final one at 1,579,567 gates, and is a 64 MiB download, once.
  */
 export const SRS_POINTS = 2 ** 21
 
-/** Chunks a body of this length splits into. */
-export function chunkCount(bodyLen: number): number {
-  if (bodyLen <= 0) throw new Error("body is empty")
-  return Math.ceil(bodyLen / CHUNK_BYTES)
-}
+/** Bytes the escrow can reach when every slot but the last holds a base64 leaf. */
+/**
+ * Leaves ONE TRANSACTION can verify, across all its fold calls.
+ *
+ * `INVOICE_BATCH` bounds a call; this bounds the line of them, and the two are different limits with
+ * different causes. What binds here is the goblin ECC op queue, which is shared by every circuit in
+ * the transaction: 3,758 usable ops at 79 an invoice-leaf verification, less the kernels' own 79 per
+ * app circuit. Three batches fit and four do not.
+ *
+ * The ECCVM's fixed 32,768 rows could bind sooner and nobody has measured the mul fraction, so this
+ * is the queue's answer rather than a proven maximum — see TOPOLOGY.md.
+ */
+export const MAX_INVOICE_LEAVES = INVOICE_BATCH * 3
+
+/** Longest signed body that fits, which is every slot but the last holding base64. */
+export const MAX_BODY_BYTES = (MAX_INVOICE_LEAVES - 1) * B64_CHUNK_BYTES + CHUNK_BYTES
 
 interface AbiShape {
   parameters: { name: string; type: unknown }[]
@@ -144,5 +171,19 @@ export function assertArtifactAgrees(leafAbi: unknown): void {
   if (!witness) throw new Error("leaf ABI has no `witness` parameter")
   want("LEAF_WINDOW", arrayLength(structField(witness.type, "window")), LEAF_WINDOW)
   want("REF_STATE_FIELDS", arrayLength(structField(witness.type, "ref_state_in")), REF_STATE_FIELDS)
+  want("CLAIM_FIELDS", flatWidth(leaf.return_type?.abi_type), CLAIM_FIELDS)
+}
+
+/**
+ * The same for the base64 leaf, whose window is the one mirrored constant that differs.
+ *
+ * Worth its own check because `B64_CHUNK_BYTES` is what a witness is cut to, and a mirror one block
+ * out builds windows the circuit rejects only after the hash has run.
+ */
+export function assertB64ArtifactAgrees(leafAbi: unknown): void {
+  const leaf = leafAbi as AbiShape
+  const witness = leaf.parameters.find((p) => p.name === "witness")
+  if (!witness) throw new Error("base64 leaf ABI has no `witness` parameter")
+  want("B64_LEAF_WINDOW", arrayLength(structField(witness.type, "window")), B64_LEAF_WINDOW)
   want("CLAIM_FIELDS", flatWidth(leaf.return_type?.abi_type), CLAIM_FIELDS)
 }

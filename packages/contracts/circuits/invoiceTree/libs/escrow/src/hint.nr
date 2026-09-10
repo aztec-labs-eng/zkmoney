@@ -32,8 +32,8 @@ use invoice_claim::{
 /// A slot's claim followed by its proof.
 pub global SLOT_CAPSULE_FIELDS: u32 = CLAIM_FIELDS + LEAF_PROOF_SIZE;
 
-/// Both verification keys, in the order `LeafKeys` names them.
-pub global KEYS_CAPSULE_FIELDS: u32 = 2 * VKEY_SIZE;
+/// Every verification key, in the order `LeafKeys` names them.
+pub global KEYS_CAPSULE_FIELDS: u32 = 3 * VKEY_SIZE;
 
 /// Where the two keys sit. Slot 1 so a zero slot is never a valid read.
 pub global KEYS_CAPSULE_SLOT: Field = 1;
@@ -45,7 +45,7 @@ pub fn slot_capsule_slot(batch_index: u32, slot: u32, batch_width: u32) -> Field
     SLOT_CAPSULE_BASE + (batch_index * batch_width + slot) as Field
 }
 
-/// The two leaf keys, held to the hashes the escrow's registry admitted.
+/// The leaf keys, held to the hashes the escrow's registry admitted.
 ///
 /// The hashes are arguments and the keys are not, which is the point: `assert_admitted` — run by
 /// `fold_batch` — is what makes a wrong key unusable, so the key itself need not be stated.
@@ -53,18 +53,21 @@ pub unconstrained fn leaf_keys(
     escrow: AztecAddress,
     interior_hash: Field,
     final_leaf_hash: Field,
+    base64_hash: Field,
 ) -> LeafKeys {
     let flat: [Field; KEYS_CAPSULE_FIELDS] =
         capsules::load(escrow, KEYS_CAPSULE_SLOT, AztecAddress::zero()).unwrap();
 
     let mut interior: [Field; VKEY_SIZE] = [0; VKEY_SIZE];
     let mut final_leaf: [Field; VKEY_SIZE] = [0; VKEY_SIZE];
+    let mut base64: [Field; VKEY_SIZE] = [0; VKEY_SIZE];
     for i in 0..VKEY_SIZE {
         interior[i] = flat[i];
         final_leaf[i] = flat[VKEY_SIZE + i];
+        base64[i] = flat[2 * VKEY_SIZE + i];
     }
 
-    LeafKeys { interior, interior_hash, final_leaf, final_leaf_hash }
+    LeafKeys { interior, interior_hash, final_leaf, final_leaf_hash, base64, base64_hash }
 }
 
 /// One slot of one batch: the claim, and the proof of it.
