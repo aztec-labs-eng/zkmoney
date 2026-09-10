@@ -35,8 +35,14 @@ on:
 permissions:
   contents: read
 
-# No workflow-level group: cancel-in-progress would kill a deploy mid-flight, and each layer
-# carries its own per-target mutex that a manual dispatch shares.
+# One group for the whole run, shared with deploy-new-campaign.yml's staging runs. Per-layer
+# mutexes alone would still let two runs interleave — B's backend landing between A's backend and
+# A's front end, pairing one commit's bundle with another's Lambdas until someone redeploys.
+# Never cancel-in-progress: killing a run between update-function-code and the migration leaves
+# new code on the old schema, silently.
+concurrency:
+  group: deploy-campaign-staging
+  cancel-in-progress: false
 
 jobs:
   backend:
