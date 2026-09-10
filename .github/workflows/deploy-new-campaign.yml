@@ -1,0 +1,130 @@
+name: Deploy New Campaign
+
+# One-button campaign deploy, the dispatch counterpart to the two CD workflows: each layer —
+# infra, backend, frontend — is a tick-what-you-ship input, all on by default, and each is the
+# same reusable workflow the CD path calls, so there is one job body per layer, not two.
+#
+# This is the only way prod ships. The CD workflows stay on next; a credential-free guard job
+# refuses prod off main's tip before any approval is asked, and every credentialed job sits behind
+# the target's GitHub environment (prod additionally behind required reviewers — expect one
+# approval wave per ticked layer).
+#
+# dry_run applies to whichever layers are ticked: infra plans, backend builds both bundles and
+# stops short of update-function-code and the migration, frontend builds and asserts its VITE_*
+# set is baked in but writes nothing. It is not free of side effects on prod: a dry run still
+# enters the environment, so it still spends a reviewer approval, and infra plans under the apply
+# role because prod has no plan role — the same trade iac/README.md records for the app tier.
+
+run-name: >-
+  ${{ inputs.dry_run && 'Dry run' || 'Deploy' }} campaign ${{ inputs.target }}
+  (${{ inputs.infra && 'infra ' || '' }}${{ inputs.backend && 'backend ' || '' }}${{ inputs.frontend && 'frontend' || '' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "staging | prod"
+        required: true
+        type: choice
+        options: [staging, prod]
+      infra:
+        description: "Infra — terraform apply of iac/launch-campaign"
+        required: false
+        type: boolean
+        default: true
+      backend:
+        description: "Backend — API, push worker and authorizer, then migrate"
+        required: false
+        type: boolean
+        default: true
+      frontend:
+        description: "Frontend — build and publish to the target's bucket + CDN"
+        required: false
+        type: boolean
+        default: true
+      dry_run:
+        description: "Dry run — plan/build only, change nothing"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Serialises whole-campaign runs of one target with each other. The infra layer additionally
+# carries the terraform lock's own uncancellable group.
+concurrency:
+  group: deploy-campaign-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  # Ungated and credential-free, so the refusal lands BEFORE anyone approves the environment.
+  guard:
+    name: Guard (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Same tip-of-main rule as deploy-infra's apply-prod-app: an environment's branch policy can
+      # admit more than main, so the policy alone is not the invariant.
+      - name: Refuse any prod ref but main's tip
+        if: inputs.target == 'prod'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: main } = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
+            })
+            if (context.sha !== main.commit.sha) {
+              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
+                `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
+            }
+
+      - name: Refuse a layer set that ships nothing
+        if: ${{ !inputs.infra && !inputs.backend && !inputs.frontend }}
+        run: |
+          echo "::error::no layer ticked — nothing to deploy"
+          exit 1
+
+  # Infra first: a new env var, role or secret must exist before the code that reads it.
+  infra:
+    name: Infra
+    needs: guard
+    if: inputs.infra
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/campaign-infra.yml
+    with:
+      target: ${{ inputs.target }}
+      dry_run: ${{ inputs.dry_run }}
+
+  # Each layer names guard explicitly: an unticked predecessor is `skipped`, not `success`, so
+  # `!cancelled()` alone would let a failed guard through.
+  backend:
+    name: Backend
+    needs: [guard, infra]
+    if: >-
+      ${{ !cancelled() && inputs.backend && needs.guard.result == 'success'
+      && (!inputs.infra || needs.infra.result == 'success') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/campaign-backend.yml
+    with:
+      target: ${{ inputs.target }}
+      dry_run: ${{ inputs.dry_run }}
+
+  frontend:
+    name: Frontend
+    needs: [guard, infra, backend]
+    if: >-
+      ${{ !cancelled() && inputs.frontend && needs.guard.result == 'success'
+      && (!inputs.infra || needs.infra.result == 'success')
+      && (!inputs.backend || needs.backend.result == 'success') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/campaign-frontend.yml
+    with:
+      target: ${{ inputs.target }}
+      dry_run: ${{ inputs.dry_run }}
