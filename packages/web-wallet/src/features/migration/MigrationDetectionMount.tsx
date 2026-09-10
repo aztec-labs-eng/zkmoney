@@ -76,7 +76,7 @@ export function MigrationDetectionMount() {
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
   const [fundingAddress, setFundingAddress] = useState<string>()
-  const migrationRun = useRef<AbortController>()
+  const migrationRun = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
 
   const checkSpent = useMemo(
