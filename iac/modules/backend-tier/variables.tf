@@ -93,6 +93,12 @@ variable "backend_waf_rate_limit_per_5min" {
   nullable    = false
 }
 
+variable "backend_waf_log_retention_days" {
+  description = "CloudWatch retention for redacted shared-backend WAF logs."
+  type        = number
+  nullable    = false
+}
+
 variable "backend_geo_enforce" {
   description = "Block geo-policy matches on the shared backend ACL instead of counting them."
   type        = bool
