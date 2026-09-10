@@ -17,6 +17,7 @@ import type {
   DkimResultBase,
   DkimSignatureTags,
   DkimVerification,
+  SignedPreimage,
 } from "./types"
 import { isVerifiedSender } from "./types"
 
@@ -85,6 +86,7 @@ export async function verifyMessage(
       signatures: [],
       signedBody: null,
       repair: null,
+      preimage: null,
     }
   }
 
@@ -139,10 +141,12 @@ interface Draft {
 type Extras = Pick<DkimResultBase, "mismatchAt" | "bodyLength" | "expiresAt">
 
 /** One signature's verdict, plus the body it covers. The body never rides on the verdict itself:
- *  a result is stored and broadcast, and a megabyte of body has no business travelling with it. */
+ *  a result is stored and broadcast, and a megabyte of body has no business travelling with it.
+ *  The preimage is held apart for the same reason, and because only a verified one means anything. */
 interface Evaluated {
   result: DkimResult
   signedBody: string | null
+  preimage: SignedPreimage | null
 }
 
 /**
@@ -156,7 +160,11 @@ function finish(
   reason: string,
   extras: Extras = {},
 ): Evaluated {
-  return { result: { ...draft, ...extras, outcome, reason } as DkimResult, signedBody: null }
+  return {
+    result: { ...draft, ...extras, outcome, reason } as DkimResult,
+    signedBody: null,
+    preimage: null,
+  }
 }
 
 async function verifySignature(
@@ -271,16 +279,24 @@ async function verifySignature(
     return finish(draft, "hash-mismatch", "body hash does not match bh=", { mismatchAt: "body" })
   }
 
-  const signedData = binaryToBytes(
+  // The exact bytes the signer ran RSA over. A proof of this signature indexes into them, so they
+  // are kept as a string rather than rebuilt from the message by whoever needs them next.
+  const preimage =
     signedHeaderBlock(message, header, signedHeaders, canonicalization.header) +
-      canonicalizeHeaderField(stripSignatureValue(header.raw), canonicalization.header),
-  )
+    canonicalizeHeaderField(stripSignatureValue(header.raw), canonicalization.header)
+  const signedData = binaryToBytes(preimage)
 
   let failure: { outcome: DkimOutcome; reason: string } | null = null
   for (const record of key.records) {
     draft.testingMode = record.testingMode
     const attempt = await tryKey(engine, record, signature, signedData)
-    if (attempt.kind === "verified") return { ...aligned(draft, options), signedBody: hit.body }
+    if (attempt.kind === "verified") {
+      return {
+        ...aligned(draft, options),
+        signedBody: hit.body,
+        preimage: { header: preimage, signature, publicKey: record.publicKey },
+      }
+    }
     if (attempt.kind === "mismatch") {
       failure = failure ?? {
         outcome: "hash-mismatch",
@@ -511,6 +527,7 @@ function summarise(
       signatures: results,
       signedBody: winner.signedBody,
       repair: winner.result.repair,
+      preimage: winner.preimage,
     }
   }
   return {
@@ -521,5 +538,6 @@ function summarise(
     signatures: results,
     signedBody: null,
     repair: null,
+    preimage: null,
   }
 }

@@ -9,11 +9,13 @@
 //! verifying a leaf affordable at all: the same verification opcode costs 681,881 gates as Ultra and
 //! about a twentieth of that as Mega.
 //!
-//! # Not provable today
+//! # What is real, and what is not
 //!
-//! `dkim_seam::verify_dkim` and `score::pick` are placeholders that fail against witness data, so
-//! no proof can be made through them. Both are other lanes' work and both are named here rather
-//! than skipped, so that landing them is a body swap and not a redesign.
+//! The signature, the body hash, the chain, the score and the payout account all run: a witness
+//! built by `@obsidion/mail-extension` executes through this function and returns a claim.
+//! `refscan::finalize` and `inflate::finalize` are the two that do not — both are leaf-side
+//! placeholders, and each refuses any state a real scan would have moved, so neither can be read as
+//! a result.
 
 pub mod dkim_seam;
 pub mod hint;

@@ -165,6 +165,20 @@ export type DkimResult =
     })
 
 /** Every signature on one message, plus the verdict the message as a whole earns. */
+/**
+ * The bytes one signature was made over, and the key that verified them.
+ *
+ * A circuit proving the signature needs the preimage itself, not the message: every pointer it
+ * takes indexes into these bytes. Carried only where a signature verified.
+ */
+export interface SignedPreimage {
+  /** The RSA preimage, one character per byte. */
+  readonly header: string
+  readonly signature: Uint8Array
+  /** SPKI DER of the key that verified it. */
+  readonly publicKey: Uint8Array
+}
+
 export interface DkimVerification {
   /** The best outcome any signature reached. Aligned passes win; nothing else promotes a message. */
   readonly outcome: DkimSummaryOutcome
@@ -181,6 +195,8 @@ export interface DkimVerification {
   readonly signedBody: string | null
   /** The repair the winning signature needed, if any. */
   readonly repair: string | null
+  /** What the winning signature was made over. Null unless a signature verified. */
+  readonly preimage: SignedPreimage | null
 }
 
 /**

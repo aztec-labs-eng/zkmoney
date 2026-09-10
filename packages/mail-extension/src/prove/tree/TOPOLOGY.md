@@ -66,6 +66,19 @@ So the folding fraction is not addressable by re-shaping the tree. It moves when
 
 The lever, before the trace is: **stop paying for the proofs twice.** A private function hashes every argument into its own `args_hash`, and a slot's arguments are 465 fields — a 410-field proof and a 55-field claim. At the measured ~30 gates a Poseidon2 permutation that is about 4,700 of the 16,002, and the proof is three quarters of it. A proof is a prover-chosen witness whether it arrives as an argument or as an unconstrained oracle hint, and nothing downstream reads it out of the args hash — so fetching it as a hint would take the slope to roughly 11,900 and eleven slots to about 186,000, without weakening anything.
 
+**The classifier's own vocabulary.** `features.nr` carries 16 labels and `@obsidion/mail-core` carries 61, so the escrow scores an invoice under a table that is not the one the payer was shown. Porting the reference table in was estimated at 90,858 gates and measured at **361,516** — the final leaf goes to 2,047,181, which is 246,463 over the wall:
+
+| | interior leaf | final leaf |
+| --- | --- | --- |
+| 16 labels | 1,622,259 | 1,685,665 |
+| 61 labels | 1,983,775 | 2,047,181 |
+
+Both leaves move by the same 361,516, because the cost is entirely the shared `features::local`. Two things the estimate got wrong. The window does NOT narrow usefully: `LABEL_SPAN` falls from 140 to 136, because the longest reference label is 16 bytes against the current table's 20, but the scan compares at `LABEL_GAP + 1` = 121 positions either way and that is the term that matters — the narrowing is worth about 10,000 gates on the rolling pack. And a Field equality costs about 4.3 gates, not 1: the comparison count goes 121 x 16 to 121 x 61 per candidate over 16 candidates, +87,120 equalities, which at 4.3 is the whole gap.
+
+Narrowing the chunk does not pay for it either, because label extraction is bounded by `MAX_CHUNK_CANDIDATES` rather than by `CHUNK_BYTES`: recovering 246,463 gates at 197.95 a byte means about 3,840 bytes of chunk, landing near 1,794,000 — six thousand under the wall, which is not a margin. **So the leaf keeps its 16 labels, the extension mirrors that table rather than the reference, and closing the gap means restructuring the per-position fan-out** — comparing once per distinct label length instead of once per label, or bucketing the table — not finding 361,516 gates somewhere else.
+
+One thing the port would also cost outright: `"grand total"` is in the leaf's table and not in the reference's, so a body naming a grand total would fall back to the bare `"total"`.
+
 ## The changes that are open
 
 ### 1. Ship the verification keys — removes the setup

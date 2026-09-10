@@ -1,6 +1,10 @@
 /** Witnesses for the two leaf circuits, and the arguments the escrow's deposit takes. */
 
+import type { SignedPreimage } from "@obsidion/mail-core"
+
 import { type RangeClaim, toPublicInputs } from "./claim"
+import { candidateList } from "./candidates"
+import { dkimWitnessFields } from "./dkim"
 import {
   CAND_CHAIN_SEED,
   CAND_RECORD_FIELDS,
@@ -12,7 +16,7 @@ import {
 import { toField, ZERO_FIELD } from "./field"
 import type { LeafKeys } from "./orchestrate"
 import type { InputMap } from "./port"
-import type { ChunkPlan } from "./plan"
+import type { ChunkPlan, LeafPlan } from "./plan"
 
 /** What the leftmost leaf starts from. The escrow asserts each of these is where the chain began. */
 export const CHAIN_START = {
@@ -54,10 +58,6 @@ export interface LeafProof {
 /**
  * Everything the escrow needs beyond the leaves.
  *
- * Both are other lanes' work — the DKIM witness is stubbed in `invoice_escrow::dkim_seam` until
- * `zkEmail::dkim` is promoted out of its bin crate, and `candidates` is the flat list the leaves'
- * chain opens to.
- *
  * There is no payout destination here and no amount. The leaves read both out of the signed bytes
  * and the escrow's joins merged their readings, so neither is a number this side hands in.
  */
@@ -71,11 +71,31 @@ export interface InvoiceExtras {
 }
 
 /**
+ * The two witnesses the escrow takes beyond the leaves, from the message they came out of.
+ *
+ * `preimage` is what `verifyMessage` reports for the signature that decided its verdict, and `body`
+ * is the canonicalised bytes that signature's `bh=` covers — the same bytes the leaves hashed, or
+ * the escrow's body-hash check fails. `whole` is the claim the leaves fold to; its `cand_chain_out`
+ * is what the list is held against here rather than after a transaction has paid to find out.
+ */
+export async function invoiceExtras(
+  preimage: SignedPreimage,
+  body: Uint8Array,
+  plan: LeafPlan,
+  whole: RangeClaim,
+  now: number,
+): Promise<InvoiceExtras> {
+  const list = candidateList(body, plan, whole.candChainOut, whole.candCount)
+  return { now, dkim: await dkimWitnessFields(preimage), candidates: list.fields }
+}
+
+/**
  * `PaylinkEmail::deposit_with_invoice`'s invoice arguments.
  *
- * No leaves and no keys among them, only the two key hashes the registry admits and how many leaves
- * the body has. The escrow's fold calls read the leaves and the keys out of capsules instead, which
- * is what leaves a slot costing its verification and nothing else — see `invoiceCapsules`.
+ * No leaves and no keys among them, only the three key hashes the registry admits and how many
+ * leaves the body has. The escrow's fold calls read the leaves and the keys out of capsules
+ * instead, which is what leaves a slot costing its verification and nothing else — see
+ * `invoiceCapsules`.
  */
 export function invoiceDepositArgs(
   leaves: LeafProof[],
@@ -93,6 +113,7 @@ export function invoiceDepositArgs(
     now: extras.now,
     leaf_vkey_hash: keys.leaf.hash,
     final_leaf_vkey_hash: keys.leafFinal.hash,
+    base64_vkey_hash: keys.leafB64.hash,
     leaf_count: leaves.length,
     dkim: extras.dkim,
     candidates: extras.candidates,
