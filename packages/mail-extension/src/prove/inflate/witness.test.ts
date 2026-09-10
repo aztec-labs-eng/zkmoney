@@ -43,5 +43,9 @@ describe("witness packing", () => {
     expect(toml.startsWith("[witness]\n")).toBe(true)
     expect(toml.match(/\[\[witness\.blocks\]\]/g)).toHaveLength(CIRCUIT_BOUNDS.blocks)
     expect(toml).toContain(`n_blocks = "1"`)
+    expect(toml).not.toContain("[span]")
+    expect(proverToml(inflateInputs(trace()), { offset: 1005, len: 132 })).toMatch(
+      /\[span\]\noffset = "1005"\nlen = "132"\n$/,
+    )
   })
 })

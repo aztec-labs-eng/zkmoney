@@ -15,8 +15,11 @@ import { gunzipSync } from "node:zlib"
 
 export type TreeCircuit = "leaf" | "leafFinal" | "leafB64"
 
-/** Every circuit the extension proves. The payout half is not a leaf, and ships the same way. */
-export type Circuit = TreeCircuit | "payout"
+/**
+ * Every circuit the extension proves. The payout half, the inflate proof and the page leaf are not
+ * leaves of the body tree, and ship the same way.
+ */
+export type Circuit = TreeCircuit | "payout" | "inflate" | "pageFigures"
 
 interface CircuitPaths {
   /** Directory under `packages/contracts/circuits`, because they do not share one. */
@@ -51,6 +54,18 @@ export const CIRCUITS: Record<Circuit, CircuitPaths> = {
     bundled: "circuits/payoutAttest.json",
     compiled: "target/payoutAttest.json",
     archived: "artifacts/payoutAttest.json.gz",
+  },
+  inflate: {
+    dir: "inflate",
+    bundled: "circuits/inflate.json",
+    compiled: "bin/target/inflate_bin.json",
+    archived: "artifacts/inflate.json.gz",
+  },
+  pageFigures: {
+    dir: "pdfText",
+    bundled: "circuits/page_figures.json",
+    compiled: "page_figures/target/pdf_text_page_figures.json",
+    archived: "artifacts/page_figures.json.gz",
   },
 }
 

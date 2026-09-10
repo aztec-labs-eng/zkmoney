@@ -6,11 +6,11 @@
   "scripts": {
     "dev": "vite build --watch --mode development",
     "build": "rm -rf dist && vite build && vite build --config vite.content.config.ts --mode pageBridge && vite build --config vite.content.config.ts --mode gmail && vite build --config vite.content.config.ts --mode inThread",
-    "build:circuits": "cd ../contracts/circuits/invoiceTree && mkdir -p artifacts && for c in leaf:invoice_leaf leaf_final:invoice_leaf_final leaf_b64:invoice_leaf_b64; do d=${c%%:*}; n=${c##*:}; (cd $d && nargo compile) || exit 1; gzip -9 -c $d/target/$n.json > artifacts/$n.json.gz; done",
+    "build:circuits": "sh scripts/build-circuits.sh",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:browser": "playwright test",
-    "test:prove": "PROVE=1 vitest run --testTimeout=1800000 test/tree",
+    "test:prove": "PROVE=1 vitest run --testTimeout=1800000 test/tree test/inflate",
     "e2e": "E2E=1 vitest run --testTimeout=5400000 test/e2e"
   },
   "dependencies": {

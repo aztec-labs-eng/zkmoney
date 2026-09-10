@@ -56,7 +56,7 @@ export async function readPdfText(pdf: Uint8Array): Promise<PdfText> {
 
   const out: string[] = []
   let unmapped = 0
-  const found = pages(document)
+  const found = pdfPages(document)
   for (const page of found) {
     const fonts = await fontMap(document, page)
     const content = await pageContent(document, page)
@@ -76,7 +76,7 @@ export async function readPdfText(pdf: Uint8Array): Promise<PdfText> {
  * A file whose tree is damaged or absent falls back to every `/Type /Page` object in the order they
  * were parsed, which is a guess at the order but recovers the text.
  */
-function pages(document: PdfDocument): PdfValue[] {
+export function pdfPages(document: PdfDocument): PdfValue[] {
   const walked = pageTree(document)
   if (walked.length > 0) return walked
 
