@@ -17,13 +17,13 @@ The plan for taking an invoice whose total and account exist only inside an atta
 `packages/mail-extension/test/e2e/chain.ts` pins the two demo shapes:
 
 ```
-printed:  signature PASS, invoice PASS, tree GAP, transfer PASS, payout PASS, join PASS
-attached: signature PASS, invoice PASS, tree GAP, transfer PASS, payout PASS, join GAP
+printed:  signature PASS, invoice PASS, tree GAP, stream SKIP, transfer PASS, payout PASS, join PASS
+attached: signature PASS, invoice PASS, tree GAP, stream PASS, transfer PASS, payout PASS, join GAP
 ```
 
-`attached` is the target. Its comment: "The tree proves over it and reads nothing out of it, because its signed bytes are base64 and no leaf decodes." That is deliberate: the base64 leaf costs 1,378,447 gates for 13,184 bytes precisely because a region provably in the base64 alphabet holds no candidate figure (`src/prove/tree/TOPOLOGY.md`). The tree covers the PDF's bytes and reads nothing from them.
+`attached` is the target. The tree proves over its base64 leaves and reads nothing from them, because a region provably in the base64 alphabet holds no candidate figure (`src/prove/tree/TOPOLOGY.md`); the `stream` step is the first attachment seam closed end to end on the demo message: the base64 leaf publishes `decoded_commit` over the window holding the PDF's content stream, the inflate proof publishes the same value over the same bytes, and the two are equal, with the window, the offset and `closed` all agreeing (2026-09-10, `test/e2e/chain.ts`).
 
-Everything the PDF work needs to join to is built and measured: the leaf tree, the escrow fold in batches of eleven across one transaction, the DKIM verification at deposit, the Bridge payout with the double-SHA signature and the all-rail commitment, and a backend e2e that is green 7/7. What is not built is any lane that reads inside an attachment, and the joins between the lanes that would.
+Everything the PDF work needs to join to is built: the leaf tree with the planner cut at the attachment, the escrow's attachment join (`invoice_escrow::attachment`, 22 tests), the DKIM verification at deposit, the Bridge payout with the double-SHA signature and the all-rail commitment, the inflate lane and the page lane both proving real Telcom pages in Node, and the capsule layout on this side (`attachmentCapsules`, `pdfInvoiceDepositArgs`). What is not built is the objects lane in a shape that fits a leaf, and the assembly that hands all three lanes' proofs to `deposit_with_pdf_invoice`, which is what flips `tree` to PASS.
 
 ## The budget
 
@@ -41,13 +41,13 @@ Of the 2,371, roughly 925 to 1,000 a byte is the pen: displacements, the gap thr
 
 With the envelope leaves the tree already needs (base64 coverage, at 13,184 bytes a slot), plus one inflate proof and one objects proof each:
 
-| invoice | envelope | content leaves at 1,445 g/B | inflate + objects | total | in 11 | in 19 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Telcom (7,763 B, 2 pages) | 5 | 7 | 2 | 14 | no | yes |
-| RE0512 (22,536 B) | 8 | 19 | 2 | 29 | no | no |
-| INV20021 (49,575 B) | 18 | 40 | 2 | 60 | no | no |
+| invoice | envelope | page leaves at 992 B | inflate + objects | total | in 18 |
+| --- | --- | --- | --- | --- | --- |
+| Telcom (4,683 + 3,080 B, 2 pages) | 5 | 5 + 4 | 2 + 1 | 17 | yes |
+| RE0512 (22,536 B) | 8 | 23 | 1 + 1 | 33 | no |
+| INV20021 (49,575 B) | 18 | 50 | 1 + 1 | 70 | no |
 
-At the full 2,445 the same three are 18, 41 and 88, and none fits. So on the measured budget: widening the batch to about 18 brings the smallest invoice into one transaction with the pen-free scan, and every other target needs the hybrid tree to fold content leaves in the browser first.
+Measured at the page leaf's 992 owned bytes (1,711,080 gates, `5347c4b77`): Telcom fits one batch of 18 with one slot spare, and only because each of its two streams is one inflate proof. Every other target needs the hybrid tree to fold page leaves in the browser first.
 
 ## The pieces
 
@@ -62,6 +62,10 @@ At the full 2,445 the same three are 18, 41 and 88, and none fits. So on the mea
 **5. The joins.** The first two are built and proved on a real file (`39a18164a`, `c11203fee`): the base64 leaf decodes its chunk and commits to the stream's window (1,637,843 gates at 13,184 characters, under the wall; a window is named by `decoded_offset`/`decoded_len` and the planner supplies `head_skip` for a chunk that starts mid-quartet), and the inflate proof publishes the same commitment over the same bytes plus a chained `content_absorb` state over the plaintext (1,538,582 gates at a 24,576-byte plaintext window, which holds RE0512). On Telcom the two commitments are equal. The page leaves chain the same sponge from `CONTENT_SEED`; the escrow holds the first to the seed and the last to the inflate proof's state (`invoice_escrow::attachment`). Then the folded claim into the leaf tree so the escrow sees a total and a destination that came out of a PDF, and `attached` flips to `tree: PASS`. Telcom's envelope is 5 leaves and its inflate proof 1, so 6 of the 18 slots are spent before a content leaf or the objects proof.
 
 Proved in Node (`packages/mail-extension/test/inflate/prove.test.ts`, behind `PROVE=1`): both of Telcom's content streams through the compiled `inflate` bin at its shipped bounds (`C_MAX` 4,096, `P_MAX` 24,576, 4,096 tokens, 2 blocks). Page 1 is 1,380 compressed bytes at decoded offset 1,005 inflating to 4,683 (1,186 tokens); page 2 is 931 at 27,934 inflating to 3,080 (783 tokens). Each proof is 410 fields, `LEAF_PROOF_SIZE`, verifies, and its `InflateClaim` reads back equal to the TypeScript mirror's `decoded_commit` and `content_absorb` over the same bytes (`src/prove/inflate/claim.ts`, pinned to the Noir crate's own test value and to a claim the compiled circuit returned). bb.js in Node, 192 threads: execute 8.1 s and prove 10.7 s for page 1, 7.6 s and 9.7 s for page 2, verify 4.3 s each. The artifacts ship as `inflate/artifacts/inflate.json.gz` (9.3 MiB) and `pdfText/artifacts/page_figures.json.gz` (17.2 MiB), and `test/circuitArchive.test.ts` holds the mirror's bounds to the bin's ABI and both return widths to the escrow's reader. Two things the numbers say about the seam. The base64 leaf names its window by an offset into its own chunk's decoded bytes and the inflate proof by an offset into the attachment, and `join_attachment` asserts the two equal, so they agree only where a chunk's first decoded byte is the attachment's: page 2's stream is at 27,934 in the file and 5,119 in its chunk. And with a 270-byte MIME head the planner sweeps the first 5,120 body bytes, so page 1's stream at decoded 1,005..2,385 falls in bytes no base64 leaf decodes and has no window to join to, while page 2's fits one 4,096-byte window inside the third base64 chunk.
+
+The planner now cuts the sweep at the next SHA block after a base64 run worth a leaf begins (`d71e3f7b7`), so the attachment's first bytes sit in a leaf that decodes them: on the demo message the plan is `sweep 320, base64 5952, final 204` and the content stream lands in the base64 chunk at decoded offset 343. An interior leaf owns any whole number of blocks up to 5,120, which costs it 110,500 gates (1,732,765, under the wall). `locateDecoded` (`src/prove/tree/decoded.ts`) maps an attachment offset into the chunk's decoded frame, which is the frame both the leaf and the inflate proof publish.
+
+**One stream per body is the remaining shape limit.** The claim carries one decoded window and `fold` refuses two, so a two-page invoice whose streams sit in two chunks cannot join both, and Telcom is two pages. The design that lifts it is the candidate chain's: replace the three window fields with `decoded_chain_in/out`, a leaf with a window publishing `H(chain_in, commit, offset, len)` and every other leaf passing the chain through, and the escrow replaying the chain over the inflate claims it is handed in body order, matching each page's final content state to an inflate proof's `content_commit`. Two fields instead of three, any number of streams, and no leaf grows. Not built; the single-stream join is what the e2e proves today.
 
 **6. The page lane.** Three days, and the piece most likely to be underestimated: it needs a PDF object parser in circuit, which does not exist. One page claim per page of the catalog's page tree, folded so a dropped page is a fold that does not close. Telcom's second page makes it load-bearing. Last, because a one-page proof is the demo and pieces 3 to 5 are what make it sound.
 
