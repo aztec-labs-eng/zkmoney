@@ -24,6 +24,7 @@ import {
 import { binaryToBytes } from "./bytes"
 import { htmlToText } from "./extract"
 import { decodeTextPart, leafParts, parseMessage } from "./mime"
+import { findPayee, type Payee } from "./payee"
 import { readPdfText } from "./pdfText"
 
 export interface Total extends Pick {
@@ -120,6 +121,20 @@ export interface Payout extends PayoutHints {
  * A UK invoice usually prints its remittance block on the document and not in the covering mail,
  * so the PDF is the ordinary case here rather than the fallback it is for the total.
  */
+/** Who the document says to pay, read the way `payoutOf` reads where: the text, then any PDF. */
+export async function payeeOf(
+  headers: string,
+  signedBody: string,
+): Promise<(Payee & { source: "text" | "pdf" }) | null> {
+  const fromText = findPayee(readable(headers, signedBody))
+  if (fromText) return { ...fromText, source: "text" }
+  for (const pdf of pdfParts(headers, signedBody)) {
+    const found = findPayee((await readPdfText(pdf)).text)
+    if (found) return { ...found, source: "pdf" }
+  }
+  return null
+}
+
 export async function payoutOf(headers: string, signedBody: string): Promise<Payout | null> {
   const fromText = payoutInBody(readable(headers, signedBody))
   if (fromText) return { ...fromText, source: "text" }

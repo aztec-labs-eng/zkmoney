@@ -102,7 +102,7 @@ function Journal({
           <summary>
             {entry.amount ? `${entry.amount.currency} ${entry.amount.value}` : entry.outcome}
             {" \u00b7 "}
-            {entry.payeeDomain ?? entry.id}
+            {entry.payee?.name ?? entry.payeeDomain ?? entry.id}
           </summary>
           <pre className="mx-journal__log">{[...entry.log, ...entry.parse].join("\n")}</pre>
         </details>
@@ -149,7 +149,8 @@ function Proving({ jobs, entries }: { jobs: ProofJob[]; entries: JournalEntry[] 
  *  queue itself holds. */
 function label(entry: JournalEntry | undefined, job: ProofJob): string {
   const amount = entry?.amount ? `${entry.amount.currency} ${entry.amount.value}` : null
-  return [entry?.payeeDomain ?? job.id, amount].filter(Boolean).join(" \u00b7 ")
+  const who = entry?.payee?.name ?? entry?.payeeDomain ?? job.id
+  return [who, amount].filter(Boolean).join(" \u00b7 ")
 }
 
 function Status() {
