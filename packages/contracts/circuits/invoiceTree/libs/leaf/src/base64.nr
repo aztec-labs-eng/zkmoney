@@ -150,7 +150,7 @@ pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
 /// touches — not the hash, which compresses whole blocks up to `byte_len`, and not any of the four
 /// commitments. It is asserted anyway, unconditionally, because a bound tested per byte costs a u32
 /// comparison and buys the prover nothing: the tail is its own to choose, so it fills it with an
-/// admitted byte and the assertion is free. `witness.ts` pads it with `A` for exactly this reason.
+/// admitted byte and the assertion is free. `window.ts` pads it with `A` for exactly this reason.
 fn assert_alphabet(window: [u8; B64_LEAF_WINDOW]) {
     // From `HALO_BACK`, a comptime bound, so the back halo is not visited at all.
     for i in HALO_BACK..B64_LEAF_WINDOW {
