@@ -7,7 +7,13 @@
  */
 
 import type { DkimVerdict, InvoiceExtraction } from "../mailCore.js"
-import type { MailCoreOps, ParsedHeaders, RepairedMessage } from "../scan/mailCoreOps.js"
+import { parseIban, type PayoutHints } from "../pay/payoutDetails.js"
+import type {
+  ExtractionHint,
+  MailCoreOps,
+  ParsedHeaders,
+  RepairedMessage,
+} from "../scan/mailCoreOps.js"
 import { repairCandidates, bodyHash, signatures, signedBody, verify } from "./dkim.js"
 import { address, domainOf, header, split, textParts } from "./mime.js"
 import { classify, decimal, reference } from "./classify.js"
@@ -73,6 +79,7 @@ export function createMailCore(): MailCoreOps {
     async extractInvoice(
       raw: Uint8Array,
       headers: ParsedHeaders,
+      hint?: ExtractionHint,
     ): Promise<InvoiceExtraction | null> {
       const msg = split(raw)
       const payeeDomain = domainOf(headers.fromAddress)
@@ -90,7 +97,23 @@ export function createMailCore(): MailCoreOps {
 
       // An invoice is something with a payable total. A message with a reference but no amount is
       // a notification about an invoice, not one, and it cannot be acted on — so it is not stored.
-      if (!pick) return null
+      // A total the client read out of an attachment stands in when the text parts name none: the
+      // classifier scored nothing, which the zero margin and candidate count say.
+      if (!pick) {
+        if (!hint) return null
+        return {
+          payeeDomain,
+          amount: {
+            value: hint.amount.value,
+            currency: hint.amount.currency,
+            margin: 0,
+            candidates: 0,
+          },
+          reference: ref ?? hint.reference ?? null,
+          dueDate: null,
+          payout: payoutFromHint(hint),
+        }
+      }
 
       return {
         payeeDomain,
@@ -110,4 +133,14 @@ export function createMailCore(): MailCoreOps {
       }
     },
   }
+}
+
+/** The destination as the client printed it. An IBAN that does not check is not a destination. */
+function payoutFromHint(hint: ExtractionHint): PayoutHints | null {
+  const out: PayoutHints = {}
+  const iban = hint.iban ? parseIban(hint.iban) : null
+  if (iban) out.iban = iban
+  if (hint.ukAccount) out.ukAccount = hint.ukAccount
+  if (hint.accountName) out.accountName = hint.accountName
+  return out.iban || out.ukAccount ? out : null
 }

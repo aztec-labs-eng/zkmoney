@@ -78,6 +78,27 @@ const IngestSchema = z.object({
   raw: z.string().min(1),
   /** Gmail's receipt time, epoch ms. Absent means the Date header, then now. */
   receivedAt: z.string().regex(/^\d+$/).optional(),
+  /**
+   * What the page read out of an attachment. A PDF invoice prints its total on the document and
+   * its text parts name none, so the service's own classifier finds nothing; this is filed instead.
+   */
+  extraction: z
+    .object({
+      amount: z.object({
+        value: z.string().regex(/^\d+(\.\d{1,4})?$/),
+        currency: z.string().length(3),
+      }),
+      reference: z.string().min(1).max(64).optional(),
+      iban: z.string().min(15).max(42).optional(),
+      ukAccount: z
+        .object({
+          accountNumber: z.string().regex(/^\d{8}$/),
+          sortCode: z.string().regex(/^\d{2}-\d{2}-\d{2}$/),
+        })
+        .optional(),
+      accountName: z.string().min(1).max(140).optional(),
+    })
+    .optional(),
 })
 
 /** Step the `after:` bound back N months, leaving every other clause alone. */
@@ -274,6 +295,7 @@ export function createInvoiceRouter(deps: InvoiceRouterDeps): Router {
               raw,
             },
             Date.now(),
+            body.extraction,
           )
         } catch (err) {
           // mail-core refusing the bytes is a property of the message, so 422 and not 502.

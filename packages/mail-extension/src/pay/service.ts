@@ -35,12 +35,23 @@ export class ServiceUnreachable extends Error {
   }
 }
 
-/** What `/invoices` files. `raw` is the message as Gmail delivered it. */
+/**
+ * What `/invoices` files. `raw` is the message as Gmail delivered it; `extraction` is what this
+ * side read out of it, which the service takes when its own classifier finds no total in the text
+ * parts, as it does for a PDF invoice.
+ */
 export interface FileInvoiceInput {
   messageId: string
   threadId?: string
   raw: string
   receivedAt?: string
+  extraction?: {
+    amount: { value: string; currency: string }
+    reference?: string
+    iban?: string
+    ukAccount?: { accountNumber: string; sortCode: string }
+    accountName?: string
+  }
 }
 
 export interface FiledInvoice {

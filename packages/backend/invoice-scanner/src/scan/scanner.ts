@@ -14,7 +14,7 @@ import { GmailApiError, HistoryExpiredError } from "../gmail/errors.js"
 import type { GmailMessageRef, RawMessage } from "../gmail/types.js"
 import type { DkimVerdict, InvoiceExtraction, ScannedInvoice } from "../mailCore.js"
 import { silentReporter, type MessageOutcome, type ScanReporter } from "./events.js"
-import type { MailCoreOps, ParsedHeaders, RepairedMessage } from "./mailCoreOps.js"
+import type { ExtractionHint, MailCoreOps, ParsedHeaders, RepairedMessage } from "./mailCoreOps.js"
 import type { MailboxReader, ScanStore } from "./ports.js"
 import type { ScanConfig } from "./config.js"
 
@@ -119,11 +119,12 @@ export async function readMessage(
   mail: MailCoreOps,
   message: RawMessage,
   nowMs: number,
+  hint?: ExtractionHint,
 ): Promise<ReadMessage> {
   const repaired = await mail.repairGatewayBodyHash(message.raw)
   const dkim = await mail.verifyDkim(repaired)
   const headers = await mail.parseHeaders(repaired.raw)
-  const extraction = await mail.extractInvoice(repaired.raw, headers)
+  const extraction = await mail.extractInvoice(repaired.raw, headers, hint)
   if (!extraction) return { invoice: null, dkim, repaired: repaired.outcome.applied !== null }
   return {
     invoice: {

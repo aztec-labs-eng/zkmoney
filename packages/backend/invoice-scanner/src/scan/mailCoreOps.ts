@@ -11,6 +11,21 @@
  */
 
 import type { DkimVerdict, InvoiceExtraction, RepairOutcome } from "../mailCore.js"
+import type { UkAccount } from "../pay/payoutDetails.js"
+
+/**
+ * What a client read out of an attachment the text classifier cannot see. Taken only when the
+ * text parts name no total. The row's DKIM verdict still says whether the bytes it came from are
+ * signed, and the payout goes through the same gates as one the classifier picked.
+ */
+export interface ExtractionHint {
+  amount: { value: string; currency: string }
+  reference?: string
+  /** Printed or electronic form; the service parses it. */
+  iban?: string
+  ukAccount?: UkAccount
+  accountName?: string
+}
 
 /** The bytes to verify and parse, plus the repair that produced them. */
 export interface RepairedMessage {
@@ -44,5 +59,9 @@ export interface MailCoreOps {
   parseHeaders(raw: Uint8Array): Promise<ParsedHeaders>
 
   /** `null` when the message is not an invoice at all, as opposed to one whose total went unread. */
-  extractInvoice(raw: Uint8Array, headers: ParsedHeaders): Promise<InvoiceExtraction | null>
+  extractInvoice(
+    raw: Uint8Array,
+    headers: ParsedHeaders,
+    hint?: ExtractionHint,
+  ): Promise<InvoiceExtraction | null>
 }
