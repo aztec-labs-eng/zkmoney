@@ -11,6 +11,7 @@
  * would otherwise refetch the same two files eleven times.
  */
 
+import type { PayoutArtifact } from "../pay/payoutProof"
 import type { CircuitId } from "./tree/port"
 import type { CompiledCircuit, CircuitSource } from "./tree/bbPort"
 
@@ -52,4 +53,23 @@ export function bundledArtifacts(): CircuitSource {
     held.set(circuit, loading)
     return loading
   }
+}
+
+/** The payout circuit. Not a leaf, so it is fetched on its own rather than through the leaf cache. */
+const PAYOUT_FILE = "circuits/duePayoutAttest.json"
+
+let payout: Promise<PayoutArtifact> | undefined
+
+export function bundledPayoutArtifact(): Promise<PayoutArtifact> {
+  payout ??= fetch(locate(PAYOUT_FILE))
+    .catch(() => {
+      throw new Error(`${PAYOUT_FILE} is not in this build — ${COMPILE}`)
+    })
+    .then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`${PAYOUT_FILE} is not bundled (${response.status}) — ${COMPILE}`)
+      }
+      return (await response.json()) as PayoutArtifact
+    })
+  return payout
 }
