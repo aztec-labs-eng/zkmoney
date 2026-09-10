@@ -56,7 +56,7 @@ import {
 import { logger } from "src/utils/logger"
 
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
-import { depositSipaImplementation } from "./sipaImplementations"
+import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -193,7 +193,6 @@ function isAlreadyClaimedError(err: unknown): boolean {
   )
 }
 
-
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
   if (!tuple.sipaFactory || !tuple.pool || !tuple.portal) {
@@ -236,9 +235,8 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
   const seen = new Set<string>()
 
-  // A self-initiated intent (e.g. registration) commits to intentData the note does not carry, so
-  // its address cannot be re-derived note-side; the wallet recorded it at derivation. Index those
-  // records by salt so their notes claim at the recorded address, not a deposit-intent phantom.
+  // A self-initiated SIPA's record was written at derivation, before its note existed. Index those
+  // records by salt so a note and its record never disagree on the address.
   const localBySalt = new Map<string, Address>()
   for (const r of deps.store.list()) {
     if (r.messageSecret) localBySalt.set(r.messageSecret.toLowerCase(), r.sipaAddress)
@@ -251,18 +249,29 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
   const now = Date.now()
 
-  // Priced off the same implementation the addresses derive from, so one read serves the whole
-  // run — and none at all if no SIPA reaches the probe.
-  let feeRead: Promise<bigint> | undefined
-  const depositFee = () =>
-    (feeRead ??= readDepositFee(deps.publicClient, depositImplementation.toString() as Address))
+  // Priced off the implementation the address derives from, one read per implementation per run —
+  // and none at all if no SIPA reaches the probe.
+  const fees = new Map<string, Promise<bigint>>()
+  const feeFor = (implementation: EthAddress) => {
+    const key = implementation.toString() as Address
+    let fee = fees.get(key)
+    if (!fee) fees.set(key, (fee = readDepositFee(deps.publicClient, key)))
+    return fee
+  }
+  const registrationImplementation = () =>
+    registrationSipaImplementation(
+      deps.publicClient,
+      tuple.sipaFactory as Address,
+      tuple.pool as Address,
+    ).then((address) => EthAddress.fromString(address))
+  const run: SyncRunContext = { head, now, feeFor, registrationImplementation, localBySalt }
 
   for (const note of notes) {
     const secretHex = note.sharedSecretSalt.toString()
     if (seen.has(secretHex)) continue
     seen.add(secretHex)
     try {
-      await syncOneNote(deps, note, depositImplementation, result, { head, now, depositFee, localBySalt })
+      await syncOneNote(deps, note, depositImplementation, result, run)
     } catch (err) {
       result.failed += 1
       logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
@@ -284,7 +293,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
         resweepable: false,
         intentHash: "0x0",
       }
-      await syncOneNote(deps, pseudo, depositImplementation, result, { head, now, depositFee, localBySalt })
+      await syncOneNote(deps, pseudo, depositImplementation, result, run)
     } catch (err) {
       result.failed += 1
       logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
@@ -333,11 +342,28 @@ async function attributeFunding(
   }
 }
 
-/** Values shared by every note in one run: the scan's upper bound, its clock, its fee floor. */
+/**
+ * The intent a note was minted for. A deposit commits to the recipient, so its hash re-derives here;
+ * any other hash is a registration — the only other intent the wallet mints notes to itself for —
+ * and its address commits to registrationData only the note carries.
+ */
+function noteIntent(
+  note: SipaNote,
+  recipientCommitment: Fr,
+): { intent?: SIPADepositRecord["intent"]; intentHash: Buffer } {
+  const deposit = keccak256(recipientCommitment.toBuffer())
+  const carried = Buffer.from(note.intentHash.slice(2).padStart(64, "0"), "hex")
+  return carried.equals(deposit)
+    ? { intentHash: deposit }
+    : { intent: "registration", intentHash: carried }
+}
+
+/** Values shared by every note in one run: the scan's upper bound, its clock, its fee floors. */
 interface SyncRunContext {
   head: bigint
   now: number
-  depositFee: () => Promise<bigint>
+  feeFor: (implementation: EthAddress) => Promise<bigint>
+  registrationImplementation: () => Promise<EthAddress>
   /** salt -> recorded address of locally-initiated SIPAs; overrides the deposit-intent derivation. */
   localBySalt: Map<string, Address>
 }
@@ -353,16 +379,20 @@ async function syncOneNote(
   const sharedSecretSalt = note.sharedSecretSalt
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
   const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
-  // A received deposit is the deposit intent: intentData is the 32-byte recipient commitment,
-  // so intentHash = keccak256 of it. Self-derived here rather than trusting the note's limbs.
-  const intentHash = keccak256(recipientCommitment.toBuffer())
+  // A recorded address wins (a self-initiated SIPA written at derivation); otherwise the note's
+  // intent decides the implementation and the committed hash.
   const local = run.localBySalt.get(sharedSecretSalt.toString().toLowerCase())
+  const { intent, intentHash } = local
+    ? { intent: deps.store.get(local)?.intent, intentHash: undefined }
+    : noteIntent(note, recipientCommitment)
+  const implementation =
+    intent === "registration" ? await run.registrationImplementation() : depositImplementation
   const sipaAddress =
     local ??
     (computeSIPAAddress({
       sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
-      implementation: depositImplementation,
-      intentHash,
+      implementation,
+      intentHash: intentHash!,
       recoveryAddress,
       rollupVersion: BigInt(tuple.rollupVersion),
       resweepable: note.resweepable,
@@ -379,6 +409,7 @@ async function syncOneNote(
     tokenSymbol: deps.token.symbol,
     startTime: Date.now(),
     tokenAddress: deps.token.address,
+    ...(intent ? { intent } : {}),
   }
   const existing = deps.store.get(sipaAddress)
   if (!existing) {
@@ -450,8 +481,8 @@ async function syncOneNote(
     const funding = await readSipaFundingStatus(deps.publicClient as never, {
       sipa: sipaAddress as never,
       token: deps.token.address as never,
-      implementation: depositImplementation.toString() as never,
-      fee: await run.depositFee(),
+      implementation: implementation.toString() as never,
+      fee: await run.feeFor(implementation),
     })
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
