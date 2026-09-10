@@ -6,6 +6,7 @@ import {
   deriveKeyFromSecret,
   selectRecoveredMsk,
   type IStorageAdapter,
+  type RecoveredCandidates,
 } from "@obsidion/front-core"
 import {
   BrowserPasskeyCeremony,
@@ -56,7 +57,7 @@ import {
 } from "@obsidion/sdk"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
-import { makeWebauthnSignFn } from "./webauthnSigning"
+import { SignerKeyMismatchError, makeWebauthnSignFn, signatureMatchesKey } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /**
@@ -88,6 +89,26 @@ const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] 
 
 /** Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. */
 export type RecoverPasskeyRequest = { credentialId?: string; discover?: boolean }
+
+/**
+ * A recovery whose public key is still one of two. It carries what the anchors need to name the
+ * master key, and `settle` finishes it: with the candidate the account confirmed, or with none,
+ * which runs the second assertion — one `attempt` can end, sheet and retries included. Only a
+ * settled result carries a signer.
+ */
+export type UnsettledRecovery = RecoveredCandidates & {
+  credentialId: string
+  /** The two keys the sign-in signature recovers to, as 64-byte `x||y` hex. Exactly one is the passkey's. */
+  pubkeyCandidates: readonly string[]
+  settle: (pubkey?: string, attempt?: AbortSignal) => Promise<RecoverPasskeyResult>
+}
+
+export type BeginRecoveryResult = RecoverPasskeyResult | UnsettledRecovery
+
+export const isUnsettled = (result: BeginRecoveryResult): result is UnsettledRecovery =>
+  "settle" in result
+
+const randomChallenge = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
 
 /** The stored account as a restore compares it: who signs for it and where it lives. */
 export type StoredAccountSnapshot =
@@ -143,8 +164,9 @@ export type WebAlphaAuthServiceOptions = {
  * account reader, and the cached key must re-derive the storage id, derive the recorded address,
  * and match the stored account's passkey. A cache that fails a check is removed with the pointers
  * and the service stays locked; a check the wallet cannot run yet leaves the cache for the next
- * read. Locked, the session re-derives from the passkey (`recoverPasskey` → caller verifies the
- * derived address → `commitSecret`). `getSecretKey()` returning `undefined` means "locked".
+ * read. Locked, the session re-derives from the passkey (`beginRecovery` → caller verifies the
+ * derived address, settles the key → `commitSecret`). `getSecretKey()` returning `undefined`
+ * means "locked".
  * Sign-out removes the cache with the pointers.
  */
 export class WebAlphaAuthService implements AlphaAuthService {
@@ -216,14 +238,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId)
   }
 
-  /** One PRF-reading assertion that also signs the setup message, checked against the route. */
+  /** One PRF-reading assertion over `challenge`, checked against the route. */
   private async assertForRecovery(
     posture: DevicePosture,
+    challenge: Buffer,
     credentialIds?: string[],
     transports?: readonly string[],
-  ) {
-    const challenge = await getSetupChallenge()
-    const assertion = await runPasskeyAssertion(this.ceremony, {
+  ): Promise<PasskeyAssertResult> {
+    return runPasskeyAssertion(this.ceremony, {
       posture,
       rpId: this.rpId,
       challenge: new Uint8Array(challenge),
@@ -240,8 +262,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
         )
       },
     })
-    const presigned: Presigned = { challenge, result: toSignResult(assertion) }
-    return { assertion, presigned }
   }
 
   /** This browser's record for the credential. A rotated signing credential never derives the key. */
@@ -265,7 +285,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     assertion: PasskeyAssertResult,
     candidates: RecoverPasskeyResult["candidates"],
     pubkey: Uint8Array,
-    presigned: Presigned,
+    presigned: Presigned | undefined,
     record: RecoveryMetadata | undefined,
   ): RecoverPasskeyResult {
     return {
@@ -287,7 +307,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     presigned?: Presigned,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
-    const sign = makeWebauthnSignFn(this.ceremony, this.rpId, credentialId)
+    const sign = makeWebauthnSignFn(this.ceremony, this.rpId, credentialId, pubkey)
     let held = presigned
     const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
@@ -302,7 +322,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
           // authenticator that signed extension output past that header signed a longer message
           // than the account contract reconstructs, so its signature would not verify. A fresh
           // assertion sends no PRF salts, so it carries no extension output to trip on.
-          if (result.authenticatorData.length === WITNESS_AUTHENTICATOR_DATA_LEN) return result
+          if (result.authenticatorData.length === WITNESS_AUTHENTICATOR_DATA_LEN) {
+            if (!(await signatureMatchesKey(result, pubkey))) throw new SignerKeyMismatchError()
+            return result
+          }
         }
         return sign(challenge)
       },
@@ -622,13 +645,19 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * One assertion reads both PRF slots and signs the setup message. Nothing is committed here: the
-   * caller derives each candidate's address and lets an anchor pick (`selectRecoveredMsk`, or the
-   * onboarding resolver on a fresh browser). A browser with no record for the credential takes a
-   * second assertion to recover the public key. This browser's own record is checked before the
-   * package's gates: a rotated credential is refused whatever its assertion carried.
+   * One assertion reads both PRF slots. Nothing is committed here: the caller derives each
+   * candidate's address and lets an anchor pick (`selectRecoveredMsk`, or the onboarding resolver
+   * on a fresh browser). This browser's own record is checked before the package's gates: a rotated
+   * credential is refused whatever its assertion carried.
+   *
+   * With a record for the credential the result is settled: the record names the key, and when the
+   * record was known before asserting the assertion signed the setup message, which the signer
+   * holds for the account's first batch. With no record the result is unsettled: the signature
+   * recovers to two keys, and the assertion signed a one-time challenge so that no later
+   * signature — held, fresh, or repeated by a deterministic authenticator — can verify against the
+   * wrong one. `settle` names the key the account confirmed, or runs the second assertion.
    */
-  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverPasskeyResult> {
+  async beginRecovery(request?: string | RecoverPasskeyRequest): Promise<BeginRecoveryResult> {
     const posture = this.posture()
     const asked = typeof request === "string" ? { credentialId: request } : request
     // A recorded root passkey is named to the authenticator, so the browser never asks the user
@@ -640,32 +669,66 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // The record for that credential, when this browser holds one: what it says about reaching the
     // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
     const known = rootId ? await this.identityMap.get(rootId) : undefined
-    const { assertion, presigned } = await this.assertForRecovery(
+    const challenge = known ? await getSetupChallenge() : randomChallenge()
+    const assertion = await this.assertForRecovery(
       posture,
+      challenge,
       rootId ? [rootId] : undefined,
       known?.transports,
     )
     const record = await this.rootRecord(assertion.credentialId)
+    // The sheet was held to the recorded credential, whose assertion signed the setup message; an
+    // answer from any other has no record to hold that signature for.
+    if (known && !record)
+      throw new Error("The passkey that answered is not the one this browser asked for")
     const candidates = toFrCandidates(candidatesFrom(assertion))
 
-    let pubkey: Uint8Array
     if (record) {
-      pubkey = new Uint8Array(Buffer.from(record.pubkey, "hex"))
-    } else {
-      // Fresh browser: the public key is recovered from two signatures over different challenges.
-      // This one sends no salts, so it reads no key material and nothing about the account depends
-      // on which device answers — the credential is already pinned, and the first assertion decided
-      // the route. It is deliberately left unsteered and unchecked: a laptop holding a synced copy
-      // answers it on the spot, where demanding the phone a second time refuses an answer that was
-      // never going to be wrong.
-      const second = await this.ceremony.assert({
-        rpId: this.rpId,
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
-        credentialIds: [assertion.credentialId],
-      })
-      pubkey = await recoverPubkeyFromAssertions(assertion, second)
+      const pubkey = new Uint8Array(Buffer.from(record.pubkey, "hex"))
+      const presigned = known ? { challenge, result: toSignResult(assertion) } : undefined
+      return this.recovered(assertion, candidates, pubkey, presigned, record)
     }
-    return this.recovered(assertion, candidates, pubkey, presigned, record)
+
+    const pubkeyCandidates = await candidatePubkeys(assertion)
+    return {
+      candidates,
+      preferredSlot: preferredSlot(assertion.authenticatorAttachment, undefined),
+      expectedAddress: undefined,
+      candidateSource: "webauthn",
+      authenticatorType: "platform",
+      credentialId: assertion.credentialId,
+      pubkeyCandidates,
+      settle: async (pubkey?: string, attempt?: AbortSignal) => {
+        if (pubkey !== undefined) {
+          const wanted = pubkey.toLowerCase().replace(/^0x/, "")
+          if (!pubkeyCandidates.includes(wanted)) {
+            throw new Error("That key is not a candidate of this sign-in's signature")
+          }
+          return this.recovered(assertion, candidates, hexBytes(wanted), undefined, undefined)
+        }
+        // The second assertion signs the setup message: a different message from the first, so the
+        // two signatures share one key, and it is held for the account's first batch. It sends no
+        // salts and is deliberately left unsteered and unchecked: a laptop holding a synced copy
+        // answers it on the spot, where demanding the phone a second time refuses an answer that
+        // was never going to be wrong.
+        const setup = await getSetupChallenge()
+        const second = await this.ceremony.assert({
+          rpId: this.rpId,
+          challenge: new Uint8Array(setup),
+          credentialIds: [assertion.credentialId],
+          ...(attempt ? { signal: attempt } : {}),
+        })
+        const recoveredKey = await recoverPubkeyFromAssertions(assertion, second)
+        const presigned = { challenge: setup, result: toSignResult(second) }
+        return this.recovered(assertion, candidates, recoveredKey, presigned, undefined)
+      },
+    }
+  }
+
+  /** `beginRecovery`, settled by the second assertion when the key is not known. */
+  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverPasskeyResult> {
+    const begun = await this.beginRecovery(request)
+    return isUnsettled(begun) ? begun.settle() : begun
   }
 
   /**
@@ -673,14 +736,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * one assertion reads both PRF slots and signs the setup message, and the hinted public key is
    * checked against that signature before anything is committed. A hint the signature does not
    * match throws, never selects a key. A record this browser already holds for the credential
-   * counts the same as in `recoverPasskey`.
+   * counts the same as in `beginRecovery`.
    */
   async adoptKnownPasskey(hint: {
     credentialId: string
     pubkeyHex: string
   }): Promise<RecoverPasskeyResult> {
     const posture = this.posture()
-    const { assertion, presigned } = await this.assertForRecovery(posture, [hint.credentialId])
+    const challenge = await getSetupChallenge()
+    const assertion = await this.assertForRecovery(posture, challenge, [hint.credentialId])
+    const presigned: Presigned = { challenge, result: toSignResult(assertion) }
     const record = await this.rootRecord(assertion.credentialId)
     const candidates = toFrCandidates(candidatesFrom(assertion))
     const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
