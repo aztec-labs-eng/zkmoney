@@ -74,6 +74,11 @@ export interface ClaimSubmitContext {
   /** The link's funding tx, when it carries one; otherwise the escrow note's creation tx serves. */
   depositTxHash?: TxHash
   feePaymentMethod?: FeePaymentMethod
+  /**
+   * `Transfer.meta` the payout carries — what the claimer read off the escrow's deposit event.
+   * Absent on `claim_to_l1`, whose burn carries no transfer meta.
+   */
+  transferMeta?: Fr[]
 }
 
 /**

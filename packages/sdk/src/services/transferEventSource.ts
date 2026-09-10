@@ -1,6 +1,7 @@
 /**
- * Chain-native source of the wallet's incoming `Transfer` events: reads the account-scoped private
- * events of the oxide token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
+ * Chain-native source of the account's `Transfer` events, both received and sent (the token
+ * delivers each transfer to both parties): reads the account-scoped private events of the oxide
+ * token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
  * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
  * `TransferEventScanner`.
  */
@@ -9,7 +10,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { decodeTransferMeta } from "./transferMeta.js"
+import { decodeTransferMeta, type PaylinkCreatedMeta } from "./transferMeta.js"
 
 /** One decoded `Transfer` event addressed to the scanned account. */
 export interface ScannedTransferEvent {
@@ -22,6 +23,8 @@ export interface ScannedTransferEvent {
   requestId?: string
   senderTag?: string
   memo?: string
+  /** On an escrow's funding transfer: the link it escrows (see `PaylinkService.recoverPaylinkFromTransfer`). */
+  paylinkCreated?: PaylinkCreatedMeta
 }
 
 export interface TransferEventSource {

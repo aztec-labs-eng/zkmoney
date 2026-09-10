@@ -132,6 +132,7 @@ const {
   paylinkServiceComputeHash,
   paylinkServiceGenerateLink,
   paylinkServiceSyncNote,
+  paylinkServiceReadDepositMeta,
   PaylinkServiceCtor,
 } = vi.hoisted(() => {
   const claim = vi.fn()
@@ -140,6 +141,7 @@ const {
   const computeHash = vi.fn()
   const generateLink = vi.fn()
   const syncNote = vi.fn()
+  const readDepositMeta = vi.fn()
   return {
     paylinkServiceClaim: claim,
     paylinkServiceRefund: refund,
@@ -147,6 +149,7 @@ const {
     paylinkServiceComputeHash: computeHash,
     paylinkServiceGenerateLink: generateLink,
     paylinkServiceSyncNote: syncNote,
+    paylinkServiceReadDepositMeta: readDepositMeta,
     PaylinkServiceCtor: vi.fn(() => ({
       claimPaylink: claim,
       refundPaylink: refund,
@@ -154,6 +157,7 @@ const {
       computeCommitmentHash: computeHash,
       generatePaymentLink: generateLink,
       sync_note: syncNote,
+      readDepositMeta,
       // U2b: usePaylink calls paylinkService.setTeeSigner reactively to
       // fan the AssetContext signer through. Stub a no-op here so the
       // existing tests still pass without exercising the fan-in path
@@ -360,12 +364,13 @@ describe("usePaylink.claimDirectPaylink", () => {
     unmount()
   })
 
-  it("records the escrowed memo and amount on the claim row; a failed note read writes unknown amount", async () => {
+  it("records the note amount on the claim row and lands the deposit memo after dispatch; a failed note read writes unknown amount", async () => {
     paylinkServiceClaim.mockResolvedValue(buildClaimResult("0xtx1"))
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
 
-    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets", amount: 5_000_000n })
+    paylinkServiceSyncNote.mockResolvedValueOnce({ amount: 5_000_000n })
+    paylinkServiceReadDepositMeta.mockResolvedValueOnce({ memo: "for the tickets", from: "0x1", meta: [] })
     await act(async () => {
       await result.current.claimDirectPaylink(
         { queueId: "q-1", operationId: "op-1" },
@@ -377,11 +382,13 @@ describe("usePaylink.claimDirectPaylink", () => {
       "q-1",
       "op-1",
       expect.objectContaining({
-        memo: "for the tickets",
         token: expect.objectContaining({ amount: 5, hasUnknownAmount: false }),
       }),
     )
-    expect(patchPaylinkSynthRow).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(patchPaylinkSynthRow).toHaveBeenCalledWith("q-1", { memo: "for the tickets" }),
+    )
+    patchPaylinkSynthRow.mockClear()
 
     paylinkServiceSyncNote.mockRejectedValueOnce(new Error("note not synced"))
     await act(async () => {

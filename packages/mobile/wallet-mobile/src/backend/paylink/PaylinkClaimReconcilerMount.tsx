@@ -1,6 +1,7 @@
 /**
  * PaylinkClaimReconcilerMount — side-effect-only component that runs creator-side
- * paylink claim detection.
+ * paylink upkeep: the rescan that rebuilds sent paylink rows this device never
+ * had from the account's own funding `Transfer` copies, then claim detection.
  *
  * It constructs a generation-correct `PaylinkService` and hands front-core's
  * `PaylinkClaimReconciler` the shared `checkSpentViaPaylinkService` sweep. The
@@ -18,8 +19,11 @@ import { AppState, type AppStateStatus } from "react-native"
 
 import {
   PaylinkClaimReconciler,
+  TransactionStorage,
   checkSpentViaPaylinkService,
+  createTransferEventSource,
   getPaylinkServiceFactory,
+  rebuildPaylinks,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -91,9 +95,29 @@ export function PaylinkClaimReconcilerMount(): null {
       // let a v4 exit flip the binding mid-reconcile, and VK hashing on the frozen fork fails
       // ("wrong size"). A lease that cannot be acquired means an exit is running; skip and let
       // the next trigger re-run rather than queueing behind it.
+      const accountAddress = obsidionAccount.getAddress().toString()
+      const rescan = async () => {
+        const token = await tokenService.fetchTokenInformation()
+        await rebuildPaylinks({
+          source: createTransferEventSource({
+            wallet: obsidionWallet,
+            tokenAddress: token.address,
+            accountAddress,
+          }),
+          accountAddress,
+          paylinkService,
+          store: TransactionStorage.get(),
+          token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+        })
+      }
       const run = async () => {
         if (!isCanonicalToolchainActive()) return
-        await withCanonicalToolchainLease(() => reconciler.reconcile())
+        await withCanonicalToolchainLease(async () => {
+          await rescan().catch((err) =>
+            logger.warn("[PaylinkClaimReconcilerMount] paylink rescan failed:", err),
+          )
+          await reconciler.reconcile()
+        })
       }
       void run()
       const unregisterCatchUp = registerReceiveCatchUp(run, 2)

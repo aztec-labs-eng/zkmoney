@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
+import type { ScannedTransferEvent } from "@obsidion/sdk"
+import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
+
+const ME = "0x00aa"
+const secret = Fr.random()
+const taggingSecret = Fr.random()
+const lane = { flavor: "direct" as const, secret, taggingSecret }
+const TOKEN = { address: "0xtoken", symbol: "DAI", decimals: 18 }
+
+function event(over: Partial<ScannedTransferEvent>): ScannedTransferEvent {
+  return {
+    txHash: "0x1",
+    from: ME,
+    to: "0xescrow",
+    amount: "2500000000000000000",
+    blockNumber: 10,
+    paylinkCreated: lane,
+    ...over,
+  }
+}
+
+const params = (txHash: string) => ({
+  secret,
+  taggingSecret,
+  taggingPublicKey: {} as never,
+  initHash: Fr.ZERO,
+  txHash,
+  paylinkType: "paylinkDirect" as const,
+  amount: 2_500_000_000_000_000_000n,
+  email: undefined,
+})
+
+function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> = {}) {
+  const store = {
+    hasTxHash: vi.fn(async (h: string) => h === "0xknown"),
+    addRecoveredPaylinkTransaction: vi.fn(async (row: { txHash: string }) => ({
+      tx: row as never,
+      inserted: true,
+    })),
+  }
+  const paylinkService = {
+    recoverPaylinkFromTransfer: vi.fn(async (e: ScannedTransferEvent) =>
+      e.to === "0xescrow" ? params(e.txHash) : null,
+    ),
+    isPaylinkClaimed: vi.fn(async () => false),
+    sync_note: vi.fn(async () => ({
+      claimableFrom: 100,
+      claimableUntil: 200,
+      refundableUntil: 200,
+      memo: "lunch",
+    })),
+    generatePaymentLink: vi.fn(async (p: { txHash: string }) => `https://link/${p.txHash}`),
+    ...over,
+  }
+  return {
+    deps: {
+      source: {
+        headBlock: vi.fn(async () => 40),
+        listIncoming: vi.fn(async () => events),
+        blockTimestampMs: vi.fn(async (b: number) => (b === 10 ? 1_000 : undefined)),
+      },
+      accountAddress: ME.toUpperCase(),
+      paylinkService: paylinkService as never,
+      store: store as never,
+      token: TOKEN,
+      now: () => 9_999,
+    },
+    store,
+    paylinkService,
+  }
+}
+
+describe("rebuildPaylinks", () => {
+  it("writes one PAY row per unknown, unspent funding transfer of the account, oldest first", async () => {
+    const { deps, store, paylinkService } = makeDeps([
+      event({ txHash: "0x2", blockNumber: 20 }),
+      event({ txHash: "0x1", blockNumber: 10 }),
+      event({ txHash: "0xknown", blockNumber: 30 }),
+      event({ txHash: "0xin", from: "0xother", to: ME }), // a receive
+      event({ txHash: "0xplain", paylinkCreated: undefined }), // a plain send
+      event({ txHash: "0xforged", to: "0xelsewhere" }), // lane does not derive the payee
+    ])
+
+    const rows = await rebuildPaylinks(deps)
+
+    expect(deps.source.listIncoming).toHaveBeenCalledWith(1, 41)
+    expect(rows.map((r) => r.txHash)).toEqual(["0x1", "0x2"])
+    expect(paylinkService.recoverPaylinkFromTransfer).toHaveBeenCalledTimes(3)
+    expect(store.addRecoveredPaylinkTransaction.mock.calls[0]![0]).toMatchObject({
+      txHash: "0x1",
+      flavor: "direct",
+      blockNumber: 10,
+      timestamp: 1_000,
+      payToEmailSecret: secret.toString(),
+      taggingSecret: taggingSecret.toString(),
+      partialAddress: Fr.ZERO.toString(),
+      obsidionAccountAddress: ME.toUpperCase(),
+      tokenAddress: "0xtoken",
+      paylink: "https://link/0x1",
+      fromClaimable: 100,
+      untilClaimable: 200,
+      refundableUntil: 200,
+      memo: "lunch",
+      token: { symbol: "DAI", amount: 2.5 },
+    })
+    expect(store.addRecoveredPaylinkTransaction.mock.calls[1]![0]).toMatchObject({
+      txHash: "0x2",
+      timestamp: 9_999,
+    })
+  })
+
+  it("skips a spent escrow and defers a link whose note cannot be read", async () => {
+    const { deps, store } = makeDeps([event({ txHash: "0x1" }), event({ txHash: "0x2" })], {
+      isPaylinkClaimed: vi.fn(async (_t: unknown, _i: unknown, _s: unknown, _k: unknown) => false),
+      sync_note: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("not synced"))
+        .mockResolvedValue({ claimableFrom: 1, claimableUntil: 2, refundableUntil: 2 }),
+    })
+    ;(deps.paylinkService as { isPaylinkClaimed: ReturnType<typeof vi.fn> }).isPaylinkClaimed
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+
+    const rows = await rebuildPaylinks(deps)
+    expect(rows).toEqual([])
+    expect(store.addRecoveredPaylinkTransaction).not.toHaveBeenCalled()
+  })
+})

@@ -7,8 +7,6 @@ import {
   decodeTransferMeta,
   truncateUtf8,
   TRANSFER_MEMO_MAX_BYTES,
-  buildPaylinkMemo,
-  decodePaylinkMemo,
   PAYLINK_MEMO_MAX_BYTES,
 } from "../src/services/transferMeta.js"
 
@@ -205,37 +203,72 @@ describe("transferMeta", () => {
   })
 })
 
-describe("paylink memo (note-escrowed meta prefix)", () => {
-  it("pins the paylink memo budget to what one field holds beside the TLV header", () => {
-    expect(PAYLINK_MEMO_MAX_BYTES).toBe(31 - 3)
+describe("paylink created lane (funding Transfer.meta)", () => {
+  const secret = Fr.random()
+  const taggingSecret = Fr.random()
+  const lane = (value: number[]): number[] => [0x10, value.length, ...value]
+  const bytes = (fr: Fr): number[] => [...fr.toBuffer()]
+
+  it("pins the funding memo budget beside a full tag lane and a full created lane", () => {
+    expect(PAYLINK_MEMO_MAX_BYTES).toBe(48)
+    const email = "e".repeat(64)
+    const meta = buildTransferMetaForSend({
+      memo: "m".repeat(PAYLINK_MEMO_MAX_BYTES),
+      senderTag: "t".repeat(32),
+      paylinkCreated: { flavor: "email", secret, taggingSecret, email },
+    })
+    expect(decodeTransferMeta(meta)).toEqual({
+      memo: "m".repeat(PAYLINK_MEMO_MAX_BYTES),
+      senderTag: "t".repeat(32),
+      paylinkCreated: { flavor: "email", secret, taggingSecret, email },
+    })
   })
 
-  it("round-trips a memo through the note field", () => {
-    const field = buildPaylinkMemo("thanks for lunch ✓")
-    expect(decodePaylinkMemo(field)).toBe("thanks for lunch ✓")
-    expect(decodePaylinkMemo(field.toBigInt())).toBe("thanks for lunch ✓")
-  })
-
-  it("empty or absent memo is a zero field and decodes to undefined", () => {
-    for (const memo of [undefined, ""]) {
-      const field = buildPaylinkMemo(memo)
-      expect(field.isZero()).toBe(true)
-      expect(decodePaylinkMemo(field)).toBeUndefined()
+  it("round-trips a direct lane and an email lane, from Fr[] and bigint[]", () => {
+    for (const created of [
+      { flavor: "direct" as const, secret, taggingSecret },
+      { flavor: "email" as const, secret, taggingSecret, email: "pay@example.com" },
+    ]) {
+      const meta = buildTransferMeta({ paylinkCreated: created })
+      expect(meta).toHaveLength(TRANSFER_META_LEN)
+      expect(decodeTransferMeta(meta).paylinkCreated).toEqual(created)
+      expect(decodeTransferMeta(meta.map((f) => f.toBigInt())).paylinkCreated).toEqual(created)
     }
-    expect(decodePaylinkMemo(undefined)).toBeUndefined()
   })
 
-  it("truncates an oversize memo at a codepoint boundary instead of throwing", () => {
-    const memo = "é".repeat(PAYLINK_MEMO_MAX_BYTES) // 2 bytes each
-    const decoded = decodePaylinkMemo(buildPaylinkMemo(memo))
-    expect(decoded).toBe("é".repeat(Math.floor(PAYLINK_MEMO_MAX_BYTES / 2)))
-    const exact = "x".repeat(PAYLINK_MEMO_MAX_BYTES)
-    expect(decodePaylinkMemo(buildPaylinkMemo(exact))).toBe(exact)
+  it("sits beside a memo without disturbing it", () => {
+    const meta = buildTransferMeta({ memo: "hi", paylinkCreated: { flavor: "direct", secret, taggingSecret } })
+    expect(decodeTransferMeta(meta)).toEqual({
+      memo: "hi",
+      paylinkCreated: { flavor: "direct", secret, taggingSecret },
+    })
   })
 
-  it("the note prefix zero-padded to a full stream decodes like the claim Transfer.meta", () => {
-    const prefix = buildPaylinkMemo("rent")
-    const meta = [prefix, ...Array(TRANSFER_META_LEN - 1).fill(Fr.ZERO)]
-    expect(decodeTransferMeta(meta)).toEqual({ memo: "rent" })
+  it("drops a lane with an unknown flavor, a zero or non-field secret, a short value, or bad email bytes", () => {
+    const good = [0x00, ...bytes(secret), ...bytes(taggingSecret)]
+    expect(decodeTransferMeta(stream(lane(good))).paylinkCreated).toBeDefined()
+    expect(decodeTransferMeta(stream(lane([0x02, ...good.slice(1)]))).paylinkCreated).toBeUndefined()
+    expect(decodeTransferMeta(stream(lane([0x00, ...bytes(Fr.ZERO), ...bytes(taggingSecret)]))).paylinkCreated).toBeUndefined()
+    expect(decodeTransferMeta(stream(lane([0x00, ...new Array(32).fill(0xff), ...bytes(taggingSecret)]))).paylinkCreated).toBeUndefined()
+    expect(decodeTransferMeta(stream(lane(good.slice(0, -1)))).paylinkCreated).toBeUndefined()
+    expect(decodeTransferMeta(stream(lane([...good, 0xff]))).paylinkCreated).toBeUndefined()
+  })
+
+  it("first lane wins; a later stray lane is ignored", () => {
+    const first = [0x00, ...bytes(secret), ...bytes(taggingSecret)]
+    const second = [0x01, ...bytes(taggingSecret), ...bytes(secret)]
+    expect(decodeTransferMeta(stream(lane(first), lane(second))).paylinkCreated).toEqual({
+      flavor: "direct",
+      secret,
+      taggingSecret,
+    })
+  })
+
+  it("throws instead of truncating an email that cannot fit", () => {
+    expect(() =>
+      buildTransferMeta({
+        paylinkCreated: { flavor: "email", secret, taggingSecret, email: "a".repeat(200) },
+      }),
+    ).toThrow(/does not fit/)
   })
 })

@@ -2,7 +2,7 @@ import type { PaylinkWindow } from "@obsidion/core/types"
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
-import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
+import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Buffer } from "buffer"
@@ -262,16 +262,22 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.window.refundableUntil,
         mockEmailInput.token,
         senderAddress,
-        buildPaylinkMemo(undefined),
+        buildTransferMetaForSend({}),
       ])
     })
 
-    it("escrows the memo as the trailing deposit arg", async () => {
+    it("passes the memo as the trailing deposit meta", async () => {
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
         ...mockEmailInput,
         memo: "hi",
       })
-      expect(args.at(-1)).toEqual(buildPaylinkMemo("hi"))
+      expect(args.at(-1)).toEqual(buildTransferMetaForSend({ memo: "hi" }))
+    })
+
+    it("passes an explicit funding meta through as the trailing deposit arg", async () => {
+      const meta = [new Fr(7n)]
+      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, mockEmailInput, meta)
+      expect(args.at(-1)).toBe(meta)
     })
 
     it("should reject a missing sender for email paylink", () => {
