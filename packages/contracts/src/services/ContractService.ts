@@ -76,6 +76,8 @@ export class ContractService {
   private oxideClient: OxideEnvRegistryClient | null = null
   // Singleton instance
   private static instance: ContractService | null = null
+  /** One registration per account at a time: a second caller for the same address awaits the first. */
+  private readonly accountRegistrations = new Map<string, Promise<void>>()
 
   /**
    * Get or create the singleton instance.
@@ -693,7 +695,22 @@ export class ContractService {
    */
 
   // TODO: stop relying on node to get contract instance, instead, reconstruct or make it a param.
-  public async registerUserAccount(
+  public registerUserAccount(
+    instance: ContractInstanceWithAddress,
+    secretKey: Fr,
+    contractName?: ContractName,
+  ): Promise<void> {
+    const key = instance.address.toString()
+    const inFlight = this.accountRegistrations.get(key)
+    if (inFlight) return inFlight
+    const run = this.doRegisterUserAccount(instance, secretKey, contractName).finally(() => {
+      if (this.accountRegistrations.get(key) === run) this.accountRegistrations.delete(key)
+    })
+    this.accountRegistrations.set(key, run)
+    return run
+  }
+
+  private async doRegisterUserAccount(
     instance: ContractInstanceWithAddress,
     secretKey: Fr,
     contractName?: ContractName,
