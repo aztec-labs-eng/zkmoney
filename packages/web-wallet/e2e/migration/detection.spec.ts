@@ -16,7 +16,7 @@ import {
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { navigateTo, pollBalance, waitForDepositPool } from "../support/wallet"
+import { navigateTo, pollBalance, waitForDepositAddress, waitForDepositPool } from "../support/wallet"
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
 // deployment (`oxide:sandbox:roll-portal`): onboard + fund on deployment A, leave value in every
@@ -107,12 +107,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // broadcaster note alone.
     await waitForDepositPool(page)
     await navigateTo(page, "Deposit")
-    // The privacy disclaimer fronts the screen on first arrival; it would also sit over the
-    // migration modal after the reload below.
-    const gotIt = page.getByRole("button", { name: "Got it!" })
-    if (await gotIt.isVisible({ timeout: 15_000 }).catch(() => false)) await gotIt.click()
-    const addrButton = page.getByTestId("deposit-address")
-    await expect(addrButton).toBeVisible({ timeout: 60_000 })
+    const addrButton = await waitForDepositAddress(page)
     const sipa = (await addrButton.getAttribute("title"))!
     await navigateTo(page, "Home")
 

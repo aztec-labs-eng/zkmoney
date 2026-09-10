@@ -170,17 +170,20 @@ jobs:
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
-                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID; do
+                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
+                      V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
-          if [ -z "$V_CAMPAIGN" ]; then
-            missing="$missing WEB_WALLET_CAMPAIGN_URL"
-          fi
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
+          [ "$V_ADMISSION" = true ] || {
+            echo "::error::WEB_WALLET_ADMISSION_GATE must be true for a canonical wallet deploy"
+            exit 1
+          }
 
       - uses: actions/checkout@v4
 
@@ -240,11 +243,15 @@ jobs:
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Both tiers name their campaign; the build checks its RP compatibility.
+          # Both tiers require campaign admission; the build checks the campaign RP.
           VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
-          # Keep the admission gate scoped to staging.
-          VITE_ADMISSION_GATE: ${{ (github.event_name == 'push' || inputs.target != 'prod') && vars.WEB_WALLET_ADMISSION_GATE || '' }}
+          VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
+          [ -n "$VITE_CAMPAIGN_URL" ] || { echo "::error::VITE_CAMPAIGN_URL is empty"; exit 1; }
+          [ "$VITE_ADMISSION_GATE" = true ] || {
+            echo "::error::VITE_ADMISSION_GATE must be true"
+            exit 1
+          }
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT" --live
 
@@ -254,15 +261,13 @@ jobs:
           WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
-          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: |
           .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
           # The bridge page is its own file, so its origin is asserted there, normalised as the
           # page bakes it.
-          if [ -n "$V_CAMPAIGN" ]; then
-            origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
-            grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
-          fi
+          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_WALLET_CAMPAIGN_URL")"
+          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

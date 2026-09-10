@@ -160,8 +160,9 @@ jobs:
         run: |
           baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
           [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
+          [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on this environment"; exit 1; }
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
-          [ -z "${VITE_WALLET_URL:-}" ] || baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "$VITE_WALLET_URL" VITE_WALLET_URL
           [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
 
       - name: Assume the deploy role
