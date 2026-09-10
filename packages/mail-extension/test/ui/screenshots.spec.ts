@@ -328,7 +328,7 @@ const CARDS: [string, string, string][] = [
       rowsHtml(VERIFIED_ROWS) +
       pay +
       proof("done", "Proved in 3m 5s, entirely in this browser") +
-      NOTE,
+      `<p class="${CARD}-note">The total is the largest figure the proof found.</p>`,
   ],
   [
     "verified, proving",
