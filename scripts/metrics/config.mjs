@@ -1,5 +1,9 @@
+// Keyed by tier, not metrics environment: dev forwards to the staging PostHog project but has its
+// own Postgres ingest, so the two cannot share a lookup.
 const usageUrls = {
+  dev: "https://api.dev.zk.money/v1/usage",
   staging: "https://api.staging.zk.money/v1/usage",
+  prod: "https://api.zk.money/v1/usage",
   production: "https://api.zk.money/v1/usage",
 }
 
@@ -68,8 +72,8 @@ export function validateWalletConfig(
     throw new Error("Invalid web-wallet/PROXY_ROUTES")
   }
   const usage = routes.usage
-  if (usage?.upstream?.replace(/\/$/, "") !== usageUrls[environment])
-    throw new Error(`Usage proxy must target ${environment} Postgres ingest`)
+  if (usage?.upstream?.replace(/\/$/, "") !== usageUrls[tier])
+    throw new Error(`Usage proxy must target ${tier} Postgres ingest`)
   if (
     usage.headers?.["x-metrics-key"] !== "ZKMONEY_METRICS_KEY" ||
     !api.METRICS_KEY ||

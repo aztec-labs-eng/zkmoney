@@ -1,5 +1,5 @@
 variable "env" {
-  description = "Tier slug: staging | prod. Orthogonal to the L2 network the services point at."
+  description = "Tier slug: dev | staging | prod. Orthogonal to the L2 network the services point at."
   type        = string
 }
 

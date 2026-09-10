@@ -1,19 +1,22 @@
 variable "environment" {
-  description = "Which tier this run shapes: staging or prod. No default — every invocation says which."
+  description = "Which tier this run shapes: dev, staging or prod. No default — every invocation says which."
   type        = string
 
   validation {
-    condition     = contains(["staging", "prod"], var.environment)
-    error_message = "environment must be \"staging\" or \"prod\"."
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "environment must be \"dev\", \"staging\" or \"prod\"."
   }
 }
 
-# The interlock: `-var environment=<x>` against the other tier's credentials or backend must die
+# The interlock: `-var environment=<x>` against another tier's credentials or backend must die
 # before anything is planned. A postcondition (not a `check` block) so the failure is an error.
 data "aws_caller_identity" "current" {
   lifecycle {
     postcondition {
-      condition     = self.account_id == (var.environment == "prod" ? "478111025638" : "482881544723")
+      condition = self.account_id == (
+        var.environment == "prod" ? "478111025638" :
+        var.environment == "dev" ? "537528034684" : "482881544723"
+      )
       error_message = "Credentials are for account ${self.account_id}, which is not the ${var.environment} account. Wrong -var environment for these credentials (or vice versa)."
     }
   }
@@ -21,6 +24,10 @@ data "aws_caller_identity" "current" {
 
 # A thin instantiation of modules/backend-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
+#
+# dev and staging are the same shape; they differ only in zone, account and the ids derived from
+# the tier name, so the non-prod branch of each ternary interpolates var.environment rather than
+# naming staging.
 
 module "backend_tier" {
   source = "../modules/backend-tier"
@@ -32,13 +39,13 @@ module "backend_tier" {
   env        = var.environment
   aws_region = var.aws_region
   azs        = ["${var.aws_region}a", "${var.aws_region}b"]
-  # Suffix == zone in both tiers; prod is the apex, staging a delegated subzone.
-  service_domain_zone   = var.environment == "prod" ? "zk.money" : "staging.zk.money"
-  service_domain_suffix = var.environment == "prod" ? "zk.money" : "staging.zk.money"
+  # Suffix == zone in every tier; prod is the apex, dev and staging delegated subzones.
+  service_domain_zone   = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
+  service_domain_suffix = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
   publish_dns           = var.publish_dns
 
-  # Prod: HA NAT (one per AZ, ~$32/mo more than single) + synchronous RDS standby; staging is
-  # cost-optimized.
+  # Prod: HA NAT (one per AZ, ~$32/mo more than single) + synchronous RDS standby; the non-prod
+  # tiers are cost-optimized.
   single_nat_gateway = var.environment == "prod" ? false : true
   db_multi_az        = var.environment == "prod" ? true : false
   db_instance_class  = var.environment == "prod" ? "db.t4g.small" : "db.t4g.micro"
@@ -47,15 +54,15 @@ module "backend_tier" {
   # 180 for prod's long account-service onboarding/proving, keep >= CloudFront
   # origin_read_timeout; null = core-backend default (60).
   alb_idle_timeout_seconds = var.environment == "prod" ? 180 : null
-  # Both tiers own a mutable buildx cache repository — images stay content-addressed by source
+  # Every tier owns a mutable buildx cache repository — images stay content-addressed by source
   # sha, so the cache trades nothing for the ~40min a cold prod build costs per deploy.
   create_buildcache_repo = true
 
-  # Staging trusts the CloudFront prefix list alone; prod additionally locks the ALB to its own
-  # distributions.
+  # The non-prod tiers trust the CloudFront prefix list alone; prod additionally locks the ALB to
+  # its own distributions.
   origin_verify_enabled = var.environment == "prod" ? true : false
   # The live tiers carry different strings; WAFv2 updates in place on description change.
-  waf_description                 = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
+  waf_description                 = "CloudFront WAF - covers ${var.environment} account-service and zkmoney-api"
   backend_waf_count_mode          = var.backend_waf_count_mode
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
@@ -68,14 +75,15 @@ module "backend_tier" {
   # The secrets modules compute IAM path/ARN patterns only.
 
   l2_network = var.environment == "prod" ? "mainnet" : "testnet"
-  # Sepolia on staging. Unset, config.ts defaults to 31337 (which would also bypass auth).
-  account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
-  address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
+  # Sepolia off mainnet. Unset, config.ts defaults to 31337 (which would also bypass auth).
+  account_service_chain_id = var.environment == "prod" ? "1" : "11155111"
+  # Prod's bucket predates the <purpose>-<tier> convention the other tiers follow.
+  address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-${var.environment}"
 
-  # zkmoney-api and paylink run the same in both tiers. The profile-dependent services do not:
+  # zkmoney-api and paylink run the same in every tier. The profile-dependent services do not:
   # jwk-cron boots from a profile document and account-service profile mode reads one, so both stay
   # off on prod until a mainnet profile is authored and a config-service store serves it — which is
-  # also why config-service itself is staging-only for now.
+  # also why config-service itself is non-prod-only for now.
   enable_oidc_jwk_cron = var.environment == "prod" ? false : true
   enable_zkmoney_api   = true
   # The store stands up on every tier, including prod: creating the bucket and its distribution is
@@ -90,7 +98,7 @@ module "backend_tier" {
   web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce             = var.environment == "prod"
 
-  # Both tiers feed account-service from the profile document: the image boots from
+  # Every tier feeds account-service from the profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.
   enable_account_service_profile = true
 
@@ -104,24 +112,25 @@ module "backend_tier" {
   # Full auth bypass on the registration signer (any tag, no bootstrap-key credential, no rate
   # limits) — sandbox/CI only, never a deployed tier: a test-mode wallet presents the placeholder
   # keyId "test", which breaks the campaign<->wallet same-keyId hand-off. The module refuses it on
-  # prod outright.
+  # prod outright. dev is internet-reachable too, so it stays false there as well.
   account_service_test_mode = false
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
-  # Both tiers hold the domainOwner in KMS (AWS-managed). Cutting a tier over from raw is a
+  # Every tier holds the domainOwner in KMS (AWS-managed). Cutting a tier over from raw is a
   # ceremony, not just this apply — see the staging runbook's "domainOwner KMS cutover".
   domain_owner_key_mode = "kms"
 
   zkmoney_api_image_tag = var.zkmoney_api_image_tag
-  # Both tiers have registered task definitions; CI roll jobs own the image.
+  # Every tier has registered task definitions; CI roll jobs own the image.
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
-  # The launch campaign that may frame the wallet's /bridge.html to hand a key over. Staging's
-  # alias exists; prod stays null until the campaign has a prod alias. Must equal the origin of the
-  # WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md §3.4 checks).
-  web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.staging.zk.money"
+  # The launch campaign that may frame the wallet's /bridge.html to hand a key over. dev and
+  # staging each have their own campaign alias; prod stays null until the campaign has a prod one.
+  # Must equal the origin of the WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier
+  # (docs/deploy-runbook.md §3.4 checks).
+  web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.${var.environment}.zk.money"
 
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
@@ -129,11 +138,11 @@ module "backend_tier" {
   # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
   # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
   # The deploy publishes <target>-<MANIFEST_AZTEC_VERSION>.json, so both ids follow the target name.
-  config_profile_id          = var.environment == "prod" ? "prod-v5" : "staging-v5"
-  config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
+  config_profile_id          = "${var.environment}-v5"
+  config_expected_profile_id = "${var.environment}-v5"
 }
 
-# One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The
+# One-shot forgetting of the retired REPLACE shells (staging; prod and dev never created any). The
 # parameters stay live in SSM, owned by iac/scripts/seed-secrets.sh — they only leave Terraform state.
 # Delete this block once the forgetting apply has run on staging.
 removed {

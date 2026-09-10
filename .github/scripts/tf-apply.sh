@@ -7,7 +7,7 @@
 # functions ignore_changes on the zip attrs, but a create or a forced replacement still ships
 # whatever is on disk. Never call this after campaign-lambda-placeholders.sh.
 #
-# Usage: [PLAN_ONLY=true] tf-apply.sh <deployment|launch-campaign> <staging|prod>
+# Usage: [PLAN_ONLY=true] tf-apply.sh <deployment|launch-campaign> <dev|staging|prod>
 
 set -euo pipefail
 
@@ -23,12 +23,21 @@ case "${ROOT}" in
   *) echo "unknown root: ${ROOT} (deployment|launch-campaign)" >&2; exit 1 ;;
 esac
 
+# The dev account's state bucket predates the obsidion- prefix, so the name is a mapping, not a
+# derivation (same table as iac/scripts/tf.sh, which operators run).
+case "${ENV}" in
+  dev) BUCKET="zkmoney-tfstate-dev" ;;
+  staging) BUCKET="obsidion-tfstate-staging" ;;
+  prod) BUCKET="obsidion-tfstate-prod" ;;
+  *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
+esac
+
 cd "iac/${ROOT}"
 
 # Every root's backend is partial; the bucket is per-account and the key per root.
 terraform init \
   -input=false \
-  -backend-config="bucket=obsidion-tfstate-${ENV}" \
+  -backend-config="bucket=${BUCKET}" \
   -backend-config="key=${KEY}"
 terraform plan -input=false -lock-timeout=120s -var "environment=${ENV}" -out=tfplan
 

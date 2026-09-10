@@ -6,6 +6,7 @@
 # is the one-time-per-tier setup that runs before `terraform init`.
 #
 # Tier bucket names (injected into iac/deployment at init — see its README):
+#   dev      → zkmoney-tfstate-dev
 #   staging  → obsidion-tfstate-staging
 #   prod     → obsidion-tfstate-prod
 #

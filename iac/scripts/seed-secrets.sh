@@ -14,7 +14,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 
-ENV_NAME="${1:?env required (staging|prod)}"
+ENV_NAME="${1:?env required (dev|staging|prod)}"
 ROTATE_PATH=""
 if [ "${2:-}" = "--rotate" ]; then
   ROTATE_PATH="${3:?--rotate needs a manifest path (e.g. common/FPC_PASSWORD)}"

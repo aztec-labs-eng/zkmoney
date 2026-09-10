@@ -8,3 +8,15 @@ variable "service_domain_zone" {
   type        = string
   default     = "dev.zk.money"
 }
+
+variable "github_repo" {
+  description = "owner/name."
+  type        = string
+  default     = "aztec-labs-eng/obsidion-wallet"
+}
+
+variable "oidc_provider_arn" {
+  description = "Optional ARN override for the GitHub OIDC provider. Default (null) looks it up — the dev account already carries one, created by iac/launch-campaign as dev. A literal ARN short-circuits the data lookup."
+  type        = string
+  default     = null
+}

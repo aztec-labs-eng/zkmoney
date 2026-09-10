@@ -3,6 +3,8 @@ name: CD — App Tier IAC
 # Terraform apply for iac/deployment, one job per tier. No PR event reaches this — review-time
 # fmt/validate and the staging plan are ci-infra.yml.
 #
+# Pushes to `next` apply staging; dev and prod are dispatch-only.
+#
 # The account roots (iac/accounts/**) are not here and have no apply job: they are applied from a
 # workstation. See iac/README.md, "Account infra".
 
@@ -16,6 +18,7 @@ on:
       - "!**.md"
   workflow_dispatch:
     inputs:
+      dev_app: { description: "Apply iac/deployment as dev", type: boolean, default: false }
       staging_app: { description: "Apply iac/deployment as staging", type: boolean, default: false }
       prod_app: { description: "Apply iac/deployment as prod", type: boolean, default: false }
       plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
@@ -31,6 +34,34 @@ env:
   TF_IN_AUTOMATION: "true"
 
 jobs:
+  # Dispatch only. `next` still deploys staging automatically; dev is brought up and re-applied by
+  # hand until its end-to-end smoke is green.
+  apply-dev-app:
+    name: Apply — Dev App
+    environment: dev
+    if: github.event_name == 'workflow_dispatch' && inputs.dev_app
+    runs-on: ubuntu-latest
+    concurrency:
+      group: iac-apply-dev-app
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_DEV }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Deploy application infrastructure
+        env:
+          PLAN_ONLY: ${{ inputs.plan_only }}
+        run: |
+          args=(infra deploy --target dev)
+          [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
+          scripts/deployctl "${args[@]}"
+
   # No `detect` job: the push `paths` filter above already says this root changed, and dispatch
   # says so explicitly.
   apply-staging-app:

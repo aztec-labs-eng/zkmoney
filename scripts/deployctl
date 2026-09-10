@@ -16,17 +16,17 @@ usage() {
   cat <<'EOF'
 Usage: scripts/deployctl <layer> <action> --target <target>
 
-  infra deploy      --target staging|prod [--dry-run]
+  infra deploy      --target dev|staging|prod [--dry-run]
                     terraform apply of iac/deployment (--dry-run plans only)
-  infra plan        --target staging|prod [--root deployment|launch-campaign] [--pr <number>]
+  infra plan        --target dev|staging|prod [--root deployment|launch-campaign] [--pr <number>]
                     terraform plan; --pr also upserts the plan comment (one per root)
-  backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
-  contracts deploy  --target staging|prod [--slot <version>] [--dry-run]
+  backend deploy    --target dev|staging|prod [--services <csv>] [--build-only|--roll-only]
+  contracts deploy  --target dev|staging|prod [--slot <version>] [--dry-run]
                     always the full contract graph; the on-chain inventory decides what deploys
-  web deploy        --target staging|prod
+  web deploy        --target dev|staging|prod
                     publish packages/web-wallet/dist to the tier's CDN + roll the /svc proxy code
                     (build the bundle first; not part of 'all deploy')
-  all deploy        --target staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
+  all deploy        --target dev|staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
                     [--web] [--services <csv>] [--slot <version>] [--dry-run] [--promote]
                     gates (publish env, deploy params, secrets) -> infra apply -> contracts deploy
                     -> backend build + roll under one identity and one source commit; infra and

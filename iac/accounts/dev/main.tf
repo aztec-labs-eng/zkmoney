@@ -23,3 +23,7 @@ provider "aws" {
     }
   }
 }
+
+locals {
+  env = "dev"
+}

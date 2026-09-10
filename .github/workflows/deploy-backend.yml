@@ -1,11 +1,11 @@
 # Compile the Noir contracts once, build one image per runner, push to ECR, then register a
 # task-def revision per service and roll it.
 #
-# The tier comes from the ref, not an input: `next` deploys staging, `main` deploys prod, and the
-# guard job refuses every other ref. BOTH tiers are dispatch-only for now: #1178's push trigger fired
-# on most merges and each run held the tier mutex for 13+ minutes. It comes back once the build and
-# roll are fast. Until then the wallet auto-publishes to staging and the backend does not, so
-# dispatch this alongside a wallet change that moves a route.
+# The tier is an input, and the guard pins each one to the ref it may deploy from: dev and staging
+# from `next`, prod from `main`'s tip. Every tier is dispatch-only for now: #1178's push trigger
+# fired on most merges and each run held the tier mutex for 13+ minutes. It comes back once the
+# build and roll are fast. Until then the wallet auto-publishes to staging and the backend does
+# not, so dispatch this alongside a wallet change that moves a route.
 #
 # ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
 # <service>-<sha> tag and "latest" can never be re-tagged.
@@ -18,8 +18,15 @@ name: CD — Backend APIs
 on:
   workflow_dispatch:
     inputs:
-      # No `ref` input and no `target`: the build checks out the ref the workflow was triggered on
-      # (gh workflow run --ref X / the UI branch picker) and the guard derives the tier from it.
+      # No `ref` input: the build checks out the ref the workflow was triggered on
+      # (gh workflow run --ref X / the UI branch picker), and the guard refuses a ref the chosen
+      # tier may not deploy from.
+      target:
+        description: "dev | staging | prod"
+        required: true
+        type: choice
+        options: [dev, staging, prod]
+        default: staging
       services:
         description: "Comma-separated services to roll (empty = all)"
         required: false
@@ -35,11 +42,11 @@ permissions:
   contents: read
 
 # Backend-layer mutex shared with deploy-new-version's roll job; wallet publishes hold their own.
-# Resolved from the ref here because workflow-level keys cannot see `needs`; the guard job is the
+# Read from the input here because workflow-level keys cannot see `needs`; the guard job is the
 # authority everywhere else. Never cancel-in-progress: the group holds runs from OTHER workflows,
 # and an incoming run's cancel setting would kill those mid-roll, not just this workflow's predecessor.
 concurrency:
-  group: deploy-backend-${{ github.ref_name == 'main' && 'prod' || 'staging' }}
+  group: deploy-backend-${{ inputs.target }}
   cancel-in-progress: false
 
 # Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a
@@ -57,18 +64,20 @@ jobs:
     outputs:
       tier: ${{ steps.tier.outputs.tier }}
     steps:
-      - name: Resolve the tier from the ref
+      - name: Check the ref may deploy the chosen tier
         id: tier
         env:
           REF: ${{ github.ref }}
+          TIER: ${{ inputs.target }}
         run: |
-          case "$REF" in
-            refs/heads/next) tier=staging ;;
-            refs/heads/main) tier=prod ;;
-            *) echo "::error::$REF deploys nothing — this workflow runs on next (staging) or main (prod) only"; exit 1 ;;
+          case "$TIER" in
+            dev | staging) allowed=refs/heads/next ;;
+            prod) allowed=refs/heads/main ;;
           esac
-          echo "tier=$tier" >> "$GITHUB_OUTPUT"
-          echo "::notice::$REF -> $tier"
+          [ "$REF" = "$allowed" ] ||
+            { echo "::error::$TIER deploys from $allowed, not $REF"; exit 1; }
+          echo "tier=$TIER" >> "$GITHUB_OUTPUT"
+          echo "::notice::$REF -> $TIER"
 
       # The production environment's branch policy admits main AND v*-named refs, so the policy
       # alone is not the invariant. Same rule as deploy-new-version's guard.
@@ -94,7 +103,7 @@ jobs:
     name: Preflight
     needs: guard
     runs-on: ubuntu-latest
-    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || 'staging' }}
+    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || needs.guard.outputs.tier }}
     timeout-minutes: 10
     outputs:
       commit: ${{ steps.source.outputs.commit }}
@@ -107,7 +116,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || needs.guard.outputs.tier == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # One matrix for both fan-outs: a service and its image are the same name.
@@ -216,7 +225,7 @@ jobs:
     name: Build images
     needs: [guard, preflight, contracts]
     runs-on: gantry-x64-8cpu
-    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || 'staging' }}
+    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || needs.guard.outputs.tier }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -236,7 +245,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || needs.guard.outputs.tier == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # Fail fast if any SSM parameter under the tier's /obsidion/<tier>/* prefix still holds the
@@ -277,7 +286,7 @@ jobs:
     # Skipped by a build_only dispatch; a push event has no inputs, so it runs.
     if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
-    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || 'staging' }}
+    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || needs.guard.outputs.tier }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -288,7 +297,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || needs.guard.outputs.tier == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll

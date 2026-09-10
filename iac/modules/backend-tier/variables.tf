@@ -3,7 +3,7 @@
 # fixed here and never reach the roots.
 
 variable "env" {
-  description = "Tier name (staging | prod). Drives name_prefix, SSM paths, and OBSIDION_TIER."
+  description = "Tier name (dev | staging | prod). Drives name_prefix, SSM paths, and OBSIDION_TIER."
   type        = string
 }
 
@@ -36,7 +36,7 @@ variable "publish_dns" {
 # ─── Foundation shape ────────────────────────────────────────────────────────
 
 variable "single_nat_gateway" {
-  description = "True = one NAT gateway (cheaper, single point of failure — staging). False = one per AZ (prod)."
+  description = "True = one NAT gateway (cheaper, single point of failure — dev/staging). False = one per AZ (prod)."
   type        = bool
 }
 
@@ -215,7 +215,7 @@ variable "enable_web_wallet" {
 }
 
 variable "enable_web_wallet_previews" {
-  description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Staging-only by intent — a preview host serves unreviewed PR bundles."
+  description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Non-prod by intent — a preview host serves unreviewed PR bundles."
   type        = bool
   default     = false
 }

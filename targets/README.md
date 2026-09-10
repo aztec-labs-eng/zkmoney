@@ -9,7 +9,7 @@ Manager and are resolved at the consumption point.
 | -------------- | ----------------------------------------------------------------------- |
 | `target`       | Target name; must match the filename.                                   |
 | `awsAccountId` | The AWS account this target deploys into. `deployctl` refuses to dispatch when the ambient credentials belong to any other account. |
-| `awsRegion`    | Primary region (both targets are locked to eu-west-2).                  |
+| `awsRegion`    | Primary region (every target is locked to eu-west-2).                   |
 | `network`      | Chain the target deploys contracts against: `testnet` or `mainnet`.     |
 | `ssmPrefix`    | The target's SSM namespace root. Non-secret published facts live under `<ssmPrefix>/facts/…` (written by `iac/deployment`, see `ssm-facts.tf`); service secrets live under `<ssmPrefix>/<service>/…`. Facts consumers get IAM on the facts subtree only, never the whole prefix. |
 Account-bootstrap identity (`iac/accounts/` itself) is deliberately absent: it mints these

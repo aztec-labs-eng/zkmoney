@@ -1,5 +1,5 @@
-# One root, two tiers: `-var environment=staging|prod` selects every per-tier value (environment.tf).
-# Run with the matching account's credentials — the caller-identity interlock in
+# One root, three tiers: `-var environment=dev|staging|prod` selects every per-tier value
+# (environment.tf). Run with the matching account's credentials — the caller-identity interlock in
 # environment.tf refuses a mismatch before anything is planned.
 
 terraform {
@@ -17,10 +17,11 @@ terraform {
   }
 
   # Partial configuration — only the invariants live here. init injects the per-environment
-  # rest (both tiers keep their pre-consolidation state paths; migrating the keys is a
-  # separate, optional change):
+  # rest (each tier keeps its pre-consolidation state path; migrating the keys is a separate,
+  # optional change). The bucket name is not derivable — dev's predates the obsidion- prefix, so
+  # iac/scripts/tf.sh and .github/scripts/tf-{plan,apply}.sh carry the same explicit mapping:
   #   terraform init \
-  #     -backend-config=bucket=obsidion-tfstate-<env> \
+  #     -backend-config=bucket=<obsidion-tfstate-staging|obsidion-tfstate-prod|zkmoney-tfstate-dev> \
   #     -backend-config=key=iac/envs/<env>/app/terraform.tfstate
   backend "s3" {
     region       = "eu-west-2"

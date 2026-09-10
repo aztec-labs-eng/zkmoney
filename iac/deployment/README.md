@@ -1,14 +1,17 @@
 # iac/deployment
 
-**One root, two tiers.** This root is a thin instantiation of `iac/modules/backend-tier` —
+**One root, three tiers.** This root is a thin instantiation of `iac/modules/backend-tier` —
 every resource definition lives in that module. Which tier a run shapes is a single runtime
-flag, `-var environment=staging|prod`; every per-tier value (account, zone, sizing, which
+flag, `-var environment=dev|staging|prod`; every per-tier value (account, zone, sizing, which
 services are enabled, secret posture, key mode) is an inline `environment` ternary on the
-module call in `environment.tf`. Staging is a faithful replica of prod on testnet: the
-meaningful differences are those ternary branches, and nothing else.
+module call in `environment.tf`. Staging is a faithful replica of prod on testnet, and dev a
+faithful replica of staging: the meaningful differences are those ternary branches, and nothing
+else. dev and staging take the same branch everywhere except the values the tier name derives —
+zone, account, registry bucket, profile id, campaign origin.
 
 State stays split: one S3 backend per tier, injected at init (partial backend config — the
-keys keep their pre-consolidation `iac/envs/<env>/app` paths on purpose). A wrong pairing of
+keys keep their pre-consolidation `iac/envs/<env>/app` paths on purpose, and dev's bucket keeps
+its pre-`obsidion-` name, `zkmoney-tfstate-dev`). A wrong pairing of
 flag vs credentials/backend dies before planning: `environment.tf` postconditions the caller
 account against the flagged environment's account id.
 
@@ -19,10 +22,16 @@ and coalesce against a per-tier ternary.
 
 ## Invocation
 
-Local plans keep the two tiers' `.terraform` dirs apart with `TF_DATA_DIR` (gitignored):
+Local plans keep each tier's `.terraform` dir apart with `TF_DATA_DIR` (gitignored):
 
 ```sh
 cd iac/deployment
+
+# dev
+TF_DATA_DIR=.terraform-dev terraform init \
+  -backend-config=bucket=zkmoney-tfstate-dev \
+  -backend-config=key=iac/envs/dev/app/terraform.tfstate
+TF_DATA_DIR=.terraform-dev terraform plan -var environment=dev
 
 # staging
 TF_DATA_DIR=.terraform-staging terraform init \
@@ -39,7 +48,7 @@ TF_DATA_DIR=.terraform-prod terraform plan -var environment=prod
 
 `iac/scripts/tf.sh <env> deployment <cmd>` wraps exactly this (data dir, backend, `-var environment`).
 
-CI does the same via `scripts/deployctl infra plan|deploy --target staging|prod`, which shells out
+CI does the same via `scripts/deployctl infra plan|deploy --target dev|staging|prod`, which shells out
 to `.github/scripts/tf-plan.sh` / `tf-apply.sh`. Reading outputs for the runbooks:
 
 ```sh
@@ -51,17 +60,18 @@ TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_
 Via `module.backend_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
 (account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
 tier's enable flags say so), ALB, the shared-backend and canonical-wallet CloudFront WAFs, public DNS/ACM-cert wiring, the
-address-registry and config-service static stores, and the SSM parameter layer — REPLACE
-shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
-out-of-band by the seeder on prod so no secret value ever enters TF state.
+address-registry and config-service static stores, and the SSM parameter layer's IAM — every
+tier's parameters are written entirely out-of-band by `iac/scripts/seed-secrets.sh`, so no secret
+value enters TF state.
 
-The GitHub Actions OIDC roles live in the account roots, not here: staging's in
-`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
+The GitHub Actions OIDC roles live in the account roots, not here: dev's in `iac/accounts/dev`,
+staging's in `iac/accounts/staging`, prod's admin deploy role in
+`iac/accounts/prod/deploy-role.tf`.
 
 ## Bring-up
 
-Full sequences live in the runbooks: `iac/docs/staging-deploy-runbook.md` and
-`iac/docs/prod-deploy-runbook.md` (prod adds DB bootstrap, secret seeding, and the
+Full sequences live in the runbooks: `iac/docs/staging-deploy-runbook.md` (the choreography a
+greenfield dev bring-up follows too, with dev names) and `iac/docs/prod-deploy-runbook.md` (prod adds DB bootstrap, secret seeding, and the
 domainOwner KMS BYOK import — `iac/scripts/kms-import-hex.sh` /
 `kms-import-material.sh`, then derive the EOA with `iac/scripts/kms-eoa-address.mjs`).
 `publish_dns = false` keeps a pre-launch bring-up publicly undiscoverable (services stand up

@@ -11,7 +11,7 @@
 # submodule, the Aztec toolchain for the statically-imported Noir artifacts, Foundry for the
 # vendored @oxide/* build, and the full front-core tsc chain.
 #
-# WEB_WALLET_* vars/secrets are ENVIRONMENT-scoped (staging / production hold different values —
+# WEB_WALLET_* vars/secrets are ENVIRONMENT-scoped (each tier's environment holds its own values —
 # network, node URL, RP ID). The Predicate API key is NOT baked: the CDN's /svc proxy injects it
 # from SSM (web-wallet/PREDICATE_API_KEY). VITE_ZKMONEY_API_URL is the same-origin /svc/usage
 # path here; the desktop release bakes the absolute URL instead (its loopback server has no
@@ -24,7 +24,7 @@ on:
       target:
         description: Tier to publish
         type: choice
-        options: [staging, prod]
+        options: [dev, staging, prod]
         default: staging
   push:
     branches: [next]
@@ -159,7 +159,7 @@ jobs:
     needs: [guard, toolchain]
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: ${{ github.event_name == 'push' && 'staging' || (inputs.target == 'prod' && 'production' || 'staging') }}
+    environment: ${{ github.event_name == 'push' && 'staging' || (inputs.target == 'prod' && 'production' || inputs.target) }}
     steps:
       # An empty var bakes an empty string (loadConfig coalesces only on undefined), so refuse
       # to build until the environment's config is complete. Mainnet-only requirements
@@ -245,9 +245,8 @@ jobs:
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Canonical staging and production wallets both enforce campaign admission. Environment
-          # values override repository defaults, so production names launch.zk.money rather than
-          # inheriting staging's campaign origin.
+          # Every canonical wallet enforces campaign admission. Environment values override
+          # repository defaults, so each tier names its own campaign origin.
           VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
@@ -274,7 +273,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ env.TARGET == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ env.TARGET == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || env.TARGET == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Publish to CDN

@@ -23,7 +23,7 @@ function fixture(tier) {
       ZKMONEY_METRICS_KEY: key,
       PROXY_ROUTES: JSON.stringify({
         usage: {
-          upstream: `https://api.${tier === "prod" ? "" : "staging."}zk.money/v1/usage`,
+          upstream: `https://api.${tier === "prod" ? "" : `${tier}.`}zk.money/v1/usage`,
           paths: ["/events", "/paylink-events", "/error-reports"],
           headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
         },
@@ -37,6 +37,13 @@ function read(tier, f = fixture(tier)) {
 
 test("distinct database, proxy, and PostHog destinations pass", () => {
   assert.doesNotThrow(() => validateSeparation(read("staging"), read("prod")))
+})
+
+test("dev forwards to the staging PostHog project but its own Postgres ingest", () => {
+  assert.equal(read("dev").environment, "staging")
+  const f = fixture("dev")
+  f.proxy.PROXY_ROUTES = fixture("staging").proxy.PROXY_ROUTES
+  assert.throws(() => read("dev", f), /Usage proxy must target dev/)
 })
 
 test("the provisioning gate defers database placeholders but the release check rejects them", () => {

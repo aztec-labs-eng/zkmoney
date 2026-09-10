@@ -6,7 +6,7 @@ Infrastructure-as-code for the Obsidion backend.
 
 The repo distinguishes between:
 
-- **Deployment tier** (the _shape_ of the running infrastructure): `staging` / `prod`.
+- **Deployment tier** (the _shape_ of the running infrastructure): `dev` / `staging` / `prod`.
 - **L2 network** (which Aztec network the services point at): `sandbox` / `testnet` / `mainnet`.
 
 The two are independent. Staging tier typically deploys against testnet; prod against mainnet. The
@@ -17,19 +17,21 @@ network.
 
 | Tier      | Shape                                                              | Typical network | Purpose                                                                    |
 | --------- | ------------------------------------------------------------------ | --------------- | -------------------------------------------------------------------------- |
+| `dev`     | Same shape as staging, separate account and zone                   | testnet         | Daily integration. Breaking it costs nobody a release candidate.           |
 | `staging` | Cloud-native: ECS/Fargate, ALB, RDS, EventBridge, SSM          | testnet         | Production-shape rehearsal. If staging works, prod works.                  |
 | `prod`    | Same shape as staging, separate account, gated reviewers, tag-only | mainnet         | Real money.                                                                |
 
-Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier, and
-it's enforced structurally: **one root, `deployment/`, instantiates `modules/backend-tier` for
-both tiers**, selected by a single runtime flag (`-var environment=staging|prod`), so a staging
+The three share a shape on purpose — that's the whole pitch of having lower tiers, and it's
+enforced structurally: **one root, `deployment/`, instantiates `modules/backend-tier` for every
+tier**, selected by a single runtime flag (`-var environment=dev|staging|prod`), so a staging
 plan exercises the exact code prod applies and the tiers cannot drift silently. Every deliberate
-difference (account, sizing, origin lockdown, key mode, which services are enabled, secret-shell
-creation) is an inline `environment` ternary on the module call (`environment.tf`). State
-stays split — one backend per tier, injected at init. Local development doesn't need a tier: the
-sandbox scripts and each backend package's own compose file cover it.
+difference (account, sizing, origin lockdown, key mode, which services are enabled) is an inline
+`environment` ternary on the module call (`environment.tf`); dev and staging take the same branch
+everywhere except the values the tier name derives. State stays split — one backend per tier,
+injected at init. Local development doesn't need a tier: the sandbox scripts and each backend
+package's own compose file cover it.
 
-`accounts/` is not a third tier — it's account setup: the per-account foundational layer (DNS
+`accounts/` is not a fourth tier — it's account setup: the per-account foundational layer (DNS
 zones, DNSSEC, the CI OIDC roles, future pieces like log storage) that every tier depends on but
 none of them owns. One root per AWS account (`accounts/dev`, `accounts/staging`, `accounts/prod`),
 each with its own state, **applied from a workstation and never from CI**. See "Account infra"
@@ -59,15 +61,16 @@ iac/
                               #   kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (dev / Non-Production /
                               # Production), applied on its own cadence (see "Account infra")
-    dev/                      # dns.tf (dev.zk.money hosted zone); no DNSSEC, no CI roles
+    dev/                      # dns.tf (dev.zk.money hosted zone) + the dev tier's CI admin role
+                              # (oidc.tf); no DNSSEC
     staging/                  # dns.tf (staging.zk.money hosted zone + records) + DNSSEC signing
                               # (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # deploy-role.tf (github-actions-admin-prod, the prod admin role)
-  deployment/                 # THE tier root, both tiers: thin backend-tier instantiation,
-                              # `-var environment=staging|prod` picks each input via inline
-                              # ternaries (environment.tf: testnet/raw-key/all-services-on vs
-                              # mainnet/KMS/origin-lockdown/account-service-only). One state per
+  deployment/                 # THE tier root, every tier: thin backend-tier instantiation,
+                              # `-var environment=dev|staging|prod` picks each input via inline
+                              # ternaries (environment.tf: testnet/all-services-on vs
+                              # mainnet/origin-lockdown/account-service-only). One state per
                               # tier, backend injected at init.
   launch-campaign/            # the campaign backend (API, OG bucket + CDN, push queue + worker,
                               # RDS), the parallel S3 + CloudFront front end (frontend.tf,
@@ -97,7 +100,7 @@ today, because they're vocabulary future roots should reach without importing ti
 ## Account infra
 
 `accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`), `accounts/staging` (`dns.tf` +
-`dnssec.tf` + `oidc.tf`) and `accounts/dev` (`dns.tf`) hold account-level infrastructure that isn't
+`dnssec.tf` + `oidc.tf`) and `accounts/dev` (`dns.tf` + `oidc.tf`) hold account-level infrastructure that isn't
 shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record change has
 nothing to do with cutting an `rc*`/`v*` tag.
 
@@ -124,7 +127,7 @@ CI plans and applies two roots. `deployment/` applies through `deploy-infra.yml`
 now. Two workflows per root, split on the credential boundary — `ci-infra.yml` (review time:
 `check` and the two `plan` jobs, `pull_request` only) and `deploy-infra.yml` /
 `deploy-launch-campaign-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Every
-`deployment/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod
+`deployment/` job invokes `scripts/deployctl infra plan|deploy --target dev|staging|prod
 [--root <root>]`, which passes the tier and root to `tf-plan.sh` / `tf-apply.sh`; the campaign
 apply job calls `tf-apply.sh` directly, since `deployctl` is the app tier's front door. Both
 scripts take the root and derive its state key the same way `iac/scripts/tf.sh` does, and both
@@ -160,12 +163,13 @@ and `apply` re-plans before applying. PR-time coverage of prod is `check` plus t
 which exercises the same root and the same resource code — what a prod dispatch can newly break is
 confined to the `environment` ternary branches.
 
-## The five CI roles
+## The six CI roles
 
 Split on whether a pull request can assume them.
 
 | Role | Account | Policy | Trust | Assumed by |
 | --- | --- | --- | --- | --- |
+| `github-actions-admin-dev` | dev | `AdministratorAccess` + no-op boundary | `environment:dev` | dev infra apply, backend deploy, contracts deploy, config-profile publish |
 | `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging`, `environment:launch-campaign-staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud`, and the campaign's canonical deploys |
 | `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
 | `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
@@ -174,15 +178,13 @@ Split on whether a pull request can assume them.
 
 One admin role per tier covers every canonical deploy, the campaign's included: it runs in its own GitHub environment, because that environment's variables are the campaign front end's build inputs, but under the same identity. The campaign's PR-preview path is the exception, keeping `launch-campaign-ci-deploy-staging` — it publishes unreviewed pull-request bundles, and that role's `s3:DeleteObject` is scoped to `previews/*` so CI cannot touch canonical objects.
 
-The two admin roles and the app tier's plan role live in `accounts/staging` / `accounts/prod`, roots CI never applies, so no CI role can rewrite the identity it runs as. The campaign's two live in the root they serve; the plan role is read-only, and the deploy role is applied by the admin role, not by itself.
+The three admin roles and the app tier's plan role live in `accounts/dev` / `accounts/staging` / `accounts/prod`, roots CI never applies, so no CI role can rewrite the identity it runs as. The campaign's two live in the root they serve; the plan role is read-only, and the deploy role is applied by the admin role, not by itself.
 
 The plan roles are the only least-privilege ones, and the only ones a pull request can assume. The
-two admin roles are gated by their GitHub environment: `staging`'s deployment branch policy, and
-`production`'s required reviewers. Prod has no plan role — a human releases every prod token, so a
-preview runs under the admin role behind the same gate.
-
-The plan role can read `obsidion-tfstate-staging`, which holds seeded SecureString values while the
-staging tier runs `create_secret_parameters = true`.
+admin roles are gated by their GitHub environment: `dev`'s and `staging`'s deployment branch
+policies, and `production`'s required reviewers. Neither dev nor prod has a plan role — the staging
+plan PR-proves the shared module code, and a human releases every prod token, so a prod preview
+runs under the admin role behind the same gate.
 
 CODEOWNERS (`/iac/`, repo root `.github/CODEOWNERS`) requires one of a fixed set of reviewers to
 approve any `iac/**` PR before it can merge to `next` — the human gate that lets staging's apply

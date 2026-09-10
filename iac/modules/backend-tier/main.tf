@@ -1,5 +1,5 @@
-# The whole backend stack for one tier (staging or prod). Every tier difference is an input, so a
-# staging plan exercises the exact code prod applies.
+# The whole backend stack for one tier (dev, staging or prod). Every tier difference is an input, so
+# a staging plan exercises the exact code the other tiers apply.
 
 locals {
   name_prefix = "obsidion-${var.env}"

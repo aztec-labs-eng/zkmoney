@@ -1,15 +1,15 @@
 # Operator knobs — tuning an operator may override per invocation. Environment identity
-# (what makes staging staging) lives in environment.tf's inline ternaries, not here. Knobs whose
+# (what makes dev dev) lives in environment.tf's inline ternaries, not here. Knobs whose
 # *default* differs per tier take `default = null` and coalesce against a ternary there.
 
 variable "aws_region" {
-  description = "Primary region for both tiers. KMS keys are regional; the EOA-address script defaults to this region too."
+  description = "Primary region for every tier. KMS keys are regional; the EOA-address script defaults to this region too."
   type        = string
   default     = "eu-west-2"
 
   validation {
     condition     = var.aws_region == "eu-west-2"
-    error_message = "Both tiers are locked to eu-west-2 (London). The aliased aws.us_east_1 provider stays for CloudFront ACM certs + CloudFront-scoped WAF only. Changing region means updating main.tf, both injected backend configs, any CloudFront/ACM cert wiring — and re-deriving the prod EOA."
+    error_message = "Every tier is locked to eu-west-2 (London). The aliased aws.us_east_1 provider stays for CloudFront ACM certs + CloudFront-scoped WAF only. Changing region means updating main.tf, both injected backend configs, any CloudFront/ACM cert wiring — and re-deriving the prod EOA."
   }
 }
 
@@ -20,7 +20,7 @@ variable "aws_profile" {
 }
 
 variable "publish_dns" {
-  description = "Create the public <service>.<zone> A-alias records. Default true (both tiers launched). Set false only for a pre-launch bring-up that must not have publicly-discoverable endpoints (services still stand up on their *.cloudfront.net domains). Note: the wildcard ACM cert is issued regardless (visible in CT logs)."
+  description = "Create the public <service>.<zone> A-alias records. Default true (staging and prod launched; a greenfield dev bring-up sets it false until its smoke passes). Set false only for a pre-launch bring-up that must not have publicly-discoverable endpoints (services still stand up on their *.cloudfront.net domains). Note: the wildcard ACM cert is issued regardless (visible in CT logs)."
   type        = bool
   default     = true
 }
@@ -88,7 +88,7 @@ variable "zkmoney_api_image_tag" {
 }
 
 variable "zkmoney_api_track_deployed_image" {
-  description = "Reuse the live task-def image (true) vs pin zkmoney_api_image_tag (false). Null defaults to true in both tiers so CI roll jobs own the image. Set false only when bringing up a brand-new task-def family before any revision exists, then restore image tracking after the first backend roll. See iac/docs/staging-deploy-runbook.md."
+  description = "Reuse the live task-def image (true) vs pin zkmoney_api_image_tag (false). Null defaults to true in every tier so CI roll jobs own the image. Set false only when bringing up a brand-new task-def family before any revision exists, then restore image tracking after the first backend roll. See iac/docs/staging-deploy-runbook.md."
   type        = bool
   default     = null
 }

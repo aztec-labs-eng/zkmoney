@@ -19,7 +19,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-TARGET="${1:?target required (staging|prod)}"
+TARGET="${1:?target required (dev|staging|prod)}"
 PREVIEW="${2:-}"
 DIST="packages/web-wallet/dist"
 LAMBDA_SRC="iac/modules/backend-tier/modules/web-wallet/lambda"
@@ -30,7 +30,7 @@ if [ -n "${PREVIEW}" ]; then
     exit 1
   }
   [ "${TARGET}" != prod ] || {
-    echo "previews are staging-only — refusing a prod preview publish" >&2
+    echo "previews are non-prod only — refusing a prod preview publish" >&2
     exit 1
   }
 fi
