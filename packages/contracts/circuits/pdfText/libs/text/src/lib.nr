@@ -57,42 +57,62 @@ mod tests;
 ///
 /// # What a page costs, and why this bound is small
 ///
-/// Measured with `bb gates` on 2026-09-09: 373,421 gates at 128 bytes, 704,515 at 256 and
-/// 1,035,610 at 384. Exactly linear, at 2,587 gates a content byte over 42,328 fixed. A 1.5M
-/// working ceiling therefore holds under 563 bytes, and the three corpus invoices carry 7,763,
+/// Measured with `bb gates` on 2026-09-10: 347,156 gates at 128 bytes, 650,666 at 256 and
+/// 954,177 at 384. Exactly linear, at 2,371 gates a content byte over 43,646 fixed. A 1.5M
+/// working ceiling therefore holds under 614 bytes, and the three corpus invoices carry 7,763,
 /// 22,536 and 49,575 inflated content bytes, so one page is hundreds of leaves rather than tens.
 /// That is not a tree worth building, and the number is here so the next lane does not measure it
 /// again.
 ///
 /// Where it goes, taken as the change in that slope with the piece ablated. The pen's arithmetic -
 /// every displacement, the gap threshold and the range bound together - is 301 gates a byte, of
-/// which 76 is taking `Td`, `TD` and `TL` through the text matrix. The glyph table lookup is 378.
-/// The text lockstep against the witness is 8 and the hint reads are 33: both are table reads and
-/// cost nothing. Carrying the state is 2.7 gates per field per byte, so all of `Scan` is about
-/// 120 - a rate that holds only for a field written once, since a field
+/// which 76 is taking `Td`, `TD` and `TL` through the text matrix. The glyph and font lookups
+/// together are 304. The text lockstep against the witness is 8 and the hint reads are 33: both are
+/// table reads and cost nothing. Carrying the state is 2.7 gates per field per byte, so all of
+/// `Scan` is about 120 - a rate that holds only for a field written once, since a field
 /// written at several sites costs a conditional update at each. The rest, which is most of the
 /// total, is the automaton's own dispatch - the mode comparisons and the byte predicates, each of
 /// which is a field equality with an inverse, and there are on the order of two hundred of them on
 /// every byte.
 ///
-/// Two shapes that read as cheaper and are not, so the next lane does not try them. Shifting a pen
-/// coordinate into an unsigned window to trade the range bound's two signed compares for one costs
-/// 6 gates a byte more than the pair. Carrying the gap threshold beside the em costs 10 gates a
-/// byte more than recomputing it at the one comparison that wants it: a field of `Scan` is paid on
-/// every byte, and the multiplication it saves is paid on the same byte either way.
+/// Three shapes that read as cheaper and are not, so the next lane does not try them. Shifting a
+/// pen coordinate into an unsigned window to trade the range bound's two signed compares for one
+/// costs 6 gates a byte more than the pair. Carrying the gap threshold beside the em costs 10 gates
+/// a byte more than recomputing it at the one comparison that wants it: a field of `Scan` is paid
+/// on every byte, and the multiplication it saves is paid on the same byte either way. And a
+/// 256-entry read prices at about ONE field equality, not the scores a table looks like it saves,
+/// so `scan.nr` tables only the composite classes and a bare `c == 40` stays a comparison; giving
+/// the delimiters one-hot tables of their own measures slower.
 ///
-/// So the two things to do, in order of what they return.
+/// # Walking the pen over events rather than bytes, and what it is worth
 ///
-/// Classify each byte ONCE, through a 256-entry table read that yields the flags every branch
-/// wants - space, digit, alpha, octal, hex, name byte, delimiter - instead of re-testing the byte
-/// in each. One table read stands in for scores of equalities.
+/// The pen is the largest single piece left. Ablating it - every displacement, the gap threshold,
+/// the range bound and the state that carries them - takes the slope to 1,371, so 925 gates a byte
+/// are in reach of moving it off the per-byte path. That was built and measured rather than
+/// estimated, and the measurement is the reason it is not here.
 ///
-/// Then split the sweep in two, which is a change inside this crate rather than to any seam. Pass
-/// one is the automaton alone over a state of nine fields, constraining a witness token list to be
-/// exactly the tokens the bytes hold, the way `classify.nr` constrains its probe list. Pass two is
-/// the text engine over that list, where a `Tm` costs its arithmetic once instead of once per byte,
-/// and where the pen, the table and the drawn text stop being per-byte costs at all. A content
-/// stream reaches an operator about once in six bytes, so that is what the second pass divides by.
+/// The shape is three passes: the sweep writes an EVENT where the pen has something to do - a
+/// drawn string, or one of the nine operators that move it - folding the kerns between two events
+/// into the second; a walk over the events runs the pen and decides each run's separator; a third
+/// pass lays those separators into the glyph bytes the sweep drew. It is correct, and all fifteen
+/// tests pass under it.
+///
+/// What it costs is a walk of `MAX_EVENTS`, at 890 gates an event slot. So the whole result turns
+/// on that bound, and the bound is not free to choose: a string token is two bytes, so
+/// `[()()()]TJ` reaches one event every two bytes and only `CONTENT_MAX_LEN / 2` refuses no legal
+/// stream. Measured at the same three lengths: 2,267 a byte at that bound, 2,047 at a quarter,
+/// 1,935 at an eighth. The 4 to 16 per cent a loose bound buys is bought from completeness -
+/// ordinary kerned text is one string per glyph, `[(W)-80(e)-20(l)]TJ`, which is an event every
+/// five or six bytes - and at the honest bound the shape returns 1 per cent, which is less than it
+/// costs to carry.
+///
+/// The third pass is what spends it: it and the arrays feeding it are 151 gates a byte, against a
+/// walk that saves 445 at that bound. Deleting it measures 2,117 at the honest bound, and the way
+/// to delete it is to WITNESS each run's separator, put it during the sweep, and have the walk
+/// recompute it and assert - the same "state it, then recompute it from the bytes" that `run_hints`
+/// and `glyph_hints` already are. That is the one shape here still worth building, at about six per
+/// cent, and unlike the rest of this crate's wins it moves the page witness, so it costs the lane
+/// that builds witnesses a field.
 ///
 /// # Chunking a page
 ///

@@ -169,9 +169,29 @@ struct Scan {
     unmapped: u32,
 }
 
+// ------------------------------------------------------------------------ byte classes
+//
+// Every class the automaton asks a byte about is one read of a 256-entry table, so a byte the
+// grammar reaches from several branches is classified once rather than retested in each. `comptime`
+// builds each table out of the predicate above it, so a table cannot drift from its definition.
+//
+// A read prices at about one field equality, so only a class worth two or more comparisons earns a
+// table, and a bare `c == 40` stays a comparison. `is_alpha` has no table because nothing asks for
+// it alone.
+
+comptime fn table<T>(f: fn(u8) -> T, zero: T) -> [T; 256] {
+    let mut t = [zero; 256];
+    for c in 0..256 {
+        t[c] = f(c as u8);
+    }
+    t
+}
+
 fn is_digit(c: u8) -> bool {
     (c >= 48) & (c <= 57)
 }
+
+global DIGIT: [bool; 256] = comptime { table(is_digit, false) };
 
 fn is_alpha(c: u8) -> bool {
     ((c >= 65) & (c <= 90)) | ((c >= 97) & (c <= 122))
@@ -181,18 +201,35 @@ fn is_octal(c: u8) -> bool {
     (c >= 48) & (c <= 55)
 }
 
+global OCTAL: [bool; 256] = comptime { table(is_octal, false) };
+
 /// JS `\s` over eight-bit characters, which is what the reference's regexes match.
 fn is_space(c: u8) -> bool {
     (c == 32) | (c == 0xa0) | ((c >= 9) & (c <= 13))
 }
 
-fn is_digit_start(c: u8) -> bool {
+global SPACE: [bool; 256] = comptime { table(is_space, false) };
+
+/// A byte a number token opens with and keeps.
+fn is_num_byte(c: u8) -> bool {
     is_digit(c) | (c == 45) | (c == 43) | (c == 46)
 }
 
+global NUM_BYTE: [bool; 256] = comptime { table(is_num_byte, false) };
+
+/// The byte an operator token opens with.
 fn is_op_start(c: u8) -> bool {
     is_alpha(c) | (c == 42) | (c == 39) | (c == 34)
 }
+
+global OP_START: [bool; 256] = comptime { table(is_op_start, false) };
+
+/// A byte an open operator token keeps.
+fn is_op_byte(c: u8) -> bool {
+    is_op_start(c) | is_digit(c)
+}
+
+global OP_BYTE: [bool; 256] = comptime { table(is_op_byte, false) };
 
 /// `[^\s/[\]()<>{}%]`, plus the sealed zero so a name at the end of the stream closes.
 fn is_name_byte(c: u8) -> bool {
@@ -210,21 +247,35 @@ fn is_name_byte(c: u8) -> bool {
         & (c != 37)
 }
 
-fn hex_val(c: u8) -> (u32, bool) {
-    let d = (c >= 48) & (c <= 57);
-    let u = (c >= 65) & (c <= 70);
-    let l = (c >= 97) & (c <= 102);
-    let v = if d {
-        c as u32 - 48
-    } else if u {
-        c as u32 - 55
-    } else if l {
-        c as u32 - 87
+global NAME_BYTE: [bool; 256] = comptime { table(is_name_byte, false) };
+
+/// The decimal separators a figure may be split across.
+fn is_sep(c: u8) -> bool {
+    (c == 46) | (c == 44)
+}
+
+global SEP: [bool; 256] = comptime { table(is_sep, false) };
+
+fn is_hex(c: u8) -> bool {
+    is_digit(c) | ((c >= 65) & (c <= 70)) | ((c >= 97) & (c <= 102))
+}
+
+global HEX_OK: [bool; 256] = comptime { table(is_hex, false) };
+
+/// A hex digit's value, and zero for every byte that is not one.
+fn hex_digit(c: u8) -> u8 {
+    if is_digit(c) {
+        c - 48
+    } else if (c >= 65) & (c <= 70) {
+        c - 55
+    } else if (c >= 97) & (c <= 102) {
+        c - 87
     } else {
         0
-    };
-    (v, d | u | l)
+    }
 }
+
+global HEX_VAL: [u8; 256] = comptime { table(hex_digit, 0) };
 
 /// The escapes the reference names. Anything else after a backslash is itself.
 fn escape_of(c: u8) -> u8 {
@@ -243,13 +294,13 @@ fn escape_of(c: u8) -> u8 {
     }
 }
 
+global ESCAPE: [u8; 256] = comptime { table(escape_of, 0) };
+
 /// Whether a space between these two bytes would break a figure in half. A decimal column is
 /// right-aligned by drawing the integer part and the fraction as separate runs, and a figure with a
 /// space through it is not a figure.
 fn splits_a_figure(before: u8, after: u8) -> bool {
-    let sep_a = (after == 46) | (after == 44);
-    let sep_b = (before == 46) | (before == 44);
-    (is_digit(before) & sep_a) | (sep_b & is_digit(after))
+    (DIGIT[before as u32] & SEP[after as u32]) | (SEP[before as u32] & DIGIT[after as u32])
 }
 
 /// Everything one page's proof needs beyond the bytes and the font table.
@@ -354,6 +405,7 @@ pub fn show_text(
 
     for i in 0..CONTENT_MAX_LEN {
         let c = cs[i];
+        let ci = c as u32;
         let n1 = cs[i + 1];
         let n2 = cs[i + 2];
         // Every branch below keys off the mode the byte ARRIVED in, so a token this byte opens is
@@ -368,9 +420,9 @@ pub fn show_text(
 
         // ------------------------------------------------------------------ scalar tokens
         let in_scalar = (m0 == M_NAME) | (m0 == M_NUM) | (m0 == M_OP);
-        let keeps = ((m0 == M_NAME) & is_name_byte(c))
-            | ((m0 == M_NUM) & is_digit_start(c))
-            | ((m0 == M_OP) & (is_op_start(c) | is_digit(c)));
+        let keeps = ((m0 == M_NAME) & NAME_BYTE[ci])
+            | ((m0 == M_NUM) & NUM_BYTE[ci])
+            | ((m0 == M_OP) & OP_BYTE[ci]);
         let closing = in_scalar & !keeps;
 
         if in_scalar & keeps {
@@ -434,7 +486,7 @@ pub fn show_text(
                     s.mode = M_SKIP_DICT;
                 } else if c == 60 {
                     s = open_hex(s, cmode);
-                } else if is_digit_start(c) {
+                } else if NUM_BYTE[ci] {
                     s.mode = M_NUM;
                     s.ret = cmode;
                     s.num_neg = false;
@@ -451,7 +503,7 @@ pub fn show_text(
                     s.mode = M_NAME;
                     s.acc = 0;
                     s.acc_len = 0;
-                } else if out & is_op_start(c) {
+                } else if out & OP_START[ci] {
                     s.mode = M_OP;
                     s.acc = c as Field;
                     s.acc_len = 1;
@@ -654,7 +706,7 @@ fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool, bool) {
     } else {
         // An octal escape runs to three digits or to the first byte that is not one, and the
         // one-byte lookahead is what says which without reading the byte twice.
-        let d = is_octal(c);
+        let d = OCTAL[c as u32];
         let start = s.esc == 1;
         if d {
             let v = if start {
@@ -665,7 +717,7 @@ fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool, bool) {
             let n = if start { 1 } else { s.oct_n + 1 };
             s.oct = v;
             s.oct_n = n;
-            if (n == 3) | !is_octal(n1) {
+            if (n == 3) | !OCTAL[n1 as u32] {
                 assert(v < 256, "octal escape is wider than a byte");
                 byte = v as u8;
                 have = true;
@@ -674,7 +726,7 @@ fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool, bool) {
                 s.esc = 2;
             }
         } else {
-            byte = escape_of(c);
+            byte = ESCAPE[c as u32];
             have = true;
             s.esc = 0;
         }
@@ -688,7 +740,8 @@ fn hex_byte(mut s: Scan, c: u8) -> (Scan, u8, bool, bool) {
     let mut byte: u8 = 0;
     let mut have = false;
     let mut closes = false;
-    let (v, ok) = hex_val(c);
+    let v = HEX_VAL[c as u32] as u32;
+    let ok = HEX_OK[c as u32];
 
     if c == 62 {
         if s.hex_have {
@@ -908,7 +961,7 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
         );
         if hit.found {
             s.font = hit.slot;
-            s.font_width = table.fonts[hit.slot].width;
+            s.font_width = hit.width;
         }
         s.size_fx = s.op0;
         assert(
@@ -969,5 +1022,5 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
 /// A two-letter word standing on its own, which is how an inline image's `ID` and `EI` are found
 /// among bytes that are image samples rather than operators.
 fn alone(prev: u8, c: u8, n1: u8, n2: u8, a: u8, b: u8) -> bool {
-    is_space(prev) & (c == a) & (n1 == b) & (is_space(n2) | (n2 == 0))
+    SPACE[prev as u32] & (c == a) & (n1 == b) & (SPACE[n2 as u32] | (n2 == 0))
 }

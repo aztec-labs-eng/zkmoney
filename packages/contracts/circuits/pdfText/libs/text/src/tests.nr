@@ -12,20 +12,11 @@ use crate::font::{
 use crate::scan::{H_NONE, H_QUOTE, H_TJ, PageWitness, show_text};
 
 pub fn no_fonts() -> FontTable {
+    let blank = GlyphRow { key: 0, out: [0; 2], out_len: 0, adv: 0, has_out: false, next_key: 0 };
     FontTable {
         fonts: [FontDef { name: 0, width: 1, next_name: 0 }; MAX_FONTS],
         font_count: 0,
-        rows: [
-            GlyphRow {
-                font: 0,
-                code: 0,
-                out: [0; 2],
-                out_len: 0,
-                adv: 0,
-                has_out: false,
-                next_key: 0,
-            }; MAX_GLYPH_ROWS
-        ],
+        rows: [blank; MAX_GLYPH_ROWS],
         row_count: 0,
     }
 }
@@ -43,8 +34,7 @@ pub fn one_font<let R: u32>(width: u32, rows: [(u32, u8, u32); R]) -> FontTable 
             KEY_END
         };
         t.rows[i] = GlyphRow {
-            font: 0,
-            code,
+            key: code as u64,
             out: [out, 0],
             out_len: 1,
             adv,
