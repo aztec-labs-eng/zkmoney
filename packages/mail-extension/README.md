@@ -162,16 +162,16 @@ The leaf count is bounded by the goblin ECC op queue, which is shared across the
 
 ### Where proving can run, measured
 
-| context            | `crossOriginIsolated` | threads    | verdict                |
-| ------------------ | --------------------- | ---------- | ---------------------- |
-| extension page     | true                  | every core | works                  |
-| offscreen document | true                  | every core | works                  |
-| content script     | false                 | 1          | no `SharedArrayBuffer` |
-| service worker     | —                     | —          | no `Worker` at all     |
+| context            | `crossOriginIsolated` | threads    | `chrome.storage` | verdict                       |
+| ------------------ | --------------------- | ---------- | ---------------- | ----------------------------- |
+| extension page     | true                  | every core | yes              | works, and dies with its tab  |
+| offscreen document | true                  | every core | **no**           | works, and outlives every tab |
+| content script     | false                 | 1          | yes              | no `SharedArrayBuffer`        |
+| service worker     | —                     | —          | yes              | no `Worker` at all            |
 
 So proving lives in `prove.html`, which the background worker opens as an offscreen document
-(`src/prove/offscreen/`) and which a developer can also open directly as an extension page. Three
-manifest keys make it possible and all three are load-bearing:
+(`src/prove/offscreen/`, `src/prove/queue/`) and which a developer can also open directly as an
+extension page. Three manifest keys make it possible and all three are load-bearing:
 `cross_origin_embedder_policy: require-corp` and `cross_origin_opener_policy: same-origin` buy
 `SharedArrayBuffer` and therefore threads, and a `content_security_policy.extension_pages` carrying
 `'wasm-unsafe-eval'` is what stops MV3's default CSP blocking `WebAssembly.compile` outright.
@@ -200,9 +200,95 @@ circuit's own wasm heap, not per-thread stacks, so a machine that cannot afford 
 rescued by turning threads down. A phone browser is out of scope for the same reason: bb.js caps iOS
 at 1024 MiB.
 
+In the offscreen document, with no tab open anywhere and the same 16 threads, a two-chunk body is
+158 s of tree and 167 s of wall, and a one-chunk body 122 s. The second job in a queue costs 57 s for
+that same one-chunk body: the document keeps its CRS, its parsed artifacts and its three verification
+keys across jobs, which is why one document works the whole queue rather than one per invoice.
+
 The first run also downloads the 2^21 CRS, 64 MiB, which bb.js caches in IndexedDB per origin — a
 cold run costs about 25 s more than a warm one. The compiled circuits are bundled as extension
 assets (`dist/circuits/`) rather than fetched, because MV3 forbids remote code and the vk hashes the escrow admits are hashes of those exact files.
+
+### Proving in the background
+
+A tree is minutes: 158 s for a two-chunk body, and the eleven-leaf ceiling is closer to a quarter of
+an hour. No reader waits on a page for that, so nothing about a run belongs to one. The pay page
+starts a proof, and can then be closed; reopening it reattaches to the run or shows the proof that
+finished while it was shut.
+
+**The document, for its lifetime rather than its threads.** An offscreen document opened for
+`WORKERS` has no lifetime limit — `extensions/browser/api/offscreen/lifetime_enforcer_factories.cc`
+gives every reason but `AUDIO_PLAYBACK` an enforcer whose `IsActive()` returns true unconditionally —
+and it is explicitly independent of the service worker that created it. What matters most is that it
+is not a tab: `document.visibilityState` reads `visible`, so none of Chrome's hidden-tab machinery
+reaches it. Measured with no tab open anywhere: an idle document still there after 13 minutes, and a
+working one holding a one-second timer to the second while its busy loop got every millisecond it
+asked for.
+
+**A tab cannot do this.** It dies when the reader closes it, and long before that Chrome starts
+working against it: timers in a page hidden for five minutes are throttled to one check a minute, and
+a hidden, silent, CPU-heavy page is a freezing candidate on Energy Saver — which blocks its dedicated
+workers, where bb.js does all of its work. Nor is the move a trade: the same two-chunk body in one
+session is 193 s of tree in a foreground tab and 180 s in the offscreen document with no tab open at
+all, which is to say the difference is the machine's noise and not the renderer's priority.
+
+**The document holds no pen.** `chrome.storage` is undefined in an offscreen document; `chrome.runtime`
+is the only extensions API it gets. So the document reports and the worker writes
+(`src/background/proveQueue.ts`), which is also what keeps the worker alive: a message from the
+document resets its 30-second idle timer, and a message to a worker that has already gone is what
+starts it again.
+
+**Pull, never push.** The document asks for the next job when it is ready for one, and every report it
+sends is complete on arrival, so a worker killed between two of them costs nothing. A worker that
+instead held a response channel open for a whole tree would lose the proof: Chrome kills a single
+request that runs past five minutes, and a tree runs longer than that.
+
+**The watchdog.** A `prove.resume` alarm, once a minute while anything is outstanding, reopens the
+document and hands the job back if the document went away mid-proof — nothing else would, because an
+offscreen document registers no lazy listeners and is never respawned by an event. A job is handed
+back at most three times.
+
+**Started by the read, not by a press.** Every message the extension reads is a candidate: the card
+asks the worker to verify the invoice on screen, and that same read queues the proof of it. A mailbox
+scan queues on the same rule. By the time a reader presses Pay, the proof can already exist — from
+the read to the job is about 160 ms, and to the first progress the same again.
+
+The rule is exactly the one that puts a Pay button on the card, so a message that cannot be paid is
+never one being proved: a DKIM signature that verified over these bytes AND is organizationally
+aligned with From, and a total the classifier will stand behind. An unaligned pass is the mail
+platform's word rather than the supplier's, and a total the classifier could not separate from a
+rival is one no proof will ever carry.
+
+**Three outstanding jobs.** A proof is minutes of every core and a mailbox holds hundreds of
+messages, so the cap is on what is OUTSTANDING — queued or running — rather than on what a read
+found, and later invoices take their turn as these finish. Admissions are serialized, so the cap
+holds against a scan that fetches four messages at once and checks it from all four. Nothing already
+queued is evicted to make room: the work is minutes long and dropping an almost-finished proof for a
+newer one spends them for nothing. A message already in the queue is never queued twice, and a
+failed one is not retried by a later read. Pressing Prove on the pay page is not held to the cap —
+that is a reader asking for one invoice, not a mailbox queueing itself.
+
+**Progress, wherever the reader is.** Both the worker and the document write the queue in
+`chrome.storage.local`, so `chrome.storage.onChanged` is the one channel the in-thread card, the
+popup and the pay page share (`src/prove/queue/watch.ts`). Each shows the same line — the prover's
+own stage, the chunk being worked on, and the elapsed time, e.g. `Proving 3 of 9, 42s` — and a
+finished proof as finished, a failed one with its reason. None of them needs a page to have been open
+when the run started.
+
+**What is stored, and what it costs.** The queue, its progress and the finished proofs live in
+`chrome.storage.local`: `prove.index`, `prove.job.<id>`, `prove.body.<id>` and `prove.result.<id>`. A
+proof is the product, not a summary — 410 fields and a claim per leaf, 84 KB for a two-chunk proof and
+323 KB for one built at the eleven-leaf ceiling, against a 10 MB quota with no per-item cap. Both
+figures are measured, the second across `sendMessage` as well as in storage. Six proofs
+are kept, oldest dropped first, and a body is dropped the moment its proof exists.
+
+**What still loses work.** A document that dies mid-proof costs its whole job, not the leaf it was on:
+the watchdog hands the job back and the body is proved from its first chunk again, because nothing
+stores a leaf until the tree is finished. On an eleven-leaf body that is a quarter of an hour. A
+browser quit costs the same, and resumes from `onStartup`. If the finished proof cannot be handed to
+the worker at all, after five tries backing off, it is lost and the watchdog runs the job again. And
+an extension update clears the alarm, so a job left mid-proof by one waits for the next request the
+worker handles — `index.ts` picks the queue back up once per worker life — or for a browser restart.
 
 ### A recursive verification decides nothing at proving time
 
@@ -221,12 +307,26 @@ PLAYWRIGHT_BROWSERS_PATH=~/.cache/ms-playwright pnpm build && pnpm test:browser
 
 `INVOICE_TREE_DIR` pins the circuits, for both the build and the Node tests — worth setting while another lane is recompiling them, because a leaf artifact that changes mid-run changes its vk hash and the escrow stops admitting it.
 
-The browser tests serve the built `dist/` over a local origin rather than loading it as an
-extension: Chrome for Testing 149 ignores `--load-extension` headless, with or without
-`--headless=old` or `--disable-features=DisableLoadExtensionCommandLineSwitch`, and
-`chrome://extensions-internals` lists only the component extensions. The isolation headers the
-server sends are read out of the built manifest, so a manifest that stops asking for them makes the
-run fail the way the extension would.
+`test/browser/prove.spec.ts` serves the built `dist/` over a local origin, which is enough to measure
+the prover: the isolation headers the server sends are read out of the built manifest, so a manifest
+that stops asking for them makes the run fail the way the extension would. `background.spec.ts`,
+`autoProve.spec.ts` and `payChain.spec.ts` install the extension for real, because `chrome.offscreen`
+exists nowhere else — `--load-extension` does work headless, with Playwright's `chromium` channel
+rather than its headless shell, which carries no extension support at all. The two things an
+installed extension cannot reach in a test are stubbed inside its own service worker by
+`harness.ts` — the Gmail tab it borrows a session from, and the DNS-over-HTTPS lookup that resolves
+the signing key. Everything between them is production code.
+
+Two traps, both of which cost hours before they were written down:
+
+- **The runs serve `dist/` and none of them rebuilds it.** Run `pnpm build` first or measure a stale
+  extension.
+- **`pnpm build` is necessary and not sufficient.** Chrome keeps an extension's MV3 service worker
+  across launches of a persistent profile: pages reload from disk, the worker does not, so a green
+  run can be a measurement of the previous build's worker. `harness.ts` stamps each profile with the
+  `background/index.js` it was registered against and drops any profile stamped against a different
+  one, on every way into a browser — which is also what keeps the 64 MiB CRS across runs of one
+  build.
 
 ### What does not work yet
 
@@ -234,8 +334,8 @@ The leaves prove and their seams join, and a figure straddling a chunk edge is c
 
 The escrow's deposit does not prove, and the reasons belong to other lanes: `invoice_escrow::score::pick` and `dkim_seam::verify_dkim` are stubs, and so is the reference scanner. Both fail by their own assertion against witness data, so nothing can be proved through them until they land.
 
-The offscreen path (`src/prove/offscreen/client.ts`) is likewise unexercised, because the same
-Chrome limitation means no run here has had a `chrome.offscreen` to call.
+Nothing here pays an invoice. The proof is made and cached; no provider is configured in this build,
+so what a payer gets is a proof about their own invoice and no payout.
 
 ## Surviving service worker termination
 

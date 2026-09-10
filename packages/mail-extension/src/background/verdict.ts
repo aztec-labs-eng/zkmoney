@@ -21,6 +21,7 @@ import {
 
 import { getRawMessage } from "../gmail/client"
 import { record } from "./journal"
+import { queueReadInvoice } from "./proveQueue"
 import { extractInvoice } from "../invoice/extract"
 import { parseTrace, payoutOf, totalOf } from "../invoice/total"
 import type { MessageVerdict } from "./messages"
@@ -70,7 +71,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
   const payout = message ? await payoutOf(message.headers, verification.signedBody) : null
   const total = message ? await totalOf(message.headers, verification.signedBody) : null
 
-  return kept({
+  const read: MessageVerdict = {
     ...verdict,
     // The classifier the circuit ports, not the subject-line guess: the card has to show the figure
     // the proof will carry, or a reader confirms one number and pays another.
@@ -83,7 +84,15 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     accountName: payout?.accountName ?? null,
     payoutSource: payout?.source ?? null,
     parse,
-  })
+  }
+
+  // Reading an invoice is what starts proving it: the tree takes minutes, and by the time a reader
+  // decides to pay, the proof can already exist. Gated on exactly what puts a Pay button on the
+  // card, so a message that cannot be paid is never one being proved. A refusal here — a full
+  // queue, a job already held — is not a message that failed to read.
+  await queueReadInvoice(id, verification, read.amount !== null).catch(() => null)
+
+  return kept(read)
 }
 
 /** Every verdict the card is given is also journalled, so the popup shows what was actually read. */

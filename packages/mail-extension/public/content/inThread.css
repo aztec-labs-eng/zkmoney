@@ -105,3 +105,18 @@
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* The proof of this invoice, while it runs. Muted: it is a progress line, not a verdict, and the
+   one state worth colouring is the one that stopped. */
+.obsidion-invoice-card-proof {
+  margin: 8px 0 0;
+  color: #5f6368;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.obsidion-invoice-card-proof[data-state="done"] {
+  color: #1e8e3e;
+}
+.obsidion-invoice-card-proof[data-state="failed"] {
+  color: #d93025;
+}

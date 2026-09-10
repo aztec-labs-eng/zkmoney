@@ -6,15 +6,19 @@
  * every report it sends is written here, and a worker killed between two reports loses nothing.
  *
  * Nothing here waits on a proof. A `take` is answered in milliseconds and each later report is its
- * own event, which is what makes this safe under MV3: a worker holding a response channel open for
- * three minutes is the failure that drove proving out of the worker in the first place.
+ * own event, which is what makes this safe under MV3: a single request that runs past five minutes
+ * is killed with whatever it was carrying.
  */
 
-import { emit, errorText } from "./messages"
+import { isVerifiedSender, split, verifyMessage, type DkimVerification } from "@obsidion/mail-core"
+
+import { emit, errorText, type SignedBody } from "./messages"
+import { totalOf } from "../invoice/total"
 import { ensureProvingDocument } from "../prove/offscreen/client"
 import {
   isProveMessage,
   PROVE_CHANNEL,
+  STAGES,
   type ProbeResult,
   type QueuedWork,
   type QueueReport,
@@ -32,7 +36,7 @@ import {
   type ProofJob,
   type StoredProof,
 } from "../prove/queue/store"
-import { signedBodyFor } from "./prove"
+import { signedBodyFor, signedBodyOf } from "./prove"
 
 export const PROVE_ALARM = "prove.resume"
 
@@ -41,6 +45,19 @@ const STALL_MS = 90_000
 
 /** Runs before a job is called dead. A document Chrome closed mid-proof is worth picking back up. */
 const MAX_ATTEMPTS = 3
+
+/**
+ * Jobs a read will let stand at once.
+ *
+ * A proof is minutes of every core, and a mailbox holds hundreds of messages. The limit is on what
+ * is OUTSTANDING rather than on what a read found, so later invoices queue themselves as these
+ * finish. Nothing already queued is evicted to make room: the work is minutes long and throwing an
+ * almost-finished proof away for a newer one spends them for nothing.
+ *
+ * A press of Prove is not held to this. That is a reader asking for one invoice, not a mailbox
+ * queueing itself.
+ */
+const AUTO_QUEUE_LIMIT = 3
 
 /** Start proving a message, or reattach to the run that is already under way. */
 export async function enqueueProof(id: string): Promise<ProofJob> {
@@ -51,10 +68,66 @@ export async function enqueueProof(id: string): Promise<ProofJob> {
     return existing
   }
 
-  const signed = await signedBodyFor(id)
+  return start(await signedBodyFor(id))
+}
+
+/**
+ * An invoice the extension has just read, queued before anybody presses anything.
+ *
+ * Only what a payer could act on: a signature that verified and aligned, and a total the classifier
+ * read out of the bytes it covers. Anything else is ordinary mail, and proving it would spend
+ * minutes of a machine on a newsletter. The caller has already verified and read, so it passes the
+ * answers in rather than having them found twice.
+ */
+export async function queueReadInvoice(
+  id: string,
+  verification: DkimVerification,
+  payable: boolean,
+): Promise<ProofJob | null> {
+  if (!payable || !isVerifiedSender(verification) || !verification.signedBody) return null
+  return admit(id, () => signedBodyOf(id, verification))
+}
+
+/** The scan's own path, which holds delivered bytes rather than a verdict, so it reads them here. */
+export async function queueScannedInvoice(id: string, raw: Uint8Array): Promise<ProofJob | null> {
+  if (await readJob(id)) return null
+  const verification = await verifyMessage(raw, { allowExpired: true })
+  if (!isVerifiedSender(verification) || !verification.signedBody) return null
+  const message = split(raw)
+  if (!message) return null
+  const total = await totalOf(message.headers, verification.signedBody)
+  return queueReadInvoice(id, verification, total !== null)
+}
+
+/**
+ * A place in the queue, if the cap leaves one.
+ *
+ * Serialized, because a scan fetches its batch in parallel and four reads that each checked the cap
+ * before any of them had taken a place would let the whole batch through.
+ */
+function admit(id: string, signed: () => SignedBody): Promise<ProofJob | null> {
+  return serialize(async () => {
+    if (await readJob(id)) return null
+    const outstanding = (await readJobs()).filter(
+      (job) => job.status === "queued" || job.status === "running",
+    )
+    if (outstanding.length >= AUTO_QUEUE_LIMIT) return null
+    return start(signed())
+  })
+}
+
+let admitting: Promise<unknown> = Promise.resolve()
+
+function serialize<T>(work: () => Promise<T>): Promise<T> {
+  const next = admitting.then(work, work)
+  admitting = next.catch(() => undefined)
+  return next
+}
+
+async function start(signed: SignedBody): Promise<ProofJob> {
   const job = await enqueueJob(
     {
-      id,
+      id: signed.id,
       status: "queued",
       bytes: signed.bytes,
       bodyHash: signed.bodyHash,
@@ -136,13 +209,13 @@ async function handle(report: QueueReport): Promise<unknown> {
     case "take":
       return takeNext()
     case "started":
-      await patchJob(report.id, { total: report.total, beatAt: Date.now(), note: "proving" })
+      await patchJob(report.id, { total: report.total, beatAt: Date.now(), note: STAGES.starting })
       return { ok: true }
     case "beat":
       await patchJob(report.id, {
         done: report.done,
         total: report.total || undefined,
-        note: report.note,
+        note: report.stage,
         beatAt: Date.now(),
       })
       return { ok: true }
@@ -207,7 +280,7 @@ async function finish(id: string, proof: StoredProof): Promise<unknown> {
     status: "done",
     done: proof.leaves.length,
     total: proof.leaves.length,
-    note: `${(proof.totalMs / 1000).toFixed(1)}s`,
+    note: "proved",
     finishedAt: Date.now(),
     beatAt: Date.now(),
     resultBytes,

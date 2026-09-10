@@ -11,7 +11,14 @@ import { errorText, type SessionStatus, type UiRequest } from "./messages"
 import { RESUME_ALARM, cancelScan, resume, scanStatus, startScan } from "./scan"
 import { readRecords } from "./state"
 import { signedBodyFor } from "./prove"
-import { cancelProof, enqueueProof, PROVE_ALARM, provingQueue, resumeProving, serveProvingQueue } from "./proveQueue"
+import {
+  cancelProof,
+  enqueueProof,
+  PROVE_ALARM,
+  provingQueue,
+  resumeProving,
+  serveProvingQueue,
+} from "./proveQueue"
 import { verdictFor } from "./verdict"
 import { clearJournal, journal } from "./journal"
 
@@ -52,8 +59,20 @@ const HANDLED = new Set<string>([
   "SESSION_LOG_CLEAR",
 ])
 
+/**
+ * Any request is also a chance to pick the proving queue back up.
+ *
+ * Once per worker life, because the alarm that supervises a queue does not survive an extension
+ * update: without this, a job left mid-proof by one would wait for a browser restart.
+ */
+let queueChecked = false
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!HANDLED.has((message as { type?: string })?.type ?? "")) return false
+  if (!queueChecked) {
+    queueChecked = true
+    void resumeProving()
+  }
   handle(message as UiRequest)
     .then((data) => sendResponse({ ok: true, data }))
     .catch((error: unknown) => sendResponse({ ok: false, error: errorText(error) }))

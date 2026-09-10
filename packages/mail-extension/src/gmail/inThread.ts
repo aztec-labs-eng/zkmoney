@@ -16,6 +16,7 @@
 
 import { anchorFor, messageSites, type MessageSite } from "./messageNodes"
 import { request, type MessageVerdict } from "../background/messages"
+import { proofLine, watchJob } from "../prove/queue/watch"
 
 const CARD = "obsidion-invoice-card"
 const CLAIMED = "data-obsidion-claimed"
@@ -24,6 +25,9 @@ const CLAIMED = "data-obsidion-claimed"
 const SETTLE_MS = 250
 
 let timer: number | undefined
+
+/** One storage subscription per card on screen, reaped when Gmail drops the card. */
+const watching = new Map<HTMLElement, () => void>()
 
 const observer = new MutationObserver(() => {
   clearTimeout(timer)
@@ -34,6 +38,13 @@ observer.observe(document.documentElement, { childList: true, subtree: true })
 reconcile()
 
 function reconcile(): void {
+  // Gmail discards a thread's nodes when the reader leaves it, and a storage subscription over a
+  // detached card would hold that card in memory for the life of the tab.
+  for (const [row, stop] of watching) {
+    if (row.isConnected) continue
+    stop()
+    watching.delete(row)
+  }
   for (const site of messageSites()) {
     if (site.host.hasAttribute(CLAIMED)) continue
     site.host.setAttribute(CLAIMED, site.id)
@@ -148,6 +159,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
   card.appendChild(rows)
 
   card.appendChild(payButton(verdict))
+  card.appendChild(proofRow(verdict.id))
 
   const note = document.createElement("p")
   note.className = `${CARD}-note`
@@ -175,6 +187,29 @@ function payButton(verdict: MessageVerdict): HTMLElement {
     })
   }
   return button
+}
+
+/**
+ * The proof of this invoice, as it runs.
+ *
+ * Reading the message starts the proof and it takes minutes, so the reader is told where it has got
+ * to without leaving their mail. Hidden until there is a job, because an invoice the queue was too
+ * full to take has no progress to report.
+ */
+function proofRow(id: string): HTMLElement {
+  const row = document.createElement("p")
+  row.className = `${CARD}-proof`
+  row.hidden = true
+  watching.set(
+    row,
+    watchJob(id, (job) => {
+      row.hidden = job === null
+      if (!job) return
+      row.dataset.state = job.status
+      row.textContent = proofLine(job)
+    }),
+  )
+  return row
 }
 
 /**

@@ -45,11 +45,30 @@ export type QueueReport =
   /** Give me the next job. Answered with `QueuedWork`, or null when the queue is empty. */
   | { channel: typeof PROVE_CHANNEL; kind: "take" }
   | { channel: typeof PROVE_CHANNEL; kind: "started"; id: string; total: number }
-  | { channel: typeof PROVE_CHANNEL; kind: "beat"; id: string; done: number; total: number; note: string }
+  | {
+      channel: typeof PROVE_CHANNEL
+      kind: "beat"
+      id: string
+      done: number
+      total: number
+      stage: ProveStage
+    }
   | { channel: typeof PROVE_CHANNEL; kind: "done"; id: string; proof: unknown }
   | { channel: typeof PROVE_CHANNEL; kind: "failed"; id: string; error: string }
   /** What proving found where it runs, recorded once per document. */
   | { channel: typeof PROVE_CHANNEL; kind: "env"; env: ProbeResult }
+
+/**
+ * Where a run has got to, coarsely, in the reader's words rather than bb.js's — its own lines say
+ * things like "finished relation check rounds" and belong in the document's log.
+ */
+export const STAGES = {
+  starting: "starting the prover",
+  proving: "proving",
+  closing: "closing the proof",
+} as const
+
+export type ProveStage = (typeof STAGES)[keyof typeof STAGES]
 
 /** A job as the document receives it: the bytes, and nothing about where they came from. */
 export interface QueuedWork {
