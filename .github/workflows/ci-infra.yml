@@ -7,6 +7,13 @@ name: CI — Infra
 # `check` is where the account roots get their coverage: it needs no credentials, and reaching it
 # through ci.yml puts them behind the required gate. CI never plans or applies them.
 #
+# Every job checks out the default `refs/pull/<n>/merge`, not the pull request's head: a plan run
+# against the head alone omits whatever the base gained since the branch point, so Terraform reads
+# those resources as absent from the configuration and proposes destroying them. A stale pull
+# request touching `iac/` then shows confident, wrong destroys on a required gate. The merge ref
+# answers the question a reviewer is actually asking — what merging this does — and carries the
+# base's copy of the shared scripts these jobs run.
+
 # Reached only through ci.yml, which owns the trigger and the flag. Neither job takes an input —
 # reaching this workflow at all is the gate.
 
@@ -32,8 +39,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
@@ -47,8 +52,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
@@ -72,8 +75,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

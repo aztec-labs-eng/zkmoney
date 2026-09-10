@@ -22,7 +22,7 @@
 # (publishes the document), then once with only web_wallet ticked; a run that forgets fails at
 # build-web and publishes nothing.
 
-name: Deploy zkMoney Version
+name: Deploy zkMoney
 
 on:
   workflow_dispatch:

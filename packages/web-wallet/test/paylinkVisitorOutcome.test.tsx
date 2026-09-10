@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
 const store = {
   load: async () => {},
   list: () => m.records,
+  failInterruptedSubmissions: async () => [],
   onListChanged: (listener: (records: WithdrawalRecord[]) => void) => {
     m.listeners.add(listener)
     return () => {
