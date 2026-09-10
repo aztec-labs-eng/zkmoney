@@ -7,6 +7,21 @@ const loadWalletIdentity = vi.fn()
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }))
 const useSponsoredRailPending = vi.fn()
 vi.mock("../src/features/onboarding/registrationRail", () => ({ useSponsoredRailPending }))
+const claimSponsorContext = vi.fn()
+vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorContext }))
+const wallet = { node: {} }
+const account = {}
+const contractService = {}
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAztecContext: () => ({ obsidionWallet: wallet }),
+  useAccountContext: () => ({ obsidionAccount: account }),
+  useContractServiceContext: () => ({ contractService }),
+}))
+
+const registrationRail = await vi.importActual<
+  typeof import("../src/features/onboarding/registrationRail")
+>("../src/features/onboarding/registrationRail")
 
 const { NameGate } = await import("../src/App")
 
@@ -22,6 +37,8 @@ describe("name gate on the sponsored routes", () => {
 
   beforeEach(() => {
     loadWalletIdentity.mockReset()
+    claimSponsorContext.mockReset()
+    useSponsoredRailPending.mockReset()
     useSponsoredRailPending.mockReturnValue(false)
     host = document.createElement("div")
     document.body.appendChild(host)
@@ -30,6 +47,7 @@ describe("name gate on the sponsored routes", () => {
   afterEach(() => {
     act(() => root.unmount())
     host.remove()
+    vi.useRealTimers()
   })
 
   const mount = () =>
@@ -81,5 +99,61 @@ describe("name gate on the sponsored routes", () => {
     mount()
     expect(host.textContent).toContain("send screen")
     expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
+  })
+
+  it("never mounts the deposit introduction while checking registration or waiting for its sweep", async () => {
+    vi.useFakeTimers()
+    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+    let rejectCheck!: (reason: unknown) => void
+    claimSponsorContext.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectCheck = reject
+    }))
+    const depositMounted = vi.fn()
+    function DepositIntroduction() {
+      depositMounted()
+      return <div>Deposits private by default</div>
+    }
+    act(() => {
+      root.render(
+        <MemoryRouter initialEntries={["/deposit"]}>
+          <Routes>
+            <Route element={<NameGate />}>
+              <Route path="deposit" element={<DepositIntroduction />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    expect(depositMounted).not.toHaveBeenCalled()
+    expect(host.textContent).toContain("Finishing your registration")
+
+    await act(async () => {
+      rejectCheck(new registrationRail.RegistrationPendingError({ pending: "message" }))
+    })
+    expect(depositMounted).not.toHaveBeenCalled()
+    expect(host.textContent).toContain("Finishing your registration")
+
+    claimSponsorContext.mockResolvedValueOnce({})
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000)
+    })
+    expect(depositMounted).toHaveBeenCalled()
+    expect(host.textContent).toContain("Deposits private by default")
+  })
+
+  it("opens a registered account's flow after the initial check succeeds", async () => {
+    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+    let resolveCheck!: (value: unknown) => void
+    claimSponsorContext.mockReturnValueOnce(new Promise((resolve) => {
+      resolveCheck = resolve
+    }))
+    mount()
+    expect(host.textContent).not.toContain("send screen")
+    await act(async () => {
+      resolveCheck({})
+    })
+    expect(host.textContent).toContain("send screen")
   })
 })
