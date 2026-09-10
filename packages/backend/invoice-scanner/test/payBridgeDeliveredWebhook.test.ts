@@ -89,7 +89,7 @@ describe("a webhook Bridge signed", () => {
 
   it("carries the commitment this service put on the transfer", () => {
     const bound = fixture.deliveries.find(
-      (d) => d.clientReferenceId === payoutCommitment(fixture.intentId, fixture.iban),
+      (d) => d.clientReferenceId === payoutCommitment(fixture.intentId, { iban: fixture.iban }),
     )
     expect(bound, "no delivery carries the commitment").toBeDefined()
     expect(bound!.rawBody).toContain(bound!.clientReferenceId)

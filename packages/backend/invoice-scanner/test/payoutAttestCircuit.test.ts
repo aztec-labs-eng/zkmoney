@@ -75,7 +75,7 @@ const field = (value: string): FieldHex => toFieldHex(BigInt(value))
 describe("the payout circuit's fixtures", () => {
   it("hold the hashes this service computes today", () => {
     expect(expected.ibanHash).toBe(ibanHash(expected.iban))
-    expect(expected.commitment).toBe(payoutCommitment(expected.intentId, expected.iban))
+    expect(expected.commitment).toBe(payoutCommitment(expected.intentId, { iban: expected.iban }))
     expect(expected.depositAddressHash).toBe(depositAddressHash(expected.address))
     expect(expected.addressLength).toBe(expected.address.length)
     expect(expected.addressPacked.map(field)).toEqual(
@@ -99,7 +99,7 @@ describe("the payout circuit's fixtures", () => {
         .map(toFieldHex),
     )
     expect(addressHash).toBe(depositAddressHash(expected.address))
-    expect(commitment).toBe(payoutCommitment(expected.intentId, expected.iban))
+    expect(commitment).toBe(payoutCommitment(expected.intentId, { iban: expected.iban }))
   })
 
   /**
@@ -131,7 +131,7 @@ const attest = (name: string) => {
     webhook: { rawBody: body, signature: signatureHeader },
     bridgePublicKey: PEM,
     intentId: expected.intentId,
-    iban: expected.iban,
+    destination: { iban: expected.iban },
     transferId: expected.transferId,
     amount: expected.amount,
     nowSeconds: expected.stamp,

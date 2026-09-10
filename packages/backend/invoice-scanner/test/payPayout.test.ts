@@ -196,7 +196,7 @@ describe("preparing a payout", () => {
     expect(bridge.calls.transfers[0]!.body).toMatchObject({
       on_behalf_of: "cust_us",
       amount: "287.85",
-      client_reference_id: payoutCommitment("intent-figma", IBAN),
+      client_reference_id: payoutCommitment("intent-figma", { iban: IBAN }),
       destination: { payment_rail: "sepa", currency: "eur", external_account_id: ACCOUNT_ID },
     })
   })

@@ -13,7 +13,14 @@
 
 import { describe, expect, it } from "vitest"
 
-import { destinationHash, ibanHash, payoutInBody, ukAccountHash } from "../src/pay/index.js"
+import {
+  destinationHash,
+  ibanHash,
+  payoutCommitment,
+  payoutDestinationHash,
+  payoutInBody,
+  ukAccountHash,
+} from "../src/pay/index.js"
 import { packStringBound, toFieldHex } from "../src/pay/fields.js"
 
 /** `GB_HASH` in the circuit's `tests.nr`. */
@@ -93,5 +100,30 @@ describe("the reference reads what the circuit reads", () => {
     expect(
       read("IBAN: GB33BUKB20201555555555\r\nSort code: 20-00-00\r\nAccount no: 12345678\r\n"),
     ).toBe(GB)
+  })
+})
+
+describe("the commitment binds whichever rail named the account", () => {
+  const UK_ACCOUNT = { accountNumber: "12345678", sortCode: "20-00-00" }
+
+  /** The escrow compares the invoice proof's hash with the payout proof's, so one rule or nothing. */
+  it("hashes a destination the way the invoice circuit publishes it", () => {
+    expect(payoutDestinationHash({ iban: "GB33BUKB20201555555555" })).toBe(GB)
+    expect(payoutDestinationHash({ ukAccount: UK_ACCOUNT })).toBe(UK)
+    expect(read("Account Number: 12345678\r\nSort Code: 20-00-00\r\n")).toBe(
+      payoutDestinationHash({ ukAccount: UK_ACCOUNT }),
+    )
+  })
+
+  it("gives a UK pair a different reference from an IBAN under the same intent", () => {
+    expect(payoutCommitment("intent-1", { ukAccount: UK_ACCOUNT })).not.toBe(
+      payoutCommitment("intent-1", { iban: "GB33BUKB20201555555555" }),
+    )
+  })
+
+  it("gives one destination a different reference under each intent", () => {
+    expect(payoutCommitment("intent-1", { ukAccount: UK_ACCOUNT })).not.toBe(
+      payoutCommitment("intent-2", { ukAccount: UK_ACCOUNT }),
+    )
   })
 })

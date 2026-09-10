@@ -34,6 +34,7 @@ import {
   AttestationRefused,
   WEBHOOK_SIGNATURE_HEADER,
   type Attestation,
+  type PayoutDestination,
   type TransferEvent,
 } from "../pay/index.js"
 
@@ -43,7 +44,9 @@ const MAX_EVENT_BYTES = 256 * 1024
 /** What a transfer's progress is recorded against. Written only from a verified event. */
 export interface PayoutLedger {
   /** The payout this transfer belongs to, or null when the transfer is not one of ours. */
-  payout(transferId: string): Promise<{ intentId: string; iban: string; amount: string } | null>
+  payout(
+    transferId: string,
+  ): Promise<{ intentId: string; destination: PayoutDestination; amount: string } | null>
   /** Idempotent by `eventId`: Bridge redelivers, and a redelivery must not change anything twice. */
   record(entry: {
     eventId: string
@@ -103,7 +106,7 @@ export function createWebhookRouter(deps: WebhookRouterDeps): Router {
           webhook: { rawBody, signature: signature! },
           bridgePublicKey: deps.publicKey,
           intentId: payout.intentId,
-          iban: payout.iban,
+          destination: payout.destination,
           transferId,
           amount: payout.amount,
           nowSeconds: now(),

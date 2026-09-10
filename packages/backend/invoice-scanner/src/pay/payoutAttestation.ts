@@ -78,13 +78,24 @@ export function ukAccountHash(account: UkAccount): FieldHex {
 }
 
 /**
+ * A destination as the commitment names it. One member per rail, so adding a rail is adding a
+ * member here and a tag above rather than widening a string.
+ */
+export type PayoutDestination = { iban: string } | { ukAccount: UkAccount }
+
+/** The one hash rule, whichever rail names the account. */
+export function payoutDestinationHash(destination: PayoutDestination): FieldHex {
+  return "iban" in destination ? ibanHash(destination.iban) : ukAccountHash(destination.ukAccount)
+}
+
+/**
  * What the invoice circuit publishes for a body that named a destination, or null for one that
  * named none. The IBAN wins when the body printed both, which is `completePayout`'s rule and the
  * rail's. `invoice_destination::finalize` is the same choice, in circuit.
  */
 export function destinationHash(hints: PayoutHints): FieldHex | null {
-  if (hints.iban) return ibanHash(hints.iban.value)
-  if (hints.ukAccount) return ukAccountHash(hints.ukAccount)
+  if (hints.iban) return payoutDestinationHash({ iban: hints.iban.value })
+  if (hints.ukAccount) return payoutDestinationHash({ ukAccount: hints.ukAccount })
   return null
 }
 
@@ -98,13 +109,16 @@ export function depositAddressHash(address: string): FieldHex {
  * The reference the transfer is created with, and therefore the one Bridge signs back. Binding the
  * intent as well as the account is what stops a transfer created for one invoice from standing in
  * for another to the same supplier.
+ *
+ * The destination goes in as its own hash, so every rail commits the same way and a Faster Payments
+ * pair can never collide with an IBAN: the two are separated a layer down, by their tags.
  */
-export function payoutCommitment(intentId: string, iban: string): FieldHex {
+export function payoutCommitment(intentId: string, destination: PayoutDestination): FieldHex {
   return toFieldHex(
     poseidon2([
       SEP_PAYOUT,
       ...packStringBound(intentId, INTENT_ID_MAX_LEN, "intent id"),
-      BigInt(ibanHash(iban)),
+      BigInt(payoutDestinationHash(destination)),
     ]),
   )
 }
@@ -176,7 +190,8 @@ export interface AttestationInput {
   /** PEM Bridge signs with. Registered, not supplied per request. */
   bridgePublicKey: string
   intentId: string
-  iban: string
+  /** The account the invoice named, in the shape its rail takes. */
+  destination: PayoutDestination
   /** The transfer this attestation is expected to be about. */
   transferId: string
   /** The invoiced total, as the transfer was created for. */
@@ -222,7 +237,7 @@ export function verifyAttestation(input: AttestationInput): Attestation {
     throw new AttestationRefused("webhook names another transfer", transfer.id)
   }
 
-  const expected = payoutCommitment(input.intentId, input.iban)
+  const expected = payoutCommitment(input.intentId, input.destination)
   if (transfer.client_reference_id !== expected) {
     throw new AttestationRefused(
       "webhook reference does not bind this invoice to this account",
@@ -242,7 +257,7 @@ export function verifyAttestation(input: AttestationInput): Attestation {
     signed: input.webhook,
     publicInputs: {
       bridgeKeyHash: bridgeKeyHash(input.bridgePublicKey),
-      ibanHash: ibanHash(input.iban),
+      ibanHash: payoutDestinationHash(input.destination),
       depositAddress: deposit.to_address,
       depositAddressHash: depositAddressHash(deposit.to_address),
       commitment: expected,
