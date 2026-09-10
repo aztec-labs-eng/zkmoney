@@ -12,8 +12,3 @@ output "plan_role_arn" {
   description = "Paste into the repository secret AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN (repo-level, not environment-scoped — the plan job carries no environment)."
   value       = module.plan.role_arn
 }
-
-output "campaign_apply_role_arn" {
-  description = "Paste into the `launch-campaign-staging` environment variable AWS_INFRA_APPLY_ROLE_ARN, which deploy-launch-campaign-infra.yml assumes."
-  value       = module.campaign_apply.role_arn
-}

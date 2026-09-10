@@ -42,3 +42,5 @@ jobs:
     with:
       target: staging
       dry_run: ${{ inputs.plan_only || false }}
+    secrets:
+      deploy_role_arn: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}

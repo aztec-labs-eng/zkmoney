@@ -160,20 +160,21 @@ and `apply` re-plans before applying. PR-time coverage of prod is `check` plus t
 which exercises the same root and the same resource code — what a prod dispatch can newly break is
 confined to the `environment` ternary branches.
 
-## The six CI roles
+## The five CI roles
 
 Split on whether a pull request can assume them.
 
 | Role | Account | Policy | Trust | Assumed by |
 | --- | --- | --- | --- | --- |
-| `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud` |
+| `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging`, `environment:launch-campaign-staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud`, and the campaign's canonical deploys |
 | `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
 | `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
-| `launch-campaign-ci-apply-staging` | staging | `AdministratorAccess`, no boundary | `environment:launch-campaign-staging` | the campaign infra apply job |
-| `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
+| `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | the PR-preview publish and cleanup |
 | `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
 
-Every role but one is defined in `accounts/staging` or `accounts/prod`, roots CI never applies, so no CI role can rewrite the identity it runs as. The exception is `launch-campaign-ci-plan-staging`, which lives in the root it plans — read-only, so a self-edit grants nothing.
+One admin role per tier covers every canonical deploy, the campaign's included: it runs in its own GitHub environment, because that environment's variables are the campaign front end's build inputs, but under the same identity. The campaign's PR-preview path is the exception, keeping `launch-campaign-ci-deploy-staging` — it publishes unreviewed pull-request bundles, and that role's `s3:DeleteObject` is scoped to `previews/*` so CI cannot touch canonical objects.
+
+The two admin roles and the app tier's plan role live in `accounts/staging` / `accounts/prod`, roots CI never applies, so no CI role can rewrite the identity it runs as. The campaign's two live in the root they serve; the plan role is read-only, and the deploy role is applied by the admin role, not by itself.
 
 The plan roles are the only least-privilege ones, and the only ones a pull request can assume. The
 two admin roles are gated by their GitHub environment: `staging`'s deployment branch policy, and
