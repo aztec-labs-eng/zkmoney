@@ -355,7 +355,7 @@ Redeploying **code only** (API, push worker and origin authorizer, plus bundled 
 pnpm deploy:backend <dev|staging|prod>       # AWS_PROFILE defaults to zkmoney-<env>
 ```
 
-This is the local equivalent of CI's staging backend job, which runs automatically on relevant pushes to `next`. Re-applying Terraform also picks up rebuilt zips via the source hash, but is needed only when infrastructure changed. Code deploys skip a missing authorizer, but fail on permission or update errors.
+This is the local equivalent of CI's staging backend job, which runs automatically on relevant pushes to `next`, and the only way a rebuilt zip reaches an existing function: the three Lambdas `ignore_changes` on `filename` and `source_code_hash`, so re-applying Terraform will not deploy code. Code deploys skip a missing authorizer, but fail on permission or update errors.
 
 **PR previews (AWS, staging-backed).** The `preview-campaign` or `preview-full` label on a same-repo PR targeting `next` or `feature/*` requests `https://pr-<number>.launch.staging.zk.money`. Draft and ready PRs follow the same rule; there are no automatic previews or changed-file filters. `preview-full` builds both apps; `preview-wallet` selects only the wallet. The `vercel-deploy` label applies only to desktop download previews. They are front-end only: the PR bundle uses the canonical staging site origin, wallet URL, passkey RP ID, and ENS domain and routes `/api/*` and `/invite/*` to the already-deployed staging backend. Backend, migration, and contract changes in the PR are therefore not represented.
 
