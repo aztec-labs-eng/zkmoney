@@ -1,16 +1,20 @@
-name: Deploy Launch Campaign
+name: CD — Launch Campaign App
 
-# Canonical AWS deployments only:
+# Canonical AWS code deployments only — the CD half:
 #   push next -> deploy staging Lambdas, migrate, then build and publish the staging front end
-#   push main -> build and publish the production front end once that environment is provisioned
-#   manual    -> publish the current main/next branch to its canonical environment
+#
+# Staging only. Prod ships from deploy-new-campaign.yml, behind its guard and required reviewers.
+#
+# Both layers are the reusable campaign-backend.yml / campaign-frontend.yml, shared with the
+# dispatch-driven deploy. Terraform is not here: it is deploy-launch-campaign-infra.yml, split on
+# the credential boundary.
 #
 # PR artifacts are handled by Deploy Launch Campaign Preview. A future dev slot should be added as
 # an explicit branch/manual deployment, not folded into the staging-backed PR preview path.
 
 on:
   push:
-    branches: [main, next]
+    branches: [next]
     paths:
       - "packages/launch-campaign-web/**"
       - "scripts/metrics/**"
@@ -23,156 +27,39 @@ on:
       - "pnpm-workspace.yaml"
       - "package.json"
       - ".github/workflows/deploy-launch-campaign.yml"
+      - ".github/workflows/campaign-backend.yml"
+      - ".github/workflows/campaign-frontend.yml"
       - ".github/scripts/update-campaign-authorizer.sh"
   workflow_dispatch:
-
-env:
-  PKG_DIR: packages/launch-campaign-web
-  PKG_NAME: "@obsidion/launch-campaign-web"
 
 permissions:
   contents: read
 
+# One group for the whole run, shared with deploy-new-campaign.yml's staging runs. Per-layer
+# mutexes alone would still let two runs interleave — B's backend landing between A's backend and
+# A's front end, pairing one commit's bundle with another's Lambdas until someone redeploys.
+# Never cancel-in-progress: killing a run between update-function-code and the migration leaves
+# new code on the old schema, silently.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: deploy-campaign-staging
+  cancel-in-progress: false
 
 jobs:
-  deploy-backend-staging:
-    runs-on: ubuntu-latest
+  backend:
+    name: Backend
     permissions:
       contents: read
       id-token: write
-    if: github.event_name == 'push' && github.ref == 'refs/heads/next'
-    steps:
-      - uses: actions/checkout@v4
+    uses: ./.github/workflows/campaign-backend.yml
+    with:
+      target: staging
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - uses: ./.github/actions/setup-pnpm
-        with:
-          install: false
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build Lambda bundles
-        run: |
-          pnpm --filter "$PKG_NAME" build:api-lambda
-          pnpm --filter "$PKG_NAME" build:push-lambda
-
-      - name: Assume the staging deploy role
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING }}
-          aws-region: us-east-1
-
-      - name: Update Lambda code
-        run: |
-          bash .github/scripts/update-campaign-authorizer.sh staging "$PKG_DIR/dist-lambda/api-lambda.zip"
-          aws lambda update-function-code --function-name launch-campaign-api-staging \
-            --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
-          aws lambda update-function-code --function-name launch-campaign-push-worker-staging \
-            --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
-          aws lambda wait function-updated --function-name launch-campaign-api-staging
-          aws lambda wait function-updated --function-name launch-campaign-push-worker-staging
-
-      - name: Run database migrations
-        run: |
-          aws lambda invoke --function-name launch-campaign-api-staging \
-            --cli-binary-format raw-in-base64-out \
-            --payload '{"lcwTask":"lcw.db-migrate"}' migrate-out.json > invoke-meta.json
-          cat migrate-out.json
-          if jq -e '.FunctionError // empty' invoke-meta.json > /dev/null; then
-            echo "::error::lcw.db-migrate failed (see payload above)"
-            exit 1
-          fi
-
-  publish:
-    runs-on: ubuntu-latest
-    needs: deploy-backend-staging
-    if: >-
-      always() && !cancelled() && (github.ref == 'refs/heads/main' || github.ref ==
-      'refs/heads/next') && (needs.deploy-backend-staging.result == 'success' ||
-      needs.deploy-backend-staging.result == 'skipped')
+  frontend:
+    name: Frontend
+    needs: backend
     permissions:
       contents: read
       id-token: write
-    environment:
-      name:
-        ${{ github.ref == 'refs/heads/main' && 'launch-campaign-production' ||
-        'launch-campaign-staging' }}
-      url: ${{ steps.publish.outputs.site_url }}
-    env:
-      TARGET_ENV: ${{ github.ref == 'refs/heads/main' && 'prod' || 'staging' }}
-      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-    steps:
-      - name: Check the environment is provisioned
-        id: ready
-        run: |
-          if [ -z "$AWS_DEPLOY_ROLE_ARN" ]; then
-            echo "::notice::launch-campaign-$TARGET_ENV has no AWS_DEPLOY_ROLE_ARN; nothing to publish to"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.ready.outputs.ready == 'true'
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        if: steps.ready.outputs.ready == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - uses: ./.github/actions/setup-pnpm
-        if: steps.ready.outputs.ready == 'true'
-        with:
-          install: false
-
-      - name: Install dependencies
-        if: steps.ready.outputs.ready == 'true'
-        run: pnpm install --frozen-lockfile
-
-      - name: Export the environment's build variables
-        if: steps.ready.outputs.ready == 'true'
-        env:
-          ENV_VARS: ${{ toJSON(vars) }}
-        run: |
-          echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
-          echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | .key' | sed 's/^/  /'
-
-      - name: Build
-        if: steps.ready.outputs.ready == 'true'
-        env:
-          VITE_PASSKEY_ENVIRONMENT: ${{ env.TARGET_ENV == 'prod' && 'production' || 'staging' }}
-          VITE_METRICS_ENVIRONMENT: ${{ env.TARGET_ENV == 'prod' && 'production' || 'staging' }}
-        run: |
-          pnpm --filter "$PKG_NAME" build
-          node scripts/passkeys/assert-target.mjs packages/launch-campaign-web/dist "$VITE_PASSKEY_ENVIRONMENT" --live
-
-      - name: Assert the environment config is baked in
-        if: steps.ready.outputs.ready == 'true'
-        run: |
-          baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
-          [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
-          [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on this environment"; exit 1; }
-          baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
-          baked "$VITE_WALLET_URL" VITE_WALLET_URL
-          [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
-
-      - name: Assume the deploy role
-        if: steps.ready.outputs.ready == 'true'
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: us-east-1
-
-      - name: Publish to S3 and invalidate CloudFront
-        id: publish
-        if: steps.ready.outputs.ready == 'true'
-        run: pnpm --filter "$PKG_NAME" publish:frontend "$TARGET_ENV"
+    uses: ./.github/workflows/campaign-frontend.yml
+    with:
+      target: staging

@@ -18,7 +18,7 @@ Two deploy jobs for the **mainnet** (chain 1) bring-up, plus one external depend
 
 Part 1's addresses are deterministic and printed per step in the run log. Hand them back — we
 publish them through the profile pipeline and roll the services.
-Part 1 needs no AWS access. (It can also run from CI — `Deploy zkMoney Version` with the
+Part 1 needs no AWS access. (It can also run from CI — `Deploy zkMoney` with the
 prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; this runbook documents the
 operator-run path, where the funded key never leaves the operator's machine.)
 
@@ -194,8 +194,8 @@ Staging (`wallet.staging.zk.money`) is the rehearsal tier; iterate there first.
 Publish paths (all end in `.github/scripts/web-wallet-publish.sh`):
 
 - `scripts/deployctl web deploy --target <t>` — wallet-only, from a workstation (build first).
-- The `Deploy Web Wallet` workflow — wallet-only, from CI (builds in-workflow).
-- `Deploy zkMoney Version` with `web_wallet: true` → `deployctl all deploy --web` — the unified flow.
+- The `CD — Web Wallet` workflow — wallet-only, from CI (builds in-workflow).
+- `Deploy zkMoney` with `web_wallet: true` → `deployctl all deploy --web` — the unified flow.
 
 The web build bakes the tier's config profile into the bundle (fetched from
 `WEB_WALLET_CONFIG_PROFILE_URL` at build time, so the wallet can boot when the config CDN is

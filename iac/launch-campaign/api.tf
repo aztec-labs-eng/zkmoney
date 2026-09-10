@@ -125,6 +125,9 @@ resource "aws_lambda_function" "api" {
         DATABASE_CONNECTION_MODE = local.database_connection_mode
         OG_IMAGE_BUCKET          = aws_s3_bucket.og_images.bucket
         OG_IMAGE_S3_REGION       = local.region
+        # Must equal the bundle's VITE_ENS_DOMAIN: the API hashes `<handle>.<this>` for the
+        # availability proxy. secrets:push drops every VITE_ key, so it can only arrive here.
+        VITE_ENS_DOMAIN = var.environment == "prod" ? "zk.money" : "oxidestaging.eth"
       },
       local.rds_proxy_enabled ? {
         DATABASE_APPLICATION_NAME = "launch-campaign-api-${var.environment}"
