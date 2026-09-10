@@ -368,7 +368,7 @@ export class MigrationService {
   }): Promise<boolean> {
     const portal = this.exit.portal as any
     const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
-    const anchorBlockHash = await (archive as any).checkpointEndBlock.hash()
+    const anchorBlockHash = await (archive.checkpointEndBlockHeader ?? (archive as any).checkpointEndBlock).hash()
     const { computeDepositMessageHash, computeSiloedDepositMessageNullifier } = await import(
       "@oxide/oxide-lib/deposit_message_hashing.js"
     )
@@ -513,7 +513,7 @@ export class MigrationService {
     const archive = await this.resolveFrozenArchive(portal, args.advanceChain)
 
     if (args.messageKey) {
-      const anchorBlockHash = await (archive as any).checkpointEndBlock.hash()
+      const anchorBlockHash = await (archive.checkpointEndBlockHeader ?? (archive as any).checkpointEndBlock).hash()
       const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, args.messageKey)
       if (witness) {
         throw new Error(
@@ -667,8 +667,13 @@ export class MigrationService {
     l1Recipient: EthAddress
     notes: NullificationEffectData[]
     exitSubsidyManager: Address
+    sourcePoolAbi: "current" | "legacy-floors"
+    processorTip?: bigint
     resolveSpendMetadata?: SpendMetadataResolver
   }): Promise<{ target: Address; payoutToken: Address; calldata: Hex }> {
+    if (args.sourcePoolAbi !== "current" && args.sourcePoolAbi !== "legacy-floors") {
+      throw new Error("Select the deployed source Pool ABI before preparing a refund")
+    }
     const { toRewardContextArgs } = await import("@oxide/l1-contracts/pool.js")
     const { buildProcessRefundFrozenNotesRequest } = await import(
       "@oxide/oxide-client/atlatl/process_refund_requests.js"
@@ -690,11 +695,24 @@ export class MigrationService {
       {
         l1Recipient: args.l1Recipient,
         notesToRefund: args.notes,
-        processorTip: 0n,
+        processorTip: args.processorTip ?? 0n,
         resolveSpendMetadata: args.resolveSpendMetadata ?? this.exit.resolveSpendMetadata,
       },
     )
     const [pool, payoutToken] = await Promise.all([portal.getPool(), portal.getUnderlying()])
+    if (args.sourcePoolAbi === "current") {
+      const api = await import("@oxide/l1-contracts/pool.js")
+      if (!("encodeProcessWithdrawalsOperation" in api)) {
+        throw new Error("Source toolchain has no current Pool operation encoder")
+      }
+      return api.encodeProcessWithdrawalsOperation({
+        pool: pool.toString() as Address,
+        portal: portal.address.toString() as Address,
+        payoutToken: payoutToken.toString() as Address,
+        subsidyManager: args.exitSubsidyManager,
+        withdrawals: [request],
+      })
+    }
     const calldata = encodeFunctionData({
       abi: FROZEN_POOL_PROCESS_WITHDRAWALS_ABI,
       functionName: "processWithdrawals",

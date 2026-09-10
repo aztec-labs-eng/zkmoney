@@ -213,7 +213,7 @@ if (!tsc) {
   process.exit(1)
 }
 
-// Write a sibling tsconfig.build.json that extends the vendored tsconfig but
+// Write a sibling tsconfig.wallet-build.json that extends the vendored tsconfig but
 // excludes *.test.ts. The vendored packages don't ship @types/jest at the
 // pnpm-workspace level (oxide's CI yarn-install does), so test files trip
 // "Cannot find name 'describe'". The override is idempotent and lives inside
@@ -240,7 +240,7 @@ const EXTRA_EXCLUDES = {
 }
 
 function writeBuildConfig(pkgDir, pkg) {
-  const overridePath = resolve(pkgDir, "tsconfig.build.json")
+  const overridePath = resolve(pkgDir, "tsconfig.wallet-build.json")
   writeFileSync(
     overridePath,
     JSON.stringify(

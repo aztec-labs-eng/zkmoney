@@ -177,6 +177,7 @@ export interface OxideEnvTuple {
    */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  updateMetadataSIPAImplementation?: string
   subsidyManager?: string
   withdrawalSubsidyManager?: string
   l2SipaBroadcaster?: string

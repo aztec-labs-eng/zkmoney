@@ -49,6 +49,14 @@ describe("selectDeployment", () => {
 })
 
 describe("parseDeployment", () => {
+  it("retains optional metadata-update discovery without changing a historic deployment", () => {
+    const implementation = "0x1111111111111111111111111111111111111111"
+    expect(parseDeployment(V1).tuple.updateMetadataSIPAImplementation).toBeUndefined()
+    const destination = parseDeployment({ ...V2, updateMetadataSIPAImplementation: implementation }).tuple
+    expect(destination.updateMetadataSIPAImplementation).toBe(implementation)
+    expect(parseDeployment(V1).tuple.portal).toBe(V1.portal)
+    expect(parseDeployment(V1).tuple.frozenNotesRefundVerifier).toBe(V1.frozenNotesRefundVerifier)
+  })
   it("maps an entry onto the tuple field for field", () => {
     const { tuple, timestampMs } = parseDeployment(V1)
     expect(timestampMs).toBe(Date.parse(V1.updatedAt))

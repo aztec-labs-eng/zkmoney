@@ -220,6 +220,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       const operations: Array<{ target: string; payoutToken: string; calldata: string }> = []
       operations.push(
         await migration.emitExitL1Operation({
+          sourcePoolAbi: "legacy-floors",
           l1Recipient: EthAddress.fromString(EXIT_RECIPIENT_ADDRESS),
           notes: accountNotes.notes,
           exitSubsidyManager: EXIT_SUBSIDY_MANAGER,
@@ -242,10 +243,12 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
       let totalExited = amount
       const paylinks: any[] = handoff.paylinks ?? []
       if (paylinks.length > 0) {
-        const { derivePaylinkKeys, registerPaylinkContractWithKeys } =
-          (await import("../sdk/dist/services/paylink/paylinkKeys.js")) as any
-        const { makePaylinkSpendMetadataResolver } =
-          (await import("../sdk/dist/services/paylink/paylinkSpendMetadata.js")) as any
+        const { derivePaylinkKeys, registerPaylinkContractWithKeys } = (await import(
+          "../sdk/dist/services/paylink/paylinkKeys.js"
+        )) as any
+        const { makePaylinkSpendMetadataResolver } = (await import(
+          "../sdk/dist/services/paylink/paylinkSpendMetadata.js"
+        )) as any
 
         const tokenService = await TokenService.create(wallet, account, undefined, teeSigner)
         const paylinkService: any = new PaylinkService(
@@ -297,6 +300,7 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
           totalExited += escrowExit.amount
           operations.push(
             await migration.emitExitL1Operation({
+              sourcePoolAbi: "legacy-floors",
               l1Recipient,
               notes: escrowNotes,
               exitSubsidyManager: EXIT_SUBSIDY_MANAGER,

@@ -15,9 +15,9 @@ vi.mock("@oxide/oxide-client/archive_ref.js", () => ({
   resolveArchive: vi.fn(),
 }))
 
-vi.mock("@oxide/oxide-lib/hash.js", () => ({
-  computeClaimMessageHash: vi.fn(() => ({ toString: () => "0xmsghash" })),
-  computeClaimMessageNullifier: vi.fn(async () => ({ toString: () => "0xclaimnull" })),
+vi.mock("@oxide/oxide-lib/deposit_message_hashing.js", () => ({
+  computeDepositMessageHash: vi.fn(() => ({ toString: () => "0xmsghash" })),
+  computeSiloedDepositMessageNullifier: vi.fn(async () => ({ toString: () => "0xclaimnull" })),
 }))
 
 import { Fr } from "@aztec/aztec.js/fields"
@@ -29,7 +29,7 @@ import { DepositExitError } from "../../src/services/DepositExitError.js"
 
 const FAKE_ARCHIVE = {
   root: new Fr(42n),
-  checkpointEndBlock: { hash: async () => "0xanchor" },
+  checkpointEndBlockHeader: { hash: async () => "0xanchor" },
 } as any
 
 function makeService() {
@@ -65,10 +65,11 @@ function fallbackArgs() {
   return {
     l1Recipient: { toString: () => "0xrecipient" } as any,
     amount: 500n,
-    messageSecret: new Fr(1n),
+    sharedSecretSalt: new Fr(1n),
     l2Recipient: { toString: () => "0xl2recipient" } as any,
     l2RecipientAddressPreimage: { fake: "preimage" } as any,
     l2RecipientMasterFallbackSecretKey: { fake: "tsk" } as any,
+    l2RecipientMasterNullifierHidingKey: { fake: "nhk" } as any,
     messageKey: new Fr(2n),
     messageLeafIndex: 9n,
     inboxSiblingPath: [new Fr(7n)],

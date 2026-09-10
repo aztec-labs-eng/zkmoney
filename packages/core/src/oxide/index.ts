@@ -260,6 +260,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     pool: optionalString(entry.pool),
     depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
     registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
+    updateMetadataSIPAImplementation: optionalString(entry.updateMetadataSIPAImplementation),
     subsidyManager: optionalString(entry.depositSubsidyManager),
     withdrawalSubsidyManager: optionalString(entry.withdrawalSubsidyManager),
     l2SipaBroadcaster: optionalString(entry.l2SipaBroadcaster),
