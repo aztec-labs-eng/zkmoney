@@ -374,7 +374,10 @@ function offerServicePayment(id: string, verdict: MessageVerdict): void {
           ...(verdict.reference ? { reference: verdict.reference } : {}),
           ...(verdict.iban ? { iban: verdict.iban } : {}),
           ...(verdict.ukAccount ? { ukAccount: verdict.ukAccount } : {}),
-          ...(verdict.accountName ? { accountName: verdict.accountName } : {}),
+          // The block names its holder, or the payee over it is the holder: that is why it wins.
+          ...(verdict.accountName ?? verdict.payee?.name
+            ? { accountName: verdict.accountName ?? verdict.payee!.name }
+            : {}),
           ...(verdict.payee?.address ? { address: verdict.payee.address } : {}),
         },
       })
