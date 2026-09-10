@@ -171,11 +171,12 @@ pub struct RangeClaim {
     pub byte_len: u32,
     /// SHA-256 midstate before this range's bytes.
     pub sha_state_in: [u32; 8],
-    /// SHA-256 midstate after them. Zeroed when `is_final`, where the digest replaces it.
+    /// SHA-256 midstate after them. Zeroed when `KIND_FINAL`, where the digest replaces it.
     pub sha_state_out: [u32; 8],
-    /// This range ends at the body's last byte, so its SHA was finalised rather than chained.
-    pub is_final: bool,
-    /// The finished body digest, 16 bytes big-endian per field. Zeroed unless `is_final`.
+    /// Which leaf circuit made this claim, or for a join, which one made its rightmost leaf.
+    /// `KIND_FINAL` is also what says the range ends at the body's last byte.
+    pub kind: u32,
+    /// The finished body digest, 16 bytes big-endian per field. Zeroed unless `KIND_FINAL`.
     pub body_digest: [Field; 2],
     /// `H(body[start_offset .. start_offset + HALO_FWD))`. What a left neighbour must have read as
     /// its forward halo.
@@ -231,7 +232,7 @@ pub fn serialize(c: RangeClaim) -> [Field; CLAIM_FIELDS] {
         out[4 + i] = c.sha_state_in[i] as Field;
         out[12 + i] = c.sha_state_out[i] as Field;
     }
-    out[20] = c.is_final as Field;
+    out[20] = c.kind as Field;
     out[21] = c.body_digest[0];
     out[22] = c.body_digest[1];
     out[23] = c.head_commit;
@@ -279,7 +280,11 @@ pub fn deserialize(f: [Field; CLAIM_FIELDS]) -> RangeClaim {
         dest[i] = f[DEST_START + i];
     }
 
-    assert(f[20] * (f[20] - 1) == 0, "is_final is not a bool");
+    // A kind outside the range names no key, so it is refused at the door rather than defaulted to
+    // one. `f[20] as u32` alone would truncate a wide field into a valid kind.
+    let kind = f[20] as u32;
+    assert(kind as Field == f[20], "leaf kind is not a u32");
+    assert(kind < LEAF_KINDS, "leaf kind names no leaf circuit");
 
     RangeClaim {
         first_index: f[0] as u32,
@@ -288,7 +293,7 @@ pub fn deserialize(f: [Field; CLAIM_FIELDS]) -> RangeClaim {
         byte_len: f[3] as u32,
         sha_state_in,
         sha_state_out,
-        is_final: f[20] != 0,
+        kind,
         body_digest: [f[21], f[22]],
         head_commit: f[23],
         fwd_halo_commit: f[24],
@@ -334,7 +339,7 @@ pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
     assert(right.start_offset == left.start_offset + left.byte_len, "ranges are not adjacent");
 
     // Only the last chunk of the body finalises its hash, so it can only ever be the right side.
-    assert(!left.is_final, "a left range cannot be the final one");
+    assert(left.kind != KIND_FINAL, "a left range cannot be the final one");
     assert(left.sha_state_out == right.sha_state_in, "sha state does not chain");
 
     assert(
@@ -360,7 +365,7 @@ pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
         byte_len: left.byte_len + right.byte_len,
         sha_state_in: left.sha_state_in,
         sha_state_out: right.sha_state_out,
-        is_final: right.is_final,
+        kind: right.kind,
         body_digest: right.body_digest,
         // The joined range starts where left starts and ends where right ends, so the head and
         // tail windows are the outer ones'. Each leaf computed its own over a window that already
@@ -439,7 +444,7 @@ pub fn assert_root_shape(claim: RangeClaim) -> u32 {
     assert(claim.byte_len != 0, "the body covers no byte");
 
     assert(claim.sha_state_in == SHA256_IV, "the hash does not start at the SHA-256 IV");
-    assert(claim.is_final, "the leaves do not reach the end of the body");
+    assert(claim.kind == KIND_FINAL, "the leaves do not reach the end of the body");
 
     assert(
         claim.back_halo_commit == boundary::zero_back_halo(),

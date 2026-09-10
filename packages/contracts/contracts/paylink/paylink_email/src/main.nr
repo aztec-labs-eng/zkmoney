@@ -120,8 +120,9 @@ pub contract PaylinkEmail {
     /// whether or not it is counted, so the spare ones repeat a leaf the caller already has.
     ///
     /// What this enforces: the invoice was signed by a domain organizationally aligned with its
-    /// From address, the leaves were made by the two circuits TIER_INVOICE admits at ROLE_INVOICE
-    /// and ROLE_INVOICE_FINAL, their ranges partition the signed body and their hash chain closes
+    /// From address, the leaves were made by the three circuits TIER_INVOICE admits at ROLE_INVOICE,
+    /// ROLE_INVOICE_FINAL and ROLE_INVOICE_B64, their ranges partition the signed body and their
+    /// hash chain closes
     /// on the signature's own `bh=`, the escrow holds exactly the invoiced total in the settlement
     /// token's base units, the signature had not expired within `INVOICE_PROOF_MAX_AGE` of the L2
     /// head, and the invoice has not already funded an escrow.
@@ -170,8 +171,8 @@ pub contract PaylinkEmail {
 
         let invoice = finalize(deserialize(folded), dkim, candidates, now);
 
-        // Both keys are held to the registry, so rotating a leaf circuit is a registry write rather
-        // than a redeploy of every counterfactual escrow.
+        // Every leaf key is held to the registry, so rotating a leaf circuit is a registry write
+        // rather than a redeploy of every counterfactual escrow.
         assert_invoice_funding(
             proof_registry,
             TIER_INVOICE,
@@ -187,6 +188,13 @@ pub contract PaylinkEmail {
             TIER_INVOICE,
             ROLE_INVOICE_FINAL,
             final_leaf_vkey_hash,
+            self.context,
+        );
+        assert_tier_admits(
+            proof_registry,
+            TIER_INVOICE,
+            ROLE_INVOICE_B64,
+            base64_vkey_hash,
             self.context,
         );
         consume_invoice(proof_registry, invoice.nullifier, self.context);

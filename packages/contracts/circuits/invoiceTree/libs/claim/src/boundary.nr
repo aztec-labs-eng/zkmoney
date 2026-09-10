@@ -181,6 +181,13 @@ pub global HALO_FWD: u32 = 128;
 /// Bytes a leaf holds in total: its chunk plus both halos.
 pub global LEAF_WINDOW: u32 = HALO_BACK + super::CHUNK_BYTES + HALO_FWD;
 
+/// The same for a base64 leaf, whose chunk is wider because it sweeps nothing.
+///
+/// Both halos are the sweep leaf's, unchanged: `fold` compares a leaf's halo commitment against its
+/// neighbour's commitment over the same bytes, so the two kinds could not fold at all if either
+/// halo were a different width.
+pub global B64_LEAF_WINDOW: u32 = HALO_BACK + super::B64_CHUNK_BYTES + HALO_FWD;
+
 /// Bytes per field in a halo commitment. 31 keeps the packing injective under BN254.
 global PACK_BYTES: u32 = 31;
 
@@ -210,6 +217,57 @@ pub fn halo_commit<let N: u32>(bytes: [u8; N]) -> Field {
 
 fn poseidon_over<let N: u32>(fields: [Field; N]) -> Field {
     Poseidon2::hash(fields, N)
+}
+
+// ---------------------------------------------------------------------------------------------
+// the four commitments a leaf publishes about its edges
+// ---------------------------------------------------------------------------------------------
+//
+// Generic over the window width so both leaf kinds share one definition of each. `fold` compares
+// these across a seam and cannot tell which kind produced one, so a second copy of any of them
+// would be a way for the kinds to disagree about the same bytes.
+
+/// `H(range[0 .. HALO_FWD))` — what a left neighbour must have read as its forward halo.
+///
+/// Reaches into this range's own forward halo when the range is shorter than `HALO_FWD`. That is
+/// correct: the bytes there are still the body's.
+pub fn head_commit<let N: u32>(window: [u8; N]) -> Field {
+    let mut head: [u8; HALO_FWD] = [0; HALO_FWD];
+    for i in 0..HALO_FWD {
+        head[i] = window[HALO_BACK + i];
+    }
+    halo_commit(head)
+}
+
+/// `H` of the `HALO_BACK` bytes this range read before its own start.
+pub fn back_halo_commit<let N: u32>(window: [u8; N]) -> Field {
+    let mut halo: [u8; HALO_BACK] = [0; HALO_BACK];
+    for i in 0..HALO_BACK {
+        halo[i] = window[i];
+    }
+    halo_commit(halo)
+}
+
+/// `H` of the `HALO_FWD` bytes this range read past its own end.
+pub fn fwd_halo_commit<let N: u32>(window: [u8; N], byte_len: u32) -> Field {
+    let mut halo: [u8; HALO_FWD] = [0; HALO_FWD];
+    for i in 0..HALO_FWD {
+        halo[i] = window[HALO_BACK + byte_len + i];
+    }
+    halo_commit(halo)
+}
+
+/// `H(body[end - HALO_BACK .. end))` — what a right neighbour must have read as its back halo.
+///
+/// Reaches into this range's own back halo when the range is shorter than `HALO_BACK`, for the same
+/// reason `head_commit` reaches forward. Window index `byte_len + i` is body offset
+/// `start + byte_len - HALO_BACK + i`.
+pub fn tail_commit<let N: u32>(window: [u8; N], byte_len: u32) -> Field {
+    let mut tail: [u8; HALO_BACK] = [0; HALO_BACK];
+    for i in 0..HALO_BACK {
+        tail[i] = window[byte_len + i];
+    }
+    halo_commit(tail)
 }
 
 /// The commitment a leaf publishes when its forward halo runs off the end of the body. The root

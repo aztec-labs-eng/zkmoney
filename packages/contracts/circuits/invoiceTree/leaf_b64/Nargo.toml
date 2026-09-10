@@ -1,0 +1,9 @@
+[package]
+name = "invoice_leaf_b64"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+invoice_claim = { path = "../libs/claim" }
+invoice_leaf_lib = { path = "../libs/leaf" }

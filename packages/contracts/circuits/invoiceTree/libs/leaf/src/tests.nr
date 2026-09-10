@@ -10,6 +10,8 @@
 //! that straddles a chunk edge, the smaller figure a truncated tail would manufacture, and the
 //! label that sits in the previous chunk.
 
+mod base64;
+
 use super::sweep::{MAX_CHUNK_PROBES, sweep_chunk};
 use invoice_claim::{
     boundary::{HALO_BACK, LEAF_WINDOW},
