@@ -132,7 +132,7 @@
 //!
 //!     A-Z   a-z   0-9   +   /   CR   LF
 //!
-//! and then publishes no candidate, `DEST_NONE`, and its inbound candidate chain unchanged. Because
+//! and then publishes an empty candidate set, `DEST_NONE`, and every carried value unmoved. Because
 //! the alphabet is proven rather than witnessed, a prover cannot present a text region as one of
 //! these: text carries the bytes the argument turns on. Which region is base64 is therefore as free
 //! a choice as where a boundary goes, and for the same reason.
