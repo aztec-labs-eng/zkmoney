@@ -9,6 +9,27 @@ export type { PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.j
 export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
+export {
+  MAX_ROLES,
+  MAX_VKEYS_PER_ROLE,
+  ROLE_IDENTITY,
+  ROLE_INVOICE,
+  ROLE_INVOICE_B64,
+  ROLE_INVOICE_FINAL,
+  ROLE_INVOICE_INFLATE,
+  ROLE_INVOICE_OBJECTS,
+  ROLE_INVOICE_PAGE,
+  ROLE_PAYOUT,
+  TIER_BEARER,
+  TIER_EMAIL,
+  TIER_INVOICE,
+  tierVkeyArgs,
+  type TierRoleKeys,
+} from "./proofTiers.js"
+export {
+  ProofRegistryUnresolvedError,
+  resolveProofRegistryAddress,
+} from "./proofRegistryAddress.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
 export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 export {
