@@ -133,12 +133,12 @@ export const useAsset = (options?: UseAssetOptions) => {
           .filter((asset) => asset.balance > 0)
           .sort((a, b) => a.symbol.localeCompare(b.symbol)),
       )
-      if (live) setLiveAssetsLoaded(true)
+      setLiveAssetsLoaded(live)
     })()
     return () => {
       cancelled = true
     }
-  }, [balancesHydrated, cachedBalances, currentNetwork, tokenRowsVersion])
+  }, [balancesHydrated, cachedBalances, currentNetwork, obsidionAccount, tokenRowsVersion])
 
   // Initialize services and persist the wallet token's row
   useEffect(() => {

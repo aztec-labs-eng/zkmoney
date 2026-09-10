@@ -46,6 +46,7 @@ const {
     },
     mockAccountState: { obsidionAccount: undefined as any },
     mockStorageState: {
+      completeAddress: "0xcomplete",
       tokens: [] as any[],
       /** Seeded rows read as cache-hydrated (no `updatedAt`); `updateBalance` writes stamp one. */
       balances: {} as Record<string, bigint>,
@@ -143,7 +144,9 @@ vi.mock("src/core", async () => {
       get: () => ({ list: vi.fn(() => []), onListChanged: vi.fn(() => () => {}) }),
     },
     AccountStorage: {
-      get: () => ({ getAccount: vi.fn(async () => ({ completeAddress: "0xcomplete" })) }),
+      get: () => ({
+        getAccount: vi.fn(async () => ({ completeAddress: mockStorageState.completeAddress })),
+      }),
     },
     globalEventEmitter: {
       onTransactionsUpdated: vi.fn(),
@@ -217,6 +220,7 @@ describe("useAsset background-connect", () => {
     mockAztecState.obsidionWallet = mockObsidionWallet
     mockAztecState.currentNetwork = { type: "sandbox" }
     mockAccountState.obsidionAccount = mockObsidionAccount
+    mockStorageState.completeAddress = "0xcomplete"
     mockStorageState.tokens = []
     mockStorageState.balances = {}
     mockStorageState.liveKeys.clear()
@@ -478,6 +482,41 @@ describe("useAsset background-connect", () => {
     expect(result.current.liveAssetsLoaded).toBe(false)
     unmount()
   })
+
+  it.each(["empty", "cached", "live"])(
+    "projects the new account's %s balance on an account-only switch",
+    async (balanceState) => {
+      mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
+      mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
+      mockStorageState.liveKeys.add("sandbox:0xcomplete:0xtok")
+      if (balanceState !== "empty") {
+        mockStorageState.balances["sandbox:0xother-account:0xtok"] = 999n
+      }
+      if (balanceState === "live") {
+        mockStorageState.liveKeys.add("sandbox:0xother-account:0xtok")
+      }
+
+      const { result, rerender, unmount } = renderHook()
+      await waitFor(() => expect(result.current.tokenService).toBeTruthy())
+      await waitFor(() => expect(result.current.assets?.[0]?.balance).toBe(123.45))
+      await waitFor(() => expect(result.current.liveAssetsLoaded).toBe(true))
+
+      // Keep the network and balance records unchanged: only the active account changes.
+      mockStorageState.completeAddress = "0xother-account"
+      mockAccountState.obsidionAccount = {
+        getAddress: () => ({ toString: () => "0xother-account" }),
+        getCompleteAddress: () => ({ toString: () => "0xother-account" }),
+      }
+      rerender()
+
+      await waitFor(() => {
+        if (balanceState === "empty") expect(result.current.assets).toBeNull()
+        else expect(result.current.assets?.[0]?.balance).toBe(9.99)
+        expect(result.current.liveAssetsLoaded).toBe(balanceState === "live")
+      })
+      unmount()
+    },
+  )
 
   it("ignores cached balances from another network or account scope", async () => {
     mockAztecState.obsidionWallet = null
