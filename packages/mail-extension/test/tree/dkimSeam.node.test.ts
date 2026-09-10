@@ -1,0 +1,222 @@
+/**
+ * The flat DKIM witness, run through the circuit that decodes it.
+ *
+ * The claim under test is that `dkimWitnessFields` builds something
+ * `invoice_escrow::dkim_seam::verify_dkim` accepts. Nothing about that is checkable in TypeScript:
+ * the circuit re-hashes the header and verifies RSA-2048 over it, and every pointer in the witness
+ * indexes into those same bytes, so a wrong offset fails inside the proof rather than here. Running
+ * the circuit is the only test that means anything.
+ *
+ * Execution, not proving. The witness solver runs every assertion; the proof after it adds nothing
+ * this file is asking about and costs minutes. The harness circuit is not shipped, so it is not in
+ * `circuitSource.ts` and not archived:
+ *
+ *     cd packages/contracts/circuits/invoiceTree/dkim_seam && nargo compile
+ */
+
+import { existsSync, readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { beforeAll, describe, expect, it } from "vitest"
+
+import { Noir } from "@aztec/noir-noir_js"
+import {
+  binaryToBytes,
+  canonicalizeBody,
+  canonicalizeHeaderField,
+  decodeBase64,
+  encodeBase64,
+  stripSignatureValue,
+  verifyMessage,
+  webCrypto,
+} from "@obsidion/mail-core"
+import type { KeyLookup } from "@obsidion/mail-core"
+
+import {
+  BODY_HASH_INDEX_AT,
+  DKIM_WITNESS_FIELDS,
+  dkimPointers,
+  dkimWitnessFields,
+  EXPIRY_AT,
+  HEADER_LEN_AT,
+  SDID_AT,
+} from "../../src/prove/tree/dkim"
+
+const ARTIFACT = fileURLToPath(
+  new URL(
+    "../../../contracts/circuits/invoiceTree/dkim_seam/target/invoice_dkim_seam.json",
+    import.meta.url,
+  ),
+)
+
+/** Seconds. After the fixture's `t=` and before any `x=` it carries. */
+const NOW = 1780000000
+
+let keyPair: CryptoKeyPair
+let spki: Uint8Array
+
+beforeAll(async () => {
+  keyPair = (await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair
+  spki = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey))
+})
+
+interface Fixture {
+  from?: string
+  domain?: string
+  body?: string
+  extraTags?: string
+}
+
+/** A message this repo signed itself, so the preimage under test is one a real RSA check passed. */
+async function signedMessage(fixture: Fixture = {}): Promise<{ raw: Uint8Array; bodyHash: string }> {
+  const from = `From: ${fixture.from ?? "Telcom Billing <billing@telcom.example>"}`
+  const headers = [
+    from,
+    "To: accounts@buyer.example",
+    "Subject: March statement",
+    "Date: Tue, 07 Apr 2026 09:14:22 +0000",
+  ]
+  const body = fixture.body ?? "Total amount due 1,240.00\r\n"
+  const names = ["from", "to", "subject", "date"]
+  const bodyHash = encodeBase64(
+    await webCrypto.sha256(binaryToBytes(canonicalizeBody(body, "relaxed"))),
+  )
+
+  const unsigned =
+    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=${fixture.domain ?? "telcom.example"};` +
+    ` s=s2026; t=1775553262; h=${names.join(":")}; ${fixture.extraTags ?? ""}bh=${bodyHash}; b=`
+
+  let block = ""
+  for (const name of names) {
+    const picked = headers.find((h) => h.toLowerCase().startsWith(`${name}:`))!
+    block += canonicalizeHeaderField(picked, "relaxed") + "\r\n"
+  }
+  const signedData = binaryToBytes(
+    block + canonicalizeHeaderField(stripSignatureValue(unsigned), "relaxed"),
+  )
+  const signature = new Uint8Array(
+    await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keyPair.privateKey, signedData),
+  )
+  return {
+    raw: binaryToBytes(
+      [unsigned + encodeBase64(signature), ...headers].join("\r\n") + "\r\n\r\n" + body,
+    ),
+    bodyHash,
+  }
+}
+
+const keyFound = (): KeyLookup => async () => ({
+  status: "found",
+  records: [
+    {
+      keyType: "rsa",
+      publicKey: spki,
+      hashAlgorithms: null,
+      serviceTypes: null,
+      testingMode: false,
+    },
+  ],
+  dnssecValidated: true,
+})
+
+async function witnessFor(fixture: Fixture = {}) {
+  const { raw, bodyHash } = await signedMessage(fixture)
+  const verification = await verifyMessage(raw, { now: NOW * 1000, lookupKey: keyFound() })
+  expect(verification.outcome).toBe("verified-and-aligned")
+  expect(verification.preimage).not.toBeNull()
+  return { verification, bodyHash }
+}
+
+describe("the flat DKIM witness", () => {
+  it("carries the bytes the signature was made over", async () => {
+    const { verification } = await witnessFor()
+    const header = verification.preimage!.header
+    // The signature's own field is appended last, which is what the circuit pins it to.
+    expect(header.startsWith("from:")).toBe(true)
+    expect(header.slice(header.lastIndexOf("dkim-signature:"))).toMatch(/ b=$/)
+
+    const fields = await dkimWitnessFields(verification.preimage!)
+    expect(fields).toHaveLength(DKIM_WITNESS_FIELDS)
+    expect(BigInt(fields[HEADER_LEN_AT]!)).toBe(BigInt(header.length))
+    expect(BigInt(fields[EXPIRY_AT]!)).toBe(0n)
+  })
+
+  it("points at the signing domain and the body hash inside the header", async () => {
+    const { verification, bodyHash } = await witnessFor()
+    const header = verification.preimage!.header
+    const pointers = dkimPointers(header)
+
+    expect(header.slice(pointers.sdid.index, pointers.sdid.index + pointers.sdid.length)).toBe(
+      "telcom.example",
+    )
+    expect(
+      header.slice(
+        pointers.fromDomain.index,
+        pointers.fromDomain.index + pointers.fromDomain.length,
+      ),
+    ).toBe("telcom.example")
+    expect(header.slice(pointers.bodyHashIndex, pointers.bodyHashIndex + 44)).toBe(bodyHash)
+
+    const fields = await dkimWitnessFields(verification.preimage!)
+    expect(BigInt(fields[SDID_AT]!)).toBe(BigInt(pointers.sdid.index))
+    expect(BigInt(fields[BODY_HASH_INDEX_AT]!)).toBe(BigInt(pointers.bodyHashIndex))
+  })
+})
+
+describe("invoice_escrow::dkim_seam over it", () => {
+  const noir = () => {
+    if (!existsSync(ARTIFACT)) {
+      throw new Error(`compile the harness first: (cd ${ARTIFACT.replace(/\/target\/.*/, "")} && nargo compile)`)
+    }
+    return new Noir(JSON.parse(readFileSync(ARTIFACT, "utf8")))
+  }
+
+  it(
+    "verifies the signature and reads bh= back out of the header",
+    async () => {
+      const { verification, bodyHash } = await witnessFor()
+      const dkim = await dkimWitnessFields(verification.preimage!)
+
+      const { returnValue } = await noir().execute({ dkim, now: NOW } as never)
+      const out = (returnValue as string[]).map((f) => BigInt(f))
+
+      // The circuit decoded `bh=` out of the header it verified RSA over, so this equality is the
+      // signature attesting the digest, not a base64 round trip.
+      expect(out.slice(0, 32).map(Number)).toEqual([...decodeBase64(bodyHash)!])
+      // A nullifier and both identity hashes are non-trivial, so the Poseidon2 half ran.
+      expect(out.slice(32).every((f) => f !== 0n)).toBe(true)
+    },
+    120_000,
+  )
+
+  it(
+    "refuses a header with a byte moved in it",
+    async () => {
+      const { verification } = await witnessFor()
+      const dkim = await dkimWitnessFields(verification.preimage!)
+      // One bit of the first packed field, which is a byte of the From field the RSA covers.
+      dkim[0] = `0x${(BigInt(dkim[0]!) ^ 1n).toString(16).padStart(64, "0")}`
+      await expect(noir().execute({ dkim, now: NOW } as never)).rejects.toThrow()
+    },
+    120_000,
+  )
+
+  it(
+    "refuses a signing domain pointer that does not point at d=",
+    async () => {
+      const { verification } = await witnessFor()
+      const dkim = await dkimWitnessFields(verification.preimage!)
+      dkim[SDID_AT] = `0x${(BigInt(dkim[SDID_AT]!) + 1n).toString(16).padStart(64, "0")}`
+      await expect(noir().execute({ dkim, now: NOW } as never)).rejects.toThrow()
+    },
+    120_000,
+  )
+})

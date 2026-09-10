@@ -52,12 +52,20 @@ use refscan::{REF_STATE_FIELDS, REF_STATE_START};
 /// projected: 13,066 gates under the wall is not margin, so it is refused. 5,120 makes the same body
 /// nine leaves and keeps 114,416.
 ///
-/// THIS WIDTH AND CLASSIFY-PARITY DO NOT BOTH FIT. Bringing the sweep level with `mail-core`'s
-/// classifier is costed at 90,858 gates on the final leaf, which would leave 23,558 here — thinner
-/// than anything else here runs on. Whichever lands second owns the arithmetic, and it is 197.95
-/// gates a chunk byte: paying parity out of the chunk means about 4,672 bytes, which is ten leaves
-/// for the same body rather than nine, and 4,096 would leave 226,258. Nothing here is broken by
-/// parity landing — 1,776,442 still proves — but the margin stops being one.
+/// CLASSIFY-PARITY DOES NOT FIT, AT THIS WIDTH OR ANY OTHER. Porting `mail-core`'s 61-label table
+/// into `features.nr` was estimated at 90,858 gates and MEASURED at 361,516, on both leaves alike:
+/// the final leaf goes to 2,047,181, which is 246,463 OVER the 1.8M wall rather than under it.
+///
+/// The chunk cannot pay for it. Label extraction scales with `MAX_CHUNK_CANDIDATES`, not with
+/// `CHUNK_BYTES`, so narrowing the chunk buys only its own 197.95 gates a byte — 3,840 bytes would
+/// land at about 1,794,000, six thousand under the wall, which is not a margin. Nor does the window
+/// narrowing help: `LABEL_SPAN` falls from 140 to 136 because the longest reference label is 16
+/// bytes rather than 20, but the scan compares at `LABEL_GAP + 1` positions either way, so the
+/// dominant term does not move.
+///
+/// What costs is the fan-out: one Field equality per label per position per candidate, 121 x 61 x 16
+/// against 121 x 16 x 16, and a Field equality is about 4.3 gates rather than the 1 the estimate
+/// assumed. Landing parity means restructuring that comparison, not finding the gates elsewhere.
 ///
 /// A multiple of 64 because `partial_sha256_var_interstitial` compresses whole blocks and refuses a
 /// length that is not a run of them.

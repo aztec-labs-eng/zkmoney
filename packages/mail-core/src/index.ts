@@ -72,6 +72,10 @@ export {
   reference,
   REPEATS_CAP,
   documentCurrency,
+  LABELS,
+  LABEL_GAP,
+  LABEL_WINDOW,
+  EMPH_WINDOW,
   score,
   WEIGHTS,
 } from "./classify"
@@ -94,6 +98,7 @@ export type {
   DkimSummaryOutcome,
   DkimVerification,
   SenderVerification,
+  SignedPreimage,
 } from "./types"
 
 export { completePayout, formatIban, parseIban, payoutInBody } from "./payout"

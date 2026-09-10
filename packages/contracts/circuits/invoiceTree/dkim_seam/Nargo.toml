@@ -1,0 +1,8 @@
+[package]
+name = "invoice_dkim_seam"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+invoice_escrow = { path = "../libs/escrow" }

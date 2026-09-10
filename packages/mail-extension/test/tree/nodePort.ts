@@ -19,15 +19,18 @@ import type {
   VerificationKey,
 } from "../../src/prove/tree/port"
 
-/** Overridable so a run can pin a snapshot while another lane recompiles the leaves underneath it. */
-export const TREE_DIR =
+/**
+ * The circuits root, which is what `readCircuit` takes: each entry names its own directory under it.
+ * Overridable so a run can pin a snapshot while another lane recompiles the leaves underneath it.
+ */
+export const CIRCUITS_DIR =
   process.env.INVOICE_TREE_DIR ??
-  fileURLToPath(new URL("../../../contracts/circuits/invoiceTree/", import.meta.url))
+  fileURLToPath(new URL("../../../contracts/circuits/", import.meta.url))
 
 /** The same two places the build reads, in the same order, so both prove the same circuit. */
 export function readArtifact(circuit: CircuitId) {
-  const found = readCircuit(TREE_DIR, circuit)
-  if (!found) throw new Error(`${circuit} is neither compiled nor committed under ${TREE_DIR}`)
+  const found = readCircuit(CIRCUITS_DIR, circuit)
+  if (!found) throw new Error(`${circuit} is neither compiled nor committed under ${CIRCUITS_DIR}`)
   return JSON.parse(found.json.toString("utf8"))
 }
 

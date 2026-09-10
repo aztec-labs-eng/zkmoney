@@ -77,6 +77,19 @@ A leaf is 1,622,188 gates against a working ceiling near 1.8M — the wasm32 add
 
 **Wider chunks.** `partial_sha256_var_interstitial` costs 72.8 gates a byte, so doubling `CHUNK_BYTES` adds ~373,000 gates to hash the extra bytes before a single one is scanned — more than the headroom. `boundary.nr`'s own table has the compiled numbers: 4,096 bytes of chunk with 32 KiB of halo is already 2,026,571, over the wall on halo alone, and a 32 KiB chunk is 7,656,735, four times it.
 
+**The classifier's own vocabulary.** `features.nr` carries 16 labels and `@obsidion/mail-core` carries 61, so the escrow scores an invoice under a table that is not the one the payer was shown. Porting the reference table in was estimated at 90,858 gates and measured at **361,516** — the final leaf goes to 2,047,181, which is 246,463 over the wall:
+
+| | interior leaf | final leaf |
+| --- | --- | --- |
+| 16 labels | 1,622,259 | 1,685,665 |
+| 61 labels | 1,983,775 | 2,047,181 |
+
+Both leaves move by the same 361,516, because the cost is entirely the shared `features::local`. Two things the estimate got wrong. The window does NOT narrow usefully: `LABEL_SPAN` falls from 140 to 136, because the longest reference label is 16 bytes against the current table's 20, but the scan compares at `LABEL_GAP + 1` = 121 positions either way and that is the term that matters — the narrowing is worth about 10,000 gates on the rolling pack. And a Field equality costs about 4.3 gates, not 1: the comparison count goes 121 x 16 to 121 x 61 per candidate over 16 candidates, +87,120 equalities, which at 4.3 is the whole gap.
+
+Narrowing the chunk does not pay for it either, because label extraction is bounded by `MAX_CHUNK_CANDIDATES` rather than by `CHUNK_BYTES`: recovering 246,463 gates at 197.95 a byte means about 3,840 bytes of chunk, landing near 1,794,000 — six thousand under the wall, which is not a margin. **So the leaf keeps its 16 labels, the extension mirrors that table rather than the reference, and closing the gap means restructuring the per-position fan-out** — comparing once per distinct label length instead of once per label, or bucketing the table — not finding 361,516 gates somewhere else.
+
+One thing the port would also cost outright: `"grand total"` is in the leaf's table and not in the reference's, so a body naming a grand total would fall back to the bare `"total"`.
+
 ## The changes that are open
 
 ### 1. Ship the verification keys — removes the setup

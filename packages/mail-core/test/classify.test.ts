@@ -81,8 +81,14 @@ const byteLength = ([label]: readonly [string, number]): number =>
  *   - `zkEmail/src/classify.nr` — the monolith's. Off the critical path; the monolith is 8.9M gates
  *     and the tree replaced it.
  *   - `invoiceTree/libs/leaf/src/features.nr` — the LEAF's, a third copy, 16 labels of its own. It
- *     is the one that decides what a claim carries, and NOTHING holds it to this reference. Closing
- *     that is the classify-parity item TOPOLOGY.md costs at 90,858 gates on the final leaf.
+ *     is the one that decides what a claim carries, and it is held to the extension's mirror of it
+ *     (`mail-extension/test/tree/leafMirror.test.ts`) rather than to this reference — the mirror is
+ *     what lets the escrow's candidate chain open at all, so the two must agree with each other
+ *     whatever they say about this file.
+ *
+ * Closing the gap to this reference is measured and does not fit: the port costs 361,516 gates and
+ * puts the final leaf 246,463 over the wasm32 wall. `invoice_claim`'s `CHUNK_BYTES` carries the
+ * numbers and what would have to change.
  *
  * Asserting equality here would be asserting something false. These assert the gap instead, so
  * closing it is what breaks them and drifting further breaks them sooner.
