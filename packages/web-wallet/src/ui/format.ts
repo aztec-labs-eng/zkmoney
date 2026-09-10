@@ -12,6 +12,11 @@ export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
+/** Typed amount text with a locale comma decimal separator (`0,2`) folded to the dot the wallet parses. */
+export function decimalInput(text: string): string {
+  return text.replace(",", ".")
+}
+
 /** Field message for typed amount text the wallet will not accept; nothing while the field is empty. */
 export function amountError(text: string): string | undefined {
   if (!text) return undefined
