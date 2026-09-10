@@ -52,6 +52,15 @@ function reconcile(): void {
   }
 }
 
+/**
+ * A declaration, not a `const`. `reconcile()` runs while this module is still evaluating, and
+ * `mount` reads this binding before its first `await`, so an arrow assigned below `mount` is in the
+ * temporal dead zone for the first message already on screen at `document_end`.
+ */
+function verify(id: string): Promise<MessageVerdict> {
+  return request({ type: "VERIFY_MESSAGE", id })
+}
+
 async function mount(site: MessageSite): Promise<void> {
   const anchor = anchorFor(site)
   if (!anchor) return
@@ -59,7 +68,7 @@ async function mount(site: MessageSite): Promise<void> {
   const card = document.createElement("div")
   card.className = CARD
   card.dataset.state = "checking"
-  card.textContent = "Checking this invoice's signature…"
+  card.textContent = "Checking the signature…"
   anchor.parent.insertBefore(card, anchor.before)
 
   try {
@@ -68,8 +77,6 @@ async function mount(site: MessageSite): Promise<void> {
     fail(card, error instanceof Error ? error.message : String(error))
   }
 }
-
-const verify = (id: string): Promise<MessageVerdict> => request({ type: "VERIFY_MESSAGE", id })
 
 function fail(card: HTMLElement, detail: string): void {
   card.dataset.state = "unknown"
@@ -94,7 +101,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
       card.appendChild(
         line(
           "Your mail gateway rewrote this message",
-          "It was decoded and written out again on the way in, so the exact bytes the sender signed no longer exist and no signature can be checked against them. Nothing here suggests anyone else altered it.",
+          "It was decoded and written out again on the way in, so the bytes the sender signed no longer exist. Nothing suggests anyone else altered it.",
         ),
       )
       card.appendChild(debugDetails(verdict))
@@ -105,7 +112,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
       verdict.outcome === "hash-mismatch" && !verdict.repair
         ? `${
             said!.detail
-          } No known gateway edit reproduced the signed body, so this may also be a mail gateway this extension does not recognise.`
+          } No known gateway edit reproduced the signed body, so this may be a gateway not recognised here.`
         : said?.detail ?? verdict.reason
     card.appendChild(line(said?.title ?? "Not verified", detail))
     card.appendChild(debugDetails(verdict))
@@ -116,7 +123,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
     card.appendChild(
       line(
         `Signed by ${verdict.signingDomain ?? "another domain"}, not the sender`,
-        "That is the mail platform's signature, not this supplier's. It cannot authorise a payment.",
+        "That is the mail platform's signature, not the supplier's. It cannot authorise a payment.",
       ),
     )
     return
@@ -127,15 +134,15 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
     verdict.expiredAt
       ? line(
           `Verified: ${verdict.payeeDomain} signed this invoice`,
-          `The signature's own validity window closed on ${new Date(
+          `Its signing window closed on ${new Date(
             verdict.expiredAt,
-          ).toLocaleDateString()}. It still verifies, and an invoice is a historical fact rather than a login, so this is shown rather than refused.`,
+          ).toLocaleDateString()}. It still verifies, and an invoice is a record rather than a login, so it is shown.`,
         )
       : line(`Verified: ${verdict.payeeDomain} signed this invoice`, ""),
   )
 
   if (!verdict.amount) {
-    card.appendChild(line("No payable total found", "Nothing here can be paid automatically."))
+    card.appendChild(line("No total found", "Nothing here can be paid automatically."))
     // The signature verified, so this failure is in the read, not the message. Say what was read.
     card.appendChild(debugDetails(verdict))
     return
@@ -155,7 +162,10 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
     add(rows, "Sort code", verdict.ukAccount.sortCode)
   } else add(rows, "Pays to", "a wallet, on claim")
   if (verdict.accountName) add(rows, "Account name", verdict.accountName)
-  if (verdict.payoutSource === "pdf") add(rows, "Details from", "the attached PDF")
+  // Only when the account came from somewhere other than the figure did.
+  if (verdict.payoutSource && verdict.payoutSource !== verdict.amount.source) {
+    add(rows, "Account from", verdict.payoutSource === "pdf" ? "the attached PDF" : "the message")
+  }
   card.appendChild(rows)
 
   card.appendChild(payButton(verdict))
@@ -164,7 +174,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
   const note = document.createElement("p")
   note.className = `${CARD}-note`
   note.textContent =
-    "Read from the bytes the signature covers. The total is not proven yet, so check it against the invoice before paying."
+    "Read from the signed bytes. Not proved yet, so check the total against the invoice."
   card.appendChild(note)
 }
 
@@ -286,17 +296,16 @@ const UNSIGNED: Record<string, { state: string; title: string; detail: string }>
     state: "aged",
     title: "Too old to check",
     detail:
-      "The sender has rotated away the key that signed this, so it can never be verified again. That is ordinary for older mail and is not a sign it was altered.",
+      "The sender has rotated away the signing key, so this can never be verified again. Ordinary for older mail, and not a sign it was altered.",
   },
   "hash-mismatch": {
     state: "unsigned",
     title: "Altered after signing",
-    detail:
-      "The signature does not match these bytes. Something changed the message in transit, or it was forged.",
+    detail: "The signature does not match these bytes. Changed in transit, or forged.",
   },
   "rejected-l-tag": {
     state: "unsigned",
-    title: "Signature covers only part of the message",
+    title: "Signed in part only",
     detail: "An l= tag lets content be appended after signing, so this is refused outright.",
   },
   "unsupported-algorithm": {
@@ -307,7 +316,7 @@ const UNSIGNED: Record<string, { state: string; title: string; detail: string }>
   "dns-error": {
     state: "aged",
     title: "Could not reach the sender's key",
-    detail: "The DNS lookup failed. This is a network problem, not a fact about the message.",
+    detail: "The DNS lookup failed. A network problem, not a fact about the message.",
   },
 }
 

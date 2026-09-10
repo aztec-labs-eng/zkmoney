@@ -66,7 +66,7 @@ function Journal({
   onReload: () => void
   onClear: () => void
 }) {
-  if (entries.length === 0) return <p className="mx-empty">No messages read yet this session.</p>
+  if (entries.length === 0) return <p className="mx-empty">No invoices read yet.</p>
 
   const download = () => {
     const blob = new Blob([JSON.stringify(entries, null, 2)], { type: "application/json" })
@@ -130,8 +130,8 @@ function Proving({ jobs, entries }: { jobs: ProofJob[]; entries: JournalEntry[] 
       </h2>
       <p className="mx-section__lead">
         {running === 0
-          ? "Nothing running. These finished in this browser and nothing left it."
-          : `${running} of ${jobs.length} still running. They keep going with this popup shut.`}
+          ? "All done, in this browser. Nothing left it."
+          : `${running} of ${jobs.length} running. They finish with this shut.`}
       </p>
       <ul className="mx-proofs">
         {[...jobs].reverse().map((job) => (
@@ -180,11 +180,10 @@ function Status() {
   return (
     <div className="mx-digest">
       <header className="mx-header">
-        <h1 className="mx-header__title">Invoices by zk.money</h1>
+        <p className="mx-header__brand">zk.money</p>
+        <h1 className="mx-header__title">Invoices</h1>
         <p className="mx-header__sub">
-          Open an invoice in Gmail. This checks the sender's signature and puts a Pay button on the
-          message. Proving it starts there and then, and takes minutes, so the proof is usually
-          ready before you are.
+          Open an invoice in Gmail. The card checks the signature and starts the proof.
         </p>
       </header>
 
@@ -200,18 +199,22 @@ function Status() {
         {status?.ready && (
           <p className="mx-line mx-line--ok">
             Reading {status.messages === 1 ? "1 message" : `${status.messages} messages`} in the
-            open tab. No mailbox scan, and no OAuth: it borrows the session of the Gmail tab you
-            already have open.
+            open tab. No scan, no OAuth.
           </p>
         )}
 
         <Proving jobs={jobs} entries={entries} />
 
-        <Journal
-          entries={entries}
-          onReload={loadJournal}
-          onClear={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
-        />
+        <section className="mx-section" aria-labelledby="read">
+          <h2 className="mx-section__title" id="read">
+            Read this session
+          </h2>
+          <Journal
+            entries={entries}
+            onReload={loadJournal}
+            onClear={() => void request({ type: "SESSION_LOG_CLEAR" }).then(() => setEntries([]))}
+          />
+        </section>
       </div>
     </div>
   )
