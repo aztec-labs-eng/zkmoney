@@ -24,7 +24,6 @@ import { readFileSync } from "node:fs"
 import { createDueSink, SIGNATURE_HEADER, type DueSink } from "../../../backend/due-sink/sink.ts"
 import type { PayoutDestination } from "../../src/pay/bridgeWebhook"
 import { signStandInDelivery } from "../../src/pay/standInDelivery"
-import { INVOICE } from "./invoice.ts"
 
 /** Something outside this repo is missing, so the step reports SKIP rather than failing the run. */
 export class BridgeUnavailable extends Error {
@@ -62,7 +61,10 @@ function readPem(value: string): string {
   }
 }
 
-export async function openBridgeLeg(destination: PayoutDestination): Promise<BridgeLeg> {
+export async function openBridgeLeg(
+  destination: PayoutDestination,
+  amount: { value: string; currency: string },
+): Promise<BridgeLeg> {
   const sinkUrl = env("E2E_BRIDGE_SINK_URL")
   const transferId = env("E2E_BRIDGE_TRANSFER_ID")
   const intentId = env("E2E_BRIDGE_INTENT_ID")
@@ -75,7 +77,7 @@ export async function openBridgeLeg(destination: PayoutDestination): Promise<Bri
         " E2E_BRIDGE_INTENT_ID and E2E_BRIDGE_KEY_PEM",
     )
   }
-  return standIn(destination)
+  return standIn(destination, amount)
 }
 
 async function live(
@@ -101,13 +103,16 @@ async function live(
   }
 }
 
-async function standIn(destination: PayoutDestination): Promise<BridgeLeg> {
+async function standIn(
+  destination: PayoutDestination,
+  amount: { value: string; currency: string },
+): Promise<BridgeLeg> {
   const intentId = `e2e-${Date.now().toString(36)}`
   const delivery = await signStandInDelivery({
     intentId,
     destination,
-    amount: INVOICE.total,
-    currency: INVOICE.currency,
+    amount: amount.value,
+    currency: amount.currency,
   })
 
   const sink: DueSink = createDueSink()
