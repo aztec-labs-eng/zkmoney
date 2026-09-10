@@ -28,25 +28,25 @@ use crate::{CONTENT_MAX_LEN, MAX_CODES, MAX_RUNS, TEXT_MAX_LEN};
 use crate::font::{decode, find_font, FontTable, MAX_FONTS, NAME_MAX_LEN, NAME_OVERLONG};
 
 // Tokeniser modes. `M_SKIP_*` consume the second byte of a `<<` or `>>` and say where to return.
-global M_OUT: u8 = 0;
-global M_ARR: u8 = 1;
-global M_DICT: u8 = 2;
-global M_LIT: u8 = 3;
-global M_HEX: u8 = 4;
-global M_NAME: u8 = 5;
-global M_NUM: u8 = 6;
-global M_OP: u8 = 7;
-global M_IMG_ID: u8 = 8;
-global M_IMG_EI: u8 = 9;
-global M_SKIP_DICT: u8 = 10;
-global M_SKIP_OUT: u8 = 11;
+pub(crate) global M_OUT: u8 = 0;
+pub(crate) global M_ARR: u8 = 1;
+pub(crate) global M_DICT: u8 = 2;
+pub(crate) global M_LIT: u8 = 3;
+pub(crate) global M_HEX: u8 = 4;
+pub(crate) global M_NAME: u8 = 5;
+pub(crate) global M_NUM: u8 = 6;
+pub(crate) global M_OP: u8 = 7;
+pub(crate) global M_IMG_ID: u8 = 8;
+pub(crate) global M_IMG_EI: u8 = 9;
+pub(crate) global M_SKIP_DICT: u8 = 10;
+pub(crate) global M_SKIP_OUT: u8 = 11;
 
 // The last operand a run closed with, which is what decides whether a show operator has anything
 // to draw.
-global T_NONE: u8 = 0;
-global T_STR: u8 = 1;
-global T_ARR: u8 = 2;
-global T_OTHER: u8 = 3;
+pub(crate) global T_NONE: u8 = 0;
+pub(crate) global T_STR: u8 = 1;
+pub(crate) global T_ARR: u8 = 2;
+pub(crate) global T_OTHER: u8 = 3;
 
 // The one move the operand stack makes in a byte. A byte closes at most one token, so a site that
 // would shift the stack records the move and the shift runs once, after every token has been read.
@@ -64,21 +64,21 @@ pub global H_QUOTE: u8 = 2;
 
 // Operators, packed big-endian. Anything longer than `OP_MAX_LEN` packs to a value none of these
 // can take, so a long word in a content stream is an operator that does nothing.
-global OP_MAX_LEN: u32 = 4;
-global OP_TJ_LOWER: Field = 0x546a; // Tj
-global OP_TJ_UPPER: Field = 0x544a; // TJ
-global OP_TF: Field = 0x5466; // Tf
-global OP_TD_LOWER: Field = 0x5464; // Td
-global OP_TD_UPPER: Field = 0x5444; // TD
-global OP_TM: Field = 0x546d; // Tm
-global OP_TL: Field = 0x544c; // TL
-global OP_TSTAR: Field = 0x542a; // T*
-global OP_BT: Field = 0x4254; // BT
-global OP_BI: Field = 0x4249; // BI
-global OP_QUOTE: Field = 0x27; // '
-global OP_DQUOTE: Field = 0x22; // "
+pub(crate) global OP_MAX_LEN: u32 = 4;
+pub(crate) global OP_TJ_LOWER: Field = 0x546a; // Tj
+pub(crate) global OP_TJ_UPPER: Field = 0x544a; // TJ
+pub(crate) global OP_TF: Field = 0x5466; // Tf
+pub(crate) global OP_TD_LOWER: Field = 0x5464; // Td
+pub(crate) global OP_TD_UPPER: Field = 0x5444; // TD
+pub(crate) global OP_TM: Field = 0x546d; // Tm
+pub(crate) global OP_TL: Field = 0x544c; // TL
+pub(crate) global OP_TSTAR: Field = 0x542a; // T*
+pub(crate) global OP_BT: Field = 0x4254; // BT
+pub(crate) global OP_BI: Field = 0x4249; // BI
+pub(crate) global OP_QUOTE: Field = 0x27; // '
+pub(crate) global OP_DQUOTE: Field = 0x22; // "
 /// Packing a longer operator saturates here, above any `OP_MAX_LEN`-byte packing.
-global OP_OVERLONG: Field = 0x100000000;
+pub(crate) global OP_OVERLONG: Field = 0x100000000;
 
 /// Pen positions are in billionths of a text-space unit, and every number a content stream carries
 /// is read as thousandths. Those two together are why no displacement needs a division: a glyph
@@ -99,19 +99,37 @@ global PEN_MAX: i64 = 100_000_000_000_000_000;
 /// The reference's `SPACE_GAP`.
 global SPACE_GAP: i64 = 200;
 
+/// The string token being scanned, literal or hex. Shared with `figures.nr`.
+pub(crate) struct StringToken {
+    pub(crate) lit_depth: u32,
+    /// 0 outside an escape, 1 just past the backslash, 2 inside an octal run.
+    pub(crate) esc: u8,
+    pub(crate) oct: u32,
+    pub(crate) oct_n: u32,
+    pub(crate) hex_hi: u32,
+    pub(crate) hex_have: bool,
+}
+
+pub(crate) global NO_STRING: StringToken =
+    StringToken { lit_depth: 0, esc: 0, oct: 0, oct_n: 0, hex_hi: 0, hex_have: false };
+
+impl StringToken {
+    pub(crate) fn literal() -> Self {
+        StringToken { lit_depth: 1, esc: 0, oct: 0, oct_n: 0, hex_hi: 0, hex_have: false }
+    }
+
+    pub(crate) fn hex() -> Self {
+        NO_STRING
+    }
+}
+
 /// The scan's whole state. One value in, one value out, per byte.
 struct Scan {
     mode: u8,
     /// Where a literal, hex string or number returns to: `M_OUT`, `M_ARR` or `M_DICT`.
     ret: u8,
-    lit_depth: u32,
+    st: StringToken,
     dict_depth: u32,
-    /// 0 outside an escape, 1 just past the backslash, 2 inside an octal run.
-    esc: u8,
-    oct: u32,
-    oct_n: u32,
-    hex_hi: u32,
-    hex_have: bool,
     num_neg: bool,
     num_int: u64,
     num_frac: u64,
@@ -191,7 +209,7 @@ fn is_digit(c: u8) -> bool {
     (c >= 48) & (c <= 57)
 }
 
-global DIGIT: [bool; 256] = comptime { table(is_digit, false) };
+pub(crate) global DIGIT: [bool; 256] = comptime { table(is_digit, false) };
 
 fn is_alpha(c: u8) -> bool {
     ((c >= 65) & (c <= 90)) | ((c >= 97) & (c <= 122))
@@ -201,35 +219,35 @@ fn is_octal(c: u8) -> bool {
     (c >= 48) & (c <= 55)
 }
 
-global OCTAL: [bool; 256] = comptime { table(is_octal, false) };
+pub(crate) global OCTAL: [bool; 256] = comptime { table(is_octal, false) };
 
 /// JS `\s` over eight-bit characters, which is what the reference's regexes match.
 fn is_space(c: u8) -> bool {
     (c == 32) | (c == 0xa0) | ((c >= 9) & (c <= 13))
 }
 
-global SPACE: [bool; 256] = comptime { table(is_space, false) };
+pub(crate) global SPACE: [bool; 256] = comptime { table(is_space, false) };
 
 /// A byte a number token opens with and keeps.
 fn is_num_byte(c: u8) -> bool {
     is_digit(c) | (c == 45) | (c == 43) | (c == 46)
 }
 
-global NUM_BYTE: [bool; 256] = comptime { table(is_num_byte, false) };
+pub(crate) global NUM_BYTE: [bool; 256] = comptime { table(is_num_byte, false) };
 
 /// The byte an operator token opens with.
 fn is_op_start(c: u8) -> bool {
     is_alpha(c) | (c == 42) | (c == 39) | (c == 34)
 }
 
-global OP_START: [bool; 256] = comptime { table(is_op_start, false) };
+pub(crate) global OP_START: [bool; 256] = comptime { table(is_op_start, false) };
 
 /// A byte an open operator token keeps.
 fn is_op_byte(c: u8) -> bool {
     is_op_start(c) | is_digit(c)
 }
 
-global OP_BYTE: [bool; 256] = comptime { table(is_op_byte, false) };
+pub(crate) global OP_BYTE: [bool; 256] = comptime { table(is_op_byte, false) };
 
 /// `[^\s/[\]()<>{}%]`, plus the sealed zero so a name at the end of the stream closes.
 fn is_name_byte(c: u8) -> bool {
@@ -247,20 +265,20 @@ fn is_name_byte(c: u8) -> bool {
         & (c != 37)
 }
 
-global NAME_BYTE: [bool; 256] = comptime { table(is_name_byte, false) };
+pub(crate) global NAME_BYTE: [bool; 256] = comptime { table(is_name_byte, false) };
 
 /// The decimal separators a figure may be split across.
 fn is_sep(c: u8) -> bool {
     (c == 46) | (c == 44)
 }
 
-global SEP: [bool; 256] = comptime { table(is_sep, false) };
+pub(crate) global SEP: [bool; 256] = comptime { table(is_sep, false) };
 
 fn is_hex(c: u8) -> bool {
     is_digit(c) | ((c >= 65) & (c <= 70)) | ((c >= 97) & (c <= 102))
 }
 
-global HEX_OK: [bool; 256] = comptime { table(is_hex, false) };
+pub(crate) global HEX_OK: [bool; 256] = comptime { table(is_hex, false) };
 
 /// A hex digit's value, and zero for every byte that is not one.
 fn hex_digit(c: u8) -> u8 {
@@ -275,7 +293,7 @@ fn hex_digit(c: u8) -> u8 {
     }
 }
 
-global HEX_VAL: [u8; 256] = comptime { table(hex_digit, 0) };
+pub(crate) global HEX_VAL: [u8; 256] = comptime { table(hex_digit, 0) };
 
 /// The escapes the reference names. Anything else after a backslash is itself.
 fn escape_of(c: u8) -> u8 {
@@ -294,12 +312,12 @@ fn escape_of(c: u8) -> u8 {
     }
 }
 
-global ESCAPE: [u8; 256] = comptime { table(escape_of, 0) };
+pub(crate) global ESCAPE: [u8; 256] = comptime { table(escape_of, 0) };
 
 /// Whether a space between these two bytes would break a figure in half. A decimal column is
 /// right-aligned by drawing the integer part and the fraction as separate runs, and a figure with a
 /// space through it is not a figure.
-fn splits_a_figure(before: u8, after: u8) -> bool {
+pub(crate) fn splits_a_figure(before: u8, after: u8) -> bool {
     (DIGIT[before as u32] & SEP[after as u32]) | (SEP[before as u32] & DIGIT[after as u32])
 }
 
@@ -350,13 +368,8 @@ pub fn show_text(
     let mut s = Scan {
         mode: M_OUT,
         ret: M_OUT,
-        lit_depth: 0,
+        st: NO_STRING,
         dict_depth: 0,
-        esc: 0,
-        oct: 0,
-        oct_n: 0,
-        hex_hi: 0,
-        hex_have: false,
         num_neg: false,
         num_int: 0,
         num_frac: 0,
@@ -439,7 +452,7 @@ pub fn show_text(
         }
         if closing {
             if m0 == M_NAME {
-                s.last_name = name_of(s);
+                s.last_name = name_of(s.acc, s.acc_len);
                 s.last_tok = T_OTHER;
                 s = push_other(s);
                 s.mode = M_OUT;
@@ -527,14 +540,14 @@ pub fn show_text(
         let mut closes = false;
 
         if m0 == M_LIT {
-            let (ns, b, h, cl) = literal_byte(s, c, n1);
-            s = ns;
+            let (st, b, h, cl) = literal_byte(s.st, c, n1);
+            s.st = st;
             byte = b;
             have = h;
             closes = cl;
         } else if m0 == M_HEX {
-            let (ns, b, h, cl) = hex_byte(s, c);
-            s = ns;
+            let (st, b, h, cl) = hex_byte(s.st, c);
+            s.st = st;
             byte = b;
             have = h;
             closes = cl;
@@ -556,8 +569,9 @@ pub fn show_text(
         }
 
         if have & s.drawing {
-            let (ns, code, complete) = take_code(s, byte);
-            s = ns;
+            let (hi, held, code, complete) = take_code(s.font_width, s.code_hi, s.code_have, byte);
+            s.code_hi = hi;
+            s.code_have = held;
             if complete {
                 s = draw_code(s, table, w, ts, code);
             }
@@ -592,7 +606,7 @@ pub fn show_text(
 }
 
 /// Bytes of a name or operator that still change its packed value.
-fn op_cap(mode: u8) -> u32 {
+pub(crate) fn op_cap(mode: u8) -> u32 {
     if mode == M_NAME {
         NAME_MAX_LEN
     } else {
@@ -601,11 +615,11 @@ fn op_cap(mode: u8) -> u32 {
 }
 
 /// A resource name, saturated past `NAME_MAX_LEN` so an overlong one matches no font.
-fn name_of(s: Scan) -> u64 {
-    if s.acc_len <= NAME_MAX_LEN {
-        s.acc as u64
+pub(crate) fn name_of(acc: Field, acc_len: u32) -> u64 {
+    if acc_len <= NAME_MAX_LEN {
+        acc as u64
     } else {
-        NAME_OVERLONG + s.acc_len as u64
+        NAME_OVERLONG + acc_len as u64
     }
 }
 
@@ -624,18 +638,14 @@ fn push_other(mut s: Scan) -> Scan {
 fn open_literal(mut s: Scan, ret: u8) -> Scan {
     s.mode = M_LIT;
     s.ret = ret;
-    s.lit_depth = 1;
-    s.esc = 0;
-    s.oct = 0;
-    s.oct_n = 0;
+    s.st = StringToken::literal();
     s
 }
 
 fn open_hex(mut s: Scan, ret: u8) -> Scan {
     s.mode = M_HEX;
     s.ret = ret;
-    s.hex_have = false;
-    s.hex_hi = 0;
+    s.st = StringToken::hex();
     s
 }
 
@@ -675,7 +685,7 @@ fn close_run(mut s: Scan) -> Scan {
 }
 
 /// One byte of a `(...)` string, honouring escapes and nesting.
-fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool, bool) {
+pub(crate) fn literal_byte(mut s: StringToken, c: u8, n1: u8) -> (StringToken, u8, bool, bool) {
     let mut byte: u8 = 0;
     let mut have = false;
     let mut closes = false;
@@ -736,7 +746,7 @@ fn literal_byte(mut s: Scan, c: u8, n1: u8) -> (Scan, u8, bool, bool) {
 
 /// One byte of a `<...>` string. Non-hex bytes are dropped and an odd final nibble is padded, both
 /// of which is what the reference's strip-then-pair does.
-fn hex_byte(mut s: Scan, c: u8) -> (Scan, u8, bool, bool) {
+pub(crate) fn hex_byte(mut s: StringToken, c: u8) -> (StringToken, u8, bool, bool) {
     let mut byte: u8 = 0;
     let mut have = false;
     let mut closes = false;
@@ -764,22 +774,21 @@ fn hex_byte(mut s: Scan, c: u8) -> (Scan, u8, bool, bool) {
     (s, byte, have, closes)
 }
 
-/// Assemble a glyph code out of string bytes, one or two at a time.
-fn take_code(mut s: Scan, b: u8) -> (Scan, u32, bool) {
-    let wide = s.font_width == 2;
-    let complete = !wide | s.code_have;
+/// Assemble a glyph code out of string bytes, one or two at a time. Returns the high byte and
+/// whether one is held, then the code and whether it is complete.
+pub(crate) fn take_code(width: u32, code_hi: u32, code_have: bool, b: u8) -> (u32, bool, u32, bool) {
+    let wide = width == 2;
+    let complete = !wide | code_have;
     let code = if wide {
-        s.code_hi * 256 + b as u32
+        code_hi * 256 + b as u32
     } else {
         b as u32
     };
-    if wide & !s.code_have {
-        s.code_hi = b as u32;
-        s.code_have = true;
+    if wide & !code_have {
+        (b as u32, true, code, complete)
     } else {
-        s.code_have = false;
+        (code_hi, false, code, complete)
     }
-    (s, code, complete)
 }
 
 /// Draw one glyph: the separator its run opens with, its bytes, and its advance.
@@ -1021,6 +1030,6 @@ fn close_operator(mut s: Scan, table: FontTable, w: PageWitness) -> Scan {
 
 /// A two-letter word standing on its own, which is how an inline image's `ID` and `EI` are found
 /// among bytes that are image samples rather than operators.
-fn alone(prev: u8, c: u8, n1: u8, n2: u8, a: u8, b: u8) -> bool {
+pub(crate) fn alone(prev: u8, c: u8, n1: u8, n2: u8, a: u8, b: u8) -> bool {
     SPACE[prev as u32] & (c == a) & (n1 == b) & (SPACE[n2 as u32] | (n2 == 0))
 }

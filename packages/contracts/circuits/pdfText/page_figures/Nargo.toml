@@ -1,0 +1,12 @@
+[package]
+name = "pdf_text_page_figures"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+pdf_text = { path = "../libs/text" }
+invoice_claim = { path = "../../invoiceTree/libs/claim" }
+invoice_commit = { path = "../../libs/commit" }
+invoice_leaf_lib = { path = "../../invoiceTree/libs/leaf" }
+invoice_destination = { path = "../../libs/destination" }

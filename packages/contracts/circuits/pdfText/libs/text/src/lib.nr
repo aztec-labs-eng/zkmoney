@@ -4,7 +4,9 @@
 //! stream and nowhere else. `packages/mail-extension/src/invoice/pdfText.ts` reads those glyphs
 //! back and is the arbiter here: this crate agrees with its BEHAVIOUR, pinned by the cases in
 //! `tests`, and does not mirror its structure. It cannot — the reference tokenises by jumping and
-//! a circuit cannot jump, so `scan.nr` is the same grammar as a byte-wide automaton.
+//! a circuit cannot jump, so `scan.nr` is the same grammar as a byte-wide automaton. `figures.nr`
+//! is the same automaton without the pen, for the classifier, which needs figures and a labelled
+//! account rather than layout; `CONTENT_MAX_LEN` says what each costs.
 //!
 //! # Completeness, and the stream a prover would rather you did not read
 //!
@@ -47,6 +49,7 @@
 //!   - Before any `Tf` the reference decodes Latin-1 across the whole byte range; this decodes
 //!     through WinAnsi, so 0x00 to 0x1f draw nothing. Every producer writes `Tf` first.
 
+pub mod figures;
 pub mod font;
 pub mod scan;
 pub mod stream;
@@ -114,16 +117,49 @@ mod tests;
 /// cent, and unlike the rest of this crate's wins it moves the page witness, so it costs the lane
 /// that builds witnesses a field.
 ///
+/// # The scan without the pen, measured
+///
+/// `figures.nr` is the automaton above with the pen deleted: no displacement, no threshold, no
+/// range bound, no text matrix, no operand stack. A number is still tokenised but only a kern's
+/// sign and integer part are kept, and `Td`, `TD`, `TL`, `Tm`, `T*` and `BT` are operators that
+/// do nothing. What replaces the pen is one bit, `sep`, set by every operator and by a kern past
+/// `figures::KERN_SPACE`, and spent by the next glyph.
+///
+/// Measured on 2026-09-10 as `page_figures`, the leaf over a window of the stream, at
+/// `WINDOW_BYTES` 248, 496 and 744: 1,595,984, 1,888,838 and 2,181,692 gates. Exactly linear, at
+/// 1,181 gates an owned byte - under the 1,371 the ablation above predicted - over 1,303,121
+/// fixed. Of the fixed cost 89,676 is
+/// this crate's - the font table, the content chain, the four text halo commitments and the carried
+/// state - and 1,213,458 is the body leaf's two sweeps run over the drawn text: 903,212 for
+/// `sweep_chunk` and 310,246 for `invoice_destination::scan`, both sized by `CHUNK_BYTES` and
+/// `LEAF_WINDOW` at 5,120 and 5,440 whatever the drawn text's length. Under a 1.8M wall the leaf as
+/// shaped therefore owns 420 bytes; with the sweeps sized to the text it came from - about 470,000
+/// over a 992-byte window at the body leaf's own per-byte and per-slot rates - it owns about 1,000,
+/// at roughly 1,740 a byte all in.
+///
+/// What the same three lengths cost with only this crate's scan, no sweep and no destination, as
+/// `page` measures `show_text`: 195,386 at 128, 343,952 at 256 and 492,519 at 384, which is
+/// 1,161 a byte over 46,819 fixed. The 20 a byte between that and the leaf is the content chain,
+/// which absorbs a pack of 31 bytes in one Poseidon2, and the leaf's wider witness.
+///
+/// What the separator rule is worth, over the whole 263-PDF corpus with the reference patched to
+/// run without its pen: 248 of 263 documents reach the same candidate set, and 258 the same
+/// destination. The fifteen that lose figures are the pages drawn one glyph per operator - Xero's
+/// shape, and the shape of about one corpus invoice in ten - which no threshold recovers, and which
+/// `figures.nr` names as the page this scan cannot read. Every threshold from 100 to 300 gives the
+/// same 248 and 258; the corpus writes word gaps at -250 to -333 and letter spacing at 0 to -100.
+///
 /// # Chunking a page
 ///
 /// A page is many leaves either way - the corpus's three invoices are 7,763, 22,536 and 49,575
-/// content bytes - so the sweep has to chain, and what chains is `Scan` itself, published and
-/// folded the way `invoiceTree` folds a `RangeClaim`. An automaton's position is not derivable
-/// from any bounded window: no fixed number of bytes behind an offset says whether it is inside a
-/// string. That is the CARRY shape `boundary.nr` rejects for the classifier, and it is the right
-/// one here for the same reason it is the wrong one there. What it buys is the halo: two bytes
-/// forward for the lookahead and one back for the `ID`/`EI` test, against the 64 and 192 a
-/// classifier chunk reads past its own ends.
+/// content bytes - so the sweep has to chain, and what chains is the automaton's state, published
+/// and held leaf to leaf the way `invoiceTree` holds a `RangeClaim`'s SHA state. An automaton's
+/// position is not derivable from any bounded window: no fixed number of bytes behind an offset
+/// says whether it is inside a string. That is the CARRY shape `boundary.nr` rejects for the
+/// classifier, and it is the right one here for the same reason it is the wrong one there. What it
+/// buys is the halo: two bytes forward for the lookahead and one back for the `ID`/`EI` test,
+/// against the 64 and 192 a classifier chunk reads past its own ends. `figures::ScanState` is that
+/// carry, and `page_figures` is the leaf.
 pub global CONTENT_MAX_LEN: u32 = 1024;
 
 /// Text one proof may draw. A glyph draws at most `font::GLYPH_OUT_MAX` bytes and needs at least
