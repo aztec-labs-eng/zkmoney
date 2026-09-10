@@ -208,8 +208,11 @@ class Walk {
     return this.wants?.[op] ?? H_NONE
   }
 
-  /** `figures::step`. `prev` is the byte before `c`, `n1` and `n2` the two after. */
-  step(prev: number, c: number, n1: number, n2: number): void {
+  /**
+   * `figures::step`. `prev` is the byte before `c`, `n1` and `n2` the two after; `end` says the
+   * position is past the stream's last byte, a delimiter to every open token whatever `c` is.
+   */
+  step(prev: number, c: number, n1: number, n2: number, end: boolean): void {
     const s = this.c
     const m0 = s.mode
 
@@ -234,7 +237,8 @@ class Walk {
     }
     if (closing) {
       if (m0 === M_NAME) {
-        s.lastName = s.accLen <= NAME_MAX_LEN ? s.acc : NAME_OVERLONG + BigInt(s.accLen)
+        s.lastName =
+          s.accLen === 0 || s.accLen > NAME_MAX_LEN ? NAME_OVERLONG + BigInt(s.accLen) : s.acc
         s.lastTok = T_OTHER
         s.mode = M_OUT
         s.ret = M_OUT
@@ -302,16 +306,19 @@ class Walk {
 
     if (m0 === M_LIT) {
       ;[byte, have, closes] = this.literalByte(c, n1)
+      have = have && !end
+      closes = closes || end
     } else if (m0 === M_HEX) {
       ;[byte, have, closes] = this.hexByte(c)
+      have = have && !end
+      closes = closes || end
     } else if (m0 === M_IMG_ID) {
       if (alone(prev, c, n1, n2, 73, 68)) s.mode = M_IMG_EI
     } else if (m0 === M_IMG_EI) {
       if (alone(prev, c, n1, n2, 69, 73)) s.mode = M_SKIP_OUT
     }
 
-    if (closes) this.closeRun()
-
+    // Drawn before the run closes, so the padded nibble a hex string ends on is drawn too.
     if (have && s.drawing) {
       const wide = this.fontWidth === 2
       const complete = !wide || s.codeHave
@@ -324,6 +331,8 @@ class Walk {
       }
       if (complete) this.drawCode(code)
     }
+
+    if (closes) this.closeRun()
   }
 
   private openLiteral(ret: number): void {
@@ -390,7 +399,8 @@ class Walk {
         const closes = s.litDepth === 0
         return closes ? [0, false, true] : [c, true, false]
       }
-      if (c === 0) return [0, false, true]
+      // Any other byte is itself, a NUL included: a composite font's two-byte codes are written
+      // into literal strings as `(\0A\0r)`.
       return [c, true, false]
     }
     if (isOctal(c)) {
@@ -417,7 +427,6 @@ class Walk {
     if (c === 62) {
       return s.hexHave ? [(s.hexHi * 16) & 0xff, true, true] : [0, false, true]
     }
-    if (c === 0) return [0, false, true]
     if (!isHex(c)) return [0, false, false]
     if (s.hexHave) {
       s.hexHave = false
@@ -528,7 +537,10 @@ class Walk {
 const byteAt = (content: Uint8Array, i: number): number =>
   i >= 0 && i < content.length ? content[i]! : 0
 
-/** Every byte of the stream through `walk`, then the zero that seals it. */
+/**
+ * Every byte of the stream through `walk`, then the position past its end that closes what it
+ * left open. The run after the last operator has nothing to close it, so its hint is held here.
+ */
 function run(
   walk: Walk,
   content: Uint8Array,
@@ -539,10 +551,19 @@ function run(
     atCut(offset)
     const end = Math.min(offset + windowBytes, content.length)
     for (let i = offset; i < end; i++) {
-      walk.step(byteAt(content, i - 1), content[i]!, byteAt(content, i + 1), byteAt(content, i + 2))
+      walk.step(
+        byteAt(content, i - 1),
+        content[i]!,
+        byteAt(content, i + 1),
+        byteAt(content, i + 2),
+        false,
+      )
     }
   }
-  walk.step(byteAt(content, content.length - 1), 0, 0, 0)
+  walk.step(byteAt(content, content.length - 1), 0, 0, 0, true)
+  if (walk.c.hint !== H_NONE) {
+    throw new PageRefused("a run after the stream's last operator draws nothing")
+  }
 }
 
 const padded = <T extends Uint8Array | Uint32Array>(into: T, values: number[]): T => {

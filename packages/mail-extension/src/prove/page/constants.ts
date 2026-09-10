@@ -37,15 +37,16 @@ export const MAX_LEAF_LABELS = 8
 export const MAX_LEAF_RUNS = WINDOW_BYTES / 2 + 1
 export const MAX_LEAF_CODES = WINDOW_BYTES
 
-/** `font::MAX_FONTS`, `MAX_GLYPH_ROWS`, `GLYPH_OUT_MAX`. */
+/** `font::MAX_FONTS`, `MAX_GLYPH_ROWS`, `GLYPH_OUT_MAX`, `SPAN_MAX`. */
 export const MAX_FONTS = 24
-export const MAX_GLYPH_ROWS = 256
-export const GLYPH_OUT_MAX = 2
+export const MAX_GLYPH_ROWS = 512
+export const GLYPH_OUT_MAX = 3
+export const SPAN_MAX = 65535
 
-/** `font::NAME_MAX_LEN`: resource-name bytes that fix a font's identity. */
-export const NAME_MAX_LEN = 7
-/** `font::NAME_OVERLONG`: what a longer name packs to, plus its length. */
-export const NAME_OVERLONG = 0x100000000000000n
+/** `font::NAME_MAX_LEN`: resource-name bytes that fix a font's identity, packed into one field. */
+export const NAME_MAX_LEN = 31
+/** `font::NAME_OVERLONG`: what a longer or empty name packs to, plus its length. */
+export const NAME_OVERLONG = 1n << 248n
 /** `font::DEFAULT_ADV`, `ADV_MAX`, `KEY_END`, `SLOT_NONE`. */
 export const DEFAULT_ADV = 500
 export const KEY_END = 0x100000000n
