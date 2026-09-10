@@ -32,6 +32,10 @@ export interface MetadataDestination {
   portal: Address
   implementation: Address
   namePortal: Address
+  /** The portal's underlying token; the SIPA is funded and swept in it. */
+  token: Address
+  depositSubsidy: Address
+  operationExecutor: Address
 }
 
 function address(value: string | undefined, field: string): Address {
@@ -57,6 +61,9 @@ export function metadataDestination(tuple: OxideEnvTuple): MetadataDestination {
       "updateMetadataSIPAImplementation",
     ),
     namePortal: address(tuple.namePortal, "namePortal"),
+    token: address(tuple.token, "token"),
+    depositSubsidy: address(tuple.depositSubsidy, "depositSubsidy"),
+    operationExecutor: address(tuple.operationExecutor, "operationExecutor"),
   }
 }
 
