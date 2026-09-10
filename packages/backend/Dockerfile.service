@@ -3,7 +3,7 @@
 #   docker build -f packages/backend/Dockerfile.service \
 #     --build-arg SERVICE_DIR=packages/backend/<svc> --build-arg ENTRY=app.ts -t obsidion/<svc> .
 #
-# Four stages, each cached on a different cache key:
+# Six stages, each cached on a different cache key:
 #   0. `manifests` — extract lockfile + every package.json from the context.
 #                   Re-runs on any context change, but is cheap; its OUTPUT is
 #                   content-addressed, which is what the deps cache keys on.
@@ -16,9 +16,9 @@
 #                   `manifests` is checksum-keyed, so identical manifests hit
 #                   even though `manifests` itself re-ran. (A bind-mount RUN
 #                   was tried for this and keys on the WHOLE context.)
-#   3. `build`    — TypeScript compile of the @obsidion/sdk chain. Invalidates
-#                   when any source under packages/{core,contracts,sdk,
-#                   front-core,proving-progress} changes.
+#   3. `build`    — TypeScript compile of the @obsidion/sdk chain plus the two
+#                   leaves beside it. Invalidates only when one of those
+#                   packages changes, never on a service-only commit.
 #   4. `deploy`   — `pnpm deploy --prod` for this ONE service: a self-contained
 #                   tree holding only the packages it declares. MAX_BYTES caps
 #                   it so a stray dependency cannot silently refatten the image.
@@ -84,14 +84,13 @@ COPY --from=manifests /repo /repo
 RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
 
 # ── Stage 3: build ───────────────────────────────────────────────────────────
-# Compile the SDK chain (@obsidion/core → contracts → sdk → front-core →
-# proving-progress). Each service's runtime stage just COPYs the resulting
-# dist/ trees — they don't re-compile.
+# Compile @obsidion/{core, contracts, proving-progress, sdk} plus the two leaves beside that chain,
+# config-client and service-runtime. `deploy` below resolves each service against the resulting
+# dist/ trees; nothing re-compiles later.
 #
-# Inputs: node_modules from `deps` + the actual source tree from the context.
-# Invalidates when any .ts under packages/{core,contracts,sdk,front-core,
-# proving-progress} changes, OR when a package.json changes
-# (transitively through `deps`).
+# Inputs: node_modules from `deps` + those packages' sources. Invalidates when one of them or a
+# package.json changes (the latter transitively through `deps`) — a service-only commit does not
+# reach it.
 FROM ${NODE_IMAGE} AS build
 
 ENV PNPM_HOME=/pnpm
@@ -138,15 +137,11 @@ COPY --from=deps /repo/packages ./packages
 # delete existing files at paths not present in src, so node_modules persists.
 COPY --from=deps /repo/vendor ./vendor
 
-# Now the real source tree on top. node_modules layer above stays cached
-# regardless of source edits — only this COPY's hash changes.
-#
 # tsconfig.json at the workspace root is referenced via `"extends": "../../tsconfig.json"`
 # in every package tsconfig (proving-progress, sdk, contracts, …);
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches patches
-COPY packages packages
 # scripts/build-oxide-tee.mjs is exec'd by the in-container @obsidion/sdk build.
 COPY scripts scripts
 # vendor/oxide ships @oxide/* workspace packages (TS sources under
@@ -158,10 +153,20 @@ COPY scripts scripts
 # stage above survives this overlay (COPY merges, doesn't delete).
 COPY vendor vendor
 
-# Build the SDK chain. pnpm walks workspace topology to compile in the right
-# order. tsbuildinfo is captured in each dist/ so an incremental rebuild on
-# the same cache hit can short-circuit unchanged packages. node_modules is
-# fully materialized by the deps stage, so no store is needed here.
+# Only the packages the compile below reads, so a commit that touches nothing but a service
+# directory keeps the compile CACHED. None of these declare tsc project references — each is built
+# by its own script resolving the others' dist through node_modules — so the set is exactly the
+# @obsidion/sdk build chain plus the two leaves beside it.
+COPY packages/core packages/core
+COPY packages/contracts packages/contracts
+COPY packages/proving-progress packages/proving-progress
+COPY packages/sdk packages/sdk
+COPY packages/config-client packages/config-client
+COPY packages/service-runtime packages/service-runtime
+
+# tsbuildinfo is captured in each dist/ so an incremental rebuild on the same cache hit can
+# short-circuit unchanged packages. node_modules is fully materialized by the deps stage, so no
+# store is needed here.
 RUN pnpm --filter @obsidion/sdk build
 
 # The config contract is a leaf outside the SDK chain, so it needs its own build:
@@ -171,6 +176,12 @@ RUN pnpm --filter @obsidion/config-client build
 # Second leaf outside the SDK chain. Every entrypoint imports its dist before it serves, so
 # leaving it unbuilt is a boot crash, not a typecheck failure.
 RUN pnpm --filter @obsidion/service-runtime build
+
+# The service sources, last: this is the only layer a backend-only commit invalidates. Nothing under
+# packages/ outside the chain above and packages/backend is a dependency of any service image —
+# every workspace member's package.json already arrived from `deps` so pnpm can still walk the
+# workspace.
+COPY packages/backend packages/backend
 
 # ── Stage 4: deploy ──────────────────────────────────────────────────────────
 # One service's own dependency closure, resolved from the built workspace. The whole-workspace

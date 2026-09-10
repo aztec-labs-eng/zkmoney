@@ -213,21 +213,16 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # ── Stage 3: one image per runner, in parallel ──────────────────────────────
-  # Each image gets its own gantry spot runner (8 vCPU / 100 GB gp3). The
-  # registry cache is what keeps the cost flat: the deps and build stages are
-  # identical across images, and without a cross-run cache each parallel job
-  # would rebuild both from scratch.
+  # ── Stage 3: every image on one runner ──────────────────────────────────────
+  # One gantry spot runner (8 vCPU / 100 GB gp3) and one buildx instance. The images share the
+  # manifests, fetch, deps and compile stages byte for byte, so sequential builds hit the builder's
+  # local cache; the registry cache carries those same stages across runs.
   build-images:
-    name: Build ${{ matrix.service.name }}
+    name: Build images
     needs: [guard, preflight, contracts]
     runs-on: gantry-x64-8cpu
     environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        service: ${{ fromJson(needs.preflight.outputs.services) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -261,7 +256,7 @@ jobs:
       # The same script a workstation runs: it resolves the ECR repo and the buildcache from the
       # facts bus, logs in, and builds one image per service.
       - name: Build + push
-        run: scripts/deployctl backend deploy --target ${{ needs.guard.outputs.tier }} --services "${{ matrix.service.name }}" --build-only
+        run: scripts/deployctl backend deploy --target ${{ needs.guard.outputs.tier }} --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build

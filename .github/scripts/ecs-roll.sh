@@ -5,9 +5,10 @@
 # the revision is the whole deploy.
 #
 # A service that declares a migration entry (packages/backend/images.json) has it applied against
-# the newly registered revision before the service is updated onto it.
+# the newly registered revision before the service is updated onto it, unless its migrations
+# directory is unchanged since the revision the service is running.
 #
-# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry]
+# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry] [migrations-dir]
 
 set -euo pipefail
 
@@ -16,6 +17,7 @@ SERVICE="${2:?service argument required}"
 NEW_IMAGE="${3:?new-image argument required}"
 KIND="${4:?kind argument required (service|scheduled)}"
 MIGRATE_ENTRY="${5:-}"
+MIGRATIONS_DIR="${6:-}"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
@@ -69,9 +71,14 @@ if [ "${KIND}" = "scheduled" ]; then
 fi
 
 # Between the register and the update, so the migration runs on exactly the image about to be
-# deployed and the schema is already there when the first new task boots.
+# deployed and the schema is already there when the first new task boots. The task is a full
+# Fargate cold start — image pull included — for a `SELECT` on a tier whose migrations have not
+# moved, so it is gated on the directory actually having changed. The gate fails open.
 if [ -n "${MIGRATE_ENTRY}" ]; then
-  "${HERE}/db-migrate.sh" "${CLUSTER}" "${SERVICE}" "${NEW_ARN}" "${MIGRATE_ENTRY}"
+  if [ -z "${MIGRATIONS_DIR}" ] ||
+     "${HERE}/migrations-pending.sh" "${CLUSTER}" "${SERVICE}" "${NEW_IMAGE}" "${MIGRATIONS_DIR}"; then
+    "${HERE}/db-migrate.sh" "${CLUSTER}" "${SERVICE}" "${NEW_ARN}" "${MIGRATE_ENTRY}"
+  fi
 fi
 
 aws ecs update-service \
