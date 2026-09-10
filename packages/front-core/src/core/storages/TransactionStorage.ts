@@ -688,7 +688,7 @@ export class TransactionStorage {
    * Persist a `TokenTransaction` scanned from the chain-native transfer scanner.
    * `action` defaults to `receive`: `from` is the sender's tag or raw L2 address
    * (display value), `to` is the current account. A `send` is the mirror: `from`
-   * is the current account, `to` the recipient's contact tag or raw address.
+   * is the current account, `to` the recipient's canonical L2 address.
    * `senderL2Address` is the proven on-chain sender either way. The row carries
    * `status: "success"` because the scan read the event from an already-included
    * block before this is called.

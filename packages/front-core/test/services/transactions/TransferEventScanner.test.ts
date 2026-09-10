@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { buildChatMessages } from "../../../src/core/paymentsChat"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
@@ -9,6 +10,10 @@ import {
   type TransferEventSource,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
+
+vi.mock("@obsidion/sdk", () => ({
+  QueueStatus: { CANCELLED: "cancelled", FAILED: "failed", PENDING: "pending" },
+}))
 
 const ME = "0x" + "aa".repeat(32)
 const ALICE = "0x" + "bb".repeat(32)
@@ -38,6 +43,7 @@ function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTransferEv
 }
 
 function harness(opts: {
+  contactTag?: string
   events?: ScannedTransferEvent[]
   head?: number | (() => number)
   /** PXE synced block; unset means the source has no anchorBlock. */
@@ -85,7 +91,7 @@ function harness(opts: {
       resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
     },
     contacts: {
-      findByL2Address: async () => null,
+      findByL2Address: async () => (opts.contactTag ? { tag: opts.contactTag } : null),
       registerL2: async (args) => void registered.push(args),
     },
     token: TOKEN,
@@ -93,7 +99,7 @@ function harness(opts: {
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, registered, listIncoming, scheduler, cursor }
+  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor }
 }
 
 describe("TransferEventScanner", () => {
@@ -159,6 +165,25 @@ describe("TransferEventScanner", () => {
     expect(h.registered).toEqual([])
     h.scanner.stop()
   })
+
+  it.each([undefined, "alice"])(
+    "keeps rebuilt sends in contact history with saved tag %s",
+    async (contactTag) => {
+      const h = harness({ contactTag, events: [event({ from: ME, to: ALICE })] })
+      try {
+        await h.scanner.start(h.ctx)
+        const messages = buildChatMessages(
+          { id: "alice", name: "Alice", tag: "alice", address: ALICE },
+          { transactions: [...h.rows.values()] },
+        )
+        expect(messages).toHaveLength(1)
+        expect(messages[0]).toMatchObject({ role: "sent-confirmed", amount: "-$5.00" })
+        expect(h.adds[0]?.to).toBe(ALICE)
+      } finally {
+        h.scanner.stop()
+      }
+    },
+  )
 
   it("holds the cursor when the registry is unavailable and advances it once ingest succeeds", async () => {
     let fail = true

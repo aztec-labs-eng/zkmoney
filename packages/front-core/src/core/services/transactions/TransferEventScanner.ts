@@ -6,8 +6,8 @@
  * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too).
  * Nothing arrives off-chain: the sender's tag (and memo / request id) ride the event's `meta`, and
  * the tag is display attribution only — it is kept when the name registry resolves it to the
- * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends carry no
- * recipient tag, so they show the saved contact's tag or the raw address. Every downstream consumer
+ * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends keep the
+ * recipient L2 address so contact history can match it and resolve its display name. Every downstream consumer
  * (`incomingTransfer` → notifications, balance refresh, request reconciler, reorg anchoring via
  * `blockNumber`) hangs off the receive insert; sends only land in the store.
  *
@@ -277,12 +277,10 @@ export class TransferEventScanner {
     // also what keeps a send this client made itself from being filed twice.
     if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
 
-    const counterparty = await this.bounded(
+    const counterparty =
       action === "receive"
-        ? this.attributeSender(event, ctx, degraded)
-        : this.attributeRecipient(event),
-      "attributeCounterparty",
-    )
+        ? await this.bounded(this.attributeSender(event, ctx, degraded), "attributeCounterparty")
+        : event.to
     const timestamp =
       (await this.bounded(
         Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
@@ -305,12 +303,6 @@ export class TransferEventScanner {
       networkId: ctx.networkId,
     })
     if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
-  }
-
-  /** The meta carries no recipient tag: a saved contact's tag, else the raw address. */
-  private async attributeRecipient(event: ScannedTransferEvent): Promise<string> {
-    const contact = await this.opts.contacts.findByL2Address(event.to).catch(() => null)
-    return contact?.tag ?? event.to
   }
 
   /**
