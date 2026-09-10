@@ -231,9 +231,17 @@ async function drive(
     run.say("proving", secs(report.totalMs))
 
     // The escrow publishes the amount, the currency and the destination hash together, out of its
-    // own private function. It cannot today: `verify_dkim` and `score::pick` are placeholders.
-    const root = { proved: false as const, refusal: "the escrow's DKIM and scoring seams are stubs" }
-    run.say("escrow", `refused: ${root.refusal}`)
+    // own private function. Both of its circuit seams are real now — invoice_dkim verifies the
+    // signature and score::pick scores the set — so what stops this is the WITNESS, on this side:
+    // nothing builds the flat DKIM witness, and nothing builds the candidate list the chain opens
+    // to. The second is gated on the leaf's label table, which is 16 labels against the reference's
+    // 61: records derived from the reference would not reproduce what the leaves absorbed, so the
+    // chain would not open. Not a hardcoded refusal for much longer, but still not a measurement.
+    const escrow = {
+      proved: false as const,
+      refusal: "nothing builds its witness yet: the DKIM fields, and the candidate list the chain opens to",
+    }
+    run.say("escrow", `not attempted: ${escrow.refusal}`)
 
     if (claim.candCount === 0) {
       return {
@@ -244,16 +252,16 @@ async function drive(
         value: { destination },
       }
     }
-    if (root.proved) {
+    if (escrow.proved) {
       return {
         outcome: "PASS" as const,
-        detail: "the root published the claim",
+        detail: "the escrow published the claim",
         value: { destination },
       }
     }
     return {
       outcome: "GAP" as const,
-      detail: `the tree carries the amount and the account; the root refuses: ${root.refusal}`,
+      detail: `the leaves carry the amount and the account; ${escrow.refusal}`,
       value: { destination },
     }
   })
