@@ -4,6 +4,9 @@
 // Requires AWS CLI and a working SSO login. This does not apply Terraform or restart Lambdas.
 import { execFileSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import pg from "pg"
 import { selectAwsProfile } from "./aws-profile"
 
@@ -11,9 +14,14 @@ type Secret = Record<string, unknown>
 class SetupError extends Error {}
 const region = "us-east-1"
 
-// JSON on stdin keeps passwords out of shell arguments; stdout stays in memory.
+// The payload goes through a 0600 file, so passwords stay out of argv and the process list.
+// `file://` is resolved with an ordinary open, so /dev/stdin reads nothing from a pipe: the CLI
+// rejects every payload as "Invalid JSON received".
 function aws(service: string, operation: string, input: Record<string, unknown> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "lcw-aws-"))
+  const payload = join(dir, "input.json")
   try {
+    writeFileSync(payload, JSON.stringify(input), { mode: 0o600 })
     return JSON.parse(
       execFileSync(
         "aws",
@@ -23,18 +31,23 @@ function aws(service: string, operation: string, input: Record<string, unknown> 
           "--region",
           region,
           "--cli-input-json",
-          "file:///dev/stdin",
+          `file://${payload}`,
           "--output",
           "json",
           "--no-cli-pager",
         ],
-        { input: JSON.stringify(input), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
       ),
     )
-  } catch {
+  } catch (error) {
+    // Without the CLI's own stderr every failure reads as a login problem.
+    const detail = (error as { stderr?: string }).stderr?.trim()
     throw new SetupError(
-      `AWS ${service} ${operation} failed; check login, permissions and resource names`,
+      `AWS ${service} ${operation} failed; check login, permissions and resource names` +
+        (detail ? `\n${detail}` : ""),
     )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 }
 
@@ -197,7 +210,9 @@ async function main() {
         saveSecret(name, { ...secret, DATABASE_URL: databaseUrl })
     }
     console.log(
-      "Database and secrets ready. Existing passwords were preserved. Deploy/recycle Lambdas separately to reload secrets.",
+      passwords.length
+        ? "Database and secrets ready; existing passwords preserved. Deploy/recycle Lambdas separately to reload secrets."
+        : "Database and secrets ready. Deploy/recycle Lambdas separately to reload secrets.",
     )
   } finally {
     await admin.end() // Also releases the advisory lock, including on failure.
