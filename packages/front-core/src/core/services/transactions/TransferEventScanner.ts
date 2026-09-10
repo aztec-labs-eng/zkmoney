@@ -7,7 +7,9 @@
  * Nothing arrives off-chain: the sender's tag (and memo / request id) ride the event's `meta`, and
  * the tag is display attribution only — it is kept when the name registry resolves it to the
  * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends keep the
- * recipient L2 address so contact history can match it and resolve its display name. Every downstream consumer
+ * recipient L2 address so contact history can match it and resolve its display name; the recipient
+ * tag the sender wrote into its own event copy is adopted as a contact under the same registry
+ * check, against the on-chain `to`. Every downstream consumer
  * (`incomingTransfer` → notifications, balance refresh, request reconciler, reorg anchoring via
  * `blockNumber`) hangs off the receive insert; sends only land in the store.
  *
@@ -281,6 +283,9 @@ export class TransferEventScanner {
       action === "receive"
         ? await this.bounded(this.attributeSender(event, ctx, degraded), "attributeCounterparty")
         : event.to
+    if (action === "send") {
+      await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
+    }
     const timestamp =
       (await this.bounded(
         Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
@@ -319,18 +324,37 @@ export class TransferEventScanner {
     const contact = await this.opts.contacts.findByL2Address(event.from).catch(() => null)
     if (contact?.tag) return contact.tag
     if (!event.senderTag || degraded) return event.from
+    const adopted = await this.adoptTag(event.senderTag, event.from, ctx)
+    return adopted ? event.senderTag : event.from
+  }
 
-    const resolved = await this.opts.tags.resolveL2(event.senderTag, ctx.networkId)
-    if (!resolved || resolved.l2Address.toLowerCase() !== event.from.toLowerCase()) {
-      logger.warn(
-        `${LOG_PREFIX} tag "${event.senderTag}" does not resolve to sender; using address`,
-      )
-      return event.from
+  /**
+   * The sender's mirror of `attributeSender`: the recipient tag it wrote into its own event copy
+   * becomes a contact once the registry resolves it to the on-chain `to`. The row keeps the raw
+   * address either way; contact history resolves the display name from it.
+   */
+  private async adoptRecipient(
+    event: ScannedTransferEvent,
+    ctx: TransferScanContext,
+    degraded: boolean,
+  ): Promise<void> {
+    if (!event.recipientTag || degraded) return
+    const contact = await this.opts.contacts.findByL2Address(event.to).catch(() => null)
+    if (contact?.tag) return
+    await this.adoptTag(event.recipientTag, event.to, ctx)
+  }
+
+  /** Registers `tag` as a contact when the registry resolves it to `l2Address`; throws on transport failure. */
+  private async adoptTag(tag: string, l2Address: string, ctx: TransferScanContext): Promise<boolean> {
+    const resolved = await this.opts.tags.resolveL2(tag, ctx.networkId)
+    if (!resolved || resolved.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
+      logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
+      return false
     }
     await this.opts.contacts
-      .registerL2?.({ tag: event.senderTag, l2Address: event.from })
+      .registerL2?.({ tag, l2Address })
       .catch((err) => logger.warn(`${LOG_PREFIX} contact auto-add failed:`, err))
-    return event.senderTag
+    return true
   }
 
   private cursorKey(ctx: TransferScanContext): string {

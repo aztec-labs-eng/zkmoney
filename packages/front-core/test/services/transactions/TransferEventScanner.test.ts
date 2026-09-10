@@ -144,7 +144,33 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
-  it("writes the account's own sends as send rows without a registry lookup", async () => {
+  it("adopts a send's recipient tag as a contact once the registry resolves it to the recipient", async () => {
+    const h = harness({
+      events: [
+        event({ from: ME, to: ALICE, recipientTag: "alice", txHash: "0x" + "04".repeat(32) }),
+        event({ from: ME, to: MALLORY, recipientTag: "alice", txHash: "0x" + "05".repeat(32) }),
+      ],
+    })
+    await h.scanner.start(h.ctx)
+    expect(h.adds.map((a) => a.to)).toEqual([ALICE, MALLORY])
+    expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
+    h.scanner.stop()
+  })
+
+  it("holds the cursor when the recipient-tag registry read fails, like a receive", async () => {
+    const h = harness({
+      events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
+      resolve: async () => {
+        throw new Error("registry down")
+      },
+    })
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(0)
+    expect(await h.cursor()).toBe(0)
+    h.scanner.stop()
+  })
+
+  it("writes the account's own sends as send rows; no registry lookup without a recipient tag", async () => {
     const resolve = vi.fn(async () => null)
     const h = harness({
       events: [event({ from: ME, to: ALICE, senderTag: "me", memo: "rent" })],

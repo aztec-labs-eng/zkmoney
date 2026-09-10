@@ -21,6 +21,7 @@ export interface ScannedTransferEvent {
   blockNumber: number
   requestId?: string
   senderTag?: string
+  recipientTag?: string
   memo?: string
 }
 
