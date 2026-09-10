@@ -36,6 +36,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { isDemoMode } from "../../dev/demoFlag"
 import { claimSponsorContext } from "./accountSetup"
 import { buildOxideAccountBinding, type OnboardingKeys } from "./oxideOnboarding"
 import { RAIL_REGISTERED } from "./rails"
@@ -143,12 +144,13 @@ const RECHECK_INTERVAL_MS = 12_000
  * waited on through the node rather than re-scanned from L1.
  */
 export function useSponsoredRailPending(): boolean {
+  const demoMode = isDemoMode()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
   const [pending, setPending] = useState(true)
   useEffect(() => {
-    if (!obsidionWallet || !obsidionAccount || !contractService) return
+    if (demoMode || !obsidionWallet || !obsidionAccount || !contractService) return
     let timer: ReturnType<typeof setTimeout> | undefined
     let live = true
     const check = async () => {
@@ -174,6 +176,7 @@ export function useSponsoredRailPending(): boolean {
       live = false
       clearTimeout(timer)
     }
-  }, [obsidionWallet, obsidionAccount, contractService])
-  return pending
+  }, [demoMode, obsidionWallet, obsidionAccount, contractService])
+  // Demo fixtures have no live PXE or registration message to wait for.
+  return demoMode ? false : pending
 }

@@ -2,6 +2,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { isDemoMode, resetDemoFlagForTests } from "../src/dev/demoFlag"
 
 const loadWalletIdentity = vi.fn()
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }))
@@ -9,7 +10,7 @@ const useSponsoredRailPending = vi.fn()
 vi.mock("../src/features/onboarding/registrationRail", () => ({ useSponsoredRailPending }))
 const claimSponsorContext = vi.fn()
 vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorContext }))
-const wallet = { node: {} }
+let wallet: { node: object } | undefined = { node: {} }
 const account = {}
 const contractService = {}
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -36,6 +37,9 @@ describe("name gate on the sponsored routes", () => {
   let root: Root
 
   beforeEach(() => {
+    wallet = { node: {} }
+    window.sessionStorage.removeItem("webwallet.demo")
+    resetDemoFlagForTests()
     loadWalletIdentity.mockReset()
     claimSponsorContext.mockReset()
     useSponsoredRailPending.mockReset()
@@ -48,6 +52,8 @@ describe("name gate on the sponsored routes", () => {
     act(() => root.unmount())
     host.remove()
     vi.useRealTimers()
+    window.sessionStorage.removeItem("webwallet.demo")
+    resetDemoFlagForTests()
   })
 
   const mount = () =>
@@ -62,6 +68,21 @@ describe("name gate on the sponsored routes", () => {
         </MemoryRouter>,
       )
     })
+
+  it("opens demo routes without a live PXE wallet or registration check", () => {
+    window.sessionStorage.setItem("webwallet.demo", "recovery")
+    resetDemoFlagForTests()
+    expect(isDemoMode()).toBe(true)
+    wallet = undefined
+    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+
+    mount()
+
+    expect(host.textContent).toContain("send screen")
+    expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
+    expect(claimSponsorContext).not.toHaveBeenCalled()
+  })
 
   it("blocks the attempt, and says why, when the account has no name", () => {
     loadWalletIdentity.mockReturnValue({ address: "0xabc" })
