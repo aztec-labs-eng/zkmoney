@@ -1,9 +1,9 @@
 //! The DKIM lane's seam.
 //!
-//! `zkEmail/src/dkim.nr` already does this work and measures 184,961 gates standalone. It cannot be
-//! imported: it lives inside a `bin` crate, and nargo does not let one binary depend on another. So
-//! the shape is declared here and the lane closes the gap by promoting that module into a lib crate
-//! both circuits depend on.
+//! `invoice_dkim::verify_dkim` does this work for real, in a lib crate `zkEmail` also depends on,
+//! and its `VerifiedDkim` is the struct below. What is missing is only the decode: this seam takes a
+//! FLAT field witness and nothing yet turns that into an `invoice_dkim::DkimWitness`. Pointing it at
+//! the real verifier is what closes the gap, and until then `verify_dkim` below refuses everything.
 //!
 //! # Why the witness is flat
 //!

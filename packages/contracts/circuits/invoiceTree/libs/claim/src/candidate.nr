@@ -21,8 +21,11 @@ use poseidon::poseidon2::Poseidon2;
 pub global CAND_CHAIN_SEED: Field = 0x63616e64; // "cand"
 
 /// Added to a label weight before it is carried, so the transported value is unsigned. Weights are
-/// `-3 ..= 3` in `classify.nr`.
+/// `-3 ..= 3` in `classify.nr`, so a biased weight is `5 ..= 11`.
 pub global LABEL_BIAS: u8 = 8;
+
+/// Largest label weight in magnitude, as `classify.nr`'s table has it.
+pub global LABEL_WEIGHT_MAX: u8 = 3;
 
 /// One currency figure, with everything about it that is local to its own chunk.
 ///
@@ -57,11 +60,19 @@ pub global CAND_RECORD_FIELDS: u32 = 5;
 /// weight.
 ///
 /// `minor` is range-checked here rather than trusted, because `max_minor` orders amounts as `u64`
-/// and a value above `MINOR_MAX` would truncate into a small one.
+/// and a value above `MINOR_MAX` would truncate into a small one. `label_biased` is held to the
+/// table's range for a different reason: the leaf builds it from `classify.nr`'s weights and `score`
+/// reads it back as a signed weight once the bias is subtracted, so both ends depend on the range
+/// and neither would notice it broken.
 pub fn absorb(chain: Field, record: CandidateRecord) -> Field {
     let m = record.minor as u64;
     assert(m as Field == record.minor, "candidate amount is not a u64");
     assert((record.minor as u64) < (MINOR_MAX as u64), "candidate amount exceeds MINOR_MAX");
+    assert(
+        (record.label_biased >= LABEL_BIAS - LABEL_WEIGHT_MAX)
+            & (record.label_biased <= LABEL_BIAS + LABEL_WEIGHT_MAX),
+        "candidate label weight is out of range",
+    );
 
     Poseidon2::hash(
         [
@@ -111,4 +122,68 @@ pub fn replay<let N: u32>(seed: Field, list: [CandidateRecord; N], count: u32) -
         }
     }
     chain
+}
+
+// ---------------------------------------------------------------------------------------------
+
+mod tests {
+    use super::{absorb, CAND_CHAIN_SEED, CandidateRecord, LABEL_BIAS, LABEL_WEIGHT_MAX, replay};
+
+    fn record(offset: u32, label: i32, emph: bool) -> CandidateRecord {
+        CandidateRecord {
+            offset,
+            minor: 1234,
+            currency: 0x474250,
+            label_biased: (label + LABEL_BIAS as i32) as u8,
+            emph,
+        }
+    }
+
+    /// The root reads `label` and `emph` back out of a witnessed list and scores on both, so the
+    /// chain has to tell every pair apart. Packed against a place value inside the weight range, a
+    /// discouraging label carrying emphasis absorbs to the same value as a milder one without it,
+    /// and the root can be handed a figure the leaves never read.
+    #[test]
+    fn a_discouraged_emphasised_figure_is_not_a_milder_plain_one() {
+        assert(
+            absorb(CAND_CHAIN_SEED, record(9, -3, true))
+                != absorb(CAND_CHAIN_SEED, record(9, -1, false)),
+        );
+    }
+
+    /// Every admissible pair against every other: seven weights, two flags, no two alike.
+    #[test]
+    fn no_two_local_feature_pairs_absorb_alike() {
+        let span = 2 * LABEL_WEIGHT_MAX as u32 + 1;
+        let mut seen: [Field; 14] = [0; 14];
+        for i in 0..14 {
+            let label = (i % span) as i32 - LABEL_WEIGHT_MAX as i32;
+            seen[i] = absorb(CAND_CHAIN_SEED, record(9, label, i >= span));
+        }
+        for i in 0..14 {
+            for j in 0..14 {
+                assert(!((i < j) & (seen[i] == seen[j])), "two pairs absorb to one value");
+            }
+        }
+    }
+
+    /// The range check that keeps the packing injective: a biased weight one place value above the
+    /// table collides with a real pair, so a weight outside the table has no witness at all.
+    #[test(should_fail_with = "candidate label weight is out of range")]
+    fn a_weight_outside_the_table_is_refused() {
+        let mut forged = record(9, 0, false);
+        forged.label_biased = LABEL_BIAS + 4;
+        let _ = absorb(CAND_CHAIN_SEED, forged);
+    }
+
+    /// Offsets order the chain, so a set cannot be replayed with one figure absorbed twice to
+    /// inflate its `repeats`.
+    #[test(should_fail_with = "candidate offsets are not increasing")]
+    fn a_repeated_offset_is_refused() {
+        let _ = replay(
+            CAND_CHAIN_SEED,
+            [record(9, 0, false), record(9, 0, false)],
+            2,
+        );
+    }
 }

@@ -11,11 +11,15 @@
 //!
 //! Relaxed header canonicalisation only. The library matches field names against lowercase bytes,
 //! which is what relaxed produces; `simple` preserves the sender's casing and fails.
+//!
+//! A lib crate because two binaries need it: `zkEmail`, which proves a whole invoice in one
+//! circuit, and `invoiceTree/root`, which proves the same claim over a recursion tree. Nargo does
+//! not let one binary depend on another, and a second copy of a signature verifier is a divergence
+//! nothing would catch.
 
 mod tests;
 mod vectors;
 
-use crate::HEADER_MAX_LEN;
 use poseidon::poseidon2::Poseidon2;
 use zkemail::{
     dkim::RSAPubkey,
@@ -24,6 +28,10 @@ use zkemail::{
     Sequence,
     utils::pack_bytes,
 };
+
+/// Largest canonicalised signed header block. Every consumer sizes its witness against this one,
+/// so the two circuits verify the same signature rather than two shapes that happen to agree.
+pub global HEADER_MAX_LEN: u32 = 1024;
 
 /// Longest domain the circuit will bind, in bytes.
 pub global DOMAIN_MAX_LEN: u32 = 64;

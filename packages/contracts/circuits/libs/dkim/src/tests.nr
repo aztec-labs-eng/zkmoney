@@ -6,8 +6,8 @@
 //! header consumption and emptying `b=` on the signature being verified are therefore already
 //! proven by the time a fixture exists; what follows is the circuit agreeing about it.
 
-use crate::dkim::{DkimWitness, DOMAIN_MAX_LEN, domains_aligned, verify_dkim};
-use crate::dkim::vectors;
+use crate::{DkimWitness, DOMAIN_MAX_LEN, domains_aligned, verify_dkim};
+use crate::vectors;
 use zkemail::Sequence;
 
 fn passes(witness: DkimWitness, body_hash: [u8; 32]) {
@@ -204,8 +204,8 @@ fn empty_domains_never_align() {
 /// re-signing. These reach `scan_tags` directly and run the checks `verify_dkim` puts on its
 /// result, which is where a repeat has to be caught.
 mod tag_scan {
-    use crate::dkim::{scan_tags, Tags};
     use crate::HEADER_MAX_LEN;
+    use crate::{scan_tags, Tags};
     use zkemail::Sequence;
 
     /// The whole header is the DKIM-Signature field, which is where `verify_dkim` pins it anyway.

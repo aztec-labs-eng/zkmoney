@@ -4,9 +4,14 @@ Proves, of a DKIM-signed invoice email: that the named sender signed it, that th
 organizationally aligned with the From domain, and that a specific amount is the payable total in
 the signed body.
 
-`src/main.nr` is complete: every input, the full call graph, the module boundaries. `dkim.nr`,
-`body.nr` and `classify.nr` are stubs whose signatures are final. Three lanes fill in one module
-each, against signatures that already compile together.
+`src/main.nr` is complete: every input, the full call graph, the module boundaries. `body.nr` and
+`classify.nr` are stubs whose signatures are final; two lanes fill in one module each, against
+signatures that already compile together.
+
+The signature lane is done, and it is not in this crate. It is the `invoice_dkim` lib at
+`circuits/libs/dkim`, because `invoiceTree/root` proves the same claim over a recursion tree and
+needs the same verifier, and nargo does not let one binary depend on another. Its tests and its
+generated vector fixtures live there with it.
 
 ## The reference is the specification
 
@@ -21,8 +26,10 @@ which is part of the work — do not adjust the circuit until they agree by cons
 ```shell
 cd /mnt/user-data/joe/obsidion-wallet
 ./scripts/build_contracts.sh -c zkEmail                    # the only supported build
+nargo test --program-dir packages/contracts/circuits/libs/dkim      # 31 signature tests
 nargo test --program-dir packages/contracts/contracts/libs/zkemail   # 48 vendored tests
 npx tsx packages/contracts/circuits/zkEmail/test/vectors/generate.ts # regenerate the corpus
+npx tsx packages/contracts/circuits/zkEmail/test/vectors/noirFixtures.ts # repack it as Noir
 ```
 
 Never a globally installed nargo of another version; `aztec-nargo` and the `nargo` on PATH are both
@@ -59,7 +66,7 @@ a new one. Never point it at a real domain.
 
 | Lane | Owns | Agrees with |
 | --- | --- | --- |
-| `src/dkim.nr` | signature, `d=`/`l=`/`x=` parsing, From-domain alignment, key hash, nullifier | `mailcore/dkim.ts` on all ten vectors |
+| `../libs/dkim` | signature, `d=`/`l=`/`x=` parsing, From-domain alignment, key hash, nullifier | `mailcore/dkim.ts` on all ten vectors |
 | `src/body.nr` | partial SHA-256 over prefix state plus tail, `bh=` equality, prefix obligation | `canonicaliseBody` / `bodyHash` in `mailcore/dkim.ts` |
 | `src/classify.nr` | every-offset probe sweep, candidate parse at the probed offsets only, six features, dot product, argmax, margin, reference | `mailcore/classify.ts` on `invoice-nine-figures` |
 
