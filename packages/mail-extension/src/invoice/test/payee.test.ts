@@ -39,6 +39,79 @@ describe("the payee a document names", () => {
     expect(findPayee(text)).toEqual({ name: "Acme Widgets Ltd", at: "letterhead" })
   })
 
+  it("reads a continental address under the letterhead", () => {
+    const text = [
+      "Nordwind GmbH",
+      "Musterstrasse 12",
+      "10115 Berlin",
+      "info@nordwind.example",
+      "Invoice RE0001",
+      "Nordwind GmbH",
+      "Some Bank",
+      "IBAN: DE89 3704 0044 0532 0130 00",
+    ].join("\n")
+    expect(findPayee(text)).toEqual({
+      name: "Nordwind GmbH",
+      at: "bank",
+      address: { streetLine1: "Musterstrasse 12", city: "Berlin", postalCode: "10115" },
+    })
+  })
+
+  it("reads a British address with the town on its own line", () => {
+    const text = [
+      "Harbour Freight Ltd",
+      "Unit 4, Quay Road",
+      "Bristol",
+      "BS1 4DJ",
+      "T: 0117 000 0000",
+      "Account: Harbour Freight Ltd",
+      "Account no.: 12345678",
+      "Sort code: 20-00-00",
+    ].join("\n")
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "Unit 4, Quay Road",
+      city: "Bristol",
+      postalCode: "BS1 4DJ",
+      country: "GBR",
+    })
+  })
+
+  it("splits a block drawn on one line into the name and the address", () => {
+    const text = [
+      "INVOICE",
+      "Northwind LLP 20 Quay Street Bristol BS1 4DJ United Kingdom",
+      "Invoice Date 17 Jun 2026",
+    ].join("\n")
+    expect(findPayee(text)).toEqual({
+      name: "Northwind LLP",
+      at: "letterhead",
+      address: {
+        streetLine1: "20 Quay Street",
+        city: "Bristol",
+        postalCode: "BS1 4DJ",
+        country: "GBR",
+      },
+    })
+  })
+
+  it("passes over the customer's block and over words that only look like legal forms", () => {
+    const text = [
+      "Tax Invoice",
+      "Bill to",
+      "SOME CUSTOMER LIMITED",
+      "1 High Street",
+      "as billing@example.com will no longer be monitored",
+      "Harbour Freight Ltd",
+      "Unit 4, Quay Road",
+    ].join("\n")
+    expect(findPayee(text)?.name).toBe("Harbour Freight Ltd")
+  })
+
+  it("carries no address when nothing under the name reads as one", () => {
+    const text = ["Acme Widgets Ltd", "www.acme.example", "Total due 1,350.65 EUR"].join("\n")
+    expect(findPayee(text)).toEqual({ name: "Acme Widgets Ltd", at: "letterhead" })
+  })
+
   it("names nobody when no line reads as a company", () => {
     expect(findPayee("Invoice 42\nTotal 100.00 EUR\nIBAN: DE89 3704 0044 0532 0130 00")).toBeNull()
   })

@@ -97,6 +97,16 @@ const IngestSchema = z.object({
         })
         .optional(),
       accountName: z.string().min(1).max(140).optional(),
+      address: z
+        .object({
+          streetLine1: z.string().min(1).max(35),
+          streetLine2: z.string().min(1).max(35).optional(),
+          city: z.string().min(1).max(35),
+          state: z.string().min(1).max(35).optional(),
+          postalCode: z.string().min(1).max(16),
+          country: z.string().length(3).optional(),
+        })
+        .optional(),
     })
     .optional(),
 })

@@ -51,6 +51,13 @@ export interface FileInvoiceInput {
     iban?: string
     ukAccount?: { accountNumber: string; sortCode: string }
     accountName?: string
+    address?: {
+      streetLine1: string
+      streetLine2?: string
+      city: string
+      postalCode: string
+      country?: string
+    }
   }
 }
 
@@ -68,6 +75,8 @@ export interface PayOutcome {
   payee: { domain: string; firstTime: boolean; timesPaid: number; replyTo: string }
   debit: { quoted: string; quotedDisplay: string; max: string; maxDisplay: string }
   route: "wallet" | "bank"
+  /** Wallet route only: why the invoice was not paid to its bank account. */
+  bankRefusal?: string
   /** Wallet route only. `walletUrl` is the zk.money paylink, the one link the wallet opens. */
   claim?: { url: string; walletUrl: string; intentId: string; escrowAddress: string }
   /** Bank route only: what to fund, and the transfer it settles. */

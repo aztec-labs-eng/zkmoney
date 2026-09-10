@@ -11,7 +11,7 @@
  */
 
 import type { DkimVerdict, InvoiceExtraction, RepairOutcome } from "../mailCore.js"
-import type { UkAccount } from "../pay/payoutDetails.js"
+import type { PayoutAddress, UkAccount } from "../pay/payoutDetails.js"
 
 /**
  * What a client read out of an attachment the text classifier cannot see. Taken only when the
@@ -25,6 +25,8 @@ export interface ExtractionHint {
   iban?: string
   ukAccount?: UkAccount
   accountName?: string
+  /** The letterhead's address, which the provider files the account under. */
+  address?: Partial<PayoutAddress>
 }
 
 /** The bytes to verify and parse, plus the repair that produced them. */

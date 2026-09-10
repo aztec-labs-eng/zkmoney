@@ -142,5 +142,6 @@ function payoutFromHint(hint: ExtractionHint): PayoutHints | null {
   if (iban) out.iban = iban
   if (hint.ukAccount) out.ukAccount = hint.ukAccount
   if (hint.accountName) out.accountName = hint.accountName
+  if (hint.address) out.address = hint.address
   return out.iban || out.ukAccount ? out : null
 }

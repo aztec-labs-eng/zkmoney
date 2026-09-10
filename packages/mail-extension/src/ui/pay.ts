@@ -375,6 +375,7 @@ function offerServicePayment(id: string, verdict: MessageVerdict): void {
           ...(verdict.iban ? { iban: verdict.iban } : {}),
           ...(verdict.ukAccount ? { ukAccount: verdict.ukAccount } : {}),
           ...(verdict.accountName ? { accountName: verdict.accountName } : {}),
+          ...(verdict.payee?.address ? { address: verdict.payee.address } : {}),
         },
       })
 
