@@ -4,8 +4,8 @@
 # the wallet bundle, a roll job and a publish job each mutate their layer under that layer's
 # mutex, and a single finalize job performs the deploy's one config-service store write with
 # `current` promoted. Each layer — infra, contracts, backend, web wallet — is a tick-what-you-ship
-# input, all on by default; when no slice layer (infra or contracts) is ticked, finalize is skipped
-# and the store is untouched. The composed profile document travels between jobs as a workflow
+# input, all on by default; unless both profile slices (infra and contracts) are ticked, finalize
+# is skipped and the store is untouched. The composed profile document travels between jobs as a workflow
 # artifact, so a failed layer still cannot leave a torn document in the store. Dispatch-only; every
 # credentialed job sits behind the tier's GH environment (prod additionally behind required
 # reviewers — expect up to four approval waves: prepare, the build/contracts fan-out, roll/publish,
@@ -523,9 +523,10 @@ jobs:
   finalize:
     name: Promote (${{ inputs.target }})
     needs: [prepare, toolchain, contracts, roll, publish-web]
-    # Only slice layers write the store; a backend- or wallet-only run leaves the profile document
-    # untouched. Every selected layer, the roll and the publish included, must have SUCCEEDED.
-    if: ${{ !cancelled() && (inputs.infra || inputs.contracts) && needs.prepare.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.backend || needs.roll.result == 'success') && (!inputs.web_wallet || needs.publish-web.result == 'success') }}
+    # Promotion requires a complete entry for this commit, so both profile-producing layers must
+    # have run. A partial-layer deploy leaves the profile store untouched instead of asking the
+    # publisher to reject an incomplete entry. Every selected downstream layer must have SUCCEEDED.
+    if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.contracts.result == 'success' && (!inputs.backend || needs.roll.result == 'success') && (!inputs.web_wallet || needs.publish-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
@@ -537,17 +538,10 @@ jobs:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # The most-composed profile document this run produced: contracts' (which contains the
-      # infra slice) when the contracts stage ran, prepare's otherwise.
+      # The contracts artifact contains both required profile slices.
       - uses: actions/download-artifact@v4
-        if: inputs.contracts
         with:
           name: profile-contracts
-          path: .deploy-state/profiles
-      - uses: actions/download-artifact@v4
-        if: ${{ !inputs.contracts }}
-        with:
-          name: profile-infra
           path: .deploy-state/profiles
 
       # finalize runs the config-service validator over the composed document; it loads
