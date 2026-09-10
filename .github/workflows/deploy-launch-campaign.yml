@@ -2,8 +2,8 @@ name: Deploy Launch Campaign
 
 # Canonical AWS code deployments only — the CD half:
 #   push next -> deploy staging Lambdas, migrate, then build and publish the staging front end
-#   push main -> build and publish the production front end once that environment is provisioned
-#   manual    -> publish the current main/next branch to its canonical environment
+#
+# Staging only. Prod ships from deploy-new-campaign.yml, behind its guard and required reviewers.
 #
 # Both layers are the reusable campaign-backend.yml / campaign-frontend.yml, shared with the
 # dispatch-driven deploy. Terraform is not here: it is deploy-launch-campaign-infra.yml, split on
@@ -14,7 +14,7 @@ name: Deploy Launch Campaign
 
 on:
   push:
-    branches: [main, next]
+    branches: [next]
     paths:
       - "packages/launch-campaign-web/**"
       - "scripts/metrics/**"
@@ -42,25 +42,23 @@ concurrency:
 jobs:
   backend:
     name: Backend
-    # Staging only: prod's Lambdas deploy from the dispatch workflow, never from a push.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/next'
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/campaign-backend.yml
     with:
       target: staging
+    secrets:
+      deploy_role_arn: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
 
   frontend:
     name: Frontend
     needs: backend
-    if: >-
-      always() && !cancelled() && (github.ref == 'refs/heads/main' || github.ref ==
-      'refs/heads/next') && (needs.backend.result == 'success' || needs.backend.result ==
-      'skipped')
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/campaign-frontend.yml
     with:
-      target: ${{ github.ref == 'refs/heads/main' && 'prod' || 'staging' }}
+      target: staging
+    secrets:
+      deploy_role_arn: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}

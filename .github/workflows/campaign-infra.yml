@@ -18,6 +18,10 @@ on:
         required: false
         type: boolean
         default: false
+    secrets:
+      deploy_role_arn:
+        description: "The tier's admin role — AWS_DEPLOY_ROLE_STAGING or AWS_DEPLOY_ROLE_PROD"
+        required: true
 
 permissions:
   id-token: write # OIDC -> AWS
@@ -59,7 +63,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_INFRA_APPLY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.deploy_role_arn }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v3
         with:
