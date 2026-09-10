@@ -124,17 +124,39 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
-  it("skips own sends, other recipients, and already-stored hashes", async () => {
+  it("skips self-transfers, other accounts' transfers, and already-stored hashes", async () => {
     const h = harness({
       events: [
         event({ from: ME, txHash: "0x" + "02".repeat(32) }),
-        event({ to: ALICE, txHash: "0x" + "03".repeat(32) }),
+        event({ from: ALICE, to: MALLORY, txHash: "0x" + "03".repeat(32) }),
         event(),
         event(),
       ],
     })
     await h.scanner.start(h.ctx)
     expect(h.adds).toHaveLength(1)
+    h.scanner.stop()
+  })
+
+  it("writes the account's own sends as send rows without a registry lookup", async () => {
+    const resolve = vi.fn(async () => null)
+    const h = harness({
+      events: [event({ from: ME, to: ALICE, senderTag: "me", memo: "rent" })],
+      resolve,
+    })
+    await h.scanner.start(h.ctx)
+    expect(resolve).not.toHaveBeenCalled()
+    expect(h.adds).toHaveLength(1)
+    expect(h.adds[0]).toMatchObject({
+      action: "send",
+      from: "me",
+      to: ALICE,
+      senderL2Address: ME,
+      memo: "rent",
+      amountAtomic: "5000000",
+      blockNumber: 10,
+    })
+    expect(h.registered).toEqual([])
     h.scanner.stop()
   })
 

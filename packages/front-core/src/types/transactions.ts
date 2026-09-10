@@ -63,7 +63,7 @@ export type BaseTransaction = {
 //
 // For `action: "send"`, `to` holds the recipient and `from` is the local user.
 // For `action: "receive"`, `from` holds the sender (tag or raw L2 address) and
-// `to` is the local user. The receive-only fields below are populated by the
+// `to` is the local user. The fields below `memo` are populated by the
 // chain-native ingest (see core/services/transactions/TransferEventScanner.ts).
 export type TokenTransaction = BaseTransaction & {
   action: TokenAction
@@ -75,7 +75,7 @@ export type TokenTransaction = BaseTransaction & {
   senderL2Address?: string
   /** Payment request this transfer fulfils (from the on-chain `Transfer.meta`). */
   requestId?: string
-  /** Verifier-attested raw amount in base units (receives only). Trusted, unlike `token.amount`'s wire-decimals display. */
+  /** Verifier-attested raw amount in base units (scanned rows only). Trusted, unlike `token.amount`'s wire-decimals display. */
   amountAtomic?: string
 }
 
