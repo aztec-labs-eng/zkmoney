@@ -316,16 +316,12 @@ async function drive(
     run.say("proving", secs(report.totalMs))
 
     // The escrow publishes the amount, the currency and the destination hash together, out of its
-    // own private function. Both of its circuit seams are real now — invoice_dkim verifies the
-    // signature and score::pick scores the set — so what stops this is the WITNESS, on this side:
-    // nothing builds the flat DKIM witness, and nothing builds the candidate list the chain opens
-    // to. The second is gated on the leaf's label table, which is 16 labels against the reference's
-    // 61: records derived from the reference would not reproduce what the leaves absorbed, so the
-    // chain would not open. Not a hardcoded refusal for much longer, but still not a measurement.
+    // own private function on the sandbox, proved by PXE. Its witness is built on this side
+    // (`invoiceExtras`, `invoiceDepositArgs`, `invoiceCapsules`) and real transactions have run
+    // (`circuits/invoiceTree/ECCVM.md`); this harness has no node, so it stops here.
     const escrow = {
       proved: false as const,
-      refusal:
-        "nothing builds its witness yet: the DKIM fields, and the candidate list the chain opens to",
+      refusal: "this harness has no node; the deposit proves on the sandbox, see ECCVM.md",
     }
     run.say("escrow", `not attempted: ${escrow.refusal}`)
 
