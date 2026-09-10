@@ -1,0 +1,8 @@
+[package]
+name = "invoice_commit"
+type = "lib"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+poseidon = { tag = "v0.3.0", git = "https://github.com/noir-lang/poseidon" }

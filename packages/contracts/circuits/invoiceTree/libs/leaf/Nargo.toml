@@ -6,5 +6,6 @@ compiler_version = ">=0.25.0"
 
 [dependencies]
 invoice_claim = { path = "../claim" }
+invoice_commit = { path = "../../../libs/commit" }
 invoice_destination = { path = "../../../libs/destination" }
 zkemail = { path = "../../../../contracts/libs/zkemail" }

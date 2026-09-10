@@ -146,3 +146,163 @@ fn one_separator_and_one_colon_are_all_it_takes() {
         scan_destination::<LEAF_WINDOW, HALO_BACK, HALO_BACK + CHUNK_BYTES, MAX_CHUNK_LABELS>(w);
     assert(dest.iban != 0);
 }
+
+// ---------------------------------------------------------------------------------------------
+// the decoder
+// ---------------------------------------------------------------------------------------------
+
+use crate::base64::{decode, HEAD_SKIP_MAX, stream_window};
+use invoice_commit::{decoded_commit, decoded_commit_fields, STREAM_WINDOW};
+
+global ALPHABET: str<64> = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// A chunk holding `s`, then line feeds: admitted, and skipped rather than decoded.
+fn chunk<let N: u32, let S: u32>(s: str<S>) -> [u8; N] {
+    let mut out: [u8; N] = [10; N];
+    let bytes = s.as_bytes();
+    for i in 0..S {
+        out[i] = bytes[i];
+    }
+    out
+}
+
+/// MIME base64 of `bytes`: wrapped at 76 with CRLF, line feeds to `N`. `B` is a multiple of three.
+unconstrained fn mime<let B: u32, let N: u32>(bytes: [u8; B]) -> [u8; N] {
+    let alphabet = ALPHABET.as_bytes();
+    let mut out: [u8; N] = [10; N];
+    let mut at = 0;
+    let mut col = 0;
+    for q in 0..B / 3 {
+        let n =
+            bytes[3 * q] as u32 * 65536 + bytes[3 * q + 1] as u32 * 256 + bytes[3 * q + 2] as u32;
+        let sextets = [n / 262144, (n / 4096) % 64, (n / 64) % 64, n % 64];
+        for k in 0..4 {
+            out[at] = alphabet[sextets[k]];
+            at += 1;
+            col += 1;
+            if col == 76 {
+                out[at] = 13;
+                out[at + 1] = 10;
+                at += 2;
+                col = 0;
+            }
+        }
+    }
+    out
+}
+
+/// `count` bytes of "Man", repeated.
+fn man<let N: u32>(d: crate::base64::Decoded<N>, count: u32) {
+    let word = "Man".as_bytes();
+    assert_eq(d.count, count);
+    for i in 0..count {
+        assert_eq(d.bytes[i], word[i % 3] as Field);
+    }
+}
+
+/// The table is RFC 4648's alphabet in its order, and its two splits are what the candidates take.
+#[test]
+fn the_table_is_the_alphabet_in_rfc_order() {
+    let alphabet = ALPHABET.as_bytes();
+    for i in 0..64 {
+        // 'A' is sextet zero, so the quartet `A c A A` decodes to the two halves of c's sextet.
+        let mut probe: [u8; 64] = chunk::<64, 4>("AAAA");
+        probe[1] = alphabet[i];
+        let out = decode(probe, 64, 0);
+        assert_eq(out.bytes[0], (i / 16) as Field);
+        assert_eq(out.bytes[1], ((i % 16) * 16) as Field);
+        assert_eq(out.bytes[2], 0);
+    }
+}
+
+#[test]
+fn four_characters_are_three_bytes() {
+    let d = decode(chunk::<64, 4>("TWFu"), 64, 0);
+    man(d, 3);
+    assert_eq(d.bytes[3], 0);
+}
+
+#[test]
+fn line_breaks_are_skipped_wherever_they_fall() {
+    man(decode(chunk::<64, 12>("TW\r\nFuTWFu\r\n"), 64, 0), 6);
+    man(decode(chunk::<64, 10>("\r\nTWFuTWFu"), 64, 0), 6);
+}
+
+/// The byte a cut quartet's characters determine is emitted, and not claimed.
+#[test]
+fn a_partial_quartet_at_the_tail_is_not_claimed() {
+    let d = decode(chunk::<64, 6>("TWFuTW"), 64, 0);
+    man(d, 3);
+    assert_eq(d.bytes[3], 77); // 'M', the byte "TW" completes
+    let d = decode(chunk::<64, 7>("TWFuTWF"), 64, 0);
+    assert_eq(d.count, 3);
+    assert_eq(d.bytes[4], 97); // 'a'
+}
+
+#[test]
+fn the_head_skip_starts_the_decode_on_a_quartet() {
+    man(decode(chunk::<64, 6>("FuTWFu"), 64, 2), 3);
+    man(decode(chunk::<64, 8>("Fu\r\nTWFu"), 64, 4), 3);
+    man(decode(chunk::<64, 7>("u\r\nTWFu"), 64, 3), 3);
+}
+
+/// The two halves of a body cut mid-quartet: each decodes its own complete quartets, and the
+/// quartet the cut split is in neither.
+#[test]
+fn a_split_quartet_belongs_to_neither_chunk() {
+    let left = decode(chunk::<64, 6>("TWFuTW"), 64, 0);
+    let right = decode(chunk::<64, 6>("FuTWFu"), 64, 2);
+    man(left, 3);
+    man(right, 3);
+}
+
+#[test]
+fn a_dead_block_is_not_decoded() {
+    let mut c: [u8; 128] = chunk::<128, 4>("TWFu");
+    let more = "TWFu".as_bytes();
+    for i in 0..4 {
+        c[64 + i] = more[i];
+    }
+    man(decode(c, 64, 0), 3);
+    man(decode(c, 128, 0), 6);
+}
+
+#[test(should_fail_with = "a base64 chunk holds a byte outside the alphabet")]
+fn padding_is_refused() {
+    let _ = decode(chunk::<64, 4>("TWE="), 64, 0);
+}
+
+#[test(should_fail_with = "head skip is longer than a partial quartet")]
+fn a_head_skip_past_a_quartet_has_no_witness() {
+    let _ = decode(chunk::<64, 8>("TWFuTWFu"), 64, HEAD_SKIP_MAX + 1);
+}
+
+/// The commit equality the escrow makes: the leaf's window over its decode, against the same
+/// construction over the raw bytes read straight off the file.
+#[test]
+fn the_window_commit_is_the_raw_bytes_commit() {
+    let mut raw: [u8; 150] = [0; 150];
+    for i in 0..150 {
+        raw[i] = (i * 13 + 7) as u8;
+    }
+    // Safety: a fixture. The decode below is what is under test.
+    let chars: [u8; 320] = unsafe { mime(raw) };
+    let d = decode(chars, 320, 0);
+    assert_eq(d.count, 150);
+    for i in 0..150 {
+        assert_eq(d.bytes[i], raw[i] as Field);
+    }
+
+    let mut window: [u8; STREAM_WINDOW] = [0; STREAM_WINDOW];
+    for j in 0..60 {
+        window[j] = raw[40 + j];
+    }
+    assert_eq(decoded_commit_fields(stream_window(d, 40, 60), 60), decoded_commit(window, 60));
+    assert(decoded_commit_fields(stream_window(d, 41, 60), 60) != decoded_commit(window, 60));
+}
+
+#[test(should_fail_with = "decoded window runs past the chunk's decoded bytes")]
+fn a_window_past_the_decode_has_no_witness() {
+    let d = decode(chunk::<64, 8>("TWFuTWFu"), 64, 0);
+    let _ = stream_window(d, 4, 3);
+}

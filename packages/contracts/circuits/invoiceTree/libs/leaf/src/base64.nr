@@ -1,18 +1,19 @@
-//! A chunk of the signed body proven to be base64, and therefore proven to hold no answer.
+//! A chunk of the signed body proven to be base64 — so proven to hold no answer of its own — and
+//! decoded, so the attachment it encodes can be read by the lanes downstream.
 //!
 //! The signed body of a real invoice is mostly a base64-encoded attachment, and every currency
 //! figure the classifier recognises needs a `.` or a `,` — neither of which is a base64 character.
 //! So a range proven to be base64 needs no sweep. It still needs the hash, because `bh=` covers
 //! every byte of the body and nothing may be appended to or dropped from the preimage.
 //!
-//! That trade is what moves the ceiling. A sweep leaf pays 197.95 gates for each byte it owns and a
-//! base64 leaf 112.37, and the base64 leaf's fixed cost is a fifth of the sweep leaf's, so one slot
-//! holds 13,184 bytes against 4,096 — see `invoice_claim::B64_CHUNK_BYTES` for the measurements.
+//! What it holds is unreadable until decoded, and the decode is the second thing this leaf does:
+//! the chunk's characters become bytes, and the claim commits to one window of those bytes — the
+//! window a PDF content stream sits at — for the inflate proof to be held to. The tree therefore
+//! covers the attachment and, through that one window, reads into it.
 //!
-//! `invoice_claim::boundary` carries the argument that this is the SAME verdict the sweep would have
-//! reached at every offset the range owns, for figures, for payout destinations, and for what the
-//! reference scanner still owes. Read it before changing the alphabet below: it is the one place the
-//! three readers' reach is reconciled against `HALO_FWD`.
+//! `invoice_claim::boundary` carries the argument that skipping the sweep is the SAME verdict the
+//! sweep would have reached at every offset the range owns, for figures, for payout destinations,
+//! and for what the reference scanner still owes. Read it before changing the alphabet below.
 //!
 //! # The alphabet, exactly
 //!
@@ -25,11 +26,56 @@
 //! `invoice_destination::scan` introduces a label's value with a run of `[ \t:=]`, so admitting `=`
 //! would make `iban=GB29NWBK60161331926819` a payout destination read out of a range nothing swept.
 //! What `=` encodes is the one or two padding bytes at the very end of a payload, so a range that
-//! stops short of them costs a boundary move, and boundary moves are free.
+//! stops short of them costs a boundary move, and boundary moves are free. The decoder never meets
+//! padding for the same reason.
 //!
 //! Nothing else is admitted. Not space or tab, which are in that same gap class; not `.` or `,`,
 //! which every figure shape needs; not `£`, `$` or `€`; and not the zero byte, which is what a read
 //! off the end of the body returns.
+//!
+//! The membership test is the decoder's own table read: `SEXTET` maps every byte to its sextet, to
+//! `BREAK` for a line break, or to `REFUSED`, and one inequality per byte is the whole test.
+//!
+//! # Decoding, and where a quartet starts
+//!
+//! Four characters are three bytes, and a line break between them is skipped wherever it falls —
+//! RFC 2045 decoders ignore every byte outside the alphabet, and a leaf reads the body as
+//! transmitted, line breaks included. Each character completes at most one byte, so the walk emits
+//! one byte per character at three of the four phases and none at the first, and a chunk cut
+//! mid-quartet emits what its last characters determine and claims only its complete quartets.
+//!
+//! Which character opens a quartet is not the leaf's to know: chunk starts are block-aligned and
+//! the sweep chunk before the first base64 chunk is a fixed width, so a base64 chunk begins wherever
+//! the body put it, mid-line and mid-quartet. `head_skip` is the planner's answer — the bytes at
+//! the chunk's head before its first quartet-aligned character, a line break among them included —
+//! and the decode starts there at phase zero. A quartet split across two chunks belongs to neither.
+//!
+//! The leaf does not verify the skip, and cannot: alignment is counted from the payload's first
+//! character, which is in another leaf's range. A wrong skip decodes bytes that are not the
+//! attachment's, and no stream inflates out of them, so the planner's rule is liveness. Anchoring
+//! the first decoded byte to the attachment's first byte is the object lane's obligation, and it is
+//! the same obligation whether the skip is stated or the boundary moved.
+//!
+//! # What the decode costs
+//!
+//!     bb gates, bb 5.2.0-nightly.20260807, B64_CHUNK_BYTES = 13,184
+//!
+//!     1,378,453   alphabet test and hash, the claim's decoded block zero
+//!     1,637,843   decoded, one `STREAM_WINDOW` committed
+//!     2,025,247   the same at 16,448 characters, over the 1,800,718 wall
+//!
+//! So the decode is 19.7 gates a character over the alphabet test it replaces, and the leaf keeps
+//! 162,875 to the wall at the shipped width. A chunk wide enough to hold INV20021's 11,959-byte
+//! stream does not fit; that stream does not fit the inflate proof either, and is refused there.
+//!
+//! # The window the claim commits to
+//!
+//! `decoded_offset` and `decoded_len` name a window of this chunk's decoded bytes, `STREAM_WINDOW`
+//! wide at most, sealed past its length. `decoded_commit` is `invoice_commit::decoded_commit` over
+//! it — the value the inflate proof publishes as `compressed_commit` over the bytes it consumed, so
+//! the escrow holds the two by one equality. The window must lie inside the complete quartets the
+//! chunk decoded; a chunk that holds no stream states a zero length and publishes zeros. A stream
+//! straddling two chunks has no window, and the planner keeps a stream whole by where it cuts.
 //!
 //! # What the planner owes, and what it cannot get wrong
 //!
@@ -54,13 +100,22 @@ use invoice_claim::{
     RangeClaim,
     refscan::REF_STATE_FIELDS,
 };
+use invoice_commit::{decoded_commit_fields, STREAM_WINDOW};
 use invoice_destination::DEST_NONE;
 use zkemail::partial_hash::partial_sha256_var_interstitial;
 
+/// Bytes a chunk decodes to at most: three for every four characters.
+pub global DECODED_MAX: u32 = B64_CHUNK_BYTES / 4 * 3;
+
+/// Bytes a chunk's head may skip: three characters of a quartet the previous chunk opened, and a
+/// line break among them.
+pub global HEAD_SKIP_MAX: u32 = 5;
+
 /// Everything the prover supplies about one base64 chunk.
 ///
-/// The same shape as `LeafWitness` over a wider window. There is no `kind`: this circuit hard-codes
-/// `KIND_BASE64`, which is also the key the escrow verifies the claim against.
+/// The same shape as `LeafWitness` over a wider window, plus the decode's three inputs. There is no
+/// `kind`: this circuit hard-codes `KIND_BASE64`, which is also the key the escrow verifies the
+/// claim against.
 pub struct B64LeafWitness {
     pub window: [u8; B64_LEAF_WINDOW],
     /// Index of this chunk. The reduction cares only that the indices run contiguously from zero.
@@ -74,23 +129,149 @@ pub struct B64LeafWitness {
     pub cand_chain_in: Field,
     pub ref_state_in: [Field; REF_STATE_FIELDS],
     pub inflate_bit_in: u32,
+    /// Bytes at the chunk's head before its first quartet-aligned character.
+    pub head_skip: u32,
+    /// The window of this chunk's decoded bytes the claim commits to. A zero length publishes none.
+    pub decoded_offset: u32,
+    pub decoded_len: u32,
+}
+
+global BREAK: u8 = 64;
+global REFUSED: u8 = 65;
+
+/// Each byte's sextet, `BREAK` for CR and LF, `REFUSED` for the rest.
+global SEXTET: [u8; 256] = build_sextet();
+
+/// The top two bits of each byte's sextet, and the top four. Zero where there is no sextet.
+global HI4: [u8; 256] = build_hi(16);
+global HI2: [u8; 256] = build_hi(4);
+
+fn build_sextet() -> [u8; 256] {
+    let mut t: [u8; 256] = [REFUSED; 256];
+    for i in 0..26 {
+        t[65 + i] = i as u8;
+        t[97 + i] = 26 + i as u8;
+    }
+    for i in 0..10 {
+        t[48 + i] = 52 + i as u8;
+    }
+    t[43] = 62;
+    t[47] = 63;
+    t[13] = BREAK;
+    t[10] = BREAK;
+    t
+}
+
+fn build_hi(unit: u32) -> [u8; 256] {
+    let sextet = build_sextet();
+    let mut t: [u8; 256] = [0; 256];
+    for c in 0..256 {
+        if sextet[c] < BREAK {
+            t[c] = (sextet[c] as u32 / unit) as u8;
+        }
+    }
+    t
 }
 
 /// One of the sixty-six byte values this leaf admits. See the module header for why each is here and
-/// why `=` is not.
-///
-/// Three range tests and four equalities, which is the cheapest form measured. Folding `A-Z` onto
-/// `a-z` with `c | 32` to save a range test costs 1.0 gates per body byte more than it saves, because
-/// a bitwise operation on a `u8` decomposes it. `tests::base64` pins this against the alphabet
-/// spelled out, at all 256 values, so a cheaper form is a safe thing to try.
+/// why `=` is not. `tests::base64` pins this against the alphabet spelled out, at all 256 values.
 pub fn admitted(c: u8) -> bool {
-    let upper = (c >= 65) & (c <= 90);
-    let lower = (c >= 97) & (c <= 122);
-    let digit = (c >= 48) & (c <= 57);
-    upper | lower | digit | (c == 43) | (c == 47) | (c == 13) | (c == 10)
+    SEXTET[c as u32] != REFUSED
 }
 
-/// A base64 chunk, hashed and proven, claiming no figure and no destination.
+/// What a chunk decodes to.
+pub struct Decoded<let N: u32> {
+    /// The decoded bytes in order, then zeros. Slot `N` is where a character that completes no byte
+    /// writes once the live bytes have all been emitted.
+    pub bytes: [Field; N + 1],
+    /// Bytes of complete quartets. A trailing partial quartet's bytes sit past this, unclaimed.
+    pub count: u32,
+}
+
+/// Decode `chars[head_skip .. byte_len)`, line breaks skipped, with the phase one-hot.
+///
+/// Every character does the same work whether it decodes or not: one table read for its sextet, a
+/// candidate byte for each of the three phases that emit, one write at the cursor. A line break, a
+/// skipped or a dead byte writes zero there and does not move the cursor, and the next real byte
+/// overwrites it — so the array holds the decoded bytes in order and zeros past them with nothing
+/// sealed. Liveness is by SHA block, which is the granularity `byte_len` has.
+///
+/// `bytes` holds only values below 256: a candidate is two bounded parts, `prev` is only ever a
+/// sextet, and a break writes zero. That bound is what `invoice_commit::decoded_commit_fields`
+/// takes on trust.
+pub fn decode<let N: u32>(chars: [u8; N], byte_len: u32, head_skip: u32) -> Decoded<N / 4 * 3> {
+    assert(head_skip <= HEAD_SKIP_MAX, "head skip is longer than a partial quartet");
+    let mut live_block: [bool; (N + 63) / 64] = [false; (N + 63) / 64];
+    for b in 0..(N + 63) / 64 {
+        live_block[b] = b * 64 < byte_len;
+    }
+
+    let mut out: [Field; N / 4 * 3 + 1] = [0; N / 4 * 3 + 1];
+    let mut o: u32 = 0;
+    let mut e0 = true;
+    let mut e1 = false;
+    let mut e2 = false;
+    let mut e3 = false;
+    let mut prev: Field = 0;
+    let mut prev_lo4: Field = 0;
+    let mut prev_lo2: Field = 0;
+
+    for i in 0..N {
+        let c = chars[i] as u32;
+        let v = SEXTET[c];
+        assert(v != REFUSED, "a base64 chunk holds a byte outside the alphabet");
+        let mut live = live_block[i / 64];
+        if i <= HEAD_SKIP_MAX {
+            live = live & (i >= head_skip);
+        }
+        let is_char = live & (v != BREAK);
+
+        let vf = v as Field;
+        let hi4 = HI4[c] as Field;
+        let hi2 = HI2[c] as Field;
+        let byte = if e1 {
+            prev * 4 + hi4
+        } else if e2 {
+            prev_lo4 * 16 + hi2
+        } else {
+            prev_lo2 * 64 + vf
+        };
+        let emit = is_char & !e0;
+        out[o] = if emit { byte } else { 0 };
+        o += emit as u32;
+
+        prev = if is_char { vf } else { prev };
+        prev_lo4 = if is_char { vf - hi4 * 16 } else { prev_lo4 };
+        prev_lo2 = if is_char { vf - hi2 * 4 } else { prev_lo2 };
+        let (n0, n1, n2, n3) = (e3, e0, e1, e2);
+        e0 = if is_char { n0 } else { e0 };
+        e1 = if is_char { n1 } else { e1 };
+        e2 = if is_char { n2 } else { e2 };
+        e3 = if is_char { n3 } else { e3 };
+    }
+    // A quartet cut short emitted one byte at phase two and two at phase three.
+    let partial = (e2 as u32) + 2 * (e3 as u32);
+    Decoded { bytes: out, count: o - partial }
+}
+
+/// `decoded[offset .. offset + len)`, `STREAM_WINDOW` wide, zero past `len`.
+pub(crate) fn stream_window<let N: u32>(
+    decoded: Decoded<N>,
+    offset: u32,
+    len: u32,
+) -> [Field; STREAM_WINDOW] {
+    assert(len <= STREAM_WINDOW, "decoded window is wider than STREAM_WINDOW");
+    assert(offset + len <= decoded.count, "decoded window runs past the chunk's decoded bytes");
+    let mut sub: [Field; STREAM_WINDOW] = [0; STREAM_WINDOW];
+    for j in 0..STREAM_WINDOW {
+        let live = j < len;
+        let at = if live { offset + j } else { 0 };
+        sub[j] = if live { decoded.bytes[at] } else { 0 };
+    }
+    sub
+}
+
+/// A base64 chunk, hashed, proven and decoded, claiming no figure and no destination.
 pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
     assert(witness.byte_len != 0, "a base64 chunk covers no byte");
     assert(witness.byte_len <= B64_CHUNK_BYTES, "chunk longer than B64_CHUNK_BYTES");
@@ -98,11 +279,22 @@ pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
     // drops a trailing partial block, which would leave owned bytes unhashed but still claimed.
     assert(witness.byte_len % 64 == 0, "a base64 chunk is not a whole block run");
 
-    assert_alphabet(witness.window);
+    // The decode is the chunk's alphabet test; the forward halo needs its own.
+    let decoded = decode(
+        chunk_of(witness.window),
+        witness.byte_len,
+        witness.head_skip,
+    );
+    assert_halo_alphabet(witness.window);
 
-    // Nothing is sealed. A base64 chunk cannot be the body's last — `assert_alphabet` refuses the
-    // zeros a read off the end returns — so every byte of the window is a signed byte, and the
-    // forward halo is the next chunk's prefix that `fold` checks against its `head_commit`.
+    let publishes = witness.decoded_len != 0;
+    assert(publishes | (witness.decoded_offset == 0), "a window of no bytes has no offset");
+    let window = stream_window(decoded, witness.decoded_offset, witness.decoded_len);
+    let decoded_commit = decoded_commit_fields(window, witness.decoded_len);
+
+    // Nothing is sealed. A base64 chunk cannot be the body's last — the alphabet refuses the zeros
+    // a read off the end returns — so every byte of the window is a signed byte, and the forward
+    // halo is the next chunk's prefix that `fold` checks against its `head_commit`.
     let sha_state_out = partial_sha256_var_interstitial(
         witness.sha_state_in,
         chunk_of(witness.window),
@@ -135,25 +327,23 @@ pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
         dest: DEST_NONE,
         inflate_bit_in: witness.inflate_bit_in,
         inflate_bit_out: witness.inflate_bit_in,
+        decoded_commit: if publishes { decoded_commit } else { 0 },
+        decoded_offset: witness.decoded_offset,
+        decoded_len: witness.decoded_len,
     }
 }
 
-/// Every byte of the window from the chunk's first onwards is admitted.
+/// The forward halo is admitted too: that is where the readers this leaf skips would look — a
+/// figure's separator sits up to 11 bytes past its first digit and a payout label's value up to
+/// `DEST_REACH`, both inside `HALO_FWD`. The back halo is deliberately not covered: the two bytes
+/// `scan_at` reads behind an owned offset can only ever refuse a match.
 ///
-/// What the claim NEEDS is `body[start_offset .. start_offset + byte_len + HALO_FWD)`: the chunk, and
-/// the forward halo because that is where the readers this leaf skips would look — a figure's
-/// separator sits up to 11 bytes past its first digit and a payout label's value up to `DEST_REACH`,
-/// both inside `HALO_FWD`. The back halo is deliberately not covered: the two bytes `scan_at` reads
-/// behind an owned offset can only ever refuse a match.
-///
-/// A chunk shorter than `B64_CHUNK_BYTES` leaves a tail of window past that span which no reader
-/// touches — not the hash, which compresses whole blocks up to `byte_len`, and not any of the four
-/// commitments. It is asserted anyway, unconditionally, because a bound tested per byte costs a u32
-/// comparison and buys the prover nothing: the tail is its own to choose, so it fills it with an
-/// admitted byte and the assertion is free. `window.ts` pads it with `A` for exactly this reason.
-fn assert_alphabet(window: [u8; B64_LEAF_WINDOW]) {
-    // From `HALO_BACK`, a comptime bound, so the back halo is not visited at all.
-    for i in HALO_BACK..B64_LEAF_WINDOW {
+/// A chunk shorter than `B64_CHUNK_BYTES` leaves a tail of window past its span which no reader
+/// touches — not the hash, not the decode, and not any of the four commitments. `decode` asserts it
+/// anyway, unconditionally, because the tail is the prover's to choose: `window.ts` pads it with `A`
+/// and the assertion is free.
+fn assert_halo_alphabet(window: [u8; B64_LEAF_WINDOW]) {
+    for i in HALO_BACK + B64_CHUNK_BYTES..B64_LEAF_WINDOW {
         assert(admitted(window[i]), "a base64 chunk holds a byte outside the alphabet");
     }
 }
