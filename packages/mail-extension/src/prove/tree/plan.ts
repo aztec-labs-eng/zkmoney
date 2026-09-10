@@ -50,14 +50,7 @@ const isBreak = (c: number): boolean => c === CR || c === LF
  * skipped along with the partial quartet.
  */
 export function headSkipAt(body: Uint8Array, start: number): number {
-  let origin = start
-  while (origin > 0 && admitted(body[origin - 1])) origin--
-  for (let i = start - 4; i >= origin; i--) {
-    if (body[i] === CR && body[i + 1] === LF && body[i + 2] === CR && body[i + 3] === LF) {
-      origin = i + 4
-      break
-    }
-  }
+  const origin = payloadOrigin(body, start)
   let phase = 0
   for (let i = origin; i < start; i++) if (!isBreak(body[i])) phase = (phase + 1) % 4
   let skip = 0
@@ -67,6 +60,21 @@ export function headSkipAt(body: Uint8Array, start: number): number {
     skip++
   }
   return skip
+}
+
+/**
+ * The first character of the base64 payload `start` sits in: the byte after the blank line that
+ * ends the part's headers, or the start of the admitted run when no blank line precedes it.
+ */
+export function payloadOrigin(body: Uint8Array, start: number): number {
+  let origin = start
+  while (origin > 0 && admitted(body[origin - 1])) origin--
+  for (let i = start - 4; i >= origin; i--) {
+    if (body[i] === CR && body[i + 1] === LF && body[i + 2] === CR && body[i + 3] === LF) {
+      return i + 4
+    }
+  }
+  return origin
 }
 
 export interface LeafPlan {
@@ -91,7 +99,7 @@ export function planLeaves(bodyLen: number): LeafPlan {
       start += run
       continue
     }
-    const len = Math.min(CHUNK_BYTES, body.length - start)
+    const len = Math.min(CHUNK_BYTES, body.length - start, sweepEnd(body, start) - start)
     const last = start + len === body.length
     chunks.push({ index: chunks.length, start, len, kind: last ? "final" : "sweep" })
     start += len
@@ -135,8 +143,14 @@ export function assertPlanShape(plan: LeafPlan): void {
     }
     const last = i === plan.chunks.length - 1
     if ((chunk.kind === "final") !== last) throw new Error("the final chunk is not the last one")
-    if (chunk.kind === "sweep" && chunk.len !== CHUNK_BYTES) {
-      throw new Error("interior chunk is not full")
+    if (chunk.kind === "sweep") {
+      if (chunk.len === 0 || chunk.len > CHUNK_BYTES || chunk.len % 64 !== 0) {
+        throw new Error("interior chunk is not a whole block run")
+      }
+      // A short sweep is only ever the head of an attachment.
+      if (chunk.len !== CHUNK_BYTES && plan.chunks[i + 1]?.kind !== "base64") {
+        throw new Error("interior chunk is short with no base64 chunk after it")
+      }
     }
     if (chunk.kind === "base64") {
       if (chunk.len > B64_CHUNK_BYTES)

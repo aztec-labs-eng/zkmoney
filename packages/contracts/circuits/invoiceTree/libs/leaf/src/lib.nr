@@ -67,7 +67,9 @@ mod tests;
 pub mod sweep;
 
 use invoice_claim::{
-    boundary::{back_halo_commit, fwd_halo_commit, HALO_BACK, head_commit, LEAF_WINDOW, tail_commit},
+    boundary::{
+        back_halo_commit, fwd_halo_commit, HALO_BACK, HALO_FWD, head_commit, LEAF_WINDOW, tail_commit,
+    },
     CHUNK_BYTES,
     KIND_FINAL,
     KIND_INTERIOR,
@@ -78,7 +80,7 @@ use invoice_claim::{
     RangeClaim,
     refscan::REF_STATE_FIELDS,
 };
-use invoice_destination::scan::scan as scan_destination;
+use invoice_destination::scan::scan_upto as scan_destination;
 use zkemail::partial_hash::{partial_sha256_var_end, partial_sha256_var_interstitial};
 
 /// Everything the prover supplies about one chunk.
@@ -106,24 +108,20 @@ pub struct LeafWitness {
 /// A chunk with more body after it. Compresses whole blocks and chains the midstate on.
 ///
 /// `partial_sha256_var_interstitial` takes whole blocks only — a partial one cannot be compressed
-/// until the padding is known — so an interior chunk is a whole run of them.
+/// until the padding is known — so an interior chunk is a whole run of them: `CHUNK_BYTES`, or
+/// fewer where a base64 part begins inside the window, so that the leaf after it decodes from the
+/// part's first bytes.
 pub fn prove_interior(witness: LeafWitness) -> RangeClaim {
-    assert(witness.byte_len == CHUNK_BYTES, "an interior chunk is not a whole block run");
-    // Nothing is sealed: an interior chunk has body on both sides of it, so every byte of the
-    // window is a signed byte and the forward halo is the next chunk's prefix that `fold` will
-    // check against that chunk's own `head_commit`.
-    let sha_state_out = partial_sha256_var_interstitial(
-        witness.sha_state_in,
-        chunk_of(witness.window),
-        witness.byte_len,
-    );
-    claim(
-        witness,
-        witness.window,
-        KIND_INTERIOR,
-        sha_state_out,
-        [0, 0],
-    )
+    assert(witness.byte_len != 0, "an interior chunk covers no byte");
+    assert(witness.byte_len <= CHUNK_BYTES, "chunk longer than CHUNK_BYTES");
+    assert(witness.byte_len % 64 == 0, "an interior chunk is not a whole block run");
+    // The chunk and its forward halo are signed bytes: the halo is the next chunk's prefix that
+    // `fold` checks against that chunk's own `head_commit`. Past the halo nothing is committed, so
+    // a short chunk's window is zero there and no sweep can read a byte the proof does not bind.
+    let window = seal(witness.window, witness.byte_len + HALO_FWD);
+    let sha_state_out =
+        partial_sha256_var_interstitial(witness.sha_state_in, chunk_of(window), witness.byte_len);
+    claim(witness, window, KIND_INTERIOR, sha_state_out, [0, 0])
 }
 
 /// The last chunk of the body. Pads and finishes the hash.
@@ -162,6 +160,7 @@ fn claim(
     // the chunk holding its first byte, out of a forward halo sized for exactly that.
     let dest = scan_destination::<LEAF_WINDOW, HALO_BACK, HALO_BACK + CHUNK_BYTES, MAX_CHUNK_LABELS>(
         sealed,
+        HALO_BACK + witness.byte_len,
     );
 
     let mut max = 0;
@@ -220,8 +219,9 @@ fn claim(
 /// An interior chunk never runs this: its forward halo is the next chunk's real prefix, and zeroing
 /// it would put `fwd_halo_commit` at the all-zero halo while the neighbour's `head_commit` covered
 /// real bytes, so no two chunks could ever fold.
-fn seal(mut window: [u8; LEAF_WINDOW], byte_len: u32) -> [u8; LEAF_WINDOW] {
-    let end = HALO_BACK + byte_len;
+/// Zero from `HALO_BACK + keep` on. A final chunk keeps its bytes; an interior one its halo too.
+fn seal(mut window: [u8; LEAF_WINDOW], keep: u32) -> [u8; LEAF_WINDOW] {
+    let end = HALO_BACK + keep;
     for i in 0..LEAF_WINDOW {
         if i >= end {
             window[i] = 0;
