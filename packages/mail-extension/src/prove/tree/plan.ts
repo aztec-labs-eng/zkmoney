@@ -36,6 +36,47 @@ export interface ChunkPlan {
   /** Bytes owned. A whole number of SHA blocks unless this is the last chunk. */
   len: number
   kind: ChunkKind
+  /**
+   * Base64 only: bytes at the chunk's head before its first quartet-aligned character, line breaks
+   * among them included. The leaf decodes from there at phase zero; it cannot count the phase
+   * itself, because alignment runs from the payload's first character, which is in another chunk.
+   */
+  headSkip?: number
+}
+
+/** `invoice_leaf_lib::base64::HEAD_SKIP_MAX`: three characters of an open quartet and a line break. */
+export const HEAD_SKIP_MAX = 5
+
+const CR = 13
+const LF = 10
+const isBreak = (c: number): boolean => c === CR || c === LF
+
+/**
+ * Bytes at `start` before the next quartet boundary of the base64 run it sits in.
+ *
+ * The phase runs from the payload's first character, which is the byte after the part's blank line:
+ * scanning back over admitted bytes alone would run into the header's own `base64` and count it.
+ * Line breaks are admitted but are not payload, so they count nothing toward the phase and are
+ * skipped along with the partial quartet.
+ */
+export function headSkipAt(body: Uint8Array, start: number): number {
+  let origin = start
+  while (origin > 0 && admitted(body[origin - 1])) origin--
+  for (let i = start - 4; i >= origin; i--) {
+    if (body[i] === CR && body[i + 1] === LF && body[i + 2] === CR && body[i + 3] === LF) {
+      origin = i + 4
+      break
+    }
+  }
+  let phase = 0
+  for (let i = origin; i < start; i++) if (!isBreak(body[i])) phase = (phase + 1) % 4
+  let skip = 0
+  let toSkip = (4 - phase) % 4
+  while (toSkip > 0 && start + skip < body.length) {
+    if (!isBreak(body[start + skip])) toSkip--
+    skip++
+  }
+  return skip
 }
 
 export interface LeafPlan {
@@ -86,7 +127,13 @@ export function planLeaves(body: Uint8Array): LeafPlan {
   while (start < body.length) {
     const run = base64Run(body, start)
     if (run > 0) {
-      chunks.push({ index: chunks.length, start, len: run, kind: "base64" })
+      chunks.push({
+        index: chunks.length,
+        start,
+        len: run,
+        kind: "base64",
+        headSkip: headSkipAt(body, start),
+      })
       start += run
       continue
     }
@@ -140,6 +187,8 @@ export function assertPlanShape(plan: LeafPlan): void {
     if (chunk.kind === "base64") {
       if (chunk.len > B64_CHUNK_BYTES)
         throw new Error("base64 chunk is longer than B64_CHUNK_BYTES")
+      if (chunk.headSkip === undefined || chunk.headSkip > HEAD_SKIP_MAX)
+        throw new Error("base64 chunk has no head skip, or one longer than a partial quartet")
       // Every chunk but the last hashes whole blocks, so every start offset is block-aligned too.
       if (chunk.len % 64 !== 0) throw new Error("base64 chunk is not a whole block run")
     }

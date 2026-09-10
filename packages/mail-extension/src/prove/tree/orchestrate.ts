@@ -114,6 +114,8 @@ export async function proveLeaves(
   const leaves: LeafProof[] = []
   for (const chunk of plan.chunks) {
     const circuit = CIRCUIT_OF[chunk.kind]
+    // No decoded window is published from here yet: the attachment lanes name one when a stream
+    // is proved, and a base64 leaf with none commits to nothing.
     const inputs = leafInputMap({
       chunk,
       window: leafWindow(body, chunk),

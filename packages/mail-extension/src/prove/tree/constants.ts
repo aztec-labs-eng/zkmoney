@@ -42,12 +42,13 @@ export const KIND_BASE64 = 2
 /** `invoice_destination::DEST_STATE_FIELDS`. */
 export const DEST_STATE_FIELDS = 6
 
-/** `invoice_claim::DEST_START` and `INFLATE_START` — where each block of a claim begins. */
+/** `invoice_claim::DEST_START`, `INFLATE_START`, `DECODED_START` — where each block of a claim begins. */
 export const DEST_START = 47
 export const INFLATE_START = DEST_START + DEST_STATE_FIELDS
+export const DECODED_START = INFLATE_START + 2
 
 /** `invoice_claim::CLAIM_FIELDS` — a `RangeClaim` flattened. */
-export const CLAIM_FIELDS = INFLATE_START + 2
+export const CLAIM_FIELDS = DECODED_START + 3
 
 /** `invoice_claim::refscan::REF_STATE_FIELDS`. */
 export const REF_STATE_FIELDS = 8
@@ -67,16 +68,14 @@ export const INFLATE_BIT_START = 0
 /**
  * `PaylinkEmail::INVOICE_BATCH` — leaf slots ONE fold call verifies.
  *
- * Not a ceiling on the body. `fold_invoice_leaves` calls itself for the next batch, so a long invoice
- * is folded by a line of calls inside one transaction, and what bounds the line is the transaction's
- * shared ECC op budget rather than any gate wall.
- *
- * Every slot in a batch costs a recursive verification whether the invoice fills it or not, so a
- * short last batch repeats a leaf that already proved. How many BYTES a batch reaches therefore
- * depends on what its chunks are: `CHUNK_BYTES` where a chunk is swept, and `B64_CHUNK_BYTES` where
- * it is base64.
+ * Eighteen because the ECCVM holds about nineteen recursive verifications per transaction
+ * (6,816 rows fixed plus 1,276 each against 32,768, measured in `circuits/invoiceTree/ECCVM.md`)
+ * and a second fold call overflows it. Every slot costs a verification whether the invoice fills
+ * it or not, so a short body repeats a leaf that already proved. How many BYTES a batch reaches
+ * depends on what its chunks are: `CHUNK_BYTES` where a chunk is swept, and `B64_CHUNK_BYTES`
+ * where it is base64.
  */
-export const INVOICE_BATCH = 11
+export const INVOICE_BATCH = 18
 
 /** `invoice_claim::recursion::LEAF_PROOF_SIZE` — the `noir-recursive-no-zk` proof length. */
 export const LEAF_PROOF_SIZE = 410
@@ -104,17 +103,11 @@ export const SRS_POINTS = 2 ** 21
 
 /** Bytes the escrow can reach when every slot but the last holds a base64 leaf. */
 /**
- * Leaves ONE TRANSACTION can verify, across all its fold calls.
- *
- * `INVOICE_BATCH` bounds a call; this bounds the line of them, and the two are different limits with
- * different causes. What binds here is the goblin ECC op queue, which is shared by every circuit in
- * the transaction: 3,758 usable ops at 79 an invoice-leaf verification, less the kernels' own 79 per
- * app circuit. Three batches fit and four do not.
- *
- * The ECCVM's fixed 32,768 rows could bind sooner and nobody has measured the mul fraction, so this
- * is the queue's answer rather than a proven maximum — see TOPOLOGY.md.
+ * Leaves ONE TRANSACTION can verify: one fold call's worth. The self-recursive chain of fold calls
+ * still exists in the contract for an ECCVM that grows, and a body needing a second call is refused
+ * at plan time rather than failing at proving — see TOPOLOGY.md.
  */
-export const MAX_INVOICE_LEAVES = INVOICE_BATCH * 3
+export const MAX_INVOICE_LEAVES = INVOICE_BATCH
 
 /** Longest signed body that fits, which is every slot but the last holding base64. */
 export const MAX_BODY_BYTES = (MAX_INVOICE_LEAVES - 1) * B64_CHUNK_BYTES + CHUNK_BYTES

@@ -25,7 +25,7 @@ That is the whole reason there is no aggregation tree. Verifying one leaf proof 
 
 ## Why the escrow folds in batches
 
-`INVOICE_BATCH` is eleven slots and an invoice may have more leaves than that. `fold_invoice_leaves` calls itself for the next batch, handing the running claim across as its return value, and `invoice_escrow::finalize` closes the chain's two open ends once at the end. One transaction, one fee, one atomic claim, and no note between batches. A conditional private self-call at witness-determined depth is what that rests on, and it is not assumed: `packages/contracts/contracts/private_call_chain` is a TXE test that drives one to depths 1, 4 and 9.
+`INVOICE_BATCH` is eighteen slots, and an invoice may have more leaves than that on paper. `fold_invoice_leaves` calls itself for the next batch, handing the running claim across as its return value, and `invoice_escrow::finalize` closes the chain's two open ends once at the end. One transaction, one fee, one atomic claim, and no note between batches. A conditional private self-call at witness-determined depth is what that rests on, and it is not assumed: `packages/contracts/contracts/private_call_chain` is a TXE test that drives one to depths 1, 4 and 9.
 
 What batching buys is not a bigger ceiling. It is a cost proportional to the invoice. A slot count fixed in one function's ABI has to be chosen for the longest invoice the escrow will ever accept, and then every invoice pays it — eleven slots is 130,111 gates and 863 ECC ops whether the body is one chunk or eleven. In batches a one-chunk body pays one batch, and a thirty-chunk body pays three.
 
@@ -39,9 +39,9 @@ What binds is the **goblin ECC op queue, and it is shared by every circuit in th
 
 So the budget is spent by the transaction and not by the call, and **batching does not multiply it**: three batches is 2,589 ops plus roughly 630 of kernels, inside 3,758; four batches is 3,452 plus roughly 710, outside it. About thirty-three leaves, then — and what the batching contributes is making those reachable without charging a one-chunk invoice for thirty-three verifications.
 
-One limit is still unmeasured and could bind sooner. The ECCVM is fixed at 32,768 rows for the whole transaction, and its cost turns on how many of a verification's 79 ops are multiplications, which nobody has measured. Depending on that fraction the true ceiling could be as low as twelve. The experiment that closes it is one real transaction proved with bb verbose logging, reading `Num rows in the ECCVM:` against a measured op count.
+**Measured since, and it binds first.** The ECCVM is fixed at 32,768 rows for the whole transaction, and on real client-proved deposits it costs 6,816 rows fixed plus 1,276 ± 12 per recursive verification (`circuits/invoiceTree/ECCVM.md`): one batch of eleven proves at 21,356 rows and a second batch does not, at 35,832. The op queue admits three batches and was never the limit. So the transaction holds one fold call, and a fold call holds about nineteen slots (twenty is a coin toss, twenty-one never); `INVOICE_BATCH` is eighteen for the margin, and `MAX_INVOICE_LEAVES` equals it. The self-recursive chain is kept for the day the ECCVM grows, and refused at plan time until then.
 
-At 5,120 bytes a chunk, thirty-three leaves is 168,960 bytes of signed body. The other half of the reach is the leaf kind rather than the slot count: a base64 leaf owns 13,184 bytes for 1,378,447 gates, because a region provably in the base64 alphabet contains no candidate at all. The batching lifts how many slots a body may use; the cheaper leaf lifts how many bytes a slot covers.
+At 5,120 bytes a chunk, eighteen leaves is 92,160 bytes of swept body, and at 13,184 a base64 leaf, 237,312 of attachment. The other half of the reach is the leaf kind rather than the slot count: a base64 leaf owns 13,184 bytes for 1,378,447 gates, because a region provably in the base64 alphabet contains no candidate at all. The cheaper leaf is what lifts how many bytes a slot covers, and with one fold call it is the only lever left on this side.
 
 ## The proofs ride in capsules, not in arguments
 
@@ -67,9 +67,9 @@ What it costs, and it is worth naming: the account's passkey signature over `arg
 
 The corpus PDFs are local and never committed, so these are synthesised at the reported sizes rather than read off the real files; the text/payload split moves a slot either way and nothing else.
 
-**Xero fits now, and it took both changes.** The base64 leaf brings it from 51 slots to 18, and 18 is inside the 33 the transaction's ECC op budget allows — where a single fold call's eleven slots never could hold it. Neither change reaches it alone: widening the leaf is what makes 18 possible, and batching is what makes 18 payable.
+**Xero fits, with nothing to spare.** The base64 leaf brings it from 51 slots to 18, which is exactly the one fold call the measured ECCVM allows. Widening the leaf is what makes 18 possible; the batch at eighteen is what makes it payable, and a body one leaf longer is refused at plan time.
 
-What is still out of reach is a body whose bulk is NOT base64. At 5,120 bytes a swept chunk, 33 slots is 168,960 bytes, and a document that prints its total in the signed text rather than in an attachment gets no help from the cheap leaf.
+What is still out of reach is a body whose bulk is NOT base64. At 5,120 bytes a swept chunk, eighteen slots is 92,160 bytes, and a document that prints its total in the signed text rather than in an attachment gets no help from the cheap leaf.
 
 ## The wall, and what it forecloses
 

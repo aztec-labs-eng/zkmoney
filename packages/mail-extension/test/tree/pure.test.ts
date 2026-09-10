@@ -22,7 +22,14 @@ import {
   MAX_BODY_BYTES,
   MAX_INVOICE_LEAVES,
 } from "../../src/prove/tree/constants"
-import { admitted, BASE64_PAD, batchCount, planLeaves, proofCount } from "../../src/prove/tree/plan"
+import {
+  admitted,
+  BASE64_PAD,
+  batchCount,
+  planLeaves,
+  proofCount,
+  headSkipAt,
+} from "../../src/prove/tree/plan"
 import {
   invoiceCapsules,
   KEYS_CAPSULE_SLOT,
@@ -67,20 +74,19 @@ describe("planLeaves", () => {
     }
   })
 
-  // A batch bounds a fold call, not an invoice. One chunk past a batch is one more call, not a
-  // refusal, and that is the whole point of the batching.
-  it("costs a fold call a batch, and takes a body past one batch", () => {
+  // One fold call is the transaction: the ECCVM holds one batch and refuses a second (ECCVM.md),
+  // so a body one chunk past the batch is refused here rather than failing after proving.
+  it("fills one fold call, and refuses a body past it", () => {
+    expect(MAX_INVOICE_LEAVES).toBe(INVOICE_BATCH)
     expect(batchCount(planLeaves(bytes(CHUNK_BYTES)))).toBe(1)
-    expect(batchCount(planLeaves(bytes(CHUNK_BYTES * INVOICE_BATCH)))).toBe(1)
-    expect(batchCount(planLeaves(bytes(CHUNK_BYTES * INVOICE_BATCH + 1)))).toBe(2)
 
-    // The transaction's ceiling, which is three batches: a body of exactly that many swept chunks
-    // plans, and one chunk more does not.
     const full = planLeaves(bytes(CHUNK_BYTES * MAX_INVOICE_LEAVES))
     expect(full.chunks).toHaveLength(MAX_INVOICE_LEAVES)
     expect(proofCount(full)).toBe(MAX_INVOICE_LEAVES)
-    expect(batchCount(full)).toBe(3)
-    expect(() => planLeaves(bytes(CHUNK_BYTES * MAX_INVOICE_LEAVES + 1))).toThrow()
+    expect(batchCount(full)).toBe(1)
+    expect(() => planLeaves(bytes(CHUNK_BYTES * MAX_INVOICE_LEAVES + 1))).toThrow(
+      new RegExp(`the escrow verifies ${MAX_INVOICE_LEAVES}`),
+    )
   })
 
   it("refuses an empty body", () => {
@@ -120,7 +126,7 @@ describe("planLeaves over an attachment", () => {
   it("reaches a body the sweep alone could not", () => {
     // Sweep leaves alone cover MAX_INVOICE_LEAVES * CHUNK_BYTES. A base64 slot holds 3.2 times the
     // bytes of a swept one, so a body well past that still fits in the same slot count.
-    const body = attachmentBody(CHUNK_BYTES, B64_CHUNK_BYTES * 20, 1000)
+    const body = attachmentBody(CHUNK_BYTES, B64_CHUNK_BYTES * 14, 1000)
     const plan = planLeaves(body)
     expect(body.length).toBeGreaterThan(CHUNK_BYTES * MAX_INVOICE_LEAVES)
     expect(plan.chunks.length).toBeLessThanOrEqual(MAX_INVOICE_LEAVES)
@@ -338,5 +344,38 @@ describe("invoiceCapsules", () => {
 
   it("refuses an invoice with no leaf", () => {
     expect(() => invoiceCapsules([], keys)).toThrow(/no leaf/)
+  })
+})
+
+describe("the head skip of a base64 chunk", () => {
+  // A part: a header line the alphabet refuses, a blank line, then payload in 76-column lines.
+  const text = (s: string) => new TextEncoder().encode(s)
+  const header = "Content-Transfer-Encoding: base64\r\n\r\n"
+  const line =
+    "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3".slice(0, 76)
+  const body = text(header + line + "\r\n" + line + "\r\n" + line + "\r\n")
+  const payload = header.length
+
+  it("is zero at the run's origin and at any quartet boundary", () => {
+    expect(headSkipAt(body, payload)).toBe(0)
+    expect(headSkipAt(body, payload + 4)).toBe(0)
+    expect(headSkipAt(body, payload + 76)).toBe(0)
+  })
+
+  it("is what remains of the quartet the previous chunk opened", () => {
+    expect(headSkipAt(body, payload + 1)).toBe(3)
+    expect(headSkipAt(body, payload + 2)).toBe(2)
+    expect(headSkipAt(body, payload + 3)).toBe(1)
+  })
+
+  it("counts a line break inside the partial quartet, and not toward the phase", () => {
+    // 76 payload characters make 19 quartets, so the break sits on a boundary: skip 0 past it.
+    expect(headSkipAt(body, payload + 76)).toBe(0)
+    // Two characters into the second line: two payload characters remain, no break among them.
+    expect(headSkipAt(body, payload + 78 + 2)).toBe(2)
+    // A line of 73 payload characters leaves a quartet one in: the break and three characters are
+    // skipped, which is the leaf's HEAD_SKIP_MAX.
+    const ragged = text(header + line.slice(0, 73) + "\r\n" + line + "\r\n")
+    expect(headSkipAt(ragged, payload + 73)).toBe(5)
   })
 })

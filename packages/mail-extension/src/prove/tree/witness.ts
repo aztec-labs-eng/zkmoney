@@ -32,19 +32,30 @@ export interface LeafInputs {
   candChainIn: string
   refStateIn: string[]
   inflateBitIn: number
+  /** Base64 only: the window of decoded bytes the leaf commits to. Zero length publishes none. */
+  decodedOffset?: number
+  decodedLen?: number
 }
 
+/** The base64 leaf takes three inputs the swept leaves do not; each circuit refuses the other's. */
 export function leafInputMap(input: LeafInputs): InputMap {
+  const shared = {
+    window: Array.from(input.window),
+    first_index: input.chunk.index,
+    start_offset: input.chunk.start,
+    byte_len: input.chunk.len,
+    sha_state_in: input.shaStateIn,
+    cand_chain_in: input.candChainIn,
+    ref_state_in: input.refStateIn,
+    inflate_bit_in: input.inflateBitIn,
+  }
+  if (input.chunk.kind !== "base64") return { witness: shared }
   return {
     witness: {
-      window: Array.from(input.window),
-      first_index: input.chunk.index,
-      start_offset: input.chunk.start,
-      byte_len: input.chunk.len,
-      sha_state_in: input.shaStateIn,
-      cand_chain_in: input.candChainIn,
-      ref_state_in: input.refStateIn,
-      inflate_bit_in: input.inflateBitIn,
+      ...shared,
+      head_skip: input.chunk.headSkip ?? 0,
+      decoded_offset: input.decodedOffset ?? 0,
+      decoded_len: input.decodedLen ?? 0,
     },
   }
 }
@@ -145,14 +156,14 @@ export interface InvoiceCapsule {
  * Slots past the last leaf repeat the final one. Every slot in a batch costs a recursive verification
  * whether it is counted or not, and a leaf that already proved is the only padding that verifies.
  */
-export function invoiceCapsules(
-  leaves: LeafProof[],
-  keys: LeafKeys,
-): InvoiceCapsule[] {
+export function invoiceCapsules(leaves: LeafProof[], keys: LeafKeys): InvoiceCapsule[] {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
 
   const out: InvoiceCapsule[] = [
-    { slot: KEYS_CAPSULE_SLOT, fields: [...keys.leaf.fields, ...keys.leafFinal.fields, ...keys.leafB64.fields] },
+    {
+      slot: KEYS_CAPSULE_SLOT,
+      fields: [...keys.leaf.fields, ...keys.leafFinal.fields, ...keys.leafB64.fields],
+    },
   ]
 
   const batches = Math.ceil(leaves.length / INVOICE_BATCH)
