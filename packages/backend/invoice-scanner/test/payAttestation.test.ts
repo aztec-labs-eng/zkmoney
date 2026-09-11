@@ -18,6 +18,7 @@ import {
   webhookDigest,
   webhookPreimage,
 } from "../src/pay/index.js"
+import { toFieldHex } from "../src/pay/fields.js"
 import { createWebhookRouter, type PayoutLedger } from "../src/routes/webhookRouter.js"
 import { withServer } from "./harness/withServer.js"
 
@@ -42,7 +43,12 @@ function event(over: Record<string, unknown> = {}, transfer: Record<string, unkn
       client_reference_id: payoutCommitment(INTENT, { iban: IBAN }),
       amount: AMOUNT,
       source_deposit_instructions: { to_address: ADDRESS, amount: AMOUNT, currency: "usdc" },
-      destination: { external_account_id: "ext_1", currency: "eur", payment_rail: "sepa" },
+      destination: {
+        external_account_id: "ext_1",
+        currency: "eur",
+        payment_rail: "sepa",
+        amount: AMOUNT,
+      },
       ...transfer,
     },
     ...over,
@@ -76,6 +82,9 @@ describe("the address-to-IBAN attestation", () => {
       depositAddress: ADDRESS,
       depositAddressHash: depositAddressHash(ADDRESS),
       commitment: payoutCommitment(INTENT, { iban: IBAN }),
+      // The payee's side as the invoice leaves write a figure: two places, the code big-endian.
+      destinationMinor: toFieldHex(31240n),
+      destinationCurrency: toFieldHex(0x455552n),
     })
     expect(attestation.transferId).toBe(TRANSFER)
   })
@@ -133,7 +142,7 @@ describe("the address-to-IBAN attestation", () => {
           event(
             {},
             {
-              amount: "1.00",
+              destination: { external_account_id: "ext_1", currency: "eur", amount: "1.00" },
               source_deposit_instructions: { to_address: ADDRESS, amount: "1.00" },
             },
           ),

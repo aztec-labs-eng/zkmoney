@@ -41,6 +41,8 @@ import type { RangeClaim } from "../../src/prove/tree/claim"
 import type { ProvingPort } from "../../src/prove/tree/port"
 import { BridgeUnavailable, openBridgeLeg, type BridgeLeg } from "./bridge.ts"
 import { finalizeDestination, type Destination } from "../../src/pay/destination"
+import { join } from "../../src/pay/join"
+import { formatMinorUnits } from "../../src/pay/money"
 import type { DemoMessage } from "./message.ts"
 import { provePayout } from "./payout.ts"
 import { hex, kib, Run, secs, type Pin } from "./report.ts"
@@ -334,20 +336,21 @@ async function drive(
         detail:
           "the leaves read no figure and no account: a leaf sweeps the signed bytes as they stand," +
           " and these are base64",
-        value: { destination },
+        value: { destination, figure: null as bigint | null },
       }
     }
+    const figure = BigInt(claim.maxMinor)
     if (escrow.proved) {
       return {
         outcome: "PASS" as const,
         detail: "the escrow published the claim",
-        value: { destination },
+        value: { destination, figure },
       }
     }
     return {
       outcome: "GAP" as const,
       detail: `the leaves carry the amount and the account; ${escrow.refusal}`,
-      value: { destination },
+      value: { destination, figure },
     }
   })
 
@@ -397,7 +400,7 @@ async function drive(
   // The page lane over the same PDF: every leaf of every page proved, chained by
   // `join_attachment`'s rules, and the first page's final content state held to what the inflate
   // proof published, which is the second seam of the attachment join.
-  await run.step("the pages", pins.pages, async () => {
+  const pageFigures = await run.step("the pages", pins.pages, async () => {
     if (!pdf) return skip("no PDF is attached")
     const pages = await provePages(port, pdf, streamClaim, {
       onPage: (page) =>
@@ -495,18 +498,22 @@ async function drive(
         `${hex(witness.publicInputs.commitment)}, opens to this intent and account`,
       )
 
-      // The amount is the one thing on this side that no proof carries: it is a decimal in the
-      // body that no uniqueness rule reads, and the circuit does not try. Checking it here is a
-      // service check, and a transfer for the wrong figure is the demo not holding.
-      const paid = statedAmount(witness.signed.preimage)
-      run.say("it pays", `${paid.amount ?? "?"} ${paid.currency ?? "?"}, parsed and not proven`)
+      // What the payee receives, read by the rule the circuit mirrors: the first `"amount":` and
+      // `"currency":` inside the one `"destination"` object. A transfer for the wrong figure is
+      // the demo not holding.
+      const pays = formatMinorUnits(
+        witness.publicInputs.destinationMinor,
+        witness.publicInputs.destinationCurrency,
+      )
+      run.say("it pays", `${pays}, read by the rule the circuit mirrors`)
       if (
-        paid.amount !== decimal(invoice.cents) ||
-        paid.currency?.toUpperCase() !== invoice.currency
+        witness.publicInputs.destinationMinor !== invoice.cents ||
+        witness.publicInputs.destinationCurrency !== invoice.currency
       ) {
         throw new Error(
-          `the transfer pays ${paid.amount} ${paid.currency}, the invoice says` +
-            ` ${decimal(invoice.cents)} ${invoice.currency}`,
+          `the transfer pays ${pays}, the invoice says ${decimal(invoice.cents)} ${
+            invoice.currency
+          }`,
         )
       }
       return {
@@ -537,6 +544,11 @@ async function drive(
     run.say("commitment", hex(proof.commitment))
     run.say("bridge_key_hash", hex(proof.bridgeKeyHash))
     run.say(
+      "pays",
+      `${formatMinorUnits(proof.destinationMinor, proof.destinationCurrency)}, published by the` +
+        " proof off the signed destination",
+    )
+    run.say(
       "timing",
       `execute ${secs(proof.executeMs)} prove ${secs(proof.proveMs)} verify ${secs(
         proof.verifyMs,
@@ -546,13 +558,17 @@ async function drive(
     if (
       proof.ibanHash !== read.ibanHash ||
       proof.commitment !== read.commitment ||
-      proof.depositAddressHash !== read.depositAddressHash
+      proof.depositAddressHash !== read.depositAddressHash ||
+      proof.destinationMinor !== read.destinationMinor ||
+      proof.destinationCurrency !== read.destinationCurrency
     ) {
       throw new Error("the circuit and the browser reader read different values")
     }
     return {
       outcome: "PASS" as const,
-      detail: `proved over the signed bytes: iban_hash ${hex(proof.ibanHash)}`,
+      detail:
+        `proved over the signed bytes: iban_hash ${hex(proof.ibanHash)}, pays ` +
+        formatMinorUnits(proof.destinationMinor, proof.destinationCurrency),
       value: proof,
     }
   })
@@ -576,7 +592,33 @@ async function drive(
       "reference",
       payout.commitment === expected ? "opens to this intent and account" : "OPENS TO ANOTHER",
     )
-    run.say("amount, currency", "not on the payout proof: it publishes neither")
+    // The invoice's figure: the leaves' own where they published one, the page proof's where the
+    // leaves swept base64, and the reader's where neither read one. The currency is the reader's
+    // on this side either way: it rides the candidate records until the escrow publishes it.
+    const figure = tree?.figure
+      ? { minorUnits: tree.figure, by: "published by the leaves" }
+      : pageFigures && pageFigures.figures > 0
+      ? { minorUnits: pageFigures.largest, by: "published by the page proof" }
+      : { minorUnits: invoice.cents, by: "read here, from the document" }
+    const verdict = join(
+      {
+        ibanHash: read,
+        commitment: expected,
+        minorUnits: figure.minorUnits,
+        currency: invoice.currency,
+      },
+      payout,
+    )
+    run.say("amount, proven", formatMinorUnits(payout.destinationMinor, payout.destinationCurrency))
+    run.say(
+      "amount, invoice",
+      `${formatMinorUnits(figure.minorUnits, invoice.currency)} (${figure.by})`,
+    )
+    run.say(
+      "currency",
+      `${payout.destinationCurrency} proven on the payout, ${invoice.currency} read on the invoice`,
+    )
+    run.say("join", verdict.agrees ? "agrees on all four" : `DISAGREES on the ${verdict.on}`)
 
     if (payout.commitment !== expected) {
       throw new Error("the payout proof carries a reference minted for another intent or account")
@@ -584,12 +626,18 @@ async function drive(
     if (payout.ibanHash !== read) {
       throw new Error("the transfer pays an account the invoice does not name")
     }
+    if (!verdict.agrees) {
+      throw new Error(
+        `the payout and the invoice disagree on the ${verdict.on}: ${verdict.invoice} against ${verdict.payout}`,
+      )
+    }
     if (!proven?.named) {
       return {
         outcome: "GAP" as const,
-        detail:
-          "the transfer pays the account the invoice names, but the invoice side is read and not" +
-          " proven: the tree published no destination",
+        detail: `the transfer pays the account the invoice names and ${formatMinorUnits(
+          payout.destinationMinor,
+          payout.destinationCurrency,
+        )}, but the account is read and not proven: the tree published no destination`,
         value: null,
       }
     }
@@ -598,7 +646,12 @@ async function drive(
     }
     return {
       outcome: "PASS" as const,
-      detail: "both proofs publish one iban_hash: the deposit address IS the printed account",
+      detail:
+        "both proofs publish one iban_hash and one figure: the deposit address IS the printed" +
+        ` account, and it pays ${formatMinorUnits(
+          payout.destinationMinor,
+          payout.destinationCurrency,
+        )}`,
       value: null,
     }
   })
@@ -615,26 +668,6 @@ const skip = (detail: string) => ({ outcome: "SKIP" as const, detail, value: nul
 function finish(run: Run): Run {
   run.summary()
   return run
-}
-
-/**
- * What the delivered event says it pays. Parsed, and never what the escrow matches on: the proof
- * carries the account, the deposit address and the reference, and this is the figure beside them.
- */
-function statedAmount(preimage: string): { amount?: string; currency?: string } {
-  try {
-    const event = JSON.parse(preimage.slice(preimage.indexOf(".") + 1)) as {
-      event_object?: { amount?: string; destination?: { currency?: string } }
-    }
-    return {
-      ...(event.event_object?.amount ? { amount: event.event_object.amount } : {}),
-      ...(event.event_object?.destination?.currency
-        ? { currency: event.event_object.destination.currency }
-        : {}),
-    }
-  } catch {
-    return {}
-  }
 }
 
 /**

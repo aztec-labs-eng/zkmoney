@@ -5,12 +5,14 @@
 //! in `crate::tests`.
 
 use crate::hash::sealed;
-use crate::webhook::{count_token, lowercased, SignedEvent, string_value};
 use crate::SIGNED_MAX_LEN;
+use crate::webhook::{
+    count_token, flat_object, lowercased, member, padded, SignedEvent, string_value,
+};
 
 fn event_of<let N: u32>(text: [u8; N]) -> SignedEvent {
     let bytes: BoundedVec<u8, SIGNED_MAX_LEN> = BoundedVec::from_array(text);
-    SignedEvent { key_hash: 0, bytes: sealed(bytes), len: bytes.len() }
+    SignedEvent { key_hash: 0, bytes: padded(sealed(bytes)), len: bytes.len() }
 }
 
 fn address_of(event: SignedEvent) -> BoundedVec<u8, 32> {
@@ -29,7 +31,9 @@ fn text(value: BoundedVec<u8, 32>) -> [u8; 32] {
 /// read would then bind whatever came next.
 #[test]
 fn a_key_at_offset_zero_is_found() {
-    let event = event_of("\"to_address\":\"0xfeed\",\"state\":\"awaiting_funds\"}".as_bytes());
+    let event = event_of(
+        "\"to_address\":\"0xfeed\",\"state\":\"awaiting_funds\"}".as_bytes(),
+    );
     let value = address_of(event);
     assert_eq(value.len(), 6);
     assert_eq(text(value)[0], 0x30);
@@ -51,8 +55,7 @@ fn whitespace_between_the_colon_and_the_value_is_skipped() {
 /// Two addresses in one signed event is a body this circuit will not choose between.
 #[test]
 fn a_repeated_key_is_counted() {
-    let event =
-        event_of("{\"to_address\":\"0xfeed\",\"b\":{\"to_address\":\"0xdead\"}}".as_bytes());
+    let event = event_of("{\"to_address\":\"0xfeed\",\"b\":{\"to_address\":\"0xdead\"}}".as_bytes());
     let (count, _) = count_token(event, "\"to_address\":".as_bytes());
     assert_eq(count, 2);
 }
@@ -99,7 +102,9 @@ fn an_escaped_value_is_refused() {
 /// only ever looks inside the bound reads a full-width value as unterminated.
 #[test]
 fn a_value_that_exactly_fills_the_bound_is_read() {
-    let event = event_of("{\"to_address\":\"0x0123456789abcdef0123456789abcd\"}".as_bytes());
+    let event = event_of(
+        "{\"to_address\":\"0x0123456789abcdef0123456789abcd\"}".as_bytes(),
+    );
     assert_eq(address_of(event).len(), 32);
 }
 
@@ -121,4 +126,84 @@ fn an_address_is_read_as_the_service_hashes_it() {
     let value = lowercased(address_of(event));
     assert_eq(text(value)[2], 0x66);
     assert_eq(text(value)[3], 0x65);
+}
+
+/// The destination read: the object after the key, and the first `"amount":` inside it.
+fn destination_amount(event: SignedEvent) -> BoundedVec<u8, 20> {
+    let key = "\"destination\":".as_bytes();
+    let (count, at) = count_token(event, key);
+    assert_eq(count, 1);
+    let object = flat_object(event, at + key.len());
+    let amount_key = "\"amount\":".as_bytes();
+    let (found, amount_at) = member(object, amount_key);
+    assert(found, "the destination names no amount");
+    string_value(event, amount_at + amount_key.len())
+}
+
+/// `"amount":` at the top of the event is the funding side. The member is the one under the key.
+#[test]
+fn a_member_is_read_from_inside_the_object_and_not_before_it() {
+    let event = event_of(
+        "{\"amount\":\"339.16\",\"destination\":{\"currency\":\"eur\",\"amount\":\"312.40\"},\"x\":1}"
+            .as_bytes(),
+    );
+    let value = destination_amount(event);
+    assert_eq(value.len(), 6);
+    assert_eq(text20(value)[0], 0x33);
+    assert_eq(text20(value)[5], 0x30);
+}
+
+/// A key after the closing brace belongs to the next object, however close it sits.
+#[test(should_fail_with = "the destination names no amount")]
+fn a_member_past_the_closing_brace_is_not_read() {
+    let event = event_of("{\"destination\":{\"currency\":\"eur\"},\"amount\":\"312.40\"}".as_bytes());
+    let _ = destination_amount(event);
+}
+
+#[test]
+fn a_pretty_printed_object_is_read() {
+    let event = event_of(
+        "{\n  \"destination\": {\n    \"currency\": \"eur\",\n    \"amount\": \"5\"\n  }\n}"
+            .as_bytes(),
+    );
+    assert_eq(destination_amount(event).len(), 1);
+}
+
+#[test]
+fn an_object_whose_last_member_ends_at_the_brace_is_read() {
+    let event = event_of("{\"destination\":{\"amount\":\"1\"}}".as_bytes());
+    assert_eq(destination_amount(event).len(), 1);
+}
+
+#[test(should_fail_with = "object holds a nested object")]
+fn a_nested_object_is_refused() {
+    let event = event_of("{\"destination\":{\"bank\":{\"amount\":\"1\"},\"amount\":\"2\"}}"
+        .as_bytes());
+    let _ = destination_amount(event);
+}
+
+#[test(should_fail_with = "value is not a JSON object")]
+fn a_destination_that_is_not_an_object_is_refused() {
+    let event = event_of("{\"destination\":null}".as_bytes());
+    let _ = destination_amount(event);
+}
+
+#[test(should_fail_with = "object runs past its bound")]
+fn an_unclosed_object_is_refused() {
+    let event = event_of("{\"destination\":{\"amount\":\"1\"".as_bytes());
+    let _ = destination_amount(event);
+}
+
+#[test]
+fn a_second_destination_is_counted() {
+    let event = event_of(
+        "{\"destination\":{\"amount\":\"1\"},\"changes\":{\"destination\":{\"amount\":\"2\"}}}"
+            .as_bytes(),
+    );
+    let (count, _) = count_token(event, "\"destination\":".as_bytes());
+    assert_eq(count, 2);
+}
+
+fn text20(value: BoundedVec<u8, 20>) -> [u8; 20] {
+    value.storage()
 }

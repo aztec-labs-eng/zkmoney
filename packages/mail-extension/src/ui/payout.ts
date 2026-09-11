@@ -3,9 +3,9 @@
  *
  * The leaves say what the SUPPLIER'S OWN DOMAIN signed: an account, a set of figures, a digest that
  * finishes at the signature's `bh=`. This says what a PAYMENT PROVIDER signed: that a deposit
- * address funds a transfer whose reference is our commitment to this intent and that account.
- * `join` holds the two together on the account and the reference, and nothing else: the payout
- * circuit publishes no amount and no currency.
+ * address funds a transfer whose reference is our commitment to this intent and that account, and
+ * what that transfer delivers. `join` holds the two together on the account, the reference, the
+ * amount and the currency.
  *
  * Two sources of a delivery. A build with no provider signs one here, with a key this browser
  * mints, and the proof says nothing about Bridge. A build with a sink polls it for the delivery
@@ -21,6 +21,7 @@ import {
   type PayoutDestination,
 } from "../pay/bridgeWebhook"
 import { join, type InvoiceSide, type Join } from "../pay/join"
+import { toMinorUnits } from "../pay/money"
 import { provePayout, type PayoutProof, type ProvingStage } from "../pay/payoutProof"
 import { signStandInDelivery } from "../pay/standInDelivery"
 import { bundledPayoutArtifact } from "../prove/artifacts"
@@ -32,10 +33,13 @@ export type DeliverySource =
   | { kind: "stand-in" }
   | { kind: "sink"; sinkUrl: string; transferId: string; intentId: string; publicKeyPem: string }
 
+/** Which proof on the invoice side published a figure. */
+export type FigureSource = "the leaves" | "the page proof"
+
 export interface PayoutRequest {
   /** The account the invoice printed. The commitment binds it, and the circuit publishes its hash. */
   destination: PayoutDestination
-  /** The invoice's own total. The stand-in writes it into the body; no proof reads it. */
+  /** The invoice's own total as read. The stand-in writes it into the body; the payout is held to it. */
   amount: string
   currency: string
   /**
@@ -44,6 +48,12 @@ export interface PayoutRequest {
    * claim and is labelled as one where it is shown.
    */
   provenIbanHash: bigint | null
+  /**
+   * The largest figure a proof on the invoice side published, and which proof: the leaves'
+   * `max_minor`, or the page proof's where the leaves swept base64. Null when neither read one,
+   * and then the total as read stands in, labelled as such.
+   */
+  provenFigure: { minorUnits: bigint; by: FigureSource } | null
   source: DeliverySource
   threads?: number
 }
@@ -57,8 +67,8 @@ export interface PayoutOutcome {
   transferId: string
   /** Where the payment is sent, as read out of the signed bytes. */
   depositAddress: string
-  /** The account the invoice side joined on, and whether a proof published it. */
-  invoice: InvoiceSide & { accountProven: boolean }
+  /** The invoice side as joined, and which of its values a proof published. */
+  invoice: InvoiceSide & { accountProven: boolean; figureProvenBy: FigureSource | null }
   /** Wall time for the half, which the circuit's three timings do not add up to. */
   totalMs: number
 }
@@ -90,6 +100,9 @@ export async function runPayout(
     ibanHash: request.provenIbanHash ?? payoutDestinationHash(request.destination),
     accountProven: request.provenIbanHash !== null,
     commitment: payoutCommitment(witness.intentId, request.destination),
+    minorUnits: request.provenFigure?.minorUnits ?? toMinorUnits(request.amount, request.currency),
+    figureProvenBy: request.provenFigure?.by ?? null,
+    currency: request.currency.toUpperCase(),
   }
 
   return {

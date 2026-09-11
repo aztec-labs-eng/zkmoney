@@ -14,8 +14,11 @@ deposit address for one particular bank account. Two signatures close it:
 Bridge hashes that preimage and then signs the 32-byte digest as if it were the message, so SHA-256 runs twice and RSA covers the digest rather than the delivery. `webhook.nr` does the outer hash itself and hands the digest to the library's RSA verifier. A verifier that runs SHA-256 once refuses every real delivery.
 
 This crate is the second half. It recomputes R, finds it in the bytes Bridge signed, and exposes the
-address beside the account it funds. The escrow then requires the invoice proof's `iban_hash` to
-equal this proof's, and pins its recipient to the address.
+address beside the account it funds, and beside what the transfer delivers: the `destination`
+object's `amount` and `currency`, which under a fixed output are the invoiced figure in the invoice's
+currency whatever funded the transfer. The escrow then requires the invoice proof's `iban_hash` to
+equal this proof's, and pins its recipient to the address; holding the figure to the invoice's is
+the join's today (`mail-extension/src/pay/join.ts`) and the escrow's once it verifies this proof.
 
 `invoice-scanner/src/pay/payoutAttestation.ts` is the same statement in TypeScript, and
 `PayoutPublicInputs` there is this circuit's public-input layout. The two are held together by
@@ -26,19 +29,37 @@ service's own functions.
 
 ```
 bridge_key_hash  iban_hash  deposit_address_len  deposit_address[0..3]  deposit_address_hash  commitment
+destination_minor  destination_currency
 ```
 
-Eight fields. `bridge_key_hash` is Poseidon2 over the RSA modulus and Barrett parameter the
+Ten fields. `destination_minor` is the destination's amount in minor units at two places, and
+`destination_currency` its ISO-4217 code packed big-endian, both as the invoice leaves publish a
+figure (`invoice_leaf::sweep`'s `CUR_GBP`, `CUR_USD`, `CUR_EUR`); a code outside those three, or an
+amount with a non-zero third place, is a refusal. `bridge_key_hash` is Poseidon2 over the RSA modulus and Barrett parameter the
 signature verified under — the same construction the invoice circuit uses for `signer_key_hash`, so
 the tier registry names an RSA key one way. It is **not** `bridgeKeyHash()` in the service, which
 folds the PEM text; the registry admits ROLE_PAYOUT by the value the proof carries.
+
+## How a value is located
+
+The circuit has no JSON parser. A top-level value is found by its key, byte-exact on `"name":`,
+and the key has to occur exactly once in the signed preimage: `"client_reference_id":`,
+`"to_address":` and `"destination":` each. One level of nesting is read the same way. The unique
+`"destination":` key introduces a flat object, `{` after at most eight bytes of whitespace to the
+first `}` after it, with no `{` between (a nested object is refused, since "first key inside the
+braces" would then name a member of the wrong object); `"amount":` and `"currency":` are the first
+such keys inside that span. Both keys also occur at the top of a transfer event, where they name
+the funding side, and the span is what keeps those from being read. The object is bounded at
+`OBJECT_MAX_LEN` bytes and refused past it rather than cut.
 
 ## What the escrow has to do with it
 
 Recompute `commitment` as `H("eip/payout", its own intent_id, the invoice proof's iban_hash)` and
 require the proof to carry that value. A payout proof minted for another intent to the same supplier
 is a perfectly valid proof; accepting one lets a single transfer stand in for two invoices. Then
-require `iban_hash` to equal the invoice proof's, and pin the recipient to the address.
+require `iban_hash` to equal the invoice proof's, pin the recipient to the address, and require
+`destination_minor` and `destination_currency` to equal the amount and currency its own scorer
+published. See `docs/paylink/pdf-invoice-proof.md`, "The payout's amount", for what that costs.
 
 ## What it does not prove
 
@@ -47,10 +68,9 @@ the address that funds it. Bridge then doing what it signed is not provable on c
 euro leg happens in a banking system with no witness there. The residual trust is a signed
 statement, which is evidence rather than a log line.
 
-Two checks the service performs at delivery are deliberately absent: the age of the signature, which
+One check the service performs at delivery is deliberately absent: the age of the signature, which
 protects the HTTP endpoint from replay and has nothing to hold up once the commitment binds a
-single-use intent, and the transfer amount, which is a decimal string in the body and is fixed by us
-at create time.
+single-use intent.
 
 ## Bounds
 
@@ -60,6 +80,10 @@ at create time.
 | `INTENT_ID_MAX_LEN` | 64    | `INTENT_ID_MAX_LEN` in `pay/claim.ts`                                 |
 | `ADDRESS_MAX_LEN`   | 66    | `ADDRESS_MAX_LEN` in `pay/payoutAttestation.ts`                       |
 | `REFERENCE_LEN`     | 66    | The width `toFieldHex` writes                                         |
+| `AMOUNT_MAX_LEN`    | 20    | Seventeen whole digits and two places, past any transfer the rails carry |
+| `CURRENCY_LEN`      | 3     | An ISO-4217 code                                                      |
+| `OBJECT_MAX_LEN`    | 512   | Widest `destination` object read; a real one runs about 200 bytes     |
+| `SCAN_PAD`          | 32    | Zeros past the signed bound, so a scan's window needs no guard        |
 
 Widening a bound moves every commitment under it, on both sides of the seam.
 
@@ -67,16 +91,21 @@ Widening a bound moves every commitment under it, on both sides of the seam.
 
 Measured with `bb gates` at nargo 1.0.0-beta.25 / bb 5.2.0-nightly.20260807:
 
-| `SIGNED_MAX_LEN` | gates   |
-| ---------------- | ------- |
-| 1024             | 184,972 |
-| 2048             | 317,816 |
-| 4096             | 583,504 |
+| `SIGNED_MAX_LEN` | gates                              |
+| ---------------- | ---------------------------------- |
+| 1024             | 184,972 (before the destination)   |
+| 2048             | 368,945                            |
+| 4096             | 583,504 (before the destination)   |
 
-About 130 gates per byte of bound, for SHA-256 and the two token scans. Against the invoice proof's
-11,131,635 the payout proof is 2.8% of the pair, so the bound carries headroom rather than being cut
-to today's event shape. A cheaper scan is available if the number ever matters: match a shorter
-distinctive substring for uniqueness, then verify the full key once at the offset it found.
+At 2048 the destination read costs 51,129 gates over the 317,816 of the two-scan circuit: a third
+whole-buffer scan for `"destination":`, the object copied once into a fixed span and its two
+members found there at constant offsets, and the decimal parse. The scans' Field accumulators are
+part of that number; the same change took the earlier circuit's own scans down as well, so the two
+figures are not simply additive. About 145 gates per byte of bound, for SHA-256 and the three
+scans. Against the invoice proof's 11,131,635 the payout proof is 3.3% of the pair, so the bound
+carries headroom rather than being cut to today's event shape. A cheaper scan is available if the
+number ever matters: match a shorter distinctive substring for uniqueness, then verify the full
+key once at the offset it found.
 
 Real sandbox deliveries measured 1367 to 1447 preimage bytes for `transfer.created`, which is the
 event this proves, and 1913 to 2260 for `transfer.updated.status_transitioned`, which carries

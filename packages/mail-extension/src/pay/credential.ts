@@ -26,6 +26,9 @@ export const PAY_PREIMAGE = (
   approvedMaxInput: string,
 ): string => `${NS}:PAY:${mode}:${tenantId}:${messageId}:${value} ${currency}:${approvedMaxInput}`
 
+export const INTENT_PREIMAGE = (tenantId: string, intentId: string): string =>
+  `${NS}:INTENT:${tenantId}:${intentId}`
+
 const ED25519 = { name: "Ed25519" } as const
 
 export interface CredentialKey {

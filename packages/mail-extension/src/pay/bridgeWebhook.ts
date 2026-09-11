@@ -20,10 +20,13 @@
  *
  * ## Why the fields are scanned rather than parsed
  *
- * The circuit has no JSON parser. It requires `"client_reference_id":` and `"to_address":` to occur
- * exactly once each in the signed bytes and reads the string after each, so a body naming two
- * addresses is refused rather than half-read. Parsing here would accept bodies the circuit rejects,
- * and the two would disagree about what is provable.
+ * The circuit has no JSON parser. It requires `"client_reference_id":`, `"to_address":` and
+ * `"destination":` to occur exactly once each in the signed bytes and reads the value after each,
+ * so a body naming two addresses is refused rather than half-read. The destination is a flat
+ * object, `{` to the first `}` with no `{` between, and its `"amount":` and `"currency":` are the
+ * first such keys inside it: both occur at the top of the event too, and only the ones under the
+ * destination are the payee's. Parsing here would accept bodies the circuit rejects, and the two
+ * would disagree about what is provable.
  *
  * This is the browser's copy of that rule. `packages/contracts/circuits/payoutAttest/src/main.nr`
  * proves it and `packages/backend/invoice-scanner/src/pay/payoutAttestation.ts` runs it in Node;
@@ -32,7 +35,8 @@
 
 import { decodeBase64 } from "@obsidion/mail-core"
 
-import { FIELD_MODULUS, hashFields, packStringBound, tag } from "./fields"
+import { FIELD_MODULUS, fieldToHex, hashFields, packStringBound, tag } from "./fields"
+import { packCurrency } from "./money"
 
 /** Bounds pinned to the circuit. Widening one moves every commitment under it. */
 export const IBAN_MAX_LEN = 34
@@ -42,6 +46,11 @@ export const INTENT_ID_MAX_LEN = 64
 export const SIGNED_MAX_LEN = 2048
 /** `payoutAttest::REFERENCE_LEN`: `0x` and 32 bytes of hex, the only reference shape accepted. */
 export const REFERENCE_LEN = 66
+/** `payoutAttest::AMOUNT_MAX_LEN` and `CURRENCY_LEN`: a destination amount and its code. */
+export const AMOUNT_MAX_LEN = 20
+export const CURRENCY_LEN = 3
+/** `webhook::OBJECT_MAX_LEN`: widest flat object a member is read out of, `{` to `}`. */
+export const OBJECT_MAX_LEN = 512
 
 /** `invoice_destination::UK_ACCOUNT_LEN` and `UK_SORT_LEN`. */
 const UK_ACCOUNT_LEN = 8
@@ -58,6 +67,10 @@ const TAG_ADDRESS = tag("eip/deposit")
 /** The keys the circuit scans for. Each must occur exactly once in the signed bytes. */
 const REFERENCE_KEY = '"client_reference_id":'
 const ADDRESS_KEY = '"to_address":'
+const DESTINATION_KEY = '"destination":'
+/** Members of the destination object, read as the first occurrence inside it. */
+const AMOUNT_KEY = '"amount":'
+const CURRENCY_KEY = '"currency":'
 
 export type UkAccount = { accountNumber: string; sortCode: string }
 
@@ -81,6 +94,10 @@ export type BridgePayoutPublicInputs = {
   depositAddressHash: bigint
   /** Recomputed from the intent and the account, and found in the signed reference. */
   commitment: bigint
+  /** What the payee receives, off the `destination` object: minor units at two places. */
+  destinationMinor: bigint
+  /** Its ISO-4217 code, upper case. One of the three the leaves read. */
+  destinationCurrency: string
 }
 
 export type BridgePayoutWitness = {
@@ -101,6 +118,13 @@ export type BridgeRefusal =
   | "webhook value is not a JSON string"
   | "webhook reference is not a field"
   | "webhook reference does not bind this invoice to this account"
+  | "webhook carries no destination"
+  | "webhook carries more than one destination"
+  | "webhook destination is not a flat object"
+  | "webhook destination names no amount"
+  | "webhook destination names no currency"
+  | "webhook amount is not a decimal"
+  | "webhook currency is not one the leaves read"
 
 export class BridgeRefused extends Error {
   constructor(readonly refusal: BridgeRefusal, readonly detail?: string) {
@@ -200,8 +224,8 @@ export async function verifyBridgeWebhook(args: {
 
 /**
  * The circuit's constraint set, on bytes Bridge signed. It decides what is provable, never what is
- * paid: the transfer's amount is a decimal in the body that no uniqueness rule reads, and it is
- * fixed by the service at create time.
+ * paid: the amount and currency come back as the circuit publishes them, and holding them to the
+ * invoice is the join's.
  */
 export async function readBridgeWebhook(args: {
   webhook: SignedBridgeWebhook
@@ -228,12 +252,12 @@ export async function readBridgeWebhook(args: {
   })
   if (!verified) throw new BridgeRefused("webhook signature did not verify")
 
-  const { reference, address } = readBridgeFields(preimage)
+  const { reference, address, destinationMinor, destinationCurrency } = readBridgeFields(preimage)
   const commitment = payoutCommitment(args.intentId, args.destination)
-  if (fieldFromHex(reference) !== commitment) {
+  if (reference !== commitment) {
     throw new BridgeRefused(
       "webhook reference does not bind this invoice to this account",
-      reference,
+      fieldToHex(reference),
     )
   }
 
@@ -243,6 +267,8 @@ export async function readBridgeWebhook(args: {
       depositAddress: address,
       depositAddressHash: depositAddressHash(address),
       commitment,
+      destinationMinor,
+      destinationCurrency,
     },
     intentId: args.intentId,
     signed: { preimage, signature: parsed.signature },
@@ -251,10 +277,17 @@ export async function readBridgeWebhook(args: {
 }
 
 /**
- * What the circuit reads, off the whole signed preimage. Separate from the signature, so bytes can
- * be checked alone. The address comes back lowercased, as the circuit publishes it.
+ * What the circuit reads, off the whole signed preimage, in the circuit's order, so a body two
+ * rules refuse is refused for the same reason on both sides. Separate from the signature, so
+ * bytes can be checked alone. The reference comes back as the field it names, the address
+ * lowercased and the amount in minor units, as the circuit publishes them.
  */
-export function readBridgeFields(signed: string): { reference: string; address: string } {
+export function readBridgeFields(signed: string): {
+  reference: bigint
+  address: string
+  destinationMinor: bigint
+  destinationCurrency: string
+} {
   const referenceAt = soleOffset(
     signed,
     REFERENCE_KEY,
@@ -267,9 +300,31 @@ export function readBridgeFields(signed: string): { reference: string; address: 
     "webhook carries no deposit address",
     "webhook carries more than one deposit address",
   )
+  const destinationAt = soleOffset(
+    signed,
+    DESTINATION_KEY,
+    "webhook carries no destination",
+    "webhook carries more than one destination",
+  )
+  const reference = fieldFromHex(
+    stringValue(signed, referenceAt + REFERENCE_KEY.length, REFERENCE_LEN),
+  )
+  const address = stringValue(signed, addressAt + ADDRESS_KEY.length, ADDRESS_MAX_LEN)
+  const destination = flatObject(signed, destinationAt + DESTINATION_KEY.length)
+  const amountAt = member(signed, destination, AMOUNT_KEY, "webhook destination names no amount")
+  const currencyAt = member(
+    signed,
+    destination,
+    CURRENCY_KEY,
+    "webhook destination names no currency",
+  )
   return {
-    reference: stringValue(signed, referenceAt + REFERENCE_KEY.length, REFERENCE_LEN),
-    address: stringValue(signed, addressAt + ADDRESS_KEY.length, ADDRESS_MAX_LEN).toLowerCase(),
+    reference,
+    address: address.toLowerCase(),
+    destinationMinor: minorUnits(stringValue(signed, amountAt + AMOUNT_KEY.length, AMOUNT_MAX_LEN)),
+    destinationCurrency: currencyCode(
+      stringValue(signed, currencyAt + CURRENCY_KEY.length, CURRENCY_LEN),
+    ),
   }
 }
 
@@ -403,6 +458,62 @@ function stringValue(signed: string, keyEnd: number, max: number): string {
 
 const isJsonSpace = (c: string | undefined): boolean =>
   c === " " || c === "\t" || c === "\n" || c === "\r"
+
+/**
+ * `webhook::flat_object`: the object after a key's colon, as `[open, close]` offsets of its `{`
+ * and the first `}` after it. Up to `MAX_GAP` bytes of JSON whitespace may sit before the brace; a
+ * `{` before the close is refused, since a nested object would make "first key inside" read the
+ * wrong object; an object over `OBJECT_MAX_LEN` is refused rather than cut.
+ */
+function flatObject(signed: string, keyEnd: number): { open: number; close: number } {
+  let gap = 0
+  while (gap < MAX_GAP && isJsonSpace(signed[keyEnd + gap])) gap += 1
+  const open = keyEnd + gap
+  if (gap >= MAX_GAP || signed[open] !== "{") {
+    throw new BridgeRefused("webhook destination is not a flat object", `at ${keyEnd}`)
+  }
+  for (let i = 0; i < OBJECT_MAX_LEN; i += 1) {
+    const byte = signed[open + 1 + i]
+    if (byte === "{") throw new BridgeRefused("webhook destination is not a flat object", "nested")
+    if (byte === "}") return { open, close: open + 1 + i }
+  }
+  throw new BridgeRefused("webhook destination is not a flat object", `over ${OBJECT_MAX_LEN}`)
+}
+
+/** `webhook::member`: where `key` first occurs inside the object, wholly before its close. */
+function member(
+  signed: string,
+  object: { open: number; close: number },
+  key: string,
+  absent: BridgeRefusal,
+): number {
+  const at = signed.indexOf(key, object.open + 1)
+  if (at === -1 || at + key.length > object.close) throw new BridgeRefused(absent)
+  return at
+}
+
+/**
+ * `amount::minor_units`: a decimal at two places. `10`, `10.0` and `10.00` are one amount; a
+ * non-zero digit past the second place is refused, since no minor unit carries it.
+ */
+function minorUnits(text: string): bigint {
+  const found = /^(\d+)(?:\.(\d+))?$/.exec(text)
+  if (!found) throw new BridgeRefused("webhook amount is not a decimal", text)
+  const [, whole, fraction = ""] = found
+  if (/[1-9]/.test(fraction.slice(2))) {
+    throw new BridgeRefused("webhook amount is not a decimal", `${text} is finer than minor units`)
+  }
+  return BigInt(whole! + fraction.padEnd(2, "0").slice(0, 2))
+}
+
+/** `amount::currency_code`: three letters, upper-cased, one of the codes the leaves read. */
+function currencyCode(text: string): string {
+  const code = text.toUpperCase()
+  if (text.length !== CURRENCY_LEN || packCurrency(code) === null) {
+    throw new BridgeRefused("webhook currency is not one the leaves read", text)
+  }
+  return code
+}
 
 /**
  * `hash::field_from_hex`: the field a `0x`-prefixed 32-byte lowercase hex string names. Canonical
