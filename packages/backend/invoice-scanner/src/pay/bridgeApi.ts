@@ -156,4 +156,21 @@ export class HttpBridgeApi implements BridgeApi {
   async transfer(id: string): Promise<Transfer> {
     return this.request(`/transfers/${encodeURIComponent(id)}`, { method: "GET" })
   }
+
+  async externalAccount(id: string): Promise<ExternalAccount> {
+    return this.request(
+      `/customers/${encodeURIComponent(
+        this.options.customerId,
+      )}/external_accounts/${encodeURIComponent(id)}`,
+      { method: "GET" },
+    )
+  }
+
+  async externalAccounts(): Promise<ExternalAccount[]> {
+    const page = await this.request<ExternalAccount[] | { data?: ExternalAccount[] }>(
+      `/customers/${encodeURIComponent(this.options.customerId)}/external_accounts`,
+      { method: "GET" },
+    )
+    return Array.isArray(page) ? page : page.data ?? []
+  }
 }

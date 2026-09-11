@@ -129,13 +129,33 @@ export function createMailCore(): MailCoreOps {
         dueDate: null,
         // The same body the classifier read the total out of. Whether that signature verified is
         // the caller's gate, not this function's.
-        payout: payoutInBody(body),
+        payout: mergePayout(payoutInBody(body), hint ? payoutFromHint(hint) : null),
       }
     },
   }
 }
 
 /** The destination as the client printed it. An IBAN that does not check is not a destination. */
+/**
+ * The signed text's account is the destination. The page's reading, which is what the payer looked
+ * at, fills the holder and the address, and names the account only where the text names none. Two
+ * accounts that disagree are no account.
+ */
+function mergePayout(text: PayoutHints | null, page: PayoutHints | null): PayoutHints | null {
+  if (!page) return text
+  if (!text) return page
+  const account = (h: PayoutHints) =>
+    h.iban?.value ?? (h.ukAccount ? `${h.ukAccount.accountNumber}/${h.ukAccount.sortCode}` : null)
+  if (account(text) && account(page) && account(text) !== account(page)) return null
+  const address = { ...text.address, ...page.address }
+  return {
+    ...text,
+    ...(text.iban || text.ukAccount ? {} : { iban: page.iban, ukAccount: page.ukAccount }),
+    ...(page.accountName ? { accountName: page.accountName } : {}),
+    ...(Object.keys(address).length ? { address } : {}),
+  }
+}
+
 function payoutFromHint(hint: ExtractionHint): PayoutHints | null {
   const out: PayoutHints = {}
   const iban = hint.iban ? parseIban(hint.iban) : null

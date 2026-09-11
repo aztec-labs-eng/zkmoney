@@ -101,6 +101,8 @@ export interface BridgeConfig {
   source: { chain: string; currency: string }
   /** Let a near miss on the account holder name through unattended. Off unless deliberately set. */
   acceptCloseMatch: boolean
+  /** How long a pay request waits for Bridge's holder check to leave `pending`. */
+  holderVerificationWaitMs: number
 }
 
 function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
@@ -119,6 +121,7 @@ function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
       currency: env.INVOICE_SCANNER_BRIDGE_SOURCE_CURRENCY?.trim() || "usdc",
     },
     acceptCloseMatch: env.INVOICE_SCANNER_BRIDGE_ACCEPT_CLOSE_MATCH === "true",
+    holderVerificationWaitMs: Number(env.INVOICE_SCANNER_BRIDGE_HOLDER_WAIT_MS?.trim() || 20_000),
   }
 }
 
