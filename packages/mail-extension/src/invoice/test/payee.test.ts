@@ -69,8 +69,7 @@ describe("the payee a document names", () => {
       "Sort code: 20-00-00",
     ].join("\n")
     expect(findPayee(text)?.address).toEqual({
-      streetLine1: "Unit 4",
-      streetLine2: "Quay Road",
+      streetLine1: "Unit 4, Quay Road",
       city: "Bristol",
       postalCode: "BS1 4DJ",
       country: "GBR",
@@ -139,7 +138,8 @@ describe("the payee a document names", () => {
       "\n",
     )
     expect(findPayee(text)?.address).toEqual({
-      streetLine1: "Unit 4, Quay Road",
+      streetLine1: "Unit 4",
+      streetLine2: "Quay Road",
       city: "Bristol",
       postalCode: "BS1 4DJ",
       country: "GBR",
