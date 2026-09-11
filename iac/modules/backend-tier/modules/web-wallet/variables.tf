@@ -53,6 +53,23 @@ variable "proxy_lambda_zip_path" {
   type        = string
 }
 
+variable "svc_proxy_subnet_ids" {
+  description = "Private subnets for the proxy Lambda. Empty leaves it on the shared Lambda fleet, whose egress address rotates."
+  type        = list(string)
+  default     = []
+}
+
+variable "svc_proxy_security_group_ids" {
+  description = "Security groups for the proxy Lambda. Required when svc_proxy_subnet_ids is set."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(var.svc_proxy_subnet_ids) == 0 || length(var.svc_proxy_security_group_ids) > 0
+    error_message = "svc_proxy_subnet_ids requires svc_proxy_security_group_ids."
+  }
+}
+
 variable "tags" {
   description = "Tags applied to bucket, function, and distribution."
   type        = map(string)
