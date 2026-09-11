@@ -276,12 +276,16 @@ export function createConsoleApp(deps: ServerDependencies) {
     )
   }
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const type = (error as { type?: unknown })?.type
+    const bodyError = error as { type?: unknown; status?: unknown; statusCode?: unknown }
+    const type = bodyError?.type
     const invalidBody =
-      typeof type === "string" &&
-      (type.startsWith("entity.") ||
-        type === "charset.unsupported" ||
-        type === "encoding.unsupported")
+      [bodyError?.status, bodyError?.statusCode].some(
+        (status) => typeof status === "number" && status >= 400 && status < 500,
+      ) ||
+      (typeof type === "string" &&
+        (type.startsWith("entity.") ||
+          type === "charset.unsupported" ||
+          type === "encoding.unsupported"))
     const failure =
       error instanceof ConsoleError
         ? error
