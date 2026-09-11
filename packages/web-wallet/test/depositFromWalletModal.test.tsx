@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import type { L1TokenBalance } from "../src/features/deposit/l1DepositTokenBalance"
+import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balance: { current: L1TokenBalance | undefined } = { current: undefined }
@@ -84,7 +85,7 @@ const l1 = {
   switchAccount: async () => {},
 } as never
 
-const token = { symbol: "DAI", decimals: 18, icon: "" }
+const token: DepositTokenOption = { symbol: "DAI", decimals: 18, icon: "" }
 const holds = (display: string): L1TokenBalance => ({
   raw: BigInt(Math.round(Number(display) * 1e6)) * 10n ** 12n,
   value: Number(display),
