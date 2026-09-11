@@ -15,6 +15,14 @@ export type MaintenanceEvent = {
 }
 export class MaintenanceUsageError extends Error {}
 
+export function sqlState(error: unknown): string | undefined {
+  const failure = error as { code?: unknown; pgCode?: unknown } | null
+  for (const code of [failure?.pgCode, failure?.code]) {
+    if (typeof code === "string" && code.length === 5 && /^[0-9A-Z]{5}$/.test(code)) return code
+  }
+  return undefined
+}
+
 export type MaintenanceLog = (event: MaintenanceEvent) => void
 const defaultLog: MaintenanceLog = (event) => console.log(JSON.stringify(event))
 
@@ -84,9 +92,7 @@ async function boundedRun(
     return event
   } catch (error) {
     destroy = true
-    const code = (error as { code?: unknown } | null)?.code
-    const pgCode =
-      typeof code === "string" && code.length === 5 && /^[0-9A-Z]{5}$/.test(code) ? code : undefined
+    const pgCode = sqlState(error)
     const diagnostics = pgCode ? { pgCode } : {}
     log({
       action,

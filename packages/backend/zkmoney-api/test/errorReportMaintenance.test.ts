@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Pool } from "pg"
 import { CLOUD_CONSOLE_LIMITS } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv } from "../../src/secrets/index.js"
@@ -96,7 +96,11 @@ describe("bounded report maintenance", () => {
         expect(log.mock.calls[0][0]).not.toHaveProperty("pgCode")
       }
       expect(JSON.stringify([error, log.mock.calls])).not.toMatch(/secret|private/)
-      expect(maintenanceFailureMessage(error)).toBe("error_report_maintenance_failed")
+      expect(maintenanceFailureMessage(error)).toBe(
+        code === "57014" || code === "42501"
+          ? `error_report_maintenance_failed pgCode=${code}`
+          : "error_report_maintenance_failed",
+      )
       expect(client.release).toHaveBeenCalledWith(true)
     },
   )
@@ -163,6 +167,41 @@ describe("bounded report maintenance", () => {
 })
 
 describe("maintenance CLI", () => {
+  beforeEach(() => vi.stubEnv("DATABASE_URL", "postgres://unused/unit"))
+
+  it.each(["28P01", "3D000", "42P01", "28P01\n", "invalid", 28001, undefined])(
+    "prints only validated SQLSTATE for pre-run database code %s",
+    (code) => {
+      const error = Object.assign(new Error("secret report text"), {
+        code,
+        detail: "private row data",
+      })
+      const message = maintenanceFailureMessage(error)
+      expect(message).toBe(
+        code === "28P01" || code === "3D000" || code === "42P01"
+          ? `error_report_maintenance_failed pgCode=${code}`
+          : "error_report_maintenance_failed",
+      )
+      expect(message).not.toMatch(/secret|private/)
+    },
+  )
+
+  it.each([undefined, ""])("reports missing DATABASE_URL after secrets load (%s)", async (url) => {
+    vi.stubEnv("OBSIDION_TIER", "dev")
+    vi.stubEnv("DATABASE_URL", url)
+    const error = await runMaintenance(["purge", "--environment", "staging"]).catch(
+      (error: unknown) => error,
+    )
+    expect(error).toBeInstanceOf(MaintenanceUsageError)
+    expect(maintenanceFailureMessage(error)).toBe("DATABASE_URL is required")
+    expect(loadSecretsIntoEnv).toHaveBeenCalledWith({
+      environment: "dev",
+      service: "zkmoney-api",
+      override: true,
+    })
+    expect(createPool).not.toHaveBeenCalled()
+  })
+
   const classifyArgs = [
     "classify",
     "--environment",
@@ -209,6 +248,10 @@ describe("maintenance CLI", () => {
     "uses the %s secrets tier for %s and counts remaining expired rows",
     async (tier, environment, expectedTier) => {
       vi.stubEnv("OBSIDION_TIER", tier)
+      vi.stubEnv("DATABASE_URL", undefined)
+      vi.mocked(loadSecretsIntoEnv).mockImplementationOnce(async () => {
+        vi.stubEnv("DATABASE_URL", "postgres://unused/from-secrets")
+      })
       const { pool: maintenancePool, client } = fakePool()
       const query = vi
         .fn()

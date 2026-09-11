@@ -10,6 +10,7 @@ import {
   classifyErrorReports,
   previewReportClassification,
   purgeErrorReports,
+  sqlState,
   validateClassificationEvidence,
   validateClassificationScope,
   type ClassificationEvidence,
@@ -89,6 +90,7 @@ export async function runMaintenance(args: string[]) {
     service: "zkmoney-api",
     override: true,
   })
+  if (!process.env.DATABASE_URL) throw new MaintenanceUsageError("DATABASE_URL is required")
   const pool = createPool()
   try {
     const policy = await pool.query(
@@ -141,7 +143,11 @@ export async function runMaintenance(args: string[]) {
 }
 
 export function maintenanceFailureMessage(error: unknown): string {
-  return error instanceof MaintenanceUsageError ? error.message : "error_report_maintenance_failed"
+  if (error instanceof MaintenanceUsageError) return error.message
+  const pgCode = sqlState(error)
+  return pgCode
+    ? `error_report_maintenance_failed pgCode=${pgCode}`
+    : "error_report_maintenance_failed"
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
