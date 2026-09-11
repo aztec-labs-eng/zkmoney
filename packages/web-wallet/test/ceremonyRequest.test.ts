@@ -16,6 +16,17 @@ function laptop(laptopHints?: null) {
   return { service, ceremony }
 }
 
+function phone() {
+  const ceremony = new FakePasskeyCeremony({ route: "local" })
+  const service = new WebAlphaAuthService({
+    storage: new MemoryStorage(),
+    rpId: "localhost",
+    ceremony,
+    posture: () => "phone",
+  })
+  return { service, ceremony }
+}
+
 describe("recoverPasskey requests", () => {
   it("names the recorded root by default and leaves the list open for the chooser", async () => {
     const { service, ceremony } = laptop()
@@ -33,6 +44,62 @@ describe("recoverPasskey requests", () => {
     expect(ceremony.asserts.at(-1)).toBeUndefined()
     await service.recoverPasskey({ credentialId: created.credentialId })
     expect(ceremony.asserts.at(-1)).toEqual([created.credentialId])
+  })
+
+  it("a stale recorded root is not pinned, so a different credential can answer", async () => {
+    const { service, ceremony } = laptop()
+    // A: this browser's recorded root, but its passkey is no longer on the device.
+    const a = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: a.credentialId,
+      l2Address: "0xabc",
+      pubkey: a.pubkey,
+      prfSlot: a.prfSlot,
+      isMskRoot: true,
+    })
+    // B: the passkey actually present, with no local record for it.
+    const b = await service.createPasskey("@bob")
+    ceremony.creds.delete(a.credentialId)
+    ceremony.asserts.length = 0
+
+    // A laptop /enter is discoverable, so the request names no credential — the stale root A is not
+    // pinned — and B answers. B has no record here, so a second assertion pinned to B recovers its
+    // public key. The recovered identity is B's, never A's.
+    const recovered = await service.recoverPasskey({ discover: true })
+    expect(ceremony.asserts[0]).toBeUndefined()
+    expect(ceremony.asserts[1]).toEqual([b.credentialId])
+    expect(recovered.credentialId).toBe(b.credentialId)
+  })
+
+  it("a phone keeps the pin: the request it issues names the recorded root", async () => {
+    const { service, ceremony } = phone()
+    const a = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: a.credentialId,
+      l2Address: "0xabc",
+      pubkey: a.pubkey,
+      prfSlot: a.prfSlot,
+      isMskRoot: true,
+    })
+    ceremony.asserts.length = 0
+    // The phone /enter path (and the reuse callers) send no `discover`, so the ceremony pins the
+    // recorded root and goes straight to the local authenticator.
+    await service.recoverPasskey({ credentialId: undefined })
+    expect(ceremony.asserts[0]).toEqual([a.credentialId])
+  })
+
+  it("a laptop refuses an on-device answer to a discoverable request before using its key", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device", assertAttachment: "platform" })
+    const service = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+    })
+    await service.createPasskey("@alice")
+    await expect(service.recoverPasskey({ discover: true })).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+    })
   })
 })
 

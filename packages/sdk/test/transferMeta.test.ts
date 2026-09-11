@@ -38,20 +38,23 @@ const ascii = (s: string): number[] => [...Buffer.from(s, "ascii")]
 
 describe("transferMeta", () => {
   it("pins the guaranteed memo budget", () => {
-    expect(TRANSFER_MEMO_MAX_BYTES).toBe(145)
+    expect(TRANSFER_MEMO_MAX_BYTES).toBe(111)
   })
 
-  it("round-trips every subset of requestId, tag and memo, from Fr[] and bigint[]", () => {
+  it("round-trips every subset of requestId, tags and memo, from Fr[] and bigint[]", () => {
     const requestId = Fr.random().toString()
-    const full = { requestId, senderTag: "honk-goose", memo: "lunch ✓" }
+    const full = { requestId, senderTag: "honk-goose", recipientTag: "timon", memo: "lunch ✓" }
     for (const keys of [
       ["requestId"],
       ["senderTag"],
+      ["recipientTag"],
       ["memo"],
       ["requestId", "senderTag"],
       ["requestId", "memo"],
       ["senderTag", "memo"],
+      ["senderTag", "recipientTag"],
       ["requestId", "senderTag", "memo"],
+      ["requestId", "senderTag", "recipientTag", "memo"],
     ] as (keyof typeof full)[][]) {
       const input = Object.fromEntries(keys.map((k) => [k, full[k]]))
       const meta = buildTransferMeta(input)
@@ -65,7 +68,7 @@ describe("transferMeta", () => {
     }
   })
 
-  it("clamps the memo to 145 bytes at a codepoint boundary regardless of other entries", () => {
+  it("clamps the memo to 111 bytes at a codepoint boundary regardless of other entries", () => {
     const max = "m".repeat(TRANSFER_MEMO_MAX_BYTES)
     expect(decodeTransferMeta(buildTransferMeta({ memo: max + "overflow" })).memo).toBe(max)
     // A 3-byte codepoint straddling the cut is dropped whole.
@@ -73,14 +76,16 @@ describe("transferMeta", () => {
     expect(decodeTransferMeta(buildTransferMeta({ memo: straddle })).memo).toBe(
       "a".repeat(TRANSFER_MEMO_MAX_BYTES - 1),
     )
-    // Max tag + reference + max memo fills the buffer with the terminator intact.
+    // Two max tags + reference + max memo fills the buffer with the terminator intact.
     const packed = buildTransferMeta({
       requestId: Fr.random().toString(),
       senderTag: "t".repeat(32),
+      recipientTag: "r".repeat(32),
       memo: max,
     })
     expect(decodeTransferMeta(packed).memo).toBe(max)
     expect(decodeTransferMeta(packed).senderTag).toBe("t".repeat(32))
+    expect(decodeTransferMeta(packed).recipientTag).toBe("r".repeat(32))
   })
 
   it("truncateUtf8 keeps in-budget strings intact", () => {
@@ -156,10 +161,12 @@ describe("transferMeta", () => {
     ).toEqual({ memo: "m" })
   })
 
-  it("send path lowercases and trims a tag before validating", () => {
+  it("send path lowercases and trims tags before validating", () => {
     expect(
-      decodeTransferMeta(buildTransferMetaForSend({ senderTag: " Honk-Goose " })).senderTag,
-    ).toBe("honk-goose")
+      decodeTransferMeta(
+        buildTransferMetaForSend({ senderTag: " Honk-Goose ", recipientTag: " Timon " }),
+      ),
+    ).toEqual({ senderTag: "honk-goose", recipientTag: "timon" })
   })
 
   it("strict builder throws on an oversize tag; a charset-invalid tag encodes and drops on decode", () => {
@@ -193,9 +200,10 @@ describe("transferMeta", () => {
       for (let i = 0; i < CAPACITY; i++) buf[i] = Math.floor(rand() * 256)
       buf[0] = 0x01
       const out = decodeTransferMeta(packRaw(buf))
-      if (out.senderTag !== undefined) {
-        expect(out.senderTag).toMatch(/^[a-z0-9_-]+$/)
-        expect(out.senderTag.length).toBeLessThanOrEqual(32)
+      for (const tag of [out.senderTag, out.recipientTag]) {
+        if (tag === undefined) continue
+        expect(tag).toMatch(/^[a-z0-9_-]+$/)
+        expect(tag.length).toBeLessThanOrEqual(32)
       }
       if (out.requestId !== undefined) expect(out.requestId).toMatch(/^0x[0-9a-f]{64}$/)
       if (out.memo !== undefined) expect(out.memo.length).toBeGreaterThan(0)

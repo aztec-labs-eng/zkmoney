@@ -32,14 +32,21 @@ export function amountExceedsBalance(amountDisplay: string, balance: L1TokenBala
   }
 }
 
-/** Deposit-token balance for `account` on the active network's L1. */
-export async function readL1DepositTokenBalance(account: Address): Promise<L1TokenBalance> {
+/** Balance of `token` (default: the manifest token) for `account` on the active network's L1. */
+export async function readL1DepositTokenBalance(
+  account: Address,
+  token?: Address,
+): Promise<L1TokenBalance> {
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const tuple = await getOxideTuple(config)
-  const token = requireTupleField(tuple, "token") as Address
+  token ??= requireTupleField(await getOxideTuple(config), "token") as Address
   const [raw, decimals, symbol] = await Promise.all([
-    publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [account] }),
+    publicClient.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [account],
+    }),
     publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
     publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
   ])

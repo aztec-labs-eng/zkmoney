@@ -1,9 +1,10 @@
 import { Fr } from "@aztec/aztec.js/fields"
 // @vitest-environment node
 import { computeIntentsOnlySignatureHash, deriveMskFromPrfOutput } from "@obsidion/sdk"
+import { provingProgress } from "@obsidion/proving-progress"
 import { describe, expect, it, vi } from "vitest"
 import type { DevicePosture, PasskeyCeremony } from "@obsidion/passkey-web"
-import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
+import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
 import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
   clearActiveStorage,
@@ -124,12 +125,12 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(ceremony.creates[0]!.hints).toEqual(["security-key"])
   })
 
-  it("phone: a picked route changes nothing — its own passkey is the only route it has", async () => {
+  it("phone: a picked route changes nothing — a phone's own two classes are fixed", async () => {
     const { service, ceremony } = phone()
     service.useLaptopRoute(["security-key"])
     const result = await service.createPasskey("@alice")
-    expect(ceremony.creates[0]!.hints).toBeUndefined()
-    expect(ceremony.creates[0]!.authenticatorAttachment).toBe("platform")
+    expect(ceremony.creates[0]!.hints).toEqual(["client-device", "security-key"])
+    expect(ceremony.creates[0]!.authenticatorAttachment).toBeUndefined()
     expect(result.prfSlot).toBe("second")
   })
 
@@ -139,8 +140,9 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(result.secretKey.toString()).toBe(msk(ceremony.prfFor(result.credentialId, "second")))
     expect(result.prfSlot).toBe("second")
     const request = ceremony.creates[0]!
-    expect(request.authenticatorAttachment).toBe("platform")
-    expect(request.hints).toBeUndefined()
+    // No class demanded, so the sheet may offer a security key alongside the phone's own passkey.
+    expect(request.authenticatorAttachment).toBeUndefined()
+    expect(request.hints).toEqual(["client-device", "security-key"])
   })
 
   it("laptop: a passkey answered locally is refused before any further prompt", async () => {
@@ -284,7 +286,7 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     const request = ceremony.assertRequests.at(-1)!
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
-    expect(request.hints).toBeUndefined()
+    expect(request.hints).toEqual(["hybrid", "security-key"])
   })
 
   it("laptop: a locally answered assertion is refused and nothing moves", async () => {
@@ -410,6 +412,220 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
       posture: () => "phone",
     })
     expect((await fresh.recoverPasskey()).preferredSlot).toBe("second")
+  })
+})
+
+describe("WebAlphaAuthService.beginRecovery", () => {
+  const setupHash = () => computeIntentsOnlySignatureHash([])
+  const setupChallenge = async () => (await setupHash()).toBuffer()
+  const signedSetup = async (request: { challenge: Uint8Array }) =>
+    Buffer.from(request.challenge).equals(await setupChallenge())
+
+  /** A browser with no record, over the same authenticator the passkey was created on. */
+  async function freshBrowser(opts: FakeCeremonyOptions = {}) {
+    const { service, ceremony } = laptop(opts)
+    const created = await service.createPasskey("@alice")
+    const fresh = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+    })
+    ceremony.assertRequests = []
+    ceremony.asserts = []
+    return { fresh, ceremony, created }
+  }
+
+  it("fresh browser: one assertion over a one-time challenge, both keys and both master keys", async () => {
+    const { fresh, ceremony, created } = await freshBrowser()
+    const begun = await fresh.beginRecovery()
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(await signedSetup(ceremony.assertRequests[0]!)).toBe(false)
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    expect(begun.pubkeyCandidates).toContain(created.pubkey)
+    expect(begun.pubkeyCandidates).toHaveLength(2)
+    expect(begun.credentialId).toBe(created.credentialId)
+    expect(begun.candidates.first?.toString()).toBe(created.secretKey.toString())
+    expect(begun.candidates.second).toBeDefined()
+    expect(begun.expectedAddress).toBeUndefined()
+    expect(begun.preferredSlot).toBe("first")
+  })
+
+  it("settle(key): no further assertion, and the setup message is signed fresh", async () => {
+    const { fresh, ceremony, created } = await freshBrowser()
+    const begun = await fresh.beginRecovery()
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    const settled = await begun.settle(created.pubkey)
+    expect(settled.pubkey).toBe(created.pubkey)
+    expect(ceremony.assertRequests).toHaveLength(1)
+    await settled.authProvider.createAuthWit(await setupHash())
+    expect(ceremony.assertRequests).toHaveLength(2)
+    expect(await signedSetup(ceremony.assertRequests[1]!)).toBe(true)
+  })
+
+  it("settle(): a second assertion over the setup message, then held for the first batch", async () => {
+    const { fresh, ceremony, created } = await freshBrowser()
+    const begun = await fresh.beginRecovery()
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    const settled = await begun.settle()
+    expect(settled.pubkey).toBe(created.pubkey)
+    expect(ceremony.assertRequests).toHaveLength(2)
+    const second = ceremony.assertRequests[1]!
+    expect(second.credentialIds).toEqual([created.credentialId])
+    expect(second.prfFirstSalt).toBeUndefined()
+    expect(second.prfSecondSalt).toBeUndefined()
+    expect(await signedSetup(second)).toBe(true)
+    await settled.authProvider.createAuthWit(await setupHash())
+    expect(ceremony.assertRequests).toHaveLength(2)
+  })
+
+  it("beginRecovery hands the attempt to its assertion, and a cancelled one asks nothing", async () => {
+    const { fresh, ceremony } = await freshBrowser()
+    const live = new AbortController()
+    await fresh.beginRecovery({ discover: true, signal: live.signal })
+    expect(ceremony.assertRequests[0]!.signal).toBe(live.signal)
+
+    const cancelled = new AbortController()
+    cancelled.abort()
+    await expect(fresh.beginRecovery({ signal: cancelled.signal })).rejects.toThrow(/abort/i)
+    expect(ceremony.assertRequests).toHaveLength(1)
+  })
+
+  it("settle() hands the attempt to the second assertion, and a cancelled one asks nothing", async () => {
+    const { fresh, ceremony } = await freshBrowser()
+    const begun = await fresh.beginRecovery()
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    const live = new AbortController()
+    await begun.settle(undefined, live.signal)
+    expect(ceremony.assertRequests[1]!.signal).toBe(live.signal)
+
+    const cancelled = new AbortController()
+    cancelled.abort()
+    await expect(begun.settle(undefined, cancelled.signal)).rejects.toThrow(/abort/i)
+    expect(ceremony.assertRequests).toHaveLength(2)
+  })
+
+  it("settle(key) refuses a key the signature does not recover to, without a prompt", async () => {
+    const { fresh, ceremony } = await freshBrowser()
+    const begun = await fresh.beginRecovery()
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    const other = await laptop().service.createPasskey("@bob")
+    await expect(begun.settle(other.pubkey)).rejects.toThrow(/not a candidate/)
+    expect(ceremony.assertRequests).toHaveLength(1)
+  })
+
+  it("a wrong candidate never signs, even for an authenticator that repeats signatures", async () => {
+    const { fresh, ceremony, created } = await freshBrowser({ stableAuthenticator: true })
+    const begun = await fresh.beginRecovery()
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    const wrong = begun.pubkeyCandidates.find((k) => k !== created.pubkey)!
+    const settled = await begun.settle(wrong)
+    expect(settled.pubkey).toBe(wrong)
+    for (let i = 0; i < 2; i++) {
+      await expect(settled.authProvider.createAuthWit(await setupHash())).rejects.toMatchObject({
+        name: "SignerKeyMismatchError",
+      })
+    }
+    // Each attempt asked the passkey and got the same signature back; neither passed the check.
+    expect(ceremony.assertRequests).toHaveLength(3)
+  })
+
+  it("a wrong recorded key is refused after a reload too, when the held signature repeats", async () => {
+    const { fresh, ceremony, created } = await freshBrowser({ stableAuthenticator: true })
+    const begun = await fresh.beginRecovery()
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    const wrong = begun.pubkeyCandidates.find((k) => k !== created.pubkey)!
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xabc",
+      pubkey: wrong,
+      prfSlot: "first",
+      isMskRoot: true,
+    })
+    fresh.clear()
+    ceremony.assertRequests = []
+
+    const recovered = await fresh.recoverPasskey(created.credentialId)
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(await signedSetup(ceremony.assertRequests[0]!)).toBe(true)
+    // The held signature is refused without a prompt, so no signing events fire.
+    const events: string[] = []
+    const onEvent = () => void events.push("signing")
+    provingProgress.on("signing-start", onEvent)
+    provingProgress.on("signing-end", onEvent)
+    try {
+      await expect(recovered.authProvider.createAuthWit(await setupHash())).rejects.toMatchObject({
+        name: "SignerKeyMismatchError",
+      })
+    } finally {
+      provingProgress.off("signing-start", onEvent)
+      provingProgress.off("signing-end", onEvent)
+    }
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(events).toEqual([])
+  })
+
+  it("a record known before asserting settles at once over the setup message", async () => {
+    const { service, ceremony } = laptop()
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xabc")
+    service.clear()
+    ceremony.assertRequests = []
+    const begun = await service.beginRecovery(created.credentialId)
+    expect(isUnsettled(begun)).toBe(false)
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(await signedSetup(ceremony.assertRequests[0]!)).toBe(true)
+  })
+
+  it("the chooser returning a recorded credential settles from the record, with nothing held", async () => {
+    const { service, ceremony } = laptop()
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xabc")
+    service.clear()
+    ceremony.assertRequests = []
+    const begun = await service.beginRecovery({ discover: true })
+    expect(isUnsettled(begun)).toBe(false)
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(await signedSetup(ceremony.assertRequests[0]!)).toBe(false)
+    if (isUnsettled(begun)) throw new Error("unreachable")
+    expect(begun.pubkey).toBe(created.pubkey)
+    await begun.authProvider.createAuthWit(await setupHash())
+    expect(ceremony.assertRequests).toHaveLength(2)
+  })
+
+  it("the recorded passkey asked for, another answering: refused before anything is held", async () => {
+    const { service, ceremony } = laptop()
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xabc")
+    service.clear()
+    const other = await ceremony.create({
+      rpId: "localhost",
+      rpName: "test",
+      userName: "@bob",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const answer = ceremony.assert.bind(ceremony)
+    ceremony.assert = (request) => answer({ ...request, credentialIds: [other.credentialId] })
+    await expect(service.beginRecovery(created.credentialId)).rejects.toThrow(
+      /not the one this browser asked for/,
+    )
+  })
+
+  it("a rotated credential is refused before anything unsettled exists", async () => {
+    const { service, created } = await (async () => {
+      const l = laptop()
+      const c = await l.service.createPasskey("@alice")
+      return { ...l, created: c }
+    })()
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xabc",
+      pubkey: created.pubkey,
+      isMskRoot: false,
+    })
+    await expect(service.beginRecovery(created.credentialId)).rejects.toMatchObject({
+      name: "RotatedCredentialError",
+    })
   })
 })
 

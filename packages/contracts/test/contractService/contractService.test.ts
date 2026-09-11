@@ -29,14 +29,12 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll } from "vitest"
-import {
-  ContractService,
-  NodeContractServiceStorage,
-  DEFAULT_CONTRACTS,
-  Network,
-} from "../../src"
+import { ContractService, NodeContractServiceStorage, DEFAULT_CONTRACTS, Network } from "../../src"
 import type { ContractName, ContractServiceConfig, FetchFunction } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import { deriveKeys } from "@aztec/stdlib/keys"
 
 const explodingFetch: FetchFunction = async (url) => {
   throw new Error(`Unexpected network call (${url}): test expected zero HTTP traffic`)
@@ -44,10 +42,7 @@ const explodingFetch: FetchFunction = async (url) => {
 
 const SPONSOR_ADDR = "0x00" + "51".repeat(31)
 
-function buildService(opts: {
-  network?: Network
-  pxe?: unknown
-}) {
+function buildService(opts: { network?: Network; pxe?: unknown }) {
   const storage = new NodeContractServiceStorage(opts.network ?? Network.TESTNET)
   const service = ContractService.getInstance(
     storage,
@@ -214,6 +209,85 @@ describe("ContractService", () => {
       await expect(
         service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC, await AztecAddress.random()),
       ).rejects.toThrow(/artifact buffer corrupt/)
+    })
+  })
+
+  describe("registerUserAccount runs one registration per account at a time", () => {
+    /** A PXE that knows nothing yet and counts what gets registered. */
+    function emptyPxe(opts: { failFirstAccountRegistration?: boolean } = {}) {
+      const calls = { registerContract: 0, registerAccount: 0 }
+      const pxe = {
+        getContractArtifact: async () => undefined,
+        getContractInstance: async () => undefined,
+        registerContractClass: async () => {},
+        registerContract: async () => {
+          calls.registerContract++
+        },
+        getRegisteredAccounts: async () => [],
+        registerAccount: async () => {
+          calls.registerAccount++
+          if (opts.failFirstAccountRegistration && calls.registerAccount === 1) {
+            throw new Error("keystore unavailable")
+          }
+        },
+      }
+      return { pxe, calls }
+    }
+
+    async function alphaInstance(service: ContractService, secretKey: Fr) {
+      const artifact = await service.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha)
+      return getContractInstanceFromInstantiationParams(artifact, {
+        salt: new Fr(1n),
+        publicKeys: (await deriveKeys(secretKey)).publicKeys,
+      })
+    }
+
+    it("two concurrent calls for one address register it once", async () => {
+      const { pxe, calls } = emptyPxe()
+      const { service } = buildService({ pxe })
+      const secretKey = Fr.random()
+      const instance = await alphaInstance(service, secretKey)
+
+      await Promise.all([
+        service.registerUserAccount(instance, secretKey),
+        service.registerUserAccount(instance, secretKey),
+      ])
+
+      expect(calls.registerContract).toBe(1)
+      expect(calls.registerAccount).toBe(1)
+    })
+
+    it("a failed registration lets a later call try again", async () => {
+      const { pxe, calls } = emptyPxe({ failFirstAccountRegistration: true })
+      const { service } = buildService({ pxe })
+      const secretKey = Fr.random()
+      const instance = await alphaInstance(service, secretKey)
+
+      await expect(service.registerUserAccount(instance, secretKey)).rejects.toThrow(
+        /keystore unavailable/,
+      )
+      await service.registerUserAccount(instance, secretKey)
+
+      expect(calls.registerAccount).toBe(2)
+    })
+
+    it("a reset singleton over another PXE keeps its own in-flight set", async () => {
+      // The first instance's registration never settles; the reset one must not wait on it.
+      const stuck = emptyPxe()
+      stuck.pxe.getContractInstance = () => new Promise(() => {})
+      const first = buildService({ pxe: stuck.pxe })
+      const secretKey = Fr.random()
+      const instance = await alphaInstance(first.service, secretKey)
+      void first.service.registerUserAccount(instance, secretKey)
+
+      ContractService.resetInstance()
+      const fresh = emptyPxe()
+      const second = buildService({ pxe: fresh.pxe })
+      await second.service.registerUserAccount(instance, secretKey)
+
+      expect(fresh.calls.registerContract).toBe(1)
+      expect(fresh.calls.registerAccount).toBe(1)
+      expect(stuck.calls.registerContract).toBe(0)
     })
   })
 })

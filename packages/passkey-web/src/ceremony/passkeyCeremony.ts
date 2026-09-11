@@ -5,6 +5,7 @@
  * fake and Playwright exercises the real one.
  */
 
+import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import { parseAaguid, parseAuthenticatorDataFlags } from "./authenticatorData.js"
 import { base64UrlToBytes } from "./bytes.js"
 
@@ -69,6 +70,8 @@ export type PasskeyAssertRequest = {
   hints?: readonly PasskeyHint[]
   prfFirstSalt?: Uint8Array
   prfSecondSalt?: Uint8Array
+  /** Ends the ceremony: the browser's sheet closes, and no queued or retried request follows. */
+  signal?: AbortSignal
 }
 
 export type PasskeyAssertResult = {
@@ -153,7 +156,9 @@ export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
   handoffWaitMs: 90_000,
   teardownWaitMs: 1_500,
   focusWaitMs: 10_000,
-  pendingRetryDelaysMs: [200, 500, 1_000, 2_000],
+  // Long enough for Chromium to release a phone (hybrid) session before the next request: a
+  // sign-in's second assertion can follow the first by seconds.
+  pendingRetryDelaysMs: [200, 500, 1_000, 2_000, 3_000, 3_000],
   // The steps that precede a creation send the user for their phone or key first, so the sheet
   // opens with the device already to hand. Past this the browser gives up and the screen offers
   // another attempt, which beats a prompt that waits for something that cannot arrive.
@@ -162,24 +167,41 @@ export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/** Awaits `settled`; past `ms` runs `onDeadline` and hands back after `graceMs` rather than hanging. */
+/** Rejects with `signal`'s reason the moment it aborts; `detach` drops the listener once the race is over. */
+function untilAborted(signal: AbortSignal): { aborted: Promise<never>; detach: () => void } {
+  let onAbort = () => {}
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener("abort", onAbort, { once: true })
+  })
+  return { aborted, detach: () => signal.removeEventListener("abort", onAbort) }
+}
+
+/**
+ * Awaits `settled`; past `ms` runs `onDeadline` and hands back after `graceMs` rather than hanging.
+ * An abort ends the wait at once, and a waiter that leaves this way never reaches its deadline.
+ */
 async function awaitWithDeadline(
   settled: Promise<void>,
   ms: number,
   onDeadline: () => void,
   graceMs: number,
+  signal: AbortSignal,
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const reached = new Promise<"deadline">((resolve) => {
     timer = setTimeout(() => resolve("deadline"), ms)
   })
+  const { aborted, detach } = untilAborted(signal)
   try {
-    const winner = await Promise.race([settled.then(() => "settled" as const), reached])
+    const winner = await Promise.race([settled.then(() => "settled" as const), reached, aborted])
     if (winner === "settled") return
     onDeadline()
-    await Promise.race([settled, sleep(graceMs)])
+    await Promise.race([settled, sleep(graceMs), aborted])
   } finally {
     clearTimeout(timer)
+    detach()
   }
 }
 
@@ -188,25 +210,33 @@ async function awaitWithDeadline(
  * back, occupying the tab slot the whole time — so a ceremony started behind the user's back (a
  * background publish, a poll) waits for the page instead of parking a request nobody can answer.
  */
-async function awaitDocumentReady(waitMs: number): Promise<void> {
+async function awaitDocumentReady(waitMs: number, signal: AbortSignal): Promise<void> {
   if (typeof document === "undefined" || typeof window === "undefined") return
   const ready = () => document.visibilityState !== "hidden" && document.hasFocus()
   if (ready()) return
-  await new Promise<void>((resolve) => {
-    const done = () => {
-      if (!ready()) return
+  await new Promise<void>((resolve, reject) => {
+    function stop() {
       clearTimeout(timer)
       document.removeEventListener("visibilitychange", done)
       window.removeEventListener("focus", done)
+      signal.removeEventListener("abort", abort)
+    }
+    function done() {
+      if (!ready()) return
+      stop()
       resolve()
     }
+    function abort() {
+      stop()
+      reject(signal.reason)
+    }
     const timer = setTimeout(() => {
-      document.removeEventListener("visibilitychange", done)
-      window.removeEventListener("focus", done)
+      stop()
       resolve()
     }, waitMs)
     document.addEventListener("visibilitychange", done)
     window.addEventListener("focus", done)
+    signal.addEventListener("abort", abort, { once: true })
   })
 }
 
@@ -232,13 +262,20 @@ async function issueWithRetries<T>(
 async function withTabSlot<T>(
   request: (signal: AbortSignal) => Promise<T>,
   timing: CeremonyTiming,
+  signal?: AbortSignal,
 ): Promise<T> {
+  signal?.throwIfAborted()
   const slot = tabSlot()
   const turn = slot.turn
   let release!: () => void
   slot.turn = new Promise<void>((resolve) => (release = resolve))
 
+  // The caller's signal ends this ceremony wherever it is: queued, waiting for focus, issued, or
+  // between retries.
   const controller = new AbortController()
+  const forward = () => controller.abort(signal!.reason)
+  signal?.addEventListener("abort", forward, { once: true })
+  let held = false
   try {
     await awaitWithDeadline(
       turn,
@@ -248,13 +285,22 @@ async function withTabSlot<T>(
           new DOMException("evicted a wedged passkey request", "AbortError"),
         ),
       timing.teardownWaitMs,
+      controller.signal,
     )
-    await awaitDocumentReady(timing.focusWaitMs)
+    await awaitDocumentReady(timing.focusWaitMs, controller.signal)
     slot.active = { controller }
+    held = true
     return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs)
   } finally {
-    if (slot.active?.controller === controller) slot.active = undefined
-    release()
+    signal?.removeEventListener("abort", forward)
+    if (held) {
+      if (slot.active?.controller === controller) slot.active = undefined
+      release()
+    } else {
+      // A waiter that left before its turn hands its place on only when that turn comes, so the
+      // ceremonies behind it still queue behind the holder.
+      void turn.then(release)
+    }
   }
 }
 
@@ -320,13 +366,25 @@ function prfInputs(first?: Uint8Array, second?: Uint8Array) {
 type CreationOptionsL3 = PublicKeyCredentialCreationOptions & { hints?: readonly PasskeyHint[] }
 type RequestOptionsL3 = PublicKeyCredentialRequestOptions & { hints?: readonly PasskeyHint[] }
 
-/** SPKI (from `getPublicKey()`) → 64-byte x||y. P-256 SPKI ends with the 65-byte uncompressed point. */
-function spkiToRawP256(spki: Uint8Array): Uint8Array {
-  const point = spki.slice(-65)
-  if (point.length !== 65 || point[0] !== 0x04) {
-    throw new Error("Unexpected SPKI shape: cannot extract uncompressed P-256 point")
+/** `getPublicKey()` as bytes; undefined where the browser lacks it, or answers nothing, or throws. */
+function readSpki(response: AuthenticatorAttestationResponse): Uint8Array | undefined {
+  if (typeof response.getPublicKey !== "function") return undefined
+  try {
+    const spki = response.getPublicKey()
+    return spki ? new Uint8Array(spki) : undefined
+  } catch {
+    return undefined
   }
-  return point.slice(1)
+}
+
+/** What the browser reports as the key's algorithm, for a refusal; never a decision input. */
+function readAlgorithm(response: AuthenticatorAttestationResponse): unknown {
+  if (typeof response.getPublicKeyAlgorithm !== "function") return "unreported"
+  try {
+    return response.getPublicKeyAlgorithm()
+  } catch {
+    return "unreported"
+  }
 }
 
 export class BrowserPasskeyCeremony implements PasskeyCeremony {
@@ -367,24 +425,33 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     if (!credential) throw new Error("Passkey creation returned no credential")
 
     const response = credential.response as AuthenticatorAttestationResponse
-    // Only ES256 was offered, so this catches an authenticator that ignored the request rather
-    // than one taking an option we gave it.
-    if (response.getPublicKeyAlgorithm() !== -7) {
-      throw new Error(
-        "Passkey was created with a non-ES256 key; the account contract requires P-256",
-      )
-    }
-    const spki = response.getPublicKey()
-    if (!spki) throw new Error("Authenticator returned no public key")
-
-    const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
+    // The attestation object is the one source the spec guarantees; the accessor methods are
+    // the browser's own parse of it, and a browser that cannot parse a given shape answers them
+    // with defaults instead of errors. Each accessor is tried first and the raw bytes stand in.
+    const attestation = new Uint8Array(response.attestationObject)
     const authData =
       typeof response.getAuthenticatorData === "function"
         ? new Uint8Array(response.getAuthenticatorData())
-        : undefined
+        : authDataFromAttestation(attestation)
+    const spki = readSpki(response)
+    const pubkey =
+      (spki && p256FromSpki(spki)) ?? (authData && p256FromAuthData(authData)) ?? undefined
+    if (!pubkey) {
+      // Only ES256 was offered, so a key that is not P-256 means the authenticator ignored the
+      // request. The refusal names what the browser reported and who answered, so a report of
+      // it says which of those it was.
+      const alg = readAlgorithm(response)
+      const provider = readAaguid(authData) ?? "unknown provider"
+      throw new Error(
+        `Passkey was created with algorithm ${String(alg)} by ${provider}, not ES256; the ` +
+          "account contract requires P-256",
+      )
+    }
+
+    const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
     return {
       credentialId: credential.id,
-      pubkey: spkiToRawP256(new Uint8Array(spki)),
+      pubkey,
       prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
       prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
       authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
@@ -412,6 +479,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     const credential = (await withTabSlot(
       (signal) => navigator.credentials.get({ signal, publicKey }),
       this.timing,
+      request.signal,
     )) as PublicKeyCredential | null
     if (!credential) throw new Error("Passkey assertion returned no credential")
 

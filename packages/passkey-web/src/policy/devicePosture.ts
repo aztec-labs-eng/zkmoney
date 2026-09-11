@@ -1,8 +1,9 @@
 /**
- * Which kind of device the visitor is on. Decides only which WebAuthn attachment the wallet asks
- * for: a phone keeps its own passkey (`platform`), everything else is sent to a phone over the
- * cross-device route (`cross-platform`). The response attachment, not this guess, picks key
- * material — a wrong guess ends in a loud refusal, never a wrong slot.
+ * Which kind of device the visitor is on. Decides what a ceremony may be answered by: a laptop is
+ * sent to another device on both creation and sign-in, a phone keeps its own passkey or uses a
+ * security key held against it at creation and accepts any answer at sign-in. The response
+ * attachment, not this guess, picks key material — a wrong guess ends in a loud refusal, never a
+ * wrong slot.
  */
 export type DevicePosture = "phone" | "laptop"
 

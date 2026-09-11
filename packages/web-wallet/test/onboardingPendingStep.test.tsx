@@ -26,7 +26,12 @@ const h = vi.hoisted(() => ({
   createAccount: vi.fn(),
   setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
-  gateHook: () => ({ gate: async () => {}, state: { kind: "idle" }, cancel: () => {} }),
+  gateHook: () => ({
+    gate: async () => {},
+    state: { kind: "idle" },
+    cancel: () => {},
+    dismiss: () => {},
+  }),
   realNavigation: false,
   useRealLandingStep: false,
   asked: true,
@@ -47,6 +52,7 @@ const h = vi.hoisted(() => ({
   balance: 0n,
   /** The oxide tuple the fake manifest serves. */
   tuple: { registry: "0x00000000000000000000000000000000000000e4" } as Record<string, string>,
+  l1: { account: null as string | null, walletName: null as string | null, connect: vi.fn() },
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => {
@@ -82,6 +88,14 @@ vi.mock("../src/lib/analytics", () => ({
   failureCode: () => "err",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => h.l1,
+  getL1Clients: vi.fn(),
+}))
+vi.mock("../src/ui/screening", () => ({
+  ScreeningNotice: () => null,
+  useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
+}))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: h.getAuthService,
   peekAuthService: h.getAuthService,
@@ -424,7 +438,12 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.realNavigation = false
   h.useRealLandingStep = false
-  h.gateHook = () => ({ gate: async () => {}, state: { kind: "idle" }, cancel: () => {} })
+  h.gateHook = () => ({
+    gate: async () => {},
+    state: { kind: "idle" },
+    cancel: () => {},
+    dismiss: () => {},
+  })
   h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.balance = 0n
@@ -494,20 +513,24 @@ describe("pending step — a refusal another attempt cannot fix", () => {
     expect(container.querySelector('[data-testid="pending-log-out"]')).not.toBeNull()
   })
 
-  it("a record that closes while the retry waits at the phone steps releases the gate", async () => {
+  it("a record that closes while the retry waits at the phone steps takes the sheet down, and nothing more", async () => {
     const cancel = vi.fn()
+    const dismiss = vi.fn()
     h.gateHook = () => ({
       gate: () => new Promise<void>(() => {}),
       state: { kind: "awaiting-action", proceed: () => {} },
       cancel,
+      dismiss,
     })
     await seedRecord({ broadcast: false, fundedAt: Date.now() })
     await render("/claim/taga")
     cancel.mockClear()
+    dismiss.mockClear()
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { phase: "confirmed" })
     })
-    expect(cancel).toHaveBeenCalled()
+    expect(dismiss).toHaveBeenCalled()
+    expect(cancel).not.toHaveBeenCalled()
   })
 })
 
@@ -1089,7 +1112,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
       L2_ADDRESS,
-      { discover: true },
+      { discover: true, chooser: true },
       expect.any(Function),
     )
   })
@@ -1147,6 +1170,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       },
       state: opened ? { kind: "awaiting-action", proceed: () => {} } : { kind: "idle" },
       cancel,
+      dismiss: () => {},
     })
     await render("/claim/taga")
     await click("landing-signin")
@@ -1154,7 +1178,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     // The source stage answers first (no held key here), then the gate opens.
     await settleReads()
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
-    expect(container.textContent).toContain("Get the passkey you signed up with")
+    expect(container.textContent).toContain("Your new passkey will be saved")
+    expect(container.textContent).not.toContain("signed up with")
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
 
@@ -1162,11 +1187,15 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(cancel).toHaveBeenCalled()
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
     const dialog = container.querySelector("dialog")!
-    await act(async () => { dialog.click() })
+    await act(async () => {
+      dialog.click()
+    })
     expect(container.querySelector("dialog")).toBe(dialog)
     const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
     expect(close).not.toBeNull()
-    await act(async () => { close!.click() })
+    await act(async () => {
+      close!.click()
+    })
     expect(container.querySelector("dialog")).toBeNull()
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.claimTag).not.toHaveBeenCalled()
@@ -1299,7 +1328,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     const commitSecret = vi.fn()
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
-      recoverPasskey: async () => recovered(),
+      beginRecovery: async () => recovered(),
       recoverFromCache: async () => undefined,
       commitSecret,
       recordRecoveryMetadata,
@@ -1313,7 +1342,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
         { deriveAccountAddress, createObsidionAccount } as never,
         L2_ADDRESS,
         undefined,
-        async () => {},
+        async () => undefined,
       ),
     ).rejects.toBeInstanceOf(PasskeyMismatchError)
     expect(deriveAccountAddress).toHaveBeenCalledTimes(1)
@@ -1328,7 +1357,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     const commitSecret = vi.fn()
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
-      recoverPasskey: async () => recovered(),
+      beginRecovery: async () => recovered(),
       recoverFromCache: async () => undefined,
       commitSecret,
       recordRecoveryMetadata,
@@ -1346,7 +1375,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       wallet as never,
       L2_ADDRESS,
       undefined,
-      async () => {},
+      async () => undefined,
     )
     expect(keys.account).toBe(fakeAccount)
     expect(commitSecret).toHaveBeenCalledTimes(1)
@@ -1507,10 +1536,12 @@ describe("pending step — deposit feedback", () => {
     expect(container.textContent).toContain("6 DAI")
     expect(container.textContent).not.toContain("Deposit received")
     expect(container.textContent).not.toContain("Confirming your name")
-    await click("Show QR")
-    expect(
-      container.querySelector('[aria-label="Pay the registration deposit address"]'),
-    ).toBeTruthy()
+    await act(async () => {
+      buttons()
+        .find((b) => b.textContent?.startsWith("Connect your wallet"))!
+        .click()
+    })
+    expect(h.l1.connect).toHaveBeenCalledTimes(1)
 
     h.balance = 11n * 10n ** 18n
     await act(async () => {
@@ -1787,13 +1818,17 @@ describe("deposit terms step — before any passkey prompt", () => {
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       new Event("cancel", { cancelable: true }),
     ]) {
-      await act(async () => { dialog.dispatchEvent(event) })
+      await act(async () => {
+        dialog.dispatchEvent(event)
+      })
       expect(container.querySelector("dialog")).toBe(dialog)
       expect(dialog.open).toBe(true)
       expect(h.navigate).not.toHaveBeenCalled()
     }
 
-    await act(async () => { close!.click() })
+    await act(async () => {
+      close!.click()
+    })
 
     expect(container.querySelector("dialog")).toBeNull()
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })

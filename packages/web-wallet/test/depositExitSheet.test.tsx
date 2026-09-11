@@ -36,7 +36,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
     l1Chain: { name: "Sepolia", blockExplorers: { default: { url: EXPLORER } } },
   }),
 }))
-vi.mock("../src/features/deposit/l1Wallet", () => ({
+vi.mock("../src/features/deposit/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/l1Wallet")>()),
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
     connecting: false,
@@ -182,6 +183,18 @@ describe("DepositExitModal — stuck deposit", () => {
 
   it("links the sweep transaction once it lands", async () => {
     await act(async () => button("Sweep now")!.click())
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
+  it("returns to the form after wallet cancellation and allows retry", async () => {
+    h.selfSweep.mockRejectedValueOnce({ code: 4001, message: "User rejected the request." })
+    await act(async () => button("Sweep now")!.click())
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(button("Sweep now")!.disabled).toBe(false)
+    expect(container.querySelector("a")).toBeNull()
+
+    await act(async () => button("Sweep now")!.click())
+    expect(h.selfSweep).toHaveBeenCalledTimes(2)
     expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
   })
 

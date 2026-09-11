@@ -103,6 +103,15 @@ describe("name gate on the sponsored routes", () => {
     expect(host.textContent).not.toContain("send screen")
   })
 
+  it("shows a generic loading screen while the registration check has not answered", () => {
+    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
+    useSponsoredRailPending.mockReturnValue(undefined)
+    mount()
+    expect(host.textContent).toContain("Loading zk.money")
+    expect(host.textContent).not.toContain("Finishing your registration")
+    expect(host.textContent).not.toContain("send screen")
+  })
+
   it("opens the flow once the message lands", () => {
     loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
     useSponsoredRailPending.mockReturnValue(false)
@@ -136,7 +145,8 @@ describe("name gate on the sponsored routes", () => {
       )
     })
     expect(depositMounted).not.toHaveBeenCalled()
-    expect(host.textContent).toContain("Finishing your registration")
+    expect(host.textContent).toContain("Loading zk.money")
+    expect(host.textContent).not.toContain("Finishing your registration")
 
     await act(async () => {
       rejectCheck(new registrationRail.RegistrationPendingError({ pending: "message" }))
@@ -178,12 +188,13 @@ describe("name gate on the sponsored routes", () => {
     expect(claimSponsorContext).not.toHaveBeenCalled()
   })
 
-  it("holds a real wallet's deposit route until wallet services are available", () => {
+  it("holds a real wallet's deposit route behind the loading screen until wallet services are available", () => {
     wallet = account = contractService = null
     loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
     useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
     mount("deposit")
-    expect(host.textContent).toContain("Finishing your registration")
+    expect(host.textContent).toContain("Loading zk.money")
+    expect(host.textContent).not.toContain("Finishing your registration")
     expect(host.textContent).not.toContain("deposit screen")
     expect(claimSponsorContext).not.toHaveBeenCalled()
   })

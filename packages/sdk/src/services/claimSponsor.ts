@@ -220,6 +220,11 @@ export async function registerSponsorFpc(
   await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, sponsor.fpcAddress, () =>
     Promise.resolve(sponsor.fpcArtifact),
   )
+  // Sponsored calls run with the FPC as msg_sender, so every note they mint for the user (the
+  // SubscriptionNote itself, SIPA broadcasts) is tagged with the FPC. A PXE that did not mint them
+  // discovers them only with the FPC as a registered sender — so it is registered before the first
+  // read, which is `has_subscription`.
+  await wallet.registerSender(sponsor.fpcAddress)
   return sponsor.fpcArtifact
 }
 
