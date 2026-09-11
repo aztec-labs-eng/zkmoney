@@ -13,8 +13,7 @@
  * from what it was shown, which is the comparison worth running.
  *
  * The delivery the payout half proves over is signed by the page. It is not evidence about Bridge,
- * and the assertions below check the page says so, and that the page claims nothing the payout
- * circuit does not publish.
+ * and the assertions below check the page says so and keeps the score under 100.
  */
 
 import { readFileSync } from "node:fs"
@@ -68,7 +67,25 @@ const rows = (page: Page, id: string): Promise<Record<string, string>> =>
     const cells = Array.from(list.children)
     const out: Record<string, string> = {}
     for (let i = 0; i + 1 < cells.length; i += 2) {
-      out[cells[i]!.textContent ?? ""] = cells[i + 1]!.textContent ?? ""
+      const dd = cells[i + 1]!
+      // A long id shows cut; the whole of it is the copy button's title.
+      out[cells[i]!.textContent ?? ""] =
+        dd.querySelector(".copy")?.getAttribute("title") ?? dd.textContent ?? ""
+    }
+    return out
+  })
+
+/** `#rows` read back as each label's value and mark. */
+const marks = (page: Page): Promise<Record<string, { value: string; mark: string | null }>> =>
+  page.$eval("#rows", (list) => {
+    const cells = Array.from(list.children)
+    const out: Record<string, { value: string; mark: string | null }> = {}
+    for (let i = 0; i + 1 < cells.length; i += 2) {
+      const dd = cells[i + 1]!
+      out[cells[i]!.textContent ?? ""] = {
+        value: dd.querySelector(".value")?.textContent ?? "",
+        mark: dd.querySelector<HTMLElement>(".mark")?.dataset.mark ?? null,
+      }
     }
     return out
   })
@@ -118,40 +135,31 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
     await page.locator("#pay-service").click()
 
     // ---- the leaves ---------------------------------------------------------------------------
-    // The status is the done signal; the rows are what it wrote.
-    await settle(page, "#prove-status", /entirely in this browser/, 20 * 60_000)
-    await expect(page.locator("#prove-rows")).toContainText("Covers the signed body")
+    // The lane is the done signal. It reads "proved" only when the leaves end at the signed body.
+    await settle(page, "#prove-status", /^Invoice proved/, 20 * 60_000)
     const treeMs = Date.now() - treeStarted
-    const leaves = await rows(page, "prove-rows")
-    console.log(`  leaves: ${JSON.stringify(leaves, null, 2)}`)
-
-    // The one thing that makes it a proof about the SIGNED bytes.
-    expect(leaves["Covers the signed body"]).toMatch(/^yes/)
-    expect(leaves["Account it read"]).toMatch(/^IBAN/)
+    const proved = await marks(page)
+    console.log(`  after the leaves: ${JSON.stringify(proved, null, 2)}`)
+    // The account the leaves read is the one printed, and the total is the largest figure found.
+    expect(proved["Pays to"]?.mark).toBe("proved")
+    expect(proved["Amount"]?.mark).toBe("proved")
 
     // ---- the payout half ----------------------------------------------------------------------
     // Started by the page the moment the leaves landed, so its clock is the leaves' end.
     const payoutStarted = Date.now()
-    // Progress rather than a frozen page: every line `settle` prints is one the reader saw.
-    await settle(page, "#payout-status", /entirely in this browser/, 15 * 60_000)
-    await expect(page.locator("#payout-rows")).toContainText("Delivery")
+    await settle(page, "#payout-status", /^Payout proved/, 15 * 60_000)
     const payoutMs = Date.now() - payoutStarted
-    await expect(page.locator("#standin")).toBeVisible()
-    expect(await page.locator("#standin h2").textContent()).toMatch(/signed here, not by Bridge/i)
-    const payout = await rows(page, "payout-rows")
-    console.log(`  payout: ${JSON.stringify(payout, null, 2)}`)
-
-    // Before the assertions, so a run that disagrees still reports what it cost.
+    const joined = await marks(page)
+    const details = await rows(page, "details-rows")
+    console.log(`  joined: ${JSON.stringify(joined, null, 2)}`)
     console.log(
       JSON.stringify(
         {
           threads: THREADS,
           message: `${message.shape}, ${message.raw.length} bytes`,
-          signedBytes: leaves["Signed bytes"],
-          leafProof: leaves["Proof size"],
           treeMs,
-          payoutTiming: payout["Timing"],
           payoutMs,
+          timings: details["Timings"],
           chainMs: Date.now() - chainStarted,
         },
         null,
@@ -159,41 +167,22 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
       ),
     )
 
-    // Said in the page, not only in this test: the key is the browser's, so the proof is about the
-    // mechanism and not about a provider.
-    expect(payout["Delivery"]).toBe("SIGNED HERE, NOT BY BRIDGE")
-    expect(payout["Its key"]).toContain("this browser's own bridge_key_hash")
-    expect(payout["Intent"]).toMatch(/^standin-[0-9a-f]{12}, minted here$/)
+    // The key is the browser's, so the proof is about the mechanism and not about a provider, and
+    // the page says so. A stand-in shows only once the join agreed on all four values.
+    expect(joined["Payout"]).toEqual({ value: "Stand-in delivery", mark: "stand-in" })
+    await expect(page.locator("#standin")).toHaveText("Payout: stand-in delivery, not Bridge")
 
-    // ---- the join -----------------------------------------------------------------------------
-    expect(payout["Account"]).toBe("agrees")
-    expect(payout["Reference"]).toMatch(/^agrees/)
-    // The invoice side is the leaves' own published account, not one hashed from the card.
-    expect(payout["Invoice account"]).toContain("published by the leaves")
-    // The payee's side, read out of the signed destination inside the proof, held to the leaves'.
-    expect(payout["Pays amount"]).toMatch(/published by the payout proof$/)
-    expect(payout["Invoice amount"]).toContain("published by the leaves")
-    expect(payout["Amount"]).toBe("agrees")
-    expect(payout["Currency"]).toBe("agrees")
-
-    // ---- what the page says it covers ---------------------------------------------------------
-    const covers = await page.$$eval("#covers li", (items) =>
-      items.map((li) => ({
-        proved: !li.classList.contains("not"),
-        text: li.textContent?.replace(/\s+/g, " ").trim() ?? "",
-      })),
+    // ---- the score ----------------------------------------------------------------------------
+    const score = (await page.locator("#score-value").textContent()) ?? ""
+    const missing = await page.$$eval("#missing li", (items) =>
+      items.map((li) => li.textContent ?? ""),
     )
-    console.log(`  covers: ${JSON.stringify(covers, null, 2)}`)
-    const said = (head: string) => covers.find((c) => c.text.startsWith(head))
-    expect(said("The signed body.")?.proved).toBe(true)
-    expect(said("The account the signed bytes name.")?.proved).toBe(true)
-    expect(said("That both proofs name one account.")?.proved).toBe(true)
-    expect(said("Not the supplier's signature here.")?.proved).toBe(false)
-    expect(said("Not that Bridge signed anything.")?.proved).toBe(false)
-    expect(said("What the payee receives.")?.proved).toBe(true)
-    expect(said("That the payout pays the figure the invoice's proof found.")?.proved).toBe(true)
-    expect(said("That the payout pays in the currency the invoice reads.")?.proved).toBe(true)
-    expect(said("Not the deposit.")?.proved).toBe(false)
+    console.log(`  score: ${score}, missing: ${JSON.stringify(missing, null, 2)}`)
+    expect(score).not.toBe("100%")
+    expect(missing).toContain("Signature: checked by this browser, not proven")
+    expect(missing).toContain("Currency: read, not proven")
+    expect(missing).toContain("Payout: stand-in delivery, not Bridge")
+    expect(missing.some((line) => /^(Account|Amount):/.test(line))).toBe(false)
   } finally {
     await ext.close()
   }

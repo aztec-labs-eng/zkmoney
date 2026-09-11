@@ -1,7 +1,4 @@
-/* The pay page: the money, one table of what was read and what is proved, one button.
-
-   Buttons and lists are styled by id where the screenshot harness replays an element's class
-   from a saved run, so a rename here cannot unstyle a picture. */
+/* The pay page: the money and how sure it is, one button, the status, one table of facts. */
 
 @import "./theme.css";
 
@@ -40,7 +37,7 @@ body::before {
 
 main {
   position: relative;
-  max-width: 30rem;
+  max-width: 32rem;
   margin: 0 auto;
   padding: var(--space-32) var(--space-24) 4rem;
 }
@@ -62,9 +59,14 @@ main {
   background: var(--gradient-brand);
 }
 
-/* The money. The one large thing on the page. */
+/* The money, and beside it how sure the page is of it. */
 .hero {
-  margin: 0 0 var(--space-24);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-24);
+  margin: 0 0 var(--space-16);
 }
 h1 {
   margin: 0;
@@ -79,25 +81,161 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 #sub {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-12);
   margin: var(--space-8) 0 0;
   color: var(--text-secondary);
 }
 #sub:empty {
   display: none;
 }
-body[data-state="failed"] #sub {
+body[data-state="failed"] h1 {
+  background-image: none;
   color: var(--accent-pink);
 }
 
-/* The payment's state machine. A filled dot is a step that happened; the line beside its name says
-   what, and no more. */
+.score {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#score-value {
+  display: block;
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.score-word {
+  display: block;
+  margin-top: var(--space-8);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.score.full #score-value,
+.score.full .score-word {
+  color: var(--accent-green);
+}
+
+/* What keeps the score under 100, one line each. */
+.missing {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  margin: 0 0 var(--space-24);
+  padding: 0;
+  list-style: none;
+}
+.missing li {
+  position: relative;
+  padding-left: var(--space-16);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.missing li::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.missing li[data-state="failed"] {
+  color: var(--accent-pink);
+}
+#standin {
+  margin: 2px 0;
+  padding: 1px var(--space-12);
+  border: 1px solid var(--accent-gold);
+  border-radius: var(--radius-full);
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+#standin::before {
+  display: none;
+}
+
+button {
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
+}
+button:active:not([disabled]) {
+  transform: scale(0.97);
+  opacity: 0.7;
+}
+button[disabled] {
+  color: rgba(255, 255, 255, 0.4);
+  cursor: default;
+}
+/* The one gradient on the page, on the press it exists for. */
+#pay-service {
+  display: block;
+  width: 100%;
+  height: 52px;
+  padding: 0 var(--space-24);
+  background: var(--gradient-brand);
+  color: #fff;
+  font-size: 16px;
+}
+#pay-service[disabled] {
+  background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
+    #1a1a1a;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.secondary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--space-16);
+  margin-top: var(--space-4);
+}
+.quiet {
+  height: 32px;
+  padding: 0 var(--space-4);
+  background: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.quiet:hover:not([disabled]) {
+  color: var(--text-primary);
+}
+
+.link {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  margin-top: var(--space-12);
+}
+.link code {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-8) var(--space-12);
+  overflow-wrap: anywhere;
+}
+.link button {
+  flex: none;
+  height: 36px;
+  padding: 0 var(--space-16);
+  font-size: 13px;
+}
+
+/* The payment's state machine. A filled dot is a step that happened. */
 .steps {
   display: grid;
   gap: var(--space-4);
-  margin: 0 0 var(--space-24);
+  margin: var(--space-32) 0 var(--space-24);
   padding: 0;
   list-style: none;
 }
@@ -156,16 +294,7 @@ body[data-state="failed"] #sub {
 .step[data-state="failed"] .step-line {
   color: var(--accent-pink);
 }
-.step-line a {
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-/* The three proofs the Proved step is made of. Green is a proof that landed. */
-.lane {
-  white-space: nowrap;
-}
-.lane:not(:last-child)::after {
+.lane + .lane::before {
   content: "\00b7";
   margin: 0 0.45rem;
   color: var(--text-secondary);
@@ -180,24 +309,21 @@ body[data-state="failed"] #sub {
   color: var(--accent-pink);
 }
 
-/* The table. Label, value, and the value's mark at the right edge. */
+/* Facts: label, value, and the value's mark at the right edge. */
 dl {
   display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
+  grid-template-columns: 9rem minmax(0, 1fr);
   margin: 0;
   padding: 0;
   border-top: 1px solid var(--border-hairline);
 }
 dt,
-dd,
-.figures-label,
-.chips {
+dd {
   margin: 0;
   padding: 10px 0;
   border-bottom: 1px solid var(--border-hairline);
 }
-dt,
-.figures-label {
+dt {
   padding-right: var(--space-16);
   color: var(--text-secondary);
   font-size: 13px;
@@ -210,135 +336,55 @@ dd {
   min-width: 0;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
-dd.hex {
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-  font-weight: 400;
-}
-
-/* Every figure the sweep found, as one more row. The picked one carries the weight. */
-.figures {
-  display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
-}
-.chips {
-  font-variant-numeric: tabular-nums;
-}
-.chip {
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.chip + .chip::before {
-  content: "\00b7";
-  margin: 0 0.45rem;
-  font-weight: 400;
-}
-.chip--picked {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-/* Progress, under the button: one line per lane, and only the lanes that have something to say. */
-.run {
-  margin-top: var(--space-12);
-}
-.status {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.status:empty {
+dt[hidden],
+dd[hidden] {
   display: none;
 }
-.status + .status {
-  margin-top: var(--space-4);
-}
-
-button {
-  margin: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--surface-card);
-  color: var(--text-primary);
-  font-family: var(--font-body);
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
-}
-button:active:not([disabled]) {
-  transform: scale(0.97);
-  opacity: 0.7;
-}
-button[disabled] {
-  color: rgba(255, 255, 255, 0.4);
-  cursor: default;
-}
-/* The one gradient on the page, on the press it exists for. */
-#pay-service {
-  display: block;
-  width: 100%;
-  height: 52px;
-  margin-top: var(--space-24);
-  padding: 0 var(--space-24);
-  background: var(--gradient-brand);
-  color: #fff;
-  font-size: 16px;
-}
-#pay-service[disabled] {
-  background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
-    #1a1a1a;
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.link {
-  display: flex;
-  gap: var(--space-8);
-  align-items: center;
-  margin-top: var(--space-12);
-}
-.link code {
-  flex: 1;
+.value {
   min-width: 0;
-  padding: var(--space-8) var(--space-12);
   overflow-wrap: anywhere;
 }
-.link button {
-  flex: none;
-  height: 36px;
-  padding: 0 var(--space-16);
-  font-size: 13px;
-}
-
-/* A caveat about what this build's own signature is worth: gold, in the margin. */
-.standin {
-  margin-top: var(--space-16);
-  padding-left: var(--space-12);
-  border-left: 2px solid var(--accent-gold);
-}
-.standin h2 {
-  margin: 0;
+dd.warn .value {
   color: var(--accent-gold);
-  font-size: 13px;
-  font-weight: 600;
 }
-.standin p {
-  margin: 2px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
+/* A long id, cut in the middle. The whole value is on hover and on the clipboard. */
+.copy {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: 400 12px ui-monospace, monospace;
+  text-decoration: underline dotted var(--text-secondary);
+  text-underline-offset: 3px;
+  cursor: copy;
+}
+.copy[data-copied]::after {
+  content: "Copied";
+  margin-left: var(--space-8);
+  color: var(--accent-green);
+  font-family: var(--font-body);
+}
+.mark[data-mark="verified"] {
+  color: var(--accent-bluegrey);
+}
+.mark[data-mark="pending"] {
+  opacity: 0.6;
+}
+.mark[data-mark="stand-in"] {
+  color: var(--accent-gold);
+}
+.mark[data-mark="failed"] {
+  color: var(--accent-pink);
 }
 
-/* What the proofs published, folded away. Opened by readers who want the hashes. */
-.todo {
+/* What an operator acts on, folded away. */
+.details {
   margin-top: var(--space-32);
   padding-top: var(--space-16);
   border-top: 1px solid var(--border-hairline);
 }
-.todo summary {
+.details summary {
   display: flex;
   align-items: baseline;
   gap: var(--space-8);
@@ -350,71 +396,27 @@ button[disabled] {
   cursor: pointer;
   list-style: none;
 }
-.todo summary::-webkit-details-marker {
+.details summary::-webkit-details-marker {
   display: none;
 }
-.todo summary::before {
+.details summary::before {
   content: "\25B8";
   font-size: 11px;
 }
-.todo[open] summary::before {
+.details[open] summary::before {
   content: "\25BE";
 }
-.stamp {
-  margin-left: auto;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-}
-.stamp--proved {
-  color: var(--accent-green);
-}
-.row-label {
-  margin: var(--space-24) 0 var(--space-4);
-  font-size: 13px;
-  font-weight: 600;
-}
-.todo dl {
-  grid-template-columns: 10rem minmax(0, 1fr);
+.details dl {
+  margin-top: var(--space-12);
   border-top: 0;
 }
-.todo dt,
-.todo dd {
+.details dt,
+.details dd {
   padding: 7px 0;
   font-size: 12px;
 }
-.todo dd {
+.details dd {
   font-weight: 400;
-}
-.todo ul {
-  margin: var(--space-24) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.todo li {
-  position: relative;
-  padding: 5px 0 5px var(--space-16);
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-/* Filled: a finished proof established it. Hollow: read, or not made. */
-.todo li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 13px;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--accent-green);
-}
-.todo li.not::before {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--text-secondary);
-}
-.todo li strong {
-  display: block;
-  color: var(--text-primary);
-  font-weight: 600;
 }
 
 code {
@@ -428,33 +430,22 @@ code {
   main {
     padding: var(--space-24) var(--space-16) 3rem;
   }
-  h1 {
+  h1,
+  #score-value {
     font-size: 32px;
   }
   .step {
     grid-template-columns: 1fr;
     padding-bottom: 6px;
   }
-  .lane {
-    white-space: normal;
+  dl {
+    grid-template-columns: 6.75rem minmax(0, 1fr);
   }
-  dl,
-  .figures {
-    grid-template-columns: 1fr;
+  dt {
+    padding-right: var(--space-8);
+    font-size: 12px;
   }
-  dt,
-  .figures-label {
-    padding: 10px 0 0;
-    border-bottom: 0;
-  }
-  dd,
-  .chips {
-    padding: 2px 0 10px;
-  }
-  .todo dt {
-    padding: 7px 0 0;
-  }
-  .todo dd {
-    padding: 0 0 7px;
+  dd {
+    font-size: 13px;
   }
 }

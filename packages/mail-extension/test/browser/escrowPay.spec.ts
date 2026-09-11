@@ -95,7 +95,10 @@ const rows = (page: Page, id: string): Promise<Record<string, string>> =>
     const cells = Array.from(list.children)
     const out: Record<string, string> = {}
     for (let i = 0; i + 1 < cells.length; i += 2) {
-      out[cells[i]!.textContent ?? ""] = cells[i + 1]!.textContent ?? ""
+      const dd = cells[i + 1]!
+      // A long id shows cut; the whole of it is the copy button's title.
+      out[cells[i]!.textContent ?? ""] =
+        dd.querySelector(".copy")?.getAttribute("title") ?? dd.textContent ?? ""
     }
     return out
   })
@@ -134,10 +137,11 @@ test("the pay page opens a funded escrow through the service", async () => {
     await settle(page, "#pay-service-status", /Escrow opened/, 5 * 60_000)
     const payMs = Date.now() - pressed
 
-    const service = await rows(page, "pay-service-rows")
-    console.log(`  service: ${JSON.stringify(service, null, 2)}`)
-    expect(service["Route"]).toMatch(/^wallet/)
-    expect(service["State"]).toBe("escrowed")
+    const details = await rows(page, "details-rows")
+    console.log(`  details: ${JSON.stringify(details, null, 2)}`)
+    expect(details["Intent"]).toMatch(/\S/)
+    // A wallet payment has no payout to prove.
+    await expect(page.locator("#payout-status")).toBeHidden()
 
     await expect(page.locator("#pay-service-link")).toBeVisible()
     const link = (await page.locator("#pay-service-url").textContent())?.trim() ?? ""
