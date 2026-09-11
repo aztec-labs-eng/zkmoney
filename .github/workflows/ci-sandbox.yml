@@ -50,7 +50,9 @@ env:
 jobs:
   build-contracts:
     name: Build Contracts
-    runs-on: ubuntu-latest
+    # Also used by deployment builds: 8 vCPUs / 32 GiB RAM. The invoice base64 compile
+    # peaks at 28.85 GiB RSS and spends too long paging on an 8 GiB hosted runner.
+    runs-on: gantry-aztec-8cpu
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft # dependents skip via needs
 
     steps:
@@ -105,20 +107,19 @@ jobs:
         with:
           aztec-version: ${{ env.AZTEC_VERSION }}
 
-      # The invoice base64 circuit needs more memory than a standard hosted runner. Keep the
-      # compiler inputs/flags unchanged and retain the runner's existing swap. Cached builds
-      # skip this; cold builds reserve 24 GiB plus 8 GiB for outputs and cache writes. The
+      # Keep the compiler inputs/flags unchanged and retain the runner's existing swap.
+      # Cached builds skip this; cold builds reserve 8 GiB plus 8 GiB for outputs/cache. The
       # measured base64 compile peaks at 28.85 GiB RSS; require at least 34 GiB of RAM + swap.
       - name: Reserve memory for cold Noir compilation
         if: steps.noir.outputs.all-hit != 'true'
         env:
-          MIN_FREE_GIB: "32"
+          MIN_FREE_GIB: "16"
         run: |
           .github/scripts/reclaim-disk.sh
           free -h
           noir_swap_path=/obsidion-noir.swap
           test ! -e "$noir_swap_path"
-          sudo fallocate -l 24G "$noir_swap_path"
+          sudo fallocate -l 8G "$noir_swap_path"
           sudo chmod 600 "$noir_swap_path"
           sudo mkswap "$noir_swap_path"
           sudo swapon "$noir_swap_path"
