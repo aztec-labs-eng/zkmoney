@@ -75,6 +75,7 @@ function render() {
         onClose={m.close}
         onHandOff={m.handOff}
         onConfirm={m.confirm}
+        planSwap={async () => undefined}
       />,
     ),
   )
