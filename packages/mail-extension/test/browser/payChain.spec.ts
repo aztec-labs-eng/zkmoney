@@ -122,9 +122,8 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
 
     // ---- verify and read ----------------------------------------------------------------------
     await expect(page.locator("#rows")).toBeVisible()
-    expect(await page.locator("#title").textContent()).toBe(
-      `Pay ${INVOICE.currency} ${INVOICE.total}`,
-    )
+    expect(await page.locator("#title").textContent()).toBe(INVOICE.payee)
+    expect(await page.locator("#amount").textContent()).toBe(`${INVOICE.currency} ${INVOICE.total}`)
     const card = await rows(page, "rows")
     expect(card["Payee"]).toBe(INVOICE.payee)
     expect(card["Pays to"]?.replace(/\s/g, "")).toBe(INVOICE.iban)

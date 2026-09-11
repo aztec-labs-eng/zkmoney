@@ -126,7 +126,7 @@ function elapsed(finishedAt: number | null, startedAt: number | null): string {
     : duration(finishedAt - startedAt)
 }
 
-function duration(ms: number): string {
+export function duration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000))
   if (seconds < 60) return `${seconds}s`
   const rest = seconds % 60

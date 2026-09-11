@@ -36,7 +36,7 @@ import { toMinorUnits } from "../pay/money"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
 import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
-import { DEFAULT_PROVER_ORIGIN, readProverConfig, useServerProver } from "../prove/index"
+import { CONFIG_KEY, readProverConfig, type ProverConfig } from "../prove/index"
 import { behindAnother, proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
 import {
@@ -123,9 +123,10 @@ async function main(): Promise<void> {
 
 function showInvoice(verdict: MessageVerdict): void {
   const amount = verdict.amount!
-  el("title").textContent = `Pay ${amount.currency} ${amount.value}`
   const payee = verdict.payee?.name ?? verdict.accountName ?? verdict.payeeDomain ?? ""
-  el("sub").textContent = payee
+  // Who is paid, then how much.
+  el("title").textContent = payee || "Invoice"
+  el("amount").textContent = `${amount.currency} ${amount.value}`
 
   const rows = el("rows")
   cells.signature = [row(rows, "Signed by", verdict.payeeDomain ?? "")]
@@ -339,6 +340,7 @@ function watchProof(id: string, verdict: MessageVerdict): void {
 
   const renderJob = async (job: ProofJob | null): Promise<void> => {
     run.job = job
+    paintProverWhere()
     // Asked for again once asked for at all, and not while it runs.
     again.hidden = job === null
     again.disabled = job !== null && job.status !== "done" && job.status !== "failed"
@@ -389,27 +391,32 @@ async function ready(): Promise<string> {
   return env?.blocked ? `Invoice proof blocked here: ${env.blocked}` : "Invoice not proved yet"
 }
 
-/** The same proof at the service: minutes sooner, at the cost of the service seeing the message. */
-function wireServerProving(id: string): void {
-  const button = el("prove-server") as HTMLButtonElement
-  button.hidden = false
-  void readProverConfig().then((config) => {
-    if (config?.where === "remote") button.textContent = "Prove on the server again"
+/** The popup's setting, as last read. Null is none: the queue takes a prover that answers. */
+let proverConfig: ProverConfig | null = null
+
+/** Where the next proof runs. The switch is the popup's, so this page only names it. */
+function wireProverWhere(): void {
+  const read = (): void =>
+    void readProverConfig().then((config) => {
+      proverConfig = config
+      paintProverWhere()
+    })
+  read()
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && CONFIG_KEY in changes) read()
   })
-  button.onclick = () => {
-    button.disabled = true
-    void (async () => {
-      await useServerProver((question) => window.prompt(question, ""))
-      await request({ type: "PROVE_START", id, again: true })
-      invoiceLane("running", `Invoice queued at ${new URL(DEFAULT_PROVER_ORIGIN).host}`)
-      button.textContent = "Prove on the server again"
-    })()
-      .catch((error: unknown) => invoiceLane("stopped", `Invoice proof stopped: ${why(error)}`))
-      .finally(() => {
-        button.disabled = false
-        renderProvedStep()
-      })
-  }
+}
+
+function paintProverWhere(): void {
+  const line = el("prove-where")
+  const config = proverConfig
+  line.textContent =
+    config?.where === "remote" && config.baseUrl
+      ? `Proofs go to ${new URL(config.baseUrl).host}`
+      : config?.where === "local" || run.job?.where !== "remote"
+      ? "Proofs are made in this browser"
+      : "Proofs go to the proving service"
+  line.hidden = false
 }
 
 /** The same proof once more, wherever the prover config points; `watchProof` shows and gates it. */
@@ -438,7 +445,7 @@ function wirePay(id: string, verdict: MessageVerdict): void {
   if (!verdict.amount) return
 
   button.hidden = false
-  wireServerProving(id)
+  wireProverWhere()
   wireProveAgain(id)
 
   button.onclick = () => {
@@ -812,7 +819,7 @@ function fail(at: Step, title: string, line: string): void {
   document.body.dataset.state = "failed"
   step(at, "failed", line)
   el("title").textContent = title
-  el("sub").textContent = ""
+  el("amount").textContent = ""
   el("score").hidden = true
   el("missing").hidden = true
 }
