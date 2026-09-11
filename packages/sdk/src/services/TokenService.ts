@@ -361,6 +361,8 @@ export class TokenService extends ServiceContractBase {
       requestId?: string
       /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
+      /** Recipient's bare tag, carried in `meta` so the sender's own history scan can re-adopt the contact. */
+      recipientTag?: string
       /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
     }>,
@@ -737,6 +739,8 @@ export class TokenService extends ServiceContractBase {
       requestId?: string
       /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
+      /** Recipient's bare tag, carried in `meta` so the sender's own history scan can re-adopt the contact. */
+      recipientTag?: string
       /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
     }>,

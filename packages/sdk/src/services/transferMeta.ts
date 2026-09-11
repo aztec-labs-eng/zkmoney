@@ -6,13 +6,15 @@
  *   byte 0      format version (0x01)
  *   then        [type: u8][len: u8][value: len bytes] entries —
  *               0x01 memo (UTF-8, ≤ TRANSFER_MEMO_MAX_BYTES), 0x02 reference (the payment-request
- *               id as its 32-byte Fr value), 0x03 sender tag (ASCII, ≤ 32 bytes)
+ *               id as its 32-byte Fr value), 0x03 sender tag, 0x04 recipient tag (ASCII, ≤ 32 bytes)
  *   then        0x00 terminator, zero fill
  *
- * Everything is sender-asserted (unconstrained delivery): the tag is display attribution the
- * recipient verifies against `Transfer.from` via the name registry. Decoding is total — any input
- * yields a (possibly empty) TransferMeta, never a throw — and unknown entry types are skipped by
- * `len`, so new fields can ship without breaking old readers.
+ * Everything is sender-asserted (unconstrained delivery): the tags are display attribution the
+ * reader verifies via the name registry — the recipient checks the sender tag against
+ * `Transfer.from`; the sender, rebuilding history from its own event copy, checks the recipient tag
+ * against `Transfer.to`. Decoding is total — any input yields a (possibly empty) TransferMeta,
+ * never a throw — and unknown entry types are skipped by `len`, so new fields can ship without
+ * breaking old readers.
  */
 
 import { Fr } from "@aztec/aztec.js/fields"
@@ -29,19 +31,21 @@ const TYPE_END = 0x00
 const TYPE_MEMO = 0x01
 const TYPE_REFERENCE = 0x02
 const TYPE_SENDER_TAG = 0x03
+const TYPE_RECIPIENT_TAG = 0x04
 
 const REFERENCE_LEN = Fr.SIZE_IN_BYTES
 // Tags are ASCII (TAG_RE), so the claim-time character cap is also the byte cap.
 const MAX_TAG_BYTES = MAX_TAG_LENGTH
 const TAG_RE = /^[a-z0-9_-]+$/
 
-/** Memo bytes guaranteed to fit even beside a maximum-length tag and a reference. */
+/** Memo bytes guaranteed to fit even beside two maximum-length tags and a reference. */
 export const TRANSFER_MEMO_MAX_BYTES =
-  META_CAPACITY - 1 - (2 + REFERENCE_LEN) - (2 + MAX_TAG_BYTES) - 2 - 1
+  META_CAPACITY - 1 - (2 + REFERENCE_LEN) - 2 * (2 + MAX_TAG_BYTES) - 2 - 1
 
 export interface TransferMeta {
   requestId?: string
   senderTag?: string
+  recipientTag?: string
   memo?: string
 }
 
@@ -59,13 +63,16 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
     const id = Fr.fromHexString(input.requestId)
     if (!id.isZero()) put(TYPE_REFERENCE, id.toBuffer())
   }
-  if (input.senderTag) {
-    const tag = Buffer.from(input.senderTag, "ascii")
+  const putTag = (type: number, value: string | undefined) => {
+    if (!value) return
+    const tag = Buffer.from(value, "ascii")
     if (tag.length > MAX_TAG_BYTES) {
       throw new Error(`transfer meta tag exceeds ${MAX_TAG_BYTES} bytes`)
     }
-    if (tag.length > 0) put(TYPE_SENDER_TAG, tag)
+    if (tag.length > 0) put(type, tag)
   }
+  putTag(TYPE_SENDER_TAG, input.senderTag)
+  putTag(TYPE_RECIPIENT_TAG, input.recipientTag)
   // The memo lane truncates instead of throwing: a display note must never fail the payment.
   if (input.memo) {
     const memo = Buffer.from(truncateUtf8(input.memo, TRANSFER_MEMO_MAX_BYTES), "utf8")
@@ -89,12 +96,16 @@ export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
       // legacy non-field id: the payment wins over the join
     }
   }
-  if (input.senderTag) {
-    const tag = input.senderTag.trim().toLowerCase()
-    if (TAG_RE.test(tag) && tag.length <= MAX_TAG_BYTES) out.senderTag = tag
-  }
+  out.senderTag = lenientTag(input.senderTag)
+  out.recipientTag = lenientTag(input.recipientTag)
   if (input.memo) out.memo = input.memo
   return buildTransferMeta(out)
+}
+
+function lenientTag(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  const tag = value.trim().toLowerCase()
+  return TAG_RE.test(tag) && tag.length <= MAX_TAG_BYTES ? tag : undefined
 }
 
 /** Longest prefix of `value` that fits `maxBytes` UTF-8 bytes, cut at a codepoint boundary. */
@@ -137,6 +148,13 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
     } else if (type === TYPE_SENDER_TAG && out.senderTag === undefined && len <= MAX_TAG_BYTES) {
       const tag = decodeText(value)
       if (tag && TAG_RE.test(tag)) out.senderTag = tag
+    } else if (
+      type === TYPE_RECIPIENT_TAG &&
+      out.recipientTag === undefined &&
+      len <= MAX_TAG_BYTES
+    ) {
+      const tag = decodeText(value)
+      if (tag && TAG_RE.test(tag)) out.recipientTag = tag
     } else if (type === TYPE_MEMO && out.memo === undefined && len > 0) {
       const memo = decodeText(value)
       if (memo) out.memo = memo

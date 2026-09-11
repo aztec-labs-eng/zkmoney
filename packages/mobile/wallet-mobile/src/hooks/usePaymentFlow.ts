@@ -168,6 +168,7 @@ interface UsePaymentFlowArgs {
       silent?: boolean
       requestId?: string
       senderTag?: string
+      recipientTag?: string
     },
   ) => Promise<
     | {
@@ -987,6 +988,7 @@ export function usePaymentFlow({
           // send fulfils; the recipient's chain scan attributes and joins from it.
           requestId: flowRequestIdRef.current ?? undefined,
           senderTag: senderTagRef.current,
+          recipientTag: flowContact.tag,
         })
 
         if (!result) {

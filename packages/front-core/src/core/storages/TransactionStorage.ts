@@ -716,21 +716,24 @@ export class TransactionStorage {
   }
 
   /**
-   * Persist a new incoming `TokenTransaction` (`action: "receive"`) from the
-   * chain-native transfer scanner. `from` is the sender's tag or raw L2 address
-   * (display value); `senderL2Address` is the proven on-chain sender; `to`
-   * is the current account. The row carries `status: "success"` because the
-   * scan read the event from an already-included block before this is called.
+   * Persist a `TokenTransaction` scanned from the chain-native transfer scanner.
+   * `action` defaults to `receive`: `from` is the sender's tag or raw L2 address
+   * (display value), `to` is the current account. A `send` is the mirror: `from`
+   * is the current account, `to` the recipient's canonical L2 address.
+   * `senderL2Address` is the proven on-chain sender either way. The row carries
+   * `status: "success"` because the scan read the event from an already-included
+   * block before this is called.
    *
-   * Idempotent by `txHash`. A concurrent or repeat call for the same hash
-   * short-circuits to the existing row and returns `{ tx, inserted: false }`.
+   * Idempotent by `txHash` within the action. A concurrent or repeat call for the
+   * same hash short-circuits to the existing row and returns `{ tx, inserted: false }`.
    * First-writer wins — the second writer's sender / memo data is discarded
    * so a malicious peer cannot overwrite the legitimate sender's attribution.
    *
-   * On a fresh insert, emits `globalEventEmitter.incomingTransfer` *after* the
-   * persistence resolves so listeners can rely on the row being readable.
+   * On a fresh `receive` insert, emits `globalEventEmitter.incomingTransfer` *after*
+   * the persistence resolves so listeners can rely on the row being readable.
    */
   public async addIncomingTokenTransaction(input: {
+    action?: "send" | "receive"
     txHash: string
     from: string
     senderL2Address: string
@@ -745,6 +748,7 @@ export class TransactionStorage {
     /** Verifier-attested raw amount in base units. */
     amountAtomic?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
+    const action = input.action === "send" ? TokenActionEnum.SEND : TokenActionEnum.RECEIVE
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
     const txHash = normalizeTxHash(input.txHash)
     const result = await this.withSerializedTransactions<{
@@ -753,15 +757,14 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) =>
-            tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) => tx.action === action && normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
         }
 
         const transaction: TokenTransaction = {
-          action: TokenActionEnum.RECEIVE,
+          action,
           token: input.token,
           timestamp: input.timestamp,
           status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
@@ -781,7 +784,7 @@ export class TransactionStorage {
       (r) => r.inserted,
     )
 
-    if (result.inserted) {
+    if (result.inserted && action === TokenActionEnum.RECEIVE) {
       try {
         globalEventEmitter.emitIncomingTransfer(result.tx)
       } catch (err) {
