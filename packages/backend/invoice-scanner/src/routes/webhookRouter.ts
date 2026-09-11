@@ -27,7 +27,7 @@
 
 import { raw, Router } from "express"
 
-import { HttpError, respondHttpError } from "../httpError.js"
+import { respondHttpError } from "../httpError.js"
 import {
   verifyAttestation,
   webhookRefusal,
