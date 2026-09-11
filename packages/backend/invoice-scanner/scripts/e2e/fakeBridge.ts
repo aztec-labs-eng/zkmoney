@@ -150,10 +150,9 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
       return
     }
     const body = req.body as {
-      amount?: string
       client_reference_id?: string
       source?: { currency?: string }
-      destination?: { external_account_id?: string }
+      destination?: { external_account_id?: string; amount?: string }
     }
     const id = `tr_${createHash("sha256")
       .update(`${body.client_reference_id}`)
@@ -162,7 +161,7 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
     const stored: StoredTransfer = {
       id,
       state: "awaiting_funds",
-      amount: body.amount ?? "",
+      amount: body.destination?.amount ?? "",
       clientReferenceId: body.client_reference_id ?? "",
       externalAccountId: body.destination?.external_account_id ?? "",
       toAddress: depositAddressFor(id),
@@ -181,14 +180,16 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
     res.json(shape(stored))
   })
 
+  // A fixed output: the source carries what Bridge computed it needs, one percent over.
+  const fund = (amount: string) => (Number(amount) * 1.01 * 1.09).toFixed(2)
   const shape = (t: StoredTransfer) => ({
     id: t.id,
     state: t.state,
-    amount: t.amount,
     client_reference_id: t.clientReferenceId,
+    source: { payment_rail: "ethereum", currency: t.sourceCurrency, amount: fund(t.amount) },
     source_deposit_instructions: {
       payment_rail: "ethereum",
-      amount: t.amount,
+      amount: fund(t.amount),
       currency: t.sourceCurrency,
       to_address: t.toAddress,
     },
@@ -196,7 +197,9 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
       payment_rail: "sepa",
       currency: "eur",
       external_account_id: t.externalAccountId,
+      amount: t.amount,
     },
+    receipt: { exchange_rate: "1.0900" },
   })
 
   const server = app.listen(0)

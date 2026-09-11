@@ -57,13 +57,20 @@ function transfer(over: Partial<Transfer> = {}): Transfer {
   return {
     id: TRANSFER_ID,
     state: "awaiting_funds",
+    source: { amount: "341.12", currency: "usdc", payment_rail: "ethereum" },
     source_deposit_instructions: {
       payment_rail: "ethereum",
-      amount: "312.40",
+      amount: "341.12",
       currency: "usdc",
       to_address: "0xbridge",
     },
-    destination: { payment_rail: "sepa", currency: "eur", external_account_id: ACCOUNT_ID },
+    destination: {
+      payment_rail: "sepa",
+      currency: "eur",
+      external_account_id: ACCOUNT_ID,
+      amount: "312.40",
+    },
+    receipt: { exchange_rate: "1.0920" },
     ...over,
   }
 }
@@ -353,19 +360,42 @@ describe("Bridge refusing the account's standing", () => {
   })
   const path = "/customers/cust_us/external_accounts"
 
-  it("reads 5.0 back as the 5.00 it sent", async () => {
-    const bridge = fakeBridge({
+  it("fixes the payee's figure and takes Bridge's source amount and rate", async () => {
+    const bridge = fakeBridge()
+    const deposit = await preparePayout(request({ bridge: bridge.api }))
+    const sent = bridge.calls.transfers[0]!.body
+    expect(sent).not.toHaveProperty("amount")
+    expect(sent.destination.amount).toBe("312.40")
+    expect(sent.source).toEqual({ payment_rail: "ethereum", currency: "usdc" })
+    expect(deposit.amount).toBe("341.12")
+    expect(deposit.currency).toBe("usdc")
+    expect(deposit.invoiced).toEqual({ amount: "312.40", currency: "EUR" })
+    expect(deposit.exchangeRate).toBe("1.0920")
+  })
+
+  it("refuses a transfer whose destination reads 312.4 as another figure only when it is", async () => {
+    const same = fakeBridge({
       confirmed: transfer({
-        source_deposit_instructions: {
-          payment_rail: "ethereum",
+        destination: {
+          payment_rail: "sepa",
+          currency: "eur",
+          external_account_id: ACCOUNT_ID,
           amount: "312.4",
-          currency: "usdc",
-          to_address: "0xbridge",
         },
       }),
     })
-    const deposit = await preparePayout(request({ bridge: bridge.api }))
-    expect(deposit.amount).toBe("312.40")
+    await expect(preparePayout(request({ bridge: same.api }))).resolves.toBeTruthy()
+    const other = fakeBridge({
+      confirmed: transfer({
+        destination: {
+          payment_rail: "sepa",
+          currency: "eur",
+          external_account_id: ACCOUNT_ID,
+          amount: "300.00",
+        },
+      }),
+    })
+    await expect(preparePayout(request({ bridge: other.api }))).rejects.toThrow(/another amount/)
   })
 
   it("files the bank's name and the BIC the invoice printed", async () => {

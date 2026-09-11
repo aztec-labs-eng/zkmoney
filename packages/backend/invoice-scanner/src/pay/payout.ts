@@ -136,6 +136,8 @@ export const AWAITING_FUNDS = "awaiting_funds"
 export interface Transfer {
   id: string
   state: string
+  /** What Bridge computed it needs deposited, with its buffer, when the destination fixed the amount. */
+  source?: { amount?: string; currency?: string; payment_rail?: string }
   source_deposit_instructions?: {
     payment_rail?: string
     amount?: string
@@ -143,12 +145,22 @@ export interface Transfer {
     to_address?: string
     blockchain_memo?: string
   }
-  destination?: { payment_rail?: string; currency?: string; external_account_id?: string }
+  destination?: {
+    payment_rail?: string
+    currency?: string
+    external_account_id?: string
+    amount?: string
+  }
+  receipt?: { exchange_rate?: string }
 }
 
+/**
+ * A fixed output: the destination names the invoiced amount in the invoice's currency, and Bridge
+ * answers with the source amount it needs deposited at its rate. Nothing here states a source
+ * amount, so the payee receives the figure the invoice printed.
+ */
 export interface TransferRequest {
   on_behalf_of: string
-  amount: string
   client_reference_id: string
   source: { payment_rail: string; currency: string }
   /**
@@ -160,6 +172,8 @@ export interface TransferRequest {
     payment_rail: string
     currency: string
     external_account_id: string
+    /** The invoiced figure, in the destination's currency. */
+    amount: string
     /** The remittance line, under the name this rail gives it. ACH calls it `ach_reference`. */
     sepa_reference?: string
   }
@@ -207,8 +221,12 @@ export interface DepositInstruction {
   /** The chain Bridge expects the stablecoin on. */
   chain: string
   currency: string
-  /** A decimal string, the amount Bridge converts. */
+  /** A decimal string: the source amount Bridge needs deposited to pay the invoiced figure. */
   amount: string
+  /** The figure the payee receives, in the invoice's currency. */
+  invoiced: { amount: string; currency: string }
+  /** Bridge's rate between the two, where it reported one. */
+  exchangeRate?: string
   /** Verified by re-reading the transfer, never taken from the create response alone. */
   toAddress: string
   memo?: string
@@ -477,7 +495,6 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
     bridge.createTransfer(
       {
         on_behalf_of: config.customerId,
-        amount,
         // Our own binding of this intent to this account, which Bridge stores and signs back in the
         // webhook. It is what makes "paying this address pays that IBAN" provable rather than asserted.
         client_reference_id: payoutCommitment(intentId, destination),
@@ -487,6 +504,7 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
           payment_rail: rail.paymentRail,
           currency: rail.currency,
           external_account_id: account.id,
+          amount,
           // The remittance line the supplier reconciles against, which is their own reference.
           ...(request.reference && rail.referenceField
             ? { [rail.referenceField]: request.reference.slice(0, rail.referenceMaxLen) }
@@ -510,10 +528,23 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
       confirmed.destination?.external_account_id,
     )
   }
-  if (!sameAmount(deposit.amount, amount) || deposit.currency !== config.source.currency) {
+  // The payee's side is what the invoice fixed; the source side is Bridge's to compute.
+  const paid = confirmed.destination
+  if (
+    (paid?.amount !== undefined && !sameAmount(paid.amount, amount)) ||
+    (paid?.currency ?? rail.currency).toLowerCase() !== rail.currency
+  ) {
     throw new PayoutRefused(
       "transfer is for another amount",
-      `${deposit.amount ?? "?"} ${deposit.currency ?? "?"}`,
+      `${paid?.amount ?? "?"} ${paid?.currency ?? "?"}`,
+    )
+  }
+  const fund = deposit.amount ?? confirmed.source?.amount
+  const fundCurrency = deposit.currency ?? confirmed.source?.currency
+  if (!fund || fundCurrency !== config.source.currency) {
+    throw new PayoutRefused(
+      "transfer is for another amount",
+      `funded with ${fund ?? "?"} ${fundCurrency ?? "?"}`,
     )
   }
   if (!deposit.to_address) throw new PayoutRefused("transfer has no deposit address")
@@ -522,7 +553,9 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
     transferId: confirmed.id,
     chain: deposit.payment_rail ?? config.source.chain,
     currency: config.source.currency,
-    amount,
+    amount: fund,
+    invoiced: { amount, currency: rail.currency.toUpperCase() },
+    ...(confirmed.receipt?.exchange_rate ? { exchangeRate: confirmed.receipt.exchange_rate } : {}),
     toAddress: deposit.to_address,
     ...(deposit.blockchain_memo ? { memo: deposit.blockchain_memo } : {}),
     payout: {

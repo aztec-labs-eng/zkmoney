@@ -574,6 +574,12 @@ function showServicePayment(
   if (paid.deposit) {
     add(list, "Transfer", paid.deposit.transferId)
     add(list, "Fund", `${paid.deposit.amount} ${paid.deposit.currency} on ${paid.deposit.chain}`)
+    add(
+      list,
+      "Receives",
+      `${paid.deposit.invoiced.amount} ${paid.deposit.invoiced.currency}` +
+        (paid.deposit.exchangeRate ? ` at ${paid.deposit.exchangeRate}` : ""),
+    )
     add(list, "Deposit address", paid.deposit.toAddress)
     add(list, "Pays", `${paid.deposit.payout.accountName}, ${paid.deposit.payout.account}`)
     add(
