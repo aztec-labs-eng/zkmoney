@@ -26,7 +26,7 @@ vi.mock("@aztec/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
 
-import { runSipaRecovery } from "../../src/oxide/sipaRecovery"
+import { runSipaRecovery, sipaDeployArgCandidates } from "../../src/oxide/sipaRecovery"
 
 const SIPA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const RECOVERY = "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"
@@ -165,5 +165,51 @@ describe("runSipaRecovery", () => {
         deployArgs: candidate.args,
       }),
     )
+  })
+})
+
+describe("sipaDeployArgCandidates for a registration record", () => {
+  const FACTORY = "0x1111111111111111111111111111111111111111"
+  const POOL = "0x2222222222222222222222222222222222222222"
+  const REG_IMPL = "0x3333333333333333333333333333333333333333"
+  const INTENT = `0x${"77".repeat(32)}`
+  const record = {
+    recipientHash: `0x${"ab".repeat(32)}`,
+    recoveryAddress: RECOVERY,
+    intent: "registration" as const,
+    intentHash: INTENT,
+  }
+  const deployment = (registrationImplementation?: string) => ({
+    sipaFactory: FACTORY as never,
+    pool: POOL as never,
+    rollupVersion: 7n,
+    implementation: "0x4444444444444444444444444444444444444444" as never,
+    registrationImplementation: registrationImplementation as never,
+  })
+
+  it("rebuilds the address from the stored intent hash on each generation's registration implementation", () => {
+    expect(sipaDeployArgCandidates(record, [deployment(REG_IMPL)])).toEqual([
+      {
+        sipaFactory: FACTORY,
+        args: {
+          implementation: REG_IMPL,
+          intentHash: INTENT,
+          recoveryAddress: RECOVERY,
+          rollupVersion: 7n,
+          depositPool: POOL,
+          resweepable: false,
+        },
+      },
+    ])
+  })
+
+  it("offers nothing on a generation without a registration implementation", () => {
+    expect(sipaDeployArgCandidates(record, [deployment(undefined)])).toEqual([])
+  })
+
+  it("offers nothing for a registration record that never stored its intent hash", () => {
+    expect(
+      sipaDeployArgCandidates({ ...record, intentHash: undefined }, [deployment(REG_IMPL)]),
+    ).toEqual([])
   })
 })

@@ -573,6 +573,7 @@ describe("syncSipaDeposits self-initiated records", () => {
     expect(store.records.get(SIPA_C)).toMatchObject({
       phase: "claimed",
       intent: "registration",
+      intentHash: registrationHash,
       claimedInboxIndexes: ["9"],
     })
     expect(store.records.get(SIPA_A)).toBeUndefined()
@@ -598,7 +599,10 @@ describe("syncSipaDeposits self-initiated records", () => {
       deps.publicClient,
       expect.objectContaining({ sipa: SIPA_C, implementation: REGISTRATION_IMPLEMENTATION }),
     )
-    expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration" })
+    expect(store.records.get(SIPA_C)).toMatchObject({
+      intent: "registration",
+      intentHash: `0x${"77".repeat(32)}`,
+    })
   })
 
   it("prices a registration note's funding probe off the registration implementation", async () => {

@@ -418,6 +418,9 @@ async function syncOneNote(
     startTime: Date.now(),
     tokenAddress: deps.token.address,
     ...(intent ? { intent } : {}),
+    ...(fromNote?.intent === "registration"
+      ? { intentHash: `0x${fromNote.intentHash.toString("hex")}` }
+      : {}),
   }
   const existing = deps.store.get(sipaAddress)
   if (!existing) {
@@ -431,6 +434,7 @@ async function syncOneNote(
     if (!existing.recipientHash) backfill.recipientHash = fallback.recipientHash
     if (!existing.recoveryAddress) backfill.recoveryAddress = fallback.recoveryAddress
     if (intent && !existing.intent) backfill.intent = intent
+    if (fallback.intentHash && !existing.intentHash) backfill.intentHash = fallback.intentHash
     if (Object.keys(backfill).length > 0) {
       await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })
     }

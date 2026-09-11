@@ -161,6 +161,8 @@ export interface RegistrationSipaSeed {
   recipientHash: Hex
   recoveryAddress: Hex
   recipientL2Address: Hex
+  /** `keccak256(registrationData)` — the word the address commits to. */
+  intentHash: Hex
 }
 
 /** Derives the registration SIPA for a record; closes over env + resolver so the session stays pure. */
@@ -517,6 +519,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       recipientHash: derivation.recipientCommitment,
       recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
       recipientL2Address: deps.l2Address,
+      intentHash: derivation.registration,
     })
     .catch((err) =>
       logger.warn("[oxideRegistration] deposit seed failed (rail re-seeds on retry):", err),
@@ -790,7 +793,11 @@ async function resumeTickBody(
   // record: it is removed and the caller falls back to a fresh claim. A record money already
   // touched is never dropped — funds follow the address, so it holds for manual recovery instead
   // of being silently forgotten.
-  if (committed === null || derivation === null || !eqAddr(derivation.sipaAddress, record.sipaAddress)) {
+  if (
+    committed === null ||
+    derivation === null ||
+    !eqAddr(derivation.sipaAddress, record.sipaAddress)
+  ) {
     const custodial =
       record.fundedAt !== undefined ||
       record.sweptAt !== undefined ||
@@ -814,6 +821,7 @@ async function resumeTickBody(
       recipientHash: derivation.recipientCommitment,
       recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
       recipientL2Address: record.l2Address,
+      intentHash: derivation.registration,
     })
     .catch(() => {})
 
@@ -836,10 +844,13 @@ async function resumeTickBody(
   // fee and the controller refuses any other, so a payload carrying different terms cannot land.
   const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
   if (quotedFee !== committed.fee) {
-    logger.warn("[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting", {
-      committed: committed.fee.toString(),
-      quoted: quotedFee.toString(),
-    })
+    logger.warn(
+      "[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting",
+      {
+        committed: committed.fee.toString(),
+        quoted: quotedFee.toString(),
+      },
+    )
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
 

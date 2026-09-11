@@ -83,21 +83,45 @@ export interface SipaRecoverCandidate {
 
 /**
  * CREATE2 candidates for `record` over the deployments it may have been derived under (the current
- * manifest tuple, plus historic ones for a deposit that predates a roll) × both `resweepable`
- * variants — the flag is not persisted, and prediction picks the right combination. Empty when the
- * record lacks its identity fields (pre-discovery).
+ * manifest tuple, plus historic ones for a deposit that predates a roll). A deposit commits to its
+ * recipient, so its intent hash re-derives here, × both `resweepable` variants — the flag is not
+ * persisted, and prediction picks the right combination. A registration commits to a word only the
+ * record carries (`intentHash`), on the registration implementation, non-resweepable. Empty when
+ * the record lacks its identity fields (pre-discovery).
  */
 export function sipaDeployArgCandidates(
-  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress">,
+  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress" | "intent" | "intentHash">,
   deployments: {
     sipaFactory: Address
     pool: Address
     rollupVersion: bigint
-    /** The factory's `depositSIPAImplementation()` — constant per factory. */
+    /** The pool's blessed deposit implementation. */
     implementation: Address
+    /** The pool's blessed registration implementation; absent where none is readable. */
+    registrationImplementation?: Address
   }[],
 ): SipaRecoverCandidate[] {
   if (!record.recipientHash || !record.recoveryAddress) return []
+  if (record.intent === "registration") {
+    if (!record.intentHash) return []
+    return deployments.flatMap((d) =>
+      d.registrationImplementation
+        ? [
+            {
+              sipaFactory: d.sipaFactory,
+              args: {
+                implementation: d.registrationImplementation,
+                intentHash: record.intentHash as Hex,
+                recoveryAddress: record.recoveryAddress as Address,
+                rollupVersion: d.rollupVersion,
+                depositPool: d.pool,
+                resweepable: false,
+              },
+            },
+          ]
+        : [],
+    )
+  }
   return deployments.flatMap((d) => {
     const intent = buildDepositIntent({
       implementation: d.implementation,

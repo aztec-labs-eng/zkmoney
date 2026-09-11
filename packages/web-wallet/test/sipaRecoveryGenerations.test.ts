@@ -18,12 +18,19 @@ const V7_POOL = `0x${"2c".repeat(20)}` as Address
 const V8_POOL = `0x${"5c".repeat(20)}` as Address
 const ROLLUP = "1821665230"
 
-const fc = vi.hoisted(() => ({ depositSipaImplementation: vi.fn() }))
+const V7_REGISTRATION = `0x${"8a".repeat(20)}` as Address
+const V8_REGISTRATION = `0x${"8b".repeat(20)}` as Address
 
-// Partial: only the memoized pointer read is replaced.
+const fc = vi.hoisted(() => ({
+  depositSipaImplementation: vi.fn(),
+  registrationSipaImplementation: vi.fn(),
+}))
+
+// Partial: only the memoized pointer reads are replaced.
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   depositSipaImplementation: fc.depositSipaImplementation,
+  registrationSipaImplementation: fc.registrationSipaImplementation,
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ getL1Clients: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({
@@ -54,6 +61,10 @@ beforeEach(() => {
   fc.depositSipaImplementation.mockImplementation(async (_client, _factory, pool: Address) =>
     pool === V7_POOL ? V7_IMPLEMENTATION : V8_IMPLEMENTATION,
   )
+  fc.registrationSipaImplementation.mockReset()
+  fc.registrationSipaImplementation.mockImplementation(async (_client, _factory, pool: Address) =>
+    pool === V7_POOL ? V7_REGISTRATION : V8_REGISTRATION,
+  )
 })
 
 describe("recoveryDeployment across generations", () => {
@@ -82,6 +93,26 @@ describe("recoveryDeployment across generations", () => {
       generation(V7_POOL, "0xv7"),
     ])
     expect(implementationsOf(deployment.candidates as never)).toEqual([V7_IMPLEMENTATION])
+  })
+
+  it("rebuilds a registration record from its stored intent hash under every generation", async () => {
+    const registration = {
+      ...record,
+      intent: "registration",
+      intentHash: `0x${"77".repeat(32)}`,
+    } as unknown as SIPADepositRecord
+    const deployment = await recoveryDeployment({} as never, registration, [
+      generation(V8_POOL, "0xv8"),
+      generation(V7_POOL, "0xv7"),
+    ])
+    expect(implementationsOf(deployment.candidates as never)).toEqual(
+      [V7_REGISTRATION.toLowerCase(), V8_REGISTRATION.toLowerCase()].sort(),
+    )
+    expect(
+      (deployment.candidates as { args: { resweepable: boolean } }[]).every(
+        (c) => !c.args.resweepable,
+      ),
+    ).toBe(true)
   })
 
   it("skips a generation missing the fields the address derives from", async () => {

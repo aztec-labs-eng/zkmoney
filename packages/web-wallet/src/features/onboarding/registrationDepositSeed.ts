@@ -30,7 +30,16 @@ export function makeRegistrationDepositSeeder(env: {
 }): (seed: RegistrationSipaSeed) => Promise<void> {
   return async (seed) => {
     const store = SIPADepositStore.get(webStorage)
-    if (store.get(seed.sipaAddress as Address)) return
+    const existing = store.get(seed.sipaAddress as Address)
+    if (existing) {
+      if (!existing.intentHash) {
+        await store.upsert(seed.sipaAddress as Address, {
+          phase: existing.phase,
+          intentHash: seed.intentHash,
+        })
+      }
+      return
+    }
     await store.upsert(
       seed.sipaAddress as Address,
       { phase: "broadcast" },
@@ -45,6 +54,7 @@ export function makeRegistrationDepositSeeder(env: {
         startTime: Date.now(),
         tokenAddress: env.feeToken as Address,
         intent: "registration",
+        intentHash: seed.intentHash,
       },
     )
   }
@@ -110,6 +120,7 @@ export async function healRegistrationDeposits(config: WebWalletConfig): Promise
         recipientHash: derivation.recipientCommitment,
         recoveryAddress: derivation.sipaArgs.recoveryAddress as `0x${string}`,
         recipientL2Address: record.l2Address,
+        intentHash: derivation.registration,
       })
       seeded += 1
     } catch (err) {

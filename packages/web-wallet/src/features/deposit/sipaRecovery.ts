@@ -16,6 +16,7 @@ import {
   depositAmounts,
   depositSipaImplementation,
   deriveStealthKey,
+  registrationSipaImplementation,
   runSipaRecovery,
   sipaDeployArgCandidates,
   SIPADepositStore,
@@ -314,11 +315,17 @@ export async function recoveryDeployment(
       tuple.pool as Address,
     ).catch(() => null)
     if (!implementation) continue
+    const registrationImplementation = await registrationSipaImplementation(
+      publicClient,
+      tuple.sipaFactory as Address,
+      tuple.pool as Address,
+    ).catch(() => undefined)
     deployments.push({
       sipaFactory: tuple.sipaFactory as Address,
       pool: tuple.pool as Address,
       rollupVersion: BigInt(tuple.rollupVersion!),
       implementation,
+      registrationImplementation,
     })
   }
 
