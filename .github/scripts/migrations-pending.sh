@@ -20,11 +20,11 @@ MIGRATIONS_DIR="${4:?migrations-dir argument required}"
 
 run_it() { echo "::notice::${SERVICE} migrations will run — $1"; exit 0; }
 
-# <repo>:<service>-<sha8>
+# <repo>:<service>-<full-sha>
 sha_of() {
   local tag="${1##*:}" sha="${1##*-}"
   [ "${tag}" != "$1" ] || return 1
-  [ "${#sha}" -eq 8 ] || return 1
+  [ "${#sha}" -eq 40 ] || return 1
   case "${sha}" in *[!0-9a-f]*) return 1 ;; esac
   echo "${sha}"
 }

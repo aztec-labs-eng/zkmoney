@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build + push a tier's backend service images under the same contract as the deploy workflows:
-# <ecr-url>:<service>-<sha8>, linux/amd64, registry buildcache unless the tier publishes the NONE
+# <ecr-url>:<service>-<full-sha>, linux/amd64, registry buildcache unless the tier publishes the NONE
 # sentinel. Build recipes live in packages/backend/images.json. The images COPY
 # packages/contracts/src/artifacts, so contracts must be compiled first.
 #
@@ -13,7 +13,7 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 SOURCE_COMMIT="${2:?full source commit required}"
-SHA="${SOURCE_COMMIT:0:8}"
+SHA="${SOURCE_COMMIT}"
 REQUESTED="${3:-}"
 
 TARGET_FILE="targets/${TARGET}.json"

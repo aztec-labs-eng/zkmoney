@@ -17,7 +17,7 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 SOURCE_COMMIT="${2:?full source commit required}"
-SHA="${SOURCE_COMMIT:0:8}"
+SHA="${SOURCE_COMMIT}"
 REQUESTED="${3:-}"
 
 TARGET_FILE="targets/${TARGET}.json"
