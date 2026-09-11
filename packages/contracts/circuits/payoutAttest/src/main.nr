@@ -4,7 +4,7 @@ mod webhook;
 mod tests;
 mod vectors;
 
-use amount::{currency_code, minor_units};
+use amount::{base_units, currency_code, lower_code, minor_units};
 use hash::{deposit_address_hash, field_from_hex, pack_address, payout_commitment};
 use webhook::{
     count_token, flat_object, lowercased, member, string_value, verify_webhook, WebhookWitness,
@@ -32,11 +32,18 @@ pub global REFERENCE_LEN: u32 = 66;
 pub global AMOUNT_MAX_LEN: u32 = 20;
 pub global CURRENCY_LEN: u32 = 3;
 
+/// The source amount is published in base units at this many places: the L2 funding token's.
+pub global SOURCE_PLACES: u32 = 18;
+/// `usdc`, and `avalanche_c_chain`, the longest rail Bridge names.
+pub global SOURCE_CURRENCY_MAX_LEN: u32 = 8;
+pub global RAIL_MAX_LEN: u32 = 24;
+
 /// What the proof asserts about one signed payout instruction.
 ///
 /// Flattened into the proof's public inputs in declaration order, so the on-chain verifier reads
 /// them positionally: [bridge_key_hash, iban_hash, deposit_address_len, deposit_address[0..3],
-/// deposit_address_hash, commitment, destination_minor, destination_currency]. It mirrors
+/// deposit_address_hash, commitment, destination_minor, destination_currency, source_amount,
+/// source_currency, source_rail]. It mirrors
 /// `PayoutPublicInputs` in `invoice-scanner/src/pay/payoutAttestation.ts`, which is the same
 /// statement written in TypeScript. New fields append, so an index a consumer already reads never
 /// moves.
@@ -64,6 +71,12 @@ pub struct PayoutClaim {
     /// funded it, and the escrow can hold it to the figure the leaves proved.
     pub destination_minor: Field,
     pub destination_currency: Field,
+    /// What Bridge asks to be sent, read from `source_deposit_instructions`: base units at
+    /// `SOURCE_PLACES`, then its currency and rail, each lowercased and packed big-endian. The escrow
+    /// holds these to what it funds, and the deposit address is read from the same object.
+    pub source_amount: Field,
+    pub source_currency: Field,
+    pub source_rail: Field,
 }
 
 /// Prove that paying this address pays that bank account.
@@ -135,6 +148,28 @@ pub fn attest(
     let currency: BoundedVec<u8, CURRENCY_LEN> =
         string_value(event, currency_at + currency_key.len());
 
+    // The funding side, scoped the same way. The address is unique in the event, so finding it in
+    // this object places the one read above inside it.
+    let deposit_key = "\"source_deposit_instructions\":".as_bytes();
+    let (deposits, deposit_at) = count_token(event, deposit_key);
+    assert(deposits == 1, "the signed event must carry exactly one set of deposit instructions");
+    let deposit = flat_object(event, deposit_at + deposit_key.len());
+    let (scoped, _) = member(deposit, address_key);
+    assert(scoped, "the deposit address is not in the deposit instructions");
+    let (has_source_amount, source_amount_at) = member(deposit, amount_key);
+    assert(has_source_amount, "the deposit instructions name no amount");
+    let (has_source_currency, source_currency_at) = member(deposit, currency_key);
+    assert(has_source_currency, "the deposit instructions name no currency");
+    let rail_key = "\"payment_rail\":".as_bytes();
+    let (has_rail, rail_at) = member(deposit, rail_key);
+    assert(has_rail, "the deposit instructions name no payment rail");
+
+    let source_amount: BoundedVec<u8, AMOUNT_MAX_LEN> =
+        string_value(event, source_amount_at + amount_key.len());
+    let source_currency: BoundedVec<u8, SOURCE_CURRENCY_MAX_LEN> =
+        string_value(event, source_currency_at + currency_key.len());
+    let rail: BoundedVec<u8, RAIL_MAX_LEN> = string_value(event, rail_at + rail_key.len());
+
     PayoutClaim {
         bridge_key_hash: event.key_hash,
         iban_hash,
@@ -144,5 +179,8 @@ pub fn attest(
         commitment,
         destination_minor: minor_units(amount),
         destination_currency: currency_code(currency),
+        source_amount: base_units::<AMOUNT_MAX_LEN, SOURCE_PLACES>(source_amount),
+        source_currency: lower_code(source_currency),
+        source_rail: lower_code(rail),
     }
 }

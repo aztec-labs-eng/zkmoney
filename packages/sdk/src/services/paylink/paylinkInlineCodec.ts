@@ -40,8 +40,9 @@ const KEY_ROLLUP_VERSION = 8
 const TYPE_TO_INT: Record<string, number> = {
   paylinkDirect: 0,
   paylinkEmail: 1,
+  paylinkInvoice: 2,
 }
-const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail"]
+const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkInvoice"]
 
 const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~185 bytes.
 const FIELD_BYTES = 32

@@ -1,4 +1,30 @@
-use crate::amount::{CUR_EUR, CUR_GBP, CUR_USD, currency_code, minor_units};
+use crate::amount::{base_units, CUR_EUR, CUR_GBP, CUR_USD, currency_code, lower_code, minor_units};
+
+fn source<let N: u32>(text: str<N>) -> Field {
+    let v: BoundedVec<u8, 24> = BoundedVec::from_array(text.as_bytes());
+    base_units::<24, 18>(v)
+}
+
+#[test]
+fn a_source_amount_is_read_at_eighteen_places() {
+    assert_eq(source("313.76"), 313760000000000000000);
+    assert_eq(source("313.760001"), 313760001000000000000);
+    assert_eq(source("5"), 5000000000000000000);
+    assert_eq(source("0.000000000000000001"), 1);
+}
+
+#[test(should_fail_with = "amount is finer than base units")]
+fn a_nineteenth_place_is_refused() {
+    let _ = source("0.0000000000000000001");
+}
+
+#[test]
+fn a_code_is_packed_lowercase() {
+    let usdc: BoundedVec<u8, 8> = BoundedVec::from_array("USDC".as_bytes());
+    assert_eq(lower_code(usdc), 0x75736463);
+    let rail: BoundedVec<u8, 24> = BoundedVec::from_array("ethereum".as_bytes());
+    assert_eq(lower_code(rail), 0x657468657265756d);
+}
 
 fn amount<let N: u32>(text: str<N>) -> Field {
     let v: BoundedVec<u8, 20> = BoundedVec::from_array(text.as_bytes());

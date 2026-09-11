@@ -13,7 +13,7 @@ import {
   type SettlementRoute,
 } from "../src/routes/payRouter.js"
 import type { InvoiceRow, Tenant } from "../src/store/PgInvoiceStore.js"
-import type { EscrowChain, EscrowDeposit, TokenRef } from "../src/pay/index.js"
+import type { EscrowChain, EscrowDeposit, InvoiceWitness, TokenRef } from "../src/pay/index.js"
 import { withServer } from "./harness/withServer.js"
 
 const TENANT = "tenant-spilsbury"
@@ -21,6 +21,24 @@ const MESSAGE = "msg-nordwind-0142"
 const HEADER = CREDENTIAL_HEADERS[0]
 const USDC: TokenRef = { address: "0xusdc", symbol: "USDC", decimals: 6 }
 const ETH: TokenRef = { address: "0xeth", symbol: "ETH", decimals: 18 }
+
+/** The wallet route's proof, and the witness a stubbed builder answers for it. */
+const KEY = { fields: [], hash: "0x0" }
+const PROOF = {
+  raw: "AA==",
+  leaves: [{ publicInputs: [], proofFields: [] }],
+  keys: { leaf: KEY, leafFinal: KEY, leafB64: KEY },
+}
+const WITNESS: InvoiceWitness = {
+  now: 0,
+  leafCount: 1,
+  dkim: [],
+  candidates: [],
+  capsules: [],
+  dkimKeyHash: 0n,
+  signingDomain: "nordwind.example",
+  bodyDigest: "",
+}
 
 const ALIGNED_PASS: DkimVerdict = {
   status: "pass",
@@ -103,6 +121,7 @@ function lanes() {
       walletOrigin: WALLET_ORIGIN,
       windowSeconds: 2_592_000,
       chain,
+      witness: async () => WITNESS,
     },
   }
 }
@@ -148,6 +167,7 @@ async function post(base: string, mode: "quote" | "pay", approvedMaxInput?: stri
       mode,
       invoiced: { value, currency },
       ...(approvedMaxInput ? { approvedMaxInput } : {}),
+      ...(mode === "pay" ? { invoiceProof: PROOF } : {}),
     }),
   })
   return { status: res.status, body: (await res.json()) as any }

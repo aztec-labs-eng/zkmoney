@@ -79,6 +79,30 @@ const destination = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
+const SOURCE_CURRENCY = "usdc"
+const SOURCE_RAIL = "ethereum"
+/** `SOURCE_PLACES` in `src/main.nr`: the funding token's base unit. */
+const SOURCE_PLACES = 18
+
+/** Where and what to send, as Bridge's `source_deposit_instructions` carries it. */
+const deposit = (over: Record<string, unknown> = {}) => ({
+  payment_rail: SOURCE_RAIL,
+  to_address: ADDRESS,
+  amount: FUNDED,
+  currency: SOURCE_CURRENCY,
+  ...over,
+})
+
+/** `amount::base_units` at `SOURCE_PLACES`. */
+const baseUnits = (decimal: string): string => {
+  const [whole, fraction = ""] = decimal.split(".")
+  return String(BigInt(whole! + fraction.padEnd(SOURCE_PLACES, "0")))
+}
+
+/** `amount::lower_code`: lowercased, packed big-endian. */
+const packCode = (code: string): string =>
+  `0x${Buffer.from(code.toLowerCase(), "ascii").toString("hex")}`
+
 /** The Bridge transfer event, in the shape `pay/payout.ts` creates and `payAttestation` asserts. */
 function event(transfer: Record<string, unknown> = {}, pretty = false) {
   const body = {
@@ -91,7 +115,7 @@ function event(transfer: Record<string, unknown> = {}, pretty = false) {
       client_reference_id: payoutCommitment(INTENT, { iban: IBAN }),
       amount: FUNDED,
       source: { currency: "usdc", payment_rail: "base", amount: FUNDED },
-      source_deposit_instructions: { to_address: ADDRESS, amount: FUNDED, currency: "usdc" },
+      source_deposit_instructions: deposit(),
       destination: destination(),
       ...transfer,
     },
@@ -186,6 +210,31 @@ const vectors: Vector[] = [
     honest.replace(ADDRESS, "0xATTACKER000000000000000000000000000000000"),
     { signedBody: honest },
   ),
+  vector(
+    "six_places",
+    "A source amount at USDC's six places. Read exactly at the funding token's eighteen.",
+    event({ source_deposit_instructions: deposit({ amount: "313.760001" }) }),
+  ),
+  vector(
+    "address_outside_deposit",
+    "The only deposit address sits in `source`, not in the deposit instructions. Refused.",
+    event({
+      source: { currency: SOURCE_CURRENCY, payment_rail: "base", amount: FUNDED, to_address: ADDRESS },
+      source_deposit_instructions: { payment_rail: SOURCE_RAIL, amount: FUNDED, currency: SOURCE_CURRENCY },
+    }),
+  ),
+  vector(
+    "no_deposit_amount",
+    "Deposit instructions that name no amount. Refused: nothing says what to send.",
+    event({
+      source_deposit_instructions: { payment_rail: SOURCE_RAIL, to_address: ADDRESS, currency: SOURCE_CURRENCY },
+    }),
+  ),
+  vector(
+    "two_deposits",
+    "A second set of deposit instructions, under event_object_changes. Refused rather than chosen between.",
+    event({ event_object_changes: { source_deposit_instructions: { amount: "1.00" } } }),
+  ),
 ]
 
 const expected = {
@@ -200,6 +249,11 @@ const expected = {
   destinationMinor: minorUnits(AMOUNT),
   destinationCurrency: packCurrency(CURRENCY),
   fundedMinor: minorUnits(FUNDED),
+  /** The funding side the circuit publishes off `source_deposit_instructions`. */
+  sourcePlaces: SOURCE_PLACES,
+  sourceAmount: baseUnits(FUNDED),
+  sourceCurrency: packCode(SOURCE_CURRENCY),
+  sourceRail: packCode(SOURCE_RAIL),
   stamp: STAMP,
   /** The key the vectors verify under. Committed so the corpus needs no private key to read. */
   publicKeyPem: createPublicKey(BRIDGE.pem).export({ type: "spki", format: "pem" }).toString(),
@@ -291,6 +345,10 @@ pub global DESTINATION_MINOR: Field = ${expected.destinationMinor};
 pub global DESTINATION_CURRENCY: Field = ${expected.destinationCurrency};
 /// \`${FUNDED}\` USDC, the funding side. In every honest vector, never published.
 pub global FUNDED_MINOR: Field = ${expected.fundedMinor};
+/// \`${FUNDED}\` ${SOURCE_CURRENCY} on ${SOURCE_RAIL}, off the deposit instructions, at ${SOURCE_PLACES} places.
+pub global SOURCE_AMOUNT: Field = ${expected.sourceAmount};
+pub global SOURCE_CURRENCY: Field = ${expected.sourceCurrency};
+pub global SOURCE_RAIL: Field = ${expected.sourceRail};
 
 pub fn intent_id() -> BoundedVec<u8, INTENT_ID_MAX_LEN> {
     BoundedVec::from_array("${INTENT}".as_bytes())

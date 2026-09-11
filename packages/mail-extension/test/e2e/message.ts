@@ -215,14 +215,21 @@ export function printedAndAttachedMessage(pad = 1200): DemoMessage {
   }
 }
 
-/** The same invoice printed into the body, with no attachment at all. */
-export function printedMessage(lines: readonly string[] = INVOICE_LINES): DemoMessage {
+/**
+ * The same invoice printed into the body, with no attachment at all. It ends on a contact line
+ * naming the sender, because the escrow funds only a signed body that prints its From domain.
+ */
+export function printedMessage(
+  lines: readonly string[] = INVOICE_LINES,
+  /** A fresh id signs a fresh copy: its own signature, so its own invoice nullifier. */
+  id = "invoice-printed",
+): DemoMessage {
   const contentType = "text/plain; charset=utf-8"
-  const body = `${lines.join("\r\n")}\r\n`
+  const body = `${[...lines, "", `Queries: ${INVOICE.from}`].join("\r\n")}\r\n`
   return {
     name: "printed",
     shape: "invoice printed in the signed text body",
-    raw: signed(envelope(contentType, body, "invoice-printed")),
+    raw: signed(envelope(contentType, body, id)),
     lookupKey: staticLookup(keys().records),
     pdf: null,
   }

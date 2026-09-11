@@ -96,7 +96,7 @@ async function main(): Promise<void> {
     const paylink = new PaylinkService(wallet, account, tokenService, contractService)
 
     const params = await PaylinkService.parsePaylinkUrl(url)
-    const flavor = DEFAULT_CONTRACTS.paylinkEmail
+    const flavor = params.paylinkType as (typeof DEFAULT_CONTRACTS)[keyof typeof DEFAULT_CONTRACTS]
     const address = await paylink.getContractAddress(
       flavor,
       params.initHash,

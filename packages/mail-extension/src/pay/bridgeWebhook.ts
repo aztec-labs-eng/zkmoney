@@ -25,7 +25,8 @@
  * so a body naming two addresses is refused rather than half-read. The destination is a flat
  * object, `{` to the first `}` with no `{` between, and its `"amount":` and `"currency":` are the
  * first such keys inside it: both occur at the top of the event too, and only the ones under the
- * destination are the payee's. Parsing here would accept bodies the circuit rejects, and the two
+ * destination are the payee's. The deposit address and what to send are read the same way, out of
+ * `source_deposit_instructions`. Parsing here would accept bodies the circuit rejects, and the two
  * would disagree about what is provable.
  *
  * This is the browser's copy of that rule. `packages/contracts/circuits/payoutAttest/src/main.nr`
@@ -49,6 +50,10 @@ export const REFERENCE_LEN = 66
 /** `payoutAttest::AMOUNT_MAX_LEN` and `CURRENCY_LEN`: a destination amount and its code. */
 export const AMOUNT_MAX_LEN = 20
 export const CURRENCY_LEN = 3
+/** `payoutAttest::SOURCE_PLACES`, `SOURCE_CURRENCY_MAX_LEN` and `RAIL_MAX_LEN`. */
+export const SOURCE_PLACES = 18
+export const SOURCE_CURRENCY_MAX_LEN = 8
+export const RAIL_MAX_LEN = 24
 /** `webhook::OBJECT_MAX_LEN`: widest flat object a member is read out of, `{` to `}`. */
 export const OBJECT_MAX_LEN = 512
 
@@ -71,6 +76,9 @@ const DESTINATION_KEY = '"destination":'
 /** Members of the destination object, read as the first occurrence inside it. */
 const AMOUNT_KEY = '"amount":'
 const CURRENCY_KEY = '"currency":'
+/** The funding side: a flat object whose members say where and what to send. */
+const DEPOSIT_KEY = '"source_deposit_instructions":'
+const RAIL_KEY = '"payment_rail":'
 
 export type UkAccount = { accountNumber: string; sortCode: string }
 
@@ -98,6 +106,11 @@ export type BridgePayoutPublicInputs = {
   destinationMinor: bigint
   /** Its ISO-4217 code, upper case. One of the three the leaves read. */
   destinationCurrency: string
+  /** What to send, off `source_deposit_instructions`: base units at `SOURCE_PLACES`. */
+  sourceAmount: bigint
+  /** Its currency and rail, lowercased. */
+  sourceCurrency: string
+  sourceRail: string
 }
 
 export type BridgePayoutWitness = {
@@ -125,6 +138,13 @@ export type BridgeRefusal =
   | "webhook destination names no currency"
   | "webhook amount is not a decimal"
   | "webhook currency is not one the leaves read"
+  | "webhook carries no deposit instructions"
+  | "webhook carries more than one set of deposit instructions"
+  | "webhook deposit instructions are not a flat object"
+  | "webhook deposit address is not in the deposit instructions"
+  | "webhook deposit instructions name no amount"
+  | "webhook deposit instructions name no currency"
+  | "webhook deposit instructions name no payment rail"
 
 export class BridgeRefused extends Error {
   constructor(readonly refusal: BridgeRefusal, readonly detail?: string) {
@@ -252,7 +272,7 @@ export async function readBridgeWebhook(args: {
   })
   if (!verified) throw new BridgeRefused("webhook signature did not verify")
 
-  const { reference, address, destinationMinor, destinationCurrency } = readBridgeFields(preimage)
+  const { reference, address, ...read } = readBridgeFields(preimage)
   const commitment = payoutCommitment(args.intentId, args.destination)
   if (reference !== commitment) {
     throw new BridgeRefused(
@@ -267,8 +287,7 @@ export async function readBridgeWebhook(args: {
       depositAddress: address,
       depositAddressHash: depositAddressHash(address),
       commitment,
-      destinationMinor,
-      destinationCurrency,
+      ...read,
     },
     intentId: args.intentId,
     signed: { preimage, signature: parsed.signature },
@@ -287,6 +306,9 @@ export function readBridgeFields(signed: string): {
   address: string
   destinationMinor: bigint
   destinationCurrency: string
+  sourceAmount: bigint
+  sourceCurrency: string
+  sourceRail: string
 } {
   const referenceAt = soleOffset(
     signed,
@@ -310,7 +332,11 @@ export function readBridgeFields(signed: string): {
     stringValue(signed, referenceAt + REFERENCE_KEY.length, REFERENCE_LEN),
   )
   const address = stringValue(signed, addressAt + ADDRESS_KEY.length, ADDRESS_MAX_LEN)
-  const destination = flatObject(signed, destinationAt + DESTINATION_KEY.length)
+  const destination = flatObject(
+    signed,
+    destinationAt + DESTINATION_KEY.length,
+    "webhook destination is not a flat object",
+  )
   const amountAt = member(signed, destination, AMOUNT_KEY, "webhook destination names no amount")
   const currencyAt = member(
     signed,
@@ -318,13 +344,51 @@ export function readBridgeFields(signed: string): {
     CURRENCY_KEY,
     "webhook destination names no currency",
   )
+  const amount = stringValue(signed, amountAt + AMOUNT_KEY.length, AMOUNT_MAX_LEN)
+  const currency = stringValue(signed, currencyAt + CURRENCY_KEY.length, CURRENCY_LEN)
+
+  // The address is unique in the event, so finding it in this object places the one read above.
+  const depositAt = soleOffset(
+    signed,
+    DEPOSIT_KEY,
+    "webhook carries no deposit instructions",
+    "webhook carries more than one set of deposit instructions",
+  )
+  const deposit = flatObject(
+    signed,
+    depositAt + DEPOSIT_KEY.length,
+    "webhook deposit instructions are not a flat object",
+  )
+  member(signed, deposit, ADDRESS_KEY, "webhook deposit address is not in the deposit instructions")
+  const sourceAmountAt = member(
+    signed,
+    deposit,
+    AMOUNT_KEY,
+    "webhook deposit instructions name no amount",
+  )
+  const sourceCurrencyAt = member(
+    signed,
+    deposit,
+    CURRENCY_KEY,
+    "webhook deposit instructions name no currency",
+  )
+  const railAt = member(signed, deposit, RAIL_KEY, "webhook deposit instructions name no payment rail")
+  const sourceAmount = stringValue(signed, sourceAmountAt + AMOUNT_KEY.length, AMOUNT_MAX_LEN)
+  const sourceCurrency = stringValue(
+    signed,
+    sourceCurrencyAt + CURRENCY_KEY.length,
+    SOURCE_CURRENCY_MAX_LEN,
+  )
+  const sourceRail = stringValue(signed, railAt + RAIL_KEY.length, RAIL_MAX_LEN)
+
   return {
     reference,
     address: address.toLowerCase(),
-    destinationMinor: minorUnits(stringValue(signed, amountAt + AMOUNT_KEY.length, AMOUNT_MAX_LEN)),
-    destinationCurrency: currencyCode(
-      stringValue(signed, currencyAt + CURRENCY_KEY.length, CURRENCY_LEN),
-    ),
+    destinationMinor: minorUnits(amount),
+    destinationCurrency: currencyCode(currency),
+    sourceAmount: baseUnits(sourceAmount),
+    sourceCurrency: sourceCurrency.toLowerCase(),
+    sourceRail: sourceRail.toLowerCase(),
   }
 }
 
@@ -465,19 +529,23 @@ const isJsonSpace = (c: string | undefined): boolean =>
  * `{` before the close is refused, since a nested object would make "first key inside" read the
  * wrong object; an object over `OBJECT_MAX_LEN` is refused rather than cut.
  */
-function flatObject(signed: string, keyEnd: number): { open: number; close: number } {
+function flatObject(
+  signed: string,
+  keyEnd: number,
+  malformed: BridgeRefusal,
+): { open: number; close: number } {
   let gap = 0
   while (gap < MAX_GAP && isJsonSpace(signed[keyEnd + gap])) gap += 1
   const open = keyEnd + gap
   if (gap >= MAX_GAP || signed[open] !== "{") {
-    throw new BridgeRefused("webhook destination is not a flat object", `at ${keyEnd}`)
+    throw new BridgeRefused(malformed, `at ${keyEnd}`)
   }
   for (let i = 0; i < OBJECT_MAX_LEN; i += 1) {
     const byte = signed[open + 1 + i]
-    if (byte === "{") throw new BridgeRefused("webhook destination is not a flat object", "nested")
+    if (byte === "{") throw new BridgeRefused(malformed, "nested")
     if (byte === "}") return { open, close: open + 1 + i }
   }
-  throw new BridgeRefused("webhook destination is not a flat object", `over ${OBJECT_MAX_LEN}`)
+  throw new BridgeRefused(malformed, `over ${OBJECT_MAX_LEN}`)
 }
 
 /** `webhook::member`: where `key` first occurs inside the object, wholly before its close. */
@@ -504,6 +572,17 @@ function minorUnits(text: string): bigint {
     throw new BridgeRefused("webhook amount is not a decimal", `${text} is finer than minor units`)
   }
   return BigInt(whole! + fraction.padEnd(2, "0").slice(0, 2))
+}
+
+/** `amount::base_units` at `SOURCE_PLACES`: the funding token's base units, never rounded. */
+function baseUnits(text: string): bigint {
+  const found = /^(\d+)(?:\.(\d+))?$/.exec(text)
+  if (!found) throw new BridgeRefused("webhook amount is not a decimal", text)
+  const [, whole, fraction = ""] = found
+  if (/[1-9]/.test(fraction.slice(SOURCE_PLACES))) {
+    throw new BridgeRefused("webhook amount is not a decimal", `${text} is finer than base units`)
+  }
+  return BigInt(whole! + fraction.padEnd(SOURCE_PLACES, "0").slice(0, SOURCE_PLACES))
 }
 
 /** `amount::currency_code`: three letters, upper-cased, one of the codes the leaves read. */

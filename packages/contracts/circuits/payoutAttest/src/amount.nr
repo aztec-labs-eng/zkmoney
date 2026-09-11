@@ -55,6 +55,72 @@ pub fn minor_units<let MAX: u32>(text: BoundedVec<u8, MAX>) -> Field {
     whole * 100 + scaled
 }
 
+/// Base units of a decimal string at `PLACES` places: Bridge's source amount, in the funding token.
+pub fn base_units<let MAX: u32, let PLACES: u32>(text: BoundedVec<u8, MAX>) -> Field {
+    let bytes = text.storage();
+    let mut whole: Field = 0;
+    let mut fraction: Field = 0;
+    let mut places: u32 = 0;
+    let mut digits: u32 = 0;
+    let mut dotted = false;
+    let mut inside = true;
+    for i in 0..MAX {
+        inside = inside & (i != text.len());
+        let byte = bytes[i];
+        if inside {
+            if byte == DOT {
+                assert(!dotted, "amount has two points");
+                assert(digits != 0, "amount has no whole part");
+                dotted = true;
+            } else {
+                assert((byte >= 0x30) & (byte <= 0x39), "amount is not a decimal");
+                let digit = (byte - 0x30) as Field;
+                if dotted {
+                    if places < PLACES {
+                        fraction = fraction * 10 + digit;
+                    } else {
+                        assert(digit == 0, "amount is finer than base units");
+                    }
+                    places += 1;
+                } else {
+                    whole = whole * 10 + digit;
+                    digits += 1;
+                }
+            }
+        }
+    }
+    assert(digits != 0, "amount has no whole part");
+    assert(!dotted | (places != 0), "amount ends in a point");
+    let mut unit: Field = 1;
+    let mut pad: Field = 1;
+    for i in 0..PLACES {
+        unit *= 10;
+        if i >= places {
+            pad *= 10;
+        }
+    }
+    whole * unit + fraction * pad
+}
+
+/// A short code lowercased and packed big-endian: `usdc`, `ethereum`.
+pub fn lower_code<let MAX: u32>(text: BoundedVec<u8, MAX>) -> Field {
+    std::static_assert(MAX <= 31, "a code is one field");
+    let bytes = text.storage();
+    let mut packed: Field = 0;
+    for i in 0..MAX {
+        if i < text.len() {
+            let byte = bytes[i];
+            let lower = if (byte >= 0x41) & (byte <= 0x5a) {
+                byte + 32
+            } else {
+                byte
+            };
+            packed = packed * 256 + lower as Field;
+        }
+    }
+    packed
+}
+
 /// A three-letter code, packed big-endian in upper case. Bridge writes `eur`; the leaves read `EUR`.
 pub fn currency_code(text: BoundedVec<u8, 3>) -> Field {
     assert(text.len() == 3, "currency is not a three-letter code");

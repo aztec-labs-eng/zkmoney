@@ -2,9 +2,10 @@
  * The escrow depositor on a local Aztec sandbox.
  *
  * One Schnorr account funds every escrow this service opens, and this module is the chain the pay
- * router sends `PaylinkEmail.deposit` to. Composition-root code: it reads the served sandbox
- * config profile for the node, the contracts and the oxide manifest, boots a backend wallet, and
- * runs the deposit through the shipped `PaylinkService` exactly as the wallet does.
+ * router sends `PaylinkInvoice.deposit_with_invoice` to, with the invoice's proof and an operator's
+ * admission of its DKIM key. Composition-root code: it reads the served sandbox config profile for
+ * the node, the contracts and the oxide manifest, boots a backend wallet, and runs the deposit
+ * through the shipped `PaylinkService`.
  *
  * Funding arrives through the bridge's stored-unclaimed-deposit rail: `scripts/fundSandboxDepositor.ts`
  * lands an L1 deposit and parks its STORE PARAMS under the data directory; boot stores them into
@@ -43,7 +44,12 @@ import {
   DEFAULT_CONTRACTS,
   L1WithdrawalFinalizationReader,
   NodeContractServiceStorage,
+  operatorSecret,
   PaylinkService,
+  packIntent,
+  SANDBOX_DKIM_OPERATOR_SECRET,
+  signBridgeAdmission,
+  signDkimAdmission,
   TokenService,
   createNode,
   fetchWithdrawalsWithIds,
@@ -65,7 +71,12 @@ import type {
   EscrowDepositResult,
 } from "../pay/escrow.js"
 import type { FundingChain } from "../pay/funding.js"
+import type { InvoicePayChain } from "../pay/invoiceEscrowPay.js"
+import type { InvoiceWitness } from "../pay/invoiceDeposit.js"
 import type { TokenRef } from "../pay/token.js"
+
+/** How long an operator's admission of a DKIM key is good for, from the invoice's clock. */
+const ADMISSION_SECONDS = 3600
 
 /** The two portal reads that size a burn: what L1 skims per withdrawal, and whether it still does. */
 const PORTAL_CUT_ABI = parseAbi([
@@ -90,6 +101,8 @@ export interface SandboxDepositor {
   token: TokenRef
   binding: EscrowBinding
   chain: EscrowChain
+  /** The invoice leg: one transaction funds an escrow at its terms and claims it to Bridge. */
+  invoicePay: InvoicePayChain
   /** The bank route's funding leg, from the same account. */
   funding: FundingChain
   /** One line for `/health`. */
@@ -165,15 +178,20 @@ export async function createSandboxDepositor(
     return entry.address
   }
   const binding: EscrowBinding = {
-    proofRegistry: l2Address(DEFAULT_CONTRACTS.paylinkProofRegistry),
+    proofRegistry: l2Address("paylinkProofRegistry"),
     oidcKeyRegistry: l2Address(DEFAULT_CONTRACTS.oidcKeyRegistry),
   }
   const sponsorFpc = l2Address(DEFAULT_CONTRACTS.sponsorFPC)
+  const operator = operatorSecret(config.dkimOperatorSecret ?? SANDBOX_DKIM_OPERATOR_SECRET)
 
   const node = createNode(version.nodeUrl)
   const nodeInfo = await node.getNodeInfo()
+  const admissionChain = {
+    chainId: BigInt(nodeInfo.l1ChainId),
+    version: BigInt(nodeInfo.rollupVersion),
+  }
   const wallet = await ObsidionWalletBackend.create(node, {
-    proverEnabled: Boolean(nodeInfo.realProofs),
+    proverEnabled: config.proveDeposits || Boolean(nodeInfo.realProofs),
     dataDirectory: config.dataDirectory,
   })
 
@@ -258,57 +276,10 @@ export async function createSandboxDepositor(
 
   const chain: EscrowChain = {
     headTimestamp: () => headTimestamp(node),
-    async deposit(deposit: EscrowDeposit): Promise<EscrowDepositResult> {
-      // The router built the call from this module's own answers; a mismatch is a wiring bug, and
-      // funding against it would strand money on a chain the claim cannot reach.
-      if (deposit.tokenAddress !== token.address) {
-        throw new Error(
-          `deposit names token ${deposit.tokenAddress}, the depositor holds ${token.address}`,
-        )
-      }
-      if (deposit.sender !== payer.toString()) {
-        throw new Error(`deposit names sender ${deposit.sender}, the depositor is ${payer}`)
-      }
-      if (
-        deposit.proofRegistry !== binding.proofRegistry ||
-        deposit.oidcKeyRegistry !== binding.oidcKeyRegistry
-      ) {
-        throw new Error("deposit binding differs from the served profile's registries")
-      }
-
-      const params = await paylinkService.createPaylinkContract(
-        {
-          amount: BigInt(deposit.amount),
-          hash: Fr.fromHexString(deposit.emailHash),
-          token: tokenAddress,
-          registry_address: AztecAddress.fromStringUnsafe(binding.oidcKeyRegistry),
-          proof_registry: AztecAddress.fromStringUnsafe(binding.proofRegistry),
-          from_claimable: BigInt(deposit.fromClaimable),
-          until_claimable: BigInt(deposit.untilClaimable),
-          masterSecret: Fr.random(),
-        },
-        DEFAULT_CONTRACTS.paylinkEmail,
-        { resolveSpendMetadata, resolveDepositSpendMetadata },
-      )
-
-      const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail)
-      const instance = await getContractInstanceFromInstantiationParams(artifact, {
-        salt: new Fr(0n),
-        publicKeys,
-      })
-      const paylinkUrl = await paylinkService.generatePaymentLink(params)
-
-      // "escrowed" is said only about a mined deposit.
-      await waitForTx(node, TxHash.fromString(params.txHash))
-
-      return {
-        escrowAddress: instance.address.toString(),
-        partialAddress: (await computePartialAddress(instance)).toString(),
-        secret: params.secret.toString() as EscrowDepositResult["secret"],
-        txHash: params.txHash,
-        paylinkUrl,
-      }
+    async deposit(_deposit: EscrowDeposit, _invoice?: InvoiceWitness): Promise<EscrowDepositResult> {
+      // Nothing funds an escrow on its own here: an invoice escrow is funded and claimed in one
+      // transaction, against both proofs, through `invoicePay`.
+      throw new Error("an invoice escrow is paid through settle, not deposited")
     },
   }
 
@@ -387,12 +358,76 @@ export async function createSandboxDepositor(
       }),
   }
 
+
+  /**
+   * The invoice leg: one transaction funds the escrow the terms name and claims it to the deposit
+   * address Bridge signed. Both admissions are signed here, by the operator key this service holds.
+   */
+  const invoicePay: InvoicePayChain = {
+    headTimestamp: () => headTimestamp(node),
+    token,
+    payer: payer.toString(),
+    async withdrawalDeductions() {
+      const [cut, frozen] = await Promise.all([
+        l1.readContract({ address: portal, abi: PORTAL_CUT_ABI, functionName: "FPC_FUNDING_CUT" }),
+        l1.readContract({ address: portal, abi: PORTAL_CUT_ABI, functionName: "$frozen" }),
+      ])
+      return { tip: WITHDRAW_PROCESSOR_TIP, cut: frozen ? 0n : cut }
+    },
+    async payInvoice({ terms, invoice, payout }) {
+      // Whole hours: each expiry caps the transaction's public include-by timestamp.
+      const expiry = BigInt(Math.ceil((invoice.now + ADMISSION_SECONDS) / 3600) * 3600)
+      const started = Date.now()
+      const sent = await paylinkService.payInvoiceEscrow(
+        {
+          terms: {
+            payer: BigInt(terms.payer),
+            token: BigInt(terms.token),
+            payeeDomainHash: BigInt(terms.payeeDomainHash),
+            ibanHash: BigInt(terms.ibanHash),
+            invoiceMinor: terms.invoiceMinor,
+            currency: terms.currency,
+            ...packIntent(terms.intentId),
+            funded: terms.funded,
+          },
+          masterSecret: Fr.random(),
+          invoice: {
+            now: BigInt(invoice.now),
+            leafCount: invoice.leafCount,
+            dkim: invoice.dkim,
+            candidates: invoice.candidates,
+            capsules: invoice.capsules,
+            admission: await signDkimAdmission(operator, invoice.dkimKeyHash, expiry, admissionChain),
+          },
+          payout: {
+            publicInputs: payout.publicInputs,
+            proofFields: payout.proofFields,
+            vk: payout.vk,
+            admission: await signBridgeAdmission(
+              operator,
+              BigInt(payout.publicInputs[0]!),
+              expiry,
+              admissionChain,
+            ),
+          },
+        },
+        { resolveSpendMetadata, resolveDepositSpendMetadata },
+      )
+      return {
+        escrowAddress: sent.escrowAddress.toString(),
+        txHash: sent.txHash,
+        sendMs: Date.now() - started,
+      }
+    },
+  }
+
   return {
     payer: payer.toString(),
     token,
     binding,
     chain,
     funding,
+    invoicePay,
     describe: () =>
       `sandbox depositor ${payer.toString()} on ${version.nodeUrl}, ${token.symbol} ${
         token.address

@@ -82,6 +82,8 @@ export async function prepareDepositSubmit(args: {
   teeSigner: TeeSigner
   tokenContract: Contract
   depositInteraction: ContractFunctionInteraction
+  /** Batched after the deposit, for an escrow that is funded and spent in one transaction. */
+  claimInteraction?: ContractFunctionInteraction
   paylinkInstance: ContractInstanceWithAddress
   authwit: AuthWitness
   options?: MethodOptions<{
@@ -135,6 +137,17 @@ export async function prepareDepositSubmit(args: {
           authwits: [authwit],
           additionalScopes: [paylinkInstance.address],
         },
+        // The invoice escrow claims what it just funded, in the same transaction: the claim spends
+        // the note the deposit created, so both calls ride one TEE choreography.
+        ...(args.claimInteraction
+          ? [
+              {
+                kind: "outerCall" as const,
+                interaction: args.claimInteraction,
+                additionalScopes: [paylinkInstance.address],
+              },
+            ]
+          : []),
       ],
       buildOperationCall: paylinkOuterCallBuilder,
       resolveSpendMetadata,

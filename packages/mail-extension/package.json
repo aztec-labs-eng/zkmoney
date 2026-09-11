@@ -12,7 +12,8 @@
     "test:browser": "playwright test",
     "test:prove": "PROVE=1 vitest run --testTimeout=3600000 test/tree test/inflate test/page",
     "e2e": "E2E=1 vitest run --testTimeout=5400000 test/e2e",
-    "test:escrow": "playwright test test/browser/escrowPay.spec.ts"
+    "test:escrow": "playwright test test/browser/escrowPay.spec.ts",
+    "escrow:keys": "tsx scripts/escrowKeys.ts"
   },
   "dependencies": {
     "@obsidion/mail-core": "workspace:*",

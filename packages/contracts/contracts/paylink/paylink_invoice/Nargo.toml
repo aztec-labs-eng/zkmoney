@@ -1,0 +1,16 @@
+[package]
+name = "paylink_invoice"
+type = "contract"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+aztec = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v5.2.0", directory = "noir-projects/aztec-nr/aztec" }
+poseidon = { tag = "v0.3.0", git = "https://github.com/noir-lang/poseidon" }
+schnorr = { tag = "v0.4.0", git = "https://github.com/noir-lang/schnorr" }
+paylink_note = { path = '../../libs/paylink_note' }
+oxide_token_contract = { path = "../../../../../vendor/oxide/noir-projects/oxide_token_contract" }
+invoice_claim = { path = '../../../circuits/invoiceTree/libs/claim' }
+invoice_escrow = { path = '../../../circuits/invoiceTree/libs/escrow' }
+invoice_page = { path = '../../../circuits/invoiceTree/libs/page' }
+invoice_nullifiers = { path = "../invoice_nullifiers" }

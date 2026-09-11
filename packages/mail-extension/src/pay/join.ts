@@ -17,7 +17,7 @@
  * the reader offered.
  */
 
-import type { PayoutProof } from "./payoutProof"
+import type { PayoutStatement } from "./payoutProof"
 import { formatMinorUnits } from "./money"
 
 export interface InvoiceSide {
@@ -42,7 +42,7 @@ export type Join =
 
 const hex = (value: bigint): string => `0x${value.toString(16)}`
 
-export function join(invoice: InvoiceSide, payout: PayoutProof): Join {
+export function join(invoice: InvoiceSide, payout: PayoutStatement): Join {
   if (invoice.ibanHash !== payout.ibanHash) {
     return {
       agrees: false,

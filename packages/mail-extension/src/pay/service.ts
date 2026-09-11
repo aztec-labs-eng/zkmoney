@@ -14,6 +14,7 @@ import {
   INGEST_PREIMAGE,
   INTENT_PREIMAGE,
   PAY_PREIMAGE,
+  SETTLE_PREIMAGE,
   loadCredentialKey,
   signCredential,
 } from "./credential"
@@ -120,6 +121,8 @@ export interface PayOutcome {
   accountChanged?: { from: string[]; to: string }
   /** Wallet route: the service's own deposit into the escrow. */
   txHash?: string
+  /** Wallet route: the deposit as it landed. `invoice` says whether the invoice proof decided it. */
+  escrowTx?: { invoice: boolean; block?: number; sendMs?: number }
 }
 
 /** The service's `FundingRecord`, as much of it as the page renders. */
@@ -173,6 +176,61 @@ export interface PayInput {
   invoiced: { value: string; currency: string }
 }
 
+/**
+ * What the wallet route funds against: the leaves as the prover published them and the message they
+ * were made over. The service rebuilds every deposit argument from these itself.
+ */
+export interface InvoiceProofBody {
+  /** The message, base64. */
+  raw: string
+  leaves: { publicInputs: string[]; proofFields: string[] }[]
+  keys: Record<"leaf" | "leafFinal" | "leafB64", { fields: string[]; hash: string }>
+}
+
+
+/** What the page proved about Bridge's delivery, as the escrow verifies it. */
+export interface PayoutProofBody {
+  publicInputs: string[]
+  proofFields: string[]
+  vk: { fields: string[]; hash: string }
+}
+
+/** The transaction that pays one invoice, as SENT. Paid is what Bridge does with it. */
+export interface SettleOutcome {
+  intentId: string
+  transferId: string
+  escrowAddress: string
+  txHash: string
+  /** What the escrow was funded with, in the settlement token base units. */
+  funded: string
+  deposit: { toAddress: string; amount: string; currency: string }
+  sendMs?: number
+}
+
+/**
+ * Pay the invoice out of an escrow whose address commits to it: the invoice's own proof and the
+ * proof of Bridge's signed delivery, in one call, answered as soon as the transaction is sent.
+ */
+export function settleInvoice(input: {
+  messageId: string
+  intentId: string
+  transferId: string
+  invoiceProof: InvoiceProofBody
+  payoutProof: PayoutProofBody
+}): Promise<SettleOutcome> {
+  return call(
+    "POST",
+    `/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/settle`,
+    {
+      intentId: input.intentId,
+      transferId: input.transferId,
+      invoiceProof: input.invoiceProof,
+      payoutProof: input.payoutProof,
+    },
+    SETTLE_PREIMAGE(SERVICE_TENANT, input.messageId),
+  )
+}
+
 export function fileInvoice(input: FileInvoiceInput): Promise<FiledInvoice> {
   return call(
     "POST",
@@ -202,7 +260,9 @@ export function quotePayment(input: PayInput): Promise<PayOutcome> {
  * Pays at the ceiling the quote named. A first-time payee is acknowledged here because the page is
  * the approval: the person pressing the button has the invoice in front of them.
  */
-export function payInvoice(input: PayInput & { approvedMaxInput: string }): Promise<PayOutcome> {
+export function payInvoice(
+  input: PayInput & { approvedMaxInput: string; invoiceProof?: InvoiceProofBody },
+): Promise<PayOutcome> {
   return call(
     "POST",
     `/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/pay`,
@@ -212,6 +272,7 @@ export function payInvoice(input: PayInput & { approvedMaxInput: string }): Prom
       approvedMaxInput: input.approvedMaxInput,
       acknowledgeFirstTimePayee: true,
       acknowledgeAccountChange: true,
+      ...(input.invoiceProof ? { invoiceProof: input.invoiceProof } : {}),
     },
     PAY_PREIMAGE(
       SERVICE_TENANT,

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 
 import { join, type InvoiceSide } from "../src/pay/join"
-import type { PayoutProof } from "../src/pay/payoutProof"
+import type { PayoutStatement } from "../src/pay/payoutProof"
 
 const invoice: InvoiceSide = {
   ibanHash: 0xabcn,
@@ -12,7 +12,7 @@ const invoice: InvoiceSide = {
   currency: "EUR",
 }
 
-const payout = (over: Partial<PayoutProof> = {}): PayoutProof => ({
+const payout = (over: Partial<PayoutStatement> = {}): PayoutStatement => ({
   bridgeKeyHash: 1n,
   ibanHash: 0xabcn,
   addressLength: 42,
@@ -21,9 +21,9 @@ const payout = (over: Partial<PayoutProof> = {}): PayoutProof => ({
   commitment: 0x123n,
   destinationMinor: 31240n,
   destinationCurrency: "EUR",
-  executeMs: 0,
-  proveMs: 0,
-  verifyMs: 0,
+  sourceAmount: 0n,
+  sourceCurrency: "usdc",
+  sourceRail: "ethereum",
   ...over,
 })
 

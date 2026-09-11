@@ -14,7 +14,7 @@ import { readCircuit } from "../circuitSource"
 import { readBridgeWebhook } from "../src/pay/bridgeWebhook"
 import { fieldToHex } from "../src/pay/fields"
 import { packCurrency } from "../src/pay/money"
-import { provePayout, type PayoutArtifact } from "../src/pay/payoutProof"
+import { packCode, provePayout, type PayoutArtifact } from "../src/pay/payoutProof"
 
 const CIRCUITS = fileURLToPath(new URL("../../contracts/circuits/", import.meta.url))
 const VECTORS = `${CIRCUITS}payoutAttest/test/vectors/out/`
@@ -56,6 +56,9 @@ describe("the payout proof", () => {
         proof.commitment,
         proof.destinationMinor,
         packCurrency(proof.destinationCurrency)!,
+        proof.sourceAmount,
+        packCode(proof.sourceCurrency),
+        packCode(proof.sourceRail),
       ].map(fieldToHex),
     ).toEqual(publicInputs.map((f) => fieldToHex(BigInt(f))))
     console.log(`execute ${proof.executeMs}ms prove ${proof.proveMs}ms verify ${proof.verifyMs}ms`)

@@ -20,7 +20,13 @@ import {
   type SettlementRoute,
 } from "../src/routes/payRouter.js"
 import type { InvoiceRow, Tenant } from "../src/store/PgInvoiceStore.js"
-import type { EscrowChain, EscrowDeposit, TokenRef } from "../src/pay/index.js"
+import {
+  InvoiceProofRefused,
+  type EscrowChain,
+  type EscrowDeposit,
+  type InvoiceWitness,
+  type TokenRef,
+} from "../src/pay/index.js"
 import { withServer } from "./harness/withServer.js"
 import type { PayoutDeps } from "../src/routes/payRouter.js"
 import { BridgeError, type BridgeApi } from "../src/pay/index.js"
@@ -32,6 +38,24 @@ const HEADER = CREDENTIAL_HEADERS[0]
 
 const USDC: TokenRef = { address: "0xusdc", symbol: "USDC", decimals: 6 }
 const ETH: TokenRef = { address: "0xeth", symbol: "ETH", decimals: 18 }
+
+/** The wallet route's proof as the page sends it. The witness builder is stubbed, so only its shape is read. */
+const KEY = { fields: [], hash: "0x0" }
+const PROOF = {
+  raw: "AA==",
+  leaves: [{ publicInputs: [], proofFields: [] }],
+  keys: { leaf: KEY, leafFinal: KEY, leafB64: KEY },
+}
+const WITNESS: InvoiceWitness = {
+  now: 0,
+  leafCount: 1,
+  dkim: [],
+  candidates: [],
+  capsules: [],
+  dkimKeyHash: 0n,
+  signingDomain: "nordwind.example",
+  bodyDigest: "",
+}
 
 const ALIGNED_PASS: DkimVerdict = {
   status: "pass",
@@ -101,7 +125,11 @@ const BINDING = {
 
 /** The route as a deployment fills it: a live price and a chain that takes the deposit. */
 function lanes(quotedInput = "100000000000000000") {
-  const state = { quotedInput, deposits: [] as EscrowDeposit[] }
+  const state = {
+    quotedInput,
+    deposits: [] as EscrowDeposit[],
+    invoices: [] as (InvoiceWitness | undefined)[],
+  }
   const route: SettlementRoute = {
     quote: async () => ({
       quotedInput: state.quotedInput,
@@ -111,8 +139,9 @@ function lanes(quotedInput = "100000000000000000") {
   }
   const chain: EscrowChain = {
     headTimestamp: async () => now(),
-    deposit: async (deposit) => {
+    deposit: async (deposit, invoice) => {
       state.deposits.push(deposit)
+      state.invoices.push(invoice)
       return {
         escrowAddress: "0xescrow",
         partialAddress: "0xpartial",
@@ -128,6 +157,7 @@ function lanes(quotedInput = "100000000000000000") {
     walletOrigin: WALLET_ORIGIN,
     windowSeconds: 2_592_000,
     chain,
+    witness: async () => WITNESS,
   }
   return { state, route, escrow }
 }
@@ -160,6 +190,8 @@ interface Approval {
   currency?: string
   approvedMaxInput?: string
   acknowledgeFirstTimePayee?: boolean
+  /** Pay without the invoice proof the wallet route funds against. */
+  noProof?: boolean
 }
 
 async function post(base: string, a: Approval = {}, messageId = MESSAGE) {
@@ -171,6 +203,7 @@ async function post(base: string, a: Approval = {}, messageId = MESSAGE) {
     invoiced: { value, currency },
     ...(a.approvedMaxInput ? { approvedMaxInput: a.approvedMaxInput } : {}),
     ...(a.acknowledgeFirstTimePayee ? { acknowledgeFirstTimePayee: true } : {}),
+    ...(mode === "pay" && !a.noProof ? { invoiceProof: PROOF } : {}),
   }
   const preimage = PAY_PREIMAGE(TENANT, messageId, mode, value, currency, a.approvedMaxInput ?? "")
   const res = await fetch(`${base}/tenants/${TENANT}/invoices/${messageId}/pay`, {
@@ -624,6 +657,44 @@ describe("the bank route", () => {
       expect(status).toBe(200)
       expect(body.route).toBe("wallet")
       expect(body.bankRefusal).toBe("no payout provider is configured")
+    })
+  })
+})
+
+describe("paying to a wallet", () => {
+  it("funds the escrow through the invoice proof", async () => {
+    const { state, route, escrow } = lanes()
+    await withServer(appWith({ route, escrow }), async (base) => {
+      const paid = await quoteThenPay(base)
+      expect(paid.status).toBe(200)
+      expect(state.invoices).toEqual([WITNESS])
+      expect(paid.body.escrowTx).toEqual({ invoice: true })
+    })
+  })
+
+  it("refuses a payment that carries no invoice proof, before any deposit", async () => {
+    const { state, route, escrow } = lanes()
+    await withServer(appWith({ route, escrow }), async (base) => {
+      const paid = await quoteThenPay(base, { noProof: true })
+      expect(paid.status).toBe(422)
+      expect(paid.body.error).toMatch(/needs the invoice proof/)
+      expect(state.deposits).toHaveLength(0)
+    })
+  })
+
+  it("refuses a proof of another invoice, before any deposit", async () => {
+    const { state, route, escrow } = lanes()
+    const refusing = {
+      ...escrow,
+      witness: async (): Promise<InvoiceWitness> => {
+        throw new InvoiceProofRefused("the leaves hash another body than the one this signature covers")
+      },
+    }
+    await withServer(appWith({ route, escrow: refusing }), async (base) => {
+      const paid = await quoteThenPay(base)
+      expect(paid.status).toBe(409)
+      expect(paid.body.error).toMatch(/invoice proof refused: the leaves hash another body/)
+      expect(state.deposits).toHaveLength(0)
     })
   })
 })

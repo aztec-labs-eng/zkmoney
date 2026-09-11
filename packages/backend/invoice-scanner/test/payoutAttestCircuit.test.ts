@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
 import { packStringBound, toFieldHex, type FieldHex } from "../src/pay/fields.js"
+import { packCode } from "../src/pay/payoutAttestation.js"
 import {
   ADDRESS_MAX_LEN,
   bridgeKeyHash,
@@ -45,6 +46,7 @@ const { expected, vectors } = read("test/vectors/out/index.json") as {
     currency: string
     destinationMinor: string
     destinationCurrency: string
+    sourceAmount: string
     stamp: number
     publicKeyPem: string
     ibanHash: FieldHex
@@ -92,8 +94,13 @@ describe("the payout circuit's fixtures", () => {
   it("prove the layout the escrow reads, in order", () => {
     const [, iban, length, ...rest] = proven.publicInputs
     const [word0, word1, word2, addressHash, commitment, minor, currency] = rest
+    const [sourceAmount, sourceCurrency, sourceRail] = rest.slice(7)
 
-    expect(proven.publicInputs).toHaveLength(10)
+    expect(proven.publicInputs).toHaveLength(13)
+    // The funding side, off the deposit instructions: the token's eighteen places, codes lowercased.
+    expect(BigInt(sourceAmount!)).toBe(BigInt(expected.sourceAmount))
+    expect(BigInt(sourceCurrency!)).toBe(packCode("usdc"))
+    expect(BigInt(sourceRail!)).toBe(packCode("ethereum"))
     expect(iban).toBe(ibanHash(expected.iban))
     expect(BigInt(length!)).toBe(BigInt(expected.address.length))
     expect([word0, word1, word2].map((w) => field(w!))).toEqual(
@@ -206,5 +213,22 @@ describe("the constraint set, on the circuit's own vectors", () => {
 
   it("refuses a destination without an amount, as the circuit does", () => {
     expect(() => attest("no_destination_amount")).toThrow(/destination names no amount/)
+  })
+
+  it("attests what to send at the funding token's places, as the circuit does", () => {
+    expect(attest("compact").publicInputs.sourceAmount).toBe(proven.publicInputs[10])
+    expect(attest("compact").publicInputs.sourceCurrency).toBe(proven.publicInputs[11])
+    expect(attest("compact").publicInputs.sourceRail).toBe(proven.publicInputs[12])
+    expect(BigInt(attest("six_places").publicInputs.sourceAmount)).toBe(313_760_001_000_000_000_000n)
+  })
+
+  it("refuses deposit instructions without an address or an amount, as the circuit does", () => {
+    expect(() => attest("address_outside_deposit")).toThrow(/no deposit address/)
+    expect(() => attest("no_deposit_amount")).toThrow(/deposit instructions name no amount/)
+  })
+
+  /** The same parting as two addresses: a parser reads the transfer's own instructions. */
+  it("attests an event the circuit refuses for carrying two sets of deposit instructions", () => {
+    expect(attest("two_deposits").publicInputs.sourceAmount).toBe(proven.publicInputs[10])
   })
 })

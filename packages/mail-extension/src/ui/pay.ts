@@ -15,7 +15,7 @@
  * out of `chrome.storage`. The payout proof runs here: one circuit, about a minute.
  */
 
-import { foldClaims } from "../prove/tree/claim"
+import { foldClaims, toPublicInputs } from "../prove/tree/claim"
 import { ZERO_FIELD } from "../prove/tree/field"
 import { payeeDomainHash } from "../prove/tree/sender"
 import { streamOpen, type AttachmentProof, type PagesProof } from "../prove/attachment"
@@ -29,8 +29,11 @@ import {
   intentStatus,
   payInvoice,
   quotePayment,
+  settleInvoice,
   type FundingLeg,
+  type InvoiceProofBody,
   type PayOutcome,
+  type SettleOutcome,
 } from "../pay/service"
 import { toMinorUnits } from "../pay/money"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
@@ -72,6 +75,9 @@ const run: {
   payoutError: string | null
   payout: PayoutOutcome | null
   source: DeliverySource["kind"] | null
+  /** The message as Gmail delivered it: the invoice proof is sent beside it. */
+  raw: string | null
+  settled: SettleOutcome | null
 } = {
   job: null,
   proof: null,
@@ -82,6 +88,8 @@ const run: {
   payoutError: null,
   payout: null,
   source: null,
+  raw: null,
+  settled: null,
 }
 
 /** The table cells each check marks. */
@@ -372,7 +380,7 @@ function watchProof(id: string, verdict: MessageVerdict): void {
       invoiceLane("stopped", "Invoice proof stopped: the PDF did not close")
     } else invoiceLane("proved", `Invoice proved in ${took(job)}`)
     timings()
-    maybePayout(verdict)
+    maybePayout(id, verdict)
   }
 
   watchJob(id, (job) => void renderJob(job).finally(() => render(verdict)))
@@ -461,7 +469,7 @@ function wirePay(id: string, verdict: MessageVerdict): void {
         throw error
       }
       if (!run.route) await payThroughService(id, verdict)
-      maybePayout(verdict)
+      maybePayout(id, verdict)
     })().catch(retry)
   }
 }
@@ -488,6 +496,7 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
   try {
     say("Reading the message")
     const raw = await request({ type: "RAW_MESSAGE", id })
+    run.raw = raw.base64
 
     say("Filing")
     await fileInvoice({
@@ -517,10 +526,12 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
     })
 
     say(`Creating the payment, up to ${quote.debit.maxDisplay}`)
+    const invoiceProof = quote.route === "wallet" ? await escrowProof(id, raw.base64) : undefined
     const created = await payInvoice({
       messageId: id,
       invoiced: { value: amount.value, currency: amount.currency },
       approvedMaxInput: quote.debit.max,
+      ...(invoiceProof ? { invoiceProof } : {}),
     })
 
     run.created = created
@@ -528,8 +539,9 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
     if (created.deposit) step("created", "done", "Transfer created, nothing sent yet")
     else {
       step("created", "done", "Escrow opened")
-      // The service's own deposit funds the escrow in one tx.
-      if (created.txHash) step("funded", "done", "Escrow funded")
+      // The service's own deposit funds the escrow in one tx, and answers once it has landed.
+      const block = created.escrowTx?.block
+      if (created.txHash) step("funded", "done", block ? `Escrow funded in block ${block}` : "Escrow funded")
       else step("funded", "active", "Deposit not reported")
     }
     showPayment(created)
@@ -543,7 +555,10 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
         if (refused.amount) detailRow("Fund by hand", refused.amount)
         step("created", "done", "Transfer created, nothing sent yet")
         step("funded", "failed", "Not funded, the transfer waits at Bridge")
-      } else step("created", "failed", `Refused: ${error.refusal}`)
+      } else {
+        step("created", "failed", `Refused: ${error.refusal}`)
+        step("funded", "failed", "Not funded")
+      }
       throw error
     }
     if (!(error instanceof ServiceUnreachable)) {
@@ -557,6 +572,30 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
   if (run.route === "wallet") {
     walletRoute()
     settle()
+  }
+}
+
+/**
+ * The invoice proof, for an escrow that opens only against it: the leaves as the prover published
+ * them and the message they were made over. Waits for a proof still running.
+ */
+async function escrowProof(id: string, raw: string): Promise<InvoiceProofBody> {
+  step("funded", "active", "Waiting on the invoice proof")
+  for (;;) {
+    const stored = await readResult(id)
+    if (stored) {
+      step("funded", "active", "Proving the deposit")
+      return {
+        raw,
+        leaves: stored.leaves.map((leaf) => ({
+          publicInputs: toPublicInputs(leaf.claim),
+          proofFields: leaf.proofFields,
+        })),
+        keys: stored.keys,
+      }
+    }
+    if (run.job?.status === "failed") throw new Error(`invoice proof stopped: ${run.job.error ?? "no reason given"}`)
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
   }
 }
 
@@ -648,7 +687,7 @@ const FUNDING_POLL_MS = 4_000
  * The payout half, once the service has answered and the invoice proof has landed. It needs an
  * account on the invoice, because the commitment binds one.
  */
-function maybePayout(verdict: MessageVerdict): void {
+function maybePayout(id: string, verdict: MessageVerdict): void {
   render(verdict)
   if (run.route === null || run.route === "wallet" || !run.proof || run.payoutStarted) return
   const destination = destinationOf(verdict)
@@ -695,6 +734,7 @@ function maybePayout(verdict: MessageVerdict): void {
       payoutLane("proved", `Payout proved in ${elapsed(result.totalMs)}`)
       timings()
       render(verdict)
+      void settlePayment(id, result).finally(() => render(verdict))
     },
     (error: unknown) => {
       clearInterval(ticking)
@@ -705,6 +745,48 @@ function maybePayout(verdict: MessageVerdict): void {
       retry()
     },
   )
+}
+
+
+/**
+ * Pay the invoice: both proofs go to the service, which funds an escrow bound to this payment and
+ * claims it to the address Bridge named, in one transaction.
+ *
+ * The proofs are held to each other here first. `join` compares what the supplier's own domain
+ * signed — the account, the total, the currency — against what Bridge signed for this intent, and a
+ * disagreement stops the payment rather than funding one the escrow would refuse anyway.
+ */
+async function settlePayment(id: string, payout: PayoutOutcome): Promise<void> {
+  const created = run.created
+  const deposit = created?.deposit
+  if (!created || !deposit || !run.raw) return
+  if (!payout.join.agrees) {
+    const on = payout.join.agrees ? "" : ` on the ${payout.join.on}`
+    step("funded", "failed", `Not sent: the invoice and the transfer disagree${on}`)
+    return
+  }
+
+  try {
+    const invoiceProof = await escrowProof(id, run.raw)
+    step("funded", "active", "Sending")
+    const settled = await settleInvoice({
+      messageId: id,
+      intentId: created.intentId,
+      transferId: deposit.transferId,
+      invoiceProof,
+      payoutProof: {
+        publicInputs: payout.proof.publicInputs,
+        proofFields: payout.proof.proofFields,
+        vk: { fields: payout.proof.vk.fields, hash: payout.proof.vk.hash },
+      },
+    })
+    run.settled = settled
+    detailRow("Escrow", settled.escrowAddress)
+    detailRow("Escrow tx", settled.txHash)
+    step("funded", "done", `Sent, tx ${settled.txHash}`)
+  } catch (error) {
+    step("funded", "failed", `Not sent: ${why(error)}`)
+  }
 }
 
 /**
