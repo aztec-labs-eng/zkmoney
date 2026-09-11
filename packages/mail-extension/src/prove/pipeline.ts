@@ -8,7 +8,14 @@
  */
 
 import { pdfParts } from "../invoice/total"
-import { planStreams, provePages, proveStream, type AttachmentProof } from "./attachment"
+import {
+  type PagePlan,
+  planPages,
+  planStreams,
+  provePages,
+  proveStream,
+  type AttachmentProof,
+} from "./attachment"
 import { STAGES, type ProveStage } from "./offscreen/protocol"
 import { proveLeaves, type LeafKeys, type LeafStep } from "./tree/orchestrate"
 import { planLeaves } from "./tree/plan"
@@ -30,7 +37,7 @@ export interface InvoiceProof {
 }
 
 export interface InvoiceProgress {
-  /** Leaves finished, out of the plan. */
+  /** Proofs finished, out of every proof the plan needs: the leaves, the stream, the page leaves. */
   done: number
   total: number
   stage: ProveStage
@@ -38,6 +45,12 @@ export interface InvoiceProgress {
 
 export interface InvoiceProofOptions {
   onProgress?: (progress: InvoiceProgress) => void
+  /**
+   * Proofs the port takes at once. One, the browser's, proves the leaves, then the stream, then
+   * the pages. Above one the three lanes run together: the page leaves and the stream depend only
+   * on their plans, and the leaves chain off each other's solved witnesses.
+   */
+  concurrency?: number
 }
 
 /** How many leaves the body takes, known before any proves. */
@@ -49,33 +62,89 @@ export async function proveInvoice(
   port: ProvingPort,
   options: InvoiceProofOptions = {},
 ): Promise<InvoiceProof> {
+  const concurrency = Math.max(1, options.concurrency ?? 1)
   const plan = planLeaves(body)
-  const total = plan.chunks.length
-  const report = (done: number, stage: ProveStage) => options.onProgress?.({ done, total, stage })
 
-  // The attachment's stream is located before the leaves run: the base64 leaf holding it publishes
-  // the decoded window the inflate proof is then held to.
+  // Everything is planned before anything proves: the attachment's stream is located so the base64
+  // leaf holding it publishes the decoded window the inflate proof is then held to, and the page
+  // leaves are laid out so the count of proofs is known up front.
   const pdf = pdfParts(headers, latin1(body))[0] ?? null
   const streams = pdf ? await planStreams(body, plan, pdf).catch(() => null) : null
-  const leaves = await proveLeaves(body, port, {
+  let pages: PagePlan | null = null
+  let pagesRefusal: string | null = null
+  if (pdf && streams) {
+    try {
+      pages = await planPages(pdf)
+    } catch (error) {
+      pagesRefusal = text(error)
+    }
+  }
+
+  const total = plan.chunks.length + (streams ? 1 : 0) + (pages?.leafCount ?? 0)
+  let done = 0
+  const report = (stage: ProveStage) => options.onProgress?.({ done, total, stage })
+  const finished = (stage: ProveStage) => {
+    done++
+    report(done === total ? STAGES.closing : stage)
+  }
+
+  // The lanes share `concurrency` above one, and the pool behind the port sizes the rest.
+  const leavesRun = proveLeaves(body, port, {
     ...(streams ? { decoded: streams.decoded } : {}),
-    onProgress: (p) => report(p.done, p.done === total ? STAGES.closing : STAGES.proving),
+    concurrency,
+    onProgress: () => finished(STAGES.proving),
   })
+  const claims = leavesRun.then((report) => report.leaves.map((leaf) => leaf.claim))
+  claims.catch(() => undefined)
 
   let attachment: AttachmentProof | null = null
   if (pdf && !streams) {
     const refusal = "the reader could not follow the PDF's content streams"
     attachment = { stream: { proved: false, refusal }, pages: { proved: false, refusal } }
   }
+
+  let leaves: Awaited<typeof leavesRun>
   if (pdf && streams) {
-    const claims = leaves.leaves.map((leaf) => leaf.claim)
-    report(total, STAGES.stream)
-    const stream = await proveStream(port, streams, claims).catch(refused)
-    report(total, STAGES.pages)
-    const pages = await provePages(port, pdf, stream.proved ? stream.proof.claim : null)
-      .then((proof) => ({ proved: true as const, proof }))
-      .catch(refused)
-    attachment = { stream, pages }
+    if (concurrency === 1) {
+      leaves = await leavesRun
+      report(STAGES.stream)
+      const stream = await proveStream(port, streams, await claims).catch(refused)
+      finished(STAGES.stream)
+      const pageProofs = pages
+        ? provePages(port, pages, stream.proved ? stream.proof.claim : null, {
+            onLeaf: () => finished(STAGES.pages),
+          })
+        : Promise.reject(new Error(pagesRefusal ?? "the pages were not planned"))
+      report(STAGES.pages)
+      attachment = { stream, pages: await pageProofs.then(proved).catch(refused) }
+    } else {
+      const streamRun = proveStream(port, streams, claims)
+        .catch(refused)
+        .then((stream) => {
+          finished(STAGES.proving)
+          return stream
+        })
+      const streamClaim = streamRun.then((s) => (s.proved ? s.proof.claim : null))
+      const pageProofs = pages
+        ? provePages(port, pages, streamClaim, {
+            concurrency,
+            onLeaf: () => finished(STAGES.proving),
+          })
+        : Promise.reject(new Error(pagesRefusal ?? "the pages were not planned"))
+      const settled = await Promise.allSettled([
+        leavesRun,
+        streamRun,
+        pageProofs.then(proved).catch(refused),
+      ])
+      if (settled[0].status === "rejected") throw settled[0].reason
+      leaves = settled[0].value
+      attachment = {
+        stream: settled[1].status === "fulfilled" ? settled[1].value : refused(settled[1].reason),
+        pages: settled[2].status === "fulfilled" ? settled[2].value : refused(settled[2].reason),
+      }
+    }
+  } else {
+    leaves = await leavesRun
   }
 
   return {
@@ -90,10 +159,11 @@ export async function proveInvoice(
   }
 }
 
-const refused = (error: unknown) => ({
-  proved: false as const,
-  refusal: error instanceof Error ? error.message : String(error),
-})
+const proved = <T>(proof: T) => ({ proved: true as const, proof })
+
+const text = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+const refused = (error: unknown) => ({ proved: false as const, refusal: text(error) })
 
 /** The body as the MIME reader takes it: one char per byte. */
 function latin1(bytes: Uint8Array): string {

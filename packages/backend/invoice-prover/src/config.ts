@@ -59,7 +59,9 @@ export interface InvoiceProverConfig {
   invoiceTimeoutMs: number
   maxQueuedInvoices: number
   invoiceResultTtlMs: number
-  /** bb.js threads for the invoice tree. Undefined takes the port's own ceiling. */
+  /** Worker threads the invoice tree proves across. Absent sizes the pool from the host. */
+  workers?: number | undefined
+  /** bb.js threads per worker. Undefined shares the cores across the pool. */
   threads: number | undefined
   /**
    * Test mode only: a JSON file of published DKIM records that answers key lookups instead of DNS,
@@ -149,6 +151,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): InvoiceProverC
       "INVOICE_PROVER_RESULT_TTL_MS",
       DEFAULT_INVOICE_RESULT_TTL_MS,
     ),
+    workers: env.INVOICE_PROVER_WORKERS?.trim()
+      ? parseIntEnv(env, "INVOICE_PROVER_WORKERS", 0)
+      : undefined,
     threads: env.INVOICE_PROVER_THREADS?.trim()
       ? parseIntEnv(env, "INVOICE_PROVER_THREADS", 0)
       : undefined,

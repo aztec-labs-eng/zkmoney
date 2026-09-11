@@ -7,7 +7,7 @@
  * the body travels base64.
  */
 
-import type { ProverConfig } from "../prover"
+import type { ProverConfig, ProverVia } from "../prover"
 
 export const PROVE_CHANNEL = "invoice-prove"
 
@@ -57,6 +57,8 @@ export type QueueReport =
     }
   | { channel: typeof PROVE_CHANNEL; kind: "done"; id: string; proof: unknown }
   | { channel: typeof PROVE_CHANNEL; kind: "failed"; id: string; error: string }
+  /** The prover it was sent to did not take the job, so the document is proving it here. */
+  | { channel: typeof PROVE_CHANNEL; kind: "rerouted"; id: string; reason: string }
   /** What proving found where it runs, recorded once per document. */
   | { channel: typeof PROVE_CHANNEL; kind: "env"; env: ProbeResult }
 
@@ -85,6 +87,8 @@ export interface QueuedWork {
   bodyHash: string | null
   /** Where to prove. The document has no storage, so the keeper reads the setting and sends it. */
   prover?: ProverConfig
+  /** How that was chosen. A prover the reader chose is held to; one the keeper found is not. */
+  via?: ProverVia
 }
 
 export interface ProveProgress {

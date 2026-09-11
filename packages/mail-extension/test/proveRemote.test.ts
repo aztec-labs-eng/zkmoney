@@ -100,10 +100,12 @@ describe("proving through the service", () => {
     ).catch((e: unknown) => e)
     expect(failure).toBeInstanceOf(ProveFailure)
     expect((failure as ProveFailure).retryable).toBe(false)
-    expect((failure as ProveFailure).reason).toBe("the seam would not join")
+    expect((failure as ProveFailure).reason).toBe(
+      "the prover at prover.test stopped: the seam would not join",
+    )
   })
 
-  it("treats a busy service as a job to run again", async () => {
+  it("treats a busy service as a job to run again, and says so in its words", async () => {
     const service = fakeService([], 429)
     const failure = await proveInvoiceRemotely(
       { baseUrl: "http://prover.test", fetchImpl: service.fetchImpl, pollMs: 1 },
@@ -111,6 +113,42 @@ describe("proving through the service", () => {
     ).catch((e: unknown) => e)
     expect((failure as ProveFailure).retryable).toBe(true)
     expect((failure as ProveFailure).status).toBe(429)
+    expect((failure as ProveFailure).message).toBe(
+      "the prover at prover.test answered 429 prover_busy: the prover is busy",
+    )
+  })
+
+  it.each([
+    [401, { error: "unauthorized", reason: "bad_token" }, false],
+    [
+      503,
+      { error: "the invoice circuits are not on this host", reason: "circuit_unavailable" },
+      true,
+    ],
+    [409, { error: "the request does not match the message", reason: "anchor_mismatch" }, false],
+  ])("names a %s refusal with the prover's status and reason", async (status, body, again) => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
+    const failure = (await proveInvoiceRemotely(
+      { baseUrl: "http://prover.test:8092", fetchImpl, pollMs: 1 },
+      request,
+    ).catch((e: unknown) => e)) as ProveFailure
+    expect(failure.message).toBe(
+      `the prover at prover.test:8092 answered ${status} ${body.reason}: ${body.error}`,
+    )
+    expect(failure.retryable).toBe(again)
+  })
+
+  it("names a prover that did not answer by its host", async () => {
+    const fetchImpl = (async () => {
+      throw new TypeError("Failed to fetch")
+    }) as unknown as typeof fetch
+    const failure = (await proveInvoiceRemotely(
+      { baseUrl: "http://prover.test:8092", fetchImpl, pollMs: 1 },
+      request,
+    ).catch((e: unknown) => e)) as ProveFailure
+    expect(failure.message).toBe("the prover at prover.test:8092 did not answer")
+    expect(failure.retryable).toBe(true)
   })
 })
 
@@ -124,6 +162,10 @@ function installFakeChrome() {
   const read = (keys: string | string[] | null) => {
     const names = keys === null ? [...held.keys()] : Array.isArray(keys) ? keys : [keys]
     return Object.fromEntries(names.filter((n) => held.has(n)).map((n) => [n, held.get(n)]))
+  }
+  // The keeper probes for a prover on wake-up; a unit test has no network to find one on.
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch")
   }
   globalThis.chrome = {
     storage: {
@@ -156,6 +198,13 @@ function installFakeChrome() {
   } as unknown as typeof chrome
   return { held, sent }
 }
+
+const refusing = (status: number, body: unknown) =>
+  (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
+
+const unreachable = (async () => {
+  throw new TypeError("Failed to fetch")
+}) as unknown as typeof fetch
 
 const job = (id: string) => ({
   id,
@@ -254,7 +303,112 @@ describe("the keeper and the document, with the service configured", () => {
       )
       const failed = await readJob("m1")
       expect(failed?.status).toBe("failed")
-      expect(failed?.error).toBe("signing domain is not aligned")
+      expect(failed?.error).toBe("the prover at prover.test stopped: signing domain is not aligned")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("hands a job to the browser when a prover the keeper found does not answer", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
+    try {
+      const expected = proof()
+      await enqueueJob(job("m1"), "AQID", "From: a@b.example")
+      let local = 0
+      await run(
+        {
+          id: "m1",
+          bodyBase64: "AQID",
+          headers: "From: a@b.example",
+          bytes: 3,
+          bodyHash: "bh",
+          prover: { where: "remote", baseUrl: "http://prover.test:8092" },
+          via: "discovered",
+        },
+        {
+          fetchImpl: unreachable,
+          pollMs: 1,
+          proveLocally: async () => {
+            local++
+            return expected
+          },
+        },
+      )
+      expect(local).toBe(1)
+      const done = await readJob("m1")
+      expect(done?.status).toBe("done")
+      expect(done?.where).toBe("local")
+      expect(done?.via).toBe("fallback")
+      expect(done?.fallbackReason).toBe("the prover at prover.test:8092 did not answer")
+      expect(fake.held.get("prove.result.m1")).toEqual({ id: "m1", ...expected })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("hands a job to the browser when a prover the keeper found refuses it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
+    try {
+      await enqueueJob(job("m1"), "AQID", "From: a@b.example")
+      await run(
+        {
+          id: "m1",
+          bodyBase64: "AQID",
+          headers: "",
+          bytes: 3,
+          bodyHash: null,
+          prover: { where: "remote", baseUrl: "http://prover.test:8092" },
+          via: "discovered",
+        },
+        {
+          fetchImpl: refusing(503, {
+            error: "the invoice circuits are not on this host",
+            reason: "circuit_unavailable",
+          }),
+          pollMs: 1,
+          proveLocally: async () => proof(),
+        },
+      )
+      const done = await readJob("m1")
+      expect(done?.status).toBe("done")
+      expect(done?.fallbackReason).toBe(
+        "the prover at prover.test:8092 answered 503 circuit_unavailable: the invoice circuits are not on this host",
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("holds a job to a prover the reader chose, and fails it in the prover's words", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
+    try {
+      await enqueueJob(job("m1"), "AQID", "From: a@b.example")
+      let local = 0
+      await run(
+        {
+          id: "m1",
+          bodyBase64: "AQID",
+          headers: "",
+          bytes: 3,
+          bodyHash: null,
+          prover: { where: "remote", baseUrl: "http://prover.test:8092" },
+          via: "configured",
+        },
+        {
+          fetchImpl: refusing(401, { error: "unauthorized", reason: "bad_token" }),
+          pollMs: 1,
+          proveLocally: async () => {
+            local++
+            return proof()
+          },
+        },
+      )
+      expect(local).toBe(0)
+      const failed = await readJob("m1")
+      expect(failed?.status).toBe("failed")
+      expect(failed?.error).toBe(
+        "the prover at prover.test:8092 answered 401 bad_token: unauthorized",
+      )
     } finally {
       vi.useRealTimers()
     }

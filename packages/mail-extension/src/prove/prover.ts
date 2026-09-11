@@ -11,6 +11,9 @@
  * about the message it sends and the only figures worth recording are ones a proof published.
  */
 
+/** How a job's prover was chosen: set by hand, found by a probe, or the browser because none answered. */
+export type ProverVia = "configured" | "discovered" | "fallback"
+
 export interface ProverConfig {
   /** The privacy decision: `remote` sends the message to `@obsidion/invoice-prover`. */
   where: "remote" | "local"
@@ -40,8 +43,9 @@ export interface ProverTransport {
 }
 
 /**
- * A prove call that produced no proof. `retryable` is the whole point of the type: an unreachable
- * prover is a job to run again, a 409 anchor mismatch is a job to stop running.
+ * A prove call that produced no proof. `reason` names the cause in the prover's own words, with
+ * its status where it answered; `retryable` says whether the same call could go differently: an
+ * unreachable prover is a job to run again, a 409 anchor mismatch is a job to stop running.
  */
 export class ProveFailure extends Error {
   constructor(
@@ -49,7 +53,7 @@ export class ProveFailure extends Error {
     readonly retryable: boolean,
     readonly status: number | null = null,
   ) {
-    super(status === null ? reason : `${reason} (${status})`)
+    super(reason)
     this.name = "ProveFailure"
   }
 }

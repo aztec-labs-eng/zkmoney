@@ -209,11 +209,18 @@ export async function stubGmailSession(
 
 /**
  * Where the queue proves. `PROVER_URL` names a running `@obsidion/invoice-prover` and the run goes
- * there; unset, the run proves in the browser. Written where the keeper reads it, `prover.config`.
+ * there; unset, the run proves in the browser; `auto` writes no setting, so the keeper looks for a
+ * prover itself. Written where the keeper reads it, `prover.config`.
  */
 export const PROVER_URL = process.env.PROVER_URL?.trim() || null
 
-export async function configureProver(ext: { worker: Worker }): Promise<"local" | "remote"> {
+export async function configureProver(ext: {
+  worker: Worker
+}): Promise<"local" | "remote" | "auto"> {
+  if (PROVER_URL === "auto") {
+    await ext.worker.evaluate(() => chrome.storage.local.remove("prover.config"))
+    return "auto"
+  }
   await ext.worker.evaluate(
     (config) => chrome.storage.local.set({ "prover.config": config }),
     PROVER_URL

@@ -10,11 +10,20 @@
  * is killed with whatever it was carrying.
  */
 
-import { isVerifiedSender, split, verifyMessage, type DkimVerification } from "@obsidion/mail-core"
+import {
+  isVerifiedSender,
+  parseCanonicalization,
+  split,
+  verifyMessage,
+  type DkimVerification,
+} from "@obsidion/mail-core"
 
 import { emit, errorText, type SignedBody } from "./messages"
 import { totalOf } from "../invoice/total"
-import { readProverConfig } from "../prove/index"
+import { SERVICE_ORIGIN } from "../pay/service"
+import { discoverProver, type ChosenProver } from "../prove/discover"
+import { DEFAULT_PROVER_ORIGIN, DEFAULT_PROVER_TOKEN, readProverConfig } from "../prove/index"
+import { triageProvability } from "../prove/provability"
 import { ensureProvingDocument } from "../prove/offscreen/client"
 import {
   isProveMessage,
@@ -62,6 +71,29 @@ const MAX_ATTEMPTS = 3
  */
 const AUTO_QUEUE_LIMIT = 3
 
+/** A probe's answer is good for this long. The setting itself is read fresh for every job. */
+const DISCOVERY_TTL_MS = 60_000
+
+let found: { at: number; chosen: ChosenProver } | null = null
+
+/**
+ * The prover the next job goes to: the setting when there is one, else the last probe if it is
+ * recent, else a probe now. Started at wake-up and on every enqueue so the answer is usually
+ * already in hand when the document asks for work.
+ */
+async function chooseProver(): Promise<ChosenProver> {
+  const configured = await readProverConfig()
+  if (configured) return { config: configured, via: "configured" }
+  if (found && Date.now() - found.at < DISCOVERY_TTL_MS) return found.chosen
+  const chosen = await discoverProver({
+    scannerOrigin: SERVICE_ORIGIN,
+    defaultOrigin: DEFAULT_PROVER_ORIGIN,
+    token: DEFAULT_PROVER_TOKEN,
+  })
+  found = { at: Date.now(), chosen }
+  return chosen
+}
+
 /** Start proving a message, or reattach to the run that is already under way. */
 export async function enqueueProof(id: string, again = false): Promise<ProofJob> {
   const existing = await readJob(id)
@@ -108,6 +140,16 @@ export async function queueScannedInvoice(id: string, raw: Uint8Array): Promise<
   const message = split(raw)
   if (!message) return null
   const total = await totalOf(message.headers, verification.signedBody)
+  // The read path is triaged in `verdict.ts`; this path holds the bytes and asks the same question.
+  const winner = verification.signatures.find((s) => s.outcome === verification.outcome)
+  const provability = await triageProvability({
+    aligned: true,
+    headers: message.headers,
+    signedBody: verification.signedBody,
+    canonicalization:
+      parseCanonicalization(winner?.tags?.canonicalization ?? null)?.body ?? "simple",
+  })
+  if (provability.level === "none") return null
   return queueReadInvoice(id, verification, total !== null, message.headers)
 }
 
@@ -180,6 +222,7 @@ export async function provingQueue(): Promise<ProofJob[]> {
  * listeners — so if it went away mid-proof, this is what notices and opens a new one.
  */
 export async function resumeProving(): Promise<void> {
+  void chooseProver().catch(() => undefined)
   const jobs = await readJobs()
   const waiting = jobs.filter(
     (job) =>
@@ -193,6 +236,7 @@ export async function resumeProving(): Promise<void> {
 }
 
 async function wake(): Promise<void> {
+  void chooseProver().catch(() => undefined)
   await chrome.alarms.create(PROVE_ALARM, { periodInMinutes: 1 })
   await ensureProvingDocument()
   // Nobody is listening if the document is still booting; it asks for work when it is.
@@ -215,7 +259,7 @@ export function serveProvingQueue(): void {
   })
 }
 
-const QUEUE_KINDS = new Set(["take", "started", "beat", "done", "failed", "env"])
+const QUEUE_KINDS = new Set(["take", "started", "beat", "done", "failed", "rerouted", "env"])
 
 async function handle(report: QueueReport): Promise<unknown> {
   switch (report.kind) {
@@ -242,6 +286,15 @@ async function handle(report: QueueReport): Promise<unknown> {
         beatAt: Date.now(),
       })
       await dropBody(report.id)
+      return { ok: true }
+    case "rerouted":
+      await patchJob(report.id, {
+        where: "local",
+        via: "fallback",
+        fallbackReason: report.reason,
+        total: 0,
+        beatAt: Date.now(),
+      })
       return { ok: true }
     case "env":
       await writeEnv(report.env as ProbeResult)
@@ -275,9 +328,9 @@ async function takeNext(): Promise<QueuedWork | null> {
       })
       continue
     }
-    // Read per job, not per document: a setting changed while the queue runs takes effect on the
-    // next job rather than the next document.
-    const prover = (await readProverConfig()) ?? { where: "local" as const }
+    // Chosen per job, not per document: a setting changed or a prover started while the queue runs
+    // takes effect on the next job rather than the next document.
+    const { config: prover, via } = await chooseProver()
     await patchJob(job.id, {
       status: "running",
       attempts: job.attempts + 1,
@@ -285,6 +338,8 @@ async function takeNext(): Promise<QueuedWork | null> {
       beatAt: Date.now(),
       error: null,
       where: prover.where,
+      via,
+      fallbackReason: undefined,
     })
     return {
       id: job.id,
@@ -293,6 +348,7 @@ async function takeNext(): Promise<QueuedWork | null> {
       bytes: job.bytes,
       bodyHash: job.bodyHash,
       prover,
+      via,
     }
   }
   return null
