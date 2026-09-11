@@ -15,12 +15,9 @@ are limits on how much crypto can be moved through the system and through a sing
 
 ## Important notes
 
-<!-- TODO, third bullet: link "The terms of use" once the page is published. -->
 - If you lose your passkey, you lose the wallet. No one holds a copy of your passkeys, and there is
   no escrow. No one can restore your account if the passkey is lost.
 - Every deposit, payment, and withdrawal will initially be restricted to be below $2,500.
-- The terms of use do not permit use of zk.money from the United Kingdom and New York State, among
-  other places. See [Limits and availability](/docs/limits).
 
 ## High-level glossary
 
@@ -39,8 +36,8 @@ derives a deposit address for a person that transacts with your tag from outside
 system.
 
 Oxide is a separate protocol from zk.money, and every role in it is permissionless. zk.money runs
-the default enclave and resolver, and anyone, including you, can run their own and point
-the wallet at it.
+the default enclave and resolver, and anyone, including you, can run their own and point the wallet
+at it.
 
 **Aztec Network** is the decentralized and private network on which your notes and zk.money balance
 ultimately live.

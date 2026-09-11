@@ -33,7 +33,7 @@
     "id": "can-zk-money-freeze-my-account",
     "status": "published",
     "question": "Can zk.money freeze my account or block my funds?",
-    "answer": "No. Nobody can spend or take your funds; only you control them. Individual operating roles within zk.money can go down or refuse service, and a portal freeze can stop the Aztec Network, but even then your existing balance can still be withdrawn.\n\nzk.money cannot freeze the portal your funds sit behind. Deploying a portal renounces administrative ownership of the portal, so no one holds the power to freeze it.\n\nNo other Oxide portal exists today, but Oxide is open source, so someone else could run one."
+    "answer": "No. Nobody can spend or take your funds; only you control them. Individual operating roles within zk.money can go down or refuse service, but your existing balance can still be withdrawn.\n\nzk.money cannot freeze the portal your funds sit behind. Deploying a portal renounces administrative ownership of it, so nobody holds an owner's power to freeze it, and a freeze is open to anyone only once the Aztec Network has moved to a new rollup. A freeze stops new deposits; it does not stop funds coming out.\n\nNo other Oxide portal exists today, but Oxide is open source, so someone else could run one."
   },
   {
     "id": "seed-phrase-and-lost-passkey",
@@ -45,7 +45,7 @@
     "id": "receive-from-non-users",
     "status": "published",
     "question": "Can I receive funds from someone who does not use zk.money?",
-    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum deposit address from any wallet or exchange, like a normal transfer. They do not need a zk.money account, and the deposit is swept into your private balance automatically. Each deposit address is single-use, so get a fresh one for every payment. Only transactions originating from, or withdrawing to, Ethereum are public."
+    "answer": "Yes. Anyone can send DAI, USDC or USDT to your Ethereum deposit address from any wallet or exchange, like a normal transfer. They do not need a zk.money account, and the deposit is swept into your private balance automatically. Each deposit address is single-use, so get a fresh one for every payment. Only transactions originating from, or withdrawing to, Ethereum are public.\n\nThere are two ways to skip handing out an address. Send a request link, and whoever opens it pays you from there. Or, in an Ethereum wallet that resolves ENS names, they can type your tag as bob.zk.money and the resolver derives a fresh deposit address behind it, so the payment reaches you privately."
   },
   {
     "id": "what-is-a-payment-link",
@@ -69,6 +69,6 @@
     "id": "fees",
     "status": "published",
     "question": "Does zk.money charge fees?",
-    "answer": "Everyday transactions are sponsored: the network fee is covered for up to 100 free transactions per day, enforced by the contract that pays them, with no account data collected. The free fee cover is subject to change in the future.\n\nThere is a small fee on deposits and withdrawals, deducted from the amount. Claiming a tag is a one-time $10 fee. The sign-up flow has two ways to waive the tag fee: prove that you own a wallet from the prior zk.money system that sunset in 2024, or get three people to claim zk.money tags through your share link. The minimum first deposit of $5 still applies."
+    "answer": "There is a small fee on deposits and withdrawals, deducted from the amount, and it is what pays for everything you do inside zk.money: the portal sends that cut straight to the contract that covers network fees. So everyday transactions are sponsored, with the network fee covered for up to 100 free transactions per day and no account data collected. The free fee cover is subject to change in the future.\n\nClaiming a tag is a one-time $10 fee. The sign-up flow has two ways to waive the tag fee: prove that you own a wallet from the prior zk.money system that sunset in 2024, or get three people to claim zk.money tags through your share link. The minimum first deposit of $5 still applies."
   }
 ]

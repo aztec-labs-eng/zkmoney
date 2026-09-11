@@ -1,18 +1,5 @@
 # Limits and availability
 
-## Where you can use zk.money
-
-The terms of use do not permit use of zk.money from these places.
-
-- Iran
-- North Korea
-- Cuba
-- The Crimea, Donetsk and Luhansk sub-regions of Ukraine
-- The United Kingdom
-- New York State
-
-This is a rule in the terms of use of the zk.money frontend.
-
 ## Which tokens
 
 The portal holds one token: **DAI** on Ethereum.
