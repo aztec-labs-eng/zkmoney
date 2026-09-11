@@ -32,7 +32,7 @@ import {
   type MetadataMigrationRecord,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { PaylinkService } from "@obsidion/sdk"
+import { PaylinkService, type MetadataMigrationService } from "@obsidion/sdk"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ConfirmationSheetDetailRow,
@@ -103,7 +103,7 @@ export function MigrationDetectionMount() {
   const busyLabel = useBusyLabel()
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
-  const [fundingAddress, setFundingAddress] = useState<string>()
+  const [funding, setFunding] = useState<Awaited<ReturnType<MetadataMigrationService["funding"]>>>()
   const migrationRun = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
 
@@ -310,7 +310,7 @@ export function MigrationDetectionMount() {
                 const plan = session.controller.getSnapshot()?.plan
                 if (plan && plan !== shownPlan) {
                   const funding = await session.service.funding(plan)
-                  if (!run.signal.aborted) setFundingAddress(funding.address)
+                  if (!run.signal.aborted) setFunding(funding)
                   shownPlan = plan
                 }
               },
@@ -443,11 +443,21 @@ export function MigrationDetectionMount() {
                 {metadataRecord.error}
               </p>
             )}
-            {fundingAddress && metadataRecord?.phase !== "done" && (
+            {funding && metadataRecord?.phase !== "done" && (
               <p className="ww-migration__note">
-                Your prepared migration address is <code>{fundingAddress}</code>. A funded update
-                deducts its deposit fee and deposits the remainder. The metadata update and deposit
-                are visible together on L1.
+                {funding.external ? "Fund" : "Your source funds will arrive at"} your prepared
+                migration address <code>{funding.address}</code>.
+                {funding.external && (
+                  <>
+                    {" "}
+                    Send at least {formatUnits(funding.minimumAmount, funding.decimals)}{" "}
+                    {funding.symbol} (token <code>{funding.token}</code>) on L1 to cover the fee and
+                    a positive deposit.
+                  </>
+                )}{" "}
+                The settlement fee is {formatUnits(funding.fee, funding.decimals)} {funding.symbol};
+                the remainder is deposited into your wallet. The metadata update and deposit are
+                visible together on L1.
               </p>
             )}
             {migratable && notes.length > 0 && (
