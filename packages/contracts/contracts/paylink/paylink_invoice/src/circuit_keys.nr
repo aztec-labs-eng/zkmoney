@@ -13,8 +13,8 @@ pub global LEAF_B64_VKEY_HASH: Field = 0x23d579f14fc406d15c3b2b6d9b24f0489c5fd42
 /// inflate, archive sha256 f10cf53170aa4df92ccc7642e8b5526d8f22362840f1a67e504e1cd97bea8387
 pub global INFLATE_VKEY_HASH: Field = 0x0ad0e37be8ce4b814e4995bc05cd682d6d8db3d988afcbc491b9e848b6104f72;
 
-/// pageFigures, archive sha256 42cd15a6e29126fd8722b6cbb9167ae92dd8a213cf41bbda75653e30f0cfac10
-pub global PAGE_VKEY_HASH: Field = 0x157ebad77e7b0d6e7895a0080b166dd1f7554414bc24cab634533dee6572667f;
+/// pageFigures, archive sha256 b2732739e34473f9c9138935c4a1dd4faec90a5add572125c9991051e26397f1
+pub global PAGE_VKEY_HASH: Field = 0x2fc1341bd1b38dc8ed1ed6bf3383a36300f243a2b654131bfa2c9ebd3069e64b;
 
 /// pageNode, archive sha256 1b183d91da680f0e0b8ad22ec3f1d34db99640fa157c2b48d1fc3ba7006620af
 pub global PAGE_NODE_VKEY_HASH: Field = 0x1536369dc29baa58bed8bf75772856dfe6a86d14e1c9b6300f01fb204c8d67a6;
