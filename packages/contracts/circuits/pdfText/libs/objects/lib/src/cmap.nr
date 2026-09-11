@@ -13,7 +13,7 @@ use crate::bytes::pack;
 use crate::tokens::{T_ACLOSE, T_AOPEN, T_HEX, T_WORD, Tokens, tokenize, verify};
 
 /// Ranges one CMap may declare: every `bfchar` line, `bfrange` line and array element.
-pub global RANGES_MAX: u32 = 8;
+pub global RANGES_MAX: u32 = 128;
 
 /// The ranges a CMap declares.
 pub struct CMap {

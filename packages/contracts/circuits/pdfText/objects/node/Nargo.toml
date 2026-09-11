@@ -1,0 +1,9 @@
+[package]
+name = "objects_node"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=1.0.0"
+
+[dependencies]
+pdf_objects = { path = "../../libs/objects/lib" }
+invoice_claim = { path = "../../../invoiceTree/libs/claim" }

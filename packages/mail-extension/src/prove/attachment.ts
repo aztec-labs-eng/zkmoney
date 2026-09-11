@@ -1,12 +1,13 @@
 /**
- * The attachment lanes over a signed body's PDF: the content stream proved inflated, and the page
- * leaves proved over its plaintext, each held to the proof before it.
+ * The attachment lanes over a signed body's PDF: the content stream proved inflated, the page leaves
+ * proved over its plaintext, and the objects walk proved over the file, each held to the others.
  *
- * Three seams make the PDF's figures a proven reading of the signed bytes: the base64 leaf publishes
+ * Four seams, `invoice_escrow::attachment::join_attachment`'s: the base64 leaf publishes
  * `decoded_commit` over the window holding the stream, the inflate proof publishes the same value
- * over the compressed bytes it walked and `content_commit` over the plaintext, and the first page's
- * last leaf leaves its content sponge exactly there. The pay page and the e2e harness run these
- * same steps; only the reporting differs.
+ * over the compressed bytes it walked and `content_commit` over the plaintext, the first page's last
+ * leaf leaves its content sponge exactly there, and the objects root publishes the font table every
+ * root read through and the fold over every page. The pay page and the e2e harness run these same
+ * steps; only the reporting differs.
  */
 
 import { expandObjectStreams, parsePdfObjects } from "../invoice/pdfObjects"
@@ -39,7 +40,12 @@ import { CAND_CHAIN_SEED } from "./tree/constants"
 import { locateDecoded, type DecodedWindow } from "./tree/decoded"
 import type { LeafPlan } from "./tree/plan"
 import type { ProvingPort } from "./tree/port"
-import { MAX_PAGE_ROOTS } from "./tree/witness"
+import { type AttachmentProofs, MAX_PAGE_ROOTS } from "./tree/witness"
+import { limiter } from "./limiter"
+import type { ObjectsProof } from "./objects/prove"
+import { pagesFold } from "./objects/state"
+
+export { limiter }
 
 export interface LocatedStream {
   stream: ContentStream
@@ -80,6 +86,8 @@ export interface StreamProof {
   inflatedLen: number
   tokens: number
   claim: InflateClaim
+  /** The proof as the escrow's inflate slot takes it. */
+  lane: { publicInputs: string[]; proofFields: string[] }
   /** Each seam by name, true where it closes. */
   seams: { verifies: boolean; decodedBytes: boolean; window: boolean; closed: boolean }
   ms: number
@@ -136,6 +144,7 @@ export async function proveStream(
       inflatedLen: trace.output.length,
       tokens: trace.tokens.length,
       claim,
+      lane: { publicInputs: proof.publicInputs, proofFields: proof.proofFields },
       seams: {
         verifies: verified,
         decodedBytes: same(claim.compressedCommit, leaf.decodedCommit),
@@ -498,25 +507,6 @@ function claimToFields(c: PageLeafClaim): bigint[] {
     .concat(state(c.stateIn), state(c.stateOut), [c.pageVkHash, c.nodeVkHash, c.senderCommit])
 }
 
-/** At most `width` tasks running; the rest start in the order they were given. */
-export function limiter(width: number): <T>(task: () => Promise<T>) => Promise<T> {
-  let running = 0
-  const waiting: (() => void)[] = []
-  const release = () => {
-    running--
-    waiting.shift()?.()
-  }
-  return async (task) => {
-    if (running >= width) await new Promise<void>((resolve) => waiting.push(resolve))
-    running++
-    try {
-      return await task()
-    } finally {
-      release()
-    }
-  }
-}
-
 function unpackDest(packed: bigint[]): DestState {
   return {
     iban: `0x${packed[0]!.toString(16)}`,
@@ -531,4 +521,41 @@ function unpackDest(packed: bigint[]): DestState {
 export interface AttachmentProof {
   stream: StreamOutcome
   pages: { proved: true; proof: PagesProof } | { proved: false; refusal: string }
+  objects: { proved: true; proof: ObjectsProof } | { proved: false; refusal: string }
+}
+
+/**
+ * `join_attachment`'s two objects seams, off the proofs' public inputs: every root read through the
+ * objects root's font table, and its page fold is every page the roots close, in order.
+ */
+export function objectsSeams(objects: ObjectsProof, pages: PagesProof): string[] {
+  const open: string[] = []
+  const fonts = BigInt(objects.fontsCommit)
+  if (pages.roots.some((root) => root.claim.fontsCommit !== fonts)) {
+    open.push("a page root read through another font table")
+  }
+  const closed = pages.roots.filter((root) => root.claim.last)
+  const fold = pagesFold(
+    closed.map((root) => root.claim.contentStateOut),
+    closed.map((root) => root.claim.fontsCommit),
+  )
+  if (fold !== BigInt(objects.pagesCommit)) open.push("the page set is not the file's")
+  return open
+}
+
+/** What the escrow's attachment slots take, once all three lanes proved and every seam closed. */
+export function attachmentProofs(attachment: AttachmentProof): AttachmentProofs | null {
+  const { stream, pages, objects } = attachment
+  if (!stream.proved || !pages.proved || !objects.proved) return null
+  if (streamOpen(stream.proof).length > 0 || pages.proof.open.length > 0) return null
+  if (objects.proof.open.length > 0 || objectsSeams(objects.proof, pages.proof).length > 0) return null
+  return {
+    inflate: stream.proof.lane,
+    roots: pages.proof.roots.map((root) => ({
+      publicInputs: root.publicInputs,
+      proofFields: root.proofFields,
+      isNode: root.isNode,
+    })),
+    objects: { publicInputs: objects.proof.publicInputs, proofFields: objects.proof.proofFields },
+  }
 }

@@ -1,0 +1,611 @@
+//! The walk as five steps, each reading only the blocks it opens.
+//!
+//! `file` hashes every byte into the block tree and absorbs it into the sponge the body's decoded
+//! bytes are held to. `open` follows the last `startxref` to the catalog, inflates the object stream
+//! when the file has one, and fixes the glyph table. `visit` pops one page-tree node and pushes its
+//! kids, or records its page, checks the page's content stream is one Flate stream the file frames,
+//! and pushes what the page draws through. `draws` reads those objects, one `/XObject` entry or
+//! annotation at a time. `font` justifies one table slot against its font's dictionary, `/Encoding`
+//! and `/ToUnicode`. Every position is a hint checked against the bytes, as in `document.nr`;
+//! `fold.nr` says how the steps chain.
+
+use crate::blocks::{covers, file_root, open as region, Region};
+use crate::bytes::{DIGIT, pack, SPACE};
+use crate::cmap;
+use crate::dict::{
+    self, ANNOTS_MAX, Dict, F_ENC, F_TOP, K_ANNOTS, K_AP, K_CONTENTS, K_DESCENDANT_FONTS,
+    K_ENCODING, K_FILTER, K_FIRST, K_FONT, K_KIDS, K_LENGTH, K_N, K_OTHER, K_PAGES, K_PATTERN,
+    K_RESOURCES, K_ROOT, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_XOBJECT, V_ARR, V_DICT, V_NAME, V_NONE,
+    V_NUM, V_REF, XOBJMAP_MAX,
+};
+use crate::fold::{
+    DRAW_ANNOT, DRAW_XOBJECT, empty, FONTS_MAX, merge_fonts, PENDING_MAX, push_draw, State,
+};
+use crate::header::{endstream_at, keyword_at, number_at, object_at, stream_data_at};
+use crate::plan::Loc;
+use crate::source::Source;
+use crate::table::{FontRows, hints, justify};
+use inflate::InflateWitness;
+use invoice_commit::{file_absorb, file_flush, FILE_SEED, NO_CARRY};
+use pdf_text::font::{assert_sorted, FontTable, MAX_FONTS, table_commit};
+use pdf_text::stream::window_commit;
+use poseidon::poseidon2::Poseidon2;
+
+// ------------------------------------------------------------------------ bounds
+
+/// Bytes `open` hashes: 640 blocks.
+pub global FILE_MAX: u32 = 163840;
+
+/// Object-stream inflate bounds, and the `num offset` header bytes a member pair is aligned in.
+pub global STM_C: u32 = 2048;
+pub global STM_P: u32 = 4096;
+pub global STM_T: u32 = 1024;
+pub global STM_B: u32 = 1;
+pub global STM_HEADER_MAX: u32 = 128;
+
+/// `/ToUnicode` inflate bounds, and the tokens of the CMap it inflates to.
+pub global CMAP_C: u32 = 1024;
+pub global CMAP_P: u32 = 1536;
+pub global CMAP_T: u32 = 512;
+pub global CMAP_B: u32 = 1;
+pub global CMAP_TOKENS: u32 = 384;
+
+/// Dictionary windows and their token bounds.
+pub global TRAILER_W: u32 = 256;
+pub global TRAILER_T: u32 = 64;
+pub global CATALOG_W: u32 = 256;
+pub global CATALOG_T: u32 = 48;
+pub global NODE_W: u32 = 512;
+pub global NODE_T: u32 = 128;
+pub global FONT_W: u32 = 256;
+pub global FONT_T: u32 = 64;
+pub global ENC_W: u32 = 128;
+pub global ENC_T: u32 = 32;
+pub global STREAM_W: u32 = 64;
+pub global STREAM_T: u32 = 16;
+pub global STM_DICT_W: u32 = 128;
+pub global STM_DICT_T: u32 = 32;
+
+/// Page-tree nodes one `visit` leaf reads.
+pub global VISITS: u32 = 4;
+/// Objects one `draws` leaf reads: an `/XObject` entry or an annotation each.
+pub global DRAWS: u32 = 4;
+pub global DRAW_W: u32 = 256;
+pub global DRAW_T: u32 = 64;
+
+global STM_TAG: Field = 0x73746d; // "stm"
+
+global N_CATALOG: Field = comptime { pack("Catalog") };
+global N_PAGES: Field = comptime { pack("Pages") };
+global N_PAGE: Field = comptime { pack("Page") };
+global N_FONT: Field = comptime { pack("Font") };
+global N_XREF: Field = comptime { pack("XRef") };
+global N_OBJSTM: Field = comptime { pack("ObjStm") };
+global N_FLATE: Field = comptime { pack("FlateDecode") };
+global N_TYPE0: Field = comptime { pack("Type0") };
+global N_TYPE1: Field = comptime { pack("Type1") };
+global N_TYPE3: Field = comptime { pack("Type3") };
+global N_TRUETYPE: Field = comptime { pack("TrueType") };
+global N_MMTYPE1: Field = comptime { pack("MMType1") };
+global N_FORM: Field = comptime { pack("Form") };
+
+// ------------------------------------------------------------------------ reading objects
+
+/// The object stream's inflated bytes, as a leaf reading a member holds them.
+pub struct Stm {
+    pub src: Source<STM_P>,
+    pub first: u32,
+    pub used: bool,
+}
+
+/// `p` held to the object stream `open` committed, or an empty source when the file has none.
+pub fn stm_of(s: State, p: [u8; STM_P]) -> Stm {
+    let used = s.stm_commit != 0;
+    assert(!used | (window_commit(STM_TAG, p, s.stm_len) == s.stm_commit), "object stream bytes are not the state's");
+    Stm { src: Source::new(p, if used { s.stm_len } else { 0 }), first: s.stm_first, used }
+}
+
+/// Whether `at` starts a `num offset` pair in the object stream's header: before `First`, on a
+/// token start, an even number of tokens in.
+fn pair_aligned(stm: Source<STM_P>, first: u32, at: u32) -> bool {
+    let mut tokens_before: u32 = 0;
+    let mut prev_digit = false;
+    let mut starts_token = false;
+    for i in 0..STM_HEADER_MAX {
+        let d = DIGIT[stm.at(i) as u32];
+        let start = d & !prev_digit & (i < first);
+        if i < at {
+            tokens_before += start as u32;
+        }
+        if i == at {
+            starts_token = start;
+        }
+        prev_digit = d;
+    }
+    starts_token & (at < first) & (tokens_before % 2 == 0)
+}
+
+/// `W` bytes of object `num`'s body at `loc`: after its header in the file region (offset zero at
+/// file offset `base`), or at `First + offset` in the object stream.
+fn body_window<let N: u32, let W: u32>(file: Source<N>, base: u32, stm: Stm, loc: Loc, num: u32, live: bool) -> [u8; W] {
+    let in_stm = loc.in_objstm;
+    let file_live = live & !in_stm;
+    assert(!file_live | (loc.at >= base), "object header is before its region");
+    let rel = if loc.at >= base { loc.at - base } else { 0 };
+    assert(!file_live | (rel > 0) | (base == 0), "region does not hold the byte before the header");
+    let body_rel = object_at(file, rel, num, file_live);
+    covers(file, body_rel, W, file_live);
+
+    let stm_live = live & in_stm;
+    assert(!stm_live | stm.used, "object stream member without an object stream");
+    assert(!stm_live | pair_aligned(stm.src, stm.first, loc.at), "object stream pair is not aligned");
+    let (n, after) = number_at::<STM_P, 8>(stm.src, loc.at, stm_live);
+    assert(!stm_live | (n == num), "object stream pair names another object");
+    assert(!stm_live | SPACE[stm.src.at(after) as u32], "object stream pair is not two numbers");
+    let (off, _) = number_at::<STM_P, 8>(stm.src, after + 1, stm_live);
+    let body = if in_stm { stm.first + off } else { body_rel };
+
+    let mut win: [u8; W] = [0; W];
+    for i in 0..W {
+        win[i] = if in_stm { stm.src.at(body + i) } else { file.at(body + i) };
+    }
+    win
+}
+
+/// Object `num` at `loc`, read as a dictionary.
+fn dict_at<let N: u32, let W: u32, let T: u32>(
+    file: Source<N>,
+    base: u32,
+    stm: Stm,
+    loc: Loc,
+    num: u32,
+    focus0: u8,
+    arr_key: u32,
+    live: bool,
+) -> Dict {
+    let win: [u8; W] = body_window(file, base, stm, loc, num, live);
+    let (d, _) = dict::scan::<W, T>(win, focus0, arr_key, live);
+    d
+}
+
+unconstrained fn skip_space<let N: u32>(src: Source<N>, at: u32) -> u32 {
+    let mut i = at;
+    for _ in 0..2 {
+        if SPACE[src.at(i) as u32] & (src.at(i) != 0) {
+            i += 1;
+        }
+    }
+    i
+}
+
+/// White space before `stream`, and its end of line.
+unconstrained fn framing<let N: u32>(src: Source<N>, end: u32) -> (u32, u32) {
+    let ws = skip_space(src, end) - end;
+    let e = end + ws + 6;
+    let eol = if (src.at(e) == 13) & (src.at(e + 1) == 10) { 2 } else { 1 };
+    (ws, eol)
+}
+
+/// A Flate stream object's dictionary and where its data starts in the region, with its length.
+/// Streams are never object-stream members.
+fn stream_head<let N: u32, let W: u32, let T: u32>(src: Source<N>, base: u32, at: u32, num: u32, live: bool) -> (Dict, u32, u32) {
+    assert(!live | (at >= base), "stream header is before its region");
+    let rel = if at >= base { at - base } else { 0 };
+    assert(!live | (rel > 0) | (base == 0), "region does not hold the byte before the header");
+    let body = object_at(src, rel, num, live);
+    covers(src, body, W, live);
+    let win: [u8; W] = src.window(body);
+    let (d, end) = dict::scan::<W, T>(win, F_TOP, K_OTHER, live);
+    assert(!live | (d.kind[K_LENGTH] == V_NUM), "stream length is not a direct number");
+    assert(!live | ((d.kind[K_FILTER] == V_NAME) & (d.name[K_FILTER] == N_FLATE)), "stream is not FlateDecode");
+    // Safety: both hints are checked byte for byte by `stream_data_at`.
+    let (ws, eol) = unsafe { framing(src, body + end) };
+    covers(src, body + end, 12, live);
+    let data = stream_data_at(src, body + end, ws, eol, live);
+    (d, data, d.num[K_LENGTH])
+}
+
+/// `endstream` after the data ending at file offset `data_end`, in a region at `base`.
+fn stream_end<let N: u32>(src: Source<N>, base: u32, data_end: u32, live: bool) {
+    assert(!live | (data_end >= base), "stream end is before its region");
+    let rel = if data_end >= base { data_end - base } else { 0 };
+    // Safety: `endstream_at` checks every byte the pad skips.
+    let pad = unsafe { skip_space(src, rel) } - rel;
+    covers(src, rel, 12, live);
+    endstream_at(src, rel, pad, live);
+}
+
+/// Bind an inflate witness's compressed bytes to the region at `data`, and check it.
+fn inflate_at<let N: u32, let C: u32, let P: u32, let T: u32, let B: u32>(
+    src: Source<N>,
+    data: u32,
+    len: u32,
+    w: InflateWitness<C, P, T, B>,
+    live: bool,
+) {
+    assert(!live | (len <= C), "stream longer than the inflate bound");
+    assert(!live | (len >= 6), "stream shorter than a zlib wrapper");
+    covers(src, data, len, live);
+    let mut same = true;
+    for i in 0..C {
+        same = same & ((i >= len) | (w.c[i] == src.at(data + i)));
+    }
+    assert(!live | same, "inflate witness is not the stream's bytes");
+    assert(!live | (w.start_bit == 16), "stream is not zlib-wrapped");
+    assert(!live | (w.end_byte + 4 == len), "inflate witness does not end at the adler32");
+    if live {
+        inflate::verify(w);
+    }
+}
+
+// ------------------------------------------------------------------------ file
+
+/// The file, absorbed as the body's base64 leaves absorb what they decode: `invoice_commit`'s
+/// carried chain, so the two states are equal exactly when the walk read the bytes the body decoded.
+pub fn sponge<let F: u32>(file: [u8; F], len: u32) -> Field {
+    let mut fields: [Field; F] = [0; F];
+    for i in 0..F {
+        fields[i] = file[i] as Field;
+    }
+    let (state, carry) = file_absorb(FILE_SEED, NO_CARRY, fields, len);
+    file_flush(state, carry)
+}
+
+/// The walk's first state: the file's blocks, and the file itself.
+pub fn file<let F: u32>(bytes: [u8; F], len: u32) -> State {
+    assert((len != 0) & (len <= F), "file length is outside its bound");
+    let mut s = empty();
+    s.file_root = file_root(bytes);
+    s.file_len = len;
+    s.file_sponge = sponge(bytes, len);
+    s
+}
+
+// ------------------------------------------------------------------------ open
+
+/// Where `open` reads. Positions are file offsets of a keyword or an object header, or an offset
+/// into the object stream's `num offset` header.
+pub struct OpenAt {
+    /// `%PDF-`. A file mailed behind a prefix counts its offsets from here.
+    pub base: u32,
+    pub startxref_at: u32,
+    pub xref_is_stream: bool,
+    pub xref_obj: u32,
+    pub trailer_at: u32,
+    pub catalog: Loc,
+    pub stm_used: bool,
+    pub stm_at: u32,
+    pub stm_num: u32,
+}
+
+pub struct OpenRegions {
+    pub head: Region<2>,
+    pub tail: Region<2>,
+    pub xref: Region<3>,
+    pub trailer: Region<3>,
+    pub catalog: Region<3>,
+    pub stm: Region<10>,
+}
+
+/// The trailer, the catalog and the glyph table, onto the state `file` left: the page tree's root
+/// pending, and every font step's table fixed.
+pub fn open(
+    state: State,
+    at: OpenAt,
+    r: OpenRegions,
+    stm_w: InflateWitness<STM_C, STM_P, STM_T, STM_B>,
+    table: FontTable,
+) -> State {
+    let mut s = state;
+    assert(s.file_len != 0, "the file is not open");
+    assert(s.sp == 0, "the walk has already opened");
+    assert(s.fonts_commit == 0, "the walk has already opened");
+    let root = s.file_root;
+    let file_len = s.file_len;
+
+    // `%PDF-` at the base.
+    let (head, hb) = region::<2, 512>(r.head, root, file_len, true);
+    assert(at.base >= hb, "base is before its region");
+    covers(head, at.base - hb, 5, true);
+    let magic: [u8; 5] = head.window(at.base - hb);
+    assert(magic == [37, 80, 68, 70, 45], "no %PDF- at the base offset");
+
+    // The last `startxref`: its number, `%%EOF`, and the file's end.
+    let (tail, tb) = region::<2, 512>(r.tail, root, file_len, true);
+    assert(at.startxref_at >= tb, "startxref is before its region");
+    let sx = at.startxref_at - tb;
+    keyword_at(tail, sx, "startxref", true);
+    // One end-of-line byte or two: a digit is not white space, so the byte after the first says.
+    let crlf = SPACE[tail.at(sx + 10) as u32] & (tail.at(sx + 10) != 0);
+    let (xref_off, after) = number_at::<512, 10>(tail, sx + 10 + crlf as u32, true);
+    let t: [u8; 12] = tail.window(after);
+    let mut i: u32 = 0;
+    for _ in 0..2 {
+        i += (SPACE[t[i] as u32] & (t[i] != 0)) as u32;
+    }
+    let eof = (t[i] == 37) & (t[i + 1] == 37) & (t[i + 2] == 69) & (t[i + 3] == 79) & (t[i + 4] == 70);
+    assert(eof, "startxref is not followed by %%EOF");
+    let mut e = i + 5;
+    for _ in 0..2 {
+        e += (SPACE[t[e] as u32] & (t[e] != 0)) as u32;
+    }
+    assert(after + e <= 512, "file end runs past its region");
+    assert(tb + after + e == file_len, "startxref is not the file's last");
+    let xref_at = at.base + xref_off;
+
+    // The trailer: after a classic table's `trailer`, or the XRef stream's own dictionary.
+    let is_stm = at.xref_is_stream;
+    let (xr, xb) = region::<3, 768>(r.xref, root, file_len, true);
+    assert(xref_at >= xb, "cross-reference is before its region");
+    let xrel = xref_at - xb;
+    keyword_at(xr, xrel, "xref", !is_stm);
+    let (tr, trb) = region::<3, 768>(r.trailer, root, file_len, !is_stm);
+    assert(is_stm | (at.trailer_at > xref_at), "trailer precedes its cross-reference table");
+    assert(is_stm | (at.trailer_at >= trb), "trailer is before its region");
+    let trel = if at.trailer_at >= trb { at.trailer_at - trb } else { 0 };
+    keyword_at(tr, trel, "trailer", !is_stm);
+    covers(tr, trel + 7, TRAILER_W, !is_stm);
+    assert(!is_stm | (xrel > 0) | (xb == 0), "region does not hold the byte before the header");
+    let xbody = object_at(xr, xrel, at.xref_obj, is_stm);
+    covers(xr, xbody, TRAILER_W, is_stm);
+    let mut win: [u8; TRAILER_W] = [0; TRAILER_W];
+    for k in 0..TRAILER_W {
+        win[k] = if is_stm { xr.at(xbody + k) } else { tr.at(trel + 7 + k) };
+    }
+    let (trailer, _) = dict::scan::<TRAILER_W, TRAILER_T>(win, F_TOP, K_OTHER, true);
+    assert(!is_stm | ((trailer.kind[K_TYPE] == V_NAME) & (trailer.name[K_TYPE] == N_XREF)), "startxref names no XRef stream");
+    assert(trailer.kind[K_ROOT] == V_REF, "trailer names no root");
+
+    // The object stream the catalog, the page tree or the fonts may sit in.
+    let used = at.stm_used;
+    let (sr, sb) = region::<10, 2560>(r.stm, root, file_len, used);
+    let (sd, data, len) = stream_head::<2560, STM_DICT_W, STM_DICT_T>(sr, sb, at.stm_at, at.stm_num, used);
+    assert(!used | ((sd.kind[K_TYPE] == V_NAME) & (sd.name[K_TYPE] == N_OBJSTM)), "object stream is not one");
+    assert(!used | ((sd.kind[K_FIRST] == V_NUM) & (sd.kind[K_N] == V_NUM)), "object stream header");
+    stream_end(sr, sb, sb + data + len, used);
+    inflate_at(sr, data, len, stm_w, used);
+    let first = sd.num[K_FIRST];
+    assert(!used | (first <= STM_HEADER_MAX), "object stream header is longer than the reader aligns");
+    if used {
+        s.stm_commit = window_commit(STM_TAG, stm_w.p, stm_w.p_len);
+        s.stm_len = stm_w.p_len;
+        s.stm_first = first;
+    }
+    let stm = Stm { src: Source::new(stm_w.p, s.stm_len), first: s.stm_first, used };
+
+    // The catalog, and the page tree's root as the first node pending.
+    let (cr, cb) = region::<3, 768>(r.catalog, root, file_len, !at.catalog.in_objstm);
+    let catalog = dict_at::<768, CATALOG_W, CATALOG_T>(cr, cb, stm, at.catalog, trailer.num[K_ROOT], F_TOP, K_OTHER, true);
+    assert((catalog.kind[K_TYPE] == V_NAME) & (catalog.name[K_TYPE] == N_CATALOG), "root is not the catalog");
+    assert(catalog.kind[K_PAGES] == V_REF, "catalog names no page tree");
+    s.pending[0] = catalog.num[K_PAGES];
+    s.sp = 1;
+
+    assert_sorted(table);
+    s.fonts_commit = table_commit(table);
+    s.table_fonts = table.font_count;
+    s.table_rows = table.row_count;
+    s
+}
+
+// ------------------------------------------------------------------------ visit
+
+/// One node to visit, or an idle slot.
+pub struct VisitAt {
+    pub live: bool,
+    pub node: Loc,
+    /// The page's content stream's header offset, when the node is a page.
+    pub stream_at: u32,
+    /// The page proofs' final content state, when the node is a page: what `pages_fold` absorbs.
+    pub content_commit: Field,
+}
+
+pub struct VisitRegions {
+    pub node: Region<4>,
+    /// The content stream's header and dictionary, and the bytes after its data.
+    pub head: Region<2>,
+    pub tail: Region<2>,
+}
+
+/// Pop the node on top of the stack and read it: push its kids, or record its page.
+pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
+    let on = at.live;
+    assert(!on | (s.sp > 0), "no node pending");
+    let top = if s.sp > 0 { s.sp - 1 } else { 0 };
+    let num = s.pending[top];
+    let inherited = s.pending_res[top];
+    // Cleared, so a state commits to its stack and not to what was once on it.
+    if on {
+        s.sp = top;
+        s.pending[top] = 0;
+        s.pending_res[top] = false;
+    }
+
+    let (nr, nb) = region::<4, 1024>(r.node, s.file_root, s.file_len, on & !at.node.in_objstm);
+    let d = dict_at::<1024, NODE_W, NODE_T>(nr, nb, stm, at.node, num, F_TOP, K_KIDS, on);
+    let inner = d.kind[K_KIDS] == V_ARR;
+    let res = d.kind[K_RESOURCES];
+    let own_res = res != V_NONE;
+    assert(!on | (res == V_NONE) | (res == V_DICT), "resources through a reference are not read");
+    assert(!on | !own_res | (d.kind[K_FONT] != V_REF), "font map through a reference is not read");
+
+    // What a page draws has to be in the content stream the page lane reads. A tiling pattern's own
+    // content stream draws text through an operator set nothing reads, and distinguishing it from a
+    // shading pattern costs a read per entry that the corpus never needs, so any pattern is refused.
+    // An `/XObject` entry and an annotation are pushed instead: a `draws` step reads each and
+    // refuses the ones that paint, so an image and a bare annotation cost nothing.
+    assert(!on | (d.kind[K_PATTERN] == V_NONE), "resources name a pattern, which no lane reads");
+    assert(!on | (d.kind[K_XOBJECT] != V_REF), "resources name an XObject map through a reference");
+    assert(!on | (d.kind[K_ANNOTS] != V_REF), "the node names its annotations through a reference");
+    for i in 0..XOBJMAP_MAX {
+        let push = on & (i < d.xobj_count);
+        if push {
+            s.draws_acc = push_draw(s.draws_acc, d.xobj_obj[i], DRAW_XOBJECT);
+            s.draws_count += 1;
+        }
+    }
+    for i in 0..ANNOTS_MAX {
+        let push = on & (i < d.annot_count);
+        if push {
+            s.draws_acc = push_draw(s.draws_acc, d.annot_obj[i], DRAW_ANNOT);
+            s.draws_count += 1;
+        }
+    }
+    s = merge_fonts(s, d.font_name, d.font_obj, d.font_count, on & own_res);
+
+    // An inner node: its kids, last first, so the first kid is the next node.
+    let push = on & inner;
+    assert(!push | ((d.kind[K_TYPE] == V_NAME) & (d.name[K_TYPE] == N_PAGES)), "inner node is not /Pages");
+    for j in 0..dict::ARR_MAX {
+        let k = dict::ARR_MAX - 1 - j;
+        let kid = push & (k < d.arr_len);
+        assert(!kid | (d.arr_kind[k] == V_REF), "kid is not a reference");
+        assert(!kid | (s.sp < PENDING_MAX), "more pending nodes than the walk carries");
+        let slot = if s.sp < PENDING_MAX { s.sp } else { 0 };
+        if kid {
+            s.pending[slot] = d.arr_val[k] as u32;
+            s.pending_res[slot] = own_res | inherited;
+            s.sp += 1;
+        }
+    }
+
+    // A page: one Flate content stream, folded in with the table.
+    let page = on & !inner;
+    let typed = (d.kind[K_TYPE] == V_NAME) & (d.name[K_TYPE] == N_PAGE);
+    assert(!page | (d.kind[K_KIDS] == V_NONE), "page has /Kids that are not an array");
+    assert(!page | typed | (d.kind[K_CONTENTS] != V_NONE), "leaf is neither a page nor drawn");
+    assert(!page | own_res | inherited, "page has no resources to name fonts from");
+    assert(!page | (d.kind[K_CONTENTS] == V_REF), "page content is not one stream");
+    let (hr, hb) = region::<2, 512>(r.head, s.file_root, s.file_len, page);
+    let (_, data, len) = stream_head::<512, STREAM_W, STREAM_T>(hr, hb, at.stream_at, d.num[K_CONTENTS], page);
+    let (tr, tb) = region::<2, 512>(r.tail, s.file_root, s.file_len, page);
+    stream_end(tr, tb, hb + data + len, page);
+    if page {
+        s.pages_acc = Poseidon2::hash([s.pages_acc, at.content_commit, s.fonts_commit], 3);
+        s.page_count += 1;
+    }
+    s
+}
+
+// ------------------------------------------------------------------------ draws
+
+/// One object a page draws through, as the state stacked it.
+pub struct DrawAt {
+    pub live: bool,
+    pub num: u32,
+    /// `fold::DRAW_XOBJECT` or `fold::DRAW_ANNOT`.
+    pub kind: u32,
+    pub at: Loc,
+}
+
+pub struct DrawRegions {
+    pub object: Region<3>,
+}
+
+/// Read the objects on top of the state's draw stack and refuse the ones that paint: a form
+/// XObject's content stream and an annotation's appearance stream both carry text the page lane
+/// never sees. An image XObject and an annotation with no `/AP` draw nothing it misses.
+///
+/// `prev` is the stack under the entries this step reads; rebuilding the pushes from it is what
+/// makes a step unwind only entries a `visit` really made.
+pub fn draws(mut s: State, stm: Stm, prev: Field, at: [DrawAt; DRAWS], r: [DrawRegions; DRAWS]) -> State {
+    let mut acc = prev;
+    let mut count: u32 = 0;
+    for i in 0..DRAWS {
+        let on = at[i].live;
+        let (fr, fb) = region::<3, 768>(r[i].object, s.file_root, s.file_len, on & !at[i].at.in_objstm);
+        let d = dict_at::<768, DRAW_W, DRAW_T>(fr, fb, stm, at[i].at, at[i].num, F_TOP, K_OTHER, on);
+        let xobject = at[i].kind == DRAW_XOBJECT;
+        assert(!on | xobject | (at[i].kind == DRAW_ANNOT), "a draw entry is neither an XObject nor an annotation");
+        assert(
+            !on | !xobject | ((d.kind[K_SUBTYPE] == V_NAME) & (d.name[K_SUBTYPE] != N_FORM)),
+            "a page draws a form XObject, whose text no lane reads",
+        );
+        assert(
+            !on | xobject | (d.kind[K_AP] == V_NONE),
+            "a page carries an annotation that paints, whose text no lane reads",
+        );
+        if on {
+            acc = push_draw(acc, at[i].num, at[i].kind);
+            count += 1;
+        }
+    }
+    assert(acc == s.draws_acc, "the entries read are not the ones the walk stacked");
+    assert(count <= s.draws_count, "more entries read than the walk stacked");
+    s.draws_acc = prev;
+    s.draws_count -= count;
+    s
+}
+
+// ------------------------------------------------------------------------ font
+
+pub struct FontAt {
+    /// Where the table slot's name sits in the state's font list.
+    pub listed: u32,
+    pub font: Loc,
+    /// The `/Encoding` object, when the font names one by reference.
+    pub enc: Loc,
+    /// The `/ToUnicode` stream's header offset, when the font has one.
+    pub cmap_at: u32,
+}
+
+pub struct FontRegions {
+    pub font: Region<3>,
+    pub enc: Region<2>,
+    pub cmap: Region<6>,
+}
+
+/// Justify the next table slot: its rows are exactly what its font's CMap and `/Differences` say.
+pub fn font(
+    mut s: State,
+    stm: Stm,
+    table: FontTable,
+    at: FontAt,
+    r: FontRegions,
+    cmap_w: InflateWitness<CMAP_C, CMAP_P, CMAP_T, CMAP_B>,
+) -> State {
+    assert(s.sp == 0, "a font before the page tree is walked");
+    let slot = s.fonts_done;
+    assert(slot < s.table_fonts, "every table slot is justified");
+    assert(table_commit(table) == s.fonts_commit, "table is not the state's");
+    let fi = if slot < MAX_FONTS { slot } else { 0 };
+    let def = table.fonts[fi];
+    assert(at.listed < s.font_count, "table slot names a font the pages do not");
+    let li = if at.listed < FONTS_MAX { at.listed } else { 0 };
+    assert(s.font_name[li] == def.name, "table slot names a font the pages do not");
+    let num = s.font_num[li];
+
+    let (fr, fb) = region::<3, 768>(r.font, s.file_root, s.file_len, !at.font.in_objstm);
+    let d = dict_at::<768, FONT_W, FONT_T>(fr, fb, stm, at.font, num, F_TOP, K_DESCENDANT_FONTS, true);
+    assert((d.kind[K_TYPE] == V_NAME) & (d.name[K_TYPE] == N_FONT), "font object is not a font");
+    let subtype = d.name[K_SUBTYPE];
+    let composite = subtype == N_TYPE0;
+    let simple = (subtype == N_TYPE1) | (subtype == N_TRUETYPE) | (subtype == N_TYPE3) | (subtype == N_MMTYPE1);
+    assert((d.kind[K_SUBTYPE] == V_NAME) & (composite | simple), "font subtype is not one this reads");
+    assert(def.width == (if composite { 2 } else { 1 }), "table font width is not the subtype's");
+    assert(!composite | (d.kind[K_ENCODING] == V_NAME), "composite font encoding is not a name");
+
+    // `/Differences`: inline in the font, or in an encoding object.
+    let enc_ref = d.kind[K_ENCODING] == V_REF;
+    let (er, eb) = region::<2, 512>(r.enc, s.file_root, s.file_len, enc_ref & !at.enc.in_objstm);
+    let enc = dict_at::<512, ENC_W, ENC_T>(er, eb, stm, at.enc, d.num[K_ENCODING], F_ENC, K_OTHER, enc_ref);
+    let diffs = if enc_ref { enc } else { d };
+
+    // `/ToUnicode`: a Flate stream inflated by the witness, then read as a CMap.
+    let has_cmap = d.kind[K_TO_UNICODE] == V_REF;
+    assert(has_cmap | (d.kind[K_TO_UNICODE] == V_NONE), "ToUnicode is not a reference");
+    let (cr, cb) = region::<6, 1536>(r.cmap, s.file_root, s.file_len, has_cmap);
+    let (_, data, len) = stream_head::<1536, STREAM_W, STREAM_T>(cr, cb, at.cmap_at, d.num[K_TO_UNICODE], has_cmap);
+    stream_end(cr, cb, cb + data + len, has_cmap);
+    inflate_at(cr, data, len, cmap_w, has_cmap);
+    let cm = cmap::scan::<CMAP_P, CMAP_TOKENS>(cmap_w.p, if has_cmap { cmap_w.p_len } else { 0 }, has_cmap);
+    let ranges = if has_cmap { cm } else { cmap::empty() };
+
+    // Safety: `justify` checks every citation the hint makes.
+    let h: FontRows = unsafe { hints(table, fi, ranges, diffs) };
+    assert(h.row_start == s.rows_end, "font rows do not follow the previous slot's");
+    justify(table, fi, ranges, diffs, h, true);
+    s.rows_end = h.row_end;
+    s.fonts_done += 1;
+    s
+}

@@ -111,13 +111,10 @@ function pdf({ pages, differences, padding = 8000 }: PdfOptions): Uint8Array {
     padding > 0
       ? `99 0 obj << /Length ${padding} >> stream\n${"x".repeat(padding)}\nendstream endobj\n`
       : ""
-  return new Uint8Array(
-    Buffer.concat([
-      Buffer.from("%PDF-1.4\n", "latin1"),
-      ...chunks,
-      Buffer.from(`${pad}trailer << /Root 1 0 R >>\n%%EOF\n`, "latin1"),
-    ]),
-  )
+  const body = Buffer.concat([Buffer.from("%PDF-1.4\n", "latin1"), ...chunks, Buffer.from(pad, "latin1")])
+  // The objects walk starts at `startxref`, so the fixture is a whole file: its rows are not read.
+  const tail = `xref\n0 1\n0000000000 65535 f \ntrailer << /Size 100 /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`
+  return new Uint8Array(Buffer.concat([body, Buffer.from(tail, "latin1")]))
 }
 
 /** One run per glyph, each positioned by its own advance, so the pen reads a word and the scanner does not. */
@@ -315,6 +312,7 @@ describe("partial: the leaves prove the body, the reading stays a reading", () =
     const out = await triage(MIXED_HEADERS, mixed("Your invoice is attached.", pdf({ pages })))
     expect(out.level).toBe("partial")
     expect(out.reasons).toEqual([
+      `the objects proof cannot walk the PDF: node 2 has ${MAX_PAGE_ROOTS + 1} kids; the proof reads ${MAX_PAGE_ROOTS}`,
       `the PDF's ${MAX_PAGE_ROOTS + 1} pages need ${MAX_PAGE_ROOTS + 1} leaves, which fold to ` +
         `${MAX_PAGE_ROOTS + 1} roots; the escrow verifies ${MAX_PAGE_ROOTS}`,
     ])

@@ -1,10 +1,11 @@
 mod document;
 mod fixture;
+mod fold;
 
 use crate::dict::{
-    Dict, F_FONTMAP, F_TOP, K_CONTENTS, K_DESCENDANT_FONTS, K_DIFFERENCES, K_ENCODING, K_FILTER,
-    K_FONT, K_KIDS, K_LENGTH, K_OTHER, K_RESOURCES, K_SUBTYPE, K_TO_UNICODE, K_TYPE, scan, V_ARR,
-    V_DICT, V_NAME, V_NONE, V_NUM, V_REF,
+    Dict, F_FONTMAP, F_TOP, K_ANNOTS, K_CONTENTS, K_DESCENDANT_FONTS, K_DIFFERENCES, K_ENCODING,
+    K_FILTER, K_FONT, K_KIDS, K_LENGTH, K_OTHER, K_PATTERN, K_RESOURCES, K_SUBTYPE, K_TO_UNICODE,
+    K_TYPE, K_XOBJECT, scan, V_ARR, V_DICT, V_NAME, V_NONE, V_NUM, V_REF,
 };
 use crate::bytes::pack;
 
@@ -19,6 +20,17 @@ fn window<let W: u32, let N: u32>(source: str<N>) -> [u8; W] {
 
 fn key(d: Dict, k: u32) -> (u8, u32, Field) {
     (d.kind[k], d.num[k], d.name[k])
+}
+
+/// What `steps::visit` refuses a page for: text drawn through streams no lane reads.
+#[test]
+fn a_page_states_what_it_draws_through() {
+    let w: [u8; 192] = window("<< /Type /Page\n/Annots [11 0 R]\n/Resources << /Font << /F1 8 0 R >> /XObject << /X0 12 0 R >> /Pattern << /P0 13 0 R >> >>\n/Contents 7 0 R\n>>");
+    let (d, _) = scan::<192, 64>(w, F_TOP, K_CONTENTS, true);
+    assert_eq(d.kind[K_ANNOTS], V_ARR);
+    assert_eq(d.kind[K_XOBJECT], V_DICT);
+    assert_eq(d.kind[K_PATTERN], V_DICT);
+    assert_eq(d.font_count, 1);
 }
 
 #[test]

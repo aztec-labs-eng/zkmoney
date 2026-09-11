@@ -1,0 +1,8 @@
+[package]
+name = "objects_draws"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=1.0.0"
+
+[dependencies]
+pdf_objects = { path = "../../libs/objects/lib" }

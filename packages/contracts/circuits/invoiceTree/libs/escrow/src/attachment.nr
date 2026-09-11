@@ -26,7 +26,7 @@
 //! it, so each is pinned by a test against the compiled artifact's `abi.return_type`.
 
 use invoice_claim::recursion::{AttachmentKeys, LEAF_PROOF_SIZE, verify_attachment};
-use invoice_commit::CONTENT_SEED;
+use invoice_commit::{Carry, CONTENT_SEED, file_flush};
 use invoice_destination::{DestState, merge as merge_dest};
 use invoice_page::{
     assert_page_end, assert_page_start, assert_seam, PAGE_CLAIM_FIELDS, PageClaim, PageKeys,
@@ -45,6 +45,8 @@ pub global MAX_PAGE_ROOTS: u32 = 4;
 pub global INFLATE_CLAIM_FIELDS: u32 = 5;
 /// `objects` bin public inputs, in order.
 pub global OBJECTS_CLAIM_FIELDS: u32 = 2;
+/// The objects root's public inputs where it also publishes the file it walked and its length.
+pub global BOUND_OBJECTS_CLAIM_FIELDS: u32 = 4;
 
 global PAGES_TAG: Field = 0x7061676573; // "pages"
 
@@ -77,6 +79,22 @@ pub fn unpack_inflate(f: [Field; INFLATE_CLAIM_FIELDS]) -> InflateClaim {
 
 pub fn unpack_objects(f: [Field; OBJECTS_CLAIM_FIELDS]) -> ObjectsClaim {
     ObjectsClaim { fonts_commit: f[0], pages_commit: f[1] }
+}
+
+/// The objects claim, and the file the walk read.
+pub struct BoundObjects {
+    pub objects: ObjectsClaim,
+    /// The decoded attachment, absorbed as the body's base64 leaves absorb what they decode.
+    pub file_commit: Field,
+    pub file_len: u32,
+}
+
+pub fn unpack_bound_objects(f: [Field; BOUND_OBJECTS_CLAIM_FIELDS]) -> BoundObjects {
+    BoundObjects {
+        objects: ObjectsClaim { fonts_commit: f[0], pages_commit: f[1] },
+        file_commit: f[2],
+        file_len: as_u32(f[3], "objects file length"),
+    }
 }
 
 /// The three lanes' proofs, verified and read.
@@ -127,6 +145,49 @@ pub fn verify_attachment_proofs(
         root_count,
         objects: unpack_objects(objects),
     }
+}
+
+/// `verify_attachment_proofs`, where the objects proof publishes the file it walked as well.
+pub fn verify_attachment_proofs_bound(
+    inflate: [Field; INFLATE_CLAIM_FIELDS],
+    inflate_proof: [Field; LEAF_PROOF_SIZE],
+    roots: [[Field; PAGE_CLAIM_FIELDS]; MAX_PAGE_ROOTS],
+    root_proofs: [[Field; LEAF_PROOF_SIZE]; MAX_PAGE_ROOTS],
+    root_is_node: [bool; MAX_PAGE_ROOTS],
+    root_count: u32,
+    objects: [Field; BOUND_OBJECTS_CLAIM_FIELDS],
+    objects_proof: [Field; LEAF_PROOF_SIZE],
+    keys: AttachmentKeys,
+) -> (Attachment, Field) {
+    assert(root_count != 0, "attachment has no page root");
+    assert(root_count <= MAX_PAGE_ROOTS, "attachment has more roots than MAX_PAGE_ROOTS");
+
+    verify_attachment(inflate, inflate_proof, keys.inflate, keys.inflate_hash);
+    verify_attachment(objects, objects_proof, keys.objects, keys.objects_hash);
+
+    let page_keys = PageKeys {
+        page: keys.page,
+        page_hash: keys.page_hash,
+        node: keys.node,
+        node_hash: keys.node_hash,
+    };
+    let mut read: [PageClaim; MAX_PAGE_ROOTS] = [invoice_page::empty(); MAX_PAGE_ROOTS];
+    for i in 0..MAX_PAGE_ROOTS {
+        if i < root_count {
+            let claim = unpack_page(roots[i]);
+            verify_page(claim, root_proofs[i], root_is_node[i], page_keys);
+            read[i] = claim;
+        }
+    }
+
+    let bound = unpack_bound_objects(objects);
+    let attachment = Attachment {
+        inflate: unpack_inflate(inflate),
+        roots: read,
+        root_count,
+        objects: bound.objects,
+    };
+    (attachment, bound.file_commit)
 }
 
 /// What the leaves together claim, chained and merged the way body chunks are.
@@ -232,6 +293,36 @@ pub fn join_attachment(
     PagesClaim { cand_chain_out: chain, cand_count: count, max_minor: max, dest, sender_commit: sender }
 }
 
+/// `join_attachment`, with the objects walk held to the bytes the body decoded: `decoded_state`
+/// is the sponge the base64 leaves leave over every byte of the attachment, and the objects root
+/// publishes the same over the file it walked. Without this equality the walk proves a table and a
+/// page list of a file nobody signed, which is a substituted glyph table.
+pub fn join_attachment_bound(
+    a: Attachment,
+    bound: BoundObjects,
+    body: DecodedChain,
+    decoded_commit: Field,
+    decoded_offset: u32,
+    decoded_len: u32,
+    seed: Field,
+) -> PagesClaim {
+    // The body's chain, flushed, is the file the walk read; and it covered the whole of it. Without
+    // the count a chain that stopped short would agree with a walk over the prefix it did cover.
+    assert(
+        file_flush(body.state, body.carry) == bound.file_commit,
+        "objects walked bytes the body did not decode",
+    );
+    assert(body.count == bound.file_len, "the body's leaves decoded less than the whole attachment");
+    join_attachment(a, decoded_commit, decoded_offset, decoded_len, seed)
+}
+
+/// What the body's base64 leaves leave behind, as the escrow reads it off the folded claim.
+pub struct DecodedChain {
+    pub state: Field,
+    pub carry: Carry,
+    pub count: u32,
+}
+
 fn as_u32<let N: u32>(f: Field, what: str<N>) -> u32 {
     let v = f as u32;
     assert(v as Field == f, what);
@@ -247,7 +338,12 @@ mod tests {
     //! `join_attachment` on hand-built roots: the chains it holds, and what it refuses. Proofs are
     //! the recursion's job; these build `Attachment` directly so a case costs no proof.
 
-    use super::{Attachment, InflateClaim, join_attachment, MAX_PAGE_ROOTS, ObjectsClaim, pages_fold};
+    use super::{
+        Attachment, BOUND_OBJECTS_CLAIM_FIELDS, BoundObjects, DecodedChain, InflateClaim,
+        join_attachment, join_attachment_bound, MAX_PAGE_ROOTS, ObjectsClaim, pages_fold,
+        unpack_bound_objects,
+    };
+    use invoice_commit::{Carry, file_absorb, FILE_SEED, NO_CARRY};
     use invoice_claim::boundary::{zero_back_halo, zero_fwd_halo};
     use invoice_claim::candidate::CAND_CHAIN_SEED;
     use invoice_commit::CONTENT_SEED;
@@ -384,6 +480,57 @@ mod tests {
         let out = join_attachment(a, 9, 40, 512, CAND_CHAIN_SEED);
         assert_eq(out.cand_count, 4);
         assert_eq(out.cand_chain_out, CAND_CHAIN_SEED + 4);
+    }
+
+    /// A body that decoded forty bytes of an attachment, and the walk over the same forty.
+    fn decoded(count: u32) -> (BoundObjects, DecodedChain) {
+        let mut bytes: [Field; 40] = [0; 40];
+        for i in 0..40 {
+            bytes[i] = ((i * 7 + 3) % 256) as Field;
+        }
+        let (state, carry) = file_absorb(FILE_SEED, NO_CARRY, bytes, 40);
+        let walked = super::file_flush(state, carry);
+        let bound = BoundObjects {
+            objects: ObjectsClaim { fonts_commit: 55, pages_commit: 0 },
+            file_commit: walked,
+            file_len: 40,
+        };
+        (bound, DecodedChain { state, carry, count })
+    }
+
+    /// The bound join is the plain one, plus the walk having read the bytes the body decoded, all
+    /// of them.
+    #[test]
+    fn the_bound_join_reads_a_walk_over_the_bodys_own_bytes() {
+        let (mut bound, chain) = decoded(40);
+        bound.objects.pages_commit = one_page().objects.pages_commit;
+        let out = join_attachment_bound(one_page(), bound, chain, 9, 40, 512, CAND_CHAIN_SEED);
+        assert_eq(out.cand_count, 2);
+    }
+
+    #[test(should_fail_with = "objects walked bytes the body did not decode")]
+    fn the_bound_join_refuses_a_walk_over_another_file() {
+        let (mut bound, chain) = decoded(40);
+        bound.file_commit += 1;
+        let _ = join_attachment_bound(one_page(), bound, chain, 9, 40, 512, CAND_CHAIN_SEED);
+    }
+
+    /// The check that turns a chain stopping short into a refusal rather than a silent pass.
+    #[test(should_fail_with = "the body's leaves decoded less than the whole attachment")]
+    fn the_bound_join_refuses_a_chain_that_covers_less_than_the_file() {
+        let (bound, mut chain) = decoded(40);
+        chain.count = 38;
+        let _ = join_attachment_bound(one_page(), bound, chain, 9, 40, 512, CAND_CHAIN_SEED);
+    }
+
+    #[test]
+    fn a_bound_claim_reads_its_four_fields_in_order() {
+        let read = unpack_bound_objects([11, 12, 13, 14]);
+        assert_eq(read.objects.fonts_commit, 11);
+        assert_eq(read.objects.pages_commit, 12);
+        assert_eq(read.file_commit, 13);
+        assert_eq(read.file_len, 14);
+        assert_eq(BOUND_OBJECTS_CLAIM_FIELDS, 4);
     }
 
     #[test(should_fail_with = "stream is not the body's decoded bytes")]

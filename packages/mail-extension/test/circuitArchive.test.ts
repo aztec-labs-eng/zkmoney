@@ -18,6 +18,15 @@ import { INFLATE_CLAIM_FIELDS } from "../src/prove/inflate/claim"
 import { CIRCUIT_BOUNDS } from "../src/prove/inflate/witness"
 import { PAGE_LEAF_FIELDS } from "../src/prove/page/constants"
 import { CLAIM_FIELDS } from "../src/prove/tree/constants"
+import {
+  CMAP_BOUNDS,
+  DRAWS,
+  FILE_MAX,
+  STEP_FIELDS,
+  STM_BOUNDS,
+  VISITS,
+} from "../src/prove/objects/constants"
+import { BOUND_OBJECTS_CLAIM_FIELDS } from "../src/prove/tree/witness"
 
 const ROOT = fileURLToPath(new URL("../../contracts/circuits/", import.meta.url))
 const circuits = Object.keys(CIRCUITS) as Circuit[]
@@ -161,6 +170,51 @@ describe("the committed circuits", () => {
       "right_is_node",
       "page_vk",
       "node_vk",
+    ])
+  })
+
+  it("hold the objects walk at the bounds this package plans to", () => {
+    type Abi = { parameters: { name: string; type: AbiType }[]; return_type: { abi_type: AbiType } }
+    const abi = (c: Circuit) => archived(c).abi as Abi
+    const param = (c: Circuit, name: string) => {
+      const found = abi(c).parameters.find((p) => p.name === name)
+      if (!found) throw new Error(`${c} takes no ${name}`)
+      return found.type
+    }
+    const inflateBounds = (w: AbiType) => ({
+      compressed: field(w, "c").length,
+      plaintext: field(w, "p").length,
+      tokens: field(w, "tok_sym").length,
+      blocks: field(w, "blocks").length,
+      codeLengthTokens: field(field(w, "blocks").type!, "cl_sym").length,
+    })
+    // Every step publishes one shape, so a node takes a leaf or a node as a child alike; the root
+    // publishes the escrow's `ObjectsClaim`.
+    const steps = [
+      "objectsFile",
+      "objectsOpen",
+      "objectsVisit",
+      "objectsDraws",
+      "objectsFont",
+      "objectsNode",
+    ] as const
+    for (const c of steps) {
+      expect(flatWidth(abi(c).return_type.abi_type), `${c} step width`).toBe(STEP_FIELDS)
+    }
+    expect(flatWidth(abi("objects").return_type.abi_type)).toBe(BOUND_OBJECTS_CLAIM_FIELDS)
+    expect(param("objectsFile", "bytes").length).toBe(FILE_MAX)
+    expect(param("objectsVisit", "at").length).toBe(VISITS)
+    expect(param("objectsDraws", "at").length).toBe(DRAWS)
+    expect(inflateBounds(param("objectsOpen", "stm"))).toEqual(STM_BOUNDS)
+    expect(inflateBounds(param("objectsFont", "cmap"))).toEqual(CMAP_BOUNDS)
+    expect(abi("objects").parameters.map((p) => p.name)).toEqual([
+      "left",
+      "left_proof",
+      "left_vk",
+      "right",
+      "right_proof",
+      "right_vk",
+      "last",
     ])
   })
 

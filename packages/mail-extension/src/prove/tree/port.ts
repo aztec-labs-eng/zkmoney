@@ -10,8 +10,23 @@
 /** The compiled circuits a port proves. The three leaves are one per `invoice_claim::KIND_*`: which
  *  runs is never the prover's choice; the plan decides, and the claim's own `kind` is what the escrow
  *  verifies it against. `inflate` is the attachment lane's proof over one content stream;
- *  `pageFigures` one leaf of a page, `pageNode` two page leaves or nodes folded. */
-export type CircuitId = "leaf" | "leafFinal" | "leafB64" | "inflate" | "pageFigures" | "pageNode"
+ *  `pageFigures` one leaf of a page, `pageNode` two page leaves or nodes folded. The `objects*`
+ *  circuits are the objects walk's three leaf kinds and its node; `objects` is its root. */
+export type CircuitId =
+  | "leaf"
+  | "leafFinal"
+  | "leafB64"
+  | "leafB64Bound"
+  | "inflate"
+  | "pageFigures"
+  | "pageNode"
+  | "objectsFile"
+  | "objectsOpen"
+  | "objectsVisit"
+  | "objectsDraws"
+  | "objectsFont"
+  | "objectsNode"
+  | "objects"
 
 /** Inputs as `abiEncode` takes them: Noir field names, integers as numbers, fields as `0x` hex. */
 export type InputMap = Record<string, unknown>

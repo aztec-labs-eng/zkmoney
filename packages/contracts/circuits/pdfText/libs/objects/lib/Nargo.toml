@@ -7,4 +7,6 @@ compiler_version = ">=1.0.0"
 [dependencies]
 pdf_text = { path = "../../text" }
 inflate = { path = "../../../../inflate/lib" }
+invoice_commit = { path = "../../../../libs/commit" }
 poseidon = { tag = "v0.3.0", git = "https://github.com/noir-lang/poseidon" }
+invoice_claim = { path = "../../../../invoiceTree/libs/claim" }

@@ -1,6 +1,6 @@
 /**
- * One invoice, proved: the body leaves with the attachment's decoded window, then the stream and
- * page lanes over the PDF. The proving document runs this in the browser and
+ * One invoice, proved: the body leaves with the attachment's decoded window, then the stream, page
+ * and objects lanes over the PDF. The proving document runs this in the browser and
  * `@obsidion/invoice-prover` runs it in Node; the port is the only thing that differs.
  *
  * The leaves are a whole proof on their own. A PDF the reader cannot follow costs the attachment
@@ -16,6 +16,8 @@ import {
   proveStream,
   type AttachmentProof,
 } from "./attachment"
+import { planObjects, type ObjectsPlan } from "./objects/plan"
+import { objectsNodes, proveObjects } from "./objects/prove"
 import { STAGES, type ProveStage } from "./offscreen/protocol"
 import { proveLeaves, type LeafKeys, type LeafStep } from "./tree/orchestrate"
 import { planLeaves } from "./tree/plan"
@@ -38,7 +40,8 @@ export interface InvoiceProof {
 }
 
 export interface InvoiceProgress {
-  /** Proofs finished, out of every proof the plan needs: the leaves, the stream, the page leaves. */
+  /** Proofs finished, out of every proof the plan needs: the leaves, the stream, the page leaves,
+   *  and the objects walk's leaves, nodes and root. */
   done: number
   total: number
   stage: ProveStage
@@ -75,15 +78,23 @@ export async function proveInvoice(
   const streams = pdf ? await planStreams(body, plan, pdf).catch(() => null) : null
   let pages: PagePlan | null = null
   let pagesRefusal: string | null = null
+  let objects: ObjectsPlan | null = null
+  let objectsRefusal: string | null = null
   if (pdf && streams) {
     try {
       pages = await planPages(pdf, senderDomain)
     } catch (error) {
       pagesRefusal = text(error)
     }
+    try {
+      objects = await planObjects(pdf)
+    } catch (error) {
+      objectsRefusal = text(error)
+    }
   }
+  const objectsProofs = objects ? objects.leaves.length + objectsNodes(objects.leaves.length) + 1 : 0
 
-  const total = plan.chunks.length + (streams ? 1 : 0) + (pages?.leafCount ?? 0)
+  const total = plan.chunks.length + (streams ? 1 : 0) + (pages?.leafCount ?? 0) + objectsProofs
   let done = 0
   const report = (stage: ProveStage) => options.onProgress?.({ done, total, stage })
   const finished = (stage: ProveStage) => {
@@ -104,8 +115,18 @@ export async function proveInvoice(
   let attachment: AttachmentProof | null = null
   if (pdf && !streams) {
     const refusal = "the reader could not follow the PDF's content streams"
-    attachment = { stream: { proved: false, refusal }, pages: { proved: false, refusal } }
+    attachment = {
+      stream: { proved: false, refusal },
+      pages: { proved: false, refusal },
+      objects: { proved: false, refusal },
+    }
   }
+  const objectsRun = (width: number, stage: ProveStage) =>
+    objects
+      ? proveObjects(port, objects, { concurrency: width, onProof: () => finished(stage) })
+          .then(proved)
+          .catch(refused)
+      : Promise.resolve(refused(new Error(objectsRefusal ?? "the objects walk was not planned")))
 
   let leaves: Awaited<typeof leavesRun>
   if (pdf && streams) {
@@ -120,7 +141,8 @@ export async function proveInvoice(
           })
         : Promise.reject(new Error(pagesRefusal ?? "the pages were not planned"))
       report(STAGES.pages)
-      attachment = { stream, pages: await pageProofs.then(proved).catch(refused) }
+      const pagesProved = await pageProofs.then(proved).catch(refused)
+      attachment = { stream, pages: pagesProved, objects: await objectsRun(1, STAGES.pages) }
     } else {
       const streamRun = proveStream(port, streams, claims)
         .catch(refused)
@@ -139,12 +161,14 @@ export async function proveInvoice(
         leavesRun,
         streamRun,
         pageProofs.then(proved).catch(refused),
+        objectsRun(concurrency, STAGES.proving),
       ])
       if (settled[0].status === "rejected") throw settled[0].reason
       leaves = settled[0].value
       attachment = {
         stream: settled[1].status === "fulfilled" ? settled[1].value : refused(settled[1].reason),
         pages: settled[2].status === "fulfilled" ? settled[2].value : refused(settled[2].reason),
+        objects: settled[3].status === "fulfilled" ? settled[3].value : refused(settled[3].reason),
       }
     }
   } else {

@@ -30,7 +30,21 @@ export interface NodePipeline {
   dispose: () => Promise<void>
 }
 
-const CIRCUITS: CircuitId[] = ["leaf", "leafFinal", "leafB64", "inflate", "pageFigures"]
+const CIRCUITS: CircuitId[] = [
+  "leaf",
+  "leafFinal",
+  "leafB64",
+  "leafB64Bound",
+  "inflate",
+  "pageFigures",
+  "objectsFile",
+  "objectsOpen",
+  "objectsVisit",
+  "objectsDraws",
+  "objectsFont",
+  "objectsNode",
+  "objects",
+]
 
 export function nodePipeline(options: { workers?: number; threads?: number } = {}): NodePipeline {
   const port = pooledPort(options)

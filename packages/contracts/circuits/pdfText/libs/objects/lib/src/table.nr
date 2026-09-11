@@ -32,7 +32,7 @@ use pdf_text::font::{
 };
 
 /// Rows one font's CMap may expand to, and rows one font may hold in the table.
-pub global ROWS_PER_FONT_MAX: u32 = 8;
+pub global ROWS_PER_FONT_MAX: u32 = 128;
 
 /// Below every CMap row, for a `/Differences` code under the first.
 pub global BELOW_FIRST: u32 = 0xffffffff;

@@ -23,9 +23,17 @@ const FILES: Record<CircuitId, string> = {
   leaf: "circuits/invoice_leaf.json",
   leafFinal: "circuits/invoice_leaf_final.json",
   leafB64: "circuits/invoice_leaf_b64.json",
+  leafB64Bound: "circuits/invoice_leaf_b64_bound.json",
   inflate: "circuits/inflate.json",
   pageFigures: "circuits/page_figures.json",
   pageNode: "circuits/page_node.json",
+  objectsFile: "circuits/objects_file.json",
+  objectsOpen: "circuits/objects_open.json",
+  objectsVisit: "circuits/objects_visit.json",
+  objectsDraws: "circuits/objects_draws.json",
+  objectsFont: "circuits/objects_font.json",
+  objectsNode: "circuits/objects_node.json",
+  objects: "circuits/objects.json",
 }
 
 /** Extension-relative in an extension page; document-relative anywhere else, so a plain http harness works. */

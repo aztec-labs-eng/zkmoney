@@ -101,7 +101,7 @@ use invoice_claim::{
     RangeClaim,
     refscan::REF_STATE_FIELDS,
 };
-use invoice_commit::{decoded_commit_fields, STREAM_WINDOW};
+use invoice_commit::{Carry, decoded_commit_fields, file_absorb, STREAM_WINDOW};
 use invoice_destination::DEST_NONE;
 use zkemail::partial_hash::partial_sha256_var_interstitial;
 
@@ -333,6 +333,48 @@ pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
         decoded_offset: witness.decoded_offset,
         decoded_len: witness.decoded_len,
     }
+}
+
+/// What a bound base64 leaf publishes beside its range claim: the decoded attachment, absorbed.
+///
+/// The state and the carry are `invoice_commit`'s, so the chain is a function of the attachment's
+/// bytes and not of where the body was cut into chunks. The escrow flushes the last partial pack and
+/// holds the result to the objects root's `file_commit`, which is what makes the glyph table the
+/// page leaves read through the table of the file the supplier signed.
+pub struct DecodedChain {
+    pub state_in: Field,
+    pub carry_in: Carry,
+    pub count_in: u32,
+    pub state_out: Field,
+    pub carry_out: Carry,
+    /// Bytes of the attachment absorbed so far. The escrow holds the last one to the file's length,
+    /// so a chain that stops short of the attachment's end is a refusal rather than a silent pass.
+    pub count_out: u32,
+}
+
+/// `prove_base64`, and the decoded bytes absorbed into the attachment's chain.
+///
+/// Only complete quartets are absorbed, which is exactly what `decode` counts: the quartet a chunk
+/// boundary splits belongs to the chunk that holds its last character, so no byte is absorbed twice
+/// and none is skipped.
+pub fn prove_base64_bound(
+    witness: B64LeafWitness,
+    state_in: Field,
+    carry_in: Carry,
+    count_in: u32,
+) -> (RangeClaim, DecodedChain) {
+    let claim = prove_base64(witness);
+    let decoded = decode(chunk_of(witness.window), witness.byte_len, witness.head_skip);
+    let (state_out, carry_out) = file_absorb(state_in, carry_in, decoded.bytes, decoded.count);
+    let chain = DecodedChain {
+        state_in,
+        carry_in,
+        count_in,
+        state_out,
+        carry_out,
+        count_out: count_in + decoded.count,
+    };
+    (claim, chain)
 }
 
 /// The forward halo is admitted too: that is where the readers this leaf skips would look — a

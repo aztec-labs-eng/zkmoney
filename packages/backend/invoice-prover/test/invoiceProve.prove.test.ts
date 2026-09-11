@@ -32,6 +32,18 @@ type Job = {
     attachment: {
       stream: { proved: boolean }
       pages: { proved: boolean; proof?: { leafCount: number; open: string[] } }
+      objects: {
+        proved: boolean
+        refusal?: string
+        proof?: {
+          publicInputs: string[]
+          proofFields: string[]
+          leafCount: number
+          nodeCount: number
+          open: string[]
+          ms: number
+        }
+      }
     } | null
   } | null
 }
@@ -84,6 +96,14 @@ describe("the invoice tree, proved here", () => {
         expect(proof.attachment?.stream.proved).toBe(true)
         expect(proof.attachment?.pages.proved).toBe(true)
         expect(proof.attachment?.pages.proof?.open).toEqual([])
+        const objects = proof.attachment?.objects
+        expect(objects?.proved, objects?.refusal).toBe(true)
+        expect(objects?.proof?.open).toEqual([])
+        expect(objects?.proof?.publicInputs).toHaveLength(2)
+        expect(objects?.proof?.proofFields).toHaveLength(410)
+        console.log(
+          `  objects: ${objects?.proof?.leafCount} leaves, ${objects?.proof?.nodeCount} nodes and the root in ${objects?.proof?.ms}ms`,
+        )
       })
     },
     40 * 60_000,
