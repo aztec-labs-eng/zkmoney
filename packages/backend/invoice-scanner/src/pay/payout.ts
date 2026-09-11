@@ -625,6 +625,17 @@ export function verifyWebhook(args: {
   publicKey: string
   nowSeconds: number
 }): boolean {
+  return webhookRefusal(args) === null
+}
+
+/** Why a delivery does not verify, or null when it does. Said to the log, never to the sender. */
+export function webhookRefusal(args: {
+  rawBody: string
+  header: string | undefined
+  publicKey: string
+  nowSeconds: number
+}): string | null {
+  if (!args.header) return "no signature header"
   const parts = (args.header ?? "").split(",").reduce<Record<string, string>>((acc, part) => {
     const [key, ...rest] = part.trim().split("=")
     if (key) acc[key] = rest.join("=")
@@ -632,16 +643,23 @@ export function verifyWebhook(args: {
   }, {})
   const stamp = parts.t
   const signature = parts.v0
-  if (!stamp || !signature || !Number.isFinite(Number(stamp))) return false
+  if (!stamp || !signature || !Number.isFinite(Number(stamp))) return "malformed signature header"
   // Bridge stamps milliseconds; the age check is in seconds either way.
   const seconds = Number(stamp) > 1e11 ? Number(stamp) / 1000 : Number(stamp)
-  if (Math.abs(args.nowSeconds - seconds) > WEBHOOK_MAX_AGE_SECONDS) return false
+  const skew = Math.round(args.nowSeconds - seconds)
+  if (Math.abs(skew) > WEBHOOK_MAX_AGE_SECONDS) {
+    return `stamped ${Math.abs(skew)}s ${
+      skew > 0 ? "ago" : "ahead"
+    }, outside the ${WEBHOOK_MAX_AGE_SECONDS}s window`
+  }
 
+  const mismatch = "signature does not verify under the configured key"
   try {
-    return createVerify("RSA-SHA256")
+    const ok = createVerify("RSA-SHA256")
       .update(webhookDigest(webhookPreimage(stamp, args.rawBody)))
       .verify(args.publicKey, Buffer.from(signature, "base64"))
+    return ok ? null : mismatch
   } catch {
-    return false
+    return mismatch
   }
 }

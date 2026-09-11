@@ -30,7 +30,7 @@ import { raw, Router } from "express"
 import { HttpError, respondHttpError } from "../httpError.js"
 import {
   verifyAttestation,
-  verifyWebhook,
+  webhookRefusal,
   AttestationRefused,
   WEBHOOK_SIGNATURE_HEADER,
   type Attestation,
@@ -70,22 +70,39 @@ export function createWebhookRouter(deps: WebhookRouterDeps): Router {
 
   router.post("/bridge", raw({ type: () => true, limit: MAX_EVENT_BYTES }), async (req, res) => {
     try {
-      if (!deps.publicKey) throw new HttpError(503, "no webhook key configured")
+      if (!deps.publicKey) {
+        console.warn("[webhook] refused: no webhook key configured")
+        res.status(503).json({ error: "no webhook key configured" })
+        return
+      }
 
       const rawBody = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : ""
       const signature = req.header(WEBHOOK_SIGNATURE_HEADER)
-      if (
-        !rawBody ||
-        !verifyWebhook({ rawBody, header: signature, publicKey: deps.publicKey, nowSeconds: now() })
-      ) {
+      const refused = rawBody
+        ? webhookRefusal({
+            rawBody,
+            header: signature,
+            publicKey: deps.publicKey,
+            nowSeconds: now(),
+          })
+        : "empty body"
+      if (refused) {
+        console.warn(`[webhook] refused ${rawBody.length} bytes: ${refused}`)
         // Never retried, and deliberately not descriptive: an unverified sender learns nothing.
-        throw new HttpError(400, "bad signature")
+        res.status(400).json({ error: "bad signature" })
+        return
       }
 
       const event = JSON.parse(rawBody) as TransferEvent
       const eventId = event.event_id ?? ""
       const transferId = event.event_object?.id ?? ""
+      const state = event.event_object?.state ?? "unknown"
+      // Ids and states only: the body names the payee and their account.
+      const what = `${eventId || "no event id"} ${event.event_category ?? "?"}.${
+        event.event_type ?? "?"
+      }`
       if (event.event_category !== "transfer" || !eventId || !transferId) {
+        console.info(`[webhook] ${what} ignored: not a transfer event`)
         res.json({ ok: true, ignored: "not a transfer event" })
         return
       }
@@ -93,6 +110,9 @@ export function createWebhookRouter(deps: WebhookRouterDeps): Router {
       const payout = await deps.ledger.payout(transferId)
       if (!payout) {
         // Another integration's transfer, or one from before this store was reset. Not an error.
+        console.info(
+          `[webhook] ${what} ${transferId} ${state} ignored: not a transfer this service created`,
+        )
         res.json({ ok: true, ignored: "unknown transfer" })
         return
       }
@@ -117,8 +137,12 @@ export function createWebhookRouter(deps: WebhookRouterDeps): Router {
         console.error(`[webhook] ${transferId} does not attest its own payout:`, err.message)
       }
 
-      const state = event.event_object?.state ?? "unknown"
       await deps.ledger.record({ eventId, transferId, state, attestation, reason })
+      console.info(
+        `[webhook] ${what} ${transferId} ${state} recorded, ${
+          attestation ? "attested" : `not attested: ${reason}`
+        }`,
+      )
       res.json({ ok: true, transferId, state, attested: attestation !== null })
     } catch (err) {
       respondHttpError(res, err, "webhook")
