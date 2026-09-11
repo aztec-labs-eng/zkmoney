@@ -59,7 +59,46 @@ async function main() {
   process.once("SIGTERM", shutdown)
   process.once("SIGINT", shutdown)
 }
-main().catch(() => {
-  console.error(JSON.stringify({ event: "startup_failed" }))
+main().catch((error: unknown) => {
+  const failure = error instanceof Error ? error : undefined
+  const name =
+    [
+      "Error",
+      "TypeError",
+      "SyntaxError",
+      "RangeError",
+      "CredentialsProviderError",
+      "AccessDeniedException",
+      "InvalidKeyId",
+      "ParameterNotFound",
+      "ThrottlingException",
+      "TimeoutError",
+    ].find((name) => name === failure?.name) ?? "UnknownError"
+  const code =
+    [
+      "ENOENT",
+      "EACCES",
+      "ERR_INVALID_URL",
+      "ERR_INVALID_ARG_TYPE",
+      "ECONNREFUSED",
+      "ETIMEDOUT",
+      "ENOTFOUND",
+      "EAI_AGAIN",
+    ].find((code) => code === (failure as NodeJS.ErrnoException | undefined)?.code) ?? null
+  const reason =
+    [
+      "Invalid console secret source",
+      "Missing console secrets",
+      "Missing console configuration",
+      "Missing console transaction table",
+      "Invalid console cursor key",
+      "Invalid session key ring",
+      "Invalid console session keys",
+      "Invalid console registry",
+      "Invalid console registry entry",
+      "Console origin must be an exact HTTPS origin",
+    ].find((message) => message === failure?.message) ??
+    (name === "SyntaxError" ? "Invalid configuration JSON" : "Unclassified startup failure")
+  console.error(JSON.stringify({ event: "startup_failed", name, code, reason }))
   process.exitCode = 1
 })

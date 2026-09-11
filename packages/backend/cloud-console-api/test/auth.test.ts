@@ -235,6 +235,54 @@ describe("Google authentication over HTTP", () => {
       ).toBe(401)
     }
   })
+  it("preserves an existing session when a callback has no valid transaction", async () => {
+    const fixture = await setup()
+    const { response, transaction, callback } = await fixture.login()
+    const sessionCookie = cookie(response, SESSION_COOKIE)
+    for (const cookies of [sessionCookie, `${sessionCookie}; ${transaction}`]) {
+      const failed = await fixture.request(callback.replace(/state=[^&]*/, "state=wrong"), {
+        headers: { cookie: cookies },
+      })
+      expect(failed.status).toBe(303)
+      expect(
+        failed.headers.getSetCookie().some((value) => value.startsWith(SESSION_COOKIE + "=")),
+      ).toBe(false)
+      expect(cookie(failed, TRANSACTION_COOKIE)).toBe(TRANSACTION_COOKIE + "=")
+      expect(
+        (await fixture.request("/api/v1/session", { headers: { cookie: sessionCookie } })).status,
+      ).toBe(200)
+    }
+  })
+  it.each([
+    { "content-type": "application/json; charset=latin1", "content-encoding": "identity" },
+    { "content-type": "application/json", "content-encoding": "compress" },
+  ])("rejects unsupported JSON request formats as client errors: %j", async (format) => {
+    const fixture = await setup()
+    const { response } = await fixture.login()
+    const sessionCookie = cookie(response, SESSION_COOKIE)
+    const session = await (
+      await fixture.request("/api/v1/session", {
+        headers: { cookie: sessionCookie },
+      })
+    ).json()
+    const result = await fixture.request(
+      "/api/v1/environments/staging/sources/error-reports/search",
+      {
+        method: "POST",
+        headers: {
+          "cookie": sessionCookie,
+          "origin": fixtureOrigin,
+          "x-csrf-token": session.csrfToken,
+          ...format,
+        },
+        body: JSON.stringify({ search: "private-search-text" }),
+      },
+    )
+    expect(result.status).toBe(400)
+    expect(await result.json()).toEqual({ error: "invalid_query" })
+    expect(fixture.audit.at(-1)).toMatchObject({ action: "search", outcome: "invalid_query" })
+    expect(JSON.stringify(fixture.audit)).not.toContain("private-search-text")
+  })
   it("authenticates all routes, isolates environments, protects POST reads and audits only fixed fields", async () => {
     const fixture = await setup()
     const root = "/api/v1/environments/staging/sources/error-reports"
@@ -315,6 +363,8 @@ it.each([
   "/%2fevil.test",
   "/%5cevil.test",
   "/auth/google",
+  "/Auth/google",
+  "/AUTH/google/callback",
   "/\nevil",
   "https://evil.test",
 ])("rejects unsafe local return URL %s", (value) => expect(() => localReturnPath(value)).toThrow())
