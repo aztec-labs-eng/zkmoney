@@ -29,6 +29,7 @@ import {
   patchJob,
   pruneResults,
   readBody,
+  readHeaders,
   readJob,
   readJobs,
   writeEnv,
@@ -83,9 +84,10 @@ export async function queueReadInvoice(
   id: string,
   verification: DkimVerification,
   payable: boolean,
+  headers: string,
 ): Promise<ProofJob | null> {
   if (!payable || !isVerifiedSender(verification) || !verification.signedBody) return null
-  return admit(id, () => signedBodyOf(id, verification))
+  return admit(id, () => signedBodyOf(id, verification, headers))
 }
 
 /** The scan's own path, which holds delivered bytes rather than a verdict, so it reads them here. */
@@ -96,7 +98,7 @@ export async function queueScannedInvoice(id: string, raw: Uint8Array): Promise<
   const message = split(raw)
   if (!message) return null
   const total = await totalOf(message.headers, verification.signedBody)
-  return queueReadInvoice(id, verification, total !== null)
+  return queueReadInvoice(id, verification, total !== null, message.headers)
 }
 
 /**
@@ -143,6 +145,7 @@ async function start(signed: SignedBody): Promise<ProofJob> {
       resultBytes: 0,
     },
     signed.base64,
+    signed.headers,
   )
   await wake()
   return job
@@ -269,7 +272,7 @@ async function takeNext(): Promise<QueuedWork | null> {
       beatAt: Date.now(),
       error: null,
     })
-    return { id: job.id, bodyBase64: body, bytes: job.bytes }
+    return { id: job.id, bodyBase64: body, headers: await readHeaders(job.id), bytes: job.bytes }
   }
   return null
 }

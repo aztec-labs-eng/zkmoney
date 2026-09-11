@@ -197,6 +197,8 @@ export interface SignedBody {
   id: string
   bytes: number
   base64: string
+  /** The header block as delivered: the part boundaries an attachment sits between are named there. */
+  headers: string
   /** `bh=` from the signature that verified, base64 as the sender wrote it. */
   bodyHash: string | null
 }
