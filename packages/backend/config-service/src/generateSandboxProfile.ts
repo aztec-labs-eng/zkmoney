@@ -43,6 +43,8 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   obsidionFPC: { instance: true, boot: false },
   oidcKeyRegistry: { instance: true, boot: true },
   claimFpc: { instance: true, boot: true },
+  // Resolved at deposit time, not boot: every email escrow binds it into its note.
+  paylinkProofRegistry: { instance: true, boot: false },
   passwordFPC: { instance: true, boot: false },
   paylinkDirect: { instance: false, boot: true },
   paylinkEmail: { instance: false, boot: true },

@@ -63,6 +63,8 @@ export interface InvoiceScannerConfig {
   walletOrigin: string
   /** Absent means no bank payouts: a reply carrying an IBAN is refused rather than half-handled. */
   bridge: BridgeConfig | null
+  /** Absent means no depositor: paying to a wallet answers 503. Sandbox only (`src/chain`). */
+  sandboxDepositor?: SandboxDepositorConfig | null
   /** AES-256-GCM key for refresh tokens at rest, 32 bytes. */
   tokenEncryptionKey: Buffer
   /** HMAC key over the OAuth `state` and its PKCE cookie. */
@@ -117,6 +119,42 @@ function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
       currency: env.INVOICE_SCANNER_BRIDGE_SOURCE_CURRENCY?.trim() || "usdc",
     },
     acceptCloseMatch: env.INVOICE_SCANNER_BRIDGE_ACCEPT_CLOSE_MATCH === "true",
+  }
+}
+
+/**
+ * The escrow depositor on a local Aztec sandbox. It reads the served sandbox config profile for
+ * the node, the contracts and the oxide manifest, and funds every escrow from one Schnorr account.
+ * Test mode only: the default key is published, and the fee payer is the drainable SponsorFPC.
+ */
+export interface SandboxDepositorConfig {
+  profileUrl: string
+  /** Fr hex. The account derives from it exactly as the deploy admin does from its own secret. */
+  secretKey: string
+  /** PXE store and parked funding deposits, relative to the working directory. */
+  dataDirectory: string
+}
+
+/** Sandbox stand-in for the depositor key. Never a secret; the chain it funds is thrown away. */
+export const INSECURE_SANDBOX_DEPOSITOR_SECRET_KEY =
+  "0x0000000000000000000000000000000000000000000000000000000000d1d1d1"
+
+function loadSandboxDepositorConfig(
+  env: NodeJS.ProcessEnv,
+  isTestMode: boolean,
+): SandboxDepositorConfig | null {
+  if (env.INVOICE_SCANNER_SANDBOX_DEPOSITOR !== "1") return null
+  if (!isTestMode) {
+    throw new Error(
+      "INVOICE_SCANNER_SANDBOX_DEPOSITOR=1 needs IS_TEST_MODE=true — it funds escrows from a " +
+        "published key through the drainable SponsorFPC",
+    )
+  }
+  return {
+    profileUrl: requireUrl(env, "INVOICE_SCANNER_CONFIG_PROFILE_URL"),
+    secretKey:
+      env.INVOICE_SCANNER_DEPOSITOR_SECRET_KEY?.trim() || INSECURE_SANDBOX_DEPOSITOR_SECRET_KEY,
+    dataDirectory: env.INVOICE_SCANNER_DEPOSITOR_DATA_DIR?.trim() || "pxe-sandbox-depositor",
   }
 }
 
@@ -195,6 +233,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): InvoiceScanner
     l2NodeUrl: env.INVOICE_SCANNER_L2_NODE_URL?.trim() || null,
     walletOrigin: new URL(requireUrl(env, "INVOICE_SCANNER_WALLET_ORIGIN")).origin,
     bridge: loadBridgeConfig(env),
+    sandboxDepositor: loadSandboxDepositorConfig(env, IS_TEST_MODE),
     tokenEncryptionKey: parseEncryptionKey(env.INVOICE_SCANNER_TOKEN_ENCRYPTION_KEY, IS_TEST_MODE),
     // No default: a shared constant would be no secret, and a per-process random one would
     // invalidate every in-flight consent redirect on restart and across replicas.

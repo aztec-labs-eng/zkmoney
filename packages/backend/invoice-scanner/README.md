@@ -118,6 +118,12 @@ from the outside, so it is a boot-time warning as well as a `/health` line.
 account they were not last paid on reads as unchanged, and `acknowledgeAccountChange` never fires.
 That is the exact shape invoice fraud takes, and it is the largest open gap in the pay path.
 
+**The only escrow depositor runs on a local sandbox.** `INVOICE_SCANNER_SANDBOX_DEPOSITOR=1`
+(test mode only) wires `src/chain/sandboxDepositor.ts`: one Schnorr account behind the served
+sandbox profile funds every escrow through the shipped `PaylinkService`, the same call the wallet
+makes. The `escrow` lane then names the account, the node, the token and the enclave. Off the
+sandbox nothing funds an escrow, and paying to a wallet answers 503.
+
 ## Config
 
 Everything is env — there is no config profile to resolve. On a deployed tier the secrets arrive as
@@ -138,6 +144,10 @@ account-service loads its own; locally they come from `.env`. See `.env.example`
 | `INVOICE_SCANNER_PROVER_TOKEN`             | no       | its bearer token; unset only against a test-mode prover        |
 | `INVOICE_SCANNER_WALLET_ORIGIN`            | yes      | the origin every claim link is pinned to                       |
 | `INVOICE_SCANNER_L2_NODE_URL`              | no       | set it and settlement quoting is **withheld** (below)          |
+| `INVOICE_SCANNER_SANDBOX_DEPOSITOR`        | no       | `1` wires the sandbox escrow depositor (test mode only)        |
+| `INVOICE_SCANNER_CONFIG_PROFILE_URL`       | with it  | the served sandbox profile the depositor reads                 |
+| `PAYLINK_DOMAIN`                           | with it  | the SDK's link domain; must equal the wallet origin            |
+| `INVOICE_SCANNER_DEPOSITOR_*`              | no       | the depositor's key and data directory (`.env.example`)        |
 | `INVOICE_SCANNER_BRIDGE_*`                 | no       | bank payouts; unset means every invoice takes the wallet route |
 | `SCAN_QUERY`, `SCAN_INTERVAL_MS`, `SCAN_*` | no       | the scan lane's own knobs (`src/scan/config.ts`)               |
 | `IS_TEST_MODE`, `FREEZE`, `PORT`           | no       | local pass-through gate, kill switch, port 8065                |
@@ -170,6 +180,22 @@ Then open `http://localhost:8065/auth/google/start` in a browser and consent as 
 curl -s localhost:8065/health
 curl -s localhost:8065/auth/status -H "authorization: Bearer $INVOICE_SCANNER_ADMIN_TOKEN"
 ```
+
+## Run (sandbox): a real escrow behind the pay page
+
+Against the local stack from `scripts/dev-env/sandbox-up.sh` (node on 8080, anvil on 8545, the
+config profile on 8083, the mock enclave on 5071). Every payment takes the wallet route here, and
+the demo invoice's DKIM key is answered from the mail extension's corpus instead of DNS.
+
+```sh
+pnpm sandbox:fund --amount 1000   # L1 mint + portal deposit for the depositor; parks the STORE PARAMS
+pnpm start:sandbox                # stores them into its PXE at boot, then serves on $PORT
+curl -s localhost:8090/health     # lanes.escrow names the depositor, node, token and enclave
+pnpm sandbox:inspect <paylink-url> # what the chain holds for one link: funded, claimed, the note
+```
+
+The mail extension's `test/browser/escrowPay.spec.ts` drives the pay page through this service and
+asserts the escrow on chain through `sandbox:inspect`.
 
 ## The end-to-end run
 
