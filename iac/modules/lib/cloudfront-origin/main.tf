@@ -46,7 +46,7 @@ resource "aws_cloudfront_origin_request_policy" "this" {
   comment = "Headers/cookies/query forwarded to origin for ${var.name}"
 
   cookies_config {
-    cookie_behavior = "none"
+    cookie_behavior = var.forward_cookies ? "all" : "none"
   }
 
   headers_config {
