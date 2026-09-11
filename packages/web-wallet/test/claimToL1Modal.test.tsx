@@ -231,7 +231,7 @@ describe("email external-wallet claim modal", () => {
       m.handOff.mockImplementation(() => root.render(null))
       link.flavor = "direct"
       await review()
-      await click("Confirm Withdrawal")
+      await click("Confirm and claim 25")
       if (signing) await act(async () => provingProgress.emitSigningEnd())
       await act(async () => settle())
       expect(container.textContent).toBe("")
@@ -249,10 +249,10 @@ describe("email external-wallet claim modal", () => {
     })
     link.flavor = "direct"
     await review()
-    await click("Confirm Withdrawal")
+    await click("Confirm and claim 25")
     await click("Cancel")
     await act(async () => continueClaim())
-    expect(button("Confirm Withdrawal")).toBeDefined()
+    expect(button("Confirm and claim 25")).toBeDefined()
     expect(m.error).not.toHaveBeenCalled()
     expect(m.close).not.toHaveBeenCalled()
     await act(async () => root.render(null))
@@ -272,7 +272,7 @@ describe("email external-wallet claim modal", () => {
     })
     link.flavor = "direct"
     await review()
-    await click("Confirm Withdrawal")
+    await click("Confirm and claim 25")
     const cancel = button("Cancel")
     expect(cancel.disabled).toBe(false)
     const error = new Error("Claim failed")
