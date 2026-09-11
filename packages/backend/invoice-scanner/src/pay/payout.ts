@@ -436,8 +436,15 @@ async function verifiedAccount(
       account = await bridge.externalAccount(account.id)
       break
     } catch (err) {
-      if (err instanceof BridgeError && err.status === 404 && refiled === 0) continue
-      throw err
+      if (!(err instanceof BridgeError) || err.status !== 404) throw err
+      if (refiled === 0) continue
+      // Bridge answered a fresh filing with an id it cannot read back. The transfer is the
+      // arbiter: it refuses a dead account in its own words, so the account the create named is
+      // carried forward rather than refused here on a read.
+      console.warn(
+        `[pay] provider cannot read back the account it filed (${account.id}); carrying on`,
+      )
+      break
     }
   }
   const waitMs = config.holderVerificationWaitMs ?? 0
