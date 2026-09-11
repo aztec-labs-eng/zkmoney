@@ -13,6 +13,7 @@ import {
   recordRegistrationDeposit,
   registrationDepositCredit,
   registrationDepositGross,
+  signedRegistrationAmounts,
   useDepositSkim,
   useRegistrationAmounts,
   useRegistrationTerms,
@@ -134,8 +135,11 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     record.sweptAt !== undefined
   if (!seen) return null
   const decimals = tokenDecimalsForNetwork(config.network)
-  const feeOwed = terms?.feeWaived ? 0n : amounts.fee
-  const quotedTotal = amounts.minimum + feeOwed
+  // The sweep pays exactly the fee the address committed to (the signed terms', which may be
+  // reduced); the schedule only prices a record from before the intent committed.
+  const quoted = signedRegistrationAmounts(terms) ?? amounts
+  const feeOwed = terms?.feeWaived ? 0n : record.fee !== undefined ? BigInt(record.fee) : quoted.fee
+  const quotedTotal = quoted.minimum + feeOwed
   // The row is money coming in, so it carries what the sweep will credit, in the figure the rail's
   // own row shows once it takes over.
   const covered = quotedTotal > 0n && gross >= quotedTotal
@@ -148,7 +152,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       : ""
   const feeLabel = terms?.feeWaived
     ? "Waived"
-    : formatTokenAmount(amounts.fee, decimals, WALLET_TOKEN_SYMBOL)
+    : formatTokenAmount(feeOwed, decimals, WALLET_TOKEN_SYMBOL)
   const ts = record.fundedAt ?? record.startTime
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
@@ -157,7 +161,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       ? {
           token: record.depositToken as Address,
           chainId: record.l1ChainId,
-          total: amounts.minimum + (terms?.feeWaived ? 0n : amounts.fee),
+          total: quotedTotal,
           tokenSymbol: WALLET_TOKEN_SYMBOL,
         }
       : undefined
