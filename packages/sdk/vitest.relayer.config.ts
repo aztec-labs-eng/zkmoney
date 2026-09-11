@@ -6,7 +6,10 @@ export default defineConfig({
   ...base,
   test: {
     ...base.test,
-    include: ["test/sandbox/paylinkSwap.relayer.test.ts"],
+    include: [
+      "test/sandbox/paylinkSwap.relayer.test.ts",
+      "test/sandbox/paylinkEmailSwap.relayer.test.ts",
+    ],
     exclude: [],
     hookTimeout: 600_000,
     testTimeout: 600_000,
