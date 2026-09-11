@@ -426,6 +426,25 @@ describe("runPasskeyAssertion", () => {
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toHaveLength(32)
   })
 
+  it("the caller's signal reaches the ceremony", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device" })
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const controller = new AbortController()
+    await runPasskeyAssertion(ceremony, {
+      posture: "phone",
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      credentialIds: [created.credentialId],
+      signal: controller.signal,
+    })
+    expect(ceremony.assertRequests[0]!.signal).toBe(controller.signal)
+  })
+
   it("laptop: the record's transports reach the ceremony, minus the device's own", async () => {
     const ceremony = new FakePasskeyCeremony({ route: "cross-device" })
     const created = await ceremony.create({

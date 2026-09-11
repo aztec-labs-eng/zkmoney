@@ -87,8 +87,15 @@ const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] 
   second: prf.second && deriveMskFromPrfOutput(prf.second),
 })
 
-/** Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. */
-export type RecoverPasskeyRequest = { credentialId?: string; discover?: boolean }
+/**
+ * Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. `signal`
+ * ends the assertion — sheet, queue and retries — wherever it is.
+ */
+export type RecoverPasskeyRequest = {
+  credentialId?: string
+  discover?: boolean
+  signal?: AbortSignal
+}
 
 /**
  * A recovery whose public key is still one of two. It carries what the anchors need to name the
@@ -238,12 +245,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId)
   }
 
-  /** One PRF-reading assertion over `challenge`, checked against the route. */
+  /** One PRF-reading assertion over `challenge`, checked against the route; `signal` can end it. */
   private async assertForRecovery(
     posture: DevicePosture,
     challenge: Buffer,
     credentialIds?: string[],
     transports?: readonly string[],
+    signal?: AbortSignal,
   ): Promise<PasskeyAssertResult> {
     return runPasskeyAssertion(this.ceremony, {
       posture,
@@ -252,6 +260,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialIds,
       transports,
       laptopHints: this.hints,
+      ...(signal ? { signal } : {}),
       observe: async ({ result }) => {
         // Assertions carry no provider id; the creation record does, when this browser made the
         // key. The record waits on Client Hints and never holds the ceremony.
@@ -675,6 +684,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       challenge,
       rootId ? [rootId] : undefined,
       known?.transports,
+      asked?.signal,
     )
     const record = await this.rootRecord(assertion.credentialId)
     // The sheet was held to the recorded credential, whose assertion signed the setup message; an
@@ -741,10 +751,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
   async adoptKnownPasskey(hint: {
     credentialId: string
     pubkeyHex: string
+    signal?: AbortSignal
   }): Promise<RecoverPasskeyResult> {
     const posture = this.posture()
     const challenge = await getSetupChallenge()
-    const assertion = await this.assertForRecovery(posture, challenge, [hint.credentialId])
+    const assertion = await this.assertForRecovery(
+      posture,
+      challenge,
+      [hint.credentialId],
+      undefined,
+      hint.signal,
+    )
     const presigned: Presigned = { challenge, result: toSignResult(assertion) }
     const record = await this.rootRecord(assertion.credentialId)
     const candidates = toFrCandidates(candidatesFrom(assertion))

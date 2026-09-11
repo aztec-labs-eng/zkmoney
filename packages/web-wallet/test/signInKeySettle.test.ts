@@ -294,6 +294,19 @@ describe("a cancelled attempt stops at the new steps", () => {
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
   })
 
+  it("a cancel during the first prompt ends it, and reads as the cancel", async () => {
+    const { gate, controller } = gateFor()
+    h.beginRecovery.mockImplementation(async (request: { signal?: AbortSignal }) => {
+      expect(request.signal).toBe(controller.signal)
+      controller.abort()
+      throw new DOMException("The operation was aborted.", "AbortError")
+    })
+    await expect(enter(gate)).rejects.toSatisfy(isGateCancelled)
+    expect(h.beginRecovery).toHaveBeenCalledTimes(1)
+    expect(h.readAlphaKeyStatus).not.toHaveBeenCalled()
+    expectNothingAdopted()
+  })
+
   it("cancelled during a read that never answers: the cancel lands at once", async () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)

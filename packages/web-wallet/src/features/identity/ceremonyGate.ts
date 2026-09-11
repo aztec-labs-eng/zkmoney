@@ -17,8 +17,9 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
  * picks nothing: its own passkey is the only route the policy accepts there. Cancel and unmount
  * reject with a cancel, never an error, whether the gate is still probing or already waiting.
  *
- * A plain call starts an attempt and resolves with its signal, which the screen's cancel aborts. A
- * sign-in that needs a second prompt calls the gate again with that signal: every device holds for
+ * A plain call starts an attempt and resolves with its signal, which the screen's cancel aborts —
+ * the prompt it precedes ends with it, sheet and retries included. A sign-in that needs a second
+ * prompt calls the gate again with that signal: every device holds for
  * one tap on a sheet that says why a second approval is needed — no probe, the first prompt just
  * proved the route — and a cancelled attempt is refused at once without touching a newer attempt's
  * waiter. Unmount and `dismiss` abort nothing: a sign-in past

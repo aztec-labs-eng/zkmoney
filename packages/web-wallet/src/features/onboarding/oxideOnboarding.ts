@@ -301,15 +301,23 @@ export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySour
   return { kind: "ceremony-required", request }
 }
 
-/** The recovery `request` describes; unsettled when this browser holds no record for the passkey. */
-async function ceremonyFor(request: CeremonyRequest): Promise<BeginRecoveryResult> {
-  if (request.discover) return getAuthService().beginRecovery({ discover: true })
+/**
+ * The recovery `request` describes; unsettled when this browser holds no record for the passkey.
+ * `signal`, when the gate handed one out, ends the prompt on the attempt's cancel.
+ */
+async function ceremonyFor(
+  request: CeremonyRequest,
+  signal: AbortSignal | undefined,
+): Promise<BeginRecoveryResult> {
+  const cancel = signal ? { signal } : {}
+  if (request.discover) return getAuthService().beginRecovery({ discover: true, ...cancel })
   return request.credentialId && request.pubkeyHex
     ? await getAuthService().adoptKnownPasskey({
         credentialId: request.credentialId,
         pubkeyHex: request.pubkeyHex,
+        ...cancel,
       })
-    : await getAuthService().beginRecovery({ credentialId: request.credentialId })
+    : await getAuthService().beginRecovery({ credentialId: request.credentialId, ...cancel })
 }
 
 /** A gate that hands out no attempt signal (the tests' stand-ins) gets one that never cancels. */
@@ -318,8 +326,15 @@ const attemptFrom = (signal: AbortSignal | undefined): AbortSignal =>
 
 /** The ceremony `request` describes, after the screen's gate, with the attempt the gate started. */
 async function ceremonyPath(request: CeremonyRequest, gate: CeremonyGate) {
-  const attempt = attemptFrom(await gate())
-  return { recovered: await ceremonyFor(request), attempt }
+  const signal = await gate()
+  const attempt = attemptFrom(signal)
+  try {
+    return { recovered: await ceremonyFor(request, signal), attempt }
+  } catch (err) {
+    // A cancel mid-prompt comes back as the browser's abort; it is reported as the cancel.
+    throwIfCancelled(attempt)
+    throw err
+  }
 }
 
 /** Key material for `hints`: a ceremony-free source when one answers, else the gate and a ceremony. */

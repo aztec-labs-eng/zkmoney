@@ -478,6 +478,18 @@ describe("WebAlphaAuthService.beginRecovery", () => {
     expect(ceremony.assertRequests).toHaveLength(2)
   })
 
+  it("beginRecovery hands the attempt to its assertion, and a cancelled one asks nothing", async () => {
+    const { fresh, ceremony } = await freshBrowser()
+    const live = new AbortController()
+    await fresh.beginRecovery({ discover: true, signal: live.signal })
+    expect(ceremony.assertRequests[0]!.signal).toBe(live.signal)
+
+    const cancelled = new AbortController()
+    cancelled.abort()
+    await expect(fresh.beginRecovery({ signal: cancelled.signal })).rejects.toThrow(/abort/i)
+    expect(ceremony.assertRequests).toHaveLength(1)
+  })
+
   it("settle() hands the attempt to the second assertion, and a cancelled one asks nothing", async () => {
     const { fresh, ceremony } = await freshBrowser()
     const begun = await fresh.beginRecovery()
