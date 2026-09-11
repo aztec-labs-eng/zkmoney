@@ -2930,7 +2930,7 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-.ww-deposit__connect {
+.zkm-btn-reset.ww-deposit__connect {
   display: flex;
   align-items: center;
   gap: 8px;
