@@ -4509,8 +4509,27 @@
   }
 }
 
+.ww-connect__identity { overflow-wrap: anywhere; max-width: 100%; }
+.ww-connect__sub {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-connect__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-connect__status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 0;
+  color: var(--text-secondary);
+}
+
 @media (max-width: 640px) {
-  .ww-connect__identity { overflow-wrap: anywhere; }
   .ww-panel.ww-contacts {
     width: 100%;
     max-height: none;

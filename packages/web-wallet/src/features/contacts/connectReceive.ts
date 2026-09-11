@@ -119,12 +119,6 @@ export async function previewConnect(
   return result
 }
 
-/** A registry-verified, routable sharer adds on open; anything the registry could not vouch for
- *  still waits for the user's explicit "Add contact". */
-export function autoAddsOnOpen(preview: ConnectPreview): boolean {
-  return preview.verified && !preview.pending
-}
-
 /* ------------------------------ confirm phase ------------------------------ */
 
 export type ConnectConfirmResult =
