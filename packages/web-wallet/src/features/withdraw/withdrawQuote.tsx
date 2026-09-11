@@ -158,10 +158,15 @@ export function useSwapSimulation({
   debounceMs?: number
   refreshMs?: number
 }): WithdrawalQuoteState {
-  const [state, setState] = useState<WithdrawalQuoteState>({ status: "idle" })
+  const requestKey = JSON.stringify([receiveAsset, amountAtomic?.toString(), recipient, network])
+  const [snapshot, setSnapshot] = useState<{ key: string; state: WithdrawalQuoteState }>({
+    key: requestKey,
+    state: { status: "idle" },
+  })
   const lastTip = useRef<bigint | undefined>(undefined)
 
   useEffect(() => {
+    const setState = (state: WithdrawalQuoteState) => setSnapshot({ key: requestKey, state })
     const amount = amountAtomic !== undefined && amountAtomic > 0n ? amountAtomic : undefined
     if (receiveAsset === "DAI") {
       setState(
@@ -179,7 +184,10 @@ export function useSwapSimulation({
 
     let active = true
     let inFlight = false
-    setState((current) => ({ status: "loading", fee: current.fee }))
+    setSnapshot((current) => ({
+      key: requestKey,
+      state: { status: "loading", fee: current.state.fee },
+    }))
     const run = async () => {
       if (inFlight) return
       inFlight = true
@@ -206,9 +214,13 @@ export function useSwapSimulation({
       window.clearTimeout(timer)
       window.clearInterval(interval)
     }
-  }, [amountAtomic, debounceMs, network, receiveAsset, recipient, refreshMs, simulate])
+  }, [amountAtomic, debounceMs, network, receiveAsset, recipient, refreshMs, simulate, requestKey])
 
-  return state
+  // Effects in consumers run before this hook's state reset is rendered. Never expose a ready
+  // quote from the previous inputs during that render, even if its simulation already finished.
+  return snapshot.key === requestKey
+    ? snapshot.state
+    : { status: "loading", fee: snapshot.state.fee }
 }
 
 /**

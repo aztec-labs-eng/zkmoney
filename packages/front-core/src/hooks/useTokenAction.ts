@@ -95,6 +95,8 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       requestId?: string
       /** Sender's bare tag, carried in the meta for recipient-side attribution. */
       senderTag?: string
+      /** Recipient's bare tag, carried in the meta for the sender's own history scan. */
+      recipientTag?: string
       /** Free-text memo, carried in the meta. */
       memo?: string
     },
@@ -148,6 +150,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
         ...(opts?.silent !== undefined ? { silent: opts.silent } : {}),
         ...(opts?.requestId !== undefined ? { requestId: opts.requestId } : {}),
         ...(opts?.senderTag !== undefined ? { senderTag: opts.senderTag } : {}),
+        ...(opts?.recipientTag !== undefined ? { recipientTag: opts.recipientTag } : {}),
         ...(opts?.memo !== undefined ? { memo: opts.memo } : {}),
         resolveSpendMetadata,
       })
