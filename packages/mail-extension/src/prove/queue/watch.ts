@@ -85,7 +85,9 @@ export function proofLine(job: ProofJob, now = Date.now()): string {
     }
     case "done":
       return job.resultBytes > 0
-        ? `Proved in ${elapsed(job.finishedAt, job.startedAt)}, entirely in this browser`
+        ? `Proved in ${elapsed(job.finishedAt, job.startedAt)}, ${
+            job.where === "remote" ? "by the proving service" : "entirely in this browser"
+          }`
         : "Proved, and the proof was dropped to save space"
     case "failed":
       return `Proving stopped: ${job.error ?? "no reason given"}`

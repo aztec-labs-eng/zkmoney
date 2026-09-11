@@ -7,6 +7,8 @@
  * the body travels base64.
  */
 
+import type { ProverConfig } from "../prover"
+
 export const PROVE_CHANNEL = "invoice-prove"
 
 export interface ProveJob {
@@ -79,6 +81,10 @@ export interface QueuedWork {
   /** The message's header block, which is where the body's part boundaries are named. */
   headers: string
   bytes: number
+  /** `bh=` from the signature that verified. The proving service checks it against the message. */
+  bodyHash: string | null
+  /** Where to prove. The document has no storage, so the keeper reads the setting and sends it. */
+  prover?: ProverConfig
 }
 
 export interface ProveProgress {

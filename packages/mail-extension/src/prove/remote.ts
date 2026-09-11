@@ -1,6 +1,15 @@
-/** `@obsidion/invoice-prover` over HTTP: one POST carries the message, a proof comes back. */
+/**
+ * `@obsidion/invoice-prover` over HTTP.
+ *
+ * Two shapes. `createRemoteProver` is one POST carrying the whole message for the monolithic
+ * circuit. `proveInvoiceRemotely` is the queue's path: the signed body goes up, the service proves
+ * the same leaves and lanes the proving document would, and the finished tree comes back down
+ * through polling, because it is minutes of work.
+ */
 
 import { encodeBase64 } from "@obsidion/mail-core"
+import { STAGES, type ProveStage } from "./offscreen/protocol"
+import type { InvoiceProgress, InvoiceProof } from "./pipeline"
 import { ProveFailure, type ProofResponse, type ProverTransport } from "./prover"
 
 /** Wall clock for one call. Longer than the prover's own proof timeout, so it never cuts one short. */
@@ -74,5 +83,110 @@ function readProof(body: unknown): ProofResponse {
     proof: proof.proof,
     publicInputFields: proof.publicInputFields,
     publicInputs: inputs,
+  }
+}
+
+// ---- the invoice tree, proved by the service ---------------------------------------------------
+
+export type RemoteInvoiceStatus = "queued" | "running" | "done" | "failed"
+export type RemoteInvoiceStage = ProveStage
+
+/** `POST /prove/invoice`: what the queue holds for one message. */
+export interface RemoteInvoiceRequest {
+  /** The bytes `bh=` covers, canonicalised, base64. */
+  body: string
+  /** The header block as delivered, unfolded. The signature and the part boundaries are in it. */
+  headers: string
+  /** `bh=` from the signature that verified. A checked hint; the service re-verifies. */
+  bodyHash: string | null
+}
+
+/** `GET /prove/invoice/:id`: one job, complete on every read. `proof` is set only once `done`. */
+export interface RemoteInvoiceJob {
+  id: string
+  status: RemoteInvoiceStatus
+  done: number
+  total: number
+  stage: RemoteInvoiceStage | null
+  error: string | null
+  proof: InvoiceProof | null
+}
+
+export interface RemoteInvoiceOptions extends RemoteProverOptions {
+  pollMs?: number
+}
+
+/** A tree is minutes; the service's own timeout is the one that ends a stuck job before this does. */
+const INVOICE_TIMEOUT_MS = 30 * 60_000
+const POLL_MS = 3_000
+
+/**
+ * Hands the service a job and waits it out, reporting progress the way the local pipeline does.
+ *
+ * The job is keyed by the service on the bytes themselves, so a document that dies mid-poll and
+ * asks again reattaches to the run rather than starting a second one.
+ */
+export async function proveInvoiceRemotely(
+  options: RemoteInvoiceOptions,
+  request: RemoteInvoiceRequest,
+  onProgress?: (progress: InvoiceProgress) => void,
+): Promise<InvoiceProof> {
+  const call = options.fetchImpl ?? fetch
+  const base = new URL("/prove/invoice", options.baseUrl).toString()
+  const deadline = Date.now() + (options.timeoutMs ?? INVOICE_TIMEOUT_MS)
+  const pollMs = options.pollMs ?? POLL_MS
+  const headers = {
+    ...(options.authToken ? { authorization: `Bearer ${options.authToken}` } : {}),
+  }
+
+  const started = await callJob(call, base, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(request),
+  })
+
+  let job = started
+  while (job.status !== "done" && job.status !== "failed") {
+    if (Date.now() > deadline) throw new ProveFailure("the prover took too long", true)
+    onProgress?.({ done: job.done, total: job.total, stage: job.stage ?? STAGES.starting })
+    await new Promise((resolve) => setTimeout(resolve, pollMs))
+    job = await callJob(call, `${base}/${encodeURIComponent(job.id)}`, { headers })
+  }
+  if (job.status === "failed" || !job.proof) {
+    throw new ProveFailure(job.error ?? "the prover answered with no proof", false)
+  }
+  onProgress?.({ done: job.done, total: job.total, stage: STAGES.closing })
+  return job.proof
+}
+
+async function callJob(
+  call: typeof fetch,
+  url: string,
+  init: RequestInit,
+): Promise<RemoteInvoiceJob> {
+  let response: Response
+  try {
+    response = await call(url, { ...init, signal: AbortSignal.timeout(60_000) })
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === "TimeoutError"
+    throw new ProveFailure(timedOut ? "the prover timed out" : "the prover is unreachable", true)
+  }
+  const body: unknown = await response.json().catch(() => undefined)
+  if (!response.ok) {
+    const detail = (body as { error?: string } | undefined)?.error ?? response.statusText
+    throw new ProveFailure(detail, retryableStatus(response.status), response.status)
+  }
+  const job = body as Partial<RemoteInvoiceJob> | undefined
+  if (typeof job?.id !== "string" || typeof job.status !== "string") {
+    throw new ProveFailure("the prover answered with no job", false)
+  }
+  return {
+    id: job.id,
+    status: job.status,
+    done: job.done ?? 0,
+    total: job.total ?? 0,
+    stage: job.stage ?? null,
+    error: job.error ?? null,
+    proof: job.proof ?? null,
   }
 }

@@ -63,7 +63,7 @@ export interface ProveRouterDeps {
  * the strict part — Node's decoder skips characters it does not recognise, so a permissive decode
  * would silently prove a different byte string than the caller sent.
  */
-function decodeMessage(encoded: string, maxBytes: number): Buffer {
+export function decodeMessage(encoded: string, maxBytes: number): Buffer {
   const compact = encoded.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/")
   const padded = compact.padEnd(compact.length + ((4 - (compact.length % 4)) % 4), "=")
   const raw = Buffer.from(padded, "base64")

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
 import { attachedMessage } from "../e2e/message.ts"
-import { clearProvingQueue, loadExtension, stubGmailSession } from "./harness"
+import { clearProvingQueue, configureProver, loadExtension, stubGmailSession } from "./harness"
 
 const THREADS = Number(process.env.PROVE_THREADS ?? 16)
 const ID = "demo-attached"
@@ -55,6 +55,7 @@ test("the pay page proves the PDF's amount and account", async () => {
   try {
     await stubGmailSession(ext, [{ id: ID, raw: message.raw }], RECORDS)
     await clearProvingQueue(ext)
+    console.log(`  proving: ${await configureProver(ext)}`)
     await ext.worker.evaluate(
       (url) =>
         chrome.offscreen.createDocument({
@@ -76,7 +77,22 @@ test("the pay page proves the PDF's amount and account", async () => {
     expect(before["Amount"]?.mark).toBe("read")
 
     await page.locator("#pay-service").click()
-    await settle(page, "#prove-status", /entirely in this browser/, 30 * 60_000)
+    const started = Date.now()
+    await settle(
+      page,
+      "#prove-status",
+      /entirely in this browser|by the proving service/,
+      30 * 60_000,
+    )
+    console.log(`  proved in ${((Date.now() - started) / 1000).toFixed(1)}s`)
+    // The job records, so a run that reattached or retried says so.
+    const jobs = await ext.worker.evaluate(async () => {
+      const held = await chrome.storage.local.get(null)
+      return Object.entries(held)
+        .filter(([key]) => key.startsWith("prove.job."))
+        .map(([, job]) => job)
+    })
+    console.log(`  jobs: ${JSON.stringify(jobs)}`)
 
     const after = await marks(page)
     console.log(`  after: ${JSON.stringify(after)}`)

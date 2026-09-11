@@ -1,0 +1,151 @@
+/**
+ * Invoice jobs, in memory, proved one at a time.
+ *
+ * A tree is minutes, so the caller gets an id and polls. One at a time because bb.js spends every
+ * thread on one proof; a second in flight halves both. A job is keyed on the bytes it proves, so a
+ * caller that lost its place reattaches to the run instead of starting another. The message is
+ * dropped the moment the run settles; the finished tree waits a while to be collected, then goes.
+ */
+
+import { HttpError } from "../httpError.js"
+import { log } from "../logging.js"
+import type { InvoicePipeline, InvoiceProof, InvoiceProgress } from "./pipeline.js"
+import type { RemoteInvoiceJob } from "../../../../mail-extension/src/prove/node.js"
+
+export type InvoiceJob = RemoteInvoiceJob
+
+interface Held {
+  view: InvoiceJob
+  key: string
+  input: { body: Uint8Array; headers: string } | null
+  createdAt: number
+  settledAt: number | null
+}
+
+export interface InvoiceJobsOptions {
+  /** Jobs held at once, running or waiting. Over it, 429. */
+  maxQueued: number
+  /** Wall clock for one tree. A job past it is failed; the proof it was running still finishes. */
+  timeoutMs: number
+  /** How long a settled job stays readable. */
+  resultTtlMs: number
+  now?: () => number
+}
+
+export class InvoiceJobs {
+  private readonly held = new Map<string, Held>()
+  private pumping = false
+  private readonly now: () => number
+
+  constructor(
+    private readonly prove: InvoicePipeline,
+    private readonly options: InvoiceJobsOptions,
+  ) {
+    this.now = options.now ?? Date.now
+  }
+
+  /** Running or waiting. */
+  get depth(): number {
+    return [...this.held.values()].filter((h) => h.settledAt === null).length
+  }
+
+  /** The job for these bytes: the one already held, or a new one at the back of the queue. */
+  submit(key: string, body: Uint8Array, headers: string): { job: InvoiceJob; created: boolean } {
+    this.sweep()
+    const existing = [...this.held.values()].find((h) => h.key === key)
+    if (existing) return { job: existing.view, created: false }
+    if (this.depth >= this.options.maxQueued) {
+      throw new HttpError(429, "the prover is busy", {
+        details: { reason: "prover_busy" },
+        retryAfterSec: 60,
+      })
+    }
+    const view: InvoiceJob = {
+      id: crypto.randomUUID(),
+      status: "queued",
+      done: 0,
+      total: 0,
+      stage: null,
+      error: null,
+      proof: null,
+    }
+    this.held.set(view.id, {
+      view,
+      key,
+      input: { body, headers },
+      createdAt: this.now(),
+      settledAt: null,
+    })
+    void this.pump()
+    return { job: view, created: true }
+  }
+
+  get(id: string): InvoiceJob | null {
+    this.sweep()
+    return this.held.get(id)?.view ?? null
+  }
+
+  private async pump(): Promise<void> {
+    if (this.pumping) return
+    this.pumping = true
+    try {
+      for (;;) {
+        const next = [...this.held.values()].find((h) => h.view.status === "queued")
+        if (!next) break
+        await this.run(next)
+      }
+    } finally {
+      this.pumping = false
+    }
+  }
+
+  private async run(held: Held): Promise<void> {
+    const input = held.input!
+    held.input = null
+    held.view.status = "running"
+    const started = this.now()
+    const progress = (p: InvoiceProgress) => {
+      held.view.done = p.done
+      held.view.total = p.total
+      held.view.stage = p.stage
+    }
+
+    let timer: NodeJS.Timeout | undefined
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(new HttpError(504, "proving timed out", { details: { reason: "prove_timeout" } })),
+        this.options.timeoutMs,
+      )
+    })
+    const running = this.prove(input.body, input.headers, progress)
+    try {
+      const proof: InvoiceProof = await Promise.race([running, deadline])
+      held.view.status = "done"
+      held.view.proof = proof
+      held.view.done = proof.leaves.length
+      held.view.total = proof.leaves.length
+      log("invoice proved", { ms: this.now() - started, leaves: proof.leaves.length })
+    } catch (error) {
+      held.view.status = "failed"
+      held.view.error = error instanceof Error ? error.message : String(error)
+      log("invoice failed", {
+        ms: this.now() - started,
+        kind: error instanceof Error ? error.name : typeof error,
+      })
+    } finally {
+      clearTimeout(timer)
+      held.settledAt = this.now()
+    }
+    // A proof that outran its deadline is still on the CPU; the next job waits for it.
+    await running.catch(() => undefined)
+  }
+
+  private sweep(): void {
+    for (const [id, held] of this.held) {
+      if (held.settledAt !== null && this.now() - held.settledAt > this.options.resultTtlMs) {
+        this.held.delete(id)
+      }
+    }
+  }
+}

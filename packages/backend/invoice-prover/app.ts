@@ -32,9 +32,14 @@ import { loadConfig, type InvoiceProverConfig } from "./src/config.js"
 import { log } from "./src/logging.js"
 import { bearerGate } from "./src/gating/auth.js"
 import { ConcurrencyGate, createProveLimiter } from "./src/gating/rateLimiting.js"
+import { InvoiceJobs } from "./src/invoice/jobs.js"
+import { recordsLookup } from "./src/invoice/keys.js"
+import { nodePipeline, type NodePipeline } from "./src/invoice/pipeline.js"
 import { selectProver, type Prover } from "./src/prover/index.js"
+import { createInvoiceRouter } from "./src/routes/invoiceRouter.js"
 import { createProveRouter } from "./src/routes/proveRouter.js"
 import type { KeyResolver } from "./src/witness/build.js"
+import type { KeyLookup } from "./src/witness/oracle.js"
 
 dotenv.config({ path: [".env", "../.env"] })
 
@@ -67,14 +72,25 @@ function bodyLimitGate(err: unknown, _req: Request, res: Response, next: NextFun
 export interface AppOverrides {
   /** Injected by the suites so a corpus key is published without a DNS round trip. */
   resolveKey?: KeyResolver
+  /** The same, for the invoice tree's re-verification. */
+  lookupKey?: KeyLookup
   /** Injected by the suites to stand in for a circuit that has not landed. */
   prover?: Prover
+  /** Injected by the suites to stand in for the tree. */
+  invoicePipeline?: NodePipeline
 }
 
 export function createApp(
   config: InvoiceProverConfig,
   overrides: AppOverrides = {},
-): { app: Express; prover: Prover; shutdown: () => Promise<void> } {
+): {
+  app: Express
+  prover: Prover
+  invoices: InvoiceJobs
+  /** Invoice circuits not on disk. */
+  missingCircuits: () => string[]
+  shutdown: () => Promise<void>
+} {
   const app: Express = express()
   // CloudFront → ALB → here, as in account-service: trust both hops so the limiter keys on the
   // viewer's IP rather than the load balancer's.
@@ -95,7 +111,27 @@ export function createApp(
 
   const prover = overrides.prover ?? selectProver(config)
   const gate = new ConcurrencyGate(config.maxConcurrentProofs)
+  const pipeline = overrides.invoicePipeline ?? nodePipeline({ threads: config.threads })
+  const invoices = new InvoiceJobs(pipeline.prove, {
+    maxQueued: config.maxQueuedInvoices,
+    timeoutMs: config.invoiceTimeoutMs,
+    resultTtlMs: config.invoiceResultTtlMs,
+  })
+  const lookupKey =
+    overrides.lookupKey ??
+    (config.keyRecordsPath ? recordsLookup(config.keyRecordsPath) : undefined)
 
+  // Mounted first: `/prove` is a prefix of this path. Polling is unlimited; the POST has the limiter.
+  app.use(
+    "/prove/invoice",
+    bearerGate(config.authToken, config.IS_TEST_MODE),
+    createInvoiceRouter({
+      config,
+      jobs: invoices,
+      missingCircuits: pipeline.missing,
+      ...(lookupKey ? { lookupKey } : {}),
+    }),
+  )
   app.use(
     "/prove",
     bearerGate(config.authToken, config.IS_TEST_MODE),
@@ -111,10 +147,12 @@ export function createApp(
       // Whether a circuit is loaded, not where it is: a path is infrastructure detail.
       circuit: prover.circuit ? "configured" : "unavailable",
       inFlight: gate.busy,
+      invoiceTree: pipeline.missing().length === 0 ? "configured" : "unavailable",
+      invoicesQueued: invoices.depth,
     })
   })
 
-  return { app, prover, shutdown: async () => {} }
+  return { app, prover, invoices, missingCircuits: pipeline.missing, shutdown: async () => {} }
 }
 
 async function main() {
@@ -123,17 +161,24 @@ async function main() {
   console.log("=".repeat(60))
 
   const config = loadConfig()
-  const { app, prover } = createApp(config)
+  const { app, prover, missingCircuits } = createApp(config)
 
   app.listen(config.port, () => {
     console.log(`\nServer listening on http://localhost:${config.port}`)
     console.log(`  Circuit: ${prover.circuit ?? "none configured — /prove answers 503"}`)
+    console.log(
+      `  Invoice tree: ${
+        missingCircuits().length === 0 ? "on disk" : "missing — /prove/invoice answers 503"
+      }`,
+    )
     console.log(`  Max concurrent proofs: ${config.maxConcurrentProofs}`)
     console.log(`  Max request bytes: ${config.maxRequestBytes}`)
     console.log(`  Test mode: ${config.IS_TEST_MODE}`)
     console.log("\nEndpoints:")
     console.log("  GET  /health")
     console.log("  POST /prove")
+    console.log("  POST /prove/invoice")
+    console.log("  GET  /prove/invoice/:id")
     console.log("\nPress Ctrl+C to stop\n")
   })
 

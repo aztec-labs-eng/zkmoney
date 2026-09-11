@@ -34,6 +34,9 @@ let port: Promise<ProvingPort> | null = null
 export interface HostOptions {
   threads?: number
   log?: (message: string) => void
+  /** For the queue's remote path. Tests stand in a service; the document uses its own `fetch`. */
+  fetchImpl?: typeof fetch
+  pollMs?: number
 }
 
 export function probe(): ProbeResult {

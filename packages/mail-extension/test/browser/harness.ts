@@ -208,6 +208,26 @@ export async function stubGmailSession(
 }
 
 /**
+ * Where the queue proves. `PROVER_URL` names a running `@obsidion/invoice-prover` and the run goes
+ * there; unset, the run proves in the browser. Written where the keeper reads it, `prover.config`.
+ */
+export const PROVER_URL = process.env.PROVER_URL?.trim() || null
+
+export async function configureProver(ext: { worker: Worker }): Promise<"local" | "remote"> {
+  await ext.worker.evaluate(
+    (config) => chrome.storage.local.set({ "prover.config": config }),
+    PROVER_URL
+      ? {
+          where: "remote",
+          baseUrl: PROVER_URL,
+          ...(process.env.PROVER_TOKEN ? { authToken: process.env.PROVER_TOKEN } : {}),
+        }
+      : { where: "local" },
+  )
+  return PROVER_URL ? "remote" : "local"
+}
+
+/**
  * Every `prove.*` key dropped.
  *
  * The profile persists between runs, which is what keeps the CRS, and also what keeps the last run's
