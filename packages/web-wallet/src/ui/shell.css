@@ -3329,14 +3329,19 @@
 }
 .ww-fund__amount {
   height: 56px;
+  gap: 12px;
 }
 .ww-fund__amount > span:first-child {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .ww-fund__amount input {
+  box-sizing: border-box;
   width: 100%;
+  padding: 0;
   background: none;
   border: 0;
   outline: 0;
@@ -3346,6 +3351,12 @@
 }
 .ww-fund__amount small {
   font-size: 11px;
+}
+.ww-fund__amount .ww-deposit__pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
 }
 
 /* Withdraw — deposit chrome plus label-above inputs and saved-wallet rows. */
