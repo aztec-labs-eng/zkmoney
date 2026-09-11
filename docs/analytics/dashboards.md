@@ -191,7 +191,7 @@ The Report click is the submission consent: it works with analytics consent enab
 
 ### Team access and source health
 
-Use the cloud-console host and its visible staging/production selector. Verified `aztec-labs.com` Google Workspace accounts receive authorized read access without database credentials. Counts describe submissions, not distinct bugs, users, or crash rates. The console shows original retained diagnostics as inert text. Missing metadata is Unknown; reports have no stored severity. See the [cloud-console runbook](../cloud-console.md) for access, source readiness, retention and operational evidence.
+Use the cloud-console host and its visible staging/production selector. Verified `aztec-labs.com` Google Workspace accounts receive authorized read access without database credentials. Counts describe submissions, not distinct bugs, users, or crash rates. The console shows original retained diagnostics as inert text. Missing metadata is Unknown; reports have no stored severity. Phase 5 (ULT-927) adds the cloud-console runbook at `docs/cloud-console.md` for access, source readiness, retention and operational evidence.
 
 Replace report-delivery backlog alerts and PostHog report bookmarks with console/source checks. Check successful sign-in, the selected environment's availability, list/detail/summary responses, query latency, last refresh time and a newly committed report's visibility after refresh. An unavailable environment must remain visibly unavailable; its selector must not silently display another environment's rows. Preserve ingestion health checks and verify one stored row per accepted Report action. A console outage does not require replaying reports through PostHog.
 
