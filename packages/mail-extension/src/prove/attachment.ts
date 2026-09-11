@@ -10,6 +10,7 @@
  */
 
 import { expandObjectStreams, parsePdfObjects } from "../invoice/pdfObjects"
+import { toField } from "./tree/field"
 import { fromPublicInputs as inflateClaim, type InflateClaim } from "./inflate/claim"
 import { parseDeflate } from "./inflate/parse"
 import { contentStreams, type ContentStream } from "./inflate/span"
@@ -199,6 +200,8 @@ export interface PagesProof {
   largest: string
   /** The account the page leaves read, in the leaves' own state. */
   dest: DestState
+  /** The first root's non-zero `senderCommit`, as a field: a domain a page draws after an '@'. */
+  senderCommit: string
   /** The first page's last leaf leaves the content sponge where the inflate proof left it. */
   streamSeam: boolean
   /** Seams that did not close. Empty means every leaf chains and the first page read the stream. */
@@ -228,7 +231,7 @@ export interface PagePlan {
  * candidate records; the proved claim is held to it afterwards, as each leaf is held to its plan
  * within a page.
  */
-export async function planPages(pdf: Uint8Array): Promise<PagePlan> {
+export async function planPages(pdf: Uint8Array, senderDomain?: string): Promise<PagePlan> {
   const document = parsePdfObjects(pdf)
   await expandObjectStreams(document)
   const pages = pdfPages(document)
@@ -242,7 +245,7 @@ export async function planPages(pdf: Uint8Array): Promise<PagePlan> {
       continue
     }
     const table = await buildFontTable(document, page)
-    const leaves = planPageLeaves(scanPage(content, table), index, chain)
+    const leaves = planPageLeaves(scanPage(content, table), index, chain, senderDomain)
     planned.push({ index, contentBytes: content.length, table, leaves, candChainIn: chain })
     const last = leaves[leaves.length - 1]
     if (last) chain = last.candChainOut
@@ -267,6 +270,7 @@ export async function provePages(
   let firstPageContent: bigint | null = null
   let leafCount = 0
   let dest: bigint[] = [0n, 0n, 0n, 0n, 0n, 0n]
+  let senderCommit = 0n
   const started = Date.now()
 
   const [pageKey, nodeKey] = await Promise.all([port.vk("pageFigures"), port.vk("pageNode")])
@@ -320,6 +324,7 @@ export async function provePages(
       figures += claim.candCount
       if (claim.maxMinor > largest) largest = claim.maxMinor
       dest = mergePackedDest(dest, claim.dest)
+      if (senderCommit === 0n) senderCommit = claim.senderCommit
       roots.push({
         claim,
         publicInputs: proof.publicInputs,
@@ -427,6 +432,7 @@ export async function provePages(
     figures,
     largest: largest.toString(),
     dest: unpackDest(dest),
+    senderCommit: toField(senderCommit),
     streamSeam,
     open,
     ms: Date.now() - started,
@@ -489,7 +495,7 @@ function claimToFields(c: PageLeafClaim): bigint[] {
     c.textBackHaloCommit,
   ]
     .map((v) => BigInt(v))
-    .concat(state(c.stateIn), state(c.stateOut), [c.pageVkHash, c.nodeVkHash])
+    .concat(state(c.stateIn), state(c.stateOut), [c.pageVkHash, c.nodeVkHash, c.senderCommit])
 }
 
 /** At most `width` tasks running; the rest start in the order they were given. */

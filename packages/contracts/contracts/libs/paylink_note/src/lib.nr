@@ -89,9 +89,10 @@ pub fn assert_tier_admits(
     );
 }
 
-/// The invoice-tier funding check: the key is admitted at `role`, and the escrow holds exactly the
-/// invoiced total in the settlement token's base units. Replaces `assert_tier_admits` at deposit;
-/// the token's scale lives in the registry because a private call cannot read public state.
+/// The invoice-tier funding check: the key is admitted at `role`, the invoice's DKIM key is admitted
+/// for its `d=`, and the escrow holds exactly the invoiced total in the settlement token's base
+/// units. Replaces `assert_tier_admits` at deposit; the token's scale and the DKIM keys live in the
+/// registry because a private call cannot read public state.
 pub fn assert_invoice_funding(
     proof_registry: AztecAddress,
     tier: Field,
@@ -100,10 +101,11 @@ pub fn assert_invoice_funding(
     token_address: AztecAddress,
     amount: u128,
     invoice_minor: Field,
+    dkim_key_hash: Field,
     context: &mut PrivateContext,
 ) {
     PaylinkProofTierRegistry::at(proof_registry)
-        .assert_invoice_funding(tier, role, vkey_hash, token_address, amount, invoice_minor)
+        .assert_invoice_funding(tier, role, vkey_hash, token_address, amount, invoice_minor, dkim_key_hash)
         .enqueue_view_incognito(context);
 }
 

@@ -45,6 +45,7 @@ pub contract PaylinkEmail {
         CLAIM_FIELDS, deserialize, recursion::{assert_attachment_admitted, LEAF_PROOF_SIZE},
     };
     use invoice_escrow::{
+        assert_locked_to_payee,
         attachment::{MAX_PAGE_ROOTS, verify_attachment_proofs},
         CANDIDATE_LIST_FIELDS,
         dkim_seam::DKIM_WITNESS_FIELDS,
@@ -130,19 +131,19 @@ pub contract PaylinkEmail {
     /// `leaf_count` chunks of `leaf_claims` are the body's, in offset order. Every slot is verified
     /// whether or not it is counted, so the spare ones repeat a leaf the caller already has.
     ///
-    /// What this enforces: the invoice was signed by a domain organizationally aligned with its
-    /// From address, the leaves were made by the three circuits TIER_INVOICE admits at ROLE_INVOICE,
-    /// ROLE_INVOICE_FINAL and ROLE_INVOICE_B64, their ranges partition the signed body and their
-    /// hash chain closes
-    /// on the signature's own `bh=`, the escrow holds exactly the invoiced total in the settlement
-    /// token's base units, the signature had not expired within `INVOICE_PROOF_MAX_AGE` of the L2
-    /// head, and the invoice has not already funded an escrow.
+    /// What this enforces: the invoice was signed under a DKIM key the registry admits for its `d=`,
+    /// by a domain organizationally aligned with its From address, the signed body prints that From domain after an '@' (a leaf proves the bytes,
+    /// `invoice_escrow::finalize` holds them to the signature), the note's `emailhash` is the
+    /// payee field of that same domain, the leaves were made by the three circuits TIER_INVOICE
+    /// admits at ROLE_INVOICE, ROLE_INVOICE_FINAL and ROLE_INVOICE_B64, their ranges partition the
+    /// signed body and their hash chain closes on the signature's own `bh=`, the escrow holds
+    /// exactly the invoiced total in the settlement token's base units, the signature had not
+    /// expired within `INVOICE_PROOF_MAX_AGE` of the L2 head, and the invoice has not already
+    /// funded an escrow.
     ///
-    /// What it does NOT enforce, both open: that `emailhash` is a mailbox at
-    /// `invoice.payee_domain_hash` — the note commits to a full mailbox and the proof to a domain,
-    /// and no circuit here relates them, so the payer chooses who claims; and that
-    /// `invoice.iban_hash` is the account the escrow's recipient actually feeds. The hash is
-    /// published so a ROLE_PAYOUT proof can be held against it, but nothing verifies one here yet.
+    /// What it does NOT enforce: that `invoice.iban_hash` is the account the escrow's recipient
+    /// actually feeds. The hash is published so a ROLE_PAYOUT proof can be held against it, but
+    /// nothing verifies one here yet.
     /// See docs/proposals/paylink-proof-tiers.md.
     #[external("private")]
     fn deposit_with_invoice(
@@ -176,6 +177,7 @@ pub contract PaylinkEmail {
         );
 
         let invoice = finalize(deserialize(folded), dkim, candidates, now);
+        assert_locked_to_payee(emailhash, invoice);
 
         // Every leaf key is held to the registry, so rotating a leaf circuit is a registry write
         // rather than a redeploy of every counterfactual escrow.
@@ -187,6 +189,7 @@ pub contract PaylinkEmail {
             token_address,
             amount,
             invoice.amount,
+            invoice.signer_key_hash,
             self.context,
         );
         assert_tier_admits(
@@ -316,6 +319,7 @@ pub contract PaylinkEmail {
         );
 
         let invoice = finalize_attached(deserialize(folded), dkim, candidates, now, attachment);
+        assert_locked_to_payee(emailhash, invoice);
 
         assert_invoice_funding(
             proof_registry,
@@ -325,6 +329,7 @@ pub contract PaylinkEmail {
             token_address,
             amount,
             invoice.amount,
+            invoice.signer_key_hash,
             self.context,
         );
         assert_tier_admits(

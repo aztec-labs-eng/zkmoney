@@ -16,6 +16,7 @@ import {
   VKEY_SIZE,
 } from "./constants"
 import { toField, ZERO_FIELD } from "./field"
+import { NO_SENDER, type SenderPointer } from "./sender"
 import type { LeafKeys } from "./orchestrate"
 import type { InputMap, VerificationKey } from "./port"
 import type { ChunkPlan, LeafPlan } from "./plan"
@@ -37,6 +38,8 @@ export interface LeafInputs {
   /** Base64 only: the window of decoded bytes the leaf commits to. Zero length publishes none. */
   decodedOffset?: number
   decodedLen?: number
+  /** Swept leaves only: where `@domain` is printed in the window, or none. */
+  sender?: SenderPointer
 }
 
 /** The base64 leaf takes three inputs the swept leaves do not; each circuit refuses the other's. */
@@ -51,7 +54,10 @@ export function leafInputMap(input: LeafInputs): InputMap {
     ref_state_in: input.refStateIn,
     inflate_bit_in: input.inflateBitIn,
   }
-  if (input.chunk.kind !== "base64") return { witness: shared }
+  if (input.chunk.kind !== "base64") {
+    const sender = input.sender ?? NO_SENDER
+    return { witness: { ...shared, sender_at: sender.at, sender_len: sender.len } }
+  }
   return {
     witness: {
       ...shared,

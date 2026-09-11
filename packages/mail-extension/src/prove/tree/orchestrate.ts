@@ -25,11 +25,12 @@
  */
 
 import { assertRoundTrip, foldFailure, type RangeClaim } from "./claim"
-import { CHUNK_BYTES, KIND_BASE64, KIND_FINAL, KIND_INTERIOR } from "./constants"
+import { CHUNK_BYTES, HALO_BACK, KIND_BASE64, KIND_FINAL, KIND_INTERIOR } from "./constants"
 import { compressBlocks, digest, packDigest, SHA256_IV } from "./sha256"
 import { toField } from "./field"
 import { type ChunkKind, type ChunkPlan, type LeafPlan, planLeaves } from "./plan"
 import type { CircuitId, ProvedCircuit, ProvingPort, VerificationKey } from "./port"
+import { findSender } from "./sender"
 import { CHAIN_START, type LeafProof, leafInputMap } from "./witness"
 import { chunkBytes, leafWindow } from "./window"
 
@@ -97,6 +98,11 @@ export interface LeafOptions {
    * proves, and each proof is verified as soon as it exists rather than after its seam is checked.
    */
   concurrency?: number
+  /**
+   * The DKIM From domain. Each swept leaf that prints `@domain` points at it and publishes the
+   * payee field over it; the escrow holds the body's to the signature. Absent, no leaf names one.
+   */
+  senderDomain?: string
 }
 
 interface ChainIn {
@@ -143,14 +149,20 @@ export async function proveLeaves(
     if (decoded && chunk.kind !== "base64") {
       throw new Error(`chunk ${chunk.index} is ${chunk.kind} and decodes nothing`)
     }
+    const window = leafWindow(body, chunk)
+    const sender =
+      options.senderDomain && chunk.kind !== "base64"
+        ? findSender(window, HALO_BACK + chunk.len, options.senderDomain)
+        : null
     const inputs = leafInputMap({
       chunk,
-      window: leafWindow(body, chunk),
+      window,
       shaStateIn: shaStates[chunk.index],
       candChainIn: chainIn.candChain,
       refStateIn: chainIn.refState,
       inflateBitIn: chainIn.inflateBit,
       ...(decoded ? { decodedOffset: decoded.offset, decodedLen: decoded.len } : {}),
+      ...(sender ? { sender } : {}),
     })
     const next = ahead && i + 1 < plan.chunks.length ? i + 1 : null
     const proof = port.prove(

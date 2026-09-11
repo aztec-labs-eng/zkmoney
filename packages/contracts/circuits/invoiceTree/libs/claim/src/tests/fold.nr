@@ -281,3 +281,17 @@ fn a_decoded_window_survives_serialisation() {
     assert_eq(back.decoded_offset, 5);
     assert_eq(back.decoded_len, 6);
 }
+
+/// A range that names no sender carries its neighbour's; the first named one is what the escrow
+/// reads.
+#[test]
+fn fold_carries_the_sender_from_either_side() {
+    let (left, mut right) = adjacent_pair();
+    right.sender_commit = 9;
+    assert_eq(fold(left, right).sender_commit, 9);
+
+    let (mut left, mut right) = adjacent_pair();
+    left.sender_commit = 7;
+    right.sender_commit = 9;
+    assert_eq(fold(left, right).sender_commit, 7);
+}

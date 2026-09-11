@@ -1,5 +1,6 @@
 // PaylinkProofTierRegistry: the public-state allowlist deciding which circuits a paylink escrow of
-// a given tier accepts, and which invoices have already funded one.
+// a given tier accepts, which DKIM keys an invoice may be signed under, and which invoices have
+// already funded one.
 //
 // A PaylinkNote carries a tier, never a verification key. What a tier admits is read here:
 //   admits(tier, role, vkey) := vkeys[ Poseidon2([tier, role, generation[tier], vkey_hash]) ]
@@ -57,6 +58,8 @@ pub contract PaylinkProofTierRegistry {
         spent_invoices: Map<Field, PublicMutable<bool, Context>, Context>,
         // token -> base units per invoice minor unit (0 = not fundable from an invoice)
         token_scales: Map<Field, PublicMutable<u128, Context>, Context>,
+        // invoice_dkim::dkim_key_hash(d=, key) -> admitted
+        dkim_keys: Map<Field, PublicMutable<bool, Context>, Context>,
     }
 
     #[external("public")]
@@ -105,6 +108,16 @@ pub contract PaylinkProofTierRegistry {
         self.storage.token_scales.at(token.to_field()).write(scale);
     }
 
+    // Admit or withdraw one DKIM key under the `d=` whose DNS record published it, as
+    // `invoice_dkim::dkim_key_hash` binds the two. Not generation-scoped: a sender rotates its key
+    // on its own schedule, not the circuit set's.
+    #[external("public")]
+    fn set_dkim_key(key_hash: Field, admitted: bool) {
+        assert(self.msg_sender() == self.storage.operator.read(), "only operator");
+        assert(!self.storage.paused.read(), "registry paused");
+        self.storage.dkim_keys.at(key_hash).write(admitted);
+    }
+
     //--------------------------GUARDIAN: invalidate / pause / rotate--------------------------
 
     // Invalidate a whole tier in O(1) by bumping its generation with no key writes. Escrows already
@@ -141,10 +154,10 @@ pub contract PaylinkProofTierRegistry {
         assert(self.storage.vkeys.at(scope(tier, role, gen, vkey_hash)).read(), "vkey not admitted");
     }
 
-    // The invoice-tier funding check: the key is admitted AND the escrow holds exactly the invoiced
-    // total. `escrow_amount` is published by this call, which for this tier reveals nothing new --
-    // the invoice total is already a public input of the proof being checked, and the point of the
-    // call is that the two agree.
+    // The invoice-tier funding check: the key is admitted, the invoice was signed under a DKIM key
+    // admitted for its `d=`, AND the escrow holds exactly the invoiced total. `escrow_amount` is
+    // published by this call, which for this tier reveals nothing new -- the invoice total is already
+    // a public input of the proof being checked, and the point of the call is that the two agree.
     #[external("public")]
     #[view]
     fn assert_invoice_funding(
@@ -154,10 +167,12 @@ pub contract PaylinkProofTierRegistry {
         token: AztecAddress,
         escrow_amount: u128,
         invoice_minor: Field,
+        dkim_key_hash: Field,
     ) {
         assert(!self.storage.paused.read(), "registry paused");
         let gen = self.storage.generation.at(tier).read();
         assert(self.storage.vkeys.at(scope(tier, role, gen, vkey_hash)).read(), "vkey not admitted");
+        assert(self.storage.dkim_keys.at(dkim_key_hash).read(), "dkim key not admitted");
 
         let scale = self.storage.token_scales.at(token.to_field()).read();
         assert(scale != 0, "token not fundable from an invoice");
@@ -192,6 +207,12 @@ pub contract PaylinkProofTierRegistry {
     #[view]
     fn is_invoice_spent(invoice_nullifier: Field) -> bool {
         self.storage.spent_invoices.at(invoice_nullifier).read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn is_dkim_key_admitted(key_hash: Field) -> bool {
+        self.storage.dkim_keys.at(key_hash).read()
     }
 
     #[external("public")]

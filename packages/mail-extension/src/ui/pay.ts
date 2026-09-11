@@ -21,6 +21,8 @@
  */
 
 import { foldClaims } from "../prove/tree/claim"
+import { ZERO_FIELD } from "../prove/tree/field"
+import { payeeDomainHash } from "../prove/tree/sender"
 import { streamOpen, type AttachmentProof, type PagesProof } from "../prove/attachment"
 import { finalizeDestination, type Destination } from "../pay/destination"
 import {
@@ -62,10 +64,16 @@ function el(id: string): HTMLElement {
 type Mark = "read" | "verified" | "proved"
 
 /** The rows whose mark a proof can raise. */
-const cells: { account: HTMLElement[]; amount: HTMLElement | null; source: HTMLElement | null } = {
+const cells: {
+  account: HTMLElement[]
+  amount: HTMLElement | null
+  source: HTMLElement | null
+  sender: HTMLElement | null
+} = {
   account: [],
   amount: null,
   source: null,
+  sender: null,
 }
 
 async function main(): Promise<void> {
@@ -146,6 +154,9 @@ async function main(): Promise<void> {
     if (verdict.signingDomain && verdict.signingDomain !== verdict.payeeDomain) {
       add(rows, "Signing key", verdict.signingDomain)
     }
+    // The escrow pays only an invoice that prints its own sender; a proof raises this to proved.
+    if (verdict.payeeDomain)
+      cells.sender = add(rows, "Sender in invoice", `@${verdict.payeeDomain}`)
     if (verdict.extraction?.warnings.length) {
       add(rows, "Notes", verdict.extraction.warnings.join("; "))
     }
@@ -317,6 +328,8 @@ interface InvoiceProof {
   coversSignedBody: boolean
   /** What the leaves read as the payout account, reduced the way the escrow reduces it. */
   destination: Destination
+  /** `invoice_dkim::payee_field` over a domain the leaves found printed after an '@', or zero. */
+  senderCommit: string
   /** The PDF's stream and pages, where the body carried one and the proof ran over it. */
   attachment: AttachmentProof | null
 }
@@ -354,6 +367,7 @@ function summarise(proof: StoredProof, bh: string | null): InvoiceProof {
     // the signature covers `bh=`, and the leaves finished to this digest.
     coversSignedBody: bh === null ? false : digest === hex(bh),
     destination: finalizeDestination(claim.dest),
+    senderCommit: claim.senderCommit ?? ZERO_FIELD,
     bodyDigest: digest,
     candidates: claim.candCount,
     minorUnits: claim.maxMinor,
@@ -396,6 +410,20 @@ function raise(proof: InvoiceProof, verdict: MessageVerdict): void {
   if (proof.destination.named || onPage) for (const cell of cells.account) mark(cell, "proved")
   if (cells.amount && totalIsLargest(proof, verdict)) mark(cells.amount, "proved")
   if (cells.source && pages && verdict.amount?.source === "pdf") mark(cells.source, "proved")
+  if (cells.sender && namesSender(proof, verdict)) mark(cells.sender, "proved")
+}
+
+/** Whether the leaves, or the closed page proof, bound `@` and the From domain in the invoice. */
+function namesSender(proof: InvoiceProof, verdict: MessageVerdict): boolean {
+  if (!verdict.payeeDomain) return false
+  let want: bigint
+  try {
+    want = payeeDomainHash(verdict.payeeDomain)
+  } catch {
+    return false
+  }
+  const onPage = closedPages(proof)?.senderCommit
+  return BigInt(proof.senderCommit) === want || (onPage !== undefined && BigInt(onPage) === want)
 }
 
 /** What the leaves published, said as what it is. */

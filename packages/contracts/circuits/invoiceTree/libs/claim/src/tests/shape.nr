@@ -50,6 +50,7 @@ fn whole_body() -> RangeClaim {
         decoded_commit: 0,
         decoded_offset: 0,
         decoded_len: 0,
+        sender_commit: 0,
     }
 }
 

@@ -11,6 +11,7 @@
 //! label that sits in the previous chunk.
 
 mod base64;
+mod sender;
 
 use super::sweep::{MAX_CHUNK_PROBES, sweep_chunk};
 use invoice_claim::{

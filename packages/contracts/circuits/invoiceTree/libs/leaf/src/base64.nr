@@ -328,6 +328,7 @@ pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
         dest: DEST_NONE,
         inflate_bit_in: witness.inflate_bit_in,
         inflate_bit_out: witness.inflate_bit_in,
+        sender_commit: 0,
         decoded_commit: if publishes { decoded_commit } else { 0 },
         decoded_offset: witness.decoded_offset,
         decoded_len: witness.decoded_len,

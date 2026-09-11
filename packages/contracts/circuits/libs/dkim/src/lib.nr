@@ -26,7 +26,6 @@ use zkemail::{
     headers::{body_hash::get_body_hash, constrain_header_field},
     KEY_LIMBS_2048,
     Sequence,
-    utils::pack_bytes,
 };
 
 /// Largest canonicalised signed header block. Every consumer sizes its witness against this one,
@@ -53,6 +52,13 @@ global FROM_COLON: Field = 0x66726f6d3a;
 
 /// u64 holds 19 decimal digits; 18 leaves the accumulator no way to wrap.
 global EXPIRY_MAX_DIGITS: u32 = 18;
+
+/// "dkim/key" packed little-endian into one field: the first Poseidon2 input of `dkim_key_hash`.
+global DKIM_KEY_SEPARATOR: Field = 0x79656b2f6d696b64;
+/// "eip/payee" packed little-endian into one field: the first Poseidon2 input of `payee_field`.
+global PAYEE_SEPARATOR: Field = 0x65657961702f706965;
+global PACK_BYTES: u32 = 31;
+global PAYEE_PACKED_FIELDS: u32 = (DOMAIN_MAX_LEN + PACK_BYTES - 1) / PACK_BYTES;
 
 global SEMICOLON: u8 = 0x3b;
 global EQUALS: u8 = 0x3d;
@@ -89,9 +95,9 @@ pub struct DkimWitness {
 pub struct VerifiedDkim {
     /// The `bh=` value, decoded. What `body` must reproduce.
     pub body_hash: [u8; 32],
-    /// Poseidon2 over the packed From domain.
+    /// `payee_field` over the From domain.
     pub payee_domain_hash: Field,
-    /// Poseidon2 over the signer's modulus and Barrett parameter.
+    /// `dkim_key_hash`: the key, bound to the `d=` it signed under.
     pub signer_key_hash: Field,
     /// Poseidon2 over the signature limbs.
     pub nullifier: Field,
@@ -108,7 +114,7 @@ pub fn verify_dkim(witness: DkimWitness, now: u64) -> VerifiedDkim {
 
     // 1. RSA-2048 over the preimage, which pins every byte the rest of this function reads.
     let _ = witness.pubkey.verify_dkim_signature(header, witness.signature);
-    let signer_key_hash = Poseidon2::hash(witness.pubkey.hash(), 2);
+    witness.pubkey.validate_in_range();
 
     // 2. The `bh=` value. RFC 6376 appends the signature's own field after every other, so pinning
     // the field to the end of the preimage rules out a second DKIM-Signature that `h=` names.
@@ -140,13 +146,38 @@ pub fn verify_dkim(witness: DkimWitness, now: u64) -> VerifiedDkim {
     assert(domains_aligned(signing, payee), "signing domain is not aligned with From");
 
     // 6. Public identity of the payee, the key and the message.
-    let packed: [Field; 3] = pack_bytes::<DOMAIN_MAX_LEN, 31>(payee.storage());
     VerifiedDkim {
         body_hash,
-        payee_domain_hash: Poseidon2::hash(packed, 3),
-        signer_key_hash,
+        payee_domain_hash: payee_field(payee),
+        signer_key_hash: dkim_key_hash(signing, witness.pubkey),
         nullifier: Poseidon2::hash(witness.signature, KEY_LIMBS_2048),
     }
+}
+
+/// `H("eip/payee", len, domain)`: the payee field a payment commitment carries, and the lock an
+/// invoice escrow's note holds. The escrow compares this against the note, and a leaf that finds
+/// the domain printed in the document publishes the same value, so one function decides all three.
+///
+/// The domain is packed little-endian, 31 bytes to a field and length-prefixed, which is how
+/// `packStringBound` packs it on the TypeScript side.
+pub fn payee_field(domain: BoundedVec<u8, DOMAIN_MAX_LEN>) -> Field {
+    std::static_assert(PAYEE_PACKED_FIELDS == 3, "payee_field hashes three packed fields");
+    let bytes = domain.storage();
+    let mut packed: [Field; PAYEE_PACKED_FIELDS] = [0; PAYEE_PACKED_FIELDS];
+    for f in 0..PAYEE_PACKED_FIELDS {
+        let mut weight: Field = 1;
+        for k in 0..PACK_BYTES {
+            let at = f * PACK_BYTES + k;
+            if at < DOMAIN_MAX_LEN {
+                packed[f] += bytes[at] as Field * weight;
+            }
+            weight *= 256;
+        }
+    }
+    Poseidon2::hash(
+        [PAYEE_SEPARATOR, domain.len() as Field, packed[0], packed[1], packed[2]],
+        2 + PAYEE_PACKED_FIELDS,
+    )
 }
 
 /// Organizational alignment on the registrable suffix, erring toward NOT aligned.
@@ -387,6 +418,23 @@ fn domain_at(
     BoundedVec::from_parts(storage, seq.length)
 }
 
+/// The proof-tier registry's entry for one DKIM key: the signing domain under `payee_field`, then
+/// the modulus and its Barrett parameter. The escrow requires the registry to admit it, so a key
+/// counts only for the `d=` whose DNS record published it.
+pub fn dkim_key_hash<let KEY_LIMBS: u32>(
+    signing_domain: BoundedVec<u8, DOMAIN_MAX_LEN>,
+    key: RSAPubkey<KEY_LIMBS>,
+) -> Field {
+    let mut inputs: [Field; 2 + 2 * KEY_LIMBS] = [0; 2 + 2 * KEY_LIMBS];
+    inputs[0] = DKIM_KEY_SEPARATOR;
+    inputs[1] = payee_field(signing_domain);
+    for i in 0..KEY_LIMBS {
+        inputs[2 + i] = key.modulus[i];
+        inputs[2 + KEY_LIMBS + i] = key.redc[i];
+    }
+    Poseidon2::hash(inputs, 2 + 2 * KEY_LIMBS)
+}
+
 /// How many From fields the preimage holds.
 ///
 /// The names are matched lowercase because relaxed canonicalisation is the only kind that reaches
@@ -429,7 +477,7 @@ fn is_name(byte: u8, lower: u8) -> bool {
     (byte == lower) | (byte == lower - 32)
 }
 
-fn to_lower(byte: u8) -> u8 {
+pub fn to_lower(byte: u8) -> u8 {
     if (byte >= 0x41) & (byte <= 0x5a) {
         byte + 32
     } else {
@@ -437,7 +485,7 @@ fn to_lower(byte: u8) -> u8 {
     }
 }
 
-fn is_domain_byte(byte: u8) -> bool {
+pub fn is_domain_byte(byte: u8) -> bool {
     ((byte >= 0x61) & (byte <= 0x7a))
         | ((byte >= DIGIT_ZERO) & (byte <= DIGIT_NINE))
         | (byte == 0x2d)

@@ -138,3 +138,14 @@ fn refuses_a_scan_state_that_breaks() {
     right.state_in.mode = 0;
     let _ = join(leaf(0, false), right);
 }
+
+/// The first run to name a sender is the one the escrow reads.
+#[test]
+fn a_run_carries_the_sender_from_either_leaf() {
+    let mut first = leaf(0, false);
+    let mut second = leaf(1, true);
+    second.sender_commit = 9;
+    assert_eq(join(first, second).sender_commit, 9);
+    first.sender_commit = 7;
+    assert_eq(join(first, second).sender_commit, 7);
+}

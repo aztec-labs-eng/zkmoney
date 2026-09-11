@@ -52,10 +52,19 @@ function leaf(i: number, last: boolean): PageLeafClaim {
     stateOut: { ...SCAN_START, mode: last ? SCAN_START.mode : 3 },
     pageVkHash: 77n,
     nodeVkHash: 78n,
+    senderCommit: 0n,
   }
 }
 
 describe("foldClaims", () => {
+  it("carries the first run's sender, as `invoice_page::join` does", () => {
+    expect(foldClaims(leaf(0, false), { ...leaf(1, true), senderCommit: 9n }).senderCommit).toBe(9n)
+    expect(
+      foldClaims({ ...leaf(0, false), senderCommit: 7n }, { ...leaf(1, true), senderCommit: 9n })
+        .senderCommit,
+    ).toBe(7n)
+  })
+
   it("enters as the first leaf and leaves as the last", () => {
     const run = foldClaims(leaf(0, false), leaf(1, true))
     expect(run).toMatchObject({

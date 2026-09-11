@@ -32,14 +32,19 @@ import {
 import type { KeyLookup } from "@obsidion/mail-core"
 
 import {
+  barrettReduction,
   BODY_HASH_INDEX_AT,
   DKIM_WITNESS_FIELDS,
+  dkimKeyHash,
   dkimPointers,
   dkimWitnessFields,
   EXPIRY_AT,
   HEADER_LEN_AT,
+  modulusOf,
   SDID_AT,
+  toLimbs,
 } from "../../src/prove/tree/dkim"
+import { payeeDomainHash } from "../../src/prove/tree/sender"
 
 const ARTIFACT = fileURLToPath(
   new URL(
@@ -193,6 +198,27 @@ describe("invoice_escrow::dkim_seam over it", () => {
       expect(out.slice(0, 32).map(Number)).toEqual([...decodeBase64(bodyHash)!])
       // A nullifier and both identity hashes are non-trivial, so the Poseidon2 half ran.
       expect(out.slice(32).every((f) => f !== 0n)).toBe(true)
+    },
+    120_000,
+  )
+
+  it(
+    "publishes the payee field and the registry's key entry the mirrors compute",
+    async () => {
+      const { verification } = await witnessFor({
+        from: "Billing <billing@nordwind.example>",
+        domain: "mail.nordwind.example",
+      })
+      const dkim = await dkimWitnessFields(verification.preimage!)
+      const { returnValue } = await noir().execute({ dkim, now: NOW } as never)
+      const out = (returnValue as string[]).map((f) => BigInt(f))
+
+      // The payee is the From domain; the key entry is bound to `d=`, which here is a subdomain.
+      expect(out[32]).toBe(payeeDomainHash("nordwind.example"))
+      const modulus = await modulusOf(spki)
+      expect(out[33]).toBe(
+        dkimKeyHash("mail.nordwind.example", toLimbs(modulus), toLimbs(barrettReduction(modulus))),
+      )
     },
     120_000,
   )

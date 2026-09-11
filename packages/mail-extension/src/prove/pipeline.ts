@@ -20,6 +20,7 @@ import { STAGES, type ProveStage } from "./offscreen/protocol"
 import { proveLeaves, type LeafKeys, type LeafStep } from "./tree/orchestrate"
 import { planLeaves } from "./tree/plan"
 import type { ProvingPort } from "./tree/port"
+import { senderDomainOf } from "./tree/sender"
 import type { LeafProof } from "./tree/witness"
 
 /** What the escrow's deposit takes, as the leaves and lanes published it. */
@@ -64,6 +65,8 @@ export async function proveInvoice(
 ): Promise<InvoiceProof> {
   const concurrency = Math.max(1, options.concurrency ?? 1)
   const plan = planLeaves(body)
+  // The From domain the escrow binds: a leaf or a page that prints it after an '@' points at it.
+  const senderDomain = senderDomainOf(headers) ?? undefined
 
   // Everything is planned before anything proves: the attachment's stream is located so the base64
   // leaf holding it publishes the decoded window the inflate proof is then held to, and the page
@@ -74,7 +77,7 @@ export async function proveInvoice(
   let pagesRefusal: string | null = null
   if (pdf && streams) {
     try {
-      pages = await planPages(pdf)
+      pages = await planPages(pdf, senderDomain)
     } catch (error) {
       pagesRefusal = text(error)
     }
@@ -91,6 +94,7 @@ export async function proveInvoice(
   // The lanes share `concurrency` above one, and the pool behind the port sizes the rest.
   const leavesRun = proveLeaves(body, port, {
     ...(streams ? { decoded: streams.decoded } : {}),
+    ...(senderDomain ? { senderDomain } : {}),
     concurrency,
     onProgress: () => finished(STAGES.proving),
   })

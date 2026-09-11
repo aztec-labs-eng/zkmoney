@@ -84,6 +84,12 @@ pub fn finalize(
     // The leaves cover `[0, body_len)` and the final one padded its SHA with that same length, so
     // the digest above is over exactly the bytes they scanned. Nothing else pins the two together.
     assert(body_len != 0, "signed body is empty");
+    // The signed text prints the From domain after an '@', so the document names its own sender
+    // and a body signed by a relay over someone else's invoice has no witness.
+    assert(
+        body.sender_commit == verified.payee_domain_hash,
+        "signed body does not name the From domain",
+    );
 
     // Opening the chain is what turns a commitment carried across the seams back into the set the
     // global features need. `replay` re-derives it under the same rule the leaves built it with,
@@ -146,6 +152,12 @@ pub fn finalize_attached(
         "candidate list does not open the pages' chain",
     );
     assert(pages.cand_count != 0, "attachment carries no currency figure");
+    // The From domain is printed after an '@' in the signed text or on a page of the PDF.
+    let payee = verified.payee_domain_hash;
+    assert(
+        (body.sender_commit == payee) | (pages.sender_commit == payee),
+        "neither the signed body nor the PDF names the From domain",
+    );
 
     inflate::finalize(body.inflate_bit_out);
 
@@ -164,6 +176,12 @@ pub fn finalize_attached(
     }
 }
 
+/// The escrow note's lock is the invoice's own From domain, as `invoice_dkim::payee_field` hashes
+/// it and the payment commitment carries it, so only a claim proving that domain opens the escrow.
+pub fn assert_locked_to_payee(note_lock: Field, invoice: InvoiceClaim) {
+    assert(note_lock == invoice.payee_domain_hash, "note lock is not the invoice's From domain");
+}
+
 fn unpack_candidates(flat: [Field; CANDIDATE_LIST_FIELDS]) -> [CandidateRecord; MAX_CANDIDATES] {
     let mut out: [CandidateRecord; MAX_CANDIDATES] =
         [invoice_claim::candidate::NO_CANDIDATE; MAX_CANDIDATES];
@@ -175,4 +193,30 @@ fn unpack_candidates(flat: [Field; CANDIDATE_LIST_FIELDS]) -> [CandidateRecord; 
         out[i] = unpack_candidate(record);
     }
     out
+}
+
+mod lock_tests {
+    use super::{assert_locked_to_payee, InvoiceClaim};
+
+    fn claim(payee: Field) -> InvoiceClaim {
+        InvoiceClaim {
+            payee_domain_hash: payee,
+            amount: 120000,
+            currency: 0x474250,
+            reference: 0,
+            nullifier: 1,
+            signer_key_hash: 2,
+            iban_hash: 3,
+        }
+    }
+
+    #[test]
+    fn a_note_locked_to_the_from_domain_passes() {
+        assert_locked_to_payee(7, claim(7));
+    }
+
+    #[test(should_fail_with = "note lock is not the invoice's From domain")]
+    fn a_note_locked_elsewhere_is_refused() {
+        assert_locked_to_payee(8, claim(7));
+    }
 }

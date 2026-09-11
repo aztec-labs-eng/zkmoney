@@ -10,9 +10,17 @@ import { Noir } from "@aztec/noir-noir_js"
 
 import { readArtifact } from "./nodePort"
 import { fromPublicInputs, type RangeClaim } from "../../src/prove/tree/claim"
-import { CLAIM_FIELDS, DEST_START, INFLATE_START, REF_STATE_FIELDS } from "../../src/prove/tree/constants"
+import {
+  CLAIM_FIELDS,
+  DEST_START,
+  HALO_BACK,
+  INFLATE_START,
+  REF_STATE_FIELDS,
+  SENDER_START,
+} from "../../src/prove/tree/constants"
 import { toField } from "../../src/prove/tree/field"
 import { planLeaves, type LeafPlan } from "../../src/prove/tree/plan"
+import { findSender } from "../../src/prove/tree/sender"
 import { compressBlocks, SHA256_IV } from "../../src/prove/tree/sha256"
 import { CHAIN_START, leafInputMap } from "../../src/prove/tree/witness"
 import { chunkBytes, leafWindow } from "../../src/prove/tree/window"
@@ -61,14 +69,19 @@ export function claimFromAbi(value: unknown): RangeClaim {
   put(DEST_START + 5, dest.account_split as boolean)
   put(INFLATE_START, s.inflate_bit_in as string)
   put(INFLATE_START + 1, s.inflate_bit_out as string)
+  put(SENDER_START, s.sender_commit as string)
   return fromPublicInputs(flat)
 }
 
 const CIRCUIT_OF = { sweep: "leaf", final: "leafFinal", base64: "leafB64" } as const
 
-/** Every leaf a body plans to, executed in order, chaining each one's outputs into the next. */
+/**
+ * Every leaf a body plans to, executed in order, chaining each one's outputs into the next. A swept
+ * leaf that prints `@senderDomain` points at it, as `proveLeaves` does.
+ */
 export async function executeLeaves(
   body: Uint8Array,
+  senderDomain?: string,
 ): Promise<{ plan: LeafPlan; claims: RangeClaim[] }> {
   const plan = planLeaves(body)
   const loaded = new Map<CircuitId, Noir>()
@@ -87,9 +100,15 @@ export async function executeLeaves(
   const claims: RangeClaim[] = []
 
   for (const chunk of plan.chunks) {
+    const window = leafWindow(body, chunk)
+    const sender =
+      senderDomain && chunk.kind !== "base64"
+        ? findSender(window, HALO_BACK + chunk.len, senderDomain)
+        : null
     const inputs = leafInputMap({
       chunk,
-      window: leafWindow(body, chunk),
+      window,
+      ...(sender ? { sender } : {}),
       shaStateIn: shaState,
       candChainIn: candChain,
       refStateIn: refState,

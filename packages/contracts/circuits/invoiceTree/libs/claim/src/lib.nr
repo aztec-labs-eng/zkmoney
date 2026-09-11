@@ -191,9 +191,10 @@ pub global MAX_CHUNK_LABELS: u32 = 16;
 pub global DEST_START: u32 = 47;
 pub global INFLATE_START: u32 = DEST_START + DEST_STATE_FIELDS;
 pub global DECODED_START: u32 = INFLATE_START + 2;
+pub global SENDER_START: u32 = DECODED_START + 3;
 
 /// Public inputs of a `RangeClaim`, flattened. Keep in lockstep with `serialize`.
-pub global CLAIM_FIELDS: u32 = DECODED_START + 3;
+pub global CLAIM_FIELDS: u32 = SENDER_START + 1;
 
 /// What one contiguous range of the signed body claims.
 ///
@@ -261,6 +262,10 @@ pub struct RangeClaim {
     pub decoded_commit: Field,
     pub decoded_offset: u32,
     pub decoded_len: u32,
+    /// `invoice_dkim::payee_field` over a domain printed after an '@' in this range, or zero when
+    /// the range points at none. The escrow holds the whole body's to the DKIM From domain, so an
+    /// invoice that does not name its own sender funds nothing.
+    pub sender_commit: Field,
 }
 
 /// The claim's public inputs in proof order.
@@ -306,6 +311,7 @@ pub fn serialize(c: RangeClaim) -> [Field; CLAIM_FIELDS] {
     out[DECODED_START] = c.decoded_commit;
     out[DECODED_START + 1] = c.decoded_offset as Field;
     out[DECODED_START + 2] = c.decoded_len as Field;
+    out[SENDER_START] = c.sender_commit;
     out
 }
 
@@ -364,6 +370,7 @@ pub fn deserialize(f: [Field; CLAIM_FIELDS]) -> RangeClaim {
         decoded_commit: f[DECODED_START],
         decoded_offset: decoded_u32(f[DECODED_START + 1], "decoded offset"),
         decoded_len: decoded_u32(f[DECODED_START + 2], "decoded length"),
+        sender_commit: f[SENDER_START],
     }
 }
 
@@ -456,6 +463,9 @@ pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
         decoded_commit: if decoded_left { left.decoded_commit } else { right.decoded_commit },
         decoded_offset: if decoded_left { left.decoded_offset } else { right.decoded_offset },
         decoded_len: if decoded_left { left.decoded_len } else { right.decoded_len },
+        // Any range's finding stands: each is a domain proved printed in signed bytes, and the
+        // escrow holds the one carried to the From domain.
+        sender_commit: if left.sender_commit != 0 { left.sender_commit } else { right.sender_commit },
     }
 }
 

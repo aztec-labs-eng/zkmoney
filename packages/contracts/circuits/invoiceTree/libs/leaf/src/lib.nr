@@ -63,6 +63,7 @@
 
 pub mod base64;
 pub mod features;
+pub mod sender;
 mod tests;
 pub mod sweep;
 
@@ -103,6 +104,10 @@ pub struct LeafWitness {
     pub ref_state_in: [Field; REF_STATE_FIELDS],
     /// Bit of the compressed stream the inflate walk stands at entering this chunk.
     pub inflate_bit_in: u32,
+    /// Window index of an '@' this chunk owns, and the length of the domain after it. A zero
+    /// length names no sender; see `sender`.
+    pub sender_at: u32,
+    pub sender_len: u32,
 }
 
 /// A chunk with more body after it. Compresses whole blocks and chains the midstate on.
@@ -162,6 +167,12 @@ fn claim(
         sealed,
         HALO_BACK + witness.byte_len,
     );
+    let sender_commit = sender::sender_commit(
+        sealed,
+        HALO_BACK + witness.byte_len,
+        witness.sender_at,
+        witness.sender_len,
+    );
 
     let mut max = 0;
     for i in 0..MAX_CHUNK_CANDIDATES {
@@ -206,6 +217,7 @@ fn claim(
         decoded_commit: 0,
         decoded_offset: 0,
         decoded_len: 0,
+        sender_commit,
     }
 }
 
