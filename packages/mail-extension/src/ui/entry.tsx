@@ -133,12 +133,15 @@ function Journal({
  */
 function ProverSetting() {
   const [remote, setRemote] = useState<boolean | null>(null)
+  // No setting means the queue finds a proving service when one answers, and proves here otherwise.
+  const [saved, setSaved] = useState(false)
   const [host, setHost] = useState(new URL(DEFAULT_PROVER_ORIGIN).host)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     void readProverConfig().then((config) => {
       setRemote(config?.where === "remote")
+      setSaved(config !== null)
       if (config?.baseUrl) setHost(new URL(config.baseUrl).host)
     })
   }, [])
@@ -152,6 +155,7 @@ function ProverSetting() {
     write
       .then(() => readProverConfig())
       .then((config) => {
+        setSaved(true)
         if (config?.baseUrl) setHost(new URL(config.baseUrl).host)
       })
       .catch((e: unknown) => {
@@ -170,7 +174,11 @@ function ProverSetting() {
             Prove on the server
           </span>
           <span className="mx-toggle__meta">
-            {remote ? `Proofs go to ${host}` : "Proofs are made in this browser"}
+            {remote
+              ? `Proofs go to ${host}`
+              : saved
+              ? "Proofs are made in this browser"
+              : "Automatic, a proving service if one answers"}
           </span>
         </span>
       </label>
