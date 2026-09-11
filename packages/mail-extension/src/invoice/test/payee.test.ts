@@ -14,7 +14,7 @@ describe("the payee a document names", () => {
       "IBAN: DE89 3704 0044 0532 0130 00",
       "BIC: COBADEFFXXX",
     ].join("\n")
-    expect(findPayee(text)).toEqual({ name: "Nordwind GmbH", at: "bank" })
+    expect(findPayee(text)).toEqual({ name: "Nordwind GmbH", at: "bank", kind: "business" })
   })
 
   it("takes the account line's own name when the block is labelled", () => {
@@ -26,7 +26,7 @@ describe("the payee a document names", () => {
       "Account no.: 12345678",
       "Sort code: 20-00-00",
     ].join("\n")
-    expect(findPayee(text)).toEqual({ name: "Harbour Freight Ltd", at: "bank" })
+    expect(findPayee(text)).toEqual({ name: "Harbour Freight Ltd", at: "bank", kind: "business" })
   })
 
   it("falls back to the letterhead when the bank block names nobody", () => {
@@ -36,7 +36,11 @@ describe("the payee a document names", () => {
       "Total due 1,350.65 EUR",
       "IBAN: DE89 3704 0044 0532 0130 00",
     ].join("\n")
-    expect(findPayee(text)).toEqual({ name: "Acme Widgets Ltd", at: "letterhead" })
+    expect(findPayee(text)).toEqual({
+      name: "Acme Widgets Ltd",
+      at: "letterhead",
+      kind: "business",
+    })
   })
 
   it("reads a continental address under the letterhead", () => {
@@ -53,6 +57,7 @@ describe("the payee a document names", () => {
     expect(findPayee(text)).toEqual({
       name: "Nordwind GmbH",
       at: "bank",
+      kind: "business",
       address: { streetLine1: "Musterstrasse 12", city: "Berlin", postalCode: "10115" },
     })
   })
@@ -85,6 +90,7 @@ describe("the payee a document names", () => {
     expect(findPayee(text)).toEqual({
       name: "Northwind LLP",
       at: "letterhead",
+      kind: "business",
       address: {
         streetLine1: "20 Quay Street",
         city: "Bristol",
@@ -120,6 +126,7 @@ describe("the payee a document names", () => {
     expect(findPayee(text)).toEqual({
       name: "Jane Example",
       at: "letterhead",
+      kind: "individual",
       address: { streetLine1: "18 Quay Road", city: "Bristol" },
     })
   })
@@ -181,6 +188,7 @@ describe("the payee a document names", () => {
     expect(findPayee(text)).toEqual({
       name: "Acme Widgets Inc.",
       at: "letterhead",
+      kind: "business",
       address: {
         streetLine1: "500 Main Street",
         city: "Austin",
@@ -193,7 +201,11 @@ describe("the payee a document names", () => {
 
   it("carries no address when nothing under the name reads as one", () => {
     const text = ["Acme Widgets Ltd", "www.acme.example", "Total due 1,350.65 EUR"].join("\n")
-    expect(findPayee(text)).toEqual({ name: "Acme Widgets Ltd", at: "letterhead" })
+    expect(findPayee(text)).toEqual({
+      name: "Acme Widgets Ltd",
+      at: "letterhead",
+      kind: "business",
+    })
   })
 
   it("names nobody when no line reads as a company", () => {
@@ -221,6 +233,7 @@ describe("the shapes a letterhead takes", () => {
     expect(findPayee(text)).toEqual({
       name: "Harbour Freight GbR",
       at: "letterhead",
+      kind: "business",
       address: { streetLine1: "Quay Road 12", city: "Hamburg", postalCode: "20457" },
     })
   })
@@ -281,6 +294,7 @@ describe("more letterhead shapes", () => {
     expect(findPayee(text)).toEqual({
       name: "Jane Example",
       at: "letterhead",
+      kind: "individual",
       address: {
         streetLine1: "4 Wharf House",
         streetLine2: "Quay Road",

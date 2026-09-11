@@ -98,8 +98,11 @@ export interface ExternalAccountRequest {
   currency: string
   account_type: PayoutRail["accountType"]
   account_owner_name: string
-  account_owner_type: "business"
-  business_name: string
+  account_owner_type: "business" | "individual"
+  /** A company's name, or a person's two names: Bridge takes one shape or the other. */
+  business_name?: string
+  first_name?: string
+  last_name?: string
   /** `country` is alpha-3; alpha-2 is refused. Bridge wants the BIC only off the SEPA rail. */
   iban?: { account_number: string; country: string; bic?: string }
   /** Faster Payments: eight account digits and a six-digit sort code, unhyphenated. */
@@ -175,6 +178,7 @@ export interface BridgeApi {
 /** Why a payout was refused. Reported as-is: every one of these is actionable by a human. */
 export type PayoutRefusal =
   | "invoice names no bank account"
+  | "account holder is a person with one name"
   | "invoice currency is not payable on its rail"
   | "account holder could not be verified"
   | "account holder does not match"
@@ -244,16 +248,31 @@ function idempotencyKey(...parts: string[]): string {
   return createHash("sha256").update(parts.join(" "), "utf8").digest("hex")
 }
 
+/** A person is filed by first and last name, as the reader named them; a company by its name. */
+function ownerShape(
+  payout: PayoutDetails,
+): Pick<
+  ExternalAccountRequest,
+  "account_owner_type" | "business_name" | "first_name" | "last_name"
+> {
+  if (payout.accountOwnerType !== "individual") {
+    return { account_owner_type: "business", business_name: payout.accountName }
+  }
+  const words = payout.accountName.trim().split(/\s+/)
+  if (words.length < 2) throw new PayoutRefused("account holder is a person with one name")
+  return {
+    account_owner_type: "individual",
+    first_name: words.slice(0, -1).join(" "),
+    last_name: words[words.length - 1]!,
+  }
+}
+
 function externalAccountFor(payout: PayoutDetails, rail: PayoutRail): ExternalAccountRequest {
   return {
     currency: rail.currency,
     account_type: rail.accountType,
     account_owner_name: payout.accountName,
-    // A domain that DKIM-signs its own invoices is a business; the gate excludes freemail, so the
-    // individual shape - which needs a first and last name this service would have to guess at -
-    // is unreachable from here.
-    account_owner_type: "business",
-    business_name: payout.accountName,
+    ...ownerShape(payout),
     ...(payout.iban
       ? { iban: { account_number: payout.iban.value, country: payout.iban.countryAlpha3 } }
       : {
@@ -344,18 +363,34 @@ async function verifiedAccount(
 ): Promise<ExternalAccount> {
   const { bridge, config, details: payout } = request
   let account: ExternalAccount
-  try {
-    account = await onRail(rail, () =>
-      bridge.createExternalAccount(
-        filing,
-        idempotencyKey("external-account", config.customerId, JSON.stringify(filing)),
-      ),
-    )
-  } catch (err) {
-    if (!(err instanceof PayoutRefused) || err.refusal !== HELD_ALREADY) throw err
-    const held = await heldAccount(bridge, rail, payout)
-    if (!held) throw err
-    account = held
+  // A replay under the key hands back an account the dashboard may since have deleted, so what
+  // the create answered is read back once; an id Bridge no longer knows is filed again, fresh.
+  for (let refiled = 0; ; refiled++) {
+    try {
+      account = await onRail(rail, () =>
+        bridge.createExternalAccount(
+          filing,
+          idempotencyKey(
+            "external-account",
+            config.customerId,
+            JSON.stringify(filing),
+            `${refiled}`,
+          ),
+        ),
+      )
+    } catch (err) {
+      if (!(err instanceof PayoutRefused) || err.refusal !== HELD_ALREADY) throw err
+      const held = await heldAccount(bridge, rail, payout)
+      if (!held) throw err
+      account = held
+    }
+    try {
+      account = await bridge.externalAccount(account.id)
+      break
+    } catch (err) {
+      if (err instanceof BridgeError && err.status === 404 && refiled === 0) continue
+      throw err
+    }
   }
   const waitMs = config.holderVerificationWaitMs ?? 0
   const deadline = Date.now() + waitMs

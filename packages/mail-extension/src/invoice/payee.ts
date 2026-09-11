@@ -79,6 +79,8 @@ export interface Payee {
   name: string
   /** Where the name sat: over the bank block, or as the letterhead. */
   at: "bank" | "letterhead"
+  /** A company, by its legal form, or a sole trader named as a person. A provider files each differently. */
+  kind: "business" | "individual"
   /** The lines under the name where it appears as a letterhead, when they read as an address. */
   address?: PayeeAddress
 }
@@ -113,7 +115,7 @@ export function findPayee(text: string): Payee | null {
   }
 
   // The account block: the name on its own labelled line, else the company line just over it.
-  let found: { name: string; at: Payee["at"]; rest: string } | null = null
+  let found: { name: string; at: Payee["at"]; kind: Payee["kind"]; rest: string } | null = null
   const bank = lines.findIndex((line) => BANK_LINE.test(line))
   if (bank >= 0) {
     // The value is the holder under a holder's label; under `Bank:` it is the bank.
@@ -121,10 +123,10 @@ export function findPayee(text: string): Payee | null {
       /(?:account(?: name| holder)?|konto(?:inhaber|name)|beneficiary|payee|name)\s*[:=]\s*([^:]+?)(?=\s+\w[\w .]*:|$)/i,
     )
     const value = holder ? company(holder[1]!) : null
-    if (value) found = { ...value, at: "bank" }
+    if (value) found = { ...value, at: "bank", kind: "business" }
     for (let i = bank - 1; found === null && i >= Math.max(0, bank - 2); i--) {
       const over = company(lines[i]!)
-      if (over) found = { ...over, at: "bank" }
+      if (over) found = { ...over, at: "bank", kind: "business" }
     }
   }
 
@@ -133,7 +135,7 @@ export function findPayee(text: string): Payee | null {
     // A bank's own name sits on the account line; the letterhead is never there.
     if (BANK_LINE.test(lines[i]!) || /\bBank\s*[:=]/i.test(lines[i]!)) continue
     const head = company(lines[i]!)
-    if (head && !customer(i)) found = { ...head, at: "letterhead" }
+    if (head && !customer(i)) found = { ...head, at: "letterhead", kind: "business" }
   }
   // A sole trader has no legal form: a person's name heading the document, with a street under it.
   for (let i = 0; found === null && i + 1 < lines.length; i++) {
@@ -143,7 +145,7 @@ export function findPayee(text: string): Payee | null {
       STREET.test(lines[i + 1]!) &&
       !customer(i)
     ) {
-      found = { name: lines[i]!, at: "letterhead", rest: "" }
+      found = { name: lines[i]!, at: "letterhead", kind: "individual", rest: "" }
     }
   }
   if (found === null) return null

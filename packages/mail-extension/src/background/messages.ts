@@ -80,6 +80,7 @@ export interface MessageVerdict {
   payee: {
     name: string
     at: "bank" | "letterhead"
+    kind: "business" | "individual"
     source: "text" | "pdf"
     /** Under the letterhead, when it reads as one: what a payout provider files the account under. */
     address?: {

@@ -25,6 +25,7 @@ export interface ExtractionHint {
   iban?: string
   ukAccount?: UkAccount
   accountName?: string
+  accountOwnerType?: "business" | "individual"
   /** The letterhead's address, which the provider files the account under. */
   address?: Partial<PayoutAddress>
 }

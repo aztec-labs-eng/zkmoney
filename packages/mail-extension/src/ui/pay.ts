@@ -499,6 +499,8 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
           ? { accountName: verdict.accountName ?? verdict.payee!.name }
           : {}),
         ...(verdict.payee?.address ? { address: verdict.payee.address } : {}),
+        // The holder's kind is known only where the payee's own name is the holder.
+        ...(!verdict.accountName && verdict.payee ? { accountOwnerType: verdict.payee.kind } : {}),
       },
     })
 

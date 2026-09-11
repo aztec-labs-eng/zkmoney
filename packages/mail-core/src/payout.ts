@@ -106,6 +106,8 @@ export interface PayoutDetails {
   ukAccount?: UkAccount
   /** The account holder. A provider verifies the real owner against this, so a wrong one refuses. */
   accountName: string
+  /** A company, or a person a provider files by first and last name. Business unless a reader said. */
+  accountOwnerType: "business" | "individual"
   address: PayoutAddress
 }
 
@@ -118,6 +120,7 @@ export interface PayoutHints {
   iban?: Iban
   ukAccount?: UkAccount
   accountName?: string
+  accountOwnerType?: "business" | "individual"
   address?: Partial<PayoutAddress>
 }
 
@@ -160,6 +163,7 @@ export function completePayout(
   return {
     ...destination,
     accountName,
+    accountOwnerType: hints.accountOwnerType ?? "business",
     address: {
       streetLine1: address.streetLine1,
       ...(address.streetLine2 ? { streetLine2: address.streetLine2 } : {}),

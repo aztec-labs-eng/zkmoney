@@ -32,6 +32,7 @@ const hint = {
   amount: { value: "744.00", currency: "GBP" },
   iban: "GB33BUKB20201555555555",
   accountName: "Harbour Freight Limited",
+  accountOwnerType: "business" as const,
   address: { streetLine1: "4 Wharf House", city: "Bristol", postalCode: "BS1 4DJ", country: "GBR" },
 }
 
@@ -41,12 +42,13 @@ describe("the account filed for an invoice whose text names a total", () => {
     expect(found?.payout).toEqual({
       iban: { value: "GB33BUKB20201555555555", country: "GB", countryAlpha3: "GBR" },
       accountName: "Harbour Freight Limited",
+      accountOwnerType: "business",
       address: hint.address,
     })
   })
 
   it("keeps the text's own holder when the page read none", async () => {
-    const { accountName: _dropped, address: _none, ...bare } = hint
+    const { accountName: _dropped, accountOwnerType: _kind, address: _none, ...bare } = hint
     const found = await createMailCore().extractInvoice(message(TEXT), HEADERS, bare)
     expect(found?.payout?.accountName).toBe("Harbour Freight Ltd")
   })
