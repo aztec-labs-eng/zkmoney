@@ -8,7 +8,14 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { measurePdf, truthFromPdf, type Cause, type Measured, type Refusal, type TruthRecord } from "./measure"
+import {
+  measurePdf,
+  truthFromPdf,
+  type Cause,
+  type Measured,
+  type Refusal,
+  type TruthRecord,
+} from "./measure"
 
 const HERE = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -147,16 +154,30 @@ export function formatBaseline(rows: Measured[], verbose: boolean): string {
   const rawMismatch = known.filter((r) => r.rawOutcome === "mismatch")
   const rawRefused = known.filter((r) => r.rawOutcome === "refused")
 
+  const fromXml = known.filter((r) => r.truthSource).length
   say(`corpus          ${pad(rows.length)} PDFs`)
-  say(`authoritative   ${pad(known.length)} carry a payable amount in embedded EN 16931 XML`)
+  say(
+    `authoritative   ${pad(
+      known.length,
+    )} carry a payable amount (${fromXml} from embedded EN 16931 XML, ${
+      known.length - fromXml
+    } entered by hand)`,
+  )
 
   // Two levels, because the two are different questions and get quoted interchangeably. The
   // classifier's accuracy is what a change to the model moves; the pipeline's is what a payer sees.
   say()
   say("THE CLASSIFIER — `classify()` alone, both gates ignored (BT-115 + BT-5):")
   say(`  match         ${pad(rawMatch.length)}  ${pct(rawMatch.length, known.length)} of the set`)
-  say(`  mismatch      ${pad(rawMismatch.length)}  ${pct(rawMismatch.length, known.length)} of the set`)
-  say(`  no pick       ${pad(rawRefused.length)}  ${pct(rawRefused.length, known.length)} of the set`)
+  say(
+    `  mismatch      ${pad(rawMismatch.length)}  ${pct(
+      rawMismatch.length,
+      known.length,
+    )} of the set`,
+  )
+  say(
+    `  no pick       ${pad(rawRefused.length)}  ${pct(rawRefused.length, known.length)} of the set`,
+  )
   say(
     `  precision     ${pad(rawMatch.length)}/${rawMatch.length + rawMismatch.length} picks right` +
       `  ${pct(rawMatch.length, rawMatch.length + rawMismatch.length)}`,
@@ -173,7 +194,12 @@ export function formatBaseline(rows: Measured[], verbose: boolean): string {
   say(`  match         ${pad(match.length)}  ${pct(match.length, known.length)} of the set`)
   say(`  mismatch      ${pad(mismatch.length)}  ${pct(mismatch.length, known.length)} of the set`)
   say(`  refused       ${pad(refused.length)}  ${pct(refused.length, known.length)} of the set`)
-  say(`  precision     ${pad(match.length)}/${answered} answers right  ${pct(match.length, answered)}`)
+  say(
+    `  precision     ${pad(match.length)}/${answered} answers right  ${pct(
+      match.length,
+      answered,
+    )}`,
+  )
 
   say()
   say("  mismatches by cause:")
@@ -194,15 +220,24 @@ export function formatBaseline(rows: Measured[], verbose: boolean): string {
   const hidden = refused.filter((r) => r.rawOutcome === "mismatch")
   const saved = refused.filter((r) => r.rawOutcome === "match")
   say()
-  say(`  of the ${refused.length} refusals, ${hidden.length} hid a WRONG pick and ${saved.length} hid a right one`)
+  say(
+    `  of the ${refused.length} refusals, ${hidden.length} hid a WRONG pick and ${saved.length} hid a right one`,
+  )
 
   // The ceiling on re-ranking: no weighting reaches a figure that is not on the page.
   const reachable = known.filter((r) => r.truthOnPage)
   const wrongButReachable = known.filter((r) => r.rawOutcome === "mismatch" && r.truthOnPage)
   say()
   say("Head-room, before any weights change:")
-  say(`  payable is a figure on the page   ${pad(reachable.length)} of ${known.length}  ${pct(reachable.length, known.length)}`)
-  say(`  wrong picks a re-rank could fix   ${pad(wrongButReachable.length)} of ${rawMismatch.length}`)
+  say(
+    `  payable is a figure on the page   ${pad(reachable.length)} of ${known.length}  ${pct(
+      reachable.length,
+      known.length,
+    )}`,
+  )
+  say(
+    `  wrong picks a re-rank could fix   ${pad(wrongButReachable.length)} of ${rawMismatch.length}`,
+  )
 
   // The whole of the difference between the two rates anyone quotes for this reader.
   const raw = rows.filter((r) => r.raw)
@@ -211,17 +246,31 @@ export function formatBaseline(rows: Measured[], verbose: boolean): string {
   say()
   say("Over the whole corpus, stage by stage:")
   say(`  classify() non-null       ${pad(raw.length)}  ${pct(raw.length, rows.length)}`)
-  say(`  ... page readable         ${pad(rawReadable.length)}  ${pct(rawReadable.length, rows.length)}`)
-  say(`  ... and margin >= MIN     ${pad(shown.length)}  ${pct(shown.length, rows.length)}   <- what a payer is shown`)
+  say(
+    `  ... page readable         ${pad(rawReadable.length)}  ${pct(
+      rawReadable.length,
+      rows.length,
+    )}`,
+  )
+  say(
+    `  ... and margin >= MIN     ${pad(shown.length)}  ${pct(
+      shown.length,
+      rows.length,
+    )}   <- what a payer is shown`,
+  )
 
   const shadowed = rows.filter((r) => r.shadowed.length > 0)
   // A truth the cross-reference reaches and the shipped reader does not is a document the extension
   // currently treats as carrying no e-invoice at all, and falls back to guessing at the page.
-  const lostByScan = known.filter((r) => !r.shippedXmlAmount)
+  const lostByScan = known.filter((r) => r.truthSource && !r.shippedXmlAmount)
   say()
   say("Object shadowing (`N G obj` redefined in the raw bytes):")
   say(`  PDFs affected                       ${pad(shadowed.length)}`)
-  say(`  of those, in the authoritative set  ${pad(shadowed.filter((r) => r.outcome !== "no-truth").length)}`)
+  say(
+    `  of those, in the authoritative set  ${pad(
+      shadowed.filter((r) => r.outcome !== "no-truth").length,
+    )}`,
+  )
   say(`  PDFs needing the scan fallback      ${pad(rows.filter((r) => r.scanFallback).length)}`)
   say(`  truths the shipped reader misses    ${pad(lostByScan.length)}`)
   for (const r of lostByScan) say(`      ${r.file}  (owed ${r.truth!.currency} ${r.truth!.amount})`)
@@ -229,9 +278,15 @@ export function formatBaseline(rows: Measured[], verbose: boolean): string {
   if (rawMismatch.length) {
     say()
     say(`Every wrong pick (${rawMismatch.length}), whether or not a gate caught it:`)
-    const order: Record<string, number> = { prepayment: 0, label: 1, unreadable: 2, currency: 3, other: 4 }
+    const order: Record<string, number> = {
+      prepayment: 0,
+      label: 1,
+      unreadable: 2,
+      currency: 3,
+      other: 4,
+    }
     const sorted = [...rawMismatch].sort(
-      (a, b) => (order[a.rawCause!]! - order[b.rawCause!]!) || a.file.localeCompare(b.file),
+      (a, b) => order[a.rawCause!]! - order[b.rawCause!]! || a.file.localeCompare(b.file),
     )
     for (const r of sorted) {
       const t = r.truth!
@@ -249,8 +304,25 @@ export function formatBaseline(rows: Measured[], verbose: boolean): string {
     say()
     say(`Every refusal (${refused.length}):`)
     for (const r of [...refused].sort((a, b) => a.file.localeCompare(b.file))) {
-      const would = r.raw ? `  classify() said ${r.raw.currency} ${r.raw.amount} m=${r.raw.margin}` : ""
-      say(`  ${r.refusal!.padEnd(14)} ${r.file}  owed ${r.truth!.currency} ${r.truth!.amount}${would}`)
+      const would = r.raw
+        ? `  classify() said ${r.raw.currency} ${r.raw.amount} m=${r.raw.margin}`
+        : ""
+      say(
+        `  ${r.refusal!.padEnd(14)} ${r.file}  owed ${r.truth!.currency} ${
+          r.truth!.amount
+        }${would}`,
+      )
+    }
+  }
+
+  // The margin gate's refusals nobody has scored yet: each is a page to read and a truth record to
+  // add by hand, which is how the set above grows.
+  const unscored = rows.filter((r) => r.outcome === "no-truth" && r.readable && r.raw && !r.answer)
+  if (verbose && unscored.length) {
+    say()
+    say(`Margin refusals without truth (${unscored.length}):`)
+    for (const r of [...unscored].sort((a, b) => a.file.localeCompare(b.file))) {
+      say(`  ${r.file}  classify() said ${r.raw!.currency} ${r.raw!.amount} m=${r.raw!.margin}`)
     }
   }
 

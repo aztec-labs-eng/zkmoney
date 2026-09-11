@@ -153,27 +153,37 @@ export const EMPH_WINDOW = 120
  * due", "Residual" are words a producer does not use for a total a prepayment reduces. A "Total"
  * says a row is a total without saying which, which is true of the gross too, so it separates a
  * totals row from a line item and no more — +1, because a "TOTAL HT (EUR)" column heading is the
- * same word as the row that names the payable.
+ * same word as the row that names the payable. Nothing sits between 1 and 8: a gross printed four
+ * times and summing two ways scores 1360 under a +1 word, and any wider band would carry it past
+ * the 1280 a "Te betalen 0,00" holds on a paid invoice.
+ *
+ * The zero band is for words that head a column as often as they name a row. "Gesamt" and "Summe"
+ * label a line-item column ("Gesamt/€", "Einzelpreis Summe", "Gesamtpreis in €") and reach the
+ * first figure under it with the weight a totals row would get; on the row that names the gross
+ * they come compounded ("Gesamtbetrag", "Bruttosumme"), and those keep the +1. "VAT ID" is a
+ * heading over an identifier, and zero keeps the "vat" inside it from reading a charge as tax.
  *
  * Among the negatives the sign carries the weight and the magnitude barely does. What matters is
  * that a phrase which negates a positive is here to end nearer than it: "Gesamtbetrag der
  * Zuschläge" is total SURCHARGES, and only "zuschl" stops the "gesamtbetrag" inside it.
  *
- * Short forms only. A longer label earns a line only where no shorter one ends where it ends: the
- * nearest-end rule below already gives "Bruttosumme" its weight through "summe", and every entry
- * costs a windowed comparison per byte in the circuit. "abschl" carries "Abschlag" and
- * "Abschläge" on one line, in ASCII.
+ * Short forms only. A longer label earns a line only where no shorter one ends where it ends. Every
+ * entry costs a windowed comparison per byte in the circuit. "abschl" carries "Abschlag" and
+ * "Abschläge" on one line, in ASCII; "kopum" carries "Kopumā" without the letter the circuit's
+ * bytes cannot spell.
  *
- * Accents cost more than a byte. The circuit lowercases bytes, which folds ASCII and leaves
- * an upper-case "À" where JavaScript would fold it, so an accented entry matches only where
- * the document prints it in lower case. Every corpus occurrence of the four that carry one does,
- * and the unaccented "a payer" beside "à payer" is what covers "NET A PAYER".
+ * Accents cost more than a byte. Both sides read the body as one byte per character and fold only
+ * ASCII, so an accented entry is its Latin-1 bytes in the circuit and matches only where the
+ * document prints it in lower case. Every corpus occurrence of the entries that carry one does,
+ * and the unaccented "a payer" beside "à payer" is what covers "NET A PAYER". A letter outside
+ * Latin-1 has no byte at all, which is why the Czech entry stops at "k úhrad".
  */
 export const LABELS: readonly (readonly [string, number])[] = [
   // Names what is still owed.
   ["amount due", 8],
   ["total due", 8],
   ["amount payable", 8],
+  ["total payable", 8],
   ["balance due", 8],
   ["residual", 8],
   ["zahlbetrag", 8],
@@ -182,8 +192,7 @@ export const LABELS: readonly (readonly [string, number])[] = [
   ["a payer", 8],
   ["te betalen", 8],
   ["a pagar", 8],
-  ["k úhrade", 8],
-  ["k úhradě", 8],
+  ["k úhrad", 8],
   // Names a total, without saying which.
   ["total", 1],
   ["amount", 1],
@@ -191,14 +200,21 @@ export const LABELS: readonly (readonly [string, number])[] = [
   ["incl vat", 1],
   ["incl. tax", 1],
   ["inc. tax", 1],
-  ["gesamt", 1],
   ["gesamtbetrag", 1],
+  ["gesamtsumme", 1],
+  ["bruttosumme", 1],
+  ["endsumme", 1],
   ["rechnungsbetrag", 1],
-  ["summe", 1],
   ["brutto", 1],
   ["endbetrag", 1],
   ["total ttc", 1],
   ["totaal incl", 1],
+  ["kopum", 1],
+  ["overall", 1],
+  // Heads a column as often as it names a row, or names an identifier.
+  ["gesamt", 0],
+  ["summe", 0],
+  ["vat id", 0],
   // Names a net or base figure.
   ["subtotal", -2],
   ["sub total", -2],
@@ -253,7 +269,7 @@ export const LABELS: readonly (readonly [string, number])[] = [
  */
 function labelScore(body: string, offset: number, floor: number): number {
   const start = Math.max(0, offset - LABEL_WINDOW)
-  const window = body.slice(start, offset).toLowerCase()
+  const window = lower(body.slice(start, offset))
   let score = 0
   let nearest = -1
   let longest = -1
@@ -272,6 +288,9 @@ function labelScore(body: string, offset: number, floor: number): number {
   }
   return score
 }
+
+/** The circuit's `lower_byte`: ASCII only, so "À" stays what it is on both sides. */
+const lower = (text: string): string => text.replace(/[A-Z]/g, (c) => c.toLowerCase())
 
 const emphasised = (body: string, offset: number): number =>
   /<b>|<strong>|font-size:\s*(?:[3-9]\d|\d{3})px|font-size:\s*[1-9](?:\.\d+)?em/i.test(

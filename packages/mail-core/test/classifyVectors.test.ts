@@ -83,6 +83,22 @@ const CORPUS: readonly (readonly [string, string])[] = [
   ["trailing_iso_code", "Amount due 49.99 EUR\nDelivery 4.99 EUR\n"],
   // Negative labels: every figure is discouraged, so the margin is what decides.
   ["negative_labels_only", "Subtotal \xa3100.00\nVAT \xa320.00\n"],
+  // A column heading reaches the first figure under it, and "Summe" says nothing there.
+  [
+    "a_column_heading_names_no_row",
+    "Einzelpreis Summe\n1 Entwurf 1800,00 1800,00\nGesamtbetrag: 2750,00 EUR\n",
+  ],
+  // "Total Payable" names the remainder; "Total Charge" heads a column.
+  [
+    "total_payable_names_the_remainder",
+    "Total Payable \xa3182.00\nService Total Charge\nCare \xa328.00 N/A \xa328.00\n",
+  ],
+  // A heading over an identifier is not the tax inside it.
+  ["an_identifier_heading_is_not_tax", "Charges VAT ID\n$56,651.49 PT123\n"],
+  // An accented label is its Latin-1 byte on both sides.
+  ["an_accented_label_is_a_latin_1_byte", "Total TTC 15,00 EUR\nReste \xe0 payer 0,00\n"],
+  // Neither side folds an accent, so an upper-case one matches no entry.
+  ["an_upper_case_accent_does_not_fold", "NET \xc0 PAYER 10,00 EUR\nTotal 2,00\n"],
 ]
 
 /** A Noir byte-array literal, wrapped so a long body does not become one unreadable line. */
@@ -156,23 +172,14 @@ ${cases.join("\n")}
 `
 }
 
-/** Every token, with the wrapping dropped. `nargo fmt` refills these arrays at its own width. */
-const tokens = (source: string): string => source.replace(/\s+/g, " ").trim()
+/**
+ * The source with its layout dropped: `nargo fmt` refills these arrays at its own width and puts a
+ * trailing comma on a call it breaks across lines, and neither is a token.
+ */
+const tokens = (source: string): string => source.replace(/,\s*([)\]])/g, "$1").replace(/\s+/g, "")
 
-// SKIPPED, and the skip is the finding. The reference's vocabulary was widened for accuracy and
-// `classify.nr` was not ported with it, so regenerating this file from the reference emits vectors
-// the circuit fails: `the_payable_label_outranks_the_sums` and `a_prepayment_leaves_the_remainder`
-// are the reference's answers, and the circuit's 26-label table does not reach them. The committed
-// file is therefore the CIRCUIT's behaviour, not the reference's, and asserting they agree would
-// assert something false.
-//
-// The gap itself is asserted positively in `classify.test.ts` (PENDING_PORT), including the part
-// that blocks the port: the reference's top label weight is 8 and `candidate::absorb` range-checks
-// the carried weight to LABEL_BIAS +- LABEL_WEIGHT_MAX, so weight 8 has no witness today.
-//
-// Un-skip with the port, in one commit: widen LABEL_WEIGHT_MAX, port the table into `classify.nr`
-// and the leaf's `features.nr`, then UPDATE_VECTORS=1 to regenerate.
-describe.skip("the vectors the circuit replays", () => {
+// The committed file is what the reference produces, and the circuit's own `nargo test` replays it.
+describe("the vectors the circuit replays", () => {
   it("is what the reference produces today", () => {
     const wanted = generate()
     if (process.env.UPDATE_VECTORS) writeFileSync(VECTORS, wanted)

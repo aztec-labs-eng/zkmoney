@@ -68,74 +68,77 @@ function globalValue(file: string, name: string): string {
 const numbers = (declared: string): number[] =>
   [...declared.matchAll(/-?\d+/g)].map((m) => Number(m[0]))
 
-/** The circuit matches BYTES, so an accented label is longer there than its JavaScript length. */
-const byteLength = ([label]: readonly [string, number]): number =>
-  new TextEncoder().encode(label).length
+/** The circuit reads one byte per character, so a label's byte length is its JavaScript length. */
+const byteLength = ([label]: readonly [string, number]): number => label.length
+
+/** The labels a Noir table packs, in order: `pack_str` literals and `pack_bytes` Latin-1 arrays. */
+function packedLabels(declared: string): string[] {
+  return [...declared.matchAll(/pack_str\("([^"]*)"\)|pack_bytes\(\[([^\]]*)\]\)/g)].map((m) =>
+    m[1] !== undefined
+      ? m[1]
+      : String.fromCharCode(...m[2]!.split(",").map((byte) => Number(byte.trim()))),
+  )
+}
+
+const LEAF = resolve(HERE, "../../contracts/circuits/invoiceTree/libs/leaf/src")
 
 /**
- * What the circuits have NOT caught up with.
+ * What the LEAF has not caught up with.
  *
- * The classifier's vocabulary was widened for accuracy and neither Noir table followed, so TS is
- * deliberately ahead. There are two Noir tables, not one, and this file only sees the first:
+ * There are two Noir tables. `zkEmail/src/classify.nr`, the monolith's, carries this file's
+ * table and is held to it below. `invoiceTree/libs/leaf/src/features.nr` carries 16 labels of its
+ * own and is held to the extension's mirror of it (`mail-extension/test/tree/leafMirror.test.ts`),
+ * because that mirror is what lets the escrow's candidate chain open at all.
  *
- *   - `zkEmail/src/classify.nr` — the monolith's. Off the critical path; the monolith is 8.9M gates
- *     and the tree replaced it.
- *   - `invoiceTree/libs/leaf/src/features.nr` — the LEAF's, a third copy, 16 labels of its own. It
- *     is the one that decides what a claim carries, and it is held to the extension's mirror of it
- *     (`mail-extension/test/tree/leafMirror.test.ts`) rather than to this reference — the mirror is
- *     what lets the escrow's candidate chain open at all, so the two must agree with each other
- *     whatever they say about this file.
- *
- * Closing the gap to this reference is measured and does not fit: the port costs 361,516 gates and
- * puts the final leaf 246,463 over the wasm32 wall. `invoice_claim`'s `CHUNK_BYTES` carries the
- * numbers and what would have to change.
- *
- * Asserting equality here would be asserting something false. These assert the gap instead, so
- * closing it is what breaks them and drifting further breaks them sooner.
+ * Porting this table into the leaf is measured and does not fit: 67 labels put the final leaf at
+ * 2,171,087 gates against the 1.8M wasm32 wall, 371,087 over, and the interior leaf at 2,218,102;
+ * that is 8,109 gates a label, so five would fit under the wall and the rest would not.
+ * `invoice_claim`'s `CHUNK_BYTES` carries the numbers and what would have to change. Asserted
+ * here as the gap it is, so closing it is what breaks this and drifting further breaks it sooner.
  */
-const PENDING_PORT = {
-  /** Labels `zkEmail/src/classify.nr` holds. */
-  labels: 26,
-  /** Longest label its table is sized for. The reference's longest is shorter, so the port narrows. */
-  labelMaxLen: 20,
-  /** The reference's top label band, which the chain now carries. */
-  topLabelWeight: 8,
-}
+const LEAF_PORT = { labels: 16 }
 
 describe("the constants the circuit mirrors", () => {
   it("pins the weights, which the circuit hashes", () => {
     expect(numbers(globalValue("classify.nr", "WEIGHTS"))).toEqual(Object.values(WEIGHTS))
   })
 
-  it("holds the circuit's label table where it stands, so drift in it is caught", () => {
-    const packed = [
-      ...globalValue("classify.nr", "LABEL_PACKED").matchAll(/pack_str\("([^"]*)"\)/g),
-    ]
-    expect(packed).toHaveLength(PENDING_PORT.labels)
-    expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(
-      packed.map((m) => new TextEncoder().encode(m[1]!).length),
+  it("carries the reference's label table, in its order", () => {
+    expect(packedLabels(globalValue("classify.nr", "LABEL_PACKED"))).toEqual(
+      LABELS.map(([label]) => label),
     )
-    expect(Number(globalValue("classify.nr", "LABEL_MAX_LEN"))).toBe(PENDING_PORT.labelMaxLen)
+    expect(numbers(globalValue("classify.nr", "LABEL_WEIGHT"))).toEqual(
+      LABELS.map(([, weight]) => weight),
+    )
+    expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(LABELS.map(byteLength))
+    expect(Number(globalValue("classify.nr", "NUM_LABELS"))).toBe(LABELS.length)
   })
 
-  // The port is adding rows and narrowing the window, not widening it.
-  it("keeps every reference label inside the window the circuit already sizes for", () => {
-    expect(Math.max(...LABELS.map(byteLength))).toBeLessThanOrEqual(PENDING_PORT.labelMaxLen)
+  // The circuit reads Latin-1, so a label is only portable when every character has a byte.
+  it("sizes the circuit's window for the longest label, and spells every label in Latin-1", () => {
+    expect(Number(globalValue("classify.nr", "LABEL_MAX_LEN"))).toBe(
+      Math.max(...LABELS.map(byteLength)),
+    )
     expect(new Set(LABELS.map(([label]) => label)).size).toBe(LABELS.length)
+    for (const [label] of LABELS)
+      expect(Math.max(...[...label].map((c) => c.charCodeAt(0)))).toBeLessThan(256)
+  })
+
+  it("holds the leaf's label table where it stands, so drift in it is caught", () => {
+    const features = readFileSync(resolve(LEAF, "features.nr"), "utf8")
+    const declared = features.match(/global LABEL_PACKED\s*:[^=]+=\s*([\s\S]*?);/)
+    if (!declared) throw new Error("LABEL_PACKED is no longer declared in features.nr")
+    expect(packedLabels(declared[1]!)).toHaveLength(LEAF_PORT.labels)
   })
 
   /**
    * `absorb` carries a label weight as `LABEL_BIAS + weight` in a u8 and range-checks it against
    * `LABEL_WEIGHT_MAX`, so a reference weight above that would have no witness: the leaf could not
-   * report the figure the document names as the payable. The chain admits the whole reference range,
-   * and the escrow's scorer is tested at the top band, so what is left of the port is the leaf's own
-   * label table.
+   * report the figure the document names as the payable.
    */
   it("lets the candidate chain carry every weight the reference uses", () => {
     const chainMax = Number(claimGlobal("candidate.nr", "LABEL_WEIGHT_MAX"))
-    const top = Math.max(...LABELS.map(([, weight]) => weight))
-    expect(top).toBe(PENDING_PORT.topLabelWeight)
-    expect(top).toBeLessThanOrEqual(chainMax)
+    expect(Math.max(...LABELS.map(([, weight]) => weight))).toBeLessThanOrEqual(chainMax)
     expect(Math.min(...LABELS.map(([, weight]) => weight))).toBeGreaterThanOrEqual(-chainMax)
   })
 
@@ -162,7 +165,7 @@ describe("the constants the circuit mirrors", () => {
 /** Every feature vector the model can reach: the ranges each feature is constrained to. */
 function reachable(): Features[] {
   const out: Features[] = []
-  const labels = [...new Set(LABELS.map(([, weight]) => weight)), 0].sort((a, b) => a - b)
+  const labels = [...new Set([...LABELS.map(([, weight]) => weight), 0])].sort((a, b) => a - b)
   for (let repeats = 1; repeats <= REPEATS_CAP; repeats += 1)
     for (const label of labels)
       for (const isMax of [0, 1])
@@ -346,6 +349,36 @@ describe("the label in front of a figure", () => {
     expect(labelOf("Total HT £10.00")).toBe(-2)
   })
 
+  it("names the payable by the words that name only it", () => {
+    expect(labelOf("Total Payable £10.00")).toBe(8)
+    expect(labelOf("Reste à payer 0,00 EUR")).toBe(8)
+    expect(labelOf("K úhradě 10,00 EUR")).toBe(8)
+  })
+
+  // "Gesamt" and "Summe" head a line-item column as often as they name a row, so the bare word
+  // says nothing and the compounds that name the gross keep the +1.
+  it("gives a word that heads a column no weight and its compounds the total's", () => {
+    expect(labelOf("Einzel/€ Gesamt/€ £10.00")).toBe(0)
+    expect(labelOf("Gesamtpreis in € £10.00")).toBe(0)
+    expect(labelOf("Einzelpreis Summe £10.00")).toBe(0)
+    expect(labelOf("Gesamtsumme £10.00")).toBe(1)
+    expect(labelOf("Bruttosumme £10.00")).toBe(1)
+    expect(labelOf("Endsumme £10.00")).toBe(1)
+    expect(labelOf("Kopumā: £10.00")).toBe(1)
+    expect(labelOf("Overall: £10.00")).toBe(1)
+  })
+
+  it("reads an identifier heading as no label rather than as tax", () => {
+    expect(labelOf("Charges VAT ID £10.00")).toBe(0)
+    expect(labelOf("VAT £10.00")).toBe(-3)
+  })
+
+  // Both sides fold ASCII and nothing else, so an upper-case accent matches no entry.
+  it("folds only ASCII, as the circuit's bytes do", () => {
+    expect(labelOf("NET A PAYER £10.00")).toBe(8)
+    expect(labelOf("NET À PAYER £10.00")).toBe(0)
+  })
+
   // `Total ` ends five bytes in and the figure starts three past the filler, so the gap is the
   // filler plus three.
   it("ignores a label further from the figure than the gap allows", () => {
@@ -448,6 +481,65 @@ describe("vocabulary against arithmetic", () => {
       "Zahlbetrag 502,63",
     ].join("\n")
     expect(decimal(classify(body)!.cents)).toBe("502.63")
+  })
+})
+
+/*
+ * The shapes the corpus refused, in miniature. Each is a page the model got right by too little,
+ * and the label that misfired is the one the table now neutralises or names.
+ */
+describe("what the corpus taught the table", () => {
+  it("does not let a column heading label the first line item", () => {
+    const body = [
+      "Pos. Bezeichnung Menge Einzelpreis Summe",
+      "1 Entwurf 1 1800,00 1800,00",
+      "2 Satz 1 950,00 950,00",
+      "Gesamtbetrag: 2750,00 EUR",
+    ].join("\n")
+    const pick = classify(body)!
+    expect(decimal(pick.cents)).toBe("2750.00")
+    expect(ambiguous(pick)).toBe(false)
+  })
+
+  it("takes the total payable over a line item repeated down a Total Charge column", () => {
+    const body = [
+      "Total Payable £182.00",
+      "Date Service Charge Expenses Total Charge",
+      "02/07 Care £28.00 N/A £28.00",
+      "03/07 Care £28.00 N/A £28.00",
+      "£182.00 £0.00 £182.00",
+    ].join("\n")
+    const pick = classify(body)!
+    expect(decimal(pick.cents)).toBe("182.00")
+    expect(ambiguous(pick)).toBe(false)
+  })
+
+  it("shows a lone figure under a heading that names an identifier", () => {
+    const body = "Invoice Number Invoice Date Charges VAT ID\n34278587 6/18/2017 $56,651.49 PT123"
+    const pick = classify(body)!
+    expect(decimal(pick.cents)).toBe("56651.49")
+    expect(ambiguous(pick)).toBe(false)
+  })
+
+  // A paid invoice prints its gross four times, once under a +1 word. The payable band clears that
+  // until the line items add up to the gross as well, and then no band short of the payable's could
+  // be wider without the gross winning outright: it is refused, never shown.
+  it("never shows the gross of a paid invoice", () => {
+    const paid = [
+      "Total HT 15,00 EUR",
+      "Total TTC 15,00",
+      "Payé 15,00",
+      "Reste à payer 0,00",
+      "08/08/2011 15,00 Paiement",
+    ]
+    const remainder = classify(paid.join("\n"))!
+    expect(decimal(remainder.cents)).toBe("0.00")
+    expect(ambiguous(remainder)).toBe(false)
+
+    const summing = classify(["Article 5,00", "Article 10,00", ...paid].join("\n"))!
+    expect(decimal(summing.cents)).toBe("15.00")
+    expect(summing.margin).toBe(80)
+    expect(ambiguous(summing)).toBe(true)
   })
 })
 

@@ -24,8 +24,8 @@
 use crate::{BODY_MAX_LEN, MAX_CANDIDATES};
 use poseidon::poseidon2::Poseidon2;
 
-/// Longest label the window scan matches, in bytes ("total amount payable").
-pub global LABEL_MAX_LEN: u32 = 20;
+/// Longest label the window scan matches, in bytes ("total before tax").
+pub global LABEL_MAX_LEN: u32 = 16;
 
 /// How far back a label may sit from the figure it labels.
 pub global LABEL_WINDOW: u32 = 220;
@@ -57,42 +57,89 @@ global LABEL_SPAN: u32 = if LABEL_GAP + LABEL_MAX_LEN < LABEL_WINDOW {
 /// First window index the emphasis test may match at.
 global EMPH_START: u32 = LABEL_SPAN - EMPH_WINDOW;
 
-global NUM_LABELS: u32 = 26;
+global NUM_LABELS: u32 = 67;
 
-/// Label lengths, weights and packed bytes, in the reference's order. Order decides ties among
-/// labels ending at the same byte: the reference keeps the first of the longest, so
-/// "total amount due" (+3) wins over the equally long "total before tax" (-2).
-global LABEL_LEN: [u32; NUM_LABELS] =
-    [16, 20, 11, 10, 9, 14, 11, 16, 15, 9, 8, 9, 9, 3, 3, 5, 6, 15, 12, 13, 12, 6, 6, 5, 5, 4];
-global LABEL_WEIGHT: [i32; NUM_LABELS] =
-    [3, 3, 3, 3, 3, 3, 3, -2, -2, -3, -2, -2, -2, -3, -3, 2, 1, 3, 3, -2, -3, 2, 2, -2, 2, -3];
+/// Label lengths, weights and packed bytes, in the reference's order, which decides a tie between
+/// labels of one length ending at the same byte. An accented entry is its Latin-1 bytes: the
+/// reference reads one byte per character and both sides fold only ASCII.
+global LABEL_LEN: [u32; NUM_LABELS] = [
+    10, 9, 14, 13, 11, 8, 10, 14, 7, 7, 10, 7, 7, 5, 6, 9, 8, 9, 8, 12, 11, 11, 8, 15, 6, 9, 9, 11,
+    5, 7, 6, 5, 6, 8, 9, 9, 16, 15, 9, 10, 5, 11, 13, 14, 11, 11, 8, 9, 8, 11, 3, 3, 9, 10, 4, 12,
+    12, 9, 9, 11, 9, 15, 6, 6, 6, 4, 6,
+];
+global LABEL_WEIGHT: [i32; NUM_LABELS] = [
+    8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
+    0, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -3, -3, -3, -3, -3, -3,
+    -3, -3, -3, -3, -3, -3, -3, -3, -3, -3, -3,
+];
 global LABEL_PACKED: [Field; NUM_LABELS] = [
-    pack_str("total amount due"),
-    pack_str("total amount payable"),
-    pack_str("balance due"),
     pack_str("amount due"),
     pack_str("total due"),
     pack_str("amount payable"),
-    pack_str("grand total"),
-    pack_str("total before tax"),
-    pack_str("total excluding"),
-    pack_str("total tax"),
+    pack_str("total payable"),
+    pack_str("balance due"),
+    pack_str("residual"),
+    pack_str("zahlbetrag"),
+    pack_str("offener betrag"),
+    pack_bytes([0xe0, 0x20, 0x70, 0x61, 0x79, 0x65, 0x72]), // "à payer"
+    pack_str("a payer"),
+    pack_str("te betalen"),
+    pack_str("a pagar"),
+    pack_bytes([0x6b, 0x20, 0xfa, 0x68, 0x72, 0x61, 0x64]), // "k úhrad"
+    pack_str("total"),
+    pack_str("amount"),
+    pack_str("incl. vat"),
+    pack_str("incl vat"),
+    pack_str("incl. tax"),
+    pack_str("inc. tax"),
+    pack_str("gesamtbetrag"),
+    pack_str("gesamtsumme"),
+    pack_str("bruttosumme"),
+    pack_str("endsumme"),
+    pack_str("rechnungsbetrag"),
+    pack_str("brutto"),
+    pack_str("endbetrag"),
+    pack_str("total ttc"),
+    pack_str("totaal incl"),
+    pack_str("kopum"),
+    pack_str("overall"),
+    pack_str("gesamt"),
+    pack_str("summe"),
+    pack_str("vat id"),
     pack_str("subtotal"),
     pack_str("sub total"),
     pack_str("sub-total"),
-    pack_str("vat"),
-    pack_str("tax"),
-    pack_str("total"),
-    pack_str("amount"),
-    pack_str("rechnungsbetrag"),
-    pack_str("gesamtbetrag"),
-    pack_str("zwischensumme"),
-    pack_str("umsatzsteuer"),
-    pack_str("gesamt"),
-    pack_str("brutto"),
+    pack_str("total before tax"),
+    pack_str("total excluding"),
+    pack_str("net total"),
+    pack_str("net of tax"),
     pack_str("netto"),
-    pack_str("summe"),
+    pack_str("nettobetrag"),
+    pack_str("zwischensumme"),
+    pack_str("positionssumme"),
+    pack_str("basisbetrag"),
+    pack_str("bruttopreis"),
+    pack_str("ohne ust"),
+    pack_str("ohne mwst"),
+    pack_str("total ht"),
+    pack_str("totaal excl"),
+    pack_str("tax"),
+    pack_str("vat"),
+    pack_str("tax total"),
+    pack_str("tax amount"),
     pack_str("mwst"),
+    pack_str("umsatzsteuer"),
+    pack_str("steuerbetrag"),
+    pack_str("total tva"),
+    pack_str("total iva"),
+    pack_str("amount paid"),
+    pack_str("anzahlung"),
+    pack_str("bereits gezahlt"),
+    pack_str("abschl"),
+    pack_str("zuschl"),
+    pack_str("rabatt"),
+    pack_bytes([0x70, 0x61, 0x79, 0xe9]), // "payé"
+    pack_str("remise"),
 ];
 
 /// Most integer digits a figure may carry, and the most grouped `ddd` runs behind a 1-3 digit head.
@@ -242,7 +289,10 @@ global NO_REF: RefHit = RefHit { ok: false, acc: 0, len: 0, digit: false };
 // ---------------------------------------------------------------------------------------------
 
 fn pack_str<let N: u32>(s: str<N>) -> Field {
-    let b = s.as_bytes();
+    pack_bytes(s.as_bytes())
+}
+
+fn pack_bytes<let N: u32>(b: [u8; N]) -> Field {
     let mut p: Field = 0;
     for i in 0..N {
         p = p * 256 + b[i] as Field;
@@ -1211,8 +1261,8 @@ mod tests {
         assert(p.amount != 62000, "picked the subtotal");
         assert(p.amount != 12400, "picked the tax");
         assert_eq(p.currency, GBP);
-        // 14.70 for the emphasised "Total due" row against 1.60 for a bare line item.
-        assert_eq(p.margin, 1310);
+        // 21.70 for the emphasised "Total due" row against 1.60 for a bare line item.
+        assert_eq(p.margin, 2010);
         assert(p.reference != 0, "reference TC-2026-04417 not found");
     }
 
@@ -1244,7 +1294,7 @@ mod tests {
         let body = invoice();
         let (list, scores) = scored(body, INVOICE_OFFSETS, GBP);
         let minors: [Field; 9] = [42900, 16500, 1600, 2400, 62000, 12400, 74400, 74400, 74400];
-        let expect: [i32; 9] = [160, 160, 160, 160, -120, -260, 1470, 1420, 1420];
+        let expect: [i32; 9] = [160, 160, 160, 160, -120, -260, 2170, 2120, 2120];
         for j in 0..9 {
             assert_eq(list[j].minor, minors[j]);
             assert_eq(list[j].currency, GBP);
@@ -1258,7 +1308,7 @@ mod tests {
         // Nearest wins: the VAT row takes "vat" from its own row, not "subtotal" from the one
         // above it. Reaching past a figure onto the row below is what picked the subtotal.
         assert_eq(features(body, all, 5).label, -3);
-        assert_eq(features(body, all, 6).label, 3);
+        assert_eq(features(body, all, 6).label, 8);
         // Emphasis is per occurrence: only the <strong> row carries it.
         assert_eq(features(body, all, 6).emph, 1);
         assert_eq(features(body, all, 7).emph, 0);
@@ -1407,14 +1457,14 @@ mod tests {
         let g = picked(grouped, [14]);
         assert_eq(g.amount, 123456);
         assert_eq(g.currency, GBP);
-        assert_eq(g.margin, 700);
+        assert_eq(g.margin, 420);
 
         // The last separator is the decimal point, so the dots here group and the comma divides.
         // Reading the comma alone would call this 234.56, a thousandfold error.
         let c = picked(text("Amount due 1.234,56 USD now"), [11]);
         assert_eq(c.amount, 123456);
         assert_eq(c.currency, USD);
-        assert_eq(c.margin, 700);
+        assert_eq(c.margin, 1400);
 
         let mut spaced: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
         spaced.extend_from_array("Balance due ".as_bytes());
@@ -1422,7 +1472,7 @@ mod tests {
         spaced.extend_from_array(" 89.50 today".as_bytes());
         let s = picked(spaced, [14]);
         assert_eq(s.amount, 8950);
-        assert_eq(s.margin, 700);
+        assert_eq(s.margin, 1400);
     }
 
     /// Two groups under either convention, and one group too many under neither.
@@ -1457,7 +1507,7 @@ mod tests {
             [39, 62, 73],
             USD,
         );
-        assert_eq(small, [1160, -120, -260]);
+        assert_eq(small, [1860, -120, -260]);
 
         let (_, large) = scored(
             text(
@@ -1466,14 +1516,14 @@ mod tests {
             [40, 63, 74],
             USD,
         );
-        assert_eq(large, [1210, -70, -210]);
+        assert_eq(large, [1910, -70, -210]);
 
         let (_, mixed) = scored(
             text("<b>Total due</b> $12.00 and font-size:1.5em $9.00"),
             [18, 45],
             USD,
         );
-        assert_eq(mixed, [750, 210]);
+        assert_eq(mixed, [1450, 210]);
     }
 
     /// A reference needs the keyword, the separator and a digit in the token. The token class
@@ -1491,7 +1541,7 @@ mod tests {
         let p = picked(slashed, [35, 49, 66]);
         assert_eq(p.amount, 100000);
         assert_eq(p.currency, GBP);
-        assert_eq(p.margin, 1280);
+        assert_eq(p.margin, 1980);
         assert(p.reference != 0, "INV-2026/77 is a reference");
 
         let wordy = picked(text("Invoice #NOTANUMBER total due $12.00"), [31]);
