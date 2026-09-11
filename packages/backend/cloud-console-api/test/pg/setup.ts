@@ -1,9 +1,7 @@
 import { execFileSync } from "node:child_process"
-import { readFileSync, readdirSync } from "node:fs"
 import pg from "pg"
+import { adminUrl, container, migrationsSql, provisionerSql, psql } from "./provisioner.js"
 
-const container = "cloud-console-test-db"
-export const adminUrl = "postgres://postgres:postgres@localhost:5438/postgres"
 export async function setup() {
   execFileSync("docker", [
     "run",
@@ -18,7 +16,10 @@ export async function setup() {
     "/var/lib/postgresql/data",
     "postgres:16-alpine",
   ])
-  const pool = new pg.Pool({ connectionString: adminUrl, connectionTimeoutMillis: 1000 })
+  const pool = new pg.Pool({
+    connectionString: adminUrl + "postgres",
+    connectionTimeoutMillis: 1000,
+  })
   try {
     let ready = false
     for (let i = 0; i < 60; i++) {
@@ -31,26 +32,26 @@ export async function setup() {
       }
     }
     if (!ready) throw new Error("Test Postgres did not start")
-    await pool.query(
-      `CREATE ROLE "cloud-console-error-report-reader-staging" LOGIN PASSWORD 'staging-reader'; CREATE ROLE "cloud-console-error-report-reader-production" LOGIN PASSWORD 'production-reader'; CREATE ROLE zkmoney_reporting;`,
-    )
+    await pool.query("CREATE ROLE zkmoney_reporting")
+    const migrations = migrationsSql()
     for (const environment of ["staging", "production"]) {
       await pool.query(`CREATE DATABASE ${environment}`)
-      const db = new pg.Pool({ connectionString: adminUrl.replace(/postgres$/, environment) })
+      const db = new pg.Pool({ connectionString: adminUrl + environment })
       try {
-        const dir = new URL("../../../zkmoney-api/src/db/migrations/", import.meta.url)
-        const files = readdirSync(dir)
-          .filter((f) => f.endsWith(".sql"))
-          .sort()
-        for (let pass = 0; pass < 2; pass++)
-          for (const file of files) await db.query(readFileSync(new URL(file, dir), "utf8"))
-        await db.query("INSERT INTO cloud_console_policy VALUES (true, $1)", [environment])
-        await db.query(
-          `REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO "cloud-console-error-report-reader-${environment}"; GRANT SELECT ON cloud_console_error_reports TO "cloud-console-error-report-reader-${environment}"`,
-        )
+        for (let pass = 0; pass < 2; pass++) await db.query(migrations)
       } finally {
         await db.end()
       }
+      psql(
+        "postgres",
+        environment,
+        provisionerSql({
+          database: environment,
+          environment,
+          role: `cloud-console-error-report-reader-${environment}`,
+          password: `${environment}-reader`,
+        }),
+      )
     }
   } finally {
     await pool.end()

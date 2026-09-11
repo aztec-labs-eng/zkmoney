@@ -12,8 +12,9 @@ const build = (
 describe("bounded queries", () => {
   it("preserves microseconds and parameterizes literal search", () => {
     expect(timestamp(now)).toBe(now)
-    const q = build({ search: "猫%_\\'", appVersion: "a".repeat(40) })
+    const q = build({ search: "猫%_\\'", appVersion: "a".repeat(40), context: "送信" })
     expect(q.values).toContain("%猫\\%\\_\\\\'%")
+    expect(q.values).toContain("送信")
     expect(q.where).not.toContain("猫")
     expect(q.limit).toBe(50)
   })
@@ -26,6 +27,11 @@ describe("bounded queries", () => {
     { from: "2026-02-30T00:00:00Z" },
     { platform: ["web"] },
     { sort: "title" },
+    { search: "abc\u0000" },
+    { context: "send\u0000" },
+    { platform: "\u0000" },
+    { appVersion: "1\u00002" },
+    { reportId: "1\u0000" },
   ])("rejects invalid inputs %j", (input) => {
     expect(() => build(input as never)).toThrow("invalid_query")
   })

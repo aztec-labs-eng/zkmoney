@@ -16,9 +16,10 @@ export const errorReportsDescriptor: CloudConsoleSourceDescriptor = {
   capabilities: { list: true, get: true, summarize: true, search: true },
 }
 
-const columns = `id::text, ${timestampSql(
-  "created_at",
-)} AS timestamp, title, message, context, platform, app_version`
+// ORDER BY and the cursor predicate must name the bigint column, never the text output alias.
+const columns = `r.id::text AS id, ${timestampSql(
+  "r.created_at",
+)} AS timestamp, r.title, r.message, r.context, r.platform, r.app_version`
 
 export class ErrorReportsSource implements SourceAdapter<CloudConsoleErrorReportDetail> {
   readonly descriptor = errorReportsDescriptor
@@ -54,13 +55,13 @@ export class ErrorReportsSource implements SourceAdapter<CloudConsoleErrorReport
     let where = q.where
     if (q.cursor) {
       values.push(q.cursor.time, q.cursor.id)
-      where += ` AND (created_at, id) < ($${values.length - 1}::timestamptz, $${
+      where += ` AND (r.created_at, r.id) < ($${values.length - 1}::timestamptz, $${
         values.length
       }::bigint)`
     }
     values.push(q.limit + 1)
     const result = await this.pool.query(
-      `SELECT ${columns} FROM cloud_console_error_reports WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT $${values.length}`,
+      `SELECT ${columns} FROM cloud_console_error_reports r WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT $${values.length}`,
       values,
     )
     const items = result.rows.slice(0, q.limit).map((row) => this.record(row))
@@ -87,7 +88,7 @@ export class ErrorReportsSource implements SourceAdapter<CloudConsoleErrorReport
   }
   async get(id: string): Promise<CloudConsoleErrorReportDetail | null> {
     const result = await this.pool.query(
-      `SELECT ${columns}, detail, session_id, user_agent, report_environment FROM cloud_console_error_reports WHERE report_environment = $1 AND id = $2::bigint`,
+      `SELECT ${columns}, r.detail, r.session_id, r.user_agent, r.report_environment FROM cloud_console_error_reports r WHERE r.report_environment = $1 AND r.id = $2::bigint`,
       [this.reportEnvironment, reportId(id)],
     )
     const row = result.rows[0]
@@ -107,7 +108,7 @@ export class ErrorReportsSource implements SourceAdapter<CloudConsoleErrorReport
   async summarize(raw: CloudConsoleQuery) {
     const q = buildQuery(raw, await this.now(), this.environment, this.descriptor.id, this.codec)
     const result = await this.pool.query(
-      `WITH filtered AS MATERIALIZED (SELECT created_at, context FROM cloud_console_error_reports WHERE ${q.where})
+      `WITH filtered AS MATERIALIZED (SELECT r.created_at, r.context FROM cloud_console_error_reports r WHERE ${q.where})
       SELECT (SELECT count(*)::text FROM filtered) AS submissions,
       COALESCE((SELECT json_agg(d ORDER BY date) FROM (SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date, count(*)::text AS submissions FROM filtered GROUP BY 1) d), '[]') AS daily,
       COALESCE((SELECT json_agg(c ORDER BY c.submissions::bigint DESC, c.context NULLS FIRST) FROM (SELECT context, count(*)::text AS submissions FROM filtered GROUP BY context ORDER BY count(*) DESC, context NULLS FIRST LIMIT 20) c), '[]') AS contexts`,

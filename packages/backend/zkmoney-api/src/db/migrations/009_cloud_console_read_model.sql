@@ -13,3 +13,8 @@ CREATE OR REPLACE VIEW cloud_console_error_reports WITH (security_barrier = true
   WHERE r.created_at >= statement_timestamp() - INTERVAL '90 days';
 
 REVOKE ALL ON cloud_console_error_reports FROM PUBLIC;
+
+-- The database owner provisions readers without superuser: it grants view SELECT onward and
+-- writes the environment policy row.
+GRANT SELECT ON cloud_console_error_reports TO pg_database_owner WITH GRANT OPTION;
+GRANT SELECT, INSERT, UPDATE ON cloud_console_policy TO pg_database_owner;

@@ -122,7 +122,8 @@ export function buildQuery(
     if (
       typeof value !== "string" ||
       !value.length ||
-      value.length > (key === "search" ? 1000 : 512)
+      value.length > (key === "search" ? 1000 : 512) ||
+      value.includes("\0")
     )
       throw new ConsoleError("invalid_query")
     if (key === "search" && [...value].length < limits.minSearchCharacters)
@@ -136,11 +137,12 @@ export function buildQuery(
   )
     throw new ConsoleError("invalid_cursor")
   const values: unknown[] = [environment, from, to, asOf]
+  // Columns are qualified with the `r` alias every consumer gives the view.
   const parts = [
-    "report_environment = $1",
-    "created_at >= $2::timestamptz",
-    "created_at < $3::timestamptz",
-    "created_at <= $4::timestamptz",
+    "r.report_environment = $1",
+    "r.created_at >= $2::timestamptz",
+    "r.created_at < $3::timestamptz",
+    "r.created_at <= $4::timestamptz",
   ]
   for (const [key, column] of [
     ["platform", "platform"],
@@ -150,13 +152,13 @@ export function buildQuery(
   ]) {
     if (filters[key] !== undefined) {
       values.push(filters[key])
-      parts.push(`${column} = $${values.length}`)
+      parts.push(`r.${column} = $${values.length}`)
     }
   }
   if (filters.search) {
     values.push("%" + filters.search.replace(/[\\%_]/g, "\\$&") + "%")
     parts.push(
-      `(title ILIKE $${values.length} ESCAPE '\\' OR message ILIKE $${values.length} ESCAPE '\\')`,
+      `(r.title ILIKE $${values.length} ESCAPE '\\' OR r.message ILIKE $${values.length} ESCAPE '\\')`,
     )
   }
   return { asOf, hash, limit, cursor, values, where: parts.join(" AND ") }

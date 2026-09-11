@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import pg from "pg"
-import { readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { ErrorReportsSource } from "../../src/sources/errorReports.js"
+import { migrationsSql } from "./provisioner.js"
 
 const admin = new pg.Pool({
   connectionString: "postgres://postgres:postgres@localhost:5438/staging",
@@ -24,12 +25,20 @@ const prodReader = new pg.Pool({
 const source = new ErrorReportsSource("staging", reader, Buffer.alloc(32, 1))
 const prod = new ErrorReportsSource("production", prodReader, Buffer.alloc(32, 1))
 let time: string
+const daysFromTime = (days: number) =>
+  new Date(Date.parse(time + "Z") + days * 86_400_000).toISOString()
 beforeAll(async () => {
   time = (
     await admin.query(
       "SELECT to_char(date_trunc('second', now()) - interval '1 minute', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS t",
     )
   ).rows[0].t
+  // Same timestamp, IDs whose decimal widths differ; outside the default window so counts below hold.
+  for (const id of [9, 10, 99, 100])
+    await admin.query(
+      "INSERT INTO error_reports (id, title, message, report_environment, created_at) OVERRIDING SYSTEM VALUE VALUES ($1, 'width', 'x', 'staging', $2)",
+      [id, daysFromTime(-10)],
+    )
   for (const [pool, environment] of [
     [admin, "staging"],
     [prodAdmin, "production"],
@@ -96,7 +105,9 @@ describe("real read-only Postgres", () => {
       await expect(oldProduction.query("SELECT 1")).rejects.toMatchObject({ code: "28P01" })
     } finally {
       await Promise.all([freshStaging.end(), rotatedProduction.end(), oldProduction.end()])
-      await prodAdmin.query(`ALTER ROLE "cloud-console-error-report-reader-production" PASSWORD 'production-reader'`)
+      await prodAdmin.query(
+        `ALTER ROLE "cloud-console-error-report-reader-production" PASSWORD 'production-reader'`,
+      )
     }
   })
 
@@ -109,6 +120,23 @@ describe("real read-only Postgres", () => {
     expect(third.nextCursor).toBeUndefined()
     expect(second.asOf).toBe(first.asOf)
     await expect(prod.list({ cursor: first.nextCursor })).rejects.toThrow("invalid_cursor")
+  })
+  it("orders equal timestamps by numeric id across decimal widths", async () => {
+    const range = { from: daysFromTime(-11), to: daysFromTime(-9) }
+    expect((await source.list({ ...range })).items.map((r) => r.id)).toEqual([
+      "100",
+      "99",
+      "10",
+      "9",
+    ])
+    const walked: string[] = []
+    let cursor: string | undefined
+    do {
+      const page = await source.list({ ...range, limit: 1, cursor })
+      walked.push(...page.items.map((r) => r.id))
+      cursor = page.nextCursor
+    } while (cursor)
+    expect(walked).toEqual(["100", "99", "10", "9"])
   })
   it("keeps filters and summary equivalent, and renders original details", async () => {
     const filters = { search: "猫 %_", appVersion: "a".repeat(40), context: "send" }
@@ -150,18 +178,32 @@ describe("real read-only Postgres", () => {
     "SELECT * FROM error_reports",
     "UPDATE cloud_console_error_reports SET title='x'",
   ])("denies reader privilege: %s", async (sql) => {
-    await expect(reader.query(sql)).rejects.toMatchObject({
-      code: expect.stringMatching(/^(42501|55000)$/),
-    })
+    // The read-only session default is user-changeable; assert the privilege check behind it.
+    const session = await reader.connect()
+    try {
+      await session.query("SET default_transaction_read_only = off")
+      await expect(session.query(sql)).rejects.toMatchObject({
+        code: expect.stringMatching(/^(42501|55000)$/),
+      })
+    } finally {
+      session.release(true)
+    }
+  })
+  it("cannot create temporary objects even after lifting its read-only default", async () => {
+    const session = await reader.connect()
+    try {
+      await session.query("SET default_transaction_read_only = off")
+      await expect(session.query("CREATE TEMP TABLE injected (id int)")).rejects.toMatchObject({
+        code: "42501",
+      })
+    } finally {
+      session.release(true)
+    }
   })
   it("replays migrations over existing reports and records a representative plan", async () => {
     const count = (await source.summarize({})).submissions
-    const dir = new URL("../../../zkmoney-api/src/db/migrations/", import.meta.url)
-    for (let i = 0; i < 2; i++)
-      for (const f of readdirSync(dir)
-        .filter((f) => f.endsWith(".sql"))
-        .sort())
-        await admin.query(readFileSync(new URL(f, dir), "utf8"))
+    const migrations = migrationsSql()
+    for (let i = 0; i < 2; i++) await admin.query(migrations)
     expect((await source.summarize({})).submissions).toBe(count)
     expect(
       (
