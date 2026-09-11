@@ -3,7 +3,7 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import type { FieldLike } from "@aztec/aztec.js/abi"
+import { decodeFromAbi, type FieldLike } from "@aztec/aztec.js/abi"
 import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
@@ -308,6 +308,18 @@ export class TokenService extends ServiceContractBase {
     } catch (error) {
       throw new Error(`Failed to get private balance for ${this.requireTokenAddress()}: ${error}`)
     }
+  }
+
+  /**
+   * `balance_of` at the PXE's current anchor, with no sync. For the chain-sync tick, which has
+   * just synced to read events and wants the balance at that same anchor.
+   */
+  public async readBalanceAssumingSynced(userAccount: Account = this.account): Promise<bigint> {
+    const from = userAccount.getAddress()
+    const contract = await this.requireBridgeContract()
+    const call = await contract.methods.balance_of(from).getFunctionCall()
+    const { result } = await this.wallet.executeUtilityAssumingSynced(call, { scopes: [from] })
+    return BigInt(decodeFromAbi(call.returnTypes, result) as bigint)
   }
 
   /**

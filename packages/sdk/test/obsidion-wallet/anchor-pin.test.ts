@@ -109,6 +109,50 @@ afterEach(() => {
 })
 
 describe("ObsidionWallet anchor pin", () => {
+  it("reads both projections with one sync and reports the post-sync anchor", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    const header = { hash: async () => new Fr(100), globalVariables: { blockNumber: 100 } }
+    stubPxe.getSyncedBlockHeader = vi.fn(async () => header)
+    const events = vi.spyOn(BaseWallet.prototype, "getPrivateEvents").mockResolvedValue([])
+    const projection = vi.fn(async () => 42n)
+    const snapshot = await wallet.getPrivateEventsSnapshot({} as any, {} as any, projection)
+    expect(snapshot).toEqual({ events: [], projection: 42n, anchorBlock: 100 })
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    expect(events).toHaveBeenCalledTimes(1)
+    expect(projection).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([101, 100])(
+    "rejects anchor drift including same-height reorgs (height %s)",
+    async (height) => {
+      const { wallet, stubPxe } = makeStubWallet()
+      let header = { hash: async () => new Fr(1), globalVariables: { blockNumber: 100 } }
+      stubPxe.getSyncedBlockHeader = vi.fn(async () => header)
+      vi.spyOn(BaseWallet.prototype, "getPrivateEvents").mockResolvedValue([])
+      const projection = async () => {
+        header = { hash: async () => new Fr(2), globalVariables: { blockNumber: height } }
+        return 42n
+      }
+      await expect(
+        wallet.getPrivateEventsSnapshot({} as any, {} as any, projection),
+      ).rejects.toThrow("PXE anchor changed")
+    },
+  )
+
+  it("reuses the send pin without another sync when taking a snapshot", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    ;(wallet as any).anchorPinDepth = 1
+    stubPxe.getSyncedBlockHeader = vi.fn(async () => ({
+      hash: async () => new Fr(1),
+      globalVariables: { blockNumber: 90 },
+    }))
+    vi.spyOn(BaseWallet.prototype, "getPrivateEvents").mockResolvedValue([])
+    expect(
+      (await wallet.getPrivateEventsSnapshot({} as any, {} as any, async () => 7n)).anchorBlock,
+    ).toBe(90)
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+  })
+
   it("a read entering mid-send skips its sync; after the send it syncs again", async () => {
     const { wallet, stubPxe, releaseProve } = makeStubWallet()
     const from = await AztecAddress.random()
@@ -138,9 +182,7 @@ describe("ObsidionWallet anchor pin", () => {
     const superGetPrivateEvents = vi
       .spyOn(BaseWallet.prototype, "getPrivateEvents")
       .mockResolvedValue([])
-    const superProfileTx = vi
-      .spyOn(BaseWallet.prototype, "profileTx")
-      .mockResolvedValue({} as any)
+    const superProfileTx = vi.spyOn(BaseWallet.prototype, "profileTx").mockResolvedValue({} as any)
     await wallet.getPrivateEvents({ eventSelector: {}, abiType: {} } as any, {} as any)
     await wallet.profileTx(new ExecutionPayload([], [], [], []), { from } as any)
     expect(superGetPrivateEvents).toHaveBeenCalledTimes(1)
