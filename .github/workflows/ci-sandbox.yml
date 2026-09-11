@@ -107,23 +107,29 @@ jobs:
 
       # The invoice base64 circuit needs more memory than a standard hosted runner. Keep the
       # compiler inputs/flags unchanged and retain the runner's existing swap. Cached builds
-      # skip this; cold builds reserve 32 GiB plus 10 GiB for outputs and cache writes.
+      # skip this; cold builds reserve 24 GiB plus 8 GiB for outputs and cache writes. The
+      # measured base64 compile peaks at 28.85 GiB RSS; require at least 34 GiB of RAM + swap.
       - name: Reserve memory for cold Noir compilation
         if: steps.noir.outputs.all-hit != 'true'
         env:
-          MIN_FREE_GIB: "42"
+          MIN_FREE_GIB: "32"
         run: |
           .github/scripts/reclaim-disk.sh
           free -h
           noir_swap_path=/obsidion-noir.swap
           test ! -e "$noir_swap_path"
-          sudo fallocate -l 32G "$noir_swap_path"
+          sudo fallocate -l 24G "$noir_swap_path"
           sudo chmod 600 "$noir_swap_path"
           sudo mkswap "$noir_swap_path"
           sudo swapon "$noir_swap_path"
           free -h
           swapon --show
           df -h /
+          awk '/^(MemTotal|SwapTotal):/ { total += $2 }
+               END { if (total < 34 * 1024 * 1024) {
+                 print "::error::Cold Noir compilation requires at least 34 GiB of RAM plus swap"
+                 exit 1
+               } }' /proc/meminfo
 
       # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
