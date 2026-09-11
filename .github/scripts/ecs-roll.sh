@@ -4,11 +4,12 @@
 # service — the Scheduler resolves the family to LATEST on each fire, so registering
 # the revision is the whole deploy.
 #
-# A service that declares a migration entry (packages/backend/images.json) has it applied against
-# the newly registered revision before the service is updated onto it, unless its migrations
-# directory is unchanged since the revision the service is running.
+# The whole roll is skipped when the revision it would register is identical to the one the service
+# already runs. Otherwise a service that declares a migration entry (packages/backend/images.json)
+# has it applied against the newly registered revision before the service is updated onto it,
+# unless its migrations directory is unchanged since the revision the service is running.
 #
-# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry] [migrations-dir]
+# Usage: [FORCE_ROLL=1] ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry] [migrations-dir]
 
 set -euo pipefail
 
@@ -45,15 +46,48 @@ fi
 
 echo "Rolling ${SERVICE} (${KIND}) → ${NEW_IMAGE}"
 
-# The del() list is the server-managed fields register-task-definition rejects.
+# The server-managed fields register-task-definition rejects. Shared with the no-op comparison
+# below, which only holds if both sides are stripped identically.
+STRIP='del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+           .compatibilities, .registeredAt, .registeredBy, .enableFaultInjection)'
+
+# The family, not a revision: this resolves to whatever terraform last registered, so an env,
+# secret, cpu or log change made outside this script is already folded into what we deploy.
 NEW_DEF=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --query taskDefinition \
-  | jq --arg image "${NEW_IMAGE}" '
-      .containerDefinitions[0].image = $image
-      | del(
-          .taskDefinitionArn, .revision, .status, .requiresAttributes,
-          .compatibilities, .registeredAt, .registeredBy, .enableFaultInjection
-        )
-    ')
+  | jq --arg image "${NEW_IMAGE}" ".containerDefinitions[0].image = \$image | ${STRIP}")
+
+# Nothing to deploy when the revision we would register is byte-identical to the one already
+# running and the service is settled on it. Comparing whole definitions rather than the image alone
+# is what makes terraform drift a roll; comparing image TAGS is enough because the ECR repo is
+# immutable, so an equal tag is an equal digest. Migrations need no separate thought here — they
+# ship inside the image, so an identical definition cannot carry a new one.
+#
+# FORCE_ROLL=1 rolls anyway, for restarting tasks without a code change.
+if [ "${FORCE_ROLL:-}" != "1" ]; then
+  if [ "${KIND}" = "service" ]; then
+    # `|| true`: read returns 1 on EOF, which set -e would turn into an exit when the call fails.
+    read -r CURRENT_TD DESIRED RUNNING STATE < <(
+      aws ecs describe-services --cluster "${CLUSTER}" --services "${SERVICE}" \
+        --query 'services[0].[taskDefinition,desiredCount,runningCount,deployments[0].rolloutState]' \
+        --output text 2>/dev/null || true
+    ) || true
+    SETTLED=$([ "${STATE:-}" = COMPLETED ] && [ -n "${DESIRED:-}" ] && [ "${DESIRED}" = "${RUNNING:-}" ] && echo yes || echo no)
+  else
+    # A scheduled family has no service to settle; the Scheduler reads LATEST on each fire.
+    CURRENT_TD="${SERVICE}"
+    SETTLED=yes
+  fi
+
+  if [ -n "${CURRENT_TD:-}" ] && [ "${CURRENT_TD}" != None ] && [ "${SETTLED}" = yes ]; then
+    CURRENT_DEF=$(aws ecs describe-task-definition --task-definition "${CURRENT_TD}" \
+      --query taskDefinition 2>/dev/null | jq "${STRIP}" 2>/dev/null || true)
+    if [ -n "${CURRENT_DEF}" ] &&
+       [ "$(jq -Sc . <<<"${CURRENT_DEF}")" = "$(jq -Sc . <<<"${NEW_DEF}")" ]; then
+      echo "::notice::${SERVICE} already runs this exact task definition (${CURRENT_TD##*/}) — nothing to roll"
+      exit 0
+    fi
+  fi
+fi
 
 # A real temp file, not file:///dev/stdin — AWS CLI v2 rejects piped stdin through
 # the file:// URI with "Invalid JSON received" even for valid JSON.
