@@ -41,6 +41,8 @@ describe("refusalFor", () => {
     const names = [
       ...POLICY_ERRORS.map((Ctor) => new Ctor().name),
       new errors.UnsupportedProviderError("manager").name,
+      new errors.SecurityKeyNoPrfError().name,
+      new errors.SecurityKeyRequiredError().name,
     ]
     expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(names.sort())
   })
@@ -151,9 +153,9 @@ describe("copy", () => {
     expect(manager.message).toMatch(/^Bitwarden/)
     expect(manager.message).toMatch(/security key/)
     expect(manager.providerName).toBe("Bitwarden")
-    // On a phone no key can be picked, so none is offered.
-    const onPhone = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
-    expect(onPhone.message).toMatch(/^This passkey manager/)
-    expect(onPhone.message).not.toMatch(/security key/)
+    // A caller that says a key cannot be offered gets no mention of one.
+    const noKey = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
+    expect(noKey.message).toMatch(/^This passkey manager/)
+    expect(noKey.message).not.toMatch(/security key/)
   })
 })

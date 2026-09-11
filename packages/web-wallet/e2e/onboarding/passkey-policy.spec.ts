@@ -47,18 +47,6 @@ async function startCreation(page: Page, browser: "laptop" | "phone") {
   if (browser === "laptop") await continuePastPhoneSteps(page)
 }
 
-/**
- * Chromium filters authenticators by the requested attachment, so a virtual authenticator of the
- * other class may never be offered and the ceremony ends in NotAllowedError before the wallet's own
- * route check runs. Either way the outcome that matters is the same: refused, nothing written.
- */
-async function expectRefused(page: Page, walletCopy: RegExp) {
-  await expect(
-    page.getByText(new RegExp(`${walletCopy.source}|passkey prompt was closed`)),
-  ).toBeVisible({ timeout: 90_000 })
-  expect(await readIdentityMap(page)).toBeNull()
-}
-
 async function expectRecordedSlot(page: Page, slot: "first" | "second") {
   await expect
     .poll(async () => Object.values((await readIdentityMap(page))?.entries ?? {})[0]?.prfSlot, {
@@ -97,14 +85,12 @@ test.describe("phone", () => {
     await expectRecordedSlot(page, "second")
   })
 
-  test("a passkey answered by another device is refused and nothing is written", async ({
-    context,
-    page,
-  }) => {
+  test("a phone takes a security key, binding the cross-device slot", async ({ context, page }) => {
     test.setTimeout(120_000)
+    // The laptop authenticator is a roaming USB key: a class a phone creation admits.
     await addVirtualAuthenticator(context, page, "laptop")
     forwardBrowserProblems(page)
     await startCreation(page, "phone")
-    await expectRefused(page, /this phone's own passkey/)
+    await expectRecordedSlot(page, "first")
   })
 })

@@ -395,8 +395,10 @@ export type FailureCode =
 const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   PhoneRequiredError: "passkey_wrong_device",
   LocalPasskeyRequiredError: "passkey_wrong_device",
+  SecurityKeyRequiredError: "passkey_wrong_device",
   DeviceBoundPasskeyError: "passkey_device_bound",
   NoPrfError: "passkey_no_key_material",
+  SecurityKeyNoPrfError: "passkey_no_key_material",
   SingleSaltProviderError: "passkey_no_key_material",
   UnsupportedProviderError: "passkey_unsupported_provider",
   PhoneUnreachableError: "passkey_phone_unreachable",

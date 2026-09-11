@@ -295,6 +295,13 @@ describe("failureCode", () => {
     err.name = "UnsupportedProviderError"
     expect(failureCode(err)).toBe("passkey_unsupported_provider")
   })
+
+  it("maps a security key that returned no key material alongside the other empty-material cases", () => {
+    // Without its own row this reads as "unknown", and the failures it explains stop being countable.
+    const err = new Error("Your security key answered, but this device couldn't get the key material")
+    err.name = "SecurityKeyNoPrfError"
+    expect(failureCode(err)).toBe("passkey_no_key_material")
+  })
 })
 
 describe("lapTimer", () => {
