@@ -208,6 +208,8 @@ function footerAddress(text: string): PayeeAddress | null {
 /** A one-line address that carries its postal code, which says which country's form it is in. */
 function postcodeInline(text: string): PayeeAddress | null {
   const line = (s: string) => s.slice(0, LINE_MAX).trim()
+  const comma = commaPostcode(text)
+  if (comma) return comma
   const uk = text.match(UK_INLINE)
   if (uk) {
     return { streetLine1: line(uk[1]!), city: line(uk[2]!), postalCode: uk[3]!, country: "GBR" }
@@ -237,6 +239,34 @@ function postcodeInline(text: string): PayeeAddress | null {
     }
   }
   return null
+}
+
+/**
+ * `4 Wharf House, Quay Road, Bristol, BS1 4DJ`: the postal code closes the last part, the town is
+ * the part before it unless the code's own line names it, and the parts before are the streets.
+ * A producer may leave no space after a comma.
+ */
+function commaPostcode(text: string): PayeeAddress | null {
+  const parts = text
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (parts.length < 2) return null
+  const last = lastLine(parts[parts.length - 1]!)
+  if (!last) return null
+  const streets = parts.slice(0, -1)
+  let city = last.city
+  if (!city && streets.length > 1) city = streets.pop()!
+  if (!city || !streets.some((s) => /\d/.test(s))) return null
+  const line = (s: string) => s.slice(0, LINE_MAX).trim()
+  return {
+    streetLine1: line(streets[0]!),
+    ...(streets[1] ? { streetLine2: line(streets.slice(1).join(", ")) } : {}),
+    city: line(city),
+    ...(last.state ? { state: last.state } : {}),
+    postalCode: last.postalCode,
+    ...(last.country ? { country: last.country } : {}),
+  }
 }
 
 /** A town after the last comma: words only, and not ending in a street word. */
