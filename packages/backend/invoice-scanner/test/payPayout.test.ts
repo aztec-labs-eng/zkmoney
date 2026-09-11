@@ -6,6 +6,7 @@ import { createSign, generateKeyPairSync } from "node:crypto"
 import { describe, expect, it } from "vitest"
 
 import {
+  BridgeError,
   completePayout,
   payoutInBody,
   parseIban,
@@ -308,6 +309,141 @@ describe("preparing a payout", () => {
   ])("refuses %s", async (_why, confirmed) => {
     const bridge = fakeBridge({ confirmed })
     await expect(preparePayout(request({ bridge: bridge.api }))).rejects.toThrow(PayoutRefused)
+  })
+})
+
+describe("Bridge refusing the account's standing", () => {
+  const endorsement = JSON.stringify({
+    code: "endorsement_requirements_not_met",
+    message:
+      "Please review and complete the listed requirements to gain access to the SEPA/Euro services.",
+    requirements: { kyc_with_proof_of_address: "https://bridge.example/kyc/abc" },
+  })
+  const notEnabled = JSON.stringify({
+    code: "invalid_parameters",
+    message: "Please resubmit the following parameters that are either missing or invalid",
+    source: {
+      location: "body",
+      key: { account_type: "not enabled for your account. Please contact Bridge" },
+    },
+  })
+  const path = "/customers/cust_us/external_accounts"
+
+  /** Bridge answering the account create with `body`, and never reaching the transfer. */
+  function refusing(status: number, body: string, on: "account" | "transfer" = "account") {
+    const inner = fakeBridge()
+    const api: BridgeApi = {
+      ...inner.api,
+      async createExternalAccount(request, key) {
+        if (on === "account") throw new BridgeError(status, path, body)
+        return inner.api.createExternalAccount(request, key)
+      },
+      async createTransfer(request, key) {
+        if (on === "transfer") throw new BridgeError(status, "/transfers", body)
+        return inner.api.createTransfer(request, key)
+      },
+    }
+    return { api, calls: inner.calls }
+  }
+
+  it("reads the code, the sentence and the requirement links out of a JSON body", () => {
+    const err = new BridgeError(403, path, endorsement)
+    expect(err.code).toBe("endorsement_requirements_not_met")
+    expect(err.detail).toMatch(/SEPA\/Euro/)
+    expect(err.requirements).toEqual({
+      kyc_with_proof_of_address: "https://bridge.example/kyc/abc",
+    })
+    expect(err.message).toBe(
+      `bridge ${path} answered 403: endorsement_requirements_not_met: ${
+        JSON.parse(endorsement).message
+      }; requires kyc_with_proof_of_address`,
+    )
+    // The link is for the operator, not the log line.
+    expect(err.message).not.toContain("https://")
+  })
+
+  it("keeps the refused keys and their reasons, and caps a body it cannot read", () => {
+    const err = new BridgeError(400, path, notEnabled)
+    expect(err.parameters).toEqual({
+      account_type: "not enabled for your account. Please contact Bridge",
+    })
+    expect(err.message).toContain("account_type: not enabled for your account")
+
+    const opaque = new BridgeError(502, path, "x".repeat(500))
+    expect(opaque.code).toBeNull()
+    expect(opaque.message.length).toBeLessThan(300)
+  })
+
+  it("refuses a rail Bridge has not endorsed the customer for, naming what it asks", async () => {
+    const bridge = refusing(403, endorsement)
+    const outcome = preparePayout(request({ bridge: bridge.api }))
+    await expect(outcome).rejects.toBeInstanceOf(PayoutRefused)
+    await expect(outcome).rejects.toMatchObject({
+      refusal: "payout provider has not enabled this rail for the account",
+      detail: "eur on sepa; requires kyc_with_proof_of_address",
+    })
+    expect(bridge.calls.transfers).toHaveLength(0)
+  })
+
+  it("refuses an account type Bridge has not switched on, in Bridge's words", async () => {
+    const bridge = refusing(400, notEnabled)
+    await expect(
+      preparePayout(
+        request({
+          bridge: bridge.api,
+          currency: "GBP",
+          details: {
+            ...details(),
+            iban: undefined,
+            ukAccount: { accountNumber: "12345678", sortCode: "20-00-00" },
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({
+      refusal: "payout provider has not enabled this rail for the account",
+      detail:
+        "gbp on faster_payments; account_type: not enabled for your account. Please contact Bridge",
+    })
+  })
+
+  it("refuses the same way when the endorsement stops the transfer instead", async () => {
+    const bridge = refusing(403, endorsement, "transfer")
+    await expect(preparePayout(request({ bridge: bridge.api }))).rejects.toMatchObject({
+      refusal: "payout provider has not enabled this rail for the account",
+    })
+  })
+
+  it("refuses an account Bridge already holds, rather than answering an internal error", async () => {
+    const duplicate = JSON.stringify({
+      code: "duplicate_external_account",
+      message:
+        "An external account with the same information has already been added for this customer",
+    })
+    await expect(
+      preparePayout(request({ bridge: refusing(400, duplicate).api })),
+    ).rejects.toMatchObject({
+      refusal: "payout provider already holds this account and will not file it twice",
+      detail: "eur on sepa",
+    })
+  })
+
+  // A refused IBAN or a Bridge outage is not the account's standing: it stays a BridgeError.
+  it.each([
+    [
+      "an invalid account number",
+      400,
+      JSON.stringify({ code: "invalid_parameters", source: { key: { iban: "is invalid" } } }),
+    ],
+    ["a Bridge outage", 503, "upstream unavailable"],
+    [
+      "a wrong-environment key",
+      401,
+      JSON.stringify({ code: "not_allowed", message: "Invalid credentials" }),
+    ],
+  ])("passes %s through untouched", async (_why, status, body) => {
+    const outcome = preparePayout(request({ bridge: refusing(status, body).api }))
+    await expect(outcome).rejects.toBeInstanceOf(BridgeError)
+    await expect(outcome).rejects.not.toBeInstanceOf(PayoutRefused)
   })
 })
 

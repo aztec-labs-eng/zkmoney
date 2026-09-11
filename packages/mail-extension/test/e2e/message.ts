@@ -216,9 +216,9 @@ export function printedAndAttachedMessage(pad = 1200): DemoMessage {
 }
 
 /** The same invoice printed into the body, with no attachment at all. */
-export function printedMessage(): DemoMessage {
+export function printedMessage(lines: readonly string[] = INVOICE_LINES): DemoMessage {
   const contentType = "text/plain; charset=utf-8"
-  const body = `${INVOICE_LINES.join("\r\n")}\r\n`
+  const body = `${lines.join("\r\n")}\r\n`
   return {
     name: "printed",
     shape: "invoice printed in the signed text body",

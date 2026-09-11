@@ -35,13 +35,69 @@ export interface BridgeApiOptions {
   fetch?: typeof globalThis.fetch
 }
 
-export class BridgeError extends Error {
-  constructor(readonly status: number, readonly path: string, body: string) {
-    // Bridge echoes submitted fields in its errors, so the body is truncated rather than logged
-    // whole: an unbounded bank account number in a log line is the thing to avoid here.
-    super(`bridge ${path} answered ${status}: ${body.slice(0, 200)}`)
-    this.name = "BridgeError"
+/** Bridge's JSON error body, the parts a caller can act on. */
+interface BridgeErrorBody {
+  code?: string
+  message?: string
+  /** `endorsement_requirements_not_met`: what the customer still owes, each with Bridge's own link. */
+  requirements?: Record<string, string>
+  /** `invalid_parameters`: each refused key, with Bridge's reason. */
+  source?: { key?: Record<string, string> }
+}
+
+const strings = (value: unknown): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(value && typeof value === "object" ? value : {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  )
+
+function parseErrorBody(body: string): BridgeErrorBody | null {
+  try {
+    const parsed = JSON.parse(body) as unknown
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof (parsed as BridgeErrorBody).code !== "string"
+    ) {
+      return null
+    }
+    return parsed as BridgeErrorBody
+  } catch {
+    return null
   }
+}
+
+export class BridgeError extends Error {
+  /** Bridge's error code, when the body carried one. */
+  readonly code: string | null
+  /** Bridge's own sentence about it. */
+  readonly detail: string | null
+  /** Requirement key to the link Bridge offers for it. Empty unless the customer's standing is what refused. */
+  readonly requirements: Record<string, string>
+  /** Refused request key to Bridge's reason. Empty unless the request itself was refused. */
+  readonly parameters: Record<string, string>
+
+  constructor(readonly status: number, readonly path: string, body: string) {
+    const parsed = parseErrorBody(body)
+    // Bridge echoes submitted fields in its errors, so a body it did not describe by code is
+    // truncated rather than logged whole: an unbounded bank account number in a log line is the
+    // thing to avoid here. A coded body is summarised from its keys, never its values.
+    super(`bridge ${path} answered ${status}: ${parsed ? describe(parsed) : body.slice(0, 200)}`)
+    this.name = "BridgeError"
+    this.code = parsed?.code ?? null
+    this.detail = parsed?.message ?? null
+    this.requirements = strings(parsed?.requirements)
+    this.parameters = strings(parsed?.source?.key)
+  }
+}
+
+function describe(body: BridgeErrorBody): string {
+  const parts = [[body.code, body.message].filter(Boolean).join(": ")]
+  const requirements = Object.keys(strings(body.requirements))
+  if (requirements.length) parts.push(`requires ${requirements.join(", ")}`)
+  for (const [key, why] of Object.entries(strings(body.source?.key))) parts.push(`${key}: ${why}`)
+  return parts.join("; ")
 }
 
 export class HttpBridgeApi implements BridgeApi {

@@ -23,7 +23,7 @@ import type { InvoiceRow, Tenant } from "../src/store/PgInvoiceStore.js"
 import type { EscrowChain, EscrowDeposit, TokenRef } from "../src/pay/index.js"
 import { withServer } from "./harness/withServer.js"
 import type { PayoutDeps } from "../src/routes/payRouter.js"
-import type { BridgeApi } from "../src/pay/index.js"
+import { BridgeError, type BridgeApi } from "../src/pay/index.js"
 import { parseIban } from "../src/pay/payoutDetails.js"
 
 const TENANT = "tenant-spilsbury"
@@ -562,6 +562,52 @@ describe("the bank route", () => {
       const { status, body } = await post(base)
       expect(status).toBe(422)
       expect(body.error).toMatch(/not payable to a bank account: the invoice does not print/)
+    })
+  })
+
+  // The invoice is fine; the provider has not opened the rail to us. The page shows these words.
+  it("answers a rail the provider has not enabled with the provider's own requirements", async () => {
+    const { route, escrow } = lanes()
+    rows.set(
+      MESSAGE,
+      nordwindRow({
+        parsed: { value: "312.40", currency: "EUR", margin: 3.1, candidates: 5 },
+        payout: {
+          iban: parseIban("DE89370400440532013000")!,
+          accountName: "Nordwind GmbH",
+          address: { streetLine1: "Hafenstrasse 12", city: "Hamburg", postalCode: "20457" },
+        },
+      }),
+    )
+    const refusing: PayoutDeps = {
+      ...payout,
+      bridge: {
+        ...payout.bridge,
+        createExternalAccount: async () => {
+          throw new BridgeError(
+            403,
+            "/customers/customer/external_accounts",
+            JSON.stringify({
+              code: "endorsement_requirements_not_met",
+              message: "Please review and complete the listed requirements.",
+              requirements: { kyc_with_proof_of_address: "https://bridge.example/kyc/abc" },
+            }),
+          )
+        },
+      },
+    }
+    const tokens = { funding: ETH, settlement: { USD: USDC, EUR: USDC } }
+    await withServer(appWith({ route, escrow, payout: refusing, tokens }), async (base) => {
+      const { status, body } = await post(base, {
+        mode: "pay",
+        currency: "EUR",
+        approvedMaxInput: "100500000000000000",
+        acknowledgeFirstTimePayee: true,
+      })
+      expect(status).toBe(422)
+      expect(body.error).toBe(
+        "payout provider has not enabled this rail for the account: eur on sepa; requires kyc_with_proof_of_address",
+      )
     })
   })
 
