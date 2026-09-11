@@ -15,7 +15,7 @@ import {
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { keccak256, toHex, type Address, type Hex } from "viem"
+import { erc20Abi, keccak256, toHex, type Address, type Hex } from "viem"
 import {
   prepareMetadataUpdate,
   assertMetadataUpdateFresh,
@@ -135,11 +135,23 @@ export class MetadataMigrationService {
     )
   }
 
-  async funding(raw: string): Promise<{ address: Address; fee: bigint }> {
-    const { sipa } = await this.restore(raw)
+  async funding(raw: string) {
+    const { sipa, plan } = await this.restore(raw)
+    const o = this.options
+    const token = o.destination.token
+    const [fee, decimals, symbol] = await Promise.all([
+      readMetadataUpdateFee(o.client, o.destination),
+      o.client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+      o.client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
+    ])
     return {
       address: sipa,
-      fee: await readMetadataUpdateFee(this.options.client, this.options.destination),
+      fee,
+      minimumAmount: fee + 1n,
+      token,
+      decimals,
+      symbol,
+      external: plan.sourceState === "empty",
     }
   }
 
