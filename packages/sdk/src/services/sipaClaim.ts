@@ -306,10 +306,20 @@ export interface SipaFundingStatus {
  * `implementation` is the SIPA's intent implementation — the one the address commits to, whose
  * `depositFee()` the sweep charges. `params.fee` supplies the floor when the caller already holds
  * it, so one read serves every SIPA of that implementation.
+ *
+ * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
+ * decimals differ (mainnet: the pool swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
+ * cap are measured in — pass `10^(18 - sentDecimals)`). The returned `balance` stays raw.
  */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
-  params: { sipa: Address; token: Address; implementation: Address; fee?: bigint },
+  params: {
+    sipa: Address
+    token: Address
+    implementation: Address
+    fee?: bigint
+    balanceScale?: bigint
+  },
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     publicClient.readContract({
@@ -320,7 +330,8 @@ export async function readSipaFundingStatus(
     } as never) as Promise<bigint>,
     params.fee ?? readDepositFee(publicClient, params.implementation),
   ])
-  return { balance, fee, sweepable: balance > fee && balance - fee <= TX_AMOUNT_CAP }
+  const scaled = balance * (params.balanceScale ?? 1n)
+  return { balance, fee, sweepable: scaled > fee && scaled - fee <= TX_AMOUNT_CAP }
 }
 
 /**

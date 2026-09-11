@@ -86,6 +86,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
+import { depositTokensFor } from "./loadDepositFacts"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -1056,6 +1057,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     const meta = await this.tokenMeta()
     const broadcaster = await this.broadcasterFor(wallet, tuple)
+    const token = {
+      address: requireTupleField(tuple, "token") as Address,
+      symbol: meta.symbol,
+      decimals: meta.decimals,
+    }
 
     const result = await syncSipaDeposits({
       publicClient: this.publicClient,
@@ -1066,11 +1072,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       tuple,
       recipient: keys.account.getAddress(),
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
-      token: {
-        address: requireTupleField(tuple, "token") as Address,
-        symbol: meta.symbol,
-        decimals: meta.decimals,
-      },
+      token,
+      // The picker's non-manifest entries (mainnet USDC/USDT) fund the same SIPA in another ERC-20.
+      fundingTokens: [
+        token,
+        ...depositTokensFor(this.config.network)
+          .filter((t): t is typeof t & { address: Address } => !!t.address)
+          .map(({ address, symbol, decimals }) => ({ address, symbol, decimals })),
+      ],
       l1ChainId: this.config.l1ChainId,
       onFundingWalletDetected: upsertDepositL1WalletContact,
     })
