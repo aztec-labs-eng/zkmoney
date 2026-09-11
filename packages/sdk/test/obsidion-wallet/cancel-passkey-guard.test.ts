@@ -23,9 +23,10 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasFees } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubGasSettingsFallback, stubNodeInfo } from "../utils/obsidionWalletStubs.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 import { InMemoryPendingTxStore, type IPendingTxStore } from "../../src/obsidion/pending/index.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
@@ -46,7 +47,7 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
       throw new Error(SIGN_REACHED)
     })
     const entrypoint = new ObsidionAccountEntrypoint(
-      AztecAddress.fromBigInt(0x1234n),
+      AztecAddress.fromBigIntUnsafe(0x1234n),
       { createAuthWit } as any,
       31337,
       1,
@@ -54,7 +55,7 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
     return { entrypoint, createAuthWit }
   }
 
-  const gasSettings = GasSettings.fallback({ maxFeesPerGas: new GasFees(100n, 200n) })
+  const gasSettings = stubGasSettingsFallback({ maxFeesPerGas: new GasFees(100n, 200n) })
   const baseOptions = {
     isSetup: false,
     cancellable: true,
@@ -155,7 +156,7 @@ describe("ObsidionWallet.sendTx — isCancelled threading", () => {
       sendTx: vi.fn(async () => {}),
       getTxEffect: vi.fn(async () => undefined),
       getTxReceipt: vi.fn(async () => undefined),
-      getNodeInfo: vi.fn(async () => ({ l1ChainId: 31337, rollupVersion: 1 })),
+      getNodeInfo: vi.fn(async () => stubNodeInfo()),
       getCurrentMinFees: vi.fn(async () => ({ mul: () => ({ mul: () => ({}) }) })),
       getBlockHeader: vi.fn(async () => ({})),
       getL1ContractAddresses: vi.fn(async () => ({ rollupAddress: "0x0" })),
@@ -166,7 +167,7 @@ describe("ObsidionWallet.sendTx — isCancelled threading", () => {
     ;(wallet as any).aztecNode = stubNode
     ;(wallet as any).log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
     ;(wallet as any).completeFeeOptions = vi.fn(async () => ({
-      gasSettings: GasSettings.fallback({ maxFeesPerGas: GasFees.empty() }),
+      gasSettings: stubGasSettingsFallback(),
       walletFeePaymentMethod: undefined,
       accountFeePaymentMethodOptions: 0,
     }))
@@ -187,7 +188,7 @@ describe("ObsidionWallet.sendTx — isCancelled threading", () => {
   it("forwards opts.isCancelled into the executionOptions that reach the account guard", async () => {
     const isCancelled = () => false
     const p = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from: AztecAddress.fromBigInt(0x42n),
+      from: AztecAddress.fromBigIntUnsafe(0x42n),
       isCancelled,
       wait: NO_WAIT,
     } as any)
@@ -201,7 +202,7 @@ describe("ObsidionWallet.sendTx — isCancelled threading", () => {
 
   it("leaves executionOptions.isCancelled undefined when the caller wires none", async () => {
     const p = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from: AztecAddress.fromBigInt(0x42n),
+      from: AztecAddress.fromBigIntUnsafe(0x42n),
       wait: NO_WAIT,
     } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)

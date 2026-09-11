@@ -969,8 +969,8 @@ export class ObsidionWallet extends BaseWallet {
     // sync so there is no unpinned await window anywhere in the send — a
     // read entering during the entry sync is already gated. Released exactly
     // once per acquisition via `releaseAnchorPin` (idempotent closure) on
-    // every exit path: entry-sync failure, NO_FROM delegate, the main
-    // try's finally (success, throw, abort).
+    // every exit path: entry-sync failure and the main try's finally
+    // (success, throw, abort).
     //
     // If another send already holds the pin (SDK-level re-entry — this call
     // will die with LocalProvingInFlight at the proving scope below), skip
@@ -995,8 +995,7 @@ export class ObsidionWallet extends BaseWallet {
     //
     // Benchmark `sync` phase = this span (plus the ~0 residual the prove
     // stats still report). Held as a local until the post-submit prove-leg
-    // contribution — it dies silently on the NO_FROM early return below and
-    // is never written to the registry on its own.
+    // contribution; it is never written to the registry on its own.
     let entrySyncMs = 0
     try {
       const t_entrySync = timingBench ? benchNow() : 0

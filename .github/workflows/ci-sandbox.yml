@@ -176,12 +176,12 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # Eight suites over four runners, balanced by measured duration, so wall time is
+          # Nine suites over four runners, balanced by measured duration, so wall time is
           # the slowest group rather than the sum. Each `groups` token gates its step below
           # via contains(), so tokens have to stay collision-free substrings.
           - { name: "alpha-account + handshake", groups: "alpha-account handshake" }
           - { name: "oidc + token + sipa-recovery", groups: "oidc token sipa-recovery" }
-          - { name: "paylink-email", groups: "paylink-email" }
+          - { name: "paylink-email + obsidion-wallet", groups: "paylink-email obsidion-wallet" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
     steps:
@@ -268,6 +268,12 @@ jobs:
       - name: Run Paylink Service Tests
         if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
+
+      # Sandbox-free (stub PXE/node); here for the contract artifacts and sdk dist chain that
+      # ci-unit's sdk lane lacks.
+      - name: Run ObsidionWallet Unit Tests
+        if: contains(matrix.shard.groups, 'obsidion-wallet')
+        run: cd packages/sdk && pnpm test -- obsidion-wallet/
 
       - name: Stop background processes
         if: always()
