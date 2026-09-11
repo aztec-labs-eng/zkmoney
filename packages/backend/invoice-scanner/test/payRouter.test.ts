@@ -549,6 +549,8 @@ describe("the bank route", () => {
       createExternalAccount: unreached,
       createTransfer: unreached,
       transfer: unreached,
+      externalAccount: unreached,
+      externalAccounts: unreached,
     } satisfies BridgeApi,
     suppliers: { supplier: async () => ({ fallback: {}, knownIbans: [] }) },
     remember: async () => {},

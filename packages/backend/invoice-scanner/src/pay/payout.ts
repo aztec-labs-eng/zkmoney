@@ -116,6 +116,9 @@ export interface ExternalAccountRequest {
 
 export interface ExternalAccount {
   id: string
+  currency?: string
+  iban?: { last_4?: string }
+  account?: { last_4?: string }
   account_verification?: { match_level?: MatchLevel; validated_account_owner_name?: string }
 }
 
@@ -163,6 +166,10 @@ export interface BridgeApi {
   createTransfer(body: TransferRequest, idempotencyKey: string): Promise<Transfer>
   /** By id, from Bridge. What confirms a deposit address rather than repeating it back. */
   transfer(id: string): Promise<Transfer>
+  /** By id: the holder check runs after filing, so a fresh account is read again. */
+  externalAccount(id: string): Promise<ExternalAccount>
+  /** Every account filed under our customer, for the one Bridge says it already holds. */
+  externalAccounts(): Promise<ExternalAccount[]>
 }
 
 /** Why a payout was refused. Reported as-is: every one of these is actionable by a human. */
@@ -212,6 +219,8 @@ export interface PayoutConfig {
   source: { chain: string; currency: string }
   /** Accept `close_match` unattended. Off by default: a near miss on a payee name is a human's call. */
   acceptCloseMatch?: boolean
+  /** How long to wait for Bridge's holder check to leave `pending` before refusing. */
+  holderVerificationWaitMs?: number
 }
 
 export interface PayoutRequest {
@@ -280,10 +289,7 @@ async function onRail<T>(rail: PayoutRail, call: () => Promise<T>): Promise<T> {
     // Bridge dedupes by account data; a later intent for the same supplier carries a new
     // idempotency key and lands here. The account exists; this run holds no id for it.
     if (err instanceof BridgeError && err.code === "duplicate_external_account") {
-      throw new PayoutRefused(
-        "payout provider already holds this account and will not file it twice",
-        `${rail.currency} on ${rail.paymentRail}`,
-      )
+      throw new PayoutRefused(HELD_ALREADY, `${rail.currency} on ${rail.paymentRail}`)
     }
     if (!railNotEnabled(err)) throw err
     const detail = [`${rail.currency} on ${rail.paymentRail}`]
@@ -297,8 +303,15 @@ async function onRail<T>(rail: PayoutRail, call: () => Promise<T>): Promise<T> {
   }
 }
 
-function assertHolderVerified(account: ExternalAccount, config: PayoutConfig): MatchLevel {
-  const level = account.account_verification?.match_level ?? "pending"
+const levelOf = (account: ExternalAccount): MatchLevel =>
+  account.account_verification?.match_level ?? "pending"
+
+function assertHolderVerified(
+  account: ExternalAccount,
+  config: PayoutConfig,
+  filed: string,
+): MatchLevel {
+  const level = levelOf(account)
   if (level === "match") return level
   if (level === "close_match" && config.acceptCloseMatch) return level
   const named = account.account_verification?.validated_account_owner_name
@@ -306,8 +319,63 @@ function assertHolderVerified(account: ExternalAccount, config: PayoutConfig): M
     level === "close_match" || level === "no_match"
       ? "account holder does not match"
       : "account holder could not be verified",
-    named ? `bank holds "${named}" (${level})` : level,
+    `${named ? `bank holds "${named}" (${level})` : level}, filed as "${filed}"`,
   )
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * The account on file for this payee, verified. Filed once per account and body under a key that
+ * survives intents, so a second press replays; an account Bridge already held under another key
+ * is found in the list. The holder check runs after filing, so a fresh account is read again
+ * until it leaves `pending` or the wait is up.
+ */
+async function verifiedAccount(
+  request: PayoutRequest,
+  rail: PayoutRail,
+  filing: ExternalAccountRequest,
+): Promise<ExternalAccount> {
+  const { bridge, config, details: payout } = request
+  let account: ExternalAccount
+  try {
+    account = await onRail(rail, () =>
+      bridge.createExternalAccount(
+        filing,
+        idempotencyKey("external-account", config.customerId, JSON.stringify(filing)),
+      ),
+    )
+  } catch (err) {
+    if (!(err instanceof PayoutRefused) || err.refusal !== HELD_ALREADY) throw err
+    const held = await heldAccount(bridge, rail, payout)
+    if (!held) throw err
+    account = held
+  }
+  const waitMs = config.holderVerificationWaitMs ?? 0
+  const deadline = Date.now() + waitMs
+  while (levelOf(account) === "pending" && Date.now() < deadline) {
+    await sleep(Math.min(HOLDER_POLL_MS, waitMs))
+    account = await bridge.externalAccount(account.id)
+  }
+  return account
+}
+
+const HOLDER_POLL_MS = 2_000
+const HELD_ALREADY = "payout provider already holds this account and will not file it twice"
+
+/** The one account in the list that is this payee's, by the last four the list shows. */
+async function heldAccount(
+  bridge: BridgeApi,
+  rail: PayoutRail,
+  payout: PayoutDetails,
+): Promise<ExternalAccount | null> {
+  const last4 = (payout.iban?.value ?? payout.ukAccount?.accountNumber ?? "").slice(-4)
+  const held = (await bridge.externalAccounts()).filter(
+    (a) =>
+      (a.currency ?? rail.currency).toLowerCase() === rail.currency &&
+      (payout.iban ? a.iban?.last_4 === last4 : a.account?.last_4 === last4),
+  )
+  return held.length === 1 ? held[0]! : null
 }
 
 /**
@@ -331,13 +399,8 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
     )
   }
 
-  const account = await onRail(rail, () =>
-    bridge.createExternalAccount(
-      externalAccountFor(payout, rail),
-      idempotencyKey("external-account", intentId, account_label),
-    ),
-  )
-  const matchLevel = assertHolderVerified(account, config)
+  const account = await verifiedAccount(request, rail, externalAccountFor(payout, rail))
+  const matchLevel = assertHolderVerified(account, config, payout.accountName)
 
   const created = await onRail(rail, () =>
     bridge.createTransfer(

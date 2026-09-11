@@ -355,6 +355,7 @@ export async function createApp(
                 customerId: config.bridge.customerId,
                 source: config.bridge.source,
                 acceptCloseMatch: config.bridge.acceptCloseMatch,
+                holderVerificationWaitMs: config.bridge.holderVerificationWaitMs,
               },
               bridge: new HttpBridgeApi({
                 apiKey: config.bridge.apiKey,
@@ -402,6 +403,7 @@ export async function createApp(
                 customerId: config.bridge.customerId,
                 source: config.bridge.source,
                 acceptCloseMatch: config.bridge.acceptCloseMatch,
+                holderVerificationWaitMs: config.bridge.holderVerificationWaitMs,
               },
               bridge: new HttpBridgeApi({
                 apiKey: config.bridge.apiKey,

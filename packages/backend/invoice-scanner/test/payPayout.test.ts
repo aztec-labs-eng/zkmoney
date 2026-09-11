@@ -72,25 +72,37 @@ function transfer(over: Partial<Transfer> = {}): Transfer {
 function fakeBridge(
   over: {
     matchLevel?: MatchLevel
+    /** What a later read of the account says, once the holder check has run. */
+    laterLevel?: MatchLevel
     validatedName?: string
     confirmed?: Transfer
+    held?: ExternalAccount[]
   } = {},
 ) {
   const calls = {
     accounts: [] as { body: ExternalAccountRequest; key: string }[],
     transfers: [] as { body: TransferRequest; key: string }[],
     reads: [] as string[],
+    accountReads: [] as string[],
   }
+  const account = (level: MatchLevel): ExternalAccount => ({
+    id: ACCOUNT_ID,
+    account_verification: {
+      match_level: level,
+      ...(over.validatedName ? { validated_account_owner_name: over.validatedName } : {}),
+    },
+  })
   const api: BridgeApi = {
     async createExternalAccount(body, key): Promise<ExternalAccount> {
       calls.accounts.push({ body, key })
-      return {
-        id: ACCOUNT_ID,
-        account_verification: {
-          match_level: over.matchLevel ?? "match",
-          ...(over.validatedName ? { validated_account_owner_name: over.validatedName } : {}),
-        },
-      }
+      return account(over.matchLevel ?? "match")
+    },
+    async externalAccount(id) {
+      calls.accountReads.push(id)
+      return account(over.laterLevel ?? over.matchLevel ?? "match")
+    },
+    async externalAccounts() {
+      return over.held ?? []
     },
     async createTransfer(body, key) {
       calls.transfers.push({ body, key })
@@ -328,6 +340,53 @@ describe("Bridge refusing the account's standing", () => {
     },
   })
   const path = "/customers/cust_us/external_accounts"
+
+  it("files under a key that survives intents, so a second press replays", async () => {
+    const one = fakeBridge()
+    await preparePayout(request({ bridge: one.api, intentId: "intent-one" }))
+    const two = fakeBridge()
+    await preparePayout(request({ bridge: two.api, intentId: "intent-two" }))
+    expect(one.calls.accounts[0]!.key).toBe(two.calls.accounts[0]!.key)
+  })
+
+  it("waits for a pending holder check, and names what it filed when it stays pending", async () => {
+    const settles = fakeBridge({ matchLevel: "pending", laterLevel: "match" })
+    const deposit = await preparePayout(
+      request({ bridge: settles.api, config: { ...CONFIG, holderVerificationWaitMs: 50 } }),
+    )
+    expect(deposit.payout.matchLevel).toBe("match")
+    expect(settles.calls.accountReads).toEqual([ACCOUNT_ID])
+
+    const stuck = fakeBridge({ matchLevel: "pending" })
+    await expect(preparePayout(request({ bridge: stuck.api }))).rejects.toThrow(
+      /could not be verified: pending, filed as "/,
+    )
+  })
+
+  it("reuses the account Bridge already holds when it refuses to file it twice", async () => {
+    const last4 = details().iban!.value.slice(-4)
+    const held: ExternalAccount = {
+      id: "ext_acct_held",
+      currency: "eur",
+      iban: { last_4: last4 },
+      account_verification: { match_level: "match" },
+    }
+    const inner = fakeBridge({
+      held: [held],
+      confirmed: transfer({
+        destination: { payment_rail: "sepa", currency: "eur", external_account_id: held.id },
+      }),
+    })
+    const api: BridgeApi = {
+      ...inner.api,
+      async createExternalAccount() {
+        throw new BridgeError(400, path, JSON.stringify({ code: "duplicate_external_account" }))
+      },
+    }
+    const deposit = await preparePayout(request({ bridge: api }))
+    expect(deposit.payout.externalAccountId).toBe("ext_acct_held")
+    expect(inner.calls.transfers[0]!.body.destination.external_account_id).toBe("ext_acct_held")
+  })
 
   /** Bridge answering the account create with `body`, and never reaching the transfer. */
   function refusing(status: number, body: string, on: "account" | "transfer" = "account") {
