@@ -90,6 +90,8 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
 
   return migration.migrate({
     account: params.account,
+    // Shares the receive flow's slot counter — a migration SIPA is one more self-resolution today.
+    nonceForDay: (day) => getSipaDepositGateway().nextSelfNonce(params.wallet, day),
     broadcastSipa: (sipa) =>
       getSipaDepositGateway().broadcastResolvedSipa(params.wallet, params.contractService, sipa),
     // Selects the retired FPC whose policy pins the historic token. Built lazily — the broadcast

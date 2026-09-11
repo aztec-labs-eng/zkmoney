@@ -80,6 +80,12 @@ export async function setupSipaDiscovery(deps: {
    * unchanged. Pass the live tuple when `tuple` is a retired one.
    */
   resolverFallbackTuple?: OxideEnvTuple
+  /**
+   * The ClaimFPC that sponsors this wallet's own broadcasts. Sponsored calls run with the FPC as
+   * `msg_sender`, so the notes they mint are tagged with it — a PXE that did not mint them locally
+   * discovers them only once the FPC is a registered sender.
+   */
+  sponsorFpc?: AztecAddress
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
   const { accountMetadataRegistry, pool, l2SipaBroadcaster } = tuple
@@ -114,18 +120,8 @@ export async function setupSipaDiscovery(deps: {
     if (!deps.resolverFallbackTuple) throw error
     resolver = select(deps.resolverFallbackTuple)
   }
-  // Duck-typed like registerContractInPXE: the v5 PXE registers senders via
-  // registerTaggingSecretSource; the 4.3.0 PXE via registerSender.
-  const resolverAddress = AztecAddress.fromStringUnsafe(resolver.l2Address)
-  if (typeof pxe.registerTaggingSecretSource === "function") {
-    await pxe.registerTaggingSecretSource({ kind: "address-derived", sender: resolverAddress })
-  } else if (typeof pxe.registerSender === "function") {
-    await pxe.registerSender(resolverAddress)
-  } else {
-    throw new Error(
-      "SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender",
-    )
-  }
+  await registerSender(pxe, AztecAddress.fromStringUnsafe(resolver.l2Address))
+  if (deps.sponsorFpc) await registerSender(pxe, deps.sponsorFpc)
 
   const broadcaster = AztecAddress.fromStringUnsafe(l2SipaBroadcaster)
   const instance = await node.getContract(broadcaster)
@@ -141,4 +137,18 @@ export async function setupSipaDiscovery(deps: {
   }
 
   return { resolver, broadcaster }
+}
+
+// Duck-typed like registerContractInPXE: the v5 PXE registers senders via
+// registerTaggingSecretSource; the 4.3.0 PXE via registerSender.
+async function registerSender(pxe: SipaDiscoveryPxe, sender: AztecAddress): Promise<void> {
+  if (typeof pxe.registerTaggingSecretSource === "function") {
+    await pxe.registerTaggingSecretSource({ kind: "address-derived", sender })
+  } else if (typeof pxe.registerSender === "function") {
+    await pxe.registerSender(sender)
+  } else {
+    throw new Error(
+      "SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender",
+    )
+  }
 }

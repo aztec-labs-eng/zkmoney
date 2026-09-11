@@ -88,6 +88,7 @@ export function PhoneSteps({
   reach: PhoneReach
 }) {
   const copy = stepsCopyFor(reach)
+  const steps = onChoose ? copy.createSteps : copy.signInSteps
   return (
     <div className="ww-invite-spinner ww-phone-steps" data-testid="phone-steps">
       <div className="ww-phone-steps__hero">
@@ -97,8 +98,8 @@ export function PhoneSteps({
           {copy.hero.title}
         </p>
       </div>
-      <NumberedStepRow index={1}>{copy.steps[0]}</NumberedStepRow>
-      <NumberedStepRow index={2}>{onChoose ? copy.routeStep : copy.steps[1]}</NumberedStepRow>
+      <NumberedStepRow index={1}>{steps[0]}</NumberedStepRow>
+      <NumberedStepRow index={2}>{steps[1]}</NumberedStepRow>
       <p className="ww-phone-steps__caption">{copy.caption}</p>
       {onChoose &&
         copy.routes.map((route, i) =>

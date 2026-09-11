@@ -43,22 +43,24 @@ let bootAttempt: Promise<WebBootConfig> | undefined
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
  * `resolveBootConfig` has seeded it, and writes account-scoped keys under the session pointers.
- * Dev-only `?demo=<scenario>` lands before the first render, so every hook's first read sees a
- * populated wallet. `import.meta.env.DEV` is a build-time literal — production drops the branch
- * and the chunk behind it.
+ * Dev-only `?demo=<scenario>` boots from the in-process demo profile, so it needs no config
+ * service, then seeds before the first render so every hook's first read sees a populated wallet.
+ * `import.meta.env.DEV` is a build-time literal — production drops the branch and the chunks
+ * behind it.
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
-  const resolved = await resolveBootConfig({ bakedProfile })
+  const scenario = import.meta.env.DEV ? demoScenario() : null
+  const resolved = scenario
+    ? await resolveBootConfig((await import("./dev/demoProfile")).demoBootInput())
+    : await resolveBootConfig({ bakedProfile })
   sweepExpiredHandoffMaterial().catch(() => {
     // A store or lock the browser refuses: the material stays until a hand-off takes it or a later
     // boot sweeps it.
   })
-  const scenario = import.meta.env.DEV ? demoScenario() : null
-  if (scenario) {
-    const { seedDemo } = await import("./dev/seedDemo")
-    await seedDemo(scenario)
-  }
-  return resolved
+  if (!scenario) return resolved
+  const { seedDemo } = await import("./dev/seedDemo")
+  // A refusal (this origin holds a real wallet) boots the real app from the real profile.
+  return (await seedDemo(scenario)) ? resolved : resolveBootConfig({ bakedProfile })
 }
 
 /**

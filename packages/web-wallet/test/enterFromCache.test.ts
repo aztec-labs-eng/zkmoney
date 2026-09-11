@@ -5,7 +5,7 @@
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
   adoptKnownPasskey: vi.fn(),
@@ -79,6 +79,8 @@ beforeEach(() => {
   h.recoverFromCache.mockResolvedValue(held)
 })
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe("enterWithPasskey from the session's key", () => {
   it("a zero Registry record is a nameless account, adopted with no ceremony and no gate", async () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
@@ -104,9 +106,27 @@ describe("enterWithPasskey from the session's key", () => {
   it("the chooser ignores the held key and runs the ceremony behind the gate", async () => {
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { gate, tiers: [], discover: true })
+    await enterWithPasskey(wallet, config, undefined, { gate, tiers: [], chooser: true })
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
     expect(h.recoverFromCache).not.toHaveBeenCalled()
+  })
+
+  it("a laptop plain enter runs a discoverable ceremony when the cache is empty", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" })
+    h.recoverFromCache.mockResolvedValue(undefined)
+    h.recoverPasskey.mockResolvedValue(held)
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    await enterWithPasskey(wallet, config, undefined, { gate, tiers: [] })
+    expect(h.recoverPasskey).toHaveBeenCalledWith({ discover: true })
+  })
+
+  it("a phone plain enter keeps the pin when the cache is empty", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4) Mobile" })
+    h.recoverFromCache.mockResolvedValue(undefined)
+    h.recoverPasskey.mockResolvedValue(held)
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    await enterWithPasskey(wallet, config, undefined, { gate, tiers: [] })
+    expect(h.recoverPasskey).toHaveBeenCalledWith({ credentialId: undefined })
   })
 })

@@ -34,7 +34,7 @@
     },
     {
       "name": "bridge deposit",
-      "specs": "bridge/deposit"
+      "specs": "bridge/deposit bridge/fresh-device-nonce"
     },
     {
       "name": "bridge withdraw",

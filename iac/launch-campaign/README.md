@@ -12,13 +12,15 @@ Build the Lambda bundles first (local artifacts, not committed). The three funct
 `ignore_changes` on `filename` and `source_code_hash`, so an apply against an existing function
 never touches its code — but a **create** ships whatever ZIP is on disk, and that covers a
 replacement as much as a greenfield apply (`function_name` and `package_type` force one, as does
-`-replace`). Never apply without building:
+`-replace`), where CI's placeholders are empty files. Never apply without building:
 
 ```shell
 cd packages/launch-campaign-web
 pnpm build:api-lambda    # dist-lambda/api-lambda.zip  -> api.tf + authorizer.tf
 pnpm build:push-lambda   # dist-lambda/push-lambda.zip -> lambda.tf
 ```
+
+Staging also applies on a push to `next` (`deploy-launch-campaign-infra.yml`), under the tier's shared `github-actions-admin-staging` — the same identity every other canonical deploy uses, trusted on this root's own `launch-campaign-staging` environment as well as `staging` (`iac/accounts/staging`). Prod stays operator-applied.
 
 Then run via the per-env wrapper (`iac/scripts/tf.sh`): it keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`, gitignored) so all environments stay initialized side by side, injects that environment's backend bucket/key on `init`, appends `-var environment=<env>`, and defaults `AWS_PROFILE` to `zkmoney-<env>`:
 
@@ -43,8 +45,8 @@ Switching environments is just running the wrapper with the other environment na
 - The campaign's DNS (`dns.tf`): API, CDN, canonical site, invite, and staging preview-wildcard certificates with their validation records and aliases. The legacy `web_domain` / `web_vercel_target` record remains for dev until its cutover.
 - `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires). The deployed API writes with its Lambda role instead; the user is for writers outside AWS.
 - `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for out-of-AWS senders that need static credentials; the broadcast CLI and dev drain otherwise use the ambient credential chain.
-- `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): GitHub Actions assumes it via OIDC for code-only deploys of the API, worker and authorizer plus front-end publishing; staging additionally has write/delete access under `frontend/previews/*`. Staging's backend job runs on pushes to `next`; the dev role exists but no CI job uses it since the auto dev-tier label path was retired. Point the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret and the `launch-campaign-staging` environment's `AWS_DEPLOY_ROLE_ARN` variable at staging's `ci_deploy_role_arn` output. Code deploys and applies no longer race: those functions `ignore_changes` on their zip attrs, so an apply against an existing environment leaves CI's code in place.
-- `launch-campaign-ci-plan-staging` IAM role (staging only; `plan-role.tf`): a read-only OIDC identity for planning this root from a pull request, trusted on subject `repo:<repo>:pull_request`. Enumerated reads plus the root's own state key; `secretsmanager:GetSecretValue` is deliberately absent, since an unmerged pull request can assume it. Point the `AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING` repo secret at the `ci_plan_role_arn` output. No CI job assumes it yet, and no apply job exists — applies stay operator-run.
+- `launch-campaign-ci-deploy-<env>` IAM role (dev/staging only; `oidc.tf`): GitHub Actions assumes it via OIDC for code-only deploys of the API, worker and authorizer plus front-end publishing; staging additionally has write/delete access under `frontend/previews/*`. It is now the PR-preview path's role only — `deploy-launch-campaign-preview.yml` and `cleanup-preview-app.yml`, which publish unreviewed pull-request bundles, so the `previews/*`-scoped delete is load-bearing; they read it from the `launch-campaign-staging` environment's `AWS_PREVIEW_ROLE_ARN`. The canonical deploys read that environment's `AWS_DEPLOY_ROLE_ARN`, which points at the tier admin role. The dev role exists but no CI job uses it since the auto dev-tier label path was retired. Point the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret and the `launch-campaign-staging` environment's `AWS_DEPLOY_ROLE_ARN` variable at staging's `ci_deploy_role_arn` output. Code deploys and applies no longer race: those functions `ignore_changes` on their zip attrs, so an apply against an existing environment leaves CI's code in place.
+- `launch-campaign-ci-plan-staging` IAM role (staging only; `plan-role.tf`): the read-only identity `ci-infra.yml`'s `plan-staging-campaign` job assumes on a pull request to `terraform plan` this root, trusted on subject `repo:<repo>:pull_request`. Enumerated reads plus the root's own state key; `secretsmanager:GetSecretValue` is deliberately absent, since an unmerged pull request can assume it. Point the `AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING` repo secret at the `ci_plan_role_arn` output. No apply job exists — applies stay operator-run.
 - `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the canonical host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Staging also creates one shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money`; its viewer-request function maps each host to `previews/pr-<number>/` in the same bucket while keeping API traffic on staging. Both distributions share the basic-auth/origin-stamp KeyValueStore. Hostnames: prod `launch.zk.money`, staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover.
 - `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode turning `<host>/<code>` into the stamped `/invite/<code>` and redirecting other paths to the site. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
@@ -67,14 +69,14 @@ Terraform sets `DATABASE_CONNECTION_MODE`, proxy details, OG-image infrastructur
 
 Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and the API/worker Lambdas joined to the VPC; the origin authorizer remains outside it. RDS Proxy (`db-proxy.tf`) absorbs Lambda connection bursts with IAM-authenticated, TLS-only clients. Staging defaults to the proxy; prod remains direct until its explicit rollout. Dev has none of this and keeps Neon.
 
-Terraform creates the proxy credential secret as an empty container. On greenfield, create the `campaign_app` role, then manually store its `username` and `password` there. `pnpm secrets:push` does not populate this secret.
+Terraform creates the proxy credential secret as an empty container. `pnpm exec tsx scripts/setup-database.ts <env>` (from `packages/launch-campaign-web`, over the tunnel below) creates the `campaign_app` role and fills this secret plus the API and worker `DATABASE_URL`s, reusing any saved password. `pnpm secrets:push` does not populate this secret.
 
 ### RDS Proxy rollout
 
 An environment without a populated Proxy secret cannot safely provision and cut over in one apply. This sequence is only for greenfield or direct-only environments; staging has completed it and now needs no flags.
 
 1. Apply with `-var rds_proxy_enabled=false -var database_connection_mode=direct`. This creates the empty Proxy secret without changing the database path.
-2. On greenfield, create `campaign_app` below. Otherwise reuse its existing credentials. Manually store `{"username":"campaign_app","password":"<same password as DATABASE_URL>"}` in `launch-campaign-db-proxy-<env>`; no repository script writes this secret.
+2. Run `scripts/setup-database.ts <env>` (above): it creates `campaign_app` on greenfield, otherwise reuses the saved password, and writes `launch-campaign-db-proxy-<env>` when empty.
 3. Apply with `-var rds_proxy_enabled=true -var database_connection_mode=direct` to provision the Proxy without moving traffic.
 4. Wait for its target to report `AVAILABLE`, then smoke-test the still-direct Lambdas.
 5. Apply with `-var rds_proxy_enabled=true -var database_connection_mode=rds-proxy-iam`, then repeat the smoke tests.
@@ -101,15 +103,15 @@ GRANT ALL ON SCHEMA public TO campaign_app;
 SQL
 
 # 2. DATABASE_URL for the campaign secrets (.env.<env>, then pnpm secrets:push <env>):
-#    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=no-verify
-#    (no-verify: encrypted without CA pinning; pin the RDS CA bundle later if wanted.)
+#    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=verify-full&sslrootcert=/var/runtime/ca-cert.pem
+#    (the Lambda nodejs22 runtime's trust store carries the RDS roots, so the URL verifies only there.)
 
 # 3. Apply migrations (needs DATABASE_URL in the secret, so after secrets:push; re-run after
 #    any deploy that ships new migration files). From packages/launch-campaign-web:
 AWS_PROFILE=zkmoney-<env> pnpm db:migrate:aws <env>
 ```
 
-The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match.
+The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match. The same applies if the secret's `DATABASE_URL` is ever pointed at the tunnel: rewrite the host and replace its query with `sslmode=no-verify`, since `verify-full` fails on the hostname and the `sslrootcert` path exists only inside Lambda.
 
 ## The AWS front end
 
@@ -186,7 +188,7 @@ AWS_PROFILE="zkmoney-$ENV" aws apigatewayv2 reset-authorizers-cache \
 
 ### Publish a bundle
 
-Every canonical build input is a variable of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads (`VITE_SITE_ORIGIN` must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host) and `AWS_DEPLOY_ROLE_ARN`. The `publish` job of `deploy-launch-campaign.yml` runs inside that environment, exports the `VITE_*` variables, builds, asserts they are baked in, and runs `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, then an invalidation. Bucket and distribution come from the SSM facts this root publishes (`/launch-campaign/<env>/facts/frontend/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. An operator runs the same two commands, including for prod, which has no CI role yet:
+Every canonical build input is a variable of the GitHub environment `launch-campaign-<env>`: the public `VITE_*` values the bundle reads (`VITE_SITE_ORIGIN` must stay on the API's `BETTER_AUTH_URL` origin, because the sign-in message names its host) and `AWS_DEPLOY_ROLE_ARN`. `VITE_WALLET_URL` and `VITE_PASSKEY_RP_ID` are required: staging uses `https://wallet.staging.zk.money` and `staging.zk.money`; production uses `https://wallet.zk.money` and `wallet.zk.money`. No staging RP ID is hardcoded in the workflow. The `publish` job of `deploy-launch-campaign.yml` runs inside that environment, exports the `VITE_*` variables, builds, asserts they are baked in, and runs `scripts/publish-frontend.ts`: hashed assets first, the unhashed root next and `index.html` last, with the right content types and cache headers, then an invalidation. Bucket and distribution come from the SSM facts this root publishes (`/launch-campaign/<env>/facts/frontend/*`), so nothing is pasted in, and an `index.html` built for another origin is refused. An operator runs the same two commands, including for prod, which has no CI role yet:
 
 ```shell
 cd packages/launch-campaign-web

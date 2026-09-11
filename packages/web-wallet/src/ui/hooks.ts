@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent } from "../lib/analytics"
@@ -82,31 +82,47 @@ export async function writeClipboard(text: string): Promise<boolean> {
 }
 
 /**
- * Proving-outcome signals for a screen with a long-running in-flight phase. While `active`:
- * page teardown (tab close, hard navigation) fires `proving_abandoned` via the keepalive POST,
- * and an in-app unmount (route change) fires `proving_cancelled`. A tx that completes or fails
- * flips `active` off first, so neither fires. `active` spans the whole in-flight phase (building,
- * proving, submitting, and any pre-prove sign-in) — `stage` is stamped on the event so analysis
- * can separate a true mid-prove exit from the surrounding stages.
+ * Track one attempt while this screen owns it. Finish tracking before a background handoff,
+ * completion, or failure; cancel only when the flow accepts a user cancellation. These updates
+ * are synchronous because navigation can unmount the screen before a state update renders.
+ * Leaving an unfinished attempt reports cancellation (in-app) or abandonment (page teardown).
+ * Stages include preparation and submission as well as proving.
  */
-export function useProvingOutcome(active: boolean, flow: string, stage?: string): void {
-  const activeRef = useRef(active)
-  activeRef.current = active
-  const stageRef = useRef(stage)
-  stageRef.current = stage
-
-  useEffect(() => {
-    if (!active) return
-    const onPageHide = () => fireEvent("proving_abandoned", { flow, stage: stageRef.current })
-    window.addEventListener("pagehide", onPageHide)
-    return () => window.removeEventListener("pagehide", onPageHide)
-  }, [active, flow])
-
-  useEffect(
-    () => () => {
-      if (activeRef.current) fireEvent("proving_cancelled", { flow, stage: stageRef.current })
+export function useProvingOutcome(flow: string) {
+  const attempt = useRef<{ stage: string } | undefined>(undefined)
+  const report = useCallback(
+    (event: "proving_cancelled" | "proving_abandoned") => {
+      if (!attempt.current) return
+      const { stage } = attempt.current
+      attempt.current = undefined
+      fireEvent(event, { flow, stage })
     },
     [flow],
+  )
+
+  useEffect(() => {
+    const onPageHide = () => report("proving_abandoned")
+    window.addEventListener("pagehide", onPageHide)
+    return () => {
+      window.removeEventListener("pagehide", onPageHide)
+      report("proving_cancelled")
+    }
+  }, [report])
+
+  return useMemo(
+    () => ({
+      start: (stage: string) => {
+        attempt.current = { stage }
+      },
+      updateStage: (stage: string) => {
+        if (attempt.current) attempt.current.stage = stage
+      },
+      finish: () => {
+        attempt.current = undefined
+      },
+      cancel: () => report("proving_cancelled"),
+    }),
+    [report],
   )
 }
 

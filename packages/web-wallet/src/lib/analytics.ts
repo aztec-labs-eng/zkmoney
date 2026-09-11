@@ -44,10 +44,10 @@ export type AnalyticsEvent =
   | "request_opened"
   | "request_paid"
   | "request_declined"
-  // ── Proving outcomes (ULT-734) ── `proving_cancelled` = the user navigated away in-app while a
-  // prove ran; `proving_abandoned` = the tab/page went away mid-prove; `retry_clicked` = a flow
-  // re-submitted after a failed attempt. All carry `flow`; the cancelled/abandoned pair adds the
-  // coarse `stage` label.
+  // ── Proving outcomes ── `proving_cancelled` = an accepted user cancellation or leaving an
+  // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
+  // Normal background handoffs, completion, and failures end tracking without either event.
+  // Both carry `flow` and the coarse `stage`; `retry_clicked` carries `flow`.
   | "proving_cancelled"
   | "proving_abandoned"
   | "retry_clicked"
@@ -395,8 +395,10 @@ export type FailureCode =
 const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   PhoneRequiredError: "passkey_wrong_device",
   LocalPasskeyRequiredError: "passkey_wrong_device",
+  SecurityKeyRequiredError: "passkey_wrong_device",
   DeviceBoundPasskeyError: "passkey_device_bound",
   NoPrfError: "passkey_no_key_material",
+  SecurityKeyNoPrfError: "passkey_no_key_material",
   SingleSaltProviderError: "passkey_no_key_material",
   UnsupportedProviderError: "passkey_unsupported_provider",
   PhoneUnreachableError: "passkey_phone_unreachable",

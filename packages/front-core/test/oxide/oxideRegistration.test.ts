@@ -468,6 +468,55 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)!.lastBroadcastAt).toBe(nudgedAt)
   })
 
+  // The stamp is submission, not inclusion: past the window the mined note decides.
+  it("re-broadcasts a stamped record whose note never appeared, funded or not", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps } = resumeDeps(
+      { lastBroadcastAt: 1_000 },
+      {
+        getSignDeps: signDepsWith(broadcast),
+        broadcastSeen: async () => false,
+        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+      },
+    )
+    await resumeOxideRegistration(deps)
+    expect(broadcast).toHaveBeenCalledOnce()
+  })
+
+  it("does not re-nudge a funded record whose broadcast mined (the rail is spent)", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, deposits } = resumeDeps(
+      { fundedAt: 0, lastBroadcastAt: 1_000 },
+      {
+        getSignDeps: signDepsWith(broadcast),
+        broadcastSeen: async () => true,
+        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+      },
+    )
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(broadcast).not.toHaveBeenCalled()
+  })
+
+  it("spends nothing when the note read cannot tell", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, store } = resumeDeps(
+      { lastBroadcastAt: 1_000 },
+      {
+        getSignDeps: signDepsWith(broadcast),
+        broadcastSeen: async () => {
+          throw new Error("locked")
+        },
+        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+      },
+    )
+    await resumeOxideRegistration(deps)
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)!.retries).toBe(0)
+  })
+
   it("stays pending (zero budget) on an un-broadcast record with no sign deps", async () => {
     const { deps, store } = resumeDeps({ broadcast: false })
     expect(await resumeOxideRegistration(deps)).toBe("pending")

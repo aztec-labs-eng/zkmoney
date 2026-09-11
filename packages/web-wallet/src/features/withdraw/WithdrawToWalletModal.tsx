@@ -16,7 +16,15 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, floorToCents, parseAmount, shortAddr, usd, usdFigure } from "../../ui/format"
+import {
+  amountError,
+  decimalInput,
+  floorToCents,
+  parseAmount,
+  shortAddr,
+  usd,
+  usdFigure,
+} from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
@@ -77,16 +85,17 @@ export function WithdrawToWalletModal({
   const cancelled = useRef(false)
   const handedOff = useRef(false)
 
-  useProvingOutcome(phase === "working", "withdraw", stage)
+  const outcome = useProvingOutcome("withdraw")
 
   // Also the fallback exit for a burn that never signs (an already-authorized session), so the
   // modal can never sit on a spinner nothing will clear.
   const handOff = useCallback(() => {
     if (handedOff.current) return
     handedOff.current = true
+    outcome.finish()
     openNotificationsPanel()
     onClose()
-  }, [onClose])
+  }, [onClose, outcome])
 
   useEffect(() => {
     if (phase !== "working") return
@@ -149,9 +158,11 @@ export function WithdrawToWalletModal({
   const run = async () => {
     if (!valid) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
+    outcome.start("building")
     setPhase("working")
     setStage("building")
     setBeat("preparing")
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     fireEvent("withdraw_confirmed")
@@ -169,13 +180,15 @@ export function WithdrawToWalletModal({
         recipient,
         charged,
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
+          outcome.updateStage(s)
           setStage(s)
         },
         walletName,
         receiveAsset,
         swapCommit,
       )
+      outcome.finish()
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
       fireEvent("withdraw_submitted", {
@@ -186,10 +199,12 @@ export function WithdrawToWalletModal({
       if (handedOff.current) return
       onDone(record)
     } catch (e) {
-      if (cancelled.current) {
+      if (e === cancellation) {
+        outcome.cancel()
         setPhase("confirm")
         return
       }
+      outcome.finish()
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
@@ -293,7 +308,7 @@ export function WithdrawToWalletModal({
                   data-autofocus
                   placeholder={`Minimum ${usdFigure(String(minimum))}`}
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
                 <small>${valid ? parsed : 0}</small>
               </span>

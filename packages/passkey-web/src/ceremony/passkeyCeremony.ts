@@ -5,6 +5,7 @@
  * fake and Playwright exercises the real one.
  */
 
+import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import { parseAaguid, parseAuthenticatorDataFlags } from "./authenticatorData.js"
 import { base64UrlToBytes } from "./bytes.js"
 
@@ -365,13 +366,25 @@ function prfInputs(first?: Uint8Array, second?: Uint8Array) {
 type CreationOptionsL3 = PublicKeyCredentialCreationOptions & { hints?: readonly PasskeyHint[] }
 type RequestOptionsL3 = PublicKeyCredentialRequestOptions & { hints?: readonly PasskeyHint[] }
 
-/** SPKI (from `getPublicKey()`) → 64-byte x||y. P-256 SPKI ends with the 65-byte uncompressed point. */
-function spkiToRawP256(spki: Uint8Array): Uint8Array {
-  const point = spki.slice(-65)
-  if (point.length !== 65 || point[0] !== 0x04) {
-    throw new Error("Unexpected SPKI shape: cannot extract uncompressed P-256 point")
+/** `getPublicKey()` as bytes; undefined where the browser lacks it, or answers nothing, or throws. */
+function readSpki(response: AuthenticatorAttestationResponse): Uint8Array | undefined {
+  if (typeof response.getPublicKey !== "function") return undefined
+  try {
+    const spki = response.getPublicKey()
+    return spki ? new Uint8Array(spki) : undefined
+  } catch {
+    return undefined
   }
-  return point.slice(1)
+}
+
+/** What the browser reports as the key's algorithm, for a refusal; never a decision input. */
+function readAlgorithm(response: AuthenticatorAttestationResponse): unknown {
+  if (typeof response.getPublicKeyAlgorithm !== "function") return "unreported"
+  try {
+    return response.getPublicKeyAlgorithm()
+  } catch {
+    return "unreported"
+  }
 }
 
 export class BrowserPasskeyCeremony implements PasskeyCeremony {
@@ -387,10 +400,11 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         displayName: request.userName,
       },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      pubKeyCredParams: [
-        { type: "public-key", alg: -7 }, // ES256 — the only alg the account contract verifies
-        { type: "public-key", alg: -257 },
-      ],
+      // ES256 alone. The account contract verifies nothing else, so offering a second algorithm
+      // only invites an authenticator to mint a credential this wallet must then refuse — and a
+      // refusal after `create` strands that credential on the authenticator. Offering one lets
+      // the browser refuse before it writes anything.
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       authenticatorSelection: {
         residentKey: "required",
         requireResidentKey: true,
@@ -411,22 +425,33 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     if (!credential) throw new Error("Passkey creation returned no credential")
 
     const response = credential.response as AuthenticatorAttestationResponse
-    if (response.getPublicKeyAlgorithm() !== -7) {
-      throw new Error(
-        "Passkey was created with a non-ES256 key; the account contract requires P-256",
-      )
-    }
-    const spki = response.getPublicKey()
-    if (!spki) throw new Error("Authenticator returned no public key")
-
-    const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
+    // The attestation object is the one source the spec guarantees; the accessor methods are
+    // the browser's own parse of it, and a browser that cannot parse a given shape answers them
+    // with defaults instead of errors. Each accessor is tried first and the raw bytes stand in.
+    const attestation = new Uint8Array(response.attestationObject)
     const authData =
       typeof response.getAuthenticatorData === "function"
         ? new Uint8Array(response.getAuthenticatorData())
-        : undefined
+        : authDataFromAttestation(attestation)
+    const spki = readSpki(response)
+    const pubkey =
+      (spki && p256FromSpki(spki)) ?? (authData && p256FromAuthData(authData)) ?? undefined
+    if (!pubkey) {
+      // Only ES256 was offered, so a key that is not P-256 means the authenticator ignored the
+      // request. The refusal names what the browser reported and who answered, so a report of
+      // it says which of those it was.
+      const alg = readAlgorithm(response)
+      const provider = readAaguid(authData) ?? "unknown provider"
+      throw new Error(
+        `Passkey was created with algorithm ${String(alg)} by ${provider}, not ES256; the ` +
+          "account contract requires P-256",
+      )
+    }
+
+    const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
     return {
       credentialId: credential.id,
-      pubkey: spkiToRawP256(new Uint8Array(spki)),
+      pubkey,
       prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
       prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
       authenticatorAttachment: toAttachment(credential.authenticatorAttachment),

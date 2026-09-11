@@ -28,6 +28,23 @@ export async function navigateTo(page: Page, label: string) {
   await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click()
 }
 
+/** Wait through the registration gate, then dismiss the optional first-deposit introduction. */
+export async function waitForDepositAddress(page: Page) {
+  const address = page.getByTestId("deposit-address")
+  await expect(address).toBeVisible({ timeout: 60_000 })
+  // The address and disclaimer mount together. Include the closed dialog while its passive
+  // effect is still pending; click waits for showModal instead of skipping it as invisible.
+  const disclaimer = page.getByRole("dialog", {
+    name: "Deposits are private by default",
+    includeHidden: true,
+  })
+  if (await disclaimer.count()) {
+    await disclaimer.getByRole("button", { name: "Got it!" }).click({ timeout: 15_000 })
+    await expect(disclaimer).toHaveCount(0)
+  }
+  return address
+}
+
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
 export async function walletBalance(page: Page): Promise<number> {
   const text = await page.getByTestId("wallet-balance").innerText()
@@ -127,13 +144,7 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   const before = await walletBalance(page)
   await waitForDepositPool(page)
   await navigateTo(page, "Deposit")
-  // The privacy disclaimer fronts the screen on first arrival, with "Don't show this again" already
-  // ticked — so it appears once per wallet, and a second deposit goes straight to the address.
-  const gotIt = page.getByRole("button", { name: "Got it!" })
-  if (await gotIt.isVisible({ timeout: 15_000 }).catch(() => false)) await gotIt.click()
-
-  const address = page.getByTestId("deposit-address")
-  await expect(address).toBeVisible({ timeout: 60_000 })
+  const address = await waitForDepositAddress(page)
   const sipa = (await address.getAttribute("title"))!
   expect(sipa).toMatch(/^0x[0-9a-fA-F]{40}$/)
 

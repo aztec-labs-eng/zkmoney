@@ -367,7 +367,9 @@ describe("unsweepableCopy", () => {
     for (const amount of ["0.4", "1"]) {
       const text = copy({ amount, fee: ONE_DAI })
       expect(text).toContain("at or below the network's deposit fee (1 DAI)")
-      expect(text).toContain("recover the funds")
+      expect(text).toContain("holds more than 1 DAI in total")
+      // Two ways out, read as a choice.
+      expect(text).toContain("Alternatively, you can recover the funds")
     }
   })
 
@@ -375,7 +377,8 @@ describe("unsweepableCopy", () => {
     const over = copy({ amount: "4200", fee: ONE_DAI })
     expect(over).toContain("over the network's per-transaction deposit cap (2583 DAI)")
     expect(over).not.toContain("deposit fee (")
-    expect(over).toContain("recover the funds")
+    expect(over).not.toContain("same deposit address")
+    expect(over).toContain("You can recover the funds")
     // The pool keeps the fee, so a gross of exactly cap + fee forwards exactly the cap.
     expect(copy({ amount: "2584", fee: ONE_DAI })).not.toContain("per-transaction deposit cap")
     expect(copy({ amount: "2585", fee: ONE_DAI })).toContain("per-transaction deposit cap")

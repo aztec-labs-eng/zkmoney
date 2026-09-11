@@ -11,6 +11,7 @@ import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
+import { runUserFlow } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
@@ -174,28 +175,35 @@ export function DepositScreen() {
     // Wait out a live publish before showing. Funds at an unpublished SIPA are not lost, but the
     // relayer will not sweep until the broadcast lands — and a failed publish leaves the user
     // looking at an address nobody is watching.
-    return gateway
-      .depositAddress(obsidionWallet, contractService, handle, { fresh: false, onStage })
-      .then(async (next) => {
-        fireEvent("address_resolve_succeeded", {
-          duration_ms: elapsed(),
-          cached: !sawResolving,
-          fresh: false,
-        })
-        if (next.published) {
-          const publishLap = lapTimer()
-          try {
-            await next.published
-            fireEvent("address_published", { duration_ms: publishLap() })
-          } catch (e) {
-            fireEvent("address_publish_failed", { duration_ms: publishLap(), code: failureCode(e) })
-            throw e
+    // A user flow: it waits out a refill proof already in flight instead of colliding with it, and
+    // keeps the refill from starting another until the address is shown.
+    return runUserFlow(() =>
+      gateway
+        .depositAddress(obsidionWallet, contractService, handle, { fresh: false, onStage })
+        .then(async (next) => {
+          fireEvent("address_resolve_succeeded", {
+            duration_ms: elapsed(),
+            cached: !sawResolving,
+            fresh: false,
+          })
+          if (next.published) {
+            const publishLap = lapTimer()
+            try {
+              await next.published
+              fireEvent("address_published", { duration_ms: publishLap() })
+            } catch (e) {
+              fireEvent("address_publish_failed", {
+                duration_ms: publishLap(),
+                code: failureCode(e),
+              })
+              throw e
+            }
           }
-        }
-        setDeposit(next)
-        fireEvent("deposit_address_shown", { pooled: false })
-        return true
-      })
+          setDeposit(next)
+          fireEvent("deposit_address_shown", { pooled: false })
+          return true
+        }),
+    )
       .catch((e) => {
         fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
         showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
