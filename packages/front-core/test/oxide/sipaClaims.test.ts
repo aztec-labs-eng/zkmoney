@@ -296,7 +296,49 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_C)).toMatchObject({ phase: "recoverable" })
   })
 
-  it("probes every funding token: a USDC-funded SIPA reads sweeping, stamped with the sent token", async () => {
+  it.each([0n, 1n, 10n ** 24n])(
+    "finds sweepable USDC despite an unsweepable DAI balance of %s",
+    async (daiBalance) => {
+      const { deps, store } = makeDeps()
+      const usdc = {
+        address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+        symbol: "USDC",
+        decimals: 6,
+      }
+      mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([])
+      mocks.readSipaFundingStatus
+        .mockResolvedValueOnce({ balance: daiBalance, fee: 100n, sweepable: false })
+        .mockResolvedValueOnce({ balance: 5_000_000n, fee: 100n, sweepable: true })
+      mocks.readFundingTransfers.mockImplementation(async (_client: unknown, token: string) =>
+        token === usdc.address
+          ? [{ from: "0xfeed", amount: 5_000_000n, blockNumber: 5n, txHash: "0xtx" }]
+          : [],
+      )
+
+      const result = await syncSipaDeposits({
+        ...deps,
+        token: { ...deps.token, decimals: 18 },
+        fundingTokens: [deps.token, usdc],
+      })
+
+      expect(result).toMatchObject({ discovered: 1, active: 1 })
+      expect(mocks.readSipaFundingStatus).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ token: usdc.address, balanceScale: 10n ** 12n }),
+      )
+      expect(store.records.get(SIPA_A)).toMatchObject({
+        phase: "sweeping",
+        amount: "5",
+        tokenAddress: usdc.address,
+        tokenSymbol: "USDC",
+        tokenDecimals: 6,
+        fundingTxHash: "0xtx",
+      })
+    },
+  )
+
+  it("targets the largest normalized balance for recovery when no token is sweepable", async () => {
     const { deps, store } = makeDeps()
     const usdc = {
       address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
@@ -306,34 +348,64 @@ describe("syncSipaDeposits", () => {
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readSipaFundingStatus
-      .mockResolvedValueOnce({ balance: 0n, fee: 100n, sweepable: false })
-      .mockResolvedValueOnce({ balance: 5_000_000n, fee: 100n, sweepable: true })
-    mocks.readFundingTransfers.mockImplementation(async (_client: unknown, token: string) =>
-      token === usdc.address
-        ? [{ from: "0xfeed", amount: 5_000_000n, blockNumber: 5n, txHash: "0xtx" }]
-        : [],
-    )
+      .mockResolvedValueOnce({ balance: 10n ** 12n, fee: 10n ** 18n, sweepable: false })
+      .mockResolvedValueOnce({ balance: 500_000n, fee: 10n ** 18n, sweepable: false })
 
-    const result = await syncSipaDeposits({
+    await syncSipaDeposits({
       ...deps,
       token: { ...deps.token, decimals: 18 },
       fundingTokens: [deps.token, usdc],
     })
 
-    expect(result).toMatchObject({ discovered: 1, active: 1 })
-    expect(mocks.readSipaFundingStatus).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.objectContaining({ token: usdc.address, balanceScale: 10n ** 12n }),
-    )
     expect(store.records.get(SIPA_A)).toMatchObject({
-      phase: "sweeping",
-      amount: "5",
+      phase: "recoverable",
+      amount: "0.5",
       tokenAddress: usdc.address,
       tokenSymbol: "USDC",
-      tokenDecimals: 6,
-      fundingTxHash: "0xtx",
     })
   })
+
+  it.each([true, false])(
+    "preserves credited metadata after delayed attribution (settled: %s)",
+    async (settled) => {
+      const { deps, store } = makeDeps()
+      const usdc = {
+        address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+        symbol: "USDC",
+        decimals: 6,
+      }
+      const syncDeps = {
+        ...deps,
+        token: { ...deps.token, decimals: 18 },
+        fundingTokens: [deps.token, usdc],
+      }
+      mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+      mocks.readSweepEvents.mockResolvedValue([
+        { index: 7n, amount: 4n * 10n ** 18n, blockNumber: HEAD, txHash: TX_HASH },
+      ])
+      mocks.isL1ToL2MessageReady.mockResolvedValue(settled)
+      mocks.readFundingTransfers.mockRejectedValue(new Error("temporary RPC failure"))
+      await syncSipaDeposits(syncDeps)
+      store.records.get(SIPA_A)!.lastScanAt = 0
+      mocks.readFundingTransfers.mockImplementation(async (_client: unknown, token: string) =>
+        token === usdc.address
+          ? [{ from: "0xfeed", amount: 5_000_000n, blockNumber: HEAD, txHash: "0xfund" }]
+          : [],
+      )
+
+      await syncSipaDeposits(syncDeps)
+
+      expect(store.records.get(SIPA_A)).toMatchObject({
+        phase: settled ? "claimed" : "pendingClaim",
+        amount: "4",
+        tokenAddress: deps.token.address,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        fundingTxHash: "0xfund",
+        fundingFromAddress: "0xfeed",
+      })
+    },
+  )
 
   it("settles a recoverable SIPA emptied without a Sweep as recovered", async () => {
     const store = makeStore()

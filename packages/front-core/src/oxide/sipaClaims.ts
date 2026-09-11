@@ -371,11 +371,12 @@ async function attributeFunding(
   const patch: Partial<SIPADepositRecord> = {
     fundingTxHash: first.txHash,
     fundingFromAddress: first.from,
-    // The exits (`sweep(token)` / `recoverERC20`) must target the token actually sitting on the
-    // SIPA, which pre-sweep is the SENT one, not the credited one.
-    tokenAddress: fundedWith.address,
-    tokenSymbol: fundedWith.symbol,
-    tokenDecimals: fundedWith.decimals,
+  }
+  // Attribution can arrive after a sweep or claim; keep the credited token in that case.
+  if (current?.netAmount == null) {
+    patch.tokenAddress = fundedWith.address
+    patch.tokenSymbol = fundedWith.symbol
+    patch.tokenDecimals = fundedWith.decimals
   }
   // Backfill the display identity so third-party deposits thread under a
   // contact; a connected-session identity is never overwritten.
@@ -535,8 +536,8 @@ async function syncOneNote(
         )}… has no sweeps on L1 yet (sweep in flight, or derived address mismatch)`,
       )
     }
-    // Probe every accepted funding token; the first with a balance is the deposit (a SIPA is
-    // single-use, so at most one holds funds). `deps.token` leads so the common case costs one read.
+    // Prefer a sweepable token, otherwise the largest normalized balance for recovery.
+    // Dust in an earlier token must not hide funding in another accepted token.
     const fee = await run.feeFor(implementation)
     let fundedWith = deps.token
     let funding = await readSipaFundingStatus(deps.publicClient as never, {
@@ -546,7 +547,7 @@ async function syncOneNote(
       fee,
     })
     for (const fundingToken of run.fundingTokens) {
-      if (funding.balance > 0n) break
+      if (funding.sweepable) break
       if (fundingToken.address.toLowerCase() === deps.token.address.toLowerCase()) continue
       const status = await readSipaFundingStatus(deps.publicClient as never, {
         sipa: sipaAddress as never,
@@ -555,7 +556,11 @@ async function syncOneNote(
         fee,
         balanceScale: feeScale(deps.token, fundingToken),
       })
-      if (status.balance > 0n) {
+      if (
+        status.sweepable ||
+        status.balance * feeScale(deps.token, fundingToken) >
+          funding.balance * feeScale(deps.token, fundedWith)
+      ) {
         funding = status
         fundedWith = fundingToken
       }
@@ -661,6 +666,9 @@ async function syncOneNote(
           inboxIndex: indexKey,
           netAmount: sweep.amount.toString(),
           amount: formatUnits(sweep.amount, deps.token.decimals),
+          tokenAddress: deps.token.address,
+          tokenSymbol: deps.token.symbol,
+          tokenDecimals: deps.token.decimals,
           sweepTxHash: sweep.txHash,
         })
         result.pendingSettlement += 1
