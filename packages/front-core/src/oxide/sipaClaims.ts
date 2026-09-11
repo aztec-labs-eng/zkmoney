@@ -498,7 +498,7 @@ async function syncOneNote(
     // sweep overwrites `amount` with the net.
     const funded = {
       amount: formatUnits(funding.balance, deps.token.decimals),
-      fee: (funding.fee + BigInt(record?.registrationFee ?? 0)).toString(),
+      fee: bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)).toString(),
     }
     const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
     if (funding.balance > 0n && !funding.sweepable) {
@@ -626,4 +626,9 @@ async function syncOneNote(
     lastScannedBlock: (cursor < 0n ? 0n : cursor).toString(),
     lastScanAt: run.now,
   })
+}
+
+/** The registration SIPA carves its deposit fee out of the registration fee, so the sweep takes the larger. */
+function bigMax(a: bigint, b: bigint): bigint {
+  return a > b ? a : b
 }

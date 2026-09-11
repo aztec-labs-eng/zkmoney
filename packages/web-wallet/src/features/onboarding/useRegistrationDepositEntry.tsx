@@ -189,7 +189,9 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         deposited={gross > 0n ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL) : undefined}
         feeLabel={feeLabel}
         skimLabel={
-          covered && skim ? formatTokenAmount(skim, decimals, WALLET_TOKEN_SYMBOL) : undefined
+          covered && skim !== undefined && skim > feeOwed
+            ? formatTokenAmount(skim, decimals, WALLET_TOKEN_SYMBOL)
+            : undefined
         }
         pay={pay}
         onClose={() => setOpen(false)}

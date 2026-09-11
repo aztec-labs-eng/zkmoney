@@ -161,7 +161,7 @@ export interface RegistrationSipaSeed {
   recipientHash: Hex
   recoveryAddress: Hex
   recipientL2Address: Hex
-  /** The registration fee the sweep pays the beneficiary, base units; the rail nets it off the credit. */
+  /** The registration fee the sweep takes (the SIPA's deposit fee is carved out of it), base units. */
   registrationFee: bigint
 }
 

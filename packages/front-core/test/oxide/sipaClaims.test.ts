@@ -296,25 +296,28 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_C)).toMatchObject({ phase: "recoverable" })
   })
 
-  it("folds a seeded registration fee into the funded snapshot's fee", async () => {
+  it("stamps the larger of the deposit fee and the seeded registration fee, never their sum", async () => {
     const store = makeStore()
-    store.records.set(SIPA_A, {
+    const pinned = (secret: ReturnType<typeof fr>, registrationFee: string) => ({
       phase: "broadcast",
       intent: "registration",
-      registrationFee: "40",
-      messageSecret: SECRET_A.toString(),
+      registrationFee,
+      messageSecret: secret.toString(),
       recipientL2Address: RECIPIENT_HEX,
       recipientHash: "0xset",
       recoveryAddress: "0xset",
     })
+    store.records.set(SIPA_A, pinned(SECRET_A, "140"))
+    store.records.set(SIPA_B, pinned(SECRET_B, "0"))
     const { deps } = makeDeps(store)
-    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A), note(SECRET_B)])
     mocks.readSweepEvents.mockResolvedValue([])
     mocks.readSipaFundingStatus.mockResolvedValue({ balance: 500n, fee: 100n, sweepable: true })
 
     await syncSipaDeposits(deps)
 
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "sweeping", fee: "140" })
+    expect(store.records.get(SIPA_B)).toMatchObject({ phase: "sweeping", fee: "100" })
   })
 
   it("settles a recoverable SIPA emptied without a Sweep as recovered", async () => {

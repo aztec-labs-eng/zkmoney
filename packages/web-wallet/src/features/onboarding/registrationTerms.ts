@@ -282,10 +282,11 @@ export function useRegistrationAmounts(
 }
 
 /**
- * What the sweep credits: gross minus the registration fee and the skim once the deposit covers the
- * quoted total. Undefined while the skim is unread, so the feed shows a placeholder rather than a
- * number that shrinks as reads land. A deposit short of the floor shows as-is; its credit is
- * unknowable until it covers the total.
+ * What the sweep credits once the deposit covers the quoted total. The SIPA carves its deposit fee
+ * (the skim) out of the registration fee, so the deduction is the larger of the two, never their sum;
+ * a waived fee leaves the skim. Undefined while the skim is unread, so the feed shows a placeholder
+ * rather than a number that shrinks as reads land. A deposit short of the floor shows as-is; its
+ * credit is unknowable until it covers the total.
  */
 export function registrationDepositCredit(input: {
   gross: bigint
@@ -296,7 +297,7 @@ export function registrationDepositCredit(input: {
   const { gross, quotedTotal, feeOwed, skim } = input
   if (quotedTotal <= 0n || gross < quotedTotal) return gross
   if (skim === undefined) return undefined
-  const deductions = feeOwed + skim
+  const deductions = feeOwed > skim ? feeOwed : skim
   return gross > deductions ? gross - deductions : gross
 }
 

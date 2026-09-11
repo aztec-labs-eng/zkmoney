@@ -90,7 +90,9 @@ describe("registrationDepositCredit", () => {
     expect(registrationDepositCredit({ ...base, gross: 11n, skim: undefined })).toBeUndefined()
   })
 
-  it("nets the fee and skim off a covering deposit", () => {
-    expect(registrationDepositCredit({ ...base, gross: 15n, skim: 2n })).toBe(12n)
+  it("nets the larger of the fee and the skim off a covering deposit, never both", () => {
+    expect(registrationDepositCredit({ ...base, gross: 15n, skim: 2n })).toBe(13n)
+    expect(registrationDepositCredit({ ...base, gross: 15n, feeOwed: 3n, skim: 2n })).toBe(12n)
+    expect(registrationDepositCredit({ ...base, gross: 15n, feeOwed: 0n, skim: 2n })).toBe(13n)
   })
 })
