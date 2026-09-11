@@ -274,6 +274,28 @@ describe("a wallet whose key lives on a security key", () => {
     expect(identity.candidates.first).toMatch(/^0x[0-9a-f]{64}$/)
   })
 
+  it("takes a key on a phone too, on both the direct and the chained path", async () => {
+    for (const over of [{}, { prfAtCreate: false }]) {
+      stubApi()
+      __setCeremonyForTests(keyFake(over))
+      __setPostureForTests("phone")
+      const identity = await selectCampaignIdentity("create", "alice")
+      expect(identity.slot).toBe("first")
+      expect(identity.candidates.first).toMatch(/^0x[0-9a-f]{64}$/)
+    }
+  })
+
+  it("still refuses a phone handed to another phone over QR", async () => {
+    stubApi()
+    __setCeremonyForTests(
+      new FakePasskeyCeremony({ manager: "icloud", route: "cross-device", backupEligible: true }),
+    )
+    __setPostureForTests("phone")
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toThrow(
+      expect.objectContaining({ name: "LocalPasskeyRequiredError" }),
+    )
+  })
+
   it("signs the same key back in, still reporting no backup", async () => {
     const fake = keyFake()
     __setCeremonyForTests(fake)

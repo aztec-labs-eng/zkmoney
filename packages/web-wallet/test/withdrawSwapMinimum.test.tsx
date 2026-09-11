@@ -65,7 +65,6 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: vi.fn() }))
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,

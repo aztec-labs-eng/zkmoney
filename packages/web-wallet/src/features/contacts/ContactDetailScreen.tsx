@@ -1,4 +1,4 @@
-import { parseAmount } from "../../ui/format"
+import { decimalInput, parseAmount } from "../../ui/format"
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
@@ -453,7 +453,7 @@ export function ContactDetailScreen() {
                   inputMode="decimal"
                   placeholder="0.00"
                   value={requestAmount}
-                  onChange={(e) => setRequestAmount(e.target.value)}
+                  onChange={(e) => setRequestAmount(decimalInput(e.target.value))}
                   aria-label="Request amount"
                   style={{
                     width: 96,

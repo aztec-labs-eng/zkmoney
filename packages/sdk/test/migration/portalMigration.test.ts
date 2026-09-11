@@ -71,6 +71,7 @@ import {
   SIPABroadcasterContract,
   type SelfResolvedSipa,
   type SipaK1Point,
+  selfSipaNonce,
   SipaSelfResolver,
   TokenService,
 } from "../../src/index.js"
@@ -313,6 +314,7 @@ describe("same-rollup portal migration: A → B → C", () => {
     const result = await service.migrate({
       account: holder,
       amount,
+      nonceForDay: () => selfSipaNonce(0),
       broadcastSipa: async (sipa) => {
         relayerRun = sweepInto(to, sipa)
       },

@@ -40,10 +40,11 @@ export function PaylinkVisitorScreen({
 
   const known = uses !== undefined
   const canCashOut = !!uses && uses > 0
-  // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
-  // between "your money is on its way" and "someone else took it".
-  const choosing = !withdrawal && !signup && (!known || canCashOut)
+  // A submitting record appears before cashOutLink settles. Keep the open modal mounted until
+  // it finishes tracking the attempt and closes, even if the record or voucher has refreshed.
+  const choosing = cashOut || (!withdrawal && !signup && (!known || canCashOut))
 
+  // A claimed link can be this browser's own cash-out; show its withdrawal status.
   const summary = (
     <>
       <span className="ww-invite-modal-badge">
@@ -72,7 +73,7 @@ export function PaylinkVisitorScreen({
     </>
   )
 
-  if (withdrawal) {
+  if (withdrawal && !cashOut) {
     return (
       <InvitationChrome>
         <div className="ww-invite__content ww-invite__content--landing">

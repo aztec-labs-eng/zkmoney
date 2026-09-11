@@ -206,7 +206,7 @@ export function Register({ onClose }: { onClose: () => void }) {
 
   /**
    * Runs the ceremony `attempt` names on the route the user picked, then reserves; a policy refusal
-   * or a cancel is caught. A phone picks no route: its own passkey is the only one it can use.
+   * or a cancel is caught. A phone picks no route: its sheet offers the two classes it may use.
    */
   const runSelectAndReserve = async (laptopHints?: readonly WebAuthnHint[]) => {
     const a = attempt.current

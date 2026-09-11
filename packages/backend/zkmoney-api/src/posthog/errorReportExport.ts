@@ -36,6 +36,7 @@ const contexts = new Set([
   "deposit:recovery",
   "registration:sweep",
   "registration:deposit",
+  "registration:fund",
   "identity:unlock",
   "identity:choose-passkey",
   "identity:logout",

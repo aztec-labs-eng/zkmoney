@@ -145,6 +145,6 @@ describe("DepositDetailModal", () => {
   it("calls an unexpected error Canceled", async () => {
     await show(record({ phase: "failed", endTime: 1_700_000_000_000 }))
 
-    expect(valueOf("Status")).toContain("Canceled")
+    expect(valueOf("Status")).toContain("Cancelled")
   })
 })

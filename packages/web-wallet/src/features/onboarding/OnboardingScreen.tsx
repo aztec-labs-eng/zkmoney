@@ -25,7 +25,7 @@ import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../ident
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
-import { PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import {
@@ -59,6 +59,7 @@ import {
   hasCustody,
   runDetectionTick,
 } from "./webRegistration"
+import { registrationBroadcastSeen } from "./registrationResume"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -218,7 +219,7 @@ export function OnboardingScreen({
   // A policy refusal renders as its own state with a retry; anything else is `modalError` text.
   const [modalRefusal, setModalRefusal] = useState<RefusalState>()
   const retryRef = useRef<(() => void) | undefined>(undefined)
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
@@ -237,7 +238,7 @@ export function OnboardingScreen({
       ? {
           signature: "0x00",
           nonce: "1",
-          deadline: String(Math.floor(Date.now() / 1000) + 3600),
+          deadline: String(Math.floor(Date.now() / 1000) + (mock.expired ? -60 : 3600)),
           ...(mock.free
             ? { waiver: { signature: "0x00", nonce: "1", deadline: "9999999999" } }
             : {}),
@@ -253,7 +254,7 @@ export function OnboardingScreen({
           tag: mock.handle,
           nameHash: `0x${"11".repeat(32)}` as Hex,
           l2Address: `0x${"22".repeat(32)}` as Hex,
-          l1ChainId: config.l1ChainId,
+          l1ChainId: mock.wrongChain ? config.l1ChainId + 1 : config.l1ChainId,
           sipaAddress: `0x${"0".repeat(38)}c3`,
           fee: "0",
           beneficiary: `0x${"0".repeat(38)}b5`,
@@ -450,7 +451,7 @@ export function OnboardingScreen({
         const hints: PasskeyHints = getActiveStorageId()
           ? credentialId
             ? { credentialId }
-            : { discover: true }
+            : { discover: true, chooser: true }
           : { credentialId: await getAuthService()?.rootCredentialId?.() }
         const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate)
         if (gen === opGen.current) setObsidionAccount(keys.account)
@@ -720,6 +721,11 @@ export function OnboardingScreen({
 
   const cancelModalOp = () => {
     if (adoptingRef.current) return
+    // Before a device is chosen, the gate rejects without starting the browser ceremony or claim.
+    // Return to terms so the user can close the sheet and choose another name.
+    if (step === "create" && createBusyPhase === "passkey" && gateState.kind !== "idle") {
+      setStep("terms")
+    }
     opGen.current++
     cancelGate()
     setModalBusy(false)
@@ -841,6 +847,9 @@ export function OnboardingScreen({
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     setBusyStage("checking")
     const deps = await buildWebDetectionDeps(config, {
+      ...(obsidionWallet
+        ? { broadcastSeen: (r) => registrationBroadcastSeen(r, config, obsidionWallet) }
+        : {}),
       getSignDeps: async () => {
         if (!keysRef.current) return null
         const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)
@@ -1010,8 +1019,9 @@ export function OnboardingScreen({
         record.sweptAt - (record.fundedAt ?? record.startTime),
       )
     }
-    // A record that closed while the retry waited at the phone steps needs no ceremony any more.
-    if (record.phase !== "awaiting_deposit") cancelGate()
+    // A record that closed while the retry waited at the phone steps needs no ceremony any more; a
+    // retry past its prompt finishes, and its keys reach the wallet the record now enters.
+    if (record.phase !== "awaiting_deposit") dismissGate()
     if (record.phase === "failed_taken") {
       restartAfterLoss(record.tag)
       return
@@ -1253,12 +1263,14 @@ export function OnboardingScreen({
     />
   ) : null
 
-  // The registration gate is dismissible only by someone already past it: this device proved a
-  // waitlist grant, or the fee is waived. Everyone else has nothing to close it back to.
+  // Once reserved, the deposit gate is dismissible only with admission or a waiver.
+  // Before the ceremony starts, anyone can return to the invitation and choose another tag.
   const gateDismissible = hasCachedAdmission() || freeHint || feeWaived || Boolean(mock?.free)
   // The terms frame quotes the hand-off's hints; the claim after the passkey is what decides.
   const termsFree = freeHint || Boolean(mock?.free)
   const termsBusy = step === "create" && modalBusy
+  // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
+  const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   const termsTotal = amounts.minimum + (termsFree ? 0n : amounts.fee)
   const termsTotalLabel = formatTokenAmount(
     termsTotal,
@@ -1266,14 +1278,9 @@ export function OnboardingScreen({
     WALLET_TOKEN_SYMBOL,
   )
 
-  const closeStep =
-    step === "claim"
-      ? !modalBusy
-      : step === "pending"
-      ? gateDismissible
-      : (step === "terms" || step === "create") && !termsBusy && gateDismissible
   const modals = step !== "invite" && (
-    <ModalFrame label="Account setup" onClose={closeStep ? () => steerToInvite() : undefined}>
+    // Close through the card's X only; outside clicks and Escape must leave onboarding open.
+    <ModalFrame label="Account setup">
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") && (
@@ -1281,7 +1288,7 @@ export function OnboardingScreen({
           tag={handle}
           title={termsFree ? "Activate account" : "Get instant access"}
           deadline={untilHint}
-          onClose={!termsBusy && gateDismissible ? () => steerToInvite() : undefined}
+          onClose={termsDismissible ? () => steerToInvite() : undefined}
           // One thing at a time, as on the pending step: the terms stand aside while the passkey
           // runs, and come back under the deposit address the claim returns.
           payment={
@@ -1334,19 +1341,7 @@ export function OnboardingScreen({
           }
           actions={
             termsBusy && gateState.kind === "awaiting-action" ? (
-              passkeyEntry ? (
-                <PhoneSteps
-                  onContinue={() => gateState.proceed()}
-                  onCancel={cancelModalOp}
-                  reach={gateState.reach}
-                />
-              ) : (
-                <PhoneSteps
-                  onChoose={gateState.proceed}
-                  onCancel={cancelModalOp}
-                  reach={gateState.reach}
-                />
-              )
+              <GateStep state={gateState} onCancel={cancelModalOp} choose={!passkeyEntry} />
             ) : termsBusy ? (
               <OnboardingSpinnerBody
                 label={
@@ -1428,11 +1423,7 @@ export function OnboardingScreen({
           notices={
             <>
               {gateState.kind === "awaiting-action" && (
-                <PhoneSteps
-                  onContinue={() => gateState.proceed()}
-                  onCancel={cancelGate}
-                  reach={gateState.reach}
-                />
+                <GateStep state={gateState} onCancel={cancelGate} />
               )}
               {pendingRefusal && (
                 <PasskeyRefusal

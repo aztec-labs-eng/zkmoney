@@ -1,6 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import type { PrfSlot } from "@obsidion/core/types"
-import type { RecoverPasskeyResult } from "@obsidion/sdk"
+import type { RecoveredCandidates } from "./resolveRecoveredMsk"
 
 /**
  * R10 verify-before-commit selection. Given a dual-slot recovery result and a
@@ -20,7 +20,7 @@ import type { RecoverPasskeyResult } from "@obsidion/sdk"
  * creation, so the recover-time and create-time addresses are comparable.
  */
 export async function selectRecoveredMsk(
-  result: RecoverPasskeyResult,
+  result: RecoveredCandidates,
   deriveAddress: (msk: Fr) => Promise<string>,
 ): Promise<Fr> {
   const { candidates, preferredSlot, candidateSource, expectedAddress } = result

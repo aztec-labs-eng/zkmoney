@@ -30,14 +30,14 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
-import { PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import {
   canManualRegistrationSweep,
   manualRegistrationSweep,
   registrationRecordForSipa,
 } from "../onboarding/registrationSweep"
-import { useL1Wallet } from "./l1Wallet"
+import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
@@ -167,7 +167,7 @@ export function DepositExitModal({
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
-      if (isGateCancelled(e)) return
+      if (isGateCancelled(e) || isWalletRejection(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {
@@ -198,7 +198,11 @@ export function DepositExitModal({
       : "Recover deposit"
 
   return (
-    <Modal variant="bare" label="Deposit recovery" onClose={phase === "working" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Deposit recovery"
+      onClose={phase === "working" ? undefined : onClose}
+    >
       <div
         style={{
           display: "flex",
@@ -288,15 +292,9 @@ export function DepositExitModal({
                 />
               </>
             )}
-            <ConfirmationSheetDetailRow
-              label="Deposit address"
-              value={short(record.sipaAddress)}
-            />
+            <ConfirmationSheetDetailRow label="Deposit address" value={short(record.sipaAddress)} />
             <ConfirmationSheetDetailRow label={paidLabel} value={target ? short(target) : "—"} />
-            <ConfirmationSheetDetailRow
-              label="Network"
-              value={l1ChainFor(config.l1ChainId).name}
-            />
+            <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
 
           {canSweep && !refusal && (
@@ -338,7 +336,7 @@ export function DepositExitModal({
       )}
 
       {phase === "working" && gateState.kind === "awaiting-action" && (
-        <PhoneSteps onChoose={gateState.proceed} onCancel={cancelGate} reach={gateState.reach} />
+        <GateStep state={gateState} onCancel={cancelGate} choose />
       )}
       {phase === "working" && gateState.kind !== "awaiting-action" && (
         <div style={{ padding: "24px 0" }}>

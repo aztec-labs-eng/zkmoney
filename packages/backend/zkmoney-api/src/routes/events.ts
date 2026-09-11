@@ -187,6 +187,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit-exit",
     "paylink-create",
     "paylink-claim",
+    "paylink-claim-l1",
     "paylink-reclaim",
     // BenchmarkFlow's refund leg (tx_timing).
     "paylink-refund",

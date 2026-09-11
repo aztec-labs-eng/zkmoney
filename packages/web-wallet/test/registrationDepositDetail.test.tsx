@@ -12,13 +12,30 @@ const h = vi.hoisted(() => ({
   copied: [] as string[],
   reusePasskeyAccount: vi.fn(),
   manualRegistrationSweep: vi.fn(),
+  l1: { account: null as string | null, walletName: null as string | null, connect: vi.fn() },
+  writeContract: vi.fn(async () => "0xtx"),
+  getL1Clients: vi.fn(),
+}))
+h.getL1Clients.mockImplementation(async () => ({
+  walletClient: { writeContract: h.writeContract },
+  account: h.l1.account,
+  chain: { id: 11155111 },
+}))
+
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => h.l1,
+  getL1Clients: h.getL1Clients,
+}))
+vi.mock("../src/ui/screening", () => ({
+  ScreeningNotice: () => null,
+  useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
 
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" }, l1ChainId: 11155111 }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ readContract: async () => 0n, getLogs: async () => [] }),
+  l1PublicClient: () => ({ readContract: async () => 0n, getLogs: async () => [], waitForTransactionReceipt: async () => ({ status: "success" }) }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -167,27 +184,39 @@ describe("RegistrationDepositDetailModal", () => {
     onClose: () => {},
   }
 
-  it("renders the pay QR and address inline while the address still needs funds", () => {
-    render(
-      <RegistrationDepositDetailModal
-        record={record()}
-        {...base}
-        pay={{
-          token: TOKEN as never,
-          chainId: 11155111,
-          total: 11n * 10n ** 18n,
-          tokenSymbol: "DAI",
-        }}
-      />,
-    )
-    // The design keeps the code behind its pill; the address row is on screen either way.
-    expect(container.querySelector(".ww-deposit-qr svg")).toBeNull()
+  it("connects a wallet, then pays the exact amount from it, while the address still needs funds", async () => {
+    const pay = {
+      token: TOKEN as never,
+      chainId: 11155111,
+      total: 11n * 10n ** 18n,
+      tokenSymbol: "DAI",
+    }
+    render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
     act(() =>
       buttons()
-        .find((b) => b.textContent?.includes("Show QR"))!
+        .find((b) => b.textContent?.includes("Connect your wallet"))!
         .click(),
     )
-    expect(container.querySelector(".ww-deposit-qr svg")).toBeTruthy()
+    expect(h.l1.connect).toHaveBeenCalledTimes(1)
+    expect(h.writeContract).not.toHaveBeenCalled()
+
+    h.l1.account = "0x00000000000000000000000000000000000000aa"
+    h.l1.walletName = "Rainbow"
+    render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
+    await act(async () =>
+      buttons()
+        .find((b) => b.textContent?.includes("Pay from Rainbow"))!
+        .click(),
+    )
+    expect(h.getL1Clients).toHaveBeenCalledWith(11155111, h.l1.account)
+    expect(h.writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: TOKEN,
+        functionName: "transfer",
+        args: [SIPA, pay.total],
+      }),
+    )
+    expect(buttons().some((b) => b.textContent?.includes("Payment sent"))).toBe(true)
     // Both the inline row and the detail row copy the full address.
     const copies = buttons().filter((b) =>
       b.getAttribute("aria-label")?.startsWith("Copy deposit address"),
@@ -195,6 +224,8 @@ describe("RegistrationDepositDetailModal", () => {
     expect(copies.length).toBe(2)
     act(() => copies.forEach((b) => b.click()))
     expect(h.copied).toEqual([SIPA, SIPA])
+    h.l1.account = null
+    h.l1.walletName = null
   })
 
   it("itemizes gross, registration fee, and skim against the credited headline", () => {
@@ -218,7 +249,7 @@ describe("RegistrationDepositDetailModal", () => {
 
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
   const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
-  type Gate = () => Promise<void>
+  type Gate = () => Promise<AbortSignal | undefined>
   const gatedRecovery = (then: () => unknown) =>
     h.reusePasskeyAccount.mockImplementation(
       async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
@@ -226,6 +257,26 @@ describe("RegistrationDepositDetailModal", () => {
         return then()
       },
     )
+
+  it("closing the modal past the prompt ends the sign-in, so nothing sweeps", async () => {
+    let attempt: AbortSignal | undefined
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+        attempt = await gate()
+        await new Promise(() => {})
+      },
+    )
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(attempt?.aborted).toBe(false)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    expect(attempt?.aborted).toBe(true)
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+  })
 
   it("the manual sweep holds at the phone steps until Continue", async () => {
     gatedRecovery(() => ({ secretKey: "0x1" }))

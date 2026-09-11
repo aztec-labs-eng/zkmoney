@@ -1,0 +1,44 @@
+name: CD — Launch Campaign IAC
+
+# Terraform apply for iac/launch-campaign — the CD half. Split from CD — Launch Campaign App on the
+# credential boundary, the same way deploy-infra.yml is split from the app tier's code deploys: an
+# apply role is account-admin, a code-deploy role is not, and the two have no business in one run.
+#
+# The job body is the reusable campaign-infra.yml, shared with the dispatch-driven deploy.
+#
+# Staging only. Prod stays operator-applied until its first bring-up, after which it applies from
+# the dispatch workflow behind the main-HEAD check, never from a push.
+#
+# Nothing here orders itself against CD — Launch Campaign App: the two run in parallel on a merge
+# that touches both. That is safe for Lambda code, which those functions ignore_changes on, but a
+# change that adds infrastructure the new code needs should land as two merges, infra first.
+
+on:
+  push:
+    branches: [next]
+    paths:
+      - "iac/launch-campaign/**"
+      # waf-managed and geo-policy live there (waf.tf).
+      - "iac/modules/**"
+      - ".github/workflows/deploy-launch-campaign-infra.yml"
+      - ".github/workflows/campaign-infra.yml"
+      - ".github/scripts/tf-apply.sh"
+      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
+      - "!**.md"
+  workflow_dispatch:
+    inputs:
+      plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
+
+permissions:
+  contents: read
+
+jobs:
+  apply-staging:
+    name: Staging
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/campaign-infra.yml
+    with:
+      target: staging
+      dry_run: ${{ inputs.plan_only || false }}
