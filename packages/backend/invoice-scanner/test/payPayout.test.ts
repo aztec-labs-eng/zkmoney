@@ -478,6 +478,20 @@ describe("Bridge refusing the account's standing", () => {
     expect(deposit.payout.externalAccountId).toBe(ACCOUNT_ID)
   })
 
+  it("carries a fresh filing forward when the provider cannot read it back either", async () => {
+    const inner = fakeBridge({ gone: ["ext_acct_ghost"] })
+    const api: BridgeApi = {
+      ...inner.api,
+      async createExternalAccount(body, key) {
+        const created = await inner.api.createExternalAccount(body, key)
+        return { ...created, id: "ext_acct_ghost" }
+      },
+    }
+    const deposit = await preparePayout(request({ bridge: api }))
+    expect(inner.calls.accounts).toHaveLength(2)
+    expect(deposit.payout.externalAccountId).toBe("ext_acct_ghost")
+  })
+
   it("files under a key that survives intents, so a second press replays", async () => {
     const one = fakeBridge()
     await preparePayout(request({ bridge: one.api, intentId: "intent-one" }))
