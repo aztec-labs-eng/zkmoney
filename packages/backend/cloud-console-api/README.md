@@ -37,3 +37,5 @@ Docker, uses port 5438 and owns the `cloud-console-test-db` container. It create
 databases, tests actual login grants, and replays migrations on clean and populated databases. Set
 `CLOUD_CONSOLE_PLAN_PATH` to retain its sample query plan. Run other shared-database report suites
 sequentially.
+
+The provisioner disables statement, duration and parameter logging for reader logins. Verify deployed parameter-group, audit-extension and ingress logging separately; those can impose additional logging outside this process.

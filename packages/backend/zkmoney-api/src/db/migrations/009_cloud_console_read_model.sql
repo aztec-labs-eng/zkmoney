@@ -12,8 +12,4 @@ CREATE OR REPLACE VIEW cloud_console_error_reports WITH (security_barrier = true
   FROM error_reports r JOIN cloud_console_policy p ON p.report_environment = r.report_environment
   WHERE r.created_at >= statement_timestamp() - INTERVAL '90 days';
 
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cloud-console-error-report-reader') THEN
-    GRANT SELECT ON cloud_console_error_reports TO "cloud-console-error-report-reader";
-  END IF;
-END $$;
+REVOKE ALL ON cloud_console_error_reports FROM PUBLIC;

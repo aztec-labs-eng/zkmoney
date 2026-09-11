@@ -32,7 +32,7 @@ export async function setup() {
     }
     if (!ready) throw new Error("Test Postgres did not start")
     await pool.query(
-      `CREATE ROLE "cloud-console-error-report-reader" LOGIN PASSWORD 'reader'; CREATE ROLE zkmoney_reporting;`,
+      `CREATE ROLE "cloud-console-error-report-reader-staging" LOGIN PASSWORD 'staging-reader'; CREATE ROLE "cloud-console-error-report-reader-production" LOGIN PASSWORD 'production-reader'; CREATE ROLE zkmoney_reporting;`,
     )
     for (const environment of ["staging", "production"]) {
       await pool.query(`CREATE DATABASE ${environment}`)
@@ -46,7 +46,7 @@ export async function setup() {
           for (const file of files) await db.query(readFileSync(new URL(file, dir), "utf8"))
         await db.query("INSERT INTO cloud_console_policy VALUES (true, $1)", [environment])
         await db.query(
-          'REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO "cloud-console-error-report-reader"',
+          `REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO "cloud-console-error-report-reader-${environment}"; GRANT SELECT ON cloud_console_error_reports TO "cloud-console-error-report-reader-${environment}"`,
         )
       } finally {
         await db.end()

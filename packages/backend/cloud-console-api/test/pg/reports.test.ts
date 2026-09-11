@@ -10,12 +10,14 @@ const prodAdmin = new pg.Pool({
   connectionString: "postgres://postgres:postgres@localhost:5438/production",
 })
 const reader = new pg.Pool({
-  connectionString: "postgres://cloud-console-error-report-reader:reader@localhost:5438/staging",
+  connectionString:
+    "postgres://cloud-console-error-report-reader-staging:staging-reader@localhost:5438/staging",
   statement_timeout: 3000,
   max: 3,
 })
 const prodReader = new pg.Pool({
-  connectionString: "postgres://cloud-console-error-report-reader:reader@localhost:5438/production",
+  connectionString:
+    "postgres://cloud-console-error-report-reader-production:production-reader@localhost:5438/production",
   statement_timeout: 3000,
   max: 3,
 })
@@ -57,6 +59,47 @@ afterAll(async () => {
 })
 
 describe("real read-only Postgres", () => {
+  it("isolates database logins and password rotation on the same server", async () => {
+    const wrongDatabase = new pg.Pool({
+      connectionString:
+        "postgres://cloud-console-error-report-reader-staging:staging-reader@localhost:5438/production",
+    })
+    try {
+      await expect(
+        wrongDatabase.query("SELECT * FROM cloud_console_error_reports"),
+      ).rejects.toMatchObject({ code: "42501" })
+    } finally {
+      await wrongDatabase.end()
+    }
+    await prodAdmin.query(
+      `ALTER ROLE "cloud-console-error-report-reader-production" PASSWORD 'rotated-production'`,
+    )
+    const freshStaging = new pg.Pool({
+      connectionString:
+        "postgres://cloud-console-error-report-reader-staging:staging-reader@localhost:5438/staging",
+    })
+    const rotatedProduction = new pg.Pool({
+      connectionString:
+        "postgres://cloud-console-error-report-reader-production:rotated-production@localhost:5438/production",
+    })
+    const oldProduction = new pg.Pool({
+      connectionString:
+        "postgres://cloud-console-error-report-reader-production:production-reader@localhost:5438/production",
+    })
+    try {
+      expect(
+        (await freshStaging.query("SELECT * FROM cloud_console_error_reports")).rowCount,
+      ).toBeGreaterThan(0)
+      expect(
+        (await rotatedProduction.query("SELECT * FROM cloud_console_error_reports")).rowCount,
+      ).toBeGreaterThan(0)
+      await expect(oldProduction.query("SELECT 1")).rejects.toMatchObject({ code: "28P01" })
+    } finally {
+      await Promise.all([freshStaging.end(), rotatedProduction.end(), oldProduction.end()])
+      await prodAdmin.query(`ALTER ROLE "cloud-console-error-report-reader-production" PASSWORD 'production-reader'`)
+    }
+  })
+
   it("paginates exact tuples without rounding or duplicates", async () => {
     const first = await source.list({ limit: 2 })
     expect(first.items[0].timestamp).toBe(time + ".123457Z")
