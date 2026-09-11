@@ -10,12 +10,18 @@
  * lands an L1 deposit and parks its STORE PARAMS under the data directory; boot stores them into
  * the PXE, and the first escrow claims the deposit lazily inside its own tx.
  *
+ * The same account is the bank route's funding chain: `TokenService.exitToL1Private` burns towards
+ * the deposit address Bridge named, sized so the L1 recipient lands the exact amount after the
+ * portal's flat processor tip and FPC funding cut. Release on L1 is oxide's relayer's job; this
+ * module only watches `$isWithdrawalSpent` and the recipient's balance.
+ *
  * Sandbox only. The key is a published constant and the fee payer is the drainable SponsorFPC.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -31,20 +37,24 @@ import {
   resolveVersion,
   toContractServiceConfig,
 } from "@obsidion/config-client"
-import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { Network, WITHDRAW_PROCESSOR_TIP, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
+  L1WithdrawalFinalizationReader,
   NodeContractServiceStorage,
   PaylinkService,
   TokenService,
   createNode,
+  fetchWithdrawalsWithIds,
+  isWithdrawalSpent,
   loadTeeSigner,
   reconstructPaylinkPublicKeys,
+  type WithdrawalPortalContext,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { createPublicClient, fallback, http, type Hex } from "viem"
+import { createPublicClient, erc20Abi, fallback, http, parseAbi, type Hex } from "viem"
 import { foundry } from "viem/chains"
 
 import type { SandboxDepositorConfig } from "../config.js"
@@ -54,7 +64,14 @@ import type {
   EscrowDeposit,
   EscrowDepositResult,
 } from "../pay/escrow.js"
+import type { FundingChain } from "../pay/funding.js"
 import type { TokenRef } from "../pay/token.js"
+
+/** The two portal reads that size a burn: what L1 skims per withdrawal, and whether it still does. */
+const PORTAL_CUT_ABI = parseAbi([
+  "function FPC_FUNDING_CUT() view returns (uint256)",
+  "function $frozen() view returns (bool)",
+])
 
 /** What the funding script parks, and what boot stores. The bridge's STORE PARAMS, verbatim. */
 export interface ParkedDeposit {
@@ -73,6 +90,8 @@ export interface SandboxDepositor {
   token: TokenRef
   binding: EscrowBinding
   chain: EscrowChain
+  /** The bank route's funding leg, from the same account. */
+  funding: FundingChain
   /** One line for `/health`. */
   describe(): string
   /** Notes the PXE can spend now. A parked deposit is claimed at the first spend, so it is not counted. */
@@ -187,10 +206,11 @@ export async function createSandboxDepositor(
   await oxide.initialize()
   const tuple = oxide.getCurrentTuple()
   if (!tuple) throw new Error(`no current oxide tuple at ${snapshot.oxide?.manifestUrl}`)
-  const l1Client = createPublicClient({
+  const l1 = createPublicClient({
     chain: foundry,
     transport: fallback([http(version.l1RpcUrl, { timeout: 10_000 })]),
-  }) as unknown as Parameters<typeof loadTeeSigner>[2]
+  })
+  const l1Client = l1 as unknown as Parameters<typeof loadTeeSigner>[2]
   const teeSigner = await loadTeeSigner(tuple.enclaveUrl, tuple.portal as Hex, l1Client)
 
   const tokenService = await TokenService.create(wallet, account, undefined, teeSigner)
@@ -292,11 +312,87 @@ export async function createSandboxDepositor(
     },
   }
 
+  const portal = tuple.portal as Hex
+  const portalContext: WithdrawalPortalContext = {
+    l1Portal: portal,
+    l2Portal: tuple.l2Token,
+    rollupVersion: BigInt(tuple.rollupVersion),
+    l1ChainId: BigInt(nodeInfo.l1ChainId),
+  }
+  const l1Token = tuple.token as Hex
+  const pool = tuple.pool as Hex | undefined
+  const releases = pool ? new L1WithdrawalFinalizationReader(l1, { portal, pool }) : null
+
+  const funding: FundingChain = {
+    source: config.standsFor,
+    token,
+    async withdraw({ recipient, amount }) {
+      // The portal pays the recipient `amount - processorTip - proverTip - min(cut, net)`, and the
+      // cut is zero once frozen. Read at send time so a rolled portal cannot leave this stale.
+      const [cut, frozen] = await Promise.all([
+        l1.readContract({ address: portal, abi: PORTAL_CUT_ABI, functionName: "FPC_FUNDING_CUT" }),
+        l1.readContract({ address: portal, abi: PORTAL_CUT_ABI, functionName: "$frozen" }),
+      ])
+      const burned = amount + WITHDRAW_PROCESSOR_TIP + (frozen ? 0n : cut)
+
+      const sent = await tokenService.exitToL1Private(
+        EthAddress.fromString(recipient),
+        burned.toString(),
+        { useRawAmount: true, resolveSpendMetadata, resolveDepositSpendMetadata },
+      )
+      const mined = await sent.txPromise
+
+      // The burn's own published log is what L1 will honour, so the exactness claim is checked
+      // against it and not against what was asked for.
+      const { withdrawals } = await fetchWithdrawalsWithIds(
+        node,
+        TxHash.fromString(mined.txHash),
+        portalContext,
+      )
+      const published = withdrawals[0]
+      if (!published || withdrawals.length !== 1) {
+        throw new Error(
+          `burn ${mined.txHash} published ${withdrawals.length} withdrawals, expected 1`,
+        )
+      }
+      const lands =
+        published.amount - published.processorTip - published.proverTip - (frozen ? 0n : cut)
+      if (
+        published.l1Recipient.toString().toLowerCase() !== recipient.toLowerCase() ||
+        lands !== amount
+      ) {
+        throw new Error(
+          `burn ${mined.txHash} lands ${lands} on ${published.l1Recipient}, wanted ${amount} on ${recipient}`,
+        )
+      }
+      return {
+        txHash: mined.txHash,
+        withdrawalId: published.withdrawalId.toString() as Hex,
+        burned,
+      }
+    },
+    async released({ withdrawalId, recipient, amount }) {
+      if (!(await isWithdrawalSpent(l1, portal, withdrawalId))) return { released: false }
+      const l1TxHash = releases
+        ? (await releases.resolveL1TxHash(withdrawalId, recipient, amount)) ?? null
+        : null
+      return { released: true, l1TxHash }
+    },
+    balanceOf: (recipient) =>
+      l1.readContract({
+        address: l1Token,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [recipient],
+      }),
+  }
+
   return {
     payer: payer.toString(),
     token,
     binding,
     chain,
+    funding,
     describe: () =>
       `sandbox depositor ${payer.toString()} on ${version.nodeUrl}, ${token.symbol} ${
         token.address

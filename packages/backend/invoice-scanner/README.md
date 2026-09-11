@@ -96,6 +96,7 @@ one of them falling back quietly. So `GET /health` names every lane and what it 
     "escrow": "unwired — no depositor, so paying to a wallet answers 503",
     "payouts": "off — INVOICE_SCANNER_BRIDGE_API_KEY unset, so every invoice takes the wallet route",
     "webhooks": "refusing — no bridge webhook key",
+    "funding": "off — no payout provider to fund",
     "supplierBook": "none — a bank account that changed between invoices cannot be detected",
     "proving": "queued to https://prover.example.com"
   }
@@ -124,6 +125,22 @@ sandbox profile funds every escrow through the shipped `PaylinkService`, the sam
 makes. The `escrow` lane then names the account, the node, the token and the enclave. Off the
 sandbox nothing funds an escrow, and paying to a wallet answers 503.
 
+**The bank route's funding leg needs a funding chain, and the depositor is the only one.** With
+Bridge configured, `pay` creates a fixed-output transfer and Bridge answers the source amount and
+the L1 address it must land on. `src/pay/funding.ts` then burns the tenant's L2 balance towards that
+address over oxide's L2->L1 withdrawal, sized so the recipient lands exactly `deposit.amount` after
+the portal's flat processor tip and FPC funding cut, and only when the depositor's token stands for
+the transfer's source token (`INVOICE_SCANNER_DEPOSITOR_STANDS_FOR`, default `ethereum/usdc`). The
+answer carries the burn (`funding`, intent `escrowed`); the L1 release is asynchronous, so
+`GET /tenants/:tenantId/intents/:intentId` is what a page polls until the intent is `funded` and
+`funding.l1.balance` holds what the address received. A source amount with more decimal places than
+the token holds is refused with the transfer id, never rounded. Without a funding chain the deposit
+address is answered and left unfunded, and the `funding` lane says so. A funding token that is NOT
+the source token needs the L1 exact-output escrow
+([`docs/proposals/exact-output-settlement.md`](../../../docs/proposals/exact-output-settlement.md));
+`src/pay/settlementEscrow.ts` encodes its terms and is reached only with
+`INVOICE_SCANNER_SETTLEMENT_ESCROW_FACTORY` set, which the sandbox (no Uniswap) never does.
+
 ## Config
 
 Everything is env — there is no config profile to resolve. On a deployed tier the secrets arrive as
@@ -147,7 +164,9 @@ account-service loads its own; locally they come from `.env`. See `.env.example`
 | `INVOICE_SCANNER_SANDBOX_DEPOSITOR`        | no       | `1` wires the sandbox escrow depositor (test mode only)        |
 | `INVOICE_SCANNER_CONFIG_PROFILE_URL`       | with it  | the served sandbox profile the depositor reads                 |
 | `PAYLINK_DOMAIN`                           | with it  | the SDK's link domain; must equal the wallet origin            |
-| `INVOICE_SCANNER_DEPOSITOR_*`              | no       | the depositor's key and data directory (`.env.example`)        |
+| `INVOICE_SCANNER_DEPOSITOR_*`              | no       | the depositor's key, data directory and what its token stands for (`.env.example`) |
+| `INVOICE_SCANNER_SETTLEMENT_ESCROW_FACTORY` | no      | the L1 exact-output escrow factory; unset refuses a funding token that is not the source token |
+| `INVOICE_SCANNER_L1_RPC_URL`               | with it  | the L1 RPC the factory is read on                              |
 | `INVOICE_SCANNER_BRIDGE_*`                 | no       | bank payouts; unset means every invoice takes the wallet route |
 | `SCAN_QUERY`, `SCAN_INTERVAL_MS`, `SCAN_*` | no       | the scan lane's own knobs (`src/scan/config.ts`)               |
 | `IS_TEST_MODE`, `FREEZE`, `PORT`           | no       | local pass-through gate, kill switch, port 8065                |
@@ -197,8 +216,9 @@ curl -s localhost:8065/auth/status -H "authorization: Bearer $INVOICE_SCANNER_AD
 ## Run (sandbox): a real escrow behind the pay page
 
 Against the local stack from `scripts/dev-env/sandbox-up.sh` (node on 8080, anvil on 8545, the
-config profile on 8083, the mock enclave on 5071). Every payment takes the wallet route here, and
-the demo invoice's DKIM key is answered from the mail extension's corpus instead of DNS.
+config profile on 8083, the mock enclave on 5071, the oxide relayer in `withdrawals` mode and the
+block ticker). Every payment takes the wallet route here, and the demo invoice's DKIM key is
+answered from the mail extension's corpus instead of DNS.
 
 ```sh
 pnpm sandbox:fund --amount 1000   # L1 mint + portal deposit for the depositor; parks the STORE PARAMS
@@ -206,6 +226,12 @@ pnpm start:sandbox                # stores them into its PXE at boot, then serve
 curl -s localhost:8090/health     # lanes.escrow names the depositor, node, token and enclave
 pnpm sandbox:inspect <paylink-url> # what the chain holds for one link: funded, claimed, the note
 ```
+
+`start:sandbox` turns Bridge off. `INVOICE_SCANNER_SANDBOX_PAYOUTS=1` keeps the `INVOICE_SCANNER_BRIDGE_*`
+values from the environment, and every invoice then takes the bank route: the depositor burns towards
+the deposit address Bridge names, and the relayer releases it on L1 (measured at about ten seconds
+after the burn with the ticker running). The portal caps one deposit or withdrawal at 2583 tokens,
+so `--amount` and the invoice have to fit under it.
 
 The mail extension's `test/browser/escrowPay.spec.ts` drives the pay page through this service and
 asserts the escrow on chain through `sandbox:inspect`.
@@ -230,6 +256,7 @@ database), starts `createApp`, and walks seven steps:
 | 5    | a Bridge transfer prepared by the service's own `HttpBridgeApi`, deposit address re-read from Bridge by id                                                 |
 | 6    | a signed webhook delivered to `POST /webhooks/bridge`, and the attestation recorded                                                                        |
 | 7    | the invoice proof's `iban_hash` against the payout attestation's — the whole point                                                                         |
+| 8    | sandbox only: the burn towards the deposit address, then `balanceOf` read with viem on L1 equals `deposit.amount` exactly                                  |
 
 Step 6 delivers two events. The first is correctly signed but carries another payout's reference, so
 only the binding can refuse it; the run asserts it is refused before it asserts the real one is
@@ -263,6 +290,11 @@ Three, each at the interface where the missing thing lives, each named in the ru
   signature covers, so it is as trustworthy as that service and no more. Step 7 shows the two halves
   agree — the stand-in reads the account out of the witness's own signed body, and the attestation
   reads it out of what Bridge signed back — but no circuit forced them to.
+- **Step 8 needs the sandbox.** `INVOICE_SCANNER_SANDBOX_DEPOSITOR=1` and
+  `INVOICE_SCANNER_CONFIG_PROFILE_URL` pointing at the served profile, with the depositor funded
+  (`pnpm sandbox:fund`), add the funding leg to the run; the fake Bridge's invented deposit address
+  is what receives the money, so the assertion is about the leg, not about Bridge. Without them the
+  run stops at step 7 and the vitest wrapper asserts exactly seven steps.
 - **No escrow is funded.** The bank route needs no escrow, and the wallet route answers 503 for want
   of a depositor. Nothing on chain happens in this run.
 - **The prover's other public inputs are `0x0`** — `payeeDomainHash`, `reference`, `nullifier`,

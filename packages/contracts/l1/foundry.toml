@@ -1,0 +1,33 @@
+# Compiler settings mirror vendor/oxide/l1-contracts/foundry.toml at the vendor pin, so our bytecode and oxide's agree.
+# Dependencies resolve into that package's node_modules (populated by its own yarn install, which
+# scripts/dev-env/sandbox-up.sh runs): self-contained pnpm deps for these five would change the shared lockfile, and
+# the pin is what fixes their versions anyway.
+[profile.default]
+src = 'src'
+test = 'test'
+script = 'script'
+out = 'out'
+libs = ['empty-lib']
+solc = "0.8.30"
+evm_version = 'osaka'
+optimizer = true
+optimizer_runs = 1
+auto_detect_remappings = false
+allow_paths = ['../../../vendor/oxide/l1-contracts/node_modules']
+remappings = [
+  "@openzeppelin/contracts/=../../../vendor/oxide/l1-contracts/node_modules/@openzeppelin/contracts/",
+  "@uniswap/universal-router/=../../../vendor/oxide/l1-contracts/node_modules/@uniswap/universal-router/",
+  "@uniswap/v4-periphery/=../../../vendor/oxide/l1-contracts/node_modules/@uniswap/v4-periphery/",
+  "@uniswap/v4-core/=../../../vendor/oxide/l1-contracts/node_modules/@uniswap/v4-core/",
+  "forge-std/=../../../vendor/oxide/l1-contracts/node_modules/@aztec/l1-artifacts/l1-contracts/lib/forge-std/src/",
+]
+
+[rpc_endpoints]
+l1 = "${L1_RPC_URL}"
+
+[fmt]
+line_length = 120
+tab_width = 2
+wrap_comments = true
+number_underscore = "thousands"
+override_spacing = false

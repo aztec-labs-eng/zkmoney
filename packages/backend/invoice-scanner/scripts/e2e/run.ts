@@ -11,9 +11,15 @@
  * seams are faked, each at the interface where the missing thing lives, and each named in the
  * report: the mailbox (no Gmail credential), Bridge (no Bridge account), and the prover's `Prover`
  * (no compiled circuit). Nothing between them is stubbed.
+ *
+ * With `INVOICE_SCANNER_SANDBOX_DEPOSITOR=1` (and the served sandbox profile URL) an eighth step
+ * runs against the local sandbox: the service burns towards the address the fake Bridge invented,
+ * and the run reads L1 itself to see exactly the source amount land there.
  */
 
 import type { AddressInfo } from "node:net"
+
+import { createPublicClient, erc20Abi, http, type Hex } from "viem"
 
 import { split, textParts } from "../../src/mailcore/mime.js"
 import { verify } from "../../src/mailcore/dkim.js"
@@ -36,6 +42,9 @@ const TENANT = "e2e"
 const MAILBOX = "payables@acme.example"
 const BRIDGE_API_KEY = "e2e-bridge-key"
 const PROOF_TIMEOUT_MS = 60_000
+const WALLET_ORIGIN = "https://wallet.zk.money"
+/** The L1 release waits on the burn's epoch being proven and a relayer finalizing it. */
+const FUNDING_TIMEOUT_MS = 15 * 60_000
 
 export interface StepResult {
   n: number
@@ -56,6 +65,20 @@ export interface E2EReport {
   warnings: string[]
   ibanHash: { fromProof: string; fromAttestation: string; equal: boolean } | null
   lanes: Record<string, string> | null
+  /** The sandbox funding leg, when the run had a sandbox. */
+  funding: FundingReport | null
+}
+
+export interface FundingReport {
+  toAddress: string
+  amount: string
+  baseUnits: string
+  l2TxHash: string
+  withdrawalId: string
+  l1TxHash: string | null
+  /** What L1 says the address holds, read by this run and not by the service. */
+  balance: string
+  seconds: number
 }
 
 export interface RunOptions {
@@ -91,6 +114,8 @@ export async function runE2E(options: RunOptions): Promise<E2EReport> {
   const warnings: string[] = []
   let ibanHashes: E2EReport["ibanHash"] = null
   let lanes: Record<string, string> | null = null
+  let funding: FundingReport | null = null
+  const sandbox = process.env.INVOICE_SCANNER_SANDBOX_DEPOSITOR === "1"
 
   const step = async (
     n: number,
@@ -150,7 +175,9 @@ export async function runE2E(options: RunOptions): Promise<E2EReport> {
     INVOICE_SCANNER_GOOGLE_CLIENT_SECRET: "e2e-secret",
     INVOICE_SCANNER_GOOGLE_REDIRECT_URI: "http://127.0.0.1:8065/auth/google/callback",
     INVOICE_SCANNER_PROVER_URL: prover.origin,
-    INVOICE_SCANNER_WALLET_ORIGIN: "https://wallet.zk.money",
+    INVOICE_SCANNER_WALLET_ORIGIN: WALLET_ORIGIN,
+    // The depositor checks the SDK's link domain against the wallet origin at boot.
+    ...(sandbox ? { PAYLINK_DOMAIN: WALLET_ORIGIN } : {}),
     INVOICE_SCANNER_BRIDGE_API_KEY: BRIDGE_API_KEY,
     INVOICE_SCANNER_BRIDGE_CUSTOMER_ID: "cus_e2e",
     INVOICE_SCANNER_BRIDGE_BASE_URL: bridge.origin,
@@ -332,6 +359,12 @@ export async function runE2E(options: RunOptions): Promise<E2EReport> {
       expect(payment.route === "bank", `pay routed to ${payment.route}`)
       expect(!!payment.commitment, "the payment carries no commitment")
       expect(!payment.claim, "the bank route minted a claim link, which the payee never needs")
+      if (sandbox) {
+        expect(payment.state === "escrowed", `the burn left the intent ${payment.state}`)
+        expect(payment.funding?.state === "burned", "the payment carries no burn")
+      } else {
+        expect(payment.funding === undefined, "a run with no chain reports a burn")
+      }
       d.push(`intent ${payment.intentId}, commitment ${payment.commitment.commitment}`)
       d.push(`payee field ${payment.commitment.payee}, invoice field ${payment.commitment.invoice}`)
       d.push(
@@ -493,9 +526,95 @@ export async function runE2E(options: RunOptions): Promise<E2EReport> {
       d.push("attestation from what Bridge signed back about the transfer that was created for it")
     })
 
-    return { ok: true, steps, faked, warnings, ibanHash: ibanHashes, lanes }
+    if (sandbox) {
+      await step(
+        8,
+        "the deposit address holds exactly the source amount on L1",
+        null,
+        async (d) => {
+          const deposit = payment.deposit
+          const started = Date.now()
+          d.push(`burn ${payment.funding.l2TxHash} carried ${payment.funding.burned} base units`)
+          d.push(`withdrawal ${payment.funding.withdrawalId}`)
+
+          let view: any = null
+          while (Date.now() - started < FUNDING_TIMEOUT_MS) {
+            const polled = await call(`${base}/tenants/${TENANT}/intents/${payment.intentId}`)
+            expect(
+              polled.status === 200,
+              `intent answered ${polled.status}: ${JSON.stringify(polled.body)}`,
+            )
+            view = polled.body
+            if (view.funding.state === "delivered") break
+            await new Promise((r) => setTimeout(r, 5_000))
+          }
+          expect(
+            view?.funding?.state === "delivered",
+            `L1 had not released after ${FUNDING_TIMEOUT_MS / 1000}s (intent ${view?.state})`,
+          )
+          expect(view.state === "funded", `L1 released but the intent is ${view.state}`)
+          const seconds = Math.round((Date.now() - started) / 1000)
+
+          // Read by this run, with nothing of the service's in between: the profile names the L1
+          // RPC and the manifest names the token, and viem asks the token what the address holds.
+          const profile = await (
+            await fetch(process.env.INVOICE_SCANNER_CONFIG_PROFILE_URL!)
+          ).json()
+          const version = profile.versions[profile.current]
+          const manifest = await (await fetch(version.oxide.manifestUrl)).json()
+          const token = manifest.shared.token as Hex
+          const l1 = createPublicClient({ transport: http(version.l1RpcUrl) })
+          const decimals = await l1.readContract({
+            address: token,
+            abi: erc20Abi,
+            functionName: "decimals",
+          })
+          const balance = await l1.readContract({
+            address: token,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [deposit.toAddress as Hex],
+          })
+          const [whole, fraction = ""] = String(deposit.amount).split(".")
+          expect(
+            fraction.length <= decimals,
+            `${deposit.amount} has more places than the token's ${decimals}`,
+          )
+          const expected = BigInt(whole! + fraction.padEnd(decimals, "0"))
+          expect(
+            balance === expected,
+            `${deposit.toAddress} holds ${balance} base units of ${token}, expected ${expected}`,
+          )
+          expect(
+            view.funding.baseUnits === expected.toString(),
+            "the service sized the leg differently",
+          )
+          expect(view.funding.l1.balance === balance.toString(), "the service read another balance")
+
+          funding = {
+            toAddress: deposit.toAddress,
+            amount: deposit.amount,
+            baseUnits: expected.toString(),
+            l2TxHash: view.funding.l2TxHash,
+            withdrawalId: view.funding.withdrawalId,
+            l1TxHash: view.funding.l1.txHash,
+            balance: balance.toString(),
+            seconds,
+          }
+          d.push(
+            `released on L1 after ${seconds}s${funding.l1TxHash ? ` in ${funding.l1TxHash}` : ""}`,
+          )
+          d.push(
+            `${token}.balanceOf(${deposit.toAddress}) = ${balance} (${deposit.amount} at ${decimals} decimals)`,
+          )
+          d.push("read with viem against the profile's L1 RPC, not through the service")
+        },
+      )
+    }
+
+    return { ok: true, steps, faked, warnings, ibanHash: ibanHashes, lanes, funding }
   } catch {
-    return { ok: false, steps, faked, warnings, ibanHash: ibanHashes, lanes }
+    return { ok: false, steps, faked, warnings, ibanHash: ibanHashes, lanes, funding }
   } finally {
     await shutdown()
     await new Promise<void>((r) => server.close(() => r()))

@@ -515,10 +515,19 @@ export function createPayRouter(deps: PayRouterDeps): Router {
             }),
           )
           console.info(`[pay] ${tenant.id} ${messageId} -> ${deposit.transferId} (bank)`)
+          const funded = deps.payout!.funding
+            ? await fundTowards({
+                intent,
+                deposit,
+                deps: deps.payout!.funding,
+                tenantId: tenant.id,
+              })
+            : null
           // The quote was an estimate; what Bridge answered is what is paid, so the page shows that.
           const funding = deps.tokens.funding
           res.json({
             ...view,
+            ...(funded ? { state: funded.intent.state } : {}),
             debit: {
               token: funding,
               quoted: toBaseUnits(deposit.amount, funding.decimals),
@@ -540,6 +549,7 @@ export function createPayRouter(deps: PayRouterDeps): Router {
               salt: intent.commitment.salt,
             },
             deposit,
+            ...(funded ? { funding: funded.funding } : {}),
             ...(bank.changed ? { accountChanged: bank.changed } : {}),
           })
           return
@@ -689,10 +699,15 @@ async function fundTowards(args: {
 
   void watchDelivery(deps.chain, entry.funding, deps.watch)
     .then(async (delivered) => {
-      await deps.ledger.put({ ...entry, intent: advance(entry.intent, "funded"), funding: delivered })
+      await deps.ledger.put({
+        ...entry,
+        intent: advance(entry.intent, "funded"),
+        funding: delivered,
+      })
       console.info(
-        `[pay] intent ${entry.intent.id} funded: ${deposit.toAddress} holds ${delivered.l1!.balance}` +
-          (delivered.l1!.txHash ? ` (L1 ${delivered.l1!.txHash})` : ""),
+        `[pay] intent ${entry.intent.id} funded: ${deposit.toAddress} holds ${
+          delivered.l1!.balance
+        }` + (delivered.l1!.txHash ? ` (L1 ${delivered.l1!.txHash})` : ""),
       )
     })
     .catch((err) => console.error(`[pay] intent ${entry.intent.id} L1 delivery not seen:`, err))

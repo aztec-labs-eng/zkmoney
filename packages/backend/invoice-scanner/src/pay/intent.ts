@@ -2,9 +2,11 @@
  * A payment intent: one invoice row, the commitment that names it, and the state it has reached.
  *
  * The states are about custody of the payer's money, not about the tenant's ledger — an invoice row
- * is unpaid/paid/ignored, an intent is intended/escrowed/claimed/refunded/failed. `escrowed` funds
- * exist and are the payee's to take; `claimed` means the payee took them; `refunded` means they came
- * back. Nothing leaves a terminal state.
+ * is unpaid/paid/ignored, an intent is intended/escrowed/funded/claimed/refunded/failed. `escrowed`
+ * funds exist and are the payee's to take; on the bank route that is the L2 burn whose L2->L1 message
+ * names the provider's deposit address, and `funded` is that message released on L1, so the address
+ * holds the money. `claimed` means the payee took them; `refunded` means they came back. Nothing
+ * leaves a terminal state.
  */
 
 import type { PaymentCommitment } from "./commitment.js"
@@ -20,6 +22,7 @@ export interface InvoiceKey {
 export const PAYMENT_INTENT_STATES = [
   "intended",
   "escrowed",
+  "funded",
   "claimed",
   "refunded",
   "failed",
@@ -29,7 +32,8 @@ export type PaymentState = (typeof PAYMENT_INTENT_STATES)[number]
 
 const TRANSITIONS: Record<PaymentState, readonly PaymentState[]> = {
   intended: ["escrowed", "failed"],
-  escrowed: ["claimed", "refunded", "failed"],
+  escrowed: ["funded", "claimed", "refunded", "failed"],
+  funded: ["claimed", "refunded", "failed"],
   claimed: [],
   refunded: [],
   failed: [],

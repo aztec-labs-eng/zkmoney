@@ -1,6 +1,6 @@
 # Exact-output settlement
 
-Status: proposal. Contracts and tests live at [`packages/contracts/l1/`](../../packages/contracts/l1/); nothing is deployed and no build is wired (see [Toolchain](#toolchain-there-is-none-yet)).
+Status: proposal, building in-tree. Contracts and tests live at [`packages/contracts/l1/`](../../packages/contracts/l1/) with a `foundry.toml`, `pnpm build:l1` / `pnpm test:l1` and a deploy script; nothing is deployed (see [Toolchain](#toolchain)). The invoice-scanner's bank route funds the other shape today, a plain L2->L1 withdrawal when the funding token already is the transfer's source token; this escrow is the shape for when it is not, and `packages/backend/invoice-scanner/src/pay/settlementEscrow.ts` encodes its terms behind `INVOICE_SCANNER_SETTLEMENT_ESCROW_FACTORY`.
 
 ## The invoice
 
@@ -121,18 +121,16 @@ Supporting details, each with a test:
 
 **The one residual.** The escrow has no `receive()`, so ordinary ETH transfers to it revert, but ETH force-fed by `SELFDESTRUCT` or by naming the escrow as a block coinbase is unreachable. It costs the sender more than it strands, and adding an ETH sweep would mean adding a payable surface to a contract that has no reason to hold ETH. Documented, not fixed.
 
-## Toolchain: there is none yet
+## Toolchain
 
-**This repo contains no Solidity of its own and no foundry or hardhat configuration.** `git ls-files '*.sol'` returns nothing outside `vendor/`, and the only `foundry.toml` in the tree is `vendor/oxide/l1-contracts/foundry.toml`, which belongs to a submodule of a separate repo. `packages/contracts/` is the Noir package: `.nr` sources, the codegen pipeline, and the TS service layer that loads compiled artifacts into PXE. It has never held an L1 contract.
+`packages/contracts/l1/` is the first Solidity of our own in this repo; `packages/contracts/` is otherwise the Noir package. Of the four pieces below, the first three are in place and the deploy has not run:
 
-`packages/contracts/l1/` is therefore the first, and it ships **without** a build configuration on purpose, rather than scattering a half-wired one. What adding it involves:
+1. `packages/contracts/l1/foundry.toml` clones the vendor pin's compiler settings so our bytecode and oxide's agree: `solc = "0.8.30"`, `evm_version = 'osaka'`, `optimizer = true`, `optimizer_runs = 1`, `auto_detect_remappings = false`, and the `[fmt]` block (120 columns, 2-space tabs) these sources are formatted to.
+2. Dependencies (OpenZeppelin 5.x for `Clones`, `IERC20`, `SafeERC20`; `@uniswap/universal-router`; `@uniswap/v4-periphery`; `@uniswap/v4-core`; `forge-std` for the tests) are remapped into `vendor/oxide/l1-contracts/node_modules/`, which that package's own install populates. Self-contained pnpm deps would change the shared lockfile and pin versions the vendor pin already fixes; the cost is that `forge build` needs the vendor install first, which `scripts/dev-env/sandbox-up.sh` does. Only `libraries/Commands.sol` and `libraries/ActionConstants.sol` are needed at compile time, both tiny and stable.
+3. `pnpm build:l1` / `pnpm test:l1` on `packages/contracts` shell out to `forge`. There is no `forge` step in CI yet; CI skips draft PRs by design, so it would only run once a PR is marked ready.
+4. `script/DeploySettlementEscrowFactory.s.sol` pins the constructor arguments (`DAI`, `USDC`, the UniversalRouter address) and has not been run. The factory address it prints lives in the invoice-scanner's environment as `INVOICE_SCANNER_SETTLEMENT_ESCROW_FACTORY`, the way oxide keeps its `SwapEscrowFactory` out of the env manifest; the config profile in `config-service` is the natural home once there is a second consumer.
 
-1. A `foundry.toml` at `packages/contracts/l1/`, cloning the vendor pin's compiler settings so our bytecode and oxide's agree: `solc = "0.8.30"`, `evm_version = 'osaka'`, `optimizer = true`, `optimizer_runs = 1`, `auto_detect_remappings = false`, and the `[fmt]` block (120 columns, 2-space tabs) these sources are already formatted to.
-2. Dependency resolution. The sources need OpenZeppelin 5.x (`Clones`, `IERC20`, `SafeERC20`), `@uniswap/universal-router`, `@uniswap/v4-periphery`, `@uniswap/v4-core`, and `forge-std` for the tests. All five already exist under `vendor/oxide/l1-contracts/node_modules/`, installed there by that package's own `yarn install`. Two options, and the choice is the actual decision to make: **(a)** add them to `packages/contracts/package.json` and remap into our own `node_modules`, which costs an install but makes the package self-contained and pnpm-native; or **(b)** remap into the vendor tree, which costs nothing today but couples our build to a submodule's install step and to whatever the next pin does to those versions. Prefer (a). Only `libraries/Commands.sol` and `libraries/ActionConstants.sol` are needed at compile time, both tiny and stable.
-3. A `pnpm build:l1` / `pnpm test:l1` pair on `packages/contracts` shelling out to `forge`, and a `forge` step in CI. Note that CI skips draft PRs by design, so this only runs once a PR is marked ready.
-4. A deploy script pinning the constructor arguments (`DAI`, `USDC`, the UniversalRouter address), which is also the moment the factory address needs somewhere to live. Oxide keeps its `SwapEscrowFactory` address deliberately out of the env manifest and passes it explicitly; the config profile in `config-service` is the natural home for ours.
-
-Until that lands, the sources and tests build and run against a scratch project that symlinks `src/` and `test/` and remaps into the vendor `node_modules`. That is how the 18 tests below were run.
+`test/SettlementEscrowTerms.t.sol` pins the `abi.encode(Terms)` bytes by hash, and the invoice-scanner's `test/settlementEscrow.test.ts` holds the same hash over its own encoding, so a drift between the two fails on both sides.
 
 ## Seams this leaves open for other lanes
 
