@@ -210,3 +210,114 @@ describe("the payee a document names", () => {
     expect(findPayee(text)?.name).toBe("Example Co. Ltd")
   })
 })
+
+describe("the shapes a letterhead takes", () => {
+  it("reads a footer drawn on one line between stars", () => {
+    const text = [
+      "Harbour Freight GbR * Quay Road 12 * 20457 Hamburg * Tel. 040 000",
+      "Invoice 1",
+    ].join("\n")
+    expect(findPayee(text)).toEqual({
+      name: "Harbour Freight GbR",
+      at: "letterhead",
+      address: { streetLine1: "Quay Road 12", city: "Hamburg", postalCode: "20457" },
+    })
+  })
+
+  it("cuts the second column of a flattened two-column letterhead", () => {
+    const text = [
+      "Nordwind GmbH & Co. KG Volksbank Nord",
+      "Hafenstrasse 12 IBAN DE89 3704 0044 0532 0130 00",
+      "20457 Hamburg Bic GENODEF1XXX",
+      "Steuernr.: 12/345/67890",
+    ].join("\n")
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "Hafenstrasse 12",
+      city: "Hamburg",
+      postalCode: "20457",
+    })
+  })
+
+  it("reads the code and the town before the street, as an Austrian letterhead prints them", () => {
+    const text = ["Nordwind Austria GmbH, A-1030 Wien, Postfach 12", "Rechnung 7"].join("\n")
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "Postfach 12",
+      city: "Wien",
+      postalCode: "1030",
+    })
+  })
+
+  it("skips a blank line under the name", () => {
+    const text = [
+      "MUSTERLIEFERANT GMBH",
+      "",
+      "BAHNHOFSTRASSE 12",
+      "20457 HAMBURG",
+      "USt-IdNr : DE123",
+    ].join("\n")
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "BAHNHOFSTRASSE 12",
+      city: "HAMBURG",
+      postalCode: "20457",
+    })
+  })
+
+  it("knows the smaller legal forms", () => {
+    expect(findPayee("Eierhof Nordwind GbR\nInvoice 1")?.name).toBe("Eierhof Nordwind GbR")
+    expect(findPayee("Nordwind e.K.\nInvoice 1")?.name).toBe("Nordwind e.K.")
+    expect(findPayee("Nordwind S.L.\nInvoice 1")?.name).toBe("Nordwind S.L.")
+  })
+})
+
+describe("more letterhead shapes", () => {
+  it("reads a British block with the county under the town, beside a column of invoice fields", () => {
+    const text = [
+      "Harbour Freight Ltd INVOICE",
+      "4 Wharf House",
+      "Bristol INVOICE NUMBER HF1001",
+      "Avon INVOICE DATE 01/02/2026",
+      "BS1 4DJ INVOICE PERIOD June",
+      "V.A.T No:",
+    ].join("\n")
+    expect(findPayee(text)?.address).toEqual({
+      streetLine1: "4 Wharf House",
+      city: "Bristol",
+      state: "Avon",
+      postalCode: "BS1 4DJ",
+      country: "GBR",
+    })
+  })
+
+  it("reads a Dutch block and a US last line that names the country", () => {
+    expect(
+      findPayee(["Nordwind B.V.", "Kade 12", "1012 AB Amsterdam", "Nederland"].join("\n"))?.address,
+    ).toEqual({
+      streetLine1: "Kade 12",
+      city: "Amsterdam",
+      postalCode: "1012 AB",
+      country: "NLD",
+    })
+    expect(
+      findPayee(["Acme Widgets Inc.", "500 Main Street", "Seattle, WA 98101-1234, US"].join("\n"))
+        ?.address,
+    ).toEqual({
+      streetLine1: "500 Main Street",
+      city: "Seattle",
+      state: "WA",
+      postalCode: "98101-1234",
+      country: "USA",
+    })
+  })
+
+  it("does not take the bank on the account line, or a street as a person, or a heading's AS", () => {
+    const bank =
+      "Sort Code: 20-00-00 Account No: 12345678 Bank: Lloyds Bank plc\nHarbour Freight Ltd\n"
+    expect(findPayee(bank)?.name).toBe("Harbour Freight Ltd")
+    expect(findPayee("Orchard Lane\nBristol, BS1 4DJ\nInvoice 1")).toBeNull()
+    expect(
+      findPayee(
+        "PLEASE MAKE REMITTANCE BY BANK USING THE BOOKING NO AS REFERENCE\nAccount Name : UPX UK LTD",
+      )?.name,
+    ).toBe("UPX UK LTD")
+  })
+})
