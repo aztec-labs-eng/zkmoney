@@ -480,7 +480,6 @@ export class TransactionStorage {
         const matchedQueueId = existing.queueId
         const updated: Transaction = {
           ...existing,
-          timestamp: completionTime,
           endTime: completionTime,
           status: TransactionStorage.legacyStatusFor(status),
           detailedStatus: status,
@@ -1040,7 +1039,6 @@ export class TransactionStorage {
           tx.status = TransactionStorage.legacyStatusFor(status)
           tx.progress = TRANSACTION_PROGRESS.COMPLETE
           tx.endTime = now
-          tx.timestamp = now
         }
         return { matched: true, save: true }
       },
@@ -1191,7 +1189,6 @@ export class TransactionStorage {
         const legacyStatus: TransactionStatus =
           status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
 
-        transactions[txIndex].timestamp = completionTime
         transactions[txIndex].endTime = completionTime
         transactions[txIndex].status = legacyStatus
         transactions[txIndex].detailedStatus = status
