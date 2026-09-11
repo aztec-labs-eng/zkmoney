@@ -1,25 +1,44 @@
 name: Deploy Launch Campaign (AWS)
 
-# One-button campaign deploy, the dispatch counterpart to the two CD workflows: each layer —
-# infra, backend, frontend — is a tick-what-you-ship input, all on by default, and each is the
-# same reusable workflow the CD path calls, so there is one job body per layer, not two.
+# Campaign deployment entry point, called with every layer by a v-tag production release and
+# dispatchable directly with tick-what-you-ship inputs. Each layer — infra, backend, frontend — is
+# the same reusable workflow the CD path calls, so there is one job body per layer, not two.
 #
-# This is the only way prod ships. The CD workflows stay on next; a credential-free guard job
-# refuses prod off main's tip before any approval is asked, and every credentialed job sits behind
-# the target's GitHub environment (prod additionally behind required reviewers — expect one
-# approval wave per ticked layer).
+# The CD workflows stay on next; a credential-free guard job refuses prod off main's tip before
+# credentials are requested, and every credentialed job sits behind the target's GitHub
+# environment.
 #
 # dry_run applies to whichever layers are ticked: infra plans, backend builds both bundles and
 # stops short of update-function-code and the migration, frontend builds and asserts its VITE_*
-# set is baked in but writes nothing. It is not free of side effects on prod: a dry run still
-# enters the environment, so it still spends a reviewer approval, and infra plans under the apply
-# role because prod has no plan role — the same trade iac/README.md records for the app tier.
+# set is baked in but writes nothing. Prod infra still plans under the apply role because prod has
+# no plan role — the same trade iac/README.md records for the app tier.
 
 run-name: >-
   ${{ inputs.dry_run && 'Dry run' || 'Deploy' }} campaign ${{ inputs.target }}
   (${{ inputs.infra && 'infra ' || '' }}${{ inputs.backend && 'backend ' || '' }}${{ inputs.frontend && 'frontend' || '' }})
 
 on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      infra:
+        required: false
+        type: boolean
+        default: true
+      backend:
+        required: false
+        type: boolean
+        default: true
+      frontend:
+        required: false
+        type: boolean
+        default: true
+      dry_run:
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       target:
@@ -58,7 +77,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Ungated and credential-free, so the refusal lands BEFORE anyone approves the environment.
+  # Credential-free, so an invalid production ref is refused before environment access.
   guard:
     name: Guard (${{ inputs.target }})
     runs-on: ubuntu-latest
