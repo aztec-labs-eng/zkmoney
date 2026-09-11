@@ -129,6 +129,16 @@ describe("a remittance block with no colons in it", () => {
     ).toBe("Nordbank")
   })
 
+  it("takes the bank named on its own line above the account", () => {
+    const body =
+      "Nordwind GmbH\nLandesbank Berlin - Berliner Sparkasse\nIBAN: DE89 3704 0044 0532 0130 00\nBIC: BELADEBEXXX\n"
+    expect(payoutInBody(body)?.bankName).toBe("Landesbank Berlin - Berliner Sparkasse")
+    // The holder's own line above the account is not a bank.
+    expect(
+      payoutInBody("Nordwind GmbH\nIBAN: DE89 3704 0044 0532 0130 00\n")?.bankName,
+    ).toBeUndefined()
+  })
+
   it("reads a bare IBAN label mid-line, and one whose value wrapped to the next line", () => {
     expect(
       payoutInBody("Bank BIC BUKBGB22 IBAN GB33 BUKB 2020 1555 5555 55 Ref 42\n")?.iban?.value,
