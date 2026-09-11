@@ -64,6 +64,7 @@ vi.mock("../src/ui/PxeBoot", () => ({ BootSplash: () => <div>boot splash</div> }
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "err" }))
 vi.mock("@obsidion/web-ds", () => ({
+  Icon: () => <i />,
   PrimaryGradientButton: ({
     title,
     testId,

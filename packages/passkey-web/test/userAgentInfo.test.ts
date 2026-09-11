@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { iosBelowFloor, parseUserAgent, versionBelow } from "../src/policy/userAgentInfo.js"
+import {
+  iosBelowFloor,
+  iosNonSafariBrowser,
+  parseUserAgent,
+  versionBelow,
+} from "../src/policy/userAgentInfo.js"
 
 const cases: [string, string, ReturnType<typeof parseUserAgent>][] = [
   [
@@ -174,5 +179,36 @@ describe("iosBelowFloor", () => {
     expect(iosBelowFloor(ios("26.0"))).toBe(false)
     expect(iosBelowFloor(ios("unknown"))).toBe(false)
     expect(iosBelowFloor({ osFamily: "macos", osVersionReported: "10.15.7" })).toBe(false)
+  })
+})
+
+describe("iosNonSafariBrowser", () => {
+  const on = (osFamily: "ios" | "macos" | "android", browserFamily: "safari" | "chrome" | "firefox" | "unknown") => ({
+    osFamily,
+    browserFamily,
+  })
+  it("flags every iOS browser but Safari, an in-app web view included", () => {
+    expect(iosNonSafariBrowser(on("ios", "chrome"))).toBe(true)
+    expect(iosNonSafariBrowser(on("ios", "firefox"))).toBe(true)
+    expect(iosNonSafariBrowser(on("ios", "unknown"))).toBe(true)
+    expect(iosNonSafariBrowser(on("ios", "safari"))).toBe(false)
+  })
+  it("never flags another platform, whatever the browser", () => {
+    expect(iosNonSafariBrowser(on("macos", "chrome"))).toBe(false)
+    expect(iosNonSafariBrowser(on("android", "chrome"))).toBe(false)
+    expect(iosNonSafariBrowser(on("macos", "safari"))).toBe(false)
+  })
+  it("reads the live user-agent strings the way the notice will", () => {
+    const parse = (userAgent: string) => iosNonSafariBrowser(parseUserAgent({ userAgent }))
+    expect(
+      parse(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/137.0.0.0 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBe(true)
+    expect(
+      parse(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBe(false)
   })
 })

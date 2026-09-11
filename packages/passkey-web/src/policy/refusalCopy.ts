@@ -115,3 +115,17 @@ export const stepsCopyFor = (reach: PhoneReach) =>
 export const IOS_FLOOR_COPY =
   "Passkeys on iOS before 18.4 had a known bug in this step. If it fails, check Settings for an " +
   "iOS update and try again."
+
+/**
+ * A warning, never a block, for an iOS browser other than Safari, where the phone's own passkey
+ * cannot answer. The link is offered to copy so the same page can be opened in Safari.
+ */
+export const IOS_BROWSER_COPY = {
+  message:
+    "On iPhone, passkeys sign in through Safari. Open this page in Safari to use the passkey on " +
+    "this phone.",
+  copyLabel: "Copy link",
+  copiedLabel: "Link copied",
+  /** Opens the prompt anyway, for a security key or another phone's passkey. */
+  continueLabel: "Continue anyway",
+} as const

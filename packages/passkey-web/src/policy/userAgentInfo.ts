@@ -146,3 +146,16 @@ export function iosBelowFloor(
 ): boolean {
   return info.osFamily === "ios" && versionBelow(info.osVersionReported, IOS_PASSKEY_FLOOR)
 }
+
+/**
+ * An iOS browser other than Safari. Every iOS browser renders through WebKit, but only Safari has
+ * the system's passkey integration that answers a PRF request from the phone's own passkey; the
+ * others surface only the cross-device sheet, so the passkey on the phone cannot be used there.
+ * An unrecognised browser on iOS is most often an in-app web view, though a Home Screen web app
+ * reports the same shape; both are flagged, since the notice this feeds never blocks.
+ */
+export function iosNonSafariBrowser(
+  info: Pick<UserAgentInfo, "osFamily" | "browserFamily">,
+): boolean {
+  return info.osFamily === "ios" && info.browserFamily !== "safari"
+}

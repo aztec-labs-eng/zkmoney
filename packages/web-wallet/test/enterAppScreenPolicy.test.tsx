@@ -102,6 +102,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  Icon: () => <i />,
 }))
 
 let container: HTMLDivElement
@@ -510,5 +511,26 @@ describe("EnterAppScreen account switch", () => {
     commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=https%3A%2F%2Fevil.test%2Fsteal" })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+})
+
+describe("EnterAppScreen in an iOS browser other than Safari", () => {
+  const IOS_CHROME =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/137.0.0.0 Mobile/15E148 Safari/604.1"
+  const ua = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
+  beforeEach(() => Object.defineProperty(navigator, "userAgent", { value: IOS_CHROME, configurable: true }))
+  afterEach(() => Object.defineProperty(navigator, "userAgent", ua))
+
+  it("holds the prompt behind the notice, and opens it only on continue", async () => {
+    h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await render()
+    // Arrival does not open the native sheet: the notice must be readable first.
+    expect(h.enterWithPasskey).not.toHaveBeenCalled()
+    expect(byTestId("ios-browser-notice")).not.toBeNull()
+    expect(byTestId("ios-browser-copy-link")).not.toBeNull()
+
+    await act(async () => byTestId("ios-browser-continue")!.click())
+    await flush()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
   })
 })

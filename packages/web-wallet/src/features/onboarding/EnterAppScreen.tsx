@@ -9,6 +9,7 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { IosBrowserNotice, useIosNonSafari } from "../identity/IosBrowserNotice"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   ADMISSION_UNAVAILABLE,
@@ -198,12 +199,15 @@ export function EnterAppScreen() {
     })
   }
 
+  // Held on an iOS browser other than Safari: the notice is only readable before the native sheet
+  // opens, so there the user opens the prompt themselves.
+  const nonSafari = useIosNonSafari()
   const autoFired = useRef(false)
   useEffect(() => {
-    if (autoFired.current || !obsidionWallet || mock) return
+    if (autoFired.current || !obsidionWallet || mock || nonSafari !== false) return
     autoFired.current = true
     enter()
-  }, [obsidionWallet])
+  }, [obsidionWallet, nonSafari])
 
   const confirm = (typed: string) => {
     setError(undefined)
@@ -228,6 +232,7 @@ export function EnterAppScreen() {
       <InvitationChrome>
         <div className="ww-passkey-sheet">
           <IosFloorNotice />
+          <IosBrowserNotice />
           <PasskeyRefusal
             error={refusal}
             onRetry={enter}
@@ -275,11 +280,25 @@ export function EnterAppScreen() {
             {claimPending && (
               <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>
             )}
-            <OnboardingSpinnerBody
-              label="Signing in with passkey..."
-              cancelLabel="Cancel sign-in"
-              onCancel={toClaim}
-            />
+            {nonSafari && !busy ? (
+              <>
+                <IosBrowserNotice onContinue={enter} />
+                <button
+                  type="button"
+                  className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                  data-testid="enter-browser-cancel"
+                  onClick={toClaim}
+                >
+                  Cancel sign-in
+                </button>
+              </>
+            ) : (
+              <OnboardingSpinnerBody
+                label="Signing in with passkey..."
+                cancelLabel="Cancel sign-in"
+                onCancel={toClaim}
+              />
+            )}
           </div>
         </div>
       </InvitationChrome>
