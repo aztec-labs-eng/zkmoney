@@ -26,9 +26,10 @@ use pdf_text::figures::{SCAN_START, ScanState};
 use pdf_text::font::MAX_FONTS;
 use std::verify_proof_with_type;
 
-/// `ScanState` flat, and a claim flat: 35 fixed fields, then the state in and out.
+/// `ScanState` flat, and a claim flat: 33 fixed fields, the state in and out, then the two keys
+/// and the sender.
 pub global SCAN_STATE_FIELDS: u32 = 22;
-pub global PAGE_CLAIM_FIELDS: u32 = 35 + 2 * SCAN_STATE_FIELDS;
+pub global PAGE_CLAIM_FIELDS: u32 = 36 + 2 * SCAN_STATE_FIELDS;
 
 /// One leaf of one page, or a run of them. Declaration order is the public-input order; `pack`
 /// and `unpack` follow it, and `page_figures::LeafClaim` declares the same fields in the same order.
@@ -66,6 +67,9 @@ pub struct PageClaim {
     pub state_out: ScanState,
     pub page_vk_hash: Field,
     pub node_vk_hash: Field,
+    /// `invoice_dkim::payee_field` over a domain printed after an '@' in this run's drawn text, or
+    /// zero. What the body's `RangeClaim` carries under the same name.
+    pub sender_commit: Field,
 }
 
 /// The two circuits a root or a child may come from, each held to its hash by the caller.
@@ -133,6 +137,7 @@ pub fn join(left: PageClaim, right: PageClaim) -> PageClaim {
         state_out: right.state_out,
         page_vk_hash: left.page_vk_hash,
         node_vk_hash: left.node_vk_hash,
+        sender_commit: if left.sender_commit != 0 { left.sender_commit } else { right.sender_commit },
     }
 }
 
@@ -213,6 +218,7 @@ pub fn pack(c: PageClaim) -> [Field; PAGE_CLAIM_FIELDS] {
     }
     f[77] = c.page_vk_hash;
     f[78] = c.node_vk_hash;
+    f[79] = c.sender_commit;
     f
 }
 
@@ -258,6 +264,7 @@ pub fn unpack(f: [Field; PAGE_CLAIM_FIELDS]) -> PageClaim {
         state_out: unpack_state(f, 33 + SCAN_STATE_FIELDS),
         page_vk_hash: f[77],
         node_vk_hash: f[78],
+        sender_commit: f[79],
     }
 }
 
@@ -400,6 +407,7 @@ pub fn empty() -> PageClaim {
         state_out: SCAN_START,
         page_vk_hash: 0,
         node_vk_hash: 0,
+        sender_commit: 0,
     }
 }
 

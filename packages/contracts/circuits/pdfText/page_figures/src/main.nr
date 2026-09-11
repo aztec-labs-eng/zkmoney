@@ -31,6 +31,7 @@ use invoice_claim::{
 };
 use invoice_commit::{content_absorb, PACK_BYTES};
 use invoice_destination::{DEST_STATE_FIELDS, pack, scan::scan_upto as scan_destination};
+use invoice_leaf_lib::sender::sender_commit;
 use invoice_leaf_lib::sweep::sweep_window;
 use pdf_text::figures::{LEAF_BACK, LEAF_FWD, LeafHints, ScanState, show_figures_leaf, WINDOW_BYTES};
 use pdf_text::font::{assert_sorted, table_commit, FontTable};
@@ -62,6 +63,10 @@ pub struct LeafWitness {
     pub text: [u8; TEXT_WINDOW],
     pub text_len: u32,
     pub hints: LeafHints<WINDOW_BYTES>,
+    /// Index in `text` of an '@' this leaf drew, and the length of the domain after it. A zero
+    /// length names no sender; see `invoice_leaf_lib::sender`.
+    pub sender_at: u32,
+    pub sender_len: u32,
 }
 
 /// What one leaf claims. Flattened in declaration order, which `invoice_page::PageClaim` mirrors.
@@ -112,6 +117,8 @@ pub struct LeafClaim {
     /// carry its own pair, and the escrow holds a root's to the registry; see `invoice_page`.
     pub page_vk_hash: Field,
     pub node_vk_hash: Field,
+    /// `invoice_dkim::payee_field` over a domain printed after an '@' in the drawn text, or zero.
+    pub sender_commit: Field,
 }
 
 fn main(
@@ -184,6 +191,12 @@ fn main(
         text,
         HALO_BACK + witness.text_len,
     );
+    let sender_commit = sender_commit(
+        text,
+        HALO_BACK + witness.text_len,
+        witness.sender_at,
+        witness.sender_len,
+    );
 
     LeafClaim {
         page_index,
@@ -216,5 +229,6 @@ fn main(
         state_out: drawn.state_out,
         page_vk_hash,
         node_vk_hash,
+        sender_commit,
     }
 }

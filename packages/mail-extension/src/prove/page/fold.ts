@@ -60,6 +60,7 @@ export function foldClaims(left: PageLeafClaim, right: PageLeafClaim): PageLeafC
     stateOut: right.stateOut,
     pageVkHash: left.pageVkHash,
     nodeVkHash: left.nodeVkHash,
+    senderCommit: left.senderCommit !== 0n ? left.senderCommit : right.senderCommit,
   }
 }
 
@@ -115,6 +116,7 @@ export function claimInputs(c: PageLeafClaim): InputMap {
     state_out: stateInputs(c.stateOut),
     page_vk_hash: toField(c.pageVkHash),
     node_vk_hash: toField(c.nodeVkHash),
+    sender_commit: toField(c.senderCommit),
   }
 }
 

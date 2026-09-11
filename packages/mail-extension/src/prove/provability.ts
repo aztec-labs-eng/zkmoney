@@ -28,8 +28,11 @@ import { assertTableFits } from "./page/font"
 import { bodyCandidates } from "./tree/candidates"
 import { MAX_CANDIDATES, MAX_INVOICE_LEAVES } from "./tree/constants"
 import { planLeaves, type LeafPlan } from "./tree/plan"
+import { findSender, senderDomainOf } from "./tree/sender"
 import type { CandidateRecord } from "./tree/sweep"
 import { MAX_PAGE_ROOTS } from "./tree/witness"
+import { leafWindow } from "./tree/window"
+import { HALO_BACK } from "./tree/constants"
 
 export type ProvabilityLevel = "full" | "partial" | "none"
 
@@ -116,16 +119,53 @@ export async function triageProvability(input: ProvabilityInput): Promise<Provab
 
   if (total.source === "text") checkTextFigure(body, plan, total, out)
 
+  const pdf = pdfParts(input.headers, canonical)[0] ?? null
   const fromPdf = total.source === "pdf" || payout?.source === "pdf"
+  let pages: PagePlan | null = null
   if (fromPdf) {
-    const pdf = pdfParts(input.headers, canonical)[0]
     if (!pdf) {
       out.say("partial", "the reading came from a PDF the signed body does not carry")
     } else {
-      await checkPdf(body, plan, pdf, total, payout?.source === "pdf", out)
+      pages = await checkPdf(body, plan, pdf, total, payout?.source === "pdf", out)
     }
   }
+  await checkSender(input.headers, body, plan, pdf, pages, out)
   return out.done()
+}
+
+/**
+ * The escrow holds the signed body, or a page of its PDF, to print the From domain after an '@'.
+ * A document that names no sender funds nothing, so it is refused here rather than at deposit.
+ */
+async function checkSender(
+  headers: string,
+  body: Uint8Array,
+  plan: LeafPlan,
+  pdf: Uint8Array | null,
+  pages: PagePlan | null,
+  out: Triage,
+): Promise<void> {
+  const domain = senderDomainOf(headers)
+  if (!domain) {
+    out.say("none", "the From header names no domain the escrow can bind")
+    return
+  }
+  const inBody = plan.chunks.some(
+    (chunk) =>
+      chunk.kind !== "base64" &&
+      findSender(leafWindow(body, chunk), HALO_BACK + chunk.len, domain) !== null,
+  )
+  if (inBody) return
+  if (pdf) {
+    const planned = pages ?? (await planPages(pdf, domain).catch(() => null))
+    const drawn = planned?.pages.some((page) =>
+      page.leaves.some(
+        (leaf) => findSender(leaf.textWindow, HALO_BACK + leaf.scan.text.length, domain) !== null,
+      ),
+    )
+    if (drawn) return
+  }
+  out.say("none", `the invoice does not print @${domain}, which the escrow requires`)
 }
 
 /** The leaves the body takes, or why it takes none the escrow verifies. */
@@ -212,7 +252,7 @@ async function checkPdf(
   total: Total,
   accountFromPdf: boolean,
   out: Triage,
-): Promise<void> {
+): Promise<PagePlan | null> {
   const stays = accountFromPdf && total.source !== "pdf" ? "the account" : "the figure"
   const slots = plan.chunks.length + PDF_PROOF_SLOTS
   if (slots > MAX_INVOICE_LEAVES) {
@@ -221,13 +261,13 @@ async function checkPdf(
       `the message needs ${plan.chunks.length} body leaves; with the inflate and objects proofs and ` +
         `${MAX_PAGE_ROOTS} root slots that is ${slots} verifications, and the transaction holds ${MAX_INVOICE_LEAVES}`,
     )
-    return
+    return null
   }
   const streams = await planStreams(body, plan, pdf).catch((error) => {
     out.say("partial", `the reader could not follow the PDF's content streams: ${text(error)}`)
     return null
   })
-  if (!streams) return
+  if (!streams) return null
   const first = streams.located.find((l) => "chunk" in l.at)
   if (!first) {
     const why = streams.located
@@ -248,12 +288,12 @@ async function checkPdf(
     for (const page of pages.pages) assertTableFits(page.table)
   } catch (error) {
     out.say("partial", `the page proof cannot read the PDF: ${text(error)}`)
-    return
+    return null
   }
   for (const open of pages.open) out.say("partial", open)
   if (pages.pages.length === 0) {
     out.say("partial", "the PDF has no page the reader can inflate")
-    return
+    return pages
   }
 
   const counts = pages.pages.map((p) => p.leaves.length)
@@ -284,7 +324,7 @@ async function checkPdf(
         ? "the PDF draws each glyph on its own, which the page proof cannot read"
         : `the page proof reads no currency figure, so ${stays} stays read`,
     )
-    return
+    return pages
   }
   if (total.source === "pdf" && !hasFigure(found, total)) {
     out.say(
@@ -292,4 +332,5 @@ async function checkPdf(
       `the page proof reads ${found.length} figures, but not the total the reader picked`,
     )
   }
+  return pages
 }

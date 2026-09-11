@@ -68,7 +68,7 @@ export class PaylinkProofTierRegistryContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'operator' | 'guardian' | 'paused' | 'generation' | 'vkeys' | 'spent_invoices' | 'token_scales'> {
+  public static get storage(): ContractStorageLayout<'operator' | 'guardian' | 'paused' | 'generation' | 'vkeys' | 'spent_invoices' | 'token_scales' | 'dkim_keys'> {
       return {
         operator: {
       slot: new Fr(1n),
@@ -90,16 +90,19 @@ spent_invoices: {
     },
 token_scales: {
       slot: new Fr(7n),
+    },
+dkim_keys: {
+      slot: new Fr(8n),
     }
-      } as ContractStorageLayout<'operator' | 'guardian' | 'paused' | 'generation' | 'vkeys' | 'spent_invoices' | 'token_scales'>;
+      } as ContractStorageLayout<'operator' | 'guardian' | 'paused' | 'generation' | 'vkeys' | 'spent_invoices' | 'token_scales' | 'dkim_keys'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** assert_invoice_funding(tier: field, role: field, vkey_hash: field, token: struct, escrow_amount: integer, invoice_minor: field) */
-    assert_invoice_funding: ((tier: FieldLike, role: FieldLike, vkey_hash: FieldLike, token: AztecAddressLike, escrow_amount: (bigint | number), invoice_minor: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** assert_invoice_funding(tier: field, role: field, vkey_hash: field, token: struct, escrow_amount: integer, invoice_minor: field, dkim_key_hash: field) */
+    assert_invoice_funding: ((tier: FieldLike, role: FieldLike, vkey_hash: FieldLike, token: AztecAddressLike, escrow_amount: (bigint | number), invoice_minor: FieldLike, dkim_key_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** assert_vkey(tier: field, role: field, vkey_hash: field) */
     assert_vkey: ((tier: FieldLike, role: FieldLike, vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -112,6 +115,9 @@ token_scales: {
 
     /** invalidate_tier(tier: field) */
     invalidate_tier: ((tier: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** is_dkim_key_admitted(key_hash: field) */
+    is_dkim_key_admitted: ((key_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** is_invoice_spent(invoice_nullifier: field) */
     is_invoice_spent: ((invoice_nullifier: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -127,6 +133,9 @@ token_scales: {
 
     /** rotate_operator(new_operator: struct) */
     rotate_operator: ((new_operator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** set_dkim_key(key_hash: field, admitted: boolean) */
+    set_dkim_key: ((key_hash: FieldLike, admitted: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** set_paused(paused: boolean) */
     set_paused: ((paused: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

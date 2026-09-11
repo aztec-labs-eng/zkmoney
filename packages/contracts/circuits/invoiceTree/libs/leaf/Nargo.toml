@@ -8,4 +8,5 @@ compiler_version = ">=0.25.0"
 invoice_claim = { path = "../claim" }
 invoice_commit = { path = "../../../libs/commit" }
 invoice_destination = { path = "../../../libs/destination" }
+invoice_dkim = { path = "../../../libs/dkim" }
 zkemail = { path = "../../../../contracts/libs/zkemail" }

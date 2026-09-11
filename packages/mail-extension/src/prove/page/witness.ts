@@ -11,6 +11,7 @@
 
 import { replay } from "../tree/candidates"
 import { HALO_BACK, HALO_FWD } from "../tree/constants"
+import { findSender, NO_SENDER, payeeDomainHash, type SenderPointer } from "../tree/sender"
 import { fieldToBigInt, fieldToBool, fieldToU32, toField } from "../tree/field"
 
 export { flattenReturn } from "../tree/field"
@@ -56,6 +57,8 @@ export interface PageLeafWitness {
   contentStateOut: bigint
   candChainIn: bigint
   candChainOut: bigint
+  /** Where `@domain` is drawn in the leaf's text window, or none. */
+  sender: SenderPointer | null
 }
 
 /** `pageText[offset - HALO_BACK, offset + len + HALO_FWD)` in a `TEXT_WINDOW`, zero elsewhere. */
@@ -101,11 +104,16 @@ function assertSweepFits(window: Uint8Array, len: number, leaf: number): void {
   }
 }
 
-/** Every leaf of a scanned page, chained from the seed and `candChainIn`. */
+/**
+ * Every leaf of a scanned page, chained from the seed and `candChainIn`. A leaf whose text draws
+ * `@senderDomain` points at it, so the page's roots carry the payee field the escrow holds to the
+ * signature.
+ */
 export function planPageLeaves(
   page: PageScan,
   pageIndex: number,
   candChainIn: bigint,
+  senderDomain?: string,
 ): PageLeafWitness[] {
   let content = CONTENT_SEED
   let chain = candChainIn
@@ -131,6 +139,7 @@ export function planPageLeaves(
       contentStateOut: contentAbsorb(content, own, scan.len),
       candChainIn: chain,
       candChainOut: replay(chain, candidates),
+      sender: senderDomain ? findSender(window, HALO_BACK + len, senderDomain) : null,
     }
     content = leaf.contentStateOut
     chain = leaf.candChainOut
@@ -202,6 +211,8 @@ export function pageLeafInputs(
         font_hints: Array.from(scan.fontHints),
         glyph_hints: Array.from(scan.glyphHints),
       },
+      sender_at: (leaf.sender ?? NO_SENDER).at,
+      sender_len: (leaf.sender ?? NO_SENDER).len,
     },
   }
 }
@@ -239,6 +250,8 @@ export interface PageLeafClaim {
   stateOut: ScanState
   pageVkHash: bigint
   nodeVkHash: bigint
+  /** `invoice_dkim::payee_field` over a domain drawn after an '@' in this run, or zero. */
+  senderCommit: bigint
 }
 
 const fieldToU8 = (field: string): number => {
@@ -311,6 +324,7 @@ export function claimFromPublicInputs(f: readonly string[]): PageLeafClaim {
     stateOut: stateFromFields(f, 33 + SCAN_STATE_FIELDS),
     pageVkHash: fieldToBigInt(f[77]!),
     nodeVkHash: fieldToBigInt(f[78]!),
+    senderCommit: fieldToBigInt(f[79]!),
   }
 }
 
@@ -355,7 +369,14 @@ export function expectedClaim(
     stateOut: scan.stateOut,
     pageVkHash: keys.pageVkHash,
     nodeVkHash: keys.nodeVkHash,
+    senderCommit: leaf.sender ? payeeDomainHash(senderDomainOf(leaf)) : 0n,
   }
+}
+
+/** The domain the pointer names, read back off the window the leaf was planned over. */
+function senderDomainOf(leaf: PageLeafWitness): string {
+  const { at, len } = leaf.sender!
+  return String.fromCharCode(...leaf.textWindow.subarray(at + 1, at + 1 + len))
 }
 
 const STATE_KEYS = Object.keys(SCAN_START) as (keyof ScanState)[]

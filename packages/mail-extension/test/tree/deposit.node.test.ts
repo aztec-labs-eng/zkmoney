@@ -30,8 +30,14 @@ import {
 import type { KeyLookup } from "@obsidion/mail-core"
 
 import { executeLeaves } from "./execute"
+import { readArtifact } from "./nodePort"
 import { foldClaims, toPublicInputs } from "../../src/prove/tree/claim"
-import { invoiceExtras } from "../../src/prove/tree/witness"
+import { HALO_BACK } from "../../src/prove/tree/constants"
+import { planLeaves } from "../../src/prove/tree/plan"
+import { findSender, payeeDomainHash } from "../../src/prove/tree/sender"
+import { SHA256_IV } from "../../src/prove/tree/sha256"
+import { CHAIN_START, invoiceExtras, leafInputMap } from "../../src/prove/tree/witness"
+import { leafWindow } from "../../src/prove/tree/window"
 
 const ARTIFACT = fileURLToPath(
   new URL(
@@ -46,7 +52,8 @@ const NOW = 1780000000
 const GBP = 0x474250
 
 /**
- * A body an escrow can act on: one currency, a figure the labels rank, and a payout account.
+ * A body an escrow can act on: one currency, a figure the labels rank, a payout account, and the
+ * sender's own address, which the escrow holds to the DKIM From domain.
  *
  * Already relaxed-canonical — no trailing blanks, CRLF endings, one trailing CRLF — so the bytes the
  * leaves hash are the bytes `bh=` covers.
@@ -59,6 +66,7 @@ const BODY = [
   "<b>Total amount due £1,200.00</b>",
   "",
   "IBAN: GB29NWBK60161331926819",
+  "Queries: billing@nordwind.example",
   "",
 ].join("\r\n")
 
@@ -74,9 +82,19 @@ beforeAll(async () => {
   spki = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey))
 })
 
-async function signedMessage(): Promise<Uint8Array> {
+interface Signed {
+  from: string
+  domain: string
+}
+
+const NORDWIND: Signed = { from: "billing@nordwind.example", domain: "nordwind.example" }
+
+/** The same invoice, forwarded and re-signed by a domain it does not name. */
+const RELAYED: Signed = { from: "billing@relay.example", domain: "relay.example" }
+
+async function signedMessage({ from, domain }: Signed): Promise<Uint8Array> {
   const headers = [
-    "From: Harbour Freight Billing <billing@harbourfreight.example>",
+    `From: Billing <${from}>`,
     "To: accounts@buyer.example",
     "Subject: Invoice INV-2026-0042",
     "Date: Tue, 07 Apr 2026 09:14:22 +0000",
@@ -86,7 +104,7 @@ async function signedMessage(): Promise<Uint8Array> {
     await webCrypto.sha256(binaryToBytes(canonicalizeBody(BODY, "relaxed"))),
   )
   const unsigned =
-    "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=harbourfreight.example;" +
+    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=${domain};` +
     ` s=s2026; t=1775553262; h=${names.join(":")}; bh=${bodyHash}; b=`
 
   let block = ""
@@ -113,48 +131,103 @@ const keyFound = (): KeyLookup => async () => ({
   dnssecValidated: true,
 })
 
+/**
+ * The escrow's verdict over one signed message, the leaves pointing at `@pointAt` where the body
+ * prints it, as the prover does for the From domain.
+ */
+async function decide(message: Signed, pointAt: string): Promise<bigint[]> {
+  if (!existsSync(ARTIFACT)) {
+    throw new Error("compile invoiceTree/finalize first — see this file's header")
+  }
+  const verification = await verifyMessage(await signedMessage(message), {
+    now: NOW * 1000,
+    lookupKey: keyFound(),
+  })
+  expect(verification.outcome).toBe("verified-and-aligned")
+
+  // What `bh=` covers, which is what the leaves must hash.
+  const body = binaryToBytes(canonicalizeBody(verification.signedBody!, "relaxed"))
+  const { plan, claims } = await executeLeaves(body, pointAt)
+  const whole = foldClaims(claims)
+
+  const extras = await invoiceExtras(verification.preimage!, body, plan, whole, NOW)
+
+  const noir = new Noir(JSON.parse(readFileSync(ARTIFACT, "utf8")))
+  const { returnValue } = await noir.execute({
+    body: toPublicInputs(whole),
+    dkim: extras.dkim,
+    candidates: extras.candidates,
+    now: extras.now,
+  } as never)
+  return (returnValue as string[]).map((f) => BigInt(f))
+}
+
 describe("the escrow's invoice decision", () => {
   it(
     "runs over the two witnesses built here",
     async () => {
-      if (!existsSync(ARTIFACT)) {
-        throw new Error("compile invoiceTree/finalize first — see this file's header")
-      }
-      const verification = await verifyMessage(await signedMessage(), {
-        now: NOW * 1000,
-        lookupKey: keyFound(),
-      })
-      expect(verification.outcome).toBe("verified-and-aligned")
-
-      // What `bh=` covers, which is what the leaves must hash.
-      const body = binaryToBytes(canonicalizeBody(verification.signedBody!, "relaxed"))
-      const { plan, claims } = await executeLeaves(body)
-      const whole = foldClaims(claims)
-
-      const extras = await invoiceExtras(verification.preimage!, body, plan, whole, NOW)
-
-      const noir = new Noir(JSON.parse(readFileSync(ARTIFACT, "utf8")))
-      const { returnValue } = await noir.execute({
-        body: toPublicInputs(whole),
-        dkim: extras.dkim,
-        candidates: extras.candidates,
-        now: extras.now,
-      } as never)
-
-      const [payeeDomainHash, amount, currency, reference, nullifier, signerKeyHash, ibanHash] = (
-        returnValue as string[]
-      ).map((f) => BigInt(f))
+      const [payee, amount, currency, reference, nullifier, signerKeyHash, ibanHash] = await decide(
+        NORDWIND,
+        NORDWIND.domain,
+      )
 
       // The figure the invoice names as owed, read out of the signed bytes by the leaves and scored
       // by the escrow. Nothing on this side handed it in.
       expect(amount).toBe(120000n)
       expect(currency).toBe(BigInt(GBP))
       expect(ibanHash).not.toBe(0n)
-      expect(payeeDomainHash).not.toBe(0n)
+      // The commitment's payee field: what the note must be locked to.
+      expect(payee).toBe(payeeDomainHash("nordwind.example"))
       expect(signerKeyHash).not.toBe(0n)
       expect(nullifier).not.toBe(0n)
       // `sweep::scan_reference` is a placeholder, so the escrow publishes no reference.
       expect(reference).toBe(0n)
+    },
+    600_000,
+  )
+})
+
+describe("an invoice that does not name its sender", () => {
+  it(
+    "is refused when the relay's domain is printed nowhere in it",
+    async () => {
+      await expect(decide(RELAYED, RELAYED.domain)).rejects.toThrow(/does not name the From domain/)
+    },
+    600_000,
+  )
+
+  it(
+    "is refused when the supplier's printed address stands in for the relay's",
+    async () => {
+      await expect(decide(RELAYED, NORDWIND.domain)).rejects.toThrow(
+        /does not name the From domain/,
+      )
+    },
+    600_000,
+  )
+
+  it(
+    "has no leaf witness for a pointer off the '@'",
+    async () => {
+      const body = binaryToBytes(canonicalizeBody(BODY, "relaxed"))
+      const [chunk] = planLeaves(body).chunks
+      const window = leafWindow(body, chunk!)
+      const found = findSender(window, HALO_BACK + chunk!.len, "nordwind.example")!
+      const inputs = (sender: { at: number; len: number }) =>
+        leafInputMap({
+          chunk: chunk!,
+          window,
+          shaStateIn: Array.from(SHA256_IV),
+          candChainIn: CHAIN_START.candChain,
+          refStateIn: CHAIN_START.refState,
+          inflateBitIn: CHAIN_START.inflateBit,
+          sender,
+        })
+      const leaf = new Noir(readArtifact("leafFinal"))
+      await expect(leaf.execute(inputs(found) as never)).resolves.toBeDefined()
+      await expect(
+        leaf.execute(inputs({ at: found.at + 1, len: found.len - 1 }) as never),
+      ).rejects.toThrow()
     },
     600_000,
   )

@@ -14,8 +14,9 @@ import {
   INFLATE_START,
   KIND_FINAL,
   REF_STATE_FIELDS,
+  SENDER_START,
 } from "./constants"
-import { fieldToBool, fieldToU32, toField } from "./field"
+import { fieldToBool, fieldToU32, toField, ZERO_FIELD } from "./field"
 
 export interface RangeClaim {
   firstIndex: number
@@ -47,6 +48,8 @@ export interface RangeClaim {
   decodedCommit: string
   decodedOffset: number
   decodedLen: number
+  /** `invoice_dkim::payee_field` over a domain this range found printed after an '@', or zero. */
+  senderCommit: string
 }
 
 /** Where a range says to pay, one slot per label that names a destination. */
@@ -97,6 +100,7 @@ export function fromPublicInputs(fields: readonly string[]): RangeClaim {
     decodedCommit: fields[DECODED_START]!,
     decodedOffset: fieldToU32(fields[DECODED_START + 1]),
     decodedLen: fieldToU32(fields[DECODED_START + 2]),
+    senderCommit: toField(fields[SENDER_START]),
   }
 }
 
@@ -137,6 +141,7 @@ export function toPublicInputs(claim: RangeClaim): string[] {
   out[DECODED_START] = claim.decodedCommit
   out[DECODED_START + 1] = toField(claim.decodedOffset)
   out[DECODED_START + 2] = toField(claim.decodedLen)
+  out[SENDER_START] = claim.senderCommit
   return out
 }
 
@@ -215,6 +220,9 @@ export function foldClaims(claims: readonly RangeClaim[]): RangeClaim {
       refStateOut: right.refStateOut,
       dest: mergeDest(left.dest, right.dest),
       inflateBitOut: right.inflateBitOut,
+      senderCommit: isZero(left.senderCommit ?? ZERO_FIELD)
+        ? right.senderCommit ?? ZERO_FIELD
+        : left.senderCommit,
       ...(isZero(left.decodedCommit)
         ? {
             decodedCommit: right.decodedCommit,

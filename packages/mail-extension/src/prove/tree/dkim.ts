@@ -13,8 +13,10 @@
  */
 
 import type { SignedPreimage } from "@obsidion/mail-core"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 import { toField } from "./field"
+import { payeeDomainHash } from "./sender"
 
 /** `invoice_dkim::HEADER_MAX_LEN`. */
 export const HEADER_MAX_LEN = 1024
@@ -283,4 +285,21 @@ export async function dkimWitnessFields(preimage: SignedPreimage): Promise<strin
   flat[EXPIRY_AT] = BigInt(pointers.expiry)
 
   return flat.map((value) => toField(value))
+}
+
+/** `invoice_dkim::DKIM_KEY_SEPARATOR`: "dkim/key" packed little-endian. */
+const DKIM_KEY_SEPARATOR = 0x79656b2f6d696b64n
+
+/**
+ * `invoice_dkim::dkim_key_hash`: the proof-tier registry's entry for a DKIM key, bound to the `d=`
+ * whose DNS record published it. What the operator admits with `set_dkim_key`, and what an invoice
+ * deposit's `signer_key_hash` must be. `modulus` and `redc` are the key's limbs as the circuit takes
+ * them.
+ */
+export function dkimKeyHash(
+  signingDomain: string,
+  modulus: readonly bigint[],
+  redc: readonly bigint[],
+): bigint {
+  return poseidon2Hash([DKIM_KEY_SEPARATOR, payeeDomainHash(signingDomain), ...modulus, ...redc])
 }

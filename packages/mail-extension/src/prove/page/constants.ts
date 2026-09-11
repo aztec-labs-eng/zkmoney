@@ -62,7 +62,7 @@ export const PACK_BYTES = 31
 
 /** `invoice_page::SCAN_STATE_FIELDS` and `PAGE_CLAIM_FIELDS`: a `ScanState` and a claim flat. */
 export const SCAN_STATE_FIELDS = 22
-export const PAGE_LEAF_FIELDS = 35 + 2 * SCAN_STATE_FIELDS
+export const PAGE_LEAF_FIELDS = 36 + 2 * SCAN_STATE_FIELDS
 
 // Tokeniser modes, `scan::M_*`.
 export const M_OUT = 0

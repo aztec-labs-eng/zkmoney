@@ -135,6 +135,8 @@ pub struct PagesClaim {
     pub cand_count: u32,
     pub max_minor: Field,
     pub dest: DestState,
+    /// The first root's non-zero `sender_commit`, or zero when no page names a sender.
+    pub sender_commit: Field,
 }
 
 /// What the objects lane folds the pages into: per page in document order, the content sponge's
@@ -171,6 +173,7 @@ pub fn join_attachment(
     let mut count: u32 = 0;
     let mut max: Field = 0;
     let mut dest = invoice_destination::DEST_NONE;
+    let mut sender: Field = 0;
 
     // Per page, the sponge's final state, for the fold the objects lane published.
     let mut content_finals: [Field; MAX_PAGE_ROOTS] = [0; MAX_PAGE_ROOTS];
@@ -199,6 +202,9 @@ pub fn join_attachment(
             count += root.cand_count;
             max = invoice_claim::max_minor(max, root.max_minor);
             dest = merge_dest(dest, root.dest);
+            if sender == 0 {
+                sender = root.sender_commit;
+            }
 
             if root.last {
                 assert_page_end(root);
@@ -223,7 +229,7 @@ pub fn join_attachment(
         "page set is not the file's",
     );
 
-    PagesClaim { cand_chain_out: chain, cand_count: count, max_minor: max, dest }
+    PagesClaim { cand_chain_out: chain, cand_count: count, max_minor: max, dest, sender_commit: sender }
 }
 
 fn as_u32<let N: u32>(f: Field, what: str<N>) -> u32 {
@@ -348,6 +354,16 @@ mod tests {
         assert_eq(out.cand_chain_out, CAND_CHAIN_SEED + 2);
         assert_eq(out.cand_count, 2);
         assert_eq(out.max_minor, 99_999);
+    }
+
+    /// The first root to name a sender is the one the escrow holds to the From domain.
+    #[test]
+    fn the_sender_is_the_first_root_that_names_one() {
+        let mut a = one_page();
+        a.roots[1].sender_commit = 9;
+        assert_eq(join_attachment(a, 9, 40, 512, CAND_CHAIN_SEED).sender_commit, 9);
+        a.roots[0].sender_commit = 7;
+        assert_eq(join_attachment(a, 9, 40, 512, CAND_CHAIN_SEED).sender_commit, 7);
     }
 
     #[test]

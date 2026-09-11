@@ -6,9 +6,9 @@
 //! header consumption and emptying `b=` on the signature being verified are therefore already
 //! proven by the time a fixture exists; what follows is the circuit agreeing about it.
 
-use crate::{DkimWitness, DOMAIN_MAX_LEN, domains_aligned, verify_dkim};
+use crate::{dkim_key_hash, DkimWitness, DOMAIN_MAX_LEN, domains_aligned, payee_field, verify_dkim};
 use crate::vectors;
-use zkemail::Sequence;
+use zkemail::{dkim::RSAPubkey, Sequence};
 
 fn passes(witness: DkimWitness, body_hash: [u8; 32]) {
     let verified = verify_dkim(witness, vectors::NOW);
@@ -206,7 +206,7 @@ fn empty_domains_never_align() {
 mod tag_scan {
     use crate::HEADER_MAX_LEN;
     use crate::{scan_tags, Tags};
-    use zkemail::Sequence;
+    use zkemail::{dkim::RSAPubkey, Sequence};
 
     /// The whole header is the DKIM-Signature field, which is where `verify_dkim` pins it anyway.
     fn tags_of<let N: u32>(text: str<N>) -> Tags {
@@ -280,4 +280,37 @@ mod tag_scan {
     fn l_after_a_fold_is_rejected() {
         check_l(tags_of("dkim-signature:v=1; d=a.example;\r\n l=10"));
     }
+}
+
+/// `payee_field` is the payment commitment's payee, pinned in
+/// `backend/invoice-scanner/test/payCommitment.test.ts`: the escrow holds its note to this value.
+#[test]
+fn payee_field_is_the_commitment_payee() {
+    assert_eq(
+        payee_field(domain("nordwind.example")),
+        0x29269dc3b68bd3509a4990c461065818195fd93d021980de0efee07afb30d8b0,
+    );
+}
+
+/// What the signature binds is the From domain, under `payee_field`.
+#[test]
+fn the_payee_is_the_from_domain_under_payee_field() {
+    let verified = verify_dkim(vectors::relaxed_relaxed(), vectors::NOW);
+    assert_eq(verified.payee_domain_hash, payee_field(domain("telcom.example")));
+}
+
+/// One key signing for two domains is two registry entries: an entry admits a key for its `d=`.
+#[test]
+fn the_key_entry_is_bound_to_the_signing_domain() {
+    let key = RSAPubkey { modulus: vectors::MODULUS, redc: vectors::REDC };
+    let plain = verify_dkim(vectors::relaxed_relaxed(), vectors::NOW);
+    let sub = verify_dkim(vectors::subdomain_alignment(), vectors::NOW);
+    assert_eq(plain.signer_key_hash, dkim_key_hash(domain("telcom.example"), key));
+    assert_eq(sub.signer_key_hash, dkim_key_hash(domain("mail.telcom.example"), key));
+    assert(plain.signer_key_hash != sub.signer_key_hash, "one entry admits two signing domains");
+    // `dkimKeyHash("telcom.example", modulus)` in `mail-extension/src/prove/tree/dkim.test.ts`.
+    assert_eq(
+        plain.signer_key_hash,
+        0x1eb65afbed5b1cd86b069ebeed6f8e0a46ebea9ed642c412dad1c01cb2468633,
+    );
 }

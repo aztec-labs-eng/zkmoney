@@ -21,7 +21,10 @@ const MIXED_HEADERS =
 const triage = (headers: string, body: string | null, aligned = true): Promise<Provability> =>
   triageProvability({ aligned, headers, signedBody: body, canonicalization: "simple" })
 
-const text = (body: string) => triage(TEXT_HEADERS, body)
+/** The From address printed in the document, which the escrow requires of every invoice. */
+const SENDER = "Queries: billing@supplier.example\r\n"
+
+const text = (body: string) => triage(TEXT_HEADERS, body + SENDER)
 
 /**
  * A text part and a base64 PDF part, the way a mailer sends an invoice.
@@ -30,7 +33,7 @@ const text = (body: string) => triage(TEXT_HEADERS, body)
  * `base64` word is in the leaf's alphabet, and a cut inside `base64\r\n\r\n` gives the chunk a
  * head skip past `HEAD_SKIP_MAX`, which is the planner's refusal and not the one under test.
  */
-function mixed(cover: string, pdf: Uint8Array): string {
+function mixed(cover: string, pdf: Uint8Array, named = true): string {
   const lines = Buffer.from(pdf)
     .toString("base64")
     .match(/.{1,76}/g)!
@@ -41,7 +44,7 @@ function mixed(cover: string, pdf: Uint8Array): string {
     `Content-Transfer-Encoding: `
   const head =
     `--b\r\nContent-Type: text/plain; charset=us-ascii\r\nContent-Transfer-Encoding: 7bit\r\n\r\n` +
-    `${cover}`
+    `${cover}${named ? `\r\n${SENDER}` : ""}`
   const pad = " ".repeat((64 - ((head.length + 2 + part.length) % 64)) % 64)
   return `${head}${pad}\r\n${part}base64\r\n\r\n${lines}\r\n--b--\r\n`
 }
@@ -196,6 +199,36 @@ describe("none: no proof is worth starting", () => {
     expect(out.reasons).toEqual([
       "the PDF's glyphs mostly did not map, so the reader could not follow its font",
     ])
+  })
+})
+
+describe("the sender: the escrow holds the invoice to print its From domain", () => {
+  it("refuses a body that does not print it", async () => {
+    const out = await triage(TEXT_HEADERS, "Invoice 42\r\nTotal due \xa3744.00\r\n")
+    expect(out.level).toBe("none")
+    expect(out.reasons).toEqual([
+      "the invoice does not print @supplier.example, which the escrow requires",
+    ])
+  })
+
+  it("refuses a relayed invoice that names only another domain", async () => {
+    const out = await triage(
+      TEXT_HEADERS,
+      "Invoice 42 from billing@nordwind.example\r\nTotal due \xa3744.00\r\n",
+    )
+    expect(out.level).toBe("none")
+    expect(out.reasons).toEqual([
+      "the invoice does not print @supplier.example, which the escrow requires",
+    ])
+  })
+
+  it("takes a sender drawn only on the PDF", async () => {
+    const attached = pdf({
+      pages: [line("Total due \xa3744.00"), line("Queries: billing@supplier.example")],
+    })
+    expect(
+      await triage(MIXED_HEADERS, mixed("Your invoice is attached.", attached, false)),
+    ).toEqual({ level: "full", reasons: [] })
   })
 })
 
