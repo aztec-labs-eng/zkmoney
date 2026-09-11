@@ -22,6 +22,7 @@ export function ReportDetail({
   environmentLabel,
   source,
   id,
+  refreshRevision,
   close,
 }: {
   client: CloudConsoleClient
@@ -29,6 +30,7 @@ export function ReportDetail({
   environmentLabel: string
   source: CloudConsoleSourceDescriptor
   id: string
+  refreshRevision: number
   close: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -38,12 +40,14 @@ export function ReportDetail({
     [client, scope, id],
   )
   const result = useCloudConsoleResource(
-    source.capabilities.get ? cloudConsoleQueryKey(scope, `detail:${revision}`, id) : null,
+    source.capabilities.get
+      ? cloudConsoleQueryKey(scope, `detail:${refreshRevision}:${revision}`, id)
+      : null,
     load,
   )
   useEffect(() => {
     heading.current?.focus()
-  }, [])
+  }, [id])
   const Renderer = renderers[source.kind] ?? GenericPayload
   return (
     <aside

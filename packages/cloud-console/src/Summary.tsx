@@ -47,7 +47,7 @@ export function Summary({
         <h3>
           Daily submissions <span className="muted">UTC</span>
         </h3>
-        <div className="buckets" tabIndex={0} aria-label="Daily submission counts">
+        <div className="buckets" role="region" tabIndex={0} aria-label="Daily submission counts">
           {summary.data.daily.length ? (
             summary.data.daily.map((item) => (
               <div className="bucket" key={item.date}>
@@ -62,7 +62,7 @@ export function Summary({
       </Card>
       <Card padding={20}>
         <h3>Top contexts</h3>
-        <div className="buckets" tabIndex={0} aria-label="Context submission counts">
+        <div className="buckets" role="region" tabIndex={0} aria-label="Context submission counts">
           {summary.data.contexts.length ? (
             summary.data.contexts.map((item) => (
               <div

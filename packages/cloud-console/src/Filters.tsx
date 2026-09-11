@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { CloudConsoleFilter, CloudConsoleSourceDescriptor } from "@obsidion/core/types"
 import { supportedFilters, type Filters as FilterValues } from "./navigation"
 
@@ -32,6 +32,10 @@ export function Filters({
 }) {
   const [draft, setDraft] = useState(values)
   const [error, setError] = useState("")
+  useEffect(() => {
+    setDraft(values)
+    setError("")
+  }, [values])
   const update = (key: CloudConsoleFilter, value: string) =>
     setDraft((current) => ({ ...current, [key]: value }))
   const submit = (event: React.FormEvent) => {
@@ -48,8 +52,10 @@ export function Filters({
       setError("Enter a positive decimal report ID.")
       return
     }
-    const from = next.from ? Date.parse(next.from) : undefined
     const to = next.to ? Date.parse(next.to) : Date.now()
+    if (next.to && !next.from && Number.isFinite(to) && source.filters.includes("from"))
+      next.from = new Date(to - 7 * 86_400_000).toISOString()
+    const from = next.from ? Date.parse(next.from) : undefined
     if (
       (from !== undefined &&
         (!Number.isFinite(from) || from >= to || to - from > 90 * 86_400_000)) ||

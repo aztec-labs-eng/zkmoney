@@ -90,6 +90,7 @@ function SignedIn({
   onLogout: () => void
 }) {
   const [route, navigate] = useRoute()
+  const [search, setSearch] = useState("")
   const [registryRevision, setRegistryRevision] = useState(0)
   const [logoutError, setLogoutError] = useState<unknown>()
   const [loggingOut, setLoggingOut] = useState(false)
@@ -217,6 +218,8 @@ function SignedIn({
               client={client}
               route={route}
               navigate={navigate}
+              search={search}
+              setSearch={setSearch}
               reload={() => setRegistryRevision((n) => n + 1)}
             />
           )}
@@ -231,12 +234,16 @@ function EnvironmentWorkspace({
   client,
   route,
   navigate,
+  search,
+  setSearch,
   reload,
 }: {
   environment: CloudConsoleEnvironment
   client: CloudConsoleClient
   route: Route
   navigate: (route: Route, replace?: boolean) => void
+  search: string
+  setSearch: (search: string) => void
   reload: () => void
 }) {
   if (environment.availability !== "ready")
@@ -248,7 +255,5 @@ function EnvironmentWorkspace({
         </button>
       </Empty>
     )
-  return (
-    <ReportWorkspace environment={environment} client={client} route={route} navigate={navigate} />
-  )
+  return <ReportWorkspace {...{ environment, client, route, navigate, search, setSearch }} />
 }

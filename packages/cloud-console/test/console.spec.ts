@@ -23,6 +23,8 @@ test("uses the dynamic registry, prefers ready staging, and labels results", asy
   await expect(page.getByRole("button", { name: reportName, exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Submissions Staging" })).toBeVisible()
   await expect(page.getByText("Matching submissions", { exact: true })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Daily submission counts" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Context submission counts" })).toBeVisible()
   await expect(page.getByText("Unknown", { exact: true })).toHaveCount(4)
   expect(calls.filter((call) => call.action === "detail")).toHaveLength(0)
   await page.screenshot({ path: testInfo.outputPath("cloud-console-desktop.png"), fullPage: true })
@@ -117,7 +119,17 @@ test("filters via POST without exposing search in URLs or history and matches su
   page,
   context,
 }) => {
-  const { calls } = await fixture(context)
+  const { calls, environments } = await fixture(context)
+  for (const environment of environments) {
+    environment.sources = [
+      source,
+      {
+        ...secondSource,
+        filters: source.filters,
+        capabilities: { ...secondSource.capabilities, search: true },
+      },
+    ]
+  }
   await page.goto("/environments/staging/reports/error-reports")
   await expect(page.getByRole("button", { name: reportName })).toBeVisible()
   await page.getByLabel("Search title or message").fill("Failed to load")
@@ -152,9 +164,74 @@ test("filters via POST without exposing search in URLs or history and matches su
   )
   const summary = calls.find((call) => call.action === "summary" && call.query.search)!
   expect(summary.query.asOf).toBeDefined()
+  await page.getByLabel("Environment", { exact: true }).selectOption("production")
+  await expect(page.getByLabel("Search title or message")).toHaveValue("Failed to load")
+  await expect(
+    page.getByRole("button", { name: "production · Failed to load wallet" }),
+  ).toBeVisible()
+  await expect
+    .poll(() =>
+      calls.some(
+        (call) =>
+          call.environment === "production" &&
+          call.action === "summary" &&
+          call.method === "POST" &&
+          call.query.search === "Failed to load",
+      ),
+    )
+    .toBe(true)
+  expect(
+    calls.find((call) => call.environment === "production" && call.action === "search"),
+  ).toMatchObject({ method: "POST", query: { search: "Failed to load", appVersion: sha } })
+  await page.getByLabel("Source", { exact: true }).selectOption(secondSource.id)
+  await expect(page.getByLabel("Search title or message")).toHaveValue("Failed to load")
+  await expect
+    .poll(() =>
+      calls.some(
+        (call) =>
+          call.environment === "production" &&
+          call.sourceId === secondSource.id &&
+          call.action === "search" &&
+          call.method === "POST" &&
+          call.query.search === "Failed to load",
+      ),
+    )
+    .toBe(true)
+  await page.getByLabel("Source", { exact: true }).selectOption(source.id)
+  await expect(page.getByLabel("Search title or message")).toHaveValue("Failed to load")
+  expect(page.url()).not.toContain("Failed")
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain("Failed")
+  expect(calls.every((call) => !call.url.includes("Failed") && !call.url.includes("search="))).toBe(
+    true,
+  )
   await page.reload()
   await expect(page.getByLabel("Search title or message")).toHaveValue("")
   await expect(page.getByLabel("App version / full SHA")).toHaveValue(sha)
+})
+
+test("derives a seven-day UTC range when only an older To value is supplied", async ({
+  page,
+  context,
+}) => {
+  const { calls } = await fixture(context)
+  await page.goto("/environments/staging/reports/error-reports")
+  await page.getByLabel("To (UTC, exclusive)").fill("2026-08-22T12:34:56")
+  await page.getByRole("button", { name: "Apply filters" }).click()
+  await expect(page.getByLabel("From (UTC, inclusive)")).toHaveValue("2026-08-15T12:34:56")
+  await expect
+    .poll(() =>
+      calls.some(
+        (call) =>
+          call.action === "summary" &&
+          call.query.from === "2026-08-15T12:34:56.000Z" &&
+          call.query.to === "2026-08-22T12:34:56Z",
+      ),
+    )
+    .toBe(true)
+  const query = new URL(page.url()).searchParams
+  expect(query.get("from")).toBe("2026-08-15T12:34:56.000Z")
+  expect(query.get("to")).toBe("2026-08-22T12:34:56Z")
+  await expect(page.getByRole("heading", { name: "No matching submissions" })).toBeVisible()
 })
 
 test("keeps pagination stable, resets cursors on switching, and refreshes manually", async ({
@@ -194,6 +271,8 @@ test("uses a second adapter through the same shell and strips unsupported filter
   const { calls } = await fixture(context)
   await page.goto(`/environments/staging/reports/error-reports?appVersion=${sha}`)
   await expect(page.getByRole("button", { name: reportName })).toBeVisible()
+  await page.getByLabel("Search title or message").fill("Failed to load")
+  await page.getByRole("button", { name: "Apply filters" }).click()
   await page.getByLabel("Source", { exact: true }).selectOption(secondSource.id)
   await expect(page.getByLabel("Search title or message")).toHaveCount(0)
   await expect(page.getByLabel("App version / full SHA")).toHaveCount(0)
@@ -209,8 +288,10 @@ test("uses a second adapter through the same shell and strips unsupported filter
   expect(
     calls
       .filter((call) => call.sourceId === secondSource.id)
-      .every((call) => call.action !== "summary" && !call.query.appVersion),
+      .every((call) => call.action !== "summary" && !call.query.appVersion && !call.query.search),
   ).toBe(true)
+  await page.getByLabel("Source", { exact: true }).selectOption(source.id)
+  await expect(page.getByLabel("Search title or message")).toHaveValue("")
 })
 
 test("discards delayed list, summary and detail results when switching environments", async ({
@@ -295,6 +376,17 @@ test("supports keyboard detail navigation and narrow screens with visible enviro
 }, testInfo) => {
   await fixture(context)
   await page.goto("/environments/staging/reports/error-reports")
+  const contextFilter = page.getByLabel("Context", { exact: true })
+  await contextFilter.fill("wallet-init")
+  await contextFilter.press("Enter")
+  await expect(page).toHaveURL(/context=wallet-init/)
+  await expect(contextFilter).toBeFocused()
+  const apply = page.getByRole("button", { name: "Apply filters" })
+  await contextFilter.fill("")
+  await apply.focus()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/error-reports$/)
+  await expect(apply).toBeFocused()
   const report = page.getByRole("button", { name: reportName })
   await report.focus()
   await page.keyboard.press("Enter")
@@ -308,6 +400,24 @@ test("supports keyboard detail navigation and narrow screens with visible enviro
   await expect(page.getByRole("complementary").getByText("Staging", { exact: true })).toHaveCount(2)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath("cloud-console-mobile.png"), fullPage: true })
+})
+
+test("refreshes an open detail without moving keyboard focus", async ({ page, context }) => {
+  const { calls, rows } = await fixture(context)
+  await page.goto("/environments/staging/reports/error-reports")
+  await page.getByRole("button", { name: reportName }).click()
+  const detail = page.getByRole("complementary")
+  await expect(detail.locator("pre").first()).toHaveText(reportName)
+  const previous = calls.filter((call) => call.action === "detail").length
+  rows.staging[0].detail = "Updated diagnostics after refresh"
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true })
+  await refresh.focus()
+  await page.keyboard.press("Enter")
+  await expect
+    .poll(() => calls.filter((call) => call.action === "detail").length)
+    .toBe(previous + 1)
+  await expect(detail.locator("pre").nth(2)).toHaveText("Updated diagnostics after refresh")
+  await expect(refresh).toBeFocused()
 })
 
 for (const status of [401, 403]) {

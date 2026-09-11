@@ -23,9 +23,18 @@ type Props = {
   client: CloudConsoleClient
   route: Route
   navigate: (route: Route, replace?: boolean) => void
+  search: string
+  setSearch: (search: string) => void
 }
 
-export function ReportWorkspace({ environment, client, route, navigate }: Props) {
+export function ReportWorkspace({
+  environment,
+  client,
+  route,
+  navigate,
+  search,
+  setSearch,
+}: Props) {
   const [revision, setRevision] = useState(0)
   const load = useCallback(
     (signal: AbortSignal) => client.sources(environment.id, signal),
@@ -90,7 +99,7 @@ export function ReportWorkspace({ environment, client, route, navigate }: Props)
       ) : (
         <SourceWorkspace
           key={`${environment.id}:${source.id}`}
-          {...{ environment, client, route, navigate, source }}
+          {...{ environment, client, route, navigate, source, search, setSearch }}
         />
       )}
     </>
@@ -103,15 +112,19 @@ function SourceWorkspace({
   route,
   navigate,
   source,
+  search,
+  setSearch,
 }: Props & { source: CloudConsoleSourceDescriptor }) {
-  const [search, setSearch] = useState("")
   const [revision, setRevision] = useState(0)
   const focusReturn = useRef<HTMLElement | null>(null)
   const scope = useMemo(
     () => ({ environment: environment.id, sourceId: source.id }),
     [environment.id, source.id],
   )
-  const filters = supportedFilters({ ...route.filters, search }, source)
+  const filters = useMemo(
+    () => supportedFilters({ ...route.filters, search }, source),
+    [route.filters, search, source],
+  )
   const filterKey = JSON.stringify(filters)
   const query = useMemo(() => toQuery(JSON.parse(filterKey) as FilterValues), [filterKey])
   const apply = (next: FilterValues) => {
@@ -133,14 +146,15 @@ function SourceWorkspace({
     )
   }, [route, navigate])
   useEffect(() => {
+    if (!source.capabilities.search || !source.filters.includes("search")) setSearch("")
     const compatible = supportedFilters(route.filters, source)
     if (JSON.stringify(compatible) !== JSON.stringify(route.filters))
       navigate({ ...route, filters: compatible }, true)
-  }, [source, route, navigate])
+  }, [source, route, navigate, setSearch])
   return (
     <>
       <Card className="filter-card" padding={24}>
-        <Filters key={filterKey} values={filters} source={source} apply={apply} />
+        <Filters values={filters} source={source} apply={apply} />
       </Card>
       <div className={route.reportId ? "report-layout with-detail" : "report-layout"}>
         <section className="results" aria-label={`${environment.label} results`}>
@@ -175,7 +189,8 @@ function SourceWorkspace({
         </section>
         {route.reportId && (
           <ReportDetail
-            key={cloudConsoleQueryKey(scope, "detail", `${route.reportId}:${revision}`)}
+            key={cloudConsoleRecordKey({ ...scope, id: route.reportId })}
+            refreshRevision={revision}
             client={client}
             scope={scope}
             environmentLabel={environment.label}
