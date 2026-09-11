@@ -44,10 +44,11 @@ global TEXT_BYTES: u32 = WINDOW_BYTES;
 global TEXT_WINDOW: u32 = HALO_BACK + TEXT_BYTES + HALO_FWD;
 
 /// Currency figures one leaf's text may start, and the starts the sweep probes for them, three to
-/// a figure as the body leaf keeps them. The densest corpus page averages under three figures per
-/// window of content; a leaf drawing more is unprovable rather than scanned in part, and each slot
-/// is 23,489 gates of feature extraction, which is what holds the count down.
-global MAX_LEAF_CANDIDATES: u32 = 8;
+/// a figure as the body leaf keeps them. A leaf drawing more is unprovable rather than scanned in
+/// part, so the count is what the widest corpus leaf needs: at `figures::WINDOW_BYTES` one page of
+/// the corpus draws nine figures into a single leaf and eight would refuse the document. Each slot
+/// is feature extraction paid whether or not it is filled, which is what holds the count down.
+global MAX_LEAF_CANDIDATES: u32 = 9;
 global MAX_LEAF_PROBES: u32 = 24;
 
 /// Payout label starts one leaf's text may hold. An invoice names an account under a handful of
