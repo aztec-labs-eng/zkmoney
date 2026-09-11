@@ -8,7 +8,8 @@
     "build": "pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build && pnpm --filter @obsidion/web-ds build && pnpm build:app",
     "build:app": "rm -rf dist && tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5440",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:integration": "tsx scripts/api-smoke.mts"
   },
   "dependencies": {
     "@obsidion/core": "workspace:*",
@@ -24,6 +25,8 @@
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^6.0.1",
     "typescript": "5.7.3",
-    "vite": "^8.0.10"
+    "vite": "^8.0.10",
+    "@obsidion/cloud-console-api": "workspace:*",
+    "tsx": "^4.7.0"
   }
 }

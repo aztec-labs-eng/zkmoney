@@ -9,14 +9,14 @@ export default defineConfig({
       generateBundle() {
         const modules = [...this.getModuleIds()]
         const forbidden = modules.filter((id) =>
-          /(?:@aztec[+/]|@oxide[+/]|packages\/(?:sdk|contracts)\/|front-core\/(?:src|dist)\/(?!cloud-console\/))/.test(
+          /(?:@aztec[+/]|@oxide[+/]|packages\/(?:sdk|contracts|backend)\/|front-core\/(?:src|dist)\/(?!cloud-console\/))/.test(
             id,
           ),
         )
         if (forbidden.length)
           this.error(`Wallet runtime in cloud-console bundle: ${forbidden.join(", ")}`)
         this.info(
-          `Verified ${modules.length} browser modules: no SDK, PXE, contract or unrelated front-core runtime.`,
+          `Verified ${modules.length} browser modules: no SDK, PXE, contract, backend or unrelated front-core runtime.`,
         )
       },
     },
