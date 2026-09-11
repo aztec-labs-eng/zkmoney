@@ -53,6 +53,8 @@ export interface FileInvoiceInput {
     iban?: string
     ukAccount?: { accountNumber: string; sortCode: string }
     accountName?: string
+    /** How the provider files the holder: a company by name, a person by first and last name. */
+    accountOwnerType?: "business" | "individual"
     address?: {
       streetLine1: string
       streetLine2?: string

@@ -77,6 +77,8 @@ function fakeBridge(
     validatedName?: string
     confirmed?: Transfer
     held?: ExternalAccount[]
+    /** Account ids the dashboard has deleted: Bridge answers 404 for them. */
+    gone?: string[]
   } = {},
 ) {
   const calls = {
@@ -99,7 +101,14 @@ function fakeBridge(
     },
     async externalAccount(id) {
       calls.accountReads.push(id)
-      return account(over.laterLevel ?? over.matchLevel ?? "match")
+      if (over.gone?.includes(id)) {
+        throw new BridgeError(
+          404,
+          `/external_accounts/${id}`,
+          JSON.stringify({ code: "not_found" }),
+        )
+      }
+      return { ...account(over.laterLevel ?? over.matchLevel ?? "match"), id }
     },
     async externalAccounts() {
       return over.held ?? []
@@ -340,6 +349,50 @@ describe("Bridge refusing the account's standing", () => {
     },
   })
   const path = "/customers/cust_us/external_accounts"
+
+  it("files a sole trader by first and last name", async () => {
+    const bridge = fakeBridge()
+    await preparePayout(
+      request({
+        bridge: bridge.api,
+        details: { ...details(), accountName: "Jane Example", accountOwnerType: "individual" },
+      }),
+    )
+    expect(bridge.calls.accounts[0]!.body).toMatchObject({
+      account_owner_type: "individual",
+      account_owner_name: "Jane Example",
+      first_name: "Jane",
+      last_name: "Example",
+    })
+    expect(bridge.calls.accounts[0]!.body.business_name).toBeUndefined()
+    await expect(
+      preparePayout(
+        request({ details: { ...details(), accountName: "Cher", accountOwnerType: "individual" } }),
+      ),
+    ).rejects.toThrow(/person with one name/)
+  })
+
+  it("files again under a fresh key when the replayed account was deleted", async () => {
+    const inner = fakeBridge({ gone: ["ext_acct_deleted"] })
+    let creates = 0
+    const api: BridgeApi = {
+      ...inner.api,
+      async createExternalAccount(body, key) {
+        creates++
+        const created = await inner.api.createExternalAccount(body, key)
+        return creates === 1 ? { ...created, id: "ext_acct_deleted" } : created
+      },
+    }
+    const deposit = await preparePayout(
+      request({
+        bridge: api,
+        config: { ...CONFIG, holderVerificationWaitMs: 0 },
+      }),
+    )
+    expect(creates).toBe(2)
+    expect(inner.calls.accounts[0]!.key).not.toBe(inner.calls.accounts[1]!.key)
+    expect(deposit.payout.externalAccountId).toBe(ACCOUNT_ID)
+  })
 
   it("files under a key that survives intents, so a second press replays", async () => {
     const one = fakeBridge()

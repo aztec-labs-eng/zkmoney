@@ -97,6 +97,7 @@ const IngestSchema = z.object({
         })
         .optional(),
       accountName: z.string().min(1).max(140).optional(),
+      accountOwnerType: z.enum(["business", "individual"]).optional(),
       address: z
         .object({
           streetLine1: z.string().min(1).max(35),

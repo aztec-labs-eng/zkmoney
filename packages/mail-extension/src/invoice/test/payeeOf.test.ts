@@ -45,6 +45,7 @@ describe("the payee of a message", () => {
     expect(found).toEqual({
       name: "Harbour Freight Ltd",
       at: "letterhead",
+      kind: "business",
       source: "pdf",
       address: {
         streetLine1: "Unit 4, Quay Road",
@@ -58,6 +59,11 @@ describe("the payee of a message", () => {
   it("keeps the signature's name when the PDF prints no address either", async () => {
     const pdf = pdfInvoice(["Invoice INV-2026-0002", "Total due GBP 10.00"])
     const found = await payeeOf(HEADERS, message(["Regards,", "Harbour Freight Ltd"], pdf))
-    expect(found).toEqual({ name: "Harbour Freight Ltd", at: "letterhead", source: "text" })
+    expect(found).toEqual({
+      name: "Harbour Freight Ltd",
+      at: "letterhead",
+      kind: "business",
+      source: "text",
+    })
   })
 })
