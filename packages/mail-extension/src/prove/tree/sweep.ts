@@ -7,9 +7,10 @@
  * way to hold the list is to run the leaf's own scan over the leaf's own window.
  *
  * So this is a port and not an implementation. Every predicate below is `sweep.nr`'s, index for
- * index, including the places where that scan has fallen behind `@obsidion/mail-core`'s classifier —
- * the currency mark a figure must carry, the comma-form backtrack, `could_start`. Where the two
- * disagree, the leaf is right by definition here, because the leaf is what the chain committed to.
+ * index, including the one place that scan differs from `@obsidion/mail-core`'s classifier: a
+ * figure must carry a currency mark of its own, where the classifier reads one currency off the
+ * whole document. Where the two disagree, the leaf is right by definition here, because the leaf is
+ * what the chain committed to.
  *
  * The check that it IS a port is `test/tree/candidates.node.test.ts`: it executes the compiled leaf
  * over a body and holds this file's chain against the one the circuit published.
@@ -33,8 +34,8 @@ const NUM_MAX_REACH = Math.max(MAX_WHOLE_DIGITS + 3, 3 + 4 * MAX_GROUPS + 3)
 const NUM_MIN_REACH = 1 + 3
 const CODE_LO = NUM_MIN_REACH
 const CODE_HI = NUM_MAX_REACH + 1
-const CODE_N = CODE_HI - CODE_LO + 1
-const LOOK = 15
+const MARK_N = CODE_HI + 1
+const LOOK = 3 + 4 * MAX_GROUPS + 3 + 2
 
 /** ISO-4217 codes packed big-endian, and the symbols as the eight-bit body carries them. */
 const CUR_GBP = 0x474250
@@ -49,8 +50,11 @@ const isAlpha = (c: number): boolean => (c >= 65 && c <= 90) || (c >= 97 && c <=
 const isWord = (c: number): boolean => isDigit(c) || isAlpha(c) || c === 95
 /** JS `\s` over eight-bit characters: space, the 9..13 run, and NBSP. */
 const isSpace = (c: number): boolean => c === 32 || c === 0xa0 || (c >= 9 && c <= 13)
+const isSep = (c: number): boolean => c === 44 || c === 46
 const isSymbol = (c: number): boolean => c === SYM_GBP || c === SYM_USD || c === SYM_EUR
 const lowerByte = (c: number): number => (c >= 65 && c <= 90 ? c + 32 : c)
+const symbolCode = (c: number): number =>
+  c === SYM_GBP ? CUR_GBP : c === SYM_USD ? CUR_USD : CUR_EUR
 
 const isCode = (packed: number): boolean =>
   packed === CUR_GBP || packed === CUR_USD || packed === CUR_EUR
@@ -62,11 +66,36 @@ function packAt(w: Uint8Array, i: number, n: number): number {
   return p
 }
 
+const at = (b: Uint8Array, i: number): number => b[i] ?? 0
+
+/** `sweep::Byte`: one byte, classified. */
+interface Byte {
+  digit: boolean
+  space: boolean
+  symbol: boolean
+  sep: boolean
+}
+
+const classify = (c: number): Byte => ({
+  digit: isDigit(c),
+  space: isSpace(c),
+  symbol: isSymbol(c),
+  sep: isSep(c),
+})
+
+/** `sweep::clear_before`: nothing numeric and no mark touches the front of a number after `prev`. */
+const clearBefore = (prev: Byte, prev2: Byte, codeBefore: boolean): boolean =>
+  !prev.digit &&
+  !(prev.sep && prev2.digit) &&
+  !prev.symbol &&
+  !(prev.space && prev2.symbol) &&
+  !codeBefore
+
 /** One currency figure as the leaf reports it, before its local features are attached. */
 interface Num {
   found: boolean
   minor: bigint
-  /** First byte past the match, where a trailing currency code would start. */
+  /** First byte past the match, where a trailing mark would start. */
   after: number
 }
 
@@ -76,17 +105,19 @@ interface Look {
   digit: boolean[]
   value: bigint[]
   comma: boolean[]
+  dot: boolean[]
   sep: boolean[]
 }
 
 function lookAt(b: Uint8Array, anchor: number): Look {
-  const w: Look = { digit: [], value: [], comma: [], sep: [] }
+  const w: Look = { digit: [], value: [], comma: [], dot: [], sep: [] }
   for (let k = 0; k < LOOK; k++) {
-    const c = b[anchor + k] ?? 0
+    const c = at(b, anchor + k)
     const d = isDigit(c)
     w.digit.push(d)
     w.value.push(d ? BigInt(c - 48) : 0n)
     w.comma.push(c === 44)
+    w.dot.push(c === 46)
     w.sep.push(c === 44 || c === 46)
   }
   return w
@@ -94,16 +125,21 @@ function lookAt(b: Uint8Array, anchor: number): Look {
 
 const decimals = (w: Look, p: number): bigint => w.value[p + 1]! * 10n + w.value[p + 2]!
 
+/** The regex's trailing guard at `q`: nothing numeric may touch the end of a match. */
+const tailFree = (w: Look, q: number): boolean => !(w.digit[q]! || (w.sep[q]! && w.digit[q + 1]!))
+
 /** Only one shape can match at a byte, so a hit replaces rather than merges. */
 const keep = (out: Num, hit: boolean, minor: bigint, after: number): Num =>
   hit ? { found: true, minor, after } : out
 
 /**
- * The reference regex's number at the look window's anchor.
+ * The reference regex's figure at the look window's anchor.
  *
- * `\d{1,3}(?:,\d{3})*|\d+` then `[.,]` then exactly two digits, comma-form first. The comma form
- * backtracks: with a maximal run of G groups, either the separator after group G opens the
- * decimals, or the comma OPENING group G is read as the decimal point.
+ * Three shapes in the alternation's order: `\d{1,3}(?:,\d{3}){1,2}\.\d{2}`, then
+ * `\d{1,3}(?:\.\d{3}){1,2},\d{2}`, then `\d{1,9}[.,]\d{2}`, each with `tailFree` behind it. The
+ * last separator is always the decimal point and a grouped shape outranks the plain one, so
+ * `2.500,00` is 250000; the plain shape reads `12,34` and `12.34` alike. No shape can compete with
+ * another, so precedence is one test per shape.
  */
 function amountIn(w: Look, anchor: number): Num {
   let out = NO_NUM
@@ -115,33 +151,36 @@ function amountIn(w: Look, anchor: number): Num {
     whole = whole * 10n + w.value[l - 1]!
     const head = run && !w.digit[l]!
 
+    out = keep(
+      out,
+      head && w.sep[l]! && w.digit[l + 1]! && w.digit[l + 2]! && tailFree(w, l + 3),
+      whole * 100n + decimals(w, l),
+      anchor + l + 3,
+    )
+
     if (l <= 3) {
-      const groups: boolean[] = new Array(MAX_GROUPS + 2).fill(true)
-      const value: bigint[] = new Array(MAX_GROUPS + 2).fill(whole)
-      for (let k = 1; k < MAX_GROUPS + 2; k++) {
+      const commaGroups: boolean[] = new Array(MAX_GROUPS + 1).fill(true)
+      const dotGroups: boolean[] = new Array(MAX_GROUPS + 1).fill(true)
+      const value: bigint[] = new Array(MAX_GROUPS + 1).fill(whole)
+      for (let k = 1; k <= MAX_GROUPS; k++) {
         const p = l + 4 * (k - 1)
-        groups[k] =
-          groups[k - 1]! && w.comma[p]! && w.digit[p + 1]! && w.digit[p + 2]! && w.digit[p + 3]!
+        const three = w.digit[p + 1]! && w.digit[p + 2]! && w.digit[p + 3]!
+        commaGroups[k] = commaGroups[k - 1]! && w.comma[p]! && three
+        dotGroups[k] = dotGroups[k - 1]! && w.dot[p]! && three
         value[k] =
-          value[k - 1]! * 1000n +
-          w.value[p + 1]! * 100n +
-          w.value[p + 2]! * 10n +
-          w.value[p + 3]!
+          value[k - 1]! * 1000n + w.value[p + 1]! * 100n + w.value[p + 2]! * 10n + w.value[p + 3]!
       }
 
-      for (let g = 0; g < MAX_GROUPS + 1; g++) {
-        const widest = head && groups[g]! && !groups[g + 1]!
+      for (let g = 1; g <= MAX_GROUPS; g++) {
         const p = l + 4 * g
-        const greedy = w.sep[p]! && w.digit[p + 1]! && w.digit[p + 2]!
-        out = keep(out, widest && greedy, value[g]! * 100n + decimals(w, p), anchor + p + 3)
-        if (g >= 1) {
-          const q = l + 4 * (g - 1)
-          out = keep(out, widest && !greedy, value[g - 1]! * 100n + decimals(w, q), anchor + q + 3)
-        }
+        const grouped = (commaGroups[g]! && w.dot[p]!) || (dotGroups[g]! && w.comma[p]!)
+        out = keep(
+          out,
+          head && grouped && w.digit[p + 1]! && w.digit[p + 2]! && tailFree(w, p + 3),
+          value[g]! * 100n + decimals(w, p),
+          anchor + p + 3,
+        )
       }
-    } else {
-      const hit = head && w.sep[l]! && w.digit[l + 1]! && w.digit[l + 2]!
-      out = keep(out, hit, whole * 100n + decimals(w, l), anchor + l + 3)
     }
   }
   return out
@@ -153,8 +192,8 @@ const amountAt = (b: Uint8Array, start: number): Num => amountIn(lookAt(b, start
 function codeAt(w: Uint8Array, i: number): { ok: boolean; currency: number } {
   const tight = packAt(w, i, 3)
   const spaced = packAt(w, i + 1, 3)
-  const endsTight = !isWord(w[i + 3] ?? 0)
-  const endsSpaced = isSpace(w[i] ?? 0) && !isWord(w[i + 4] ?? 0)
+  const endsTight = !isWord(at(w, i + 3))
+  const endsSpaced = isSpace(at(w, i)) && !isWord(at(w, i + 4))
 
   let ok = false
   let currency = 0
@@ -176,43 +215,65 @@ export interface Hit {
 /**
  * One window index tested for the start of a currency figure.
  *
- * A leading symbol with an optional space then the number, or the number followed by an optional
- * space and a code on a word boundary. The code form refuses to start inside another figure, which
- * is what stops the tail of one figure being reported as a second.
+ * A mark LEADS: a symbol, or a code on a word boundary, then `\s?`, then the number, and the
+ * figure starts at the mark. A mark TRAILS: the number, then `\s?`, then a symbol or a code on a
+ * word boundary, and the figure starts at the number. The trailing shape refuses a number a mark
+ * already leads, which is what stops one figure being reported twice.
  */
 export function scanAt(b: Uint8Array, offset: number, end: number): Hit {
-  const here = amountAt(b, offset)
-  const next = amountAt(b, offset + 1)
-  const after = amountAt(b, offset + 2)
+  const here = at(b, offset)
+  const prev = at(b, offset - 1)
+  const prev2 = at(b, offset - 2)
 
-  const symbol = b[offset] ?? 0
-  const symbolCode = symbol === SYM_GBP ? CUR_GBP : symbol === SYM_USD ? CUR_USD : CUR_EUR
+  const symbol = isSymbol(here)
+  const codeHere = packAt(b, offset, 3)
+  const coded = isCode(codeHere) && !isWord(prev)
+  const skip = symbol
+    ? 1 + (isSpace(at(b, offset + 1)) ? 1 : 0)
+    : 3 + (isSpace(at(b, offset + 3)) ? 1 : 0)
+  const led = amountAt(b, offset + skip)
+  const lead = (symbol || coded) && led.found
+  const leadCurrency = symbol ? symbolCode(here) : codeHere
 
-  const lead = isSymbol(symbol) && (next.found || (isSpace(b[offset + 1] ?? 0) && after.found))
-  const leadMinor = next.found ? next.minor : after.minor
-
-  const prev = b[offset - 1] ?? 0
-  const insideFigure =
-    isDigit(prev) || prev === 44 || isSymbol(prev) || (isSpace(prev) && isSymbol(b[offset - 2] ?? 0))
-  const coded = codeAt(b, here.after)
-  const trail = here.found && coded.ok && !insideFigure
+  const num = amountAt(b, offset)
+  const after = codeAt(b, num.after)
+  const tight = at(b, num.after)
+  const spaced = at(b, num.after + 1)
+  const symbolAfter = isSymbol(tight) || (isSpace(tight) && isSymbol(spaced))
+  const codeBefore =
+    isCode(packAt(b, offset - 3, 3)) || (isSpace(prev) && isCode(packAt(b, offset - 4, 3)))
+  const trail =
+    num.found &&
+    clearBefore(classify(prev), classify(prev2), codeBefore) &&
+    (after.ok || symbolAfter)
+  const trailCurrency = after.ok
+    ? after.currency
+    : isSymbol(tight)
+    ? symbolCode(tight)
+    : symbolCode(spaced)
 
   const found = (lead || trail) && offset < end
-  const minor = lead ? leadMinor : here.minor
-  const currency = lead ? symbolCode : coded.currency
+  const minor = lead ? led.minor : num.minor
+  const currency = lead ? leadCurrency : trailCurrency
   return { found, minor: found ? minor : 0n, currency: found ? currency : 0 }
 }
 
-/** Offsets the parse is allowed to run at. A leaf whose chunk outruns `MAX_CHUNK_PROBES` is unprovable. */
+/**
+ * Offsets the parse is allowed to run at. A leaf whose chunk outruns `MAX_CHUNK_PROBES` is
+ * unprovable. The word boundary before a leading code is `scanAt`'s: a start admitted here and
+ * refused there costs a probe, not a figure.
+ */
 export function couldStart(b: Uint8Array, i: number, end: number): boolean {
+  const f = (k: number): Byte => classify(at(b, i + k))
   let near = false
-  for (let d = 0; d < CODE_N; d++) near = near || isCode(packAt(b, i + CODE_LO + d, 3))
-  const here = b[i] ?? 0
-  const lead =
-    isSymbol(here) && (isDigit(b[i + 1] ?? 0) || (isSpace(b[i + 1] ?? 0) && isDigit(b[i + 2] ?? 0)))
-  const prev = b[i - 1] ?? 0
-  const trail = isDigit(here) && !isDigit(prev) && prev !== 44 && !isSymbol(prev) && near
-  return (lead || trail) && i < end
+  for (let p = CODE_LO; p < MARK_N; p++) near = near || isCode(packAt(b, i + p, 3)) || f(p).symbol
+  const prev = f(-1)
+  const prev2 = f(-2)
+  const codeBefore = isCode(packAt(b, i - 3, 3)) || (prev.space && isCode(packAt(b, i - 4, 3)))
+  const symbol = f(0).symbol && (f(1).digit || (f(1).space && f(2).digit))
+  const code = isCode(packAt(b, i, 3)) && (f(3).digit || (f(3).space && f(4).digit))
+  const number = f(0).digit && clearBefore(prev, prev2, codeBefore) && near
+  return (symbol || code || number) && i < end
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -318,7 +379,10 @@ function emphasisedAt(win: Uint8Array, p: number): boolean {
 }
 
 /** `label` and `emph` for a figure starting at window index `offset`. */
-export function localFeatures(b: Uint8Array, offset: number): { labelBiased: number; emph: boolean } {
+export function localFeatures(
+  b: Uint8Array,
+  offset: number,
+): { labelBiased: number; emph: boolean } {
   const win = new Uint8Array(LABEL_SPAN)
   for (let k = 0; k < LABEL_SPAN; k++) win[k] = lowerByte(b[offset - LABEL_SPAN + k] ?? 0)
 
@@ -397,7 +461,10 @@ export function sweepChunk(
     if (!couldStart(window, i, end)) continue
     probes += 1
     if (probes > MAX_CHUNK_PROBES) {
-      throw new ChunkOverflow("chunk has more currency-figure starts than the scan admits", chunkIndex)
+      throw new ChunkOverflow(
+        "chunk has more currency-figure starts than the scan admits",
+        chunkIndex,
+      )
     }
     const hit = scanAt(window, i, end)
     if (!hit.found) continue

@@ -40,9 +40,9 @@ describe("the leaf's label table", () => {
   const features = `${LEAF}features.nr`
 
   it("is the one the mirror scores with", () => {
-    const packed = [...globalValue(features, "LABEL_PACKED").matchAll(/pack_str\("([^"]*)"\)/g)].map(
-      (m) => m[1]!,
-    )
+    const packed = [
+      ...globalValue(features, "LABEL_PACKED").matchAll(/pack_str\("([^"]*)"\)/g),
+    ].map((m) => m[1]!)
     expect(packed).toEqual(LABELS.map(([label]) => label))
     expect(numbers(globalValue(features, "LABEL_WEIGHT"))).toEqual(LABELS.map(([, w]) => w))
     expect(numbers(globalValue(features, "LABEL_LEN"))).toEqual(
@@ -82,6 +82,9 @@ describe("the leaf's bounds", () => {
     const sweep = `${LEAF}sweep.nr`
     expect(Number(globalValue(sweep, "MAX_WHOLE_DIGITS"))).toBe(9)
     expect(Number(globalValue(sweep, "MAX_GROUPS"))).toBe(2)
-    expect(Number(globalValue(sweep, "LOOK"))).toBe(15)
+    // Declared as a sum over `MAX_GROUPS`, so evaluated the way the compiler would.
+    const look = globalValue(sweep, "LOOK").replace(/MAX_GROUPS/g, "2")
+    expect(/^[\d\s+*]+$/.test(look)).toBe(true)
+    expect(Number(new Function(`return ${look}`)())).toBe(16)
   })
 })
