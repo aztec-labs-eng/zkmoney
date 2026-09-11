@@ -44,69 +44,49 @@ afterEach(() => {
   container.remove()
 })
 
-describe("Report button through HTTP, Postgres and the capture worker", () => {
-  it.each([false, true])(
-    "delivers sanitized reports with analytics consent %s",
-    async (consent) => {
-      analytics.bindAnalyticsConsent(() => consent)
-      expect(analytics.analyticsEnabled()).toBe(consent)
-      backend.setAvailable(false)
-      act(() =>
-        errors.showReportableError(
-          new TypeError("Failed to fetch alice@private.example"),
-          "deposit:send",
-        ),
-      )
-      const report = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Report",
-      )!
-      expect(report).toBeDefined()
-      const realFetch = globalThis.fetch
-      let request: Promise<Response> | undefined
-      const observe = vi.spyOn(globalThis, "fetch").mockImplementation((...args) => {
-        request = realFetch(...args)
-        return request
+describe("Report button through HTTP and Postgres", () => {
+  it.each([false, true])("persists original reports with analytics consent %s", async (consent) => {
+    analytics.bindAnalyticsConsent(() => consent)
+    expect(analytics.analyticsEnabled()).toBe(consent)
+    act(() =>
+      errors.showReportableError(
+        new TypeError("Failed to fetch alice@private.example"),
+        "deposit:send",
+      ),
+    )
+    const report = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Report",
+    )!
+    expect(report).toBeDefined()
+    const realFetch = globalThis.fetch
+    let request: Promise<Response> | undefined
+    const observe = vi.spyOn(globalThis, "fetch").mockImplementation((...args) => {
+      request = realFetch(...args)
+      return request
+    })
+    try {
+      await act(async () => {
+        report.click()
+        await request
       })
-      try {
-        await act(async () => {
-          report.click()
-          await request
-        })
-      } finally {
-        observe.mockRestore()
-      }
-      expect(container.textContent).toContain("Sent")
-      const rows = await backend.rows()
-      const stored = rows.at(-1)!
-      expect(stored.message).toContain("alice@private.example")
-      expect(stored.session_id).toBe(analytics.reportId())
-      expect(stored.session_id).not.toBe(analytics.sessionId())
-      expect(await backend.flush()).toBe(0)
-      expect((await backend.rows()).at(-1)!.posthog_delivered_at).toBeNull()
-      backend.setAvailable(true)
-      await backend.retry()
-      expect(await backend.flush()).toBe(1)
-      const exported = backend.captures.at(-1)!
-      expect(exported.properties).toMatchObject({
-        report_id: stored.posthog_uuid,
-        error_category: "network",
-        metrics_environment: "staging",
-        platform: "web",
-        app_version: "1.2.3",
-        context: "deposit:send",
-      })
-      expect(exported.distinct_id).toBe(`error-report:${stored.posthog_uuid}`)
-      expect(exported.timestamp).toBe(stored.created_at.toISOString())
-      for (const secret of [
-        "alice",
-        "private.example",
-        analytics.sessionId(),
-        analytics.reportId(),
-        analytics.baseMetricsId(),
-      ]) {
-        expect(JSON.stringify(exported)).not.toContain(secret)
-      }
-      expect((await backend.rows()).at(-1)!.posthog_delivered_at).not.toBeNull()
-    },
-  )
+    } finally {
+      observe.mockRestore()
+    }
+    expect(container.textContent).toContain("Sent")
+    const rows = await backend.rows()
+    const stored = rows.at(-1)!
+    expect(stored.message).toContain("alice@private.example")
+    expect(stored.session_id).toBe(analytics.reportId())
+    expect(stored.session_id).not.toBe(analytics.sessionId())
+    expect(stored).toMatchObject({
+      title: "Unexpected error",
+      context: "deposit:send",
+      platform: "web",
+      app_version: "1.2.3",
+      report_environment: "staging",
+      posthog_attempts: 0,
+      posthog_delivered_at: null,
+    })
+    expect(stored.detail).toContain("TypeError: Failed to fetch alice@private.example")
+  })
 })

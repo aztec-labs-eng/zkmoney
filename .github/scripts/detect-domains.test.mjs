@@ -33,6 +33,10 @@ test("wallet report changes and the Postgres workflow run the report consent sui
   for (const file of [
     "packages/web-wallet/src/errors/shareErrorReport.ts",
     "packages/web-wallet/test/integration/reportButton.integration.tsx",
+    "packages/backend/cloud-console-api/src/app.ts",
+    "packages/cloud-console/src/App.tsx",
+    "packages/core/src/types/cloudConsole.ts",
+    "packages/front-core/src/cloud-console/client.ts",
     ".github/workflows/ci-postgres.yml",
   ])
     assert.equal(computeFlags([file]).backend, true, file)

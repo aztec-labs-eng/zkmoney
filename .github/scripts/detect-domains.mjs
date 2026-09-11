@@ -220,6 +220,9 @@ export function computeFlags(rawFiles) {
       any(
         "packages/backend/",
         "packages/web-wallet/",
+        "packages/cloud-console/",
+        "packages/core/src/types/cloudConsole.ts",
+        "packages/front-core/src/cloud-console/",
         ".github/workflows/ci-postgres.yml",
         "packages/config-client/",
         "packages/core/src/constants/",

@@ -1,10 +1,4 @@
-export function metricsEnvironment(env: NodeJS.ProcessEnv = process.env): "staging" | "production" {
-  const tier = env.OBSIDION_TIER ?? "dev"
-  if (!["dev", "staging", "prod"].includes(tier)) {
-    throw new Error("OBSIDION_TIER must be dev, staging, or prod")
-  }
-  return tier === "prod" ? "production" : "staging"
-}
+import { metricsEnvironment } from "../environment.js"
 
 /** Deployment identity selects the staging or production project. */
 export function posthogDestination(env: NodeJS.ProcessEnv) {

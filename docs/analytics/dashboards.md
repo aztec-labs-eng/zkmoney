@@ -185,95 +185,57 @@ distinct pids suppressed, readable only by `zkmoney_reporting`:
 
 ## Error reports (ULT-827)
 
-The **Error reports** dashboard contains **Latest error reports**, **Error reports per day**, and **Common reported error categories**. Open Latest error reports to read the sanitized message and `diagnostic_detail` columns. It shows the newest 200 submissions first. Use the dashboard date picker and event-property filters for `platform`, `app_version`, `context`, or `report_id` to narrow the list. Each panel applies the same dashboard filters. The list selects distinct reports and the count panels count distinct report IDs, so delivery retries do not inflate the dashboard while PostHog deduplicates them.
+Error reports are read from Postgres through the authenticated cloud-console. The error modal's Report action still submits original diagnostics to `POST /v1/usage/error-reports`. Each accepted submission creates one row with its metadata and server-selected `report_environment`. The ingestion build does not export reports to PostHog, including when the shared PostHog capture keys are configured. Usage analytics and delayed paylink exports continue independently.
 
-### Team access and bookmarks
+The Report click is the submission consent: it works with analytics consent enabled or disabled. The wallet uses a report-scoped identifier separate from its analytics identifier and suppresses submissions in demo mode. Campaign reports use `platform=campaign-web`; their fire-and-forget dispatch must be checked against persistence. Mobile still opens the native share sheet, and `/feedback` is email-only.
 
-Seed the same specification in both projects using the commands in [Metrics environments](./environments.md#dashboards). The seeder prints a bookmark for each dashboard, including Error reports: `<private-api-host>/project/<project-id>/dashboard/<dashboard-id>`. Save the staging and production URLs separately. IDs are assigned by PostHog; rerunning the seeder preserves the URLs. No real project URLs are checked in until the initial seed has run with operator credentials.
+### Team access and source health
 
-Grant team members access to the appropriate PostHog projects. Dashboard viewers need neither database credentials nor a personal API key. Keep public sharing and embedding disabled for this dashboard. Only operators need a personal API key for seeding. An existing dashboard's sharing configuration must be checked by its project administrator; the seeder does not change project membership or existing sharing settings.
+Use the cloud-console host and its visible staging/production selector. Verified `aztec-labs.com` Google Workspace accounts receive authorized read access without database credentials. Counts describe submissions, not distinct bugs, users, or crash rates. The console shows original retained diagnostics as inert text. Missing metadata is Unknown; reports have no stored severity. See the [cloud-console runbook](../cloud-console.md) for access, source readiness, retention and operational evidence.
 
-### Export policy
+Replace report-delivery backlog alerts and PostHog report bookmarks with console/source checks. Check successful sign-in, the selected environment's availability, list/detail/summary responses, query latency, last refresh time and a newly committed report's visibility after refresh. An unavailable environment must remain visibly unavailable; its selector must not silently display another environment's rows. Preserve ingestion health checks and verify one stored row per accepted Report action. A console outage does not require replaying reports through PostHog.
 
-Postgres stores the original report. `error_reported` is a separate, server-generated event, with the following fields:
+### Cutover and rollback
 
-| Field | Export policy |
+1. Deploy the shared console once, verify staging access and reads, then enable and verify production through the selector. Record authorized and unauthorized request results, environment isolation and retained/new report reads for each environment.
+2. Only after that environment's read path passes readiness checks, deploy its `zkmoney-api` build with report forwarding removed. Keep the shared PostHog keys, hosts, project IDs and peppers for usage analytics and paylinks.
+3. Confirm that every old worker-enabled ECS task has stopped. Record the ingest image digest and running task revisions. Old tasks can keep exporting during a rolling deployment.
+4. Submit a new report in each environment and record persistence, an authenticated console read and zero report capture calls. Already-sent events can still appear in PostHog after the worker stops.
+5. Retain a verified ingest image with forwarding removed for rollback. A worker-enabled image can export dormant rows and is not the default rollback. Roll back the console read service independently when needed.
+
+These are deployment acceptance checks. Local tests do not establish that hosted readers are ready or that old tasks have stopped.
+
+### Dormant schema and legacy rows
+
+Keep original reports, `report_environment`, historical migrations and the dormant `posthog_*` columns and indexes. Pending deliveries remain inert and must not be drained. The migration runner replays every SQL file; adding a DROP migration would repeatedly add and remove these columns. Physical cleanup requires a separate migration ledger with a verified existing-database baseline and fresh-install tests before forwarding-only columns can be removed.
+
+Legacy rows with NULL environment remain excluded until verified provenance identifies their environment. Do not infer origin from timestamps alone or reuse an export backfill command. After all workers stop, use a separate bounded classification procedure and leave ambiguous rows unclassified. ULT-829's staging provenance applies only to the database and interval that its evidence identifies.
+
+### Retire the exact PostHog objects
+
+The seeder no longer defines these objects. In **each** staging and production project, locate them by exact name and the `seeded` tag, inspect the current object and record its project ID, object ID and URL before retirement:
+
+| Object type | Exact name |
 | --- | --- |
-| `report_id`, event UUID | Random UUID assigned once by Postgres. Preserved through retries and backfills. |
-| `reported_at`, event timestamp | Original Postgres submission time, represented at millisecond precision. Never replaced by forwarding time. |
-| `distinct_id` | `error-report:<report_id>`. Each submission has its own identity. Neither the stored client report ID nor any analytics identity is exported. |
-| `metrics_environment` | Server deployment identity at submission: staging or production. Client values cannot override it. |
-| `platform` | `web`, `ios`, `android`, `desktop`, or `campaign-web`; other values become `unknown`. The wallet helper sends `web`, including its desktop wrapper; the campaign helper sends `campaign-web`. |
-| `app_version` | The campaign version `1`, `dev`, a lowercase 40-character commit SHA, or numeric `major.minor.patch` with optional `alpha`, `beta`, or `rc` numeric suffix. Unsupported values become `unknown`. |
-| `context`, `title` | Exact entries from the wallet and campaign callers in the reviewed lists in `errorReportExport.ts`, including the four `campaign:*` contexts and their fixed titles. Unknown contexts become `unknown`, and unknown titles become `Reported error`. |
-| `message`, `error_category` | Fixed descriptions for recognized timeout, network, balance, cancellation, storage, or proving failures. Unrecognized text is omitted and categorized as `unknown`. |
-| `error_type`, `diagnostic_detail` | Recognized JavaScript error types and up to ten stack locations with bounded line/column numbers. Reviewed source filenames are retained; other JavaScript filenames, including minified bundles, become `JavaScript`. Other content is omitted, including URLs, function names, arbitrary filenames, JSON, and nested messages. |
-| `export_version`, `diagnostic_policy` | `1` and `allowlist-v1`. The sanitized event is frozen before the first network attempt. |
+| Dashboard | Error reports |
+| Insight | Latest error reports |
+| Insight | Error reports per day |
+| Insight | Common reported error categories |
 
-Free-text masking cannot reliably remove names, tags, addresses, tokens, or other user content, so no arbitrary message, title, or diagnostic string passes through. Unsupported diagnostics stay in Postgres, with an explicit omission notice in the exported detail. Stacks without an error-type header (including Firefox/Safari formats) retain their first frame but use `Unknown` for `error_type`. Extending the supported diagnostic format requires updating the export policy and its tests. Raw `session_id`, user agent, IP, and client-supplied metadata keys are excluded. `$process_person_profile` and `$process_person_profiles` are false; `$geoip_disable` is true. Native PostHog Error Tracking, automatic exception capture, and resolution workflows are outside this version. Mobile API submission is also outside scope: the mobile helper still opens the system share sheet.
-
-### Deployment, freshness, and recovery
-
-Apply migration `008_error_report_delivery.sql` before deploying the API. It adds delivery state to the report row, so a successful report INSERT also durably schedules its export. Migration replay preserves UUIDs and delivery state. The migration leaves existing rows' environments unset. During a rolling deployment, reports accepted by an older API instance also remain unclassified until the legacy backfill procedure is applied.
-
-The selected environment's existing PostHog capture key enables the worker; no extra service or queue is needed. The worker starts with the API, checks every five seconds, claims up to 50 reports per pass with live reports ahead of historical rows, and uses 60-second leases to recover from process death. Live and historical reports use separate requests and independent acknowledgements. Each request has a ten-second timeout. Retries back off from five seconds to five minutes, without dropping retained reports. The normal target is visibility within two minutes of submission, after refreshing the dashboard, when PostHog is healthy and there is no backlog. A large backlog, retries, or PostHog processing/cache delays can exceed this target; measure it in the deployed smoke check.
-
-An HTTP success plus JSON `{"status":1}` or `{"status":"Ok"}` acknowledges a delivery. Network failures, non-success HTTP responses, malformed bodies, and negative acknowledgements leave it pending. An acknowledgement lost after capture, or a database failure before saving it, causes a retry with the same frozen event. UUID, event name, timestamp, and distinct ID remain identical, as required by [PostHog event deduplication](https://posthog.com/docs/data/events#event-deduplication). PostHog deduplication is eventual; downstream destinations can see retries. No `sent_at` field is sent, since timestamp adjustment would change the deduplication identity.
-
-For recovery, inspect `[error-report-forward]` logs and the following query in the environment's database. The worker logs fixed delivery errors or `run_failed` with a bounded database/connection error code, such as `42703` for a missing column. Unsupported codes become `unknown`; report bodies, exception messages, and PostHog response text are excluded.
-
-```sql
-SELECT report_environment,
-       count(*) FILTER (WHERE posthog_delivered_at IS NULL) AS pending,
-       count(*) FILTER (WHERE report_environment IS NULL) AS unclassified,
-       min(created_at) FILTER (WHERE posthog_delivered_at IS NULL) AS oldest_pending,
-       max(posthog_attempts) AS most_attempts
-FROM error_reports
-WHERE created_at >= now() - interval '90 days'
-GROUP BY report_environment;
-```
-
-Check the capture key and host, migration state, database connectivity, and the selected tier. Run `pnpm metrics:check --require-forwarding` to check environment configuration. Restoring PostHog connectivity or restarting the API resumes delivery automatically. To pause exports, unset that tier's capture key and restart the API; persisted submissions still succeed. Do not clear UUIDs, frozen payloads, or acknowledged state to recover a routine outage. If an old instance died mid-delivery, allow its lease to expire.
-
-### Bounded historical backfill
-
-Run from `packages/backend/zkmoney-api` with the selected tier's credentials. For deployed databases, set `OBSIDION_SECRETS_SOURCE=aws`, `AWS_PROFILE=zkmoney-staging` or `zkmoney-prod`, and the correct `AWS_REGION`; the command loads that tier's SSM values with override enabled. `OBSIDION_TIER` must be explicit and agree with `--env`. Both `dev` and `staging` map to `--env staging`; only `prod` maps to production. Local testing uses `OBSIDION_SECRETS_SOURCE=env` and an explicitly verified local `DATABASE_URL`. Run the cross-environment configuration check before touching hosted data.
+Preview the full prune plan in both projects using the configured operator credentials:
 
 ```sh
-# First preview a known staging interval; choose dates within the retained 90 days.
-OBSIDION_TIER=staging pnpm posthog:backfill-reports --env staging \
-  --from 2026-08-01T00:00:00Z --to 2026-09-01T00:00:00Z --limit 500
-
-# Mark unattempted reports in that page as historical after checking the preview.
-OBSIDION_TIER=staging pnpm posthog:backfill-reports --env staging \
-  --from 2026-08-01T00:00:00Z --to 2026-09-01T00:00:00Z --limit 500 --apply
+cd packages/backend/zkmoney-api
+pnpm posthog:seed --env staging --dry --prune
+pnpm posthog:seed --env production --dry --prune
 ```
 
-The live worker already selects any eligible, classified pending row, independently of this command’s `--limit` or `--apply`. For those rows, `--apply` only marks reports as historical if the worker has not attempted them yet; it races with the five-second tick. To classify an entire known interval before its first send, pause forwarding before applying the command and resume afterward. Only `--classify-legacy --apply` makes previously unclassified reports eligible for forwarding.
+Review every proposed action. Generic `--prune` can delete unrelated seeded orphan insights, and it does not delete removed dashboards. Retire only the reviewed report insight IDs and dashboard ID through targeted operator actions. Do not run a mutating prune merely to remove these four objects. Keep the remaining analytics dashboards and their memberships intact. Phase 5 records the real IDs and retirement outcome; no live IDs or retirement are asserted by this code change.
 
-The command prints `scanned`, `queued`, `legacy`, and `nextAfterId`; `queued` counts rows newly marked historical, including any newly classified legacy rows. Repeat with `--after-id <nextAfterId>` until `scanned` is zero. Each invocation scans at most the explicit limit (maximum 10,000). The time interval is inclusive at `--from` and exclusive at `--to`. Without `--apply`, it only previews. Running a page again does not enqueue acknowledged or previously attempted reports, reset retry schedules, or change event identity. The live worker uses the same export transformation, sends historical batches with `historical_migration: true`, and preserves the original timestamps.
-
-Unclassified legacy rows are excluded by default. `--classify-legacy` includes them and, with `--apply`, assigns the selected environment. Use it only after recording evidence that the entire selected interval and database belong to that environment. ULT-829 records the original pre-release database as staging; that is evidence for that database, not a default for arbitrary restored data. Leave mixed or uncertain historical rows unclassified. The command never moves a row already labeled for another environment. Production uses `OBSIDION_TIER=prod --env production`; never select production merely because a legacy report lacks an environment.
-
-### Retention
-
-The raw-report retention target is 90 days from submission, as stated in migration 002. The worker and backfill exclude older rows. They do not purge them. The backend operator must run or schedule bounded cleanup in each database; without that operational job, raw reports remain stored. Deleting a report also deletes its delivery state because both occupy the same row. Pending reports older than the retention limit are intentionally not recovered.
-
-A bounded cleanup statement for an operator-controlled maintenance job is:
-
-```sql
-DELETE FROM error_reports
-WHERE id IN (
-  SELECT id FROM error_reports
-  WHERE created_at < now() - interval '90 days'
-  ORDER BY id LIMIT 1000
-);
-```
-
-PostHog copies have independent retention. Deleting Postgres rows does not delete exported events, and a dashboard date filter does not implement retention. Before enabling forwarding, the project administrator must record the actual event-retention policy for both projects and arrange deletion or a supported retention setting if a 90-day limit is required. This change does not configure or enforce PostHog retention. Reusing a project with longer analytics retention means sanitized report copies remain for that project's configured duration. Include backups and any downstream exports in the operator's retention record.
+Deleting panels or stopping exports does not delete historical `error_reported` events. The project owner must separately record whether to retain or delete that history in each project and in downstream copies. Postgres retention and backup policy are separate decisions. A dashboard date filter does not implement retention.
 
 ### Verification
 
-`pnpm test` in the API covers export sanitization, metadata validation, dashboard filters, and idempotent seeding into separate mock projects. It also checks the actual wallet and campaign report contexts and titles against the export policy, including the campaign helper’s platform and version. `pnpm test:pg` covers real Postgres migrations (applied twice), persistence during outages, acknowledgement handling, retries, expired leases, concurrent workers, environment isolation, and bounded backfills. `pnpm test:reports` in `packages/web-wallet` clicks the real Report component with analytics consent enabled and disabled and exercises real local HTTP, Postgres, and the forwarding worker. Design-system button rendering and unrelated config/clipboard dependencies are substituted; report submission, identity derivation, persistence, and forwarding are real. The Postgres CI workflow runs both suites. Run `test:pg` and `test:reports` sequentially: both own the disposable Postgres container on port 5436. The capture endpoint in that test is a local test server, so it verifies our protocol and payload; it does not establish live PostHog ingestion or deduplication.
+`pnpm test` in `packages/backend/zkmoney-api` checks ingestion validation, environment routing, ordinary analytics forwarding, paylink privacy and the remaining seed definitions. `pnpm test:pg` verifies original report persistence with configured capture keys, zero report exports, continued usage/paylink exports and migration replay without changing stored reports or delivery state. `pnpm test:reports` in `packages/web-wallet` exercises the real Report component with analytics consent enabled and disabled through local HTTP and Postgres. Design-system button rendering and unrelated config/clipboard dependencies are substituted. Run the two Postgres/report suites sequentially because both own the disposable database on port 5436. The authenticated console suites cover authorized reads and environment isolation.
 
-For rollout, seed both projects twice and confirm the second run makes no changes. Save the printed dashboard bookmarks above or in the team's operator record. In each deployed wallet, trigger a reportable error and click Report once with analytics consent enabled and once with it disabled. Confirm Sent, one persisted row per click, correct metadata and readable sanitized diagnostics in the correct project's dashboard, newest-first ordering, and working date/platform/version/context filters. In each deployed campaign, use Report this issue and confirm its stored report appears with platform `campaign-web`, version `1`, and the matching `campaign:*` context and fixed title. Verify absence from the other project and measure the two-minute freshness target. In staging, interrupt forwarding, submit a report, restart the API, and confirm catch-up. Verify one logical event for a retried UUID in PostHog after its deduplication finishes, and one dashboard row throughout. Actual project seeding, permissions, retention, and this hosted smoke check require operator access; local automated tests do not replace them.
+For hosted verification, trigger one Report action with analytics consent enabled and one with it disabled in each wallet environment. Verify Sent, one row per click, correct metadata, authorized console visibility and absence from the other environment. Check demo suppression separately. For campaign Report actions, verify the committed `campaign-web` row rather than treating dispatch as success. Record the test submission IDs and readiness evidence in the cloud-console runbook without copying raw diagnostics into logs or PostHog.

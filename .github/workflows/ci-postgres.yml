@@ -105,6 +105,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build @obsidion/core
+        run: pnpm --filter @obsidion/core build
+
       - name: Run zkmoney-api view tests
         run: pnpm --filter @obsidion/zkmoney-api test:pg
 

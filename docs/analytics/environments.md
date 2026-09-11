@@ -2,7 +2,7 @@
 
 Hosted wallet and campaign metrics have two destinations: staging for development, previews, and staging deployments; production for released products. Wallet, campaign, and paylink-page metrics share one PostHog project within each destination. The selected blockchain network and Vite's production build mode do not determine the metrics environment.
 
-All existing data belongs to staging. Production starts with separate databases and a separate PostHog project. Environment separation is based on deployment configuration; event timestamps do not select or exclude an environment.
+The original pre-release database was identified as staging in ULT-829. Verify provenance separately for restored or mixed historical databases; a NULL report environment is not evidence of staging or production. Production uses separate databases and a separate PostHog project. Environment separation is based on deployment configuration; event timestamps do not select an environment.
 
 ## Routing
 
@@ -15,16 +15,16 @@ All existing data belongs to staging. Production starts with separate databases 
 
 While the staging wallet’s basic-auth gate is enabled, campaign pings and paylink landing beacons cannot reach its hosted proxy. Disarm that gate for their end-to-end rollout verification. Authenticated same-origin hosted wallet requests continue to work with the gate enabled.
 
-Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports remain in the appropriate analytics Postgres database. When that environment’s capture key is configured, a durable worker forwards sanitized copies as `error_reported`. Raw diagnostics and stored client report IDs stay in Postgres; each exported report has its own random identity. See [Error reports](./dashboards.md#error-reports-ult-827) for export policy, recovery, backfill, and retention. Wallet consent, demo suppression, anonymous IDs, event/property allowlists, paylink peppers, and the delayed/coarsened paylink export still apply.
+Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports stay in the appropriate analytics Postgres database and are read through the authenticated cloud-console. They produce no PostHog export, even when the environment's capture key is configured. See [Error reports](./dashboards.md#error-reports-ult-827) for cutover, source health, dormant schema and exact report panel retirement. The [cloud-console runbook](../cloud-console.md) records environment readiness and rollout evidence. Wallet consent, demo suppression, separate report identifiers, analytics event/property allowlists, paylink peppers and the delayed/coarsened paylink export still apply.
 
 ## Configuration
 
-The API derives its destination from `OBSIDION_TIER`: only `prod` selects production. Campaign Lambda functions receive `CAMPAIGN_ENV` from Terraform, with the same mapping. Local runs default to staging; unknown tiers are rejected. Lambda facts forwarding refuses to run without its tier.
+The API derives its report environment and analytics destination from the neutral `src/environment.ts` module: `OBSIDION_TIER=prod` selects production; `dev` and `staging` select staging. Campaign Lambda functions receive `CAMPAIGN_ENV` from Terraform, with the same mapping. Local runs default to staging; unknown tiers are rejected. Lambda facts forwarding refuses to run without its tier.
 
 | Variable | Use |
 | --- | --- |
-| `POSTHOG_STAGING_API_KEY` | Capture token for dev and staging deployments. Unset disables staging forwarding. |
-| `POSTHOG_PRODUCTION_API_KEY` | Capture token for production deployments. Unset disables production forwarding. |
+| `POSTHOG_STAGING_API_KEY` | Capture token for dev and staging deployments. Unset disables staging usage/paylink forwarding. |
+| `POSTHOG_PRODUCTION_API_KEY` | Capture token for production deployments. Unset disables production usage/paylink forwarding. |
 | `POSTHOG_HOST` | Capture host for this deployment, normally `https://us.i.posthog.com` or `https://eu.i.posthog.com`. Defaults to US. |
 | `POSTHOG_STAGING_HOST`, `POSTHOG_PRODUCTION_HOST` | Optional environment-specific overrides of the capture host. |
 | `POSTHOG_STAGING_PROJECT_ID` | Staging project ID for verification and dashboard seeding. |
@@ -44,7 +44,7 @@ For wallet builds with an explicit `VITE_METRICS_ENVIRONMENT`, the Vite plugin v
 2. Configure separate staging and production databases and ingest keys. Keep current wallet analytics and campaign data in staging; use empty production databases for launch.
 3. Set `POSTHOG_STAGING_API_KEY` and `POSTHOG_STAGING_PROJECT_ID` to the existing staging project’s values, and `POSTHOG_PRODUCTION_API_KEY` and `POSTHOG_PRODUCTION_PROJECT_ID` to the production project’s values. Seed the API values with `iac/scripts/seed-secrets.sh <staging|prod>` and set matching values in each campaign secret. Dev/staging campaign forwarding uses the staging token when enabled. The former `POSTHOG_API_KEY` name is no longer read; store the existing token under `POSTHOG_STAGING_API_KEY` in staging SSM and dev/staging campaign secrets before deploying. `pnpm secrets:push <env>` validates project selection before writing.
 4. Apply `iac/launch-campaign` for each deployed environment so the API Lambda has `CAMPAIGN_ENV`. This must precede the new facts-forwarder code. Roll `zkmoney-api` to load changed SSM values and recycle campaign Lambdas after secret changes. The wallet proxy refreshes its SSM bundle within five minutes.
-5. Run the checks below, seed dashboards, and deploy staging builds. Verify ordinary events, campaign pings, reports, campaign facts, and the delayed paylink export. Observe production events after release and verify they do not appear in staging. Compare the actual stored/forwarded events, not just HTTP status codes.
+5. Run the checks below, seed dashboards, and deploy staging builds. Verify ordinary events, campaign pings, reports, campaign facts, and the delayed paylink export. Observe production events after release and verify they do not appear in staging. Compare the actual stored/forwarded events, not just HTTP status codes. Verify reports through authenticated cloud-console reads, with zero report exports; follow its per-environment readiness gate before deploying the ingest removal.
 
 ```sh
 # Read-only: compares both analytics databases, ingest keys, proxy routes, and PostHog destinations.
@@ -73,6 +73,6 @@ pnpm posthog:seed --env production
 
 Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permissions restricted to the intended projects. Environment-specific `POSTHOG_STAGING_PERSONAL_API_KEY` and `POSTHOG_PRODUCTION_PERSONAL_API_KEY` override it. The private API uses `POSTHOG_API_HOST` (`https://us.posthog.com` by default), or `POSTHOG_STAGING_API_HOST` / `POSTHOG_PRODUCTION_API_HOST`. Match the projects' regions. Personal keys are operator credentials and do not belong in the application secrets.
 
-## Pause forwarding
+## Pause usage and paylink forwarding
 
-Unset the selected environment’s capture token to stop PostHog exports while retaining Postgres ingestion. Preserve database contents, peppers, and cursors. Restoring the token resumes normal forwarding.
+Unset the selected environment’s capture token to stop usage and paylink PostHog exports while retaining Postgres ingestion. Preserve database contents, peppers, and cursors. Restoring the token resumes those exports. Error reports have no export worker and do not depend on this token. Do not remove a shared capture key as part of the report cutover.

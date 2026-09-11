@@ -1,7 +1,7 @@
 import { JSDOM } from "jsdom"
 import { afterAll, vi } from "vitest"
 
-// Keep Node's fetch and AbortSignal for the backend worker in this combined integration test.
+// Keep Node's fetch and AbortSignal for the local backend in this integration test.
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" })
 for (const name of [
   "window",

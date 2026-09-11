@@ -6,7 +6,7 @@
  * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
  * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime; paylink rows ship only as a delayed, further-coarsened
- * copy (src/posthog/). Error reports use a durable worker to export sanitized diagnostics.
+ * copy (src/posthog/). Error reports remain in Postgres for authorized cloud-console reads.
  * Postgres stays authoritative.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
@@ -23,7 +23,6 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/inde
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
-import { startErrorReportForwardJob } from "./src/posthog/errorReportForward.js"
 import { createPosthogForwarder } from "./src/posthog/forwarder.js"
 import {
   resolvePosthogPaylinkPepper,
@@ -58,7 +57,6 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // post-insert; the paylink funnel ships only as the delayed degraded copy, and only when the
   // second pepper is configured.
   const posthog = createPosthogForwarder()
-  const stopErrorReportForward = startErrorReportForwardJob(pool)
   let stopPaylinkForward: (() => Promise<void>) | undefined
   if (posthog) {
     const paylinkPepper = resolvePosthogPaylinkPepper()
@@ -96,7 +94,6 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
     shutdown: async () => {
       // Order matters: the paylink job's in-flight run must land its captures in the forwarder
       // BEFORE the final flush — the cursor may already sit past those rows.
-      await stopErrorReportForward?.()
       await stopPaylinkForward?.()
       await posthog?.stop()
       await pool.end()
