@@ -6,7 +6,8 @@ set -euo pipefail
 # superuser-context logging parameters below. Migration 009 gives the database owner the view and
 # policy-table privileges it grants onward. Every statement runs in one transaction that fails
 # closed: nothing is kept unless the final privilege assertions pass. A stray grant on another
-# relation aborts the run naming it; revoke it as that relation's owner.
+# relation, or a grant option on the view this administrator did not grant, aborts the run naming
+# it; revoke it as that relation's owner.
 : "${VERIFIED_REPORT_ENVIRONMENT:?Set staging or production after verifying database provenance}"
 : "${PGHOST:?PGHOST is required}"
 : "${PGDATABASE:?PGDATABASE is required}"
@@ -43,6 +44,7 @@ print('REVOKE CREATE ON SCHEMA public FROM PUBLIC;')
 print('REVOKE TEMP ON DATABASE ' + database + ' FROM PUBLIC;')
 print('REVOKE ALL ON DATABASE ' + database + ' FROM ' + ident + ';')
 print('REVOKE ALL ON SCHEMA public FROM ' + ident + ';')
+print('REVOKE GRANT OPTION FOR SELECT ON cloud_console_error_reports FROM ' + ident + ';')
 print('GRANT CONNECT ON DATABASE ' + database + ' TO ' + ident + ';')
 print('GRANT USAGE ON SCHEMA public TO ' + ident + ';')
 print('GRANT SELECT ON cloud_console_error_reports TO ' + ident + ';')
@@ -53,6 +55,7 @@ print("DO $$ DECLARE reader text := " + literal(role) + "; extra text; BEGIN"
       " IF NOT has_database_privilege(reader, current_database(), 'CONNECT') OR has_database_privilege(reader, current_database(), 'TEMP') OR has_database_privilege(reader, current_database(), 'CREATE')"
       " OR NOT has_schema_privilege(reader, 'public', 'USAGE') OR has_schema_privilege(reader, 'public', 'CREATE')"
       " OR NOT has_table_privilege(reader, 'public.cloud_console_error_reports', 'SELECT') THEN RAISE EXCEPTION 'Reader privileges are not exactly CONNECT, schema USAGE and view SELECT'; END IF;"
+      " IF has_table_privilege(reader, 'public.cloud_console_error_reports', 'SELECT WITH GRANT OPTION') OR has_any_column_privilege(reader, 'public.cloud_console_error_reports', 'SELECT WITH GRANT OPTION') THEN RAISE EXCEPTION 'Reader can delegate the projection; revoke the grant option as the view owner'; END IF;"
       " SELECT string_agg(c.oid::regclass::text, ', ') INTO extra FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND ("
       " (c.relkind = 'S' AND has_sequence_privilege(reader, c.oid, 'USAGE, SELECT, UPDATE'))"
       " OR (c.relkind <> 'S' AND (has_table_privilege(reader, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') OR has_any_column_privilege(reader, c.oid, 'INSERT, UPDATE, REFERENCES')"

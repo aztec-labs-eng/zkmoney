@@ -11,6 +11,25 @@ const superuserOnly = [
   "log_statement_sample_rate",
 ]
 
+const view = "cloud_console_error_reports"
+const delegation = (reader: string) =>
+  `SELECT has_table_privilege('${reader}', '${view}', 'SELECT WITH GRANT OPTION') OR has_any_column_privilege('${reader}', '${view}', 'SELECT WITH GRANT OPTION') AS delegates`
+
+/** Tries to delegate as the reader with its read-only default lifted; GRANT warns rather than fails without authority. */
+async function delegates(url: string, recipient: string, check: pg.Pool) {
+  const client = new pg.Client({ connectionString: url })
+  await client.connect()
+  try {
+    await client.query("SET default_transaction_read_only = off")
+    await client.query(`GRANT SELECT ON ${view} TO ${recipient}`).catch(() => undefined)
+  } finally {
+    await client.end()
+  }
+  return (
+    await check.query(`SELECT has_table_privilege('${recipient}', '${view}', 'SELECT') AS ok`)
+  ).rows[0].ok
+}
+
 describe("reader provisioner", () => {
   it("replays the actual reader SQL and refuses role reuse for another database", () => {
     const reader = {
@@ -24,6 +43,37 @@ describe("reader provisioner", () => {
     expect(() => psql("postgres", "staging", sql)).not.toThrow()
     const foreign = provisionerSql({ ...reader, database: "production", environment: "production" })
     expect(() => psql("postgres", "staging", foreign)).toThrow()
+  })
+
+  it("strips table and column grant options the owner can revoke, so the reader cannot delegate", async () => {
+    const role = "cloud-console-error-report-reader-provision"
+    const sql = provisionerSql({
+      database: "staging",
+      environment: "staging",
+      role,
+      password: "fixture-password",
+    })
+    const staging = new pg.Pool({ connectionString: adminUrl + "staging" })
+    const url = `postgres://${role}:fixture-password@localhost:5438/staging`
+    try {
+      await staging.query("CREATE ROLE unrelated_reader")
+      for (const grant of [
+        `GRANT SELECT ON ${view} TO "${role}" WITH GRANT OPTION`,
+        `GRANT SELECT (title) ON ${view} TO "${role}" WITH GRANT OPTION`,
+      ]) {
+        await staging.query(grant)
+        expect((await staging.query(delegation(role))).rows[0].delegates).toBe(true)
+        psql("postgres", "staging", sql)
+        expect((await staging.query(delegation(role))).rows[0].delegates).toBe(false)
+        expect(await delegates(url, "unrelated_reader", staging)).toBe(false)
+      }
+      expect(
+        (await staging.query(`SELECT has_table_privilege('${role}', '${view}', 'SELECT') AS ok`))
+          .rows[0].ok,
+      ).toBe(true)
+    } finally {
+      await staging.end()
+    }
   })
 
   it("provisions through a NOSUPERUSER CREATEROLE administrator that owns the database", async () => {
@@ -59,6 +109,32 @@ describe("reader provisioner", () => {
           )
         ).rows[0],
       ).toEqual({ rolsuper: false, rolcreaterole: false, rolcreatedb: false, rolinherit: false })
+      // Grant options from the view owner are outside the administrator's authority: fail closed.
+      const scoped = new pg.Pool({ connectionString: adminUrl + "scoped" })
+      try {
+        const reader = "cloud-console-error-report-reader-scoped"
+        for (const columns of ["", " (title)"]) {
+          psql(
+            "scoped_ingest",
+            "scoped",
+            `GRANT SELECT${columns} ON ${view} TO "${reader}" WITH GRANT OPTION`,
+          )
+          expect(() => psql("scoped_admin", "scoped", sql)).toThrow(/can delegate the projection/)
+          expect((await scoped.query(delegation(reader))).rows[0].delegates).toBe(true)
+          psql(
+            "scoped_ingest",
+            "scoped",
+            `REVOKE GRANT OPTION FOR SELECT ON ${view} FROM "${reader}"`,
+          )
+        }
+        // The administrator's own grant option is within its authority: removed.
+        psql("scoped_admin", "scoped", `GRANT SELECT ON ${view} TO "${reader}" WITH GRANT OPTION`)
+        expect((await scoped.query(delegation(reader))).rows[0].delegates).toBe(true)
+        expect(() => psql("scoped_admin", "scoped", sql)).not.toThrow()
+        expect((await scoped.query(delegation(reader))).rows[0].delegates).toBe(false)
+      } finally {
+        await scoped.end()
+      }
     } finally {
       await root.end()
     }
