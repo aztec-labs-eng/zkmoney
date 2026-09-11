@@ -9,6 +9,8 @@
  * `ServiceRefused` rather than mapped to a code and lost.
  */
 
+import { INGEST_PREIMAGE, PAY_PREIMAGE, loadCredentialKey, signCredential } from "./credential"
+
 /** Where the service answers, written into the manifest at build time beside this default. */
 export const SERVICE_ORIGIN = new URL(
   import.meta.env.VITE_INVOICE_SCANNER_ORIGIN ?? "http://localhost:8090",
@@ -98,14 +100,28 @@ export interface PayInput {
 }
 
 export function fileInvoice(input: FileInvoiceInput): Promise<FiledInvoice> {
-  return call("POST", `/tenants/${SERVICE_TENANT}/invoices`, input)
+  return call(
+    "POST",
+    `/tenants/${SERVICE_TENANT}/invoices`,
+    input,
+    INGEST_PREIMAGE(SERVICE_TENANT, input.messageId),
+  )
 }
 
 export function quotePayment(input: PayInput): Promise<PayOutcome> {
-  return call("POST", `/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/pay`, {
-    mode: "quote",
-    invoiced: input.invoiced,
-  })
+  return call(
+    "POST",
+    `/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/pay`,
+    { mode: "quote", invoiced: input.invoiced },
+    PAY_PREIMAGE(
+      SERVICE_TENANT,
+      input.messageId,
+      "quote",
+      input.invoiced.value,
+      input.invoiced.currency,
+      "",
+    ),
+  )
 }
 
 /**
@@ -113,21 +129,42 @@ export function quotePayment(input: PayInput): Promise<PayOutcome> {
  * the approval: the person pressing the button has the invoice in front of them.
  */
 export function payInvoice(input: PayInput & { approvedMaxInput: string }): Promise<PayOutcome> {
-  return call("POST", `/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/pay`, {
-    mode: "pay",
-    invoiced: input.invoiced,
-    approvedMaxInput: input.approvedMaxInput,
-    acknowledgeFirstTimePayee: true,
-    acknowledgeAccountChange: true,
-  })
+  return call(
+    "POST",
+    `/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/pay`,
+    {
+      mode: "pay",
+      invoiced: input.invoiced,
+      approvedMaxInput: input.approvedMaxInput,
+      acknowledgeFirstTimePayee: true,
+      acknowledgeAccountChange: true,
+    },
+    PAY_PREIMAGE(
+      SERVICE_TENANT,
+      input.messageId,
+      "pay",
+      input.invoiced.value,
+      input.invoiced.currency,
+      input.approvedMaxInput,
+    ),
+  )
 }
 
-async function call<T>(method: string, path: string, body: unknown): Promise<T> {
+/** Every call is signed over the endpoint's preimage, so the service's gate can spend it once. */
+async function call<T>(method: string, path: string, body: unknown, preimage: string): Promise<T> {
+  const credential = await signCredential({
+    key: await loadCredentialKey(),
+    tenantId: SERVICE_TENANT,
+    preimage,
+  })
   let response: Response
   try {
     response = await fetch(`${SERVICE_ORIGIN}${path}`, {
       method,
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "x-obsidion-invoice-signature": credential,
+      },
       body: JSON.stringify(body),
     })
   } catch (error) {

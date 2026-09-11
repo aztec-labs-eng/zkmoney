@@ -8,7 +8,15 @@ export {
   SCAN_PREIMAGE,
 } from "./invoiceRouter.js"
 export type { InvoiceRouterDeps } from "./invoiceRouter.js"
-export { CREDENTIAL_HEADERS, pathParam, requireTenant, tenantOf } from "./gate.js"
+export {
+  CREDENTIAL_HEADERS,
+  CredentialNotRegistered,
+  pathParam,
+  requireTenant,
+  tenantOf,
+} from "./gate.js"
+export { createCredentialRouter } from "./credentialRouter.js"
+export type { CredentialRouterDeps } from "./credentialRouter.js"
 export type { TenantContext, TenantCredentialVerifier, TenantGateDeps } from "./gate.js"
 export type { InvoiceView } from "./digestView.js"
 export { CLAIM_TOKEN_HEADER, createClaimRouter } from "./claimRouter.js"

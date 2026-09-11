@@ -16,7 +16,8 @@
     "db:down": "docker compose down",
     "start:sandbox": "tsx scripts/sandbox.ts",
     "sandbox:fund": "tsx scripts/fundSandboxDepositor.ts",
-    "sandbox:inspect": "tsx scripts/inspectEscrow.ts"
+    "sandbox:inspect": "tsx scripts/inspectEscrow.ts",
+    "credential:register": "tsx scripts/registerCredential.ts"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",

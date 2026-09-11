@@ -45,7 +45,7 @@ function equalTokens(a: string, b: string): boolean {
 }
 
 /** Bearer gate over the operator routes. A pass-through under IS_TEST_MODE, like every other gate here. */
-function adminGate(config: InvoiceScannerConfig): RequestHandler {
+export function adminGate(config: InvoiceScannerConfig): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     if (config.IS_TEST_MODE) return next()
     const presented = req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? ""

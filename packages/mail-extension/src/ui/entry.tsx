@@ -15,6 +15,8 @@ import { PREVIEW_ROWS, previewQuote } from "./fixtures"
 import { selectedRows } from "./totals"
 import { useDigestSelection } from "./useDigestSelection"
 import { request, type SessionStatus } from "../background/messages"
+import { credentialPublicKey } from "../pay/credential"
+import { SERVICE_ORIGIN, SERVICE_TENANT } from "../pay/service"
 import type { JournalEntry } from "../background/journal"
 import { proofLine, watchQueue } from "../prove/queue/watch"
 import type { ProofJob } from "../prove/queue/store"
@@ -161,6 +163,38 @@ function label(entry: JournalEntry | undefined, job: ProofJob): string {
   return [who, amount].filter(Boolean).join(" · ")
 }
 
+/**
+ * The key this extension signs service requests under. The service refuses every request until an
+ * operator registers it, so the public half is shown here with the command that does that.
+ */
+function ServiceKey() {
+  const [publicKey, setPublicKey] = useState<string | null>(null)
+  useEffect(() => {
+    credentialPublicKey()
+      .then(setPublicKey)
+      .catch(() => setPublicKey(null))
+  }, [])
+  if (!publicKey) return null
+  const command = `pnpm credential:register ${SERVICE_TENANT} ${publicKey}`
+  return (
+    <section className="mx-section" aria-labelledby="service">
+      <div className="mx-section__head">
+        <h2 className="mx-section__title" id="service">
+          Service
+        </h2>
+        <span className="mx-section__meta">{SERVICE_ORIGIN}</span>
+      </div>
+      <p className="mx-line">Register this key with the service, from invoice-scanner:</p>
+      <pre className="mx-journal__log">{command}</pre>
+      <div className="mx-journal__actions">
+        <button type="button" onClick={() => void navigator.clipboard.writeText(command)}>
+          Copy
+        </button>
+      </div>
+    </section>
+  )
+}
+
 function Status() {
   const [status, setStatus] = useState<SessionStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -209,6 +243,8 @@ function Status() {
         )}
 
         <Proving jobs={jobs} entries={entries} />
+
+        <ServiceKey />
 
         <Journal
           entries={entries}
