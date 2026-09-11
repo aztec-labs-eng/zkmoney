@@ -46,10 +46,19 @@ fi
 
 echo "Rolling ${SERVICE} (${KIND}) → ${NEW_IMAGE}"
 
-# The server-managed fields register-task-definition rejects. Shared with the no-op comparison
-# below, which only holds if both sides are stripped identically.
+# The server-managed fields register-task-definition rejects.
 STRIP='del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
            .compatibilities, .registeredAt, .registeredBy, .enableFaultInjection)'
+
+# What the no-op comparison below compares: the stripped definition with `environment` and
+# `secrets` ordered by name. jq -S sorts object keys but never arrays, and terraform can reorder
+# those two lists without changing their meaning — which would otherwise read as a change and cost
+# a redundant roll. Every other array (command, entryPoint, portMappings) keeps its order, where
+# order carries meaning.
+NORMALISE="${STRIP} | .containerDefinitions |= map(
+    (if .environment then .environment |= sort_by(.name) else . end)
+  | (if .secrets then .secrets |= sort_by(.name) else . end)
+)"
 
 # The family, not a revision: this resolves to whatever terraform last registered, so an env,
 # secret, cpu or log change made outside this script is already folded into what we deploy.
@@ -65,13 +74,17 @@ NEW_DEF=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --quer
 # FORCE_ROLL=1 rolls anyway, for restarting tasks without a code change.
 if [ "${FORCE_ROLL:-}" != "1" ]; then
   if [ "${KIND}" = "service" ]; then
-    # `|| true`: read returns 1 on EOF, which set -e would turn into an exit when the call fails.
-    read -r CURRENT_TD DESIRED RUNNING STATE < <(
-      aws ecs describe-services --cluster "${CLUSTER}" --services "${SERVICE}" \
-        --query 'services[0].[taskDefinition,desiredCount,runningCount,deployments[0].rolloutState]' \
-        --output text 2>/dev/null || true
-    ) || true
-    SETTLED=$([ "${STATE:-}" = COMPLETED ] && [ -n "${DESIRED:-}" ] && [ "${DESIRED}" = "${RUNNING:-}" ] && echo yes || echo no)
+    SVC=$(aws ecs describe-services --cluster "${CLUSTER}" --services "${SERVICE}" \
+      --query 'services[0]' --output json 2>/dev/null || echo null)
+    CURRENT_TD=$(jq -r '.taskDefinition // ""' <<<"${SVC}")
+    # The PRIMARY deployment by status, never deployments[0]: ECS documents no ordering, and an
+    # ACTIVE deployment left over from a rollout in flight still reports its own COMPLETED. Reading
+    # that one — while the service counts happen to line up mid-rollout — would call a live rollout
+    # settled. A service with no PRIMARY yields empty and rolls.
+    SETTLED=$(jq -r '
+      if (.deployments // [] | map(select(.status == "PRIMARY")) | first | .rolloutState) == "COMPLETED"
+         and .desiredCount != null and .desiredCount == .runningCount
+      then "yes" else "no" end' <<<"${SVC}")
   else
     # A scheduled family has no service to settle; the Scheduler reads LATEST on each fire.
     CURRENT_TD="${SERVICE}"
@@ -80,9 +93,9 @@ if [ "${FORCE_ROLL:-}" != "1" ]; then
 
   if [ -n "${CURRENT_TD:-}" ] && [ "${CURRENT_TD}" != None ] && [ "${SETTLED}" = yes ]; then
     CURRENT_DEF=$(aws ecs describe-task-definition --task-definition "${CURRENT_TD}" \
-      --query taskDefinition 2>/dev/null | jq "${STRIP}" 2>/dev/null || true)
+      --query taskDefinition 2>/dev/null | jq -Sc "${NORMALISE}" 2>/dev/null || true)
     if [ -n "${CURRENT_DEF}" ] &&
-       [ "$(jq -Sc . <<<"${CURRENT_DEF}")" = "$(jq -Sc . <<<"${NEW_DEF}")" ]; then
+       [ "${CURRENT_DEF}" = "$(jq -Sc "${NORMALISE}" <<<"${NEW_DEF}")" ]; then
       echo "::notice::${SERVICE} already runs this exact task definition (${CURRENT_TD##*/}) — nothing to roll"
       exit 0
     fi
