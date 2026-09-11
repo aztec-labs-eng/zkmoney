@@ -57,16 +57,18 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
  */
 export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
-  steps: [
+  signInSteps: [
     "Get the passkey you signed up with: your phone, or your security key.",
-    "Choose it in the browser's sheet when it opens.",
+    "Choose it in your browser's prompt when it opens.",
   ],
   /**
-   * Replaces the second step wherever the routes are offered. Only a creation can be steered — it
-   * asks for a cross-device authenticator outright — so only there does the sheet open on the route
-   * the user named, and only there is it honest to say so.
+   * Shown where the routes are offered, which is only a creation: it asks for a cross-device
+   * authenticator outright, so the prompt opens on the route the user picks.
    */
-  routeStep: "Say below which one will answer, then follow the browser's sheet.",
+  createSteps: [
+    "Your new passkey will be saved on your phone or a security key.",
+    "Choose one below, then follow your browser's prompts.",
+  ],
   continueLabel: "Continue",
   routes: [
     { hint: "hybrid", label: "Scan a QR code with my phone" },
@@ -82,11 +84,14 @@ export const PHONE_STEPS_COPY = {
    */
   noPhone: {
     hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
-    steps: [
+    signInSteps: [
       "Plug in the security key that holds your passkey.",
-      "Choose it in the browser's passkey sheet.",
+      "Choose it in your browser's prompt.",
     ],
-    routeStep: "Say below once it is in, and the browser's sheet opens on it.",
+    createSteps: [
+      "Plug in the security key that will hold your new passkey.",
+      "Tap below, then follow your browser's prompts.",
+    ],
     routes: [
       { hint: "security-key", label: "Continue with my security key" },
     ] as readonly StepsRoute[],
