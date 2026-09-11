@@ -3,10 +3,12 @@
  * as given and asks only whether the proofs behind them could close.
  */
 
+import { generateKeyPairSync } from "node:crypto"
 import { deflateSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
 
 import { B64_CHUNK_BYTES, CHUNK_BYTES, MAX_CANDIDATES, MAX_INVOICE_LEAVES } from "./tree/constants"
+import { SUPPORTED_RSA_BITS } from "./tree/dkim"
 import { MAX_PAGE_ROOTS } from "./tree/witness"
 import { PDF_PROOF_SLOTS, triageProvability, type Provability } from "./provability"
 
@@ -25,6 +27,11 @@ const triage = (headers: string, body: string | null, aligned = true): Promise<P
 const SENDER = "Queries: billing@supplier.example\r\n"
 
 const text = (body: string) => triage(TEXT_HEADERS, body + SENDER)
+
+const spkiOf = (modulusLength: number): Uint8Array =>
+  new Uint8Array(
+    generateKeyPairSync("rsa", { modulusLength }).publicKey.export({ type: "spki", format: "der" }),
+  )
 
 /**
  * A text part and a base64 PDF part, the way a mailer sends an invoice.
@@ -140,6 +147,17 @@ describe("none: no proof is worth starting", () => {
     expect(out.reasons[0]).toMatch(/not the sender's own/)
   })
 
+  it("refuses a key of a width the escrow does not verify", async () => {
+    const out = await triageProvability({
+      aligned: true,
+      headers: TEXT_HEADERS,
+      signedBody: "Total due \xa3744.00\r\n",
+      canonicalization: "simple",
+      signingKey: spkiOf(1536),
+    })
+    expect(out).toEqual({ level: "none", reasons: [expect.stringMatching(/1536-bit RSA/)] })
+  })
+
   it("refuses a body over the leaf budget, before reading its attachment", async () => {
     const body = "an invoice line, with words the base64 leaf refuses\r\n".repeat(
       Math.ceil(((MAX_INVOICE_LEAVES + 1) * CHUNK_BYTES) / 52),
@@ -240,6 +258,19 @@ describe("full: every proof can close", () => {
       level: "full",
       reasons: [],
     })
+  })
+
+  it.each(SUPPORTED_RSA_BITS)("the same, signed with a %i-bit key", async (bits) => {
+    expect(
+      await triageProvability({
+        aligned: true,
+        headers: TEXT_HEADERS,
+        signedBody:
+          "Invoice 42\r\nTotal due \xa3744.00\r\nIBAN GB29 NWBK 6016 1331 9268 19\r\n" + SENDER,
+        canonicalization: "simple",
+        signingKey: spkiOf(bits),
+      }),
+    ).toEqual({ level: "full", reasons: [] })
   })
 
   it("a total printed on an attached PDF the lanes can read", async () => {

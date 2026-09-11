@@ -48,6 +48,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     signedBody: verification.signedBody,
     canonicalization:
       parseCanonicalization(winner?.tags?.canonicalization ?? null)?.body ?? "simple",
+    signingKey: verification.preimage?.publicKey ?? null,
   })
 
   const verdict: MessageVerdict = {

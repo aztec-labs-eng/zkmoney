@@ -26,8 +26,19 @@ export const HEADER_PACK_BYTES = 31
 
 export const HEADER_FIELDS = Math.ceil(HEADER_MAX_LEN / HEADER_PACK_BYTES)
 
-/** `zkemail::KEY_LIMBS_2048`. */
+/** `zkemail::KEY_LIMBS_2048`: the slots every key and signature occupy in the flat witness. */
 export const KEY_LIMBS_2048 = 18
+
+/** RSA widths the escrow verifies, `invoice_dkim::key::EitherKey`. */
+export const SUPPORTED_RSA_BITS = [1024, 2048] as const
+export type RsaBits = (typeof SUPPORTED_RSA_BITS)[number]
+
+/** Limbs a key of each width fills, low first. The rest of its slots stay zero. */
+export const KEY_LIMBS: Record<RsaBits, number> = { 1024: 9, 2048: KEY_LIMBS_2048 }
+
+/** The width the escrow verifies a key of `bits` at, or null for a key it cannot take. */
+export const rsaWidth = (bits: number): RsaBits | null =>
+  SUPPORTED_RSA_BITS.find((supported) => supported === bits) ?? null
 
 /** `dkim_seam`'s layout. Each `Sequence` is an `(index, length)` pair. */
 export const HEADER_LEN_AT = HEADER_FIELDS
@@ -56,7 +67,6 @@ const BODY_HASH_BASE64_LENGTH = 44
 /** noir-bignum v0.10.0's `BARRETT_REDUCTION_OVERFLOW_BITS`. A stale term is unsatisfiable, not wrong. */
 const BARRETT_OVERFLOW_BITS = 6n
 
-const MODULUS_BITS = 2048n
 const LIMB_BITS = 120n
 
 /** An `(index, length)` pair into the header. */
@@ -203,17 +213,19 @@ export function packHeader(header: string): bigint[] {
   return out
 }
 
-/** A big integer as the circuit's `[Field; 18]`: 120-bit limbs, little-endian. */
-export function toLimbs(value: bigint): bigint[] {
+/** A big integer as the circuit's `[Field; limbs]`: 120-bit limbs, little-endian. */
+export function toLimbs(value: bigint, limbs: number = KEY_LIMBS_2048): bigint[] {
   const mask = (1n << LIMB_BITS) - 1n
-  if (value >> (LIMB_BITS * BigInt(KEY_LIMBS_2048)) !== 0n) {
-    refuse(`value exceeds ${KEY_LIMBS_2048} limbs of ${LIMB_BITS} bits`)
+  if (value >> (LIMB_BITS * BigInt(limbs)) !== 0n) {
+    refuse(`value exceeds ${limbs} limbs of ${LIMB_BITS} bits`)
   }
-  return Array.from({ length: KEY_LIMBS_2048 }, (_, i) => (value >> (LIMB_BITS * BigInt(i))) & mask)
+  return Array.from({ length: limbs }, (_, i) => (value >> (LIMB_BITS * BigInt(i))) & mask)
 }
 
-export const barrettReduction = (modulus: bigint): bigint =>
-  (1n << (2n * MODULUS_BITS + BARRETT_OVERFLOW_BITS)) / modulus
+export const barrettReduction = (modulus: bigint, bits: RsaBits = 2048): bigint =>
+  (1n << (2n * BigInt(bits) + BARRETT_OVERFLOW_BITS)) / modulus
+
+const bitLength = (value: bigint): number => (value === 0n ? 0 : value.toString(2).length)
 
 const bytesToBigInt = (bytes: Uint8Array): bigint =>
   bytes.length === 0
@@ -224,9 +236,13 @@ const bytesToBigInt = (bytes: Uint8Array): bigint =>
  * The modulus of a DKIM key record's `p=`, which publishes it as SPKI DER.
  *
  * Through WebCrypto rather than a DER walk, so the extension, a service worker and Node all read
- * the key the same way and none of them carries a parser of its own.
+ * the key the same way and none of them carries a parser of its own. `widths` narrows the set for a
+ * circuit that takes fewer.
  */
-export async function modulusOf(spki: Uint8Array): Promise<bigint> {
+export async function modulusOf(
+  spki: Uint8Array,
+  widths: readonly RsaBits[] = SUPPORTED_RSA_BITS,
+): Promise<bigint> {
   const bytes =
     spki.byteOffset === 0 && spki.byteLength === spki.buffer.byteLength ? spki : spki.slice()
   let key: CryptoKey
@@ -244,8 +260,9 @@ export async function modulusOf(spki: Uint8Array): Promise<bigint> {
   const jwk = (await crypto.subtle.exportKey("jwk", key)) as { n?: string }
   if (jwk.n === undefined) refuse("the published key carries no RSA modulus")
   const modulus = bytesToBigInt(base64UrlBytes(jwk.n!))
-  if (modulus >> MODULUS_BITS !== 0n || modulus >> (MODULUS_BITS - 1n) === 0n) {
-    refuse("the escrow binds 2048-bit RSA keys only")
+  const bits = bitLength(modulus)
+  if (!widths.some((width) => width === bits)) {
+    refuse(`the sender's key is ${bits}-bit RSA; the escrow verifies ${widths.join("- and ")}-bit keys`)
   }
   return modulus
 }
@@ -265,13 +282,17 @@ function base64UrlBytes(value: string): Uint8Array {
 export async function dkimWitnessFields(preimage: SignedPreimage): Promise<string[]> {
   const pointers = dkimPointers(preimage.header)
   const modulus = await modulusOf(preimage.publicKey)
+  const bits = rsaWidth(bitLength(modulus))!
+  const limbs = KEY_LIMBS[bits]
 
   const flat = new Array<bigint>(DKIM_WITNESS_FIELDS).fill(0n)
   packHeader(preimage.header).forEach((value, i) => (flat[i] = value))
   flat[HEADER_LEN_AT] = BigInt(preimage.header.length)
-  toLimbs(bytesToBigInt(preimage.signature)).forEach((v, i) => (flat[SIGNATURE_AT + i] = v))
-  toLimbs(modulus).forEach((v, i) => (flat[MODULUS_AT + i] = v))
-  toLimbs(barrettReduction(modulus)).forEach((v, i) => (flat[REDC_AT + i] = v))
+  const limbsAt = (at: number, value: bigint) =>
+    toLimbs(value, limbs).forEach((v, i) => (flat[at + i] = v))
+  limbsAt(SIGNATURE_AT, bytesToBigInt(preimage.signature))
+  limbsAt(MODULUS_AT, modulus)
+  limbsAt(REDC_AT, barrettReduction(modulus, bits))
 
   const put = (at: number, seq: Sequence) => {
     flat[at] = BigInt(seq.index)
@@ -302,4 +323,16 @@ export function dkimKeyHash(
   redc: readonly bigint[],
 ): bigint {
   return poseidon2Hash([DKIM_KEY_SEPARATOR, payeeDomainHash(signingDomain), ...modulus, ...redc])
+}
+
+/** `dkimKeyHash` for a published modulus, over the limbs of its own width: what an operator admits. */
+export function dkimKeyHashOf(signingDomain: string, modulus: bigint): bigint {
+  const bits = rsaWidth(bitLength(modulus))
+  if (bits === null) refuse(`a ${bitLength(modulus)}-bit key has no registry entry`)
+  const limbs = KEY_LIMBS[bits!]
+  return dkimKeyHash(
+    signingDomain,
+    toLimbs(modulus, limbs),
+    toLimbs(barrettReduction(modulus, bits!), limbs),
+  )
 }

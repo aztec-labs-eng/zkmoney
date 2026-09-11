@@ -33,6 +33,7 @@ import { executeLeaves } from "./execute"
 import { readArtifact } from "./nodePort"
 import { foldClaims, toPublicInputs } from "../../src/prove/tree/claim"
 import { HALO_BACK } from "../../src/prove/tree/constants"
+import { dkimKeyHashOf, modulusOf, SUPPORTED_RSA_BITS, type RsaBits } from "../../src/prove/tree/dkim"
 import { planLeaves } from "../../src/prove/tree/plan"
 import { findSender, payeeDomainHash } from "../../src/prove/tree/sender"
 import { SHA256_IV } from "../../src/prove/tree/sha256"
@@ -70,16 +71,20 @@ const BODY = [
   "",
 ].join("\r\n")
 
-let keyPair: CryptoKeyPair
-let spki: Uint8Array
+const keys = new Map<RsaBits, { keyPair: CryptoKeyPair; spki: Uint8Array }>()
 
 beforeAll(async () => {
-  keyPair = (await crypto.subtle.generateKey(
-    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
-    true,
-    ["sign", "verify"],
-  )) as CryptoKeyPair
-  spki = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey))
+  for (const modulusLength of SUPPORTED_RSA_BITS) {
+    const keyPair = (await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    )) as CryptoKeyPair
+    keys.set(modulusLength, {
+      keyPair,
+      spki: new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey)),
+    })
+  }
 })
 
 interface Signed {
@@ -92,7 +97,7 @@ const NORDWIND: Signed = { from: "billing@nordwind.example", domain: "nordwind.e
 /** The same invoice, forwarded and re-signed by a domain it does not name. */
 const RELAYED: Signed = { from: "billing@relay.example", domain: "relay.example" }
 
-async function signedMessage({ from, domain }: Signed): Promise<Uint8Array> {
+async function signedMessage({ from, domain }: Signed, bits: RsaBits): Promise<Uint8Array> {
   const headers = [
     `From: Billing <${from}>`,
     "To: accounts@buyer.example",
@@ -114,7 +119,7 @@ async function signedMessage({ from, domain }: Signed): Promise<Uint8Array> {
   const signature = new Uint8Array(
     await crypto.subtle.sign(
       "RSASSA-PKCS1-v1_5",
-      keyPair.privateKey,
+      keys.get(bits)!.keyPair.privateKey,
       binaryToBytes(block + canonicalizeHeaderField(stripSignatureValue(unsigned), "relaxed")),
     ),
   )
@@ -123,10 +128,16 @@ async function signedMessage({ from, domain }: Signed): Promise<Uint8Array> {
   )
 }
 
-const keyFound = (): KeyLookup => async () => ({
+const keyFound = (bits: RsaBits): KeyLookup => async () => ({
   status: "found",
   records: [
-    { keyType: "rsa", publicKey: spki, hashAlgorithms: null, serviceTypes: null, testingMode: false },
+    {
+      keyType: "rsa",
+      publicKey: keys.get(bits)!.spki,
+      hashAlgorithms: null,
+      serviceTypes: null,
+      testingMode: false,
+    },
   ],
   dnssecValidated: true,
 })
@@ -135,13 +146,13 @@ const keyFound = (): KeyLookup => async () => ({
  * The escrow's verdict over one signed message, the leaves pointing at `@pointAt` where the body
  * prints it, as the prover does for the From domain.
  */
-async function decide(message: Signed, pointAt: string): Promise<bigint[]> {
+async function decide(message: Signed, pointAt: string, bits: RsaBits = 2048): Promise<bigint[]> {
   if (!existsSync(ARTIFACT)) {
     throw new Error("compile invoiceTree/finalize first — see this file's header")
   }
-  const verification = await verifyMessage(await signedMessage(message), {
+  const verification = await verifyMessage(await signedMessage(message, bits), {
     now: NOW * 1000,
-    lookupKey: keyFound(),
+    lookupKey: keyFound(bits),
   })
   expect(verification.outcome).toBe("verified-and-aligned")
 
@@ -162,13 +173,14 @@ async function decide(message: Signed, pointAt: string): Promise<bigint[]> {
   return (returnValue as string[]).map((f) => BigInt(f))
 }
 
-describe("the escrow's invoice decision", () => {
+describe.each(SUPPORTED_RSA_BITS)("the escrow's invoice decision, %i-bit key", (bits) => {
   it(
     "runs over the two witnesses built here",
     async () => {
       const [payee, amount, currency, reference, nullifier, signerKeyHash, ibanHash] = await decide(
         NORDWIND,
         NORDWIND.domain,
+        bits,
       )
 
       // The figure the invoice names as owed, read out of the signed bytes by the leaves and scored
@@ -178,7 +190,10 @@ describe("the escrow's invoice decision", () => {
       expect(ibanHash).not.toBe(0n)
       // The commitment's payee field: what the note must be locked to.
       expect(payee).toBe(payeeDomainHash("nordwind.example"))
-      expect(signerKeyHash).not.toBe(0n)
+      // The entry `set_dkim_key` admits for this key under its `d=`, at the key's own width.
+      expect(signerKeyHash).toBe(
+        dkimKeyHashOf(NORDWIND.domain, await modulusOf(keys.get(bits)!.spki)),
+      )
       expect(nullifier).not.toBe(0n)
       // `sweep::scan_reference` is a placeholder, so the escrow publishes no reference.
       expect(reference).toBe(0n)

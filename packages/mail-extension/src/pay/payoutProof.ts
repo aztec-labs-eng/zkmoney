@@ -100,7 +100,7 @@ export async function provePayout(
   if (intent.length > INTENT_ID_MAX_LEN)
     throw new Error(`intent id is ${intent.length} bytes, over the circuit`)
 
-  const modulus = await modulusOf(spki(witness.publicKeyPem))
+  const modulus = await modulusOf(spki(witness.publicKeyPem), [2048])
   const inputs = {
     webhook: {
       signed: { storage: padded(signed, SIGNED_MAX_LEN), len: signed.length },

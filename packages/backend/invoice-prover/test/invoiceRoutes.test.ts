@@ -6,29 +6,14 @@
  * asking twice reattaches; and a missing circuit is a 503 with nothing that looks like a result.
  */
 
-import { generateKeyPairSync } from "node:crypto"
 import { afterEach, describe, expect, it } from "vitest"
-
-import {
-  binaryToBytes,
-  canonicalizeBody,
-  parseKeyRecord,
-  split,
-  verifyMessage,
-  type KeyLookup,
-} from "@obsidion/mail-core"
 
 import createApp from "../app.js"
 import { corpusLookup, attached, printed, type QueuedInvoice } from "./harness/demo.js"
 import { fakePipeline } from "./harness/fakePipeline.js"
 import { testConfig } from "./harness/config.js"
+import { keyedInvoice } from "./harness/keyed.js"
 import { withServer } from "./harness/withServer.js"
-import { signMessage } from "../../../mail-extension/test/lib/dkim.ts"
-import {
-  fromOctets,
-  serializeMessage,
-  type Message,
-} from "../../../mail-extension/test/lib/message.ts"
 
 type Job = {
   id: string
@@ -159,8 +144,8 @@ describe("POST /prove/invoice", () => {
     expect(pipeline.seen).toHaveLength(0)
   })
 
-  it("refuses a signer whose key the circuit cannot take, before any job exists", async () => {
-    const short = await shortKeyInvoice()
+  it("proves for a signer with a 1024-bit key", async () => {
+    const short = await keyedInvoice(1024)
     const pipeline = fakePipeline()
     const { app } = createApp(testConfig(), {
       lookupKey: short.lookupKey,
@@ -168,10 +153,26 @@ describe("POST /prove/invoice", () => {
     })
     await withServer(app, async (base) => {
       const res = await post(base, short.request)
+      expect(res.status).toBe(202)
+      pipeline.release()
+      expect((await settled(base, ((await res.json()) as Job).id)).status).toBe("done")
+    })
+    expect(pipeline.seen).toHaveLength(1)
+  })
+
+  it("refuses a signer whose key the escrow cannot verify, before any job exists", async () => {
+    const odd = await keyedInvoice(1536)
+    const pipeline = fakePipeline()
+    const { app } = createApp(testConfig(), {
+      lookupKey: odd.lookupKey,
+      invoicePipeline: pipeline,
+    })
+    await withServer(app, async (base) => {
+      const res = await post(base, odd.request)
       expect(res.status).toBe(422)
       const body = (await res.json()) as { reason: string; error: string }
       expect(body.reason).toBe("key_unsupported")
-      expect(body.error).toMatch(/1024-bit RSA/)
+      expect(body.error).toMatch(/1536-bit RSA/)
       expect(pipeline.seen).toHaveLength(0)
     })
   })
@@ -257,53 +258,3 @@ describe("POST /prove/invoice", () => {
     })
   })
 })
-
-/** A verified message under a 1024-bit key, which real mail domains still publish. */
-async function shortKeyInvoice(): Promise<{
-  request: { body: string; headers: string; bodyHash: string | null }
-  lookupKey: KeyLookup
-}> {
-  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 1024 })
-  const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64")
-  const record = parseKeyRecord(`v=DKIM1; k=rsa; p=${spki}`)
-  if (!("record" in record)) throw new Error(record.reason)
-  const lookupKey: KeyLookup = async () => ({
-    status: "found",
-    records: [record.record],
-    dnssecValidated: false,
-  })
-  const message: Message = {
-    headers: [
-      ["From", "Billing <billing@nordwind.example>"],
-      ["To", "Accounts <ap@payer.example>"],
-      ["Subject", "Invoice NW-0001"],
-      ["Date", "Wed, 09 Sep 2026 09:00:00 +0000"],
-    ].map(([name, value]) => ({ name: name!, raw: `${name}: ${value}` })),
-    body: "Invoice NW-0001\r\nTotal due: EUR 120.00\r\n",
-  }
-  const field = signMessage(message, {
-    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-    domain: "nordwind.example",
-    selector: "s1",
-    headers: ["from", "to", "subject", "date"],
-  })
-  const raw = fromOctets(
-    serializeMessage({
-      headers: [{ name: "DKIM-Signature", raw: field }, ...message.headers],
-      body: message.body,
-    }),
-  )
-  const verification = await verifyMessage(raw, { lookupKey })
-  if (!verification.signedBody) throw new Error(`does not verify: ${verification.reason}`)
-  const winner = verification.signatures.find((s) => s.outcome === verification.outcome)
-  return {
-    request: {
-      body: Buffer.from(
-        binaryToBytes(canonicalizeBody(verification.signedBody, "relaxed")),
-      ).toString("base64"),
-      headers: split(raw)?.headers ?? "",
-      bodyHash: winner?.tags?.bodyHash ?? null,
-    },
-    lookupKey,
-  }
-}

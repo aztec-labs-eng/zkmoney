@@ -19,8 +19,11 @@
 
 mod tests;
 mod vectors;
+pub mod key;
 
+use key::SignerKey;
 use poseidon::poseidon2::Poseidon2;
+use sha256::sha256_var;
 use zkemail::{
     dkim::RSAPubkey,
     headers::{body_hash::get_body_hash, constrain_header_field},
@@ -74,10 +77,10 @@ global DIGIT_NINE: u8 = 0x39;
 /// order and consumed bottom-up, plus the DKIM-Signature field itself with its `b=` value emptied.
 /// Building that string is the caller's job; the circuit re-hashes what it is given, so every
 /// other field here indexes into it.
-pub struct DkimWitness {
+pub struct DkimWitnessOf<Key, let KEY_LIMBS: u32> {
     pub header: BoundedVec<u8, HEADER_MAX_LEN>,
-    pub signature: [Field; KEY_LIMBS_2048],
-    pub pubkey: RSAPubkey<KEY_LIMBS_2048>,
+    pub signature: [Field; KEY_LIMBS],
+    pub pubkey: Key,
     /// The DKIM-Signature field inside `header`.
     pub dkim_field: Sequence,
     /// The From field inside `header`.
@@ -91,6 +94,8 @@ pub struct DkimWitness {
     /// The `x=` expiry as seconds, or zero when the signature carries no `x=` tag.
     pub expiry: u64,
 }
+
+pub type DkimWitness = DkimWitnessOf<RSAPubkey<KEY_LIMBS_2048>, KEY_LIMBS_2048>;
 
 pub struct VerifiedDkim {
     /// The `bh=` value, decoded. What `body` must reproduce.
@@ -108,13 +113,19 @@ pub struct VerifiedDkim {
 /// Step 5 is the one the library does not give you. Without it an aligned-looking pass is the
 /// signing platform's word, not the payee's: an ESP that signs for one customer would verify for
 /// another.
-pub fn verify_dkim(witness: DkimWitness, now: u64) -> VerifiedDkim {
+pub fn verify_dkim<Key, let KEY_LIMBS: u32>(
+    witness: DkimWitnessOf<Key, KEY_LIMBS>,
+    now: u64,
+) -> VerifiedDkim
+where
+    Key: SignerKey<KEY_LIMBS>,
+{
     let header = witness.header;
     let dkim_field = witness.dkim_field;
 
-    // 1. RSA-2048 over the preimage, which pins every byte the rest of this function reads.
-    let _ = witness.pubkey.verify_dkim_signature(header, witness.signature);
-    witness.pubkey.validate_in_range();
+    // 1. RSA over the preimage, which pins every byte the rest of this function reads.
+    let header_hash = sha256_var(header.storage(), header.len() as u64);
+    let signer = witness.pubkey.verify_signer(header_hash, witness.signature);
 
     // 2. The `bh=` value. RFC 6376 appends the signature's own field after every other, so pinning
     // the field to the end of the preimage rules out a second DKIM-Signature that `h=` names.
@@ -149,8 +160,8 @@ pub fn verify_dkim(witness: DkimWitness, now: u64) -> VerifiedDkim {
     VerifiedDkim {
         body_hash,
         payee_domain_hash: payee_field(payee),
-        signer_key_hash: dkim_key_hash(signing, witness.pubkey),
-        nullifier: Poseidon2::hash(witness.signature, KEY_LIMBS_2048),
+        signer_key_hash: witness.pubkey.key_hash(signing),
+        nullifier: signer.nullifier,
     }
 }
 
