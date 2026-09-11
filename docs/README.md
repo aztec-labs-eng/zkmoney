@@ -65,6 +65,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
+| `ops` | [`cloud-console.md`](cloud-console.md) | Staff report console, private reader setup, retention, cutover, recovery and rollout evidence. |
 | `ops` | [`deploy-runbook.md`](deploy-runbook.md) | Mainnet operator procedure for deploying the L2 Obsidion contracts, funding, validating, and handing off registry state (the L1 `OxideAccountFactory` is oxide's, read from their manifest — not a deploy step). |
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime and build configuration, dry-run limits, sequencing, smoke tests, and rollback expectations. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |

@@ -23,6 +23,7 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/inde
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
+import { startErrorReportRetentionJob } from "./src/maintenance/errorReports.js"
 import { createPosthogForwarder } from "./src/posthog/forwarder.js"
 import {
   resolvePosthogPaylinkPepper,
@@ -52,6 +53,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 
   const pool = createPool()
+  const stopErrorReportRetention = startErrorReportRetentionJob(pool)
 
   // PostHog dual-write (off without a key for this metrics environment): /events forwards inline
   // post-insert; the paylink funnel ships only as the delayed degraded copy, and only when the
@@ -96,6 +98,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
       // BEFORE the final flush — the cursor may already sit past those rows.
       await stopPaylinkForward?.()
       await posthog?.stop()
+      await stopErrorReportRetention()
       await pool.end()
     },
   }
