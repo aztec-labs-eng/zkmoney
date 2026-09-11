@@ -284,7 +284,7 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     const request = ceremony.assertRequests.at(-1)!
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
-    expect(request.hints).toBeUndefined()
+    expect(request.hints).toEqual(["hybrid", "security-key"])
   })
 
   it("laptop: a locally answered assertion is refused and nothing moves", async () => {
