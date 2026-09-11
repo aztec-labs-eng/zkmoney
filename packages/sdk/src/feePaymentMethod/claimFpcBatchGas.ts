@@ -77,7 +77,7 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   // Refund reuses the claim budget (same escrow-note spend + payout, at most two timestamp
   // checks and no registry view).
   refund: "mPaylinkClaim",
-  // The direct flavor's bearer exit; the email flavor's shares the name and is not budgeted yet.
+  // The email flavor is selected from the proof-bearing arguments below.
   claim_to_l1: "mPaylinkClaimToL1",
 }
 
@@ -127,10 +127,7 @@ const budgets = () => (cached ??= deriveClaimFpcGasBudgets())
 export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
   if (ZERO_MARGINAL_FUNCTIONS.has(call.name)) return { daGas: 0, l2Gas: 0 }
   if (call.name === "claim_to_l1" && carriesZkJwt(call)) {
-    throw new Error(
-      "ClaimFPC has no per-call gas budget for the email flavor's claim_to_l1: its exit is not a " +
-        "sponsored shape yet",
-    )
+    return budgets().mPaylinkEmailClaimToL1
   }
   const key = isEmailClaim(call) ? "mPaylinkEmailClaim" : MARGINAL_BY_FUNCTION[call.name]
   if (!key) {

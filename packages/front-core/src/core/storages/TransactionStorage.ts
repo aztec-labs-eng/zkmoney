@@ -108,6 +108,12 @@ function projectTransaction(tx: Transaction): Transaction {
   return withKind
 }
 
+/** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
+export const SEND_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
+
+export const INTERRUPTED_SEND_ERROR =
+  "This payment was interrupted before it was sent. The amount is still in your balance."
+
 export class TransactionStorage {
   private static instance: TransactionStorage | null = null
   private storage: IStorageAdapter
@@ -337,6 +343,32 @@ export class TransactionStorage {
       },
       (changed) => changed,
     )
+  }
+
+  /**
+   * Fail pre-submit rows older than `maxAgeMs`: a `pending` row with no hash exists only while the
+   * tab that created it is proving, so one that old was interrupted before anything was sent.
+   * Returns the rows failed.
+   */
+  public async failInterruptedSends(
+    now: number = Date.now(),
+    maxAgeMs: number = SEND_SUBMIT_TIMEOUT_MS,
+  ): Promise<Transaction[]> {
+    const failed: Transaction[] = []
+    for (const row of await this.getTransactions()) {
+      if (row.status !== TRANSACTION_STATUS.PENDING || row.txHash || !row.queueId) continue
+      if (now - row.timestamp < maxAgeMs) continue
+      await this.updateTransaction(
+        (tx) => tx.queueId === row.queueId && !tx.txHash,
+        (tx) => {
+          tx.status = TRANSACTION_STATUS.FAILED as TransactionStatus
+          tx.detailedStatus = QueueStatus.FAILED
+          tx.error = INTERRUPTED_SEND_ERROR
+        },
+      )
+      failed.push(row)
+    }
+    return failed
   }
 
   /**

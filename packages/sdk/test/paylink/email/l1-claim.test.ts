@@ -42,9 +42,8 @@ import {
 import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import {
   escrowBalance,
+  escrowInstance,
   readPublishedL1Claim,
-  reconstructEscrowForClaim,
-  submitEscrowOuterCall,
   waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
@@ -161,7 +160,8 @@ describe("PaylinkEmail: claim_to_l1", () => {
       sandbox.teeSigner,
     )
 
-    const receiverSetup = await setupAdditionalPXE(node)
+    // Enforce recursive zkJWT verification, including the destination-binding negative case.
+    const receiverSetup = await setupAdditionalPXE(node, undefined, { proverEnabled: true })
     recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(
@@ -222,40 +222,22 @@ describe("PaylinkEmail: claim_to_l1", () => {
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
-    const {
-      escrow,
-      instance,
-      resolveSpendMetadata: resolveEscrowSpend,
-    } = await reconstructEscrowForClaim(
+    const instance = await escrowInstance(
       receiverPaylinkService,
       DEFAULT_CONTRACTS.paylinkEmail,
       params,
     )
-    const [, emailHash, preEmailHash, audHash, iat, jwkId, hIss] = proof.public_inputs.map((hex) =>
-      Fr.fromHexString(hex),
-    )
-    const txHash = await submitEscrowOuterCall({
-      sandbox,
-      claimerWallet: receiverWallet,
-      claimerTokenService: receiverTokenService,
-      claimer: recipientAccount.getAddress(),
-      instance,
-      interaction: escrow.methods.claim_to_l1!(
-        vkBase64ToFields(proof.vk_base64),
-        proof.proof.map((hex) => Fr.fromHexString(hex)),
-        emailHash,
-        preEmailHash,
-        audHash,
-        iat,
-        jwkId,
-        hIss,
-        l1Recipient,
-        tips.processorTip,
-        tips.proverTip,
-      ),
-      resolveSpendMetadata: resolveEscrowSpend,
+    const result = await receiverPaylinkService.claimPaylinkToL1(params, {
+      l1Recipient,
+      ...tips,
+      zkProof: {
+        vkey: vkBase64ToFields(proof.vk_base64),
+        proof: proof.proof,
+        public_inputs: proof.public_inputs,
+      },
     })
-    return { txHash, instance }
+    const { txHash } = await result.txPromise
+    return { txHash: TxHash.fromString(txHash), instance }
   }
 
   async function isClaimed(params: PaylinkParams) {
@@ -291,10 +273,20 @@ describe("PaylinkEmail: claim_to_l1", () => {
     await expect(claimToL1(params, fixture, L1_RECIPIENT)).rejects.toThrow()
   }, 600_000)
 
-  // Not covered here: a proof bound to address X submitted with `l1_recipient = Y`. The test wallet
-  // runs with `proverEnabled: false`, so `verify_proof_with_type` is never enforced in this harness
-  // (the same gap exists for `claim`'s recipient binding). The happy path above pins the wiring:
-  // the fixture's caller slot is the L1 recipient field the contract passes to the verifier.
+  it("rejects a genuine proof for A when the contract is asked to burn to B", async () => {
+    const params = await createEmailPaylink()
+    // Deliberately bypass the SDK guard: the real recursive verifier must enforce this.
+    await expect(
+      claimToL1(
+        params,
+        fixture,
+        EthAddress.fromString("0x3333333333333333333333333333333333333333"),
+      ),
+    ).rejects.toThrow()
+    expect(await isClaimed(params)).toBe(false)
+    await claimToL1(params, fixture, L1_RECIPIENT)
+    expect(await isClaimed(params)).toBe(true)
+  }, 900_000)
 
   it("rejects a proof for an email other than the committed one", async () => {
     const params = await createEmailPaylink("someone-else@obsidion.xyz")
@@ -302,10 +294,12 @@ describe("PaylinkEmail: claim_to_l1", () => {
     expect(await isClaimed(params)).toBe(false)
   }, 300_000)
 
-  it("rejects a zero L1 recipient without consuming the note", async () => {
+  // The SDK refuses a recipient the proof is not bound to before anything is built; the contract's
+  // own zero-recipient assert is exercised by the direct suite.
+  it("rejects a recipient other than the proof's without consuming the note", async () => {
     const params = await createEmailPaylink()
     await expect(claimToL1(params, fixture, EthAddress.ZERO)).rejects.toThrow(
-      /l1 recipient required/,
+      /not the L1 recipient/,
     )
     expect(await isClaimed(params)).toBe(false)
   }, 300_000)

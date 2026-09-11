@@ -1,5 +1,6 @@
 /**
- * PaylinkDirect.claim_to_l1: bearer claim straight to an Ethereum address.
+ * PaylinkDirect.claim_to_l1 through `PaylinkService.claimPaylinkToL1`: bearer claim straight to an
+ * Ethereum address.
  *
  * Proves the burn publishes one enclave-signed withdrawal for the escrow amount, consumes the
  * escrow nullifier, and that a rejected claim leaves the creator's refund path open.
@@ -30,9 +31,8 @@ import {
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import {
   escrowBalance,
+  escrowInstance,
   readPublishedL1Claim,
-  reconstructEscrowForClaim,
-  submitEscrowOuterCall,
   waitForBalance,
   ZERO_TIPS,
   type L1ClaimTips,
@@ -153,25 +153,17 @@ describe("PaylinkDirect: claim_to_l1", () => {
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
-    const {
-      escrow,
-      instance,
-      resolveSpendMetadata: resolveEscrowSpend,
-    } = await reconstructEscrowForClaim(
+    const instance = await escrowInstance(
       receiverPaylinkService,
       DEFAULT_CONTRACTS.paylinkDirect,
       params,
     )
-    const txHash = await submitEscrowOuterCall({
-      sandbox,
-      claimerWallet: receiverWallet,
-      claimerTokenService: receiverTokenService,
-      claimer: recipientAccount.getAddress(),
-      instance,
-      interaction: escrow.methods.claim_to_l1!(l1Recipient, tips.processorTip, tips.proverTip),
-      resolveSpendMetadata: resolveEscrowSpend,
+    const result = await receiverPaylinkService.claimPaylinkToL1(params, {
+      l1Recipient,
+      ...tips,
     })
-    return { txHash, instance }
+    const { txHash } = await result.txPromise
+    return { txHash: TxHash.fromString(txHash), instance }
   }
 
   async function isClaimed(params: PaylinkParams) {

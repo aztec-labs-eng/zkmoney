@@ -5,7 +5,7 @@ import { TransactionStorage, type PaylinkTransaction } from "@obsidion/front-cor
 import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { TOKEN_INFO, field } from "./data"
-import { parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments } from "../../../src/dev/demoFixtures"
 import { fixtureState, operation, pause } from "./control"
 export * from "../../../src/features/paylink/sponsoredPaylink"
@@ -93,9 +93,10 @@ export const claimSponsoredLink: typeof actual.claimSponsoredLink = async (...ar
   const link = actual.decodeLink(fragment)
   if (link.flavor === "email" && !zkProof) throw new Error("This link is locked to an email — sign in first to prove ownership")
   const { store, id, txHash } = await fixtureIdentity("paylink-claim", params.txHash)
+  // Capture has no PXE note; this fragment is ours, so its amount is the escrow.
   await store.addPreSubmitPaylinkTransaction(id, id, {
     action: PaylinkActionEnum.CLAIM, kind: "paylink-claim", flavor: link.flavor,
-    token: { ...TOKEN_INFO, amount: Number(link.amount), price: 1, logo: "" },
+    token: { ...TOKEN_INFO, amount: Number(formatUnits(params.amount, TOKEN_INFO.decimals)), price: 1, logo: "" },
     obsidionAccountAddress: deps.account.getAddress().toString(), tokenAddress: TOKEN_INFO.address,
   })
   try {
@@ -121,5 +122,11 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
   if (!fixtureState()) return actual.viewLink(...args)
   if (fixtureState() === "loading") await new Promise<void>(() => {})
   await pause()
-  return { ...actual.decodeLink(args[1]), status: fixtureState() === "claimed" ? "claimed" : "unclaimed", memo: "Dinner and groceries for the weekend, including the train tickets home." }
+  const fragment = args[1]
+  return {
+    ...actual.decodeLink(fragment),
+    amount: formatUnits(decodePaylinkInline(fragment).amount, TOKEN_INFO.decimals),
+    status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
+    memo: "Dinner and groceries for the weekend, including the train tickets home.",
+  }
 }

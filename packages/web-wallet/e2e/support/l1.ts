@@ -13,7 +13,7 @@ import type { Page } from "@playwright/test"
 import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
-const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
+export const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
 const MINT_KEY =
   process.env.E2E_MINT_KEY ?? "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
@@ -22,14 +22,15 @@ const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../b
 /** anvil #9 — never a deployer or relayer key, so a withdrawal to it is unambiguous. */
 export const L1_RECIPIENT = "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
 
-interface ManifestDeployment {
+export interface ManifestDeployment {
   portal: string
   token: string
   registrationController?: string
+  swapEscrowFactory?: string
 }
 
 /** The pinned sandbox deployment: `OXIDE_PORTAL` when set, else the newest entry the launcher wrote. */
-async function pinnedDeployment(): Promise<ManifestDeployment> {
+export async function pinnedDeployment(): Promise<ManifestDeployment> {
   const { deployments } = (await (await fetch(MANIFEST_URL)).json()) as {
     deployments: ManifestDeployment[]
   }

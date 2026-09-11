@@ -33,8 +33,9 @@ import {
   useAztecContext,
   useContractServiceContext,
 } from "@obsidion/front-core"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { WebWalletConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { claimSponsorContext } from "./accountSetup"
 import { buildOxideAccountBinding, type OnboardingKeys } from "./oxideOnboarding"
 import { RAIL_REGISTERED } from "./rails"
@@ -43,6 +44,12 @@ export interface RegistrationRailDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
   config: WebWalletConfig
+  /**
+   * Reads the deployment generation this gate evaluates against. A ClaimFPC pins its registry,
+   * account factory and NamePortal in its on-chain Config, so a gate read against any other
+   * generation can never satisfy it.
+   */
+  readTuple: () => Promise<OxideEnvTuple>
   /** The ClaimFPC the message has to name as its recipient. */
   fpcAddress: AztecAddress
 }
@@ -73,10 +80,7 @@ export async function registrationGateWitness(
   deps: RegistrationRailDeps,
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
 ): Promise<RegistrationGate> {
-  const [tuple, info] = await Promise.all([
-    getOxideTuple(deps.config),
-    deps.wallet.node.getNodeInfo(),
-  ])
+  const [tuple, info] = await Promise.all([deps.readTuple(), deps.wallet.node.getNodeInfo()])
   const publicClient = l1PublicClient(deps.config)
   const l1 = createOxideL1Reader(publicClient)
 
@@ -134,15 +138,16 @@ export async function sponsoredRailPending(
 const RECHECK_INTERVAL_MS = 12_000
 
 /**
- * {@link sponsoredRailPending} for the route gate: false until the reads answer, then re-asked
- * while pending so the held screen opens on its own. A message the rollup has yet to import is
- * waited on through the node rather than re-scanned from L1.
+ * {@link sponsoredRailPending} for the route gate: `undefined` until the wallet services exist and
+ * the reads answer (a registered account is not pending in that window, only unknown), then
+ * re-asked while pending so the held screen opens on its own. A message the rollup has yet to
+ * import is waited on through the node rather than re-scanned from L1.
  */
-export function useSponsoredRailPending(): boolean {
+export function useSponsoredRailPending(): boolean | undefined {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState<boolean>()
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !contractService) return
     let timer: ReturnType<typeof setTimeout> | undefined

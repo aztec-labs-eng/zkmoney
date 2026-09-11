@@ -24,15 +24,27 @@ interface GoogleRelayResult {
   idToken?: string
   state?: string
   error?: string
+  createdAt?: number
 }
 
-const clearRelay = () => {
-  localStorage.removeItem(RESULT_KEY)
-  localStorage.removeItem(ALIVE_KEY)
+// A callback can arrive after its opener was closed. Reap expired relay entries without
+// touching another live attempt's token or heartbeat.
+function clearExpiredRelays() {
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(`${RESULT_KEY}:`)) continue
+    const state = key.slice(RESULT_KEY.length + 1)
+    const result = readResult(state)
+    if (!result?.createdAt || Date.now() - result.createdAt > SIGNIN_TIMEOUT_MS) clearRelay(state)
+  }
 }
 
-const readResult = (): GoogleRelayResult | undefined => {
-  const raw = localStorage.getItem(RESULT_KEY)
+const clearRelay = (state: string) => {
+  localStorage.removeItem(`${RESULT_KEY}:${state}`)
+  localStorage.removeItem(`${ALIVE_KEY}:${state}`)
+}
+
+const readResult = (state: string): GoogleRelayResult | undefined => {
+  const raw = localStorage.getItem(`${RESULT_KEY}:${state}`)
   if (!raw) return undefined
   try {
     return JSON.parse(raw) as GoogleRelayResult
@@ -41,8 +53,8 @@ const readResult = (): GoogleRelayResult | undefined => {
   }
 }
 
-const msSinceAlive = (): number | undefined => {
-  const raw = localStorage.getItem(ALIVE_KEY)
+const msSinceAlive = (state: string): number | undefined => {
+  const raw = localStorage.getItem(`${ALIVE_KEY}:${state}`)
   if (!raw) return undefined
   const at = Number(raw)
   return Number.isFinite(at) ? Date.now() - at : undefined
@@ -56,15 +68,21 @@ export function GoogleCallbackScreen() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ""))
     const idToken = params.get("id_token") ?? undefined
+    const state = params.get("state")
+    if (!state) {
+      setMessage("Sign-in state is missing — close this window and try again.")
+      return
+    }
     localStorage.setItem(
-      RESULT_KEY,
+      `${RESULT_KEY}:${state}`,
       JSON.stringify({
         idToken,
         state: params.get("state") ?? undefined,
         error: params.get("error") ?? (idToken ? undefined : "no id_token returned"),
+        createdAt: Date.now(),
       } satisfies GoogleRelayResult),
     )
-    const beat = () => localStorage.setItem(ALIVE_KEY, String(Date.now()))
+    const beat = () => localStorage.setItem(`${ALIVE_KEY}:${state}`, String(Date.now()))
     beat()
     const timer = setInterval(beat, BEAT_INTERVAL_MS)
     window.close()
@@ -88,7 +106,10 @@ export async function signInWithGoogleIdToken(
   nonce: string,
   clientId: string,
   loginHint?: string,
+  signal?: AbortSignal,
 ): Promise<string> {
+  if (signal?.aborted) throw new Error("Google sign-in was cancelled")
+  clearExpiredRelays()
   const state = crypto.randomUUID()
   const params = new URLSearchParams({
     client_id: clientId,
@@ -102,24 +123,30 @@ export async function signInWithGoogleIdToken(
   // Pre-select the locked email in Google's account chooser. A hint only — the commitment check
   // still gates whatever account comes back.
   if (loginHint) params.set("login_hint", loginHint)
-  clearRelay()
+  clearRelay(state)
   const popup = window.open(
     `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
-    "google-signin",
+    `google-signin-${state}`,
     "width=520,height=640",
   )
   if (!popup) throw new Error("the Google sign-in popup was blocked — allow popups and try again")
 
   return new Promise<string>((resolve, reject) => {
+    let settled = false
     const settle = (fn: () => void) => {
+      if (settled) return
+      settled = true
       window.removeEventListener("storage", onStorage)
+      signal?.removeEventListener("abort", abort)
       clearInterval(poll)
       clearTimeout(timeout)
-      clearRelay()
+      clearRelay(state)
+      popup.close()
       fn()
     }
+    const abort = () => settle(() => reject(new Error("Google sign-in was cancelled")))
     const consume = () => {
-      const result = readResult()
+      const result = readResult(state)
       if (!result) return
       if (result.error) {
         return settle(() => reject(new Error(`Google sign-in failed: ${result.error}`)))
@@ -130,11 +157,11 @@ export async function signInWithGoogleIdToken(
       settle(() => resolve(result.idToken!))
     }
     const onStorage = (event: StorageEvent) => {
-      if (event.key === RESULT_KEY) consume()
+      if (event.key === `${RESULT_KEY}:${state}`) consume()
     }
     const poll = setInterval(() => {
       consume()
-      const since = msSinceAlive()
+      const since = msSinceAlive(state)
       if (since !== undefined && since > ALIVE_TIMEOUT_MS) {
         settle(() => reject(new Error("Google sign-in was cancelled")))
       }
@@ -144,5 +171,7 @@ export async function signInWithGoogleIdToken(
       SIGNIN_TIMEOUT_MS,
     )
     window.addEventListener("storage", onStorage)
+    signal?.addEventListener("abort", abort, { once: true })
+    if (signal?.aborted) abort()
   })
 }

@@ -178,6 +178,7 @@ jobs:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           VITE_ZKMONEY_API_URL: /svc/usage
+          VITE_METRICS_ENVIRONMENT: staging
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           VITE_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
@@ -187,16 +188,16 @@ jobs:
 
       - name: Assert baked config reached the bundle
         env:
-          V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
-          V_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
-          V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
+          WEB_WALLET_L1_RPC_URL:
+            ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          WEB_WALLET_PREDICATE_VERIFICATION_HASH:
+            ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           V_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
+          .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
           cd packages/web-wallet
-          check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
-          check "$V_NODE" "node URL"
-          check "$V_L1" "L1 RPC URL"
-          check "$V_PREDICATE_HASH" "Predicate verification hash"
+          check() { grep -rqF -- "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
           check "$V_GOOGLE_CLIENT_ID" "Google client ID"
           if [ "$PREVIEW_MODE" = "full" ]; then
             check "$VITE_CAMPAIGN_URL" "paired campaign origin"

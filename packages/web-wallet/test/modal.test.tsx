@@ -9,7 +9,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { Modal } = await import("../src/ui/Modal")
+const { Modal, ModalSuspension } = await import("../src/ui/Modal")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -200,6 +200,54 @@ describe("Modal", () => {
     await render(<div />)
     expect(document.activeElement).toBe(destination)
     destination.remove()
+  })
+
+  it("suspends without dismissing or losing state, and restores the focused control", async () => {
+    const onClose = vi.fn()
+    vi.mocked(HTMLDialogElement.prototype.close).mockImplementation(function (this: HTMLDialogElement) {
+      if (!this.open) return
+      this.open = false
+      queueMicrotask(() => this.dispatchEvent(new Event("close")))
+    })
+    const form = (suspended: boolean) => <ModalSuspension suspended={suspended}>
+      <Modal title="Deposit" onClose={onClose}><input defaultValue="25" /><button>Connect</button></Modal>
+    </ModalSuspension>
+    await render(form(false))
+    const frame = dialog() as HTMLDialogElement
+    const input = container.querySelector("input")!
+    const connect = container.querySelector(".ww-modal > button") as HTMLButtonElement
+    input.value = "123"
+    connect.focus()
+    await render(form(true))
+    expect(frame.open).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+    await render(form(true))
+    expect(frame.open).toBe(false)
+    await render(form(false))
+    expect(frame.open).toBe(true)
+    expect(input.value).toBe("123")
+    expect(document.activeElement).toBe(connect)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("keeps newly mounted sheets closed during suspension and never restores removed sheets", async () => {
+    const form = (suspended: boolean, title?: string) => <ModalSuspension suspended={suspended}>
+      {title && <Modal key={title} title={title}><button>{title}</button></Modal>}
+    </ModalSuspension>
+    await render(form(true, "First"))
+    const first = dialog() as HTMLDialogElement
+    expect(first.open).toBe(false)
+    await render(form(true, "Replacement"))
+    const replacement = dialog() as HTMLDialogElement
+    expect(replacement.open).toBe(false)
+    await render(form(false, "Replacement"))
+    expect(first.isConnected).toBe(false)
+    expect(first.open).toBe(false)
+    expect(replacement.open).toBe(true)
+    await render(form(true, "Replacement"))
+    await render(form(false))
+    expect(replacement.open).toBe(false)
+    expect(container.querySelector("dialog")).toBeNull()
   })
 
 })

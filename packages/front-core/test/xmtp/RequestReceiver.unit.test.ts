@@ -122,7 +122,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: requestContent,
-        senderXmtpAddress: "0xmallory",
+        senderXmtpAddresses: ["0xmallory"],
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.added).toHaveLength(0)
@@ -133,7 +133,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({}))
       const result = await receiver.process({
         content: requestContent,
-        senderXmtpAddress: "0xmallory",
+        senderXmtpAddresses: ["0xmallory"],
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.added).toHaveLength(0)
@@ -142,7 +142,7 @@ describe("RequestReceiver", () => {
     it("skips a request when the DM peer is unresolvable", async () => {
       const store = new FakeStore()
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
-      const result = await receiver.process({ content: requestContent, senderXmtpAddress: null })
+      const result = await receiver.process({ content: requestContent, senderXmtpAddresses: [] })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.added).toHaveLength(0)
     })
@@ -152,7 +152,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xAlice" }))
       const result = await receiver.process({
         content: requestContent,
-        senderXmtpAddress: "0xALICE",
+        senderXmtpAddresses: ["0xALICE"],
       })
       expect(result).toEqual({ status: "accepted", kind: "request" })
       expect(store.added).toHaveLength(1)
@@ -168,7 +168,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, binding)
       const result = await receiver.process({
         content: requestContent,
-        senderXmtpAddress: "0xalice",
+        senderXmtpAddresses: ["0xalice"],
       })
       expect(result).toEqual({ status: "deferred", reason: "binding-resolver-unavailable" })
       expect(store.added).toHaveLength(0)
@@ -180,7 +180,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: { kind: "request-declined", requestId: "req-1", networkId: "aztec-sandbox" },
-        senderXmtpAddress: "0xmallory",
+        senderXmtpAddresses: ["0xmallory"],
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.applies).toHaveLength(0)
@@ -198,7 +198,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, binding)
       const result = await receiver.process({
         content: { kind: "request-declined", requestId: "unknown", networkId: "aztec-sandbox" },
-        senderXmtpAddress: "0xalice",
+        senderXmtpAddresses: ["0xalice"],
       })
       expect(result).toEqual({ status: "ignored", reason: "no-matching-request" })
       expect(resolved).toBe(0)

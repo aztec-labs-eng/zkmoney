@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { ActivityListRow, GradientInitialAvatar, avatarColors } from "@obsidion/web-ds"
+import {
+  ActivityListRow,
+  GradientInitialAvatar,
+  avatarColors,
+  type StatusLabel,
+} from "@obsidion/web-ds"
 import {
   ActivityFeed,
   SIPADepositStore,
@@ -19,6 +24,7 @@ import {
   useCachedRecords,
   useContactsDirectory,
   withoutPaidLinkReceives,
+  WITHDRAWAL_TERMINAL_PHASES,
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
@@ -52,6 +58,8 @@ import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
+import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
+import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -71,11 +79,14 @@ import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
 /** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
-export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
+export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], StatusLabel | undefined> = {
   submitting: "Pending",
   l2_mined: "Mined",
   awaiting_proven: "Proving",
   finalizing_l1: "Finalizing",
+  swapping: "Swapping",
+  recoverable: "Needs recovery",
+  recovered: "Recovered",
   done: undefined,
   failed: "Failed",
 }
@@ -126,30 +137,43 @@ function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof deposi
   return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
 }
 
+/**
+ * The exit a swap withdrawal's row offers, or null where it offers none. A stuck escrow may still be
+ * run by a relayer, so it stays pending and only says so in the subline; one whose route cannot
+ * fill is a state of its own. Both open the same sheet, swap first or recovery alone.
+ */
+export function withdrawalExitOffer(
+  record: WithdrawalRecord,
+  now: number = Date.now(),
+): { reason: SwapExitReason; title: string } | null {
+  const reason = swapExitReasonFor(record, now)
+  if (!reason) return null
+  return { reason, title: reason === "stuck" ? "Run swap manually" : "Recover" }
+}
+
 function WithdrawalRow({
   record,
   onCheckAgain,
   onOpen,
   onFinalize,
+  onSwapExit,
 }: {
   record: WithdrawalRecord
   onCheckAgain: (l2TxHash: string) => void
   onOpen: () => void
   onFinalize: () => void
+  onSwapExit: () => void
 }) {
-  const delayed = isWithdrawalDelayed(record)
+  const offer = withdrawalExitOffer(record)
+  const delayed = isWithdrawalDelayed(record) || offer?.reason === "stuck"
   const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
-  // The row and the detail sheet read one map. A delayed row substitutes "Pending" only because the
-  // design system styles no badge for "Finalizing" and draws an unstyled label as nothing at all —
-  // the sheet, which styles the badge itself, keeps the phase's own word.
-  const statusLabel = delayed ? "Pending" : WITHDRAWAL_PHASE_LABEL[record.phase]
   return (
     <ActivityListRow
       counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
       counterpartyBadge={record.source === "paylink" ? "Paylink → Ethereum" : "Withdrawal"}
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
-      statusLabel={statusLabel}
+      statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}
       avatarIcon="wallet"
       onClick={onOpen}
       ariaLabel="Open withdrawal details"
@@ -163,6 +187,9 @@ function WithdrawalRow({
                 onClick: onFinalize,
               },
             ]
+          : []),
+        ...(offer
+          ? [{ title: offer.title, actionStyle: "gradient" as const, onClick: onSwapExit }]
           : []),
       ]}
     />
@@ -238,6 +265,7 @@ type BridgeExit =
       canSweep: boolean
     }
   | { kind: "withdrawal"; record: WithdrawalRecord }
+  | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
 
 /** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Share on a
  *  link (mobile still offers Cancel there; web does not, since nothing can revoke a minted link). */
@@ -558,6 +586,13 @@ export function useActivityEntries(): ActivityEntriesState {
     setExit({ kind: "withdrawal", record })
   }
 
+  const openSwapExit = (record: WithdrawalRecord) => {
+    const offer = withdrawalExitOffer(record)
+    if (!offer) return
+    setWithdrawalDetailId(null)
+    setExit({ kind: "swap", record, reason: offer.reason })
+  }
+
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
 
@@ -676,7 +711,7 @@ export function useActivityEntries(): ActivityEntriesState {
             id: item.record.localId,
             ts: bridgeItemTime(item),
             direction: "out",
-            pending: item.record.phase !== "done" && item.record.phase !== "failed",
+            pending: !WITHDRAWAL_TERMINAL_PHASES.has(item.record.phase),
             node: (
               <WithdrawalRow
                 key={item.record.localId}
@@ -687,6 +722,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   setWithdrawalDetailId(item.record.localId)
                 }}
                 onFinalize={() => openWithdrawalExit(item.record)}
+                onSwapExit={() => openSwapExit(item.record)}
               />
             ),
           },
@@ -770,6 +806,14 @@ export function useActivityEntries(): ActivityEntriesState {
                 ? () => openWithdrawalExit(withdrawalDetail)
                 : undefined
             }
+            swapExit={
+              withdrawalExitOffer(withdrawalDetail)
+                ? {
+                    title: withdrawalExitOffer(withdrawalDetail)!.title,
+                    onStart: () => openSwapExit(withdrawalDetail),
+                  }
+                : undefined
+            }
           />
         )}
         {depositDetail && (
@@ -810,6 +854,9 @@ export function useActivityEntries(): ActivityEntriesState {
         )}
         {exit?.kind === "withdrawal" && (
           <WithdrawalExitModal record={exit.record} onClose={() => setExit(null)} />
+        )}
+        {exit?.kind === "swap" && (
+          <SwapExitModal record={exit.record} reason={exit.reason} onClose={() => setExit(null)} />
         )}
         {incomingDetail && (
           <IncomingRequestDetailModal

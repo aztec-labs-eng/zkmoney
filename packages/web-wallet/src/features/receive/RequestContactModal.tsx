@@ -11,7 +11,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { usdBalance } from "../../ui/format"
+import { decimalInput, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { requestFromContact } from "../contacts/contactPay"
 import { parseRequestAmount } from "./receiveView"
@@ -85,7 +85,7 @@ export function RequestContactModal({
               inputMode="decimal"
               autoFocus
               value={amount}
-              onChange={setAmount}
+              onChange={(v) => setAmount(decimalInput(v))}
               error={amountError}
               onSubmit={() => parsedAmount !== null && setStep("review")}
             />

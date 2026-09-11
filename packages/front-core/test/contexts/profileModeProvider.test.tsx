@@ -179,6 +179,7 @@ const profileOptions = (
   source: "profile",
   config: {
     network: env.network,
+    configVersion: "0.5.0",
     contracts: Object.fromEntries(
       Object.entries(contracts).map(([name, address]) => [name, { address, classId: "0x01" }]),
     ),

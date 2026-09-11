@@ -4,6 +4,7 @@ import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkSer
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
+import { NO_FROM } from "@aztec/aztec.js/account"
 import { Buffer } from "buffer"
 import { readFileSync } from "fs"
 import { resolve } from "path"
@@ -36,6 +37,42 @@ describe("PaylinkService Encryption and URL Tests", () => {
     vi.restoreAllMocks()
   })
 
+  describe("escrow note read scopes", () => {
+    it.each([false, true])("reads with an accountless visitor: %s", async (visitor) => {
+      const accountAddress = visitor ? AztecAddress.ZERO : await AztecAddress.random()
+      const escrow = await AztecAddress.random()
+      const service = new PaylinkService(
+        null as never,
+        { getAddress: () => accountAddress } as never,
+        null as never,
+        null as never,
+      )
+      const simulate = vi.fn().mockResolvedValue({
+        result: {
+          data: new Fr(20n << 128n),
+          refundable_until: Fr.ZERO,
+          token_address: escrow,
+          memo: Fr.ZERO,
+        },
+      })
+      vi.spyOn(service, "reconstructPaylinkContract").mockResolvedValue({
+        contract: { address: escrow, methods: { sync_note: () => ({ simulate }) } },
+      } as never)
+      const keys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+      const note = await service.sync_note(
+        DEFAULT_CONTRACTS.paylinkDirect,
+        keys.secretKey,
+        Fr.ZERO,
+        keys.taggingPublicKey,
+      )
+      expect(note.amount).toBe(20n)
+      expect(simulate).toHaveBeenCalledWith({
+        from: visitor ? NO_FROM : accountAddress,
+        additionalScopes: [escrow],
+      })
+    })
+  })
+
   describe("serverless link (generate + parse)", () => {
     it("generates an inline link and parses it back to the original params", async () => {
       const params = {
@@ -48,6 +85,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         taggingPublicKey: (
           await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
         ).taggingPublicKey,
+        configVersion: "0.5.0",
       }
 
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
@@ -64,6 +102,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(parsed.amount).toBe(params.amount)
       expect(parsed.commitment?.toString()).toBe(params.commitment.toString())
       expect(parsed.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
+      expect(parsed.configVersion).toBe(params.configVersion)
     })
 
     it("throws on a URL with no fragment", async () => {

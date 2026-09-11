@@ -333,38 +333,79 @@ export function worstTransferMarginal(): ClaimFpcMeasuredTx {
   )
 }
 
-/** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, the L2->L1
- * message, the withdrawal publishing log, publish_da included. */
+/** The burn's own emissions beside the spend: the L2->L1 message, the withdrawal publishing log
+ * and the Withdraw event log delivered to the withdrawer. */
+const withdrawEffects = (): SideEffects => ({
+  ...NO_EFFECTS,
+  privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH, DELIVERY_LOG_LENGTH],
+  l2ToL1Msgs: 1,
+})
+
+/** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, the burn's
+ * emissions, publish_da included. */
 export function worstWithdrawMarginal(): ClaimFpcMeasuredTx {
   return privateSideEffectGas(
     mergeEffects(
       spendEffects({ recipientNote: false, transferEventLog: false }),
-      {
-        ...NO_EFFECTS,
-        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH],
-        l2ToL1Msgs: 1,
-      },
+      withdrawEffects(),
       publishDaCeilingEffects(),
     ),
   )
 }
 
 /** Worst-case paylink_direct.claim_to_l1 marginal: the escrow note's nullifier, then the burn a
- * withdraw makes -- a ladder spend with a change note only, the L2->L1 message, the withdrawal
- * publishing log -- and publish_da at its cap. */
+ * withdraw makes -- a ladder spend with a change note only and the burn's emissions -- and
+ * publish_da at its cap. */
 export function worstPaylinkClaimToL1Marginal(): ClaimFpcMeasuredTx {
-  return privateSideEffectGas(
-    mergeEffects(
-      { ...NO_EFFECTS, nullifiers: 1 },
-      spendEffects({ recipientNote: false, transferEventLog: false }),
-      {
-        ...NO_EFFECTS,
-        privateLogEmittedLengths: [WITHDRAWAL_PUBLISHING_LOG_LENGTH],
-        l2ToL1Msgs: 1,
-      },
-      publishDaCeilingEffects(),
-    ),
+  return privateSideEffectGas(paylinkExitWorstEffects())
+}
+
+const paylinkExitWorstEffects = (): SideEffects =>
+  mergeEffects(
+    { ...NO_EFFECTS, nullifiers: 1 },
+    spendEffects({ recipientNote: false, transferEventLog: false }),
+    withdrawEffects(),
+    publishDaCeilingEffects(),
   )
+
+/** Email exits enqueue only the registry view; the claim window is checked privately.
+ * Recover that view's execution from the measured L2 claim pair, then price the entire
+ * exit at AVM rates. Cover both escrow-only and account-authorized sponsorship. */
+export function worstPaylinkEmailClaimToL1Marginal(
+  measuredEmailClaim: ClaimFpcMeasuredTx,
+  measuredDirectClaim: ClaimFpcMeasuredTx,
+  budgetedBase: ClaimFpcMeasuredTx,
+  budgetedAuth: ClaimFpcMeasuredTx,
+): ClaimFpcMeasuredTx {
+  const registryExecution = subGas(
+    claimAvmExecutionGas(measuredEmailClaim, EMAIL_CLAIM_PUBLIC_CALLS),
+    claimAvmExecutionGas(measuredDirectClaim),
+  )
+  if (registryExecution.daGas < 0 || registryExecution.l2Gas < 0) {
+    throw new Error("Email registry gas drift: re-measure the claim pair")
+  }
+  const visitor = subGas(
+    addGas(
+      txGasWithPublicCalls(mergeEffects(entrypointEffects(), paylinkExitWorstEffects()), 1),
+      registryExecution,
+    ),
+    budgetedBase,
+  )
+  const registered = subGas(
+    addGas(
+      txGasWithPublicCalls(
+        mergeEffects(entrypointEffects(), authorizeIntentsEffects(), paylinkExitWorstEffects()),
+        1,
+      ),
+      registryExecution,
+    ),
+    budgetedBase,
+    budgetedAuth,
+  )
+  return {
+    daGas: Math.max(visitor.daGas, registered.daGas),
+    l2Gas: Math.max(visitor.l2Gas, registered.l2Gas),
+  }
 }
 
 /** Creating a PaylinkNote: init nullifier, note hash, delivery log. */

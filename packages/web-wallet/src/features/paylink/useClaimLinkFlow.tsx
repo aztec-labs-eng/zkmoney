@@ -207,7 +207,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     const live = () => shown.current === owned
     // The hand-off means the rest of the claim outlives this mount; every branch below has to
     // reach the user through the notification row, not component state.
-    const progress = trackClaimProgress(`$${link.amount} via paylink`)
+    const progress = trackClaimProgress(
+      link.amount ? `$${link.amount} via paylink` : "Paylink claim",
+    )
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)
@@ -245,16 +247,29 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
-    { recipient, screener, walletName }: ClaimToL1Choice,
+    { recipient, screener, walletName, receiveAsset, quote, zkProof }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
+    if (link.status !== "unclaimed" || claimableInSec != null) {
+      return Promise.reject(new Error("This link is not currently claimable"))
+    }
     if (!claimDeps) {
       return Promise.reject(new Error("The wallet is still loading — try again in a moment"))
     }
     const owned = fragment
     running.add(owned)
-    return claimLinkToL1(claimDeps, owned, recipient, screener, onStage, walletName)
+    return claimLinkToL1(
+      claimDeps,
+      owned,
+      recipient,
+      screener,
+      onStage,
+      walletName,
+      receiveAsset,
+      quote,
+      zkProof,
+    )
       .then(() => clearClaimStash(owned))
       .finally(() => running.delete(owned))
   }
@@ -291,7 +306,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onClose={dismiss}
         onClaim={claim}
         onClaimApple={claimWithApple}
-        onClaimToL1={link.flavor === "direct" ? () => setL1Open(true) : undefined}
+        onClaimToL1={() => setL1Open(true)}
       />
     )
 

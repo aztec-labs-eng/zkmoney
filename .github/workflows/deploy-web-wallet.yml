@@ -1,6 +1,6 @@
 # Builds the web wallet and publishes dist/ to the tier's S3+CloudFront host
 # (iac/modules/backend-tier/modules/web-wallet) via the deployctl publish script. Fanned out like
-# `Deploy new version`'s web path: the Noir compile runs credential-free on the aztec pool and the
+# `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
 # A merge to next that touches the wallet's own sources publishes STAGING automatically — the
@@ -16,7 +16,7 @@
 # from SSM (web-wallet/PREDICATE_API_KEY). VITE_ZKMONEY_API_URL is the same-origin /svc/usage
 # path here; the desktop release bakes the absolute URL instead (its loopback server has no
 # analytics proxy).
-name: Deploy Web Wallet
+name: CD — Web Wallet
 
 on:
   workflow_dispatch:
@@ -32,11 +32,13 @@ on:
     # the tier mutex for a bundle that would be byte-identical.
     paths:
       - packages/web-wallet/**
+      - "scripts/metrics/**"
       - packages/front-core/**
       - packages/design-system/**
       - packages/sdk/**
       - packages/core/**
       - packages/config-client/**
+      - packages/passkey-web/**
       - packages/proving-progress/**
       - packages/contracts/**
       - pnpm-lock.yaml
@@ -53,9 +55,10 @@ permissions:
   id-token: write
   contents: read
 
-# Shares the tier-wide deploy mutex: a wallet publish must never race an `all deploy --web`.
+# Web-layer mutex shared with deploy-new-version's publish job: a wallet publish must never race
+# an `all deploy --web`. Backend rolls hold their own group, so a merge here never queues on one.
 concurrency:
-  group: deploy-${{ github.event_name == 'push' && 'staging' || inputs.target }}
+  group: deploy-web-${{ github.event_name == 'push' && 'staging' || inputs.target }}
   cancel-in-progress: false
 
 jobs:
@@ -167,15 +170,22 @@ jobs:
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
-                      V_RPID:WEB_WALLET_PASSKEY_RP_ID; do
+                      V_RPID:WEB_WALLET_PASSKEY_RP_ID \
+                      V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
+          [ "$V_ADMISSION" = true ] || {
+            echo "::error::WEB_WALLET_ADMISSION_GATE must be true for a canonical wallet deploy"
+            exit 1
+          }
 
       - uses: actions/checkout@v4
 
@@ -227,6 +237,7 @@ jobs:
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: /svc/usage
+          VITE_METRICS_ENVIRONMENT: ${{ env.TARGET == 'prod' && 'production' || 'staging' }}
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
@@ -234,19 +245,32 @@ jobs:
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-        run: pnpm --filter @obsidion/web-wallet build
+          # Canonical staging and production wallets both enforce campaign admission. Environment
+          # values override repository defaults, so production names launch.zk.money rather than
+          # inheriting staging's campaign origin.
+          VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
+        run: |
+          [ -n "$VITE_CAMPAIGN_URL" ] || { echo "::error::VITE_CAMPAIGN_URL is empty"; exit 1; }
+          [ "$VITE_ADMISSION_GATE" = true ] || {
+            echo "::error::VITE_ADMISSION_GATE must be true"
+            exit 1
+          }
+          pnpm --filter @obsidion/web-wallet build
 
       - name: Assert baked config reached the bundle
         env:
-          S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
-          S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          V_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
+          WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: |
-          cd packages/web-wallet
-          check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
-          check "$S_NODE" "node URL"
-          check "$S_L1" "L1 RPC URL"
-          [ -z "$V_HASH" ] || check "$V_HASH" "Predicate verification hash"
+          .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
+          # The bridge page is its own file, so its origin is asserted there, normalised as the
+          # page bakes it.
+          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_WALLET_CAMPAIGN_URL")"
+          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

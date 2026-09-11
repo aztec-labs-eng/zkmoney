@@ -7,7 +7,7 @@
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
 import type { EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
+import { Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -33,6 +33,7 @@ import {
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
+import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"
 import {
   reconstructPaylinkPublicKeys,
   registerEscrowTagSecret,
@@ -110,24 +111,29 @@ export interface PaylinkExitArgs extends PaylinkVoucherDeps {
   /** Defaults to the wallet's flat processor tip; the portal pays `amount - tips` on L1. */
   processorTip?: bigint
   proverTip?: bigint
+  /** Non-token calls riding the burn unsigned by the TEE: a swap escrow's deploy broadcast. */
+  teeUnsignedInteractions?: ContractFunctionInteraction[]
   operationId?: string
+  zkProof?: PaylinkL1Proof
 }
 
 /**
  * Burn a vouchered link's escrow to `l1Recipient` through the ClaimFPC voucher rail. The escrow is
  * the batch's `user` and its own note pays, so no account call rides the batch and no account is
- * needed to build it. Direct flavor only: the email flavor's exit needs a zkJWT proof bound to the
- * address and is not a sponsored shape yet.
+ * needed to build it. Email exits carry a zkJWT proof bound to the Ethereum destination.
  */
 export async function exitPaylinkWithVoucher(
   args: PaylinkExitArgs,
 ): Promise<{ txHash: string; blockNumber: number; amount: bigint; l1Recipient: string }> {
   const { params } = args
-  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
-    throw new Error(`a sponsored exit supports direct paylinks, got ${params.paylinkType}`)
-  }
   const processorTip = args.processorTip ?? WITHDRAW_PROCESSOR_TIP
   const proverTip = args.proverTip ?? 0n
+  const claimArgs = await paylinkL1ClaimArgs(
+    params.paylinkType,
+    args.l1Recipient,
+    { processorTip, proverTip },
+    args.zkProof,
+  )
   if (params.amount <= processorTip + proverTip) {
     throw new Error(
       `the link's ${params.amount} does not cover the ${processorTip + proverTip} in tips`,
@@ -163,7 +169,7 @@ export async function exitPaylinkWithVoucher(
       operations: [
         {
           kind: "outerCall",
-          interaction: escrow.methods.claim_to_l1!(args.l1Recipient, processorTip, proverTip),
+          interaction: escrow.methods.claim_to_l1!(...claimArgs),
           additionalScopes: [instance.address],
         },
       ],
@@ -174,6 +180,10 @@ export async function exitPaylinkWithVoucher(
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],
+      teeUnsignedInteractions: args.teeUnsignedInteractions,
+      // The link's amount sizes any swap escrow the caller planned; a note holding less would
+      // strand the burn in an escrow that never executes.
+      expectedWithdrawalAmount: params.amount,
     },
   )
 

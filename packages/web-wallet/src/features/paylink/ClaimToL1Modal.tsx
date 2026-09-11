@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { AddressScreener } from "@obsidion/front-core"
+import { decodePaylinkInline, type PaylinkL1Proof } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -17,21 +18,34 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
-import { WITHDRAW_TIP_DISPLAY } from "../withdraw/WithdrawToWalletModal"
-import type { WithdrawStage } from "../withdraw/withdrawGateway"
+import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
+import {
+  swapFloorAtomic,
+  useSwapSimulation,
+  WITHDRAW_TIP_DISPLAY,
+  WithdrawalEstimate,
+} from "../withdraw/withdrawQuote"
 import type { PaymentLink } from "./types"
+import { obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
   recipient: Address
   screener: AddressScreener
   walletName?: string
+  /** DAI burns straight to the recipient; anything else routes through oxide's swap escrow. */
+  receiveAsset: WithdrawalReceiveAsset
+  /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
+  quote?: SwapCommit
+  zkProof?: PaylinkL1Proof
 }
 
 /**
  * Withdraw a paylink straight to Ethereum: the withdraw screen's recipient form (typed, pasted,
- * saved, or the connected wallet), a confirmation, then the burn. The amount is the whole escrow,
- * so there is no amount step; the processor tip comes out of it. The passkey ceremony is the last
+ * saved, or the connected wallet), a confirmation with the output asset, then the burn. The amount
+ * is the whole escrow, so there is no amount step; the fees come out of it. The passkey ceremony is the last
  * beat needing the user: past it the modal closes and pops the notification panel, where the
  * withdrawal record's live row carries the proof (mirrors `WithdrawToWalletModal`).
  */
@@ -59,11 +73,20 @@ export function ClaimToL1Modal({
   const saved = useSavedL1Wallets()
   const [recipient, setRecipient] = useState("")
   const [walletName, setWalletName] = useState("")
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const cancelled = useRef(false)
   const handedOff = useRef(false)
+  const submitting = useRef(false)
+  const attempt = useRef(0)
+  const verifying = useRef(false)
+  const emailAbort = useRef<AbortController | null>(null)
+  const [emailStage, setEmailStage] = useState<EmailClaimStage>()
+  const [emailError, setEmailError] = useState<string>()
+  const [zkProof, setZkProof] = useState<PaylinkL1Proof>()
+  const isEmail = link.flavor === "email"
   const valid = isAddress(recipient)
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
     valid ? getAddress(recipient) : null,
@@ -71,14 +94,86 @@ export function ClaimToL1Modal({
     { debounceMs: 300 },
   )
 
-  useProvingOutcome(phase === "working", "paylink-claim-l1", stage)
+  useEffect(() => {
+    emailAbort.current?.abort()
+    attempt.current++
+    verifying.current = false
+    setZkProof(undefined)
+    setEmailStage(undefined)
+    setEmailError(undefined)
+    return () => {
+      attempt.current++
+      emailAbort.current?.abort()
+    }
+  }, [recipient, link.fragment, config.network, config.nodeUrl, config.l1ChainId])
+
+  const verifyEmail = async () => {
+    if (
+      !ready ||
+      !valid ||
+      !cleared ||
+      link.status !== "unclaimed" ||
+      received === 0n ||
+      verifying.current ||
+      submitting.current
+    )
+      return
+    const owned = ++attempt.current
+    emailAbort.current?.abort()
+    const controller = new AbortController()
+    emailAbort.current = controller
+    const isActive = () => attempt.current === owned
+    verifying.current = true
+    setEmailError(undefined)
+    try {
+      const params = decodePaylinkInline(link.fragment)
+      const proof = await obtainEmailL1Proof(
+        getAddress(recipient),
+        { ...params, email: params.email ?? link.email },
+        (s) => {
+          if (isActive()) setEmailStage(s)
+        },
+        isActive,
+        controller.signal,
+      )
+      if (isActive()) setZkProof(proof)
+    } catch (e) {
+      if (isActive()) setEmailError(e instanceof Error ? e.message : "Email verification failed")
+    } finally {
+      if (isActive()) {
+        verifying.current = false
+        setEmailStage(undefined)
+      }
+    }
+  }
+
+  const outcome = useProvingOutcome("paylink-claim-l1")
+
+  // No amount until the escrow note is read; the burn cannot be priced before then.
+  const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
+  const receiveOption = withdrawalReceiveAsset(receiveAsset)
+  const quote = useSwapSimulation({
+    receiveAsset,
+    amountAtomic,
+    recipient: valid ? getAddress(recipient) : undefined,
+    network: config.network,
+  })
+  const swapMinimumAtomic = swapFloorAtomic(quote)
+  const belowSwapFloor =
+    !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
+  const swapCommit =
+    !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
+      ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
+      : undefined
+  const confirmable = receiveOption.direct || swapCommit !== undefined
 
   const handOff = useCallback(() => {
     if (handedOff.current) return
     handedOff.current = true
+    outcome.finish()
     openNotificationsPanel()
     onHandOff()
-  }, [onHandOff])
+  }, [onHandOff, outcome])
 
   useEffect(() => {
     if (phase !== "working") return
@@ -93,33 +188,68 @@ export function ClaimToL1Modal({
   }, [phase, handOff])
 
   const run = async () => {
-    if (!ready) return
+    if (
+      !ready ||
+      belowSwapFloor ||
+      !confirmable ||
+      !valid ||
+      !cleared ||
+      link.status !== "unclaimed" ||
+      received === 0n ||
+      submitting.current ||
+      (isEmail && !zkProof)
+    )
+      return
+    submitting.current = true
+    outcome.start("building")
     setPhase("working")
     setStage("building")
     setBeat("preparing")
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     try {
-      await onConfirm({ recipient: getAddress(recipient), screener, walletName: name }, (s) => {
-        if (s === "proving" && cancelled.current) throw new Error("Cancelled")
-        setStage(s)
-      })
+      await onConfirm(
+        {
+          recipient: getAddress(recipient),
+          screener,
+          walletName: name,
+          receiveAsset,
+          quote: swapCommit,
+          zkProof,
+        },
+        (s) => {
+          if (s === "proving" && cancelled.current) throw cancellation
+          outcome.updateStage(s)
+          setStage(s)
+        },
+      )
+      outcome.finish()
       // Mined before it signed (already-authorized session): leave the way a hand-off would.
       if (!handedOff.current) onClose()
     } catch (e) {
       // Past the hand-off the caller's own surface reports the failure.
       if (handedOff.current) return
-      if (cancelled.current) {
+      if (e === cancellation) {
+        outcome.cancel()
         setPhase("confirm")
         return
       }
+      outcome.finish()
       showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
+    } finally {
+      submitting.current = false
     }
   }
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = () => {
-    if (phase !== "working") onClose()
+    if (phase !== "working") {
+      attempt.current++
+      emailAbort.current?.abort()
+      setZkProof(undefined)
+      onClose()
+    }
   }
 
   const paste = () =>
@@ -138,12 +268,23 @@ export function ClaimToL1Modal({
       ? `${name} · ${shortAddr(recipient)}`
       : shortAddr(recipient)
     : ""
-  const amountAtomic = parseUnits(link.amount, DEFAULT_DECIMALS)
   const received =
-    amountAtomic > WITHDRAW_PROCESSOR_TIP ? amountAtomic - WITHDRAW_PROCESSOR_TIP : 0n
+    amountAtomic && amountAtomic > WITHDRAW_PROCESSOR_TIP
+      ? amountAtomic - WITHDRAW_PROCESSOR_TIP
+      : 0n
+  const needsEmailProof = isEmail && !zkProof
+  let confirmTitle = "Confirm Withdrawal"
+  if (!ready || !amountAtomic) confirmTitle = "Connecting…"
+  else if (emailStage) confirmTitle = "Verifying email…"
+  else if (needsEmailProof) confirmTitle = "Verify email with Google"
 
   return (
-    <Modal variant="bare" label="Withdraw to Ethereum" className="ww-deposit-warning ww-fund" onClose={phase === "working" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Withdraw to Ethereum"
+      className="ww-deposit-warning ww-fund"
+      onClose={phase === "working" ? undefined : dismiss}
+    >
       {phase !== "working" && (
         <>
           <div className="ww-deposit-warning__close">
@@ -282,27 +423,82 @@ export function ClaimToL1Modal({
                   Ethereum (ERC20)
                 </b>
               </div>
+              {!isEmail && (
+                <WithdrawalAssetPicker value={receiveAsset} onChange={setReceiveAsset} />
+              )}
               <div className="ww-deposit__fact">
                 <span>Paylink amount</span>
-                <b>{usdFigure(link.amount)}</b>
+                <b>{link.amount ? usdFigure(link.amount) : "…"}</b>
               </div>
+              {/* The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the
+                  direct route pays the processor tip alone. */}
               <div className="ww-deposit__fact">
                 <span>Fee</span>
-                <b>-{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
+                <b>
+                  {receiveOption.direct
+                    ? `-${usdFigure(WITHDRAW_TIP_DISPLAY)}`
+                    : swapMinimumAtomic > 0n
+                    ? `-${usdFigure(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS))}`
+                    : "$--"}
+                </b>
               </div>
               <hr className="ww-divider" />
-              <div className="ww-deposit__fact">
-                <span>You receive</span>
-                <b>{usdFigure(formatUnits(received, DEFAULT_DECIMALS))}</b>
-              </div>
+              {receiveOption.direct ? (
+                <div className="ww-deposit__fact">
+                  <span>You receive</span>
+                  <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
+                </div>
+              ) : (
+                <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
+              )}
             </div>
+            {belowSwapFloor && (
+              <span className="ww-pay__error">
+                This link holds too little to cover the swap fees
+              </span>
+            )}
           </div>
+          {emailStage && (
+            <p role="status" aria-live="polite">
+              {emailStage === "signing-in"
+                ? "Verify your email in the Google window"
+                : "Proving your email — this can take a minute"}
+            </p>
+          )}
+          {emailError && <p role="alert">{emailError}</p>}
+          {amountAtomic !== undefined && received === 0n && (
+            <p role="alert">This link holds too little to cover the withdrawal fee.</p>
+          )}
+          {isEmail && zkProof && <p role="status">Email verified for this Ethereum address.</p>}
           <PrimaryGradientButton
-            title={ready ? "Confirm Withdrawal" : "Connecting…"}
-            isDisabled={!ready}
-            onClick={run}
+            title={confirmTitle}
+            isDisabled={
+              !ready ||
+              belowSwapFloor ||
+              !confirmable ||
+              !cleared ||
+              link.status !== "unclaimed" ||
+              !!emailStage ||
+              received === 0n
+            }
+            onClick={needsEmailProof ? verifyEmail : run}
             style={{ width: "100%", height: 48 }}
           />
+          <button
+            type="button"
+            className="zkm-btn-reset"
+            onClick={() => {
+              attempt.current++
+              emailAbort.current?.abort()
+              verifying.current = false
+              setZkProof(undefined)
+              setEmailStage(undefined)
+              setEmailError(undefined)
+              setPhase("recipient")
+            }}
+          >
+            Edit address
+          </button>
         </>
       )}
 

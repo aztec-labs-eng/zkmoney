@@ -1,23 +1,33 @@
 /**
  * A swap route has to leave the escrow something to swap after the processor tip, the portal's FPC
  * cut and the escrow's relayer tip. Below that floor `planSwapOnWithdraw` throws at submit, so the
- * form must refuse the amount instead. Boundaries are derived from the tip constants, so retuning
- * a tip cannot leave this passing vacuously.
+ * form must refuse the amount instead. The relayer tip comes from a live simulation, so the floor is
+ * whatever the simulator answers — here a fake with the sdk's contract — and the boundaries derive
+ * from it.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
-import { SWAP_ON_WITHDRAW_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { usdFigure } from "../src/ui/format"
+import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
+const RELAYER_TIP = 3n * 10n ** 18n
 // The mocked portal reads FPC_FUNDING_CUT as 0, so the floor is the two tips.
-const FLOOR = WITHDRAW_PROCESSOR_TIP + SWAP_ON_WITHDRAW_RELAYER_TIP
+const FLOOR = WITHDRAW_PROCESSOR_TIP + RELAYER_TIP
 const AT_FLOOR = formatUnits(FLOOR, 18)
 const BELOW_FLOOR = formatUnits(FLOOR - 10n ** 18n, 18)
 const ABOVE_FLOOR = formatUnits(FLOOR + 10n ** 18n, 18)
 
+const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
+
+vi.mock("@obsidion/sdk", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@obsidion/sdk")>()
+  const { fakeSwapSimulator } = await import("./fixtures/fakeSwapSimulator")
+  return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, control) }
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAccountContext: () => ({ obsidionAccount: {} }),
@@ -42,7 +52,9 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({
     portal: `0x${"70".repeat(20)}`,
+    token: `0x${"da".repeat(20)}`,
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
+    operationExecutor: `0x${"e0".repeat(20)}`,
   }),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
@@ -53,7 +65,6 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: vi.fn() }))
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
@@ -94,10 +105,11 @@ describe("WithdrawToWalletModal — swap floor", () => {
       | HTMLButtonElement
       | undefined
 
-  // The screening verdict and the manifest-derived floor both settle asynchronously.
+  // The screening verdict and the simulated floor both settle asynchronously, the latter behind
+  // the quote debounce.
   const settle = async () => {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await new Promise((resolve) => setTimeout(resolve, 350))
     })
   }
 
@@ -111,6 +123,9 @@ describe("WithdrawToWalletModal — swap floor", () => {
   }
 
   beforeEach(async () => {
+    control.relayerTip = RELAYER_TIP
+    control.failure = undefined
+    control.calls.length = 0
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -147,12 +162,25 @@ describe("WithdrawToWalletModal — swap floor", () => {
     expect(button("Withdraw money")?.disabled).toBe(false)
   })
 
+  it("simulates the burned amount for the typed recipient", async () => {
+    await type(ABOVE_FLOOR)
+    const last = control.calls.at(-1)!
+    expect(last.recipient).toBe(RECIPIENT)
+    expect(last.amount).toBe(FLOOR + 10n ** 18n + WITHDRAW_PROCESSOR_TIP)
+    expect(last.deductions).toEqual({
+      processorTip: WITHDRAW_PROCESSOR_TIP,
+      proverTip: 0n,
+      fpcFundingCut: 0n,
+    })
+  })
+
   // The floor doubles as the swap route's all-in fee; the row must show it whole, not the
-  // processor tip alone.
-  it("shows the all-in swap fee", async () => {
+  // processor tip alone, and say what the relayer's share is.
+  it("shows the all-in swap fee and the relayer tip inside it", async () => {
     const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
       (f) => f.querySelector("span")?.textContent === "Fee",
     )
     expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
+    expect(container.textContent).toContain("Includes 3 DAI relayer tip for L1 gas")
   })
 })

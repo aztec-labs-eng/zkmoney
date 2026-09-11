@@ -16,7 +16,7 @@ import {
 } from "@obsidion/web-ds"
 import { useState } from "react"
 import { showReportableError } from "../../errors/errorModal"
-import { usdBalance } from "../../ui/format"
+import { decimalInput, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import {
   DEPOSIT_STAGE_LABEL,
@@ -156,7 +156,7 @@ export function RequestPaylinkModal({
               inputMode="decimal"
               autoFocus
               value={amount}
-              onChange={setAmount}
+              onChange={(v) => setAmount(decimalInput(v))}
               error={amountError}
               onSubmit={() => parsedAmount !== null && setStep("review")}
             />

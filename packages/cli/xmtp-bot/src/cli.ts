@@ -18,7 +18,6 @@ import { runSendPayment } from "./commands/sendPayment.ts"
 import { runListen } from "./commands/listen.ts"
 import { runSendRequest } from "./commands/sendRequest.ts"
 import { runListRequests } from "./commands/listRequests.ts"
-import { runRegisterSandbox } from "./commands/registerSandbox.ts"
 import { runClaimDeposit } from "./commands/claimDeposit.ts"
 import { runBalance } from "./commands/balance.ts"
 import { runHandshakeGenerate } from "./commands/handshakeGenerate.ts"
@@ -194,18 +193,6 @@ export function createProgram(): Command {
     .action(async (leafIndex: string, amount: string, messageSecret: string) => {
       const { tag, config } = await buildConfig(program)
       await runClaimDeposit({ tag, leafIndex, amount, messageSecret, config })
-    })
-
-  program
-    .command("register-sandbox")
-    .description(
-      "SANDBOX ONLY: claim this bot's tag in the oxide Registry via a real OxideAccount " +
-        "(anvil dev keys) and publish its XMTP binding, so wallets can both verify the " +
-        "bot's transfers and address it for requests/broadcasts",
-    )
-    .action(async () => {
-      const { tag, config } = await buildConfig(program, { needsRollupId: false })
-      await runRegisterSandbox({ tag, config })
     })
 
   program

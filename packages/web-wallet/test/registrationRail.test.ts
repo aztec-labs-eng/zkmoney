@@ -24,14 +24,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({
-    registry: REGISTRY,
-    accountFactory: ACCOUNT_FACTORY,
-    namePortal: NAME_PORTAL,
-  }),
+  getOxideTuple: async () => CURRENT_TUPLE,
   l1PublicClient: () => L1_CLIENT,
 }))
-const { createOxideL1Reader } = vi.hoisted(() => ({ createOxideL1Reader: vi.fn() }))
+const { createOxideL1Reader, predictAccountAddress, readNameOf } = vi.hoisted(() => ({
+  createOxideL1Reader: vi.fn(),
+  predictAccountAddress: vi.fn(),
+  readNameOf: vi.fn(),
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader,
@@ -52,6 +52,17 @@ const REGISTRY = "0x1111111111111111111111111111111111111111"
 const INBOX = "0x2222222222222222222222222222222222222222"
 const ACCOUNT_FACTORY = "0x3333333333333333333333333333333333333333"
 const NAME_PORTAL = "0x4444444444444444444444444444444444444444"
+const CURRENT_TUPLE = {
+  registry: REGISTRY,
+  accountFactory: ACCOUNT_FACTORY,
+  namePortal: NAME_PORTAL,
+}
+const HISTORIC_TUPLE = {
+  l2Token: `0x${"c0".repeat(32)}`,
+  registry: "0x6666666666666666666666666666666666666666",
+  accountFactory: "0x7777777777777777777777777777777777777777",
+  namePortal: "0x8888888888888888888888888888888888888888",
+}
 /** What the portal attests about: the wallet's OxideAccount and the name the registry holds for it. */
 const OXIDE_ACCOUNT = "0x5555555555555555555555555555555555555555"
 const NAME_HASH = `0x${"ab".repeat(32)}`
@@ -68,17 +79,18 @@ const node = {
   }),
 }
 
-const witnessDeps = (user: AztecAddress) =>
+const witnessDeps = (user: AztecAddress, tuple: unknown = CURRENT_TUPLE) =>
   ({
     wallet: { node },
     account: { getAddress: () => user },
     config: { network: "sandbox" },
+    readTuple: async () => tuple,
     fpcAddress: FPC,
-  } as never)
+  }) as never
 
 /** The unlocked wallet's key material; `buildOxideAccountBinding` runs for real over it. */
 const keys = (user: AztecAddress) =>
-  ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) } as never)
+  ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) }) as never
 
 const witnessFor = (user: AztecAddress) => registrationGateWitness(witnessDeps(user), keys(user))
 
@@ -87,18 +99,16 @@ describe("the registration message a sponsored subscribe rides on", () => {
     findRegistrationMessage.mockReset()
     registrationInbox.mockReset()
     registrationInbox.mockReturnValue(INBOX_SOURCE)
-    createOxideL1Reader.mockReturnValue({
-      predictAccountAddress: async () => OXIDE_ACCOUNT,
-      readNameOf: async () => NAME_HASH,
-    })
+    predictAccountAddress.mockReset()
+    readNameOf.mockReset()
+    predictAccountAddress.mockResolvedValue(OXIDE_ACCOUNT)
+    readNameOf.mockResolvedValue(NAME_HASH)
+    createOxideL1Reader.mockReturnValue({ predictAccountAddress, readNameOf })
   })
 
   it("waits while this wallet's L1 account holds no name", async () => {
     // Nothing to attest yet, so there is no message to look for.
-    createOxideL1Reader.mockReturnValue({
-      predictAccountAddress: async () => OXIDE_ACCOUNT,
-      readNameOf: async () => `0x${"00".repeat(32)}`,
-    })
+    readNameOf.mockResolvedValue(`0x${"00".repeat(32)}`)
 
     expect(await witnessFor(AztecAddress.fromNumberUnsafe(10))).toEqual({ pending: "message" })
     expect(findRegistrationMessage).not.toHaveBeenCalled()
@@ -203,5 +213,25 @@ describe("the registration message a sponsored subscribe rides on", () => {
 
     expect(sponsor.subscribe).toBeUndefined()
     expect(findRegistrationMessage).not.toHaveBeenCalled()
+  })
+
+  it("reads the generation it was given, not the current one", async () => {
+    findRegistrationMessage.mockResolvedValue({
+      leafIndex: 3n,
+      messageHash: MESSAGE_HASH,
+      status: "consumable",
+    })
+
+    const found = await registrationGateWitness(
+      witnessDeps(AztecAddress.fromNumberUnsafe(17), HISTORIC_TUPLE),
+      keys(AztecAddress.fromNumberUnsafe(17)),
+    )
+    if (!("gate" in found)) throw new Error(`expected a witness, got ${JSON.stringify(found)}`)
+
+    expect(predictAccountAddress.mock.calls[0][0]).toBe(HISTORIC_TUPLE.accountFactory)
+    expect(readNameOf.mock.calls[0][0]).toBe(HISTORIC_TUPLE.registry)
+    expect(findRegistrationMessage.mock.calls[0][2].namePortal.toString()).toBe(
+      HISTORIC_TUPLE.namePortal,
+    )
   })
 })

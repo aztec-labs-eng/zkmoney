@@ -5,6 +5,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { derivePaylinkKeys } from "./paylinkKeys.js"
+import { EMAIL_LEN } from "../../email/utils.js"
 
 // pnpm test src/services/paylink/paylinkInlineCodec.test.ts
 
@@ -69,10 +70,35 @@ describe("paylinkInlineCodec", () => {
     expect(expectRoundTrip(makeParams()).escrowTagSecret).toBeUndefined()
   })
 
-  it("keeps a tag-secret-bearing link inside the fragment cap", () => {
-    expect(
-      encodePaylinkInline(makeParams({ escrowTagSecret: TAGGING_PUBLIC_KEY })).length,
-    ).toBeLessThan(512)
+  it("keeps a fully-populated link inside the fragment cap", () => {
+    // The cap is on decoded bytes; base64 runs a third longer, so measuring it rejects valid packets.
+    const fragment = encodePaylinkInline(
+      makeParams({
+        commitment: Fr.random(),
+        email: "a".repeat(EMAIL_LEN),
+        escrowTagSecret: TAGGING_PUBLIC_KEY,
+        configVersion: "9".repeat(64),
+      }),
+    )
+    expect(Buffer.from(fromBase64Url(fragment), "base64").length).toBeLessThanOrEqual(512)
+    expect(() => decodePaylinkInline(fragment)).not.toThrow()
+  })
+
+  it("round-trips the config version, and omits it when absent", () => {
+    expect(expectRoundTrip(makeParams({ configVersion: "0.5.0" })).configVersion).toBe("0.5.0")
+    // Ledger mode names no version; the key is simply not written.
+    expect(expectRoundTrip(makeParams()).configVersion).toBeUndefined()
+  })
+
+  it("round-trips a config version at the length cap", () => {
+    const atCap = "9".repeat(64)
+    expect(expectRoundTrip(makeParams({ configVersion: atCap })).configVersion).toBe(atCap)
+  })
+
+  it("refuses to encode a config version that breaks the shape rule", () => {
+    for (const bad of ["", "9".repeat(65), "0.5 0", "0.5\n0", "café"]) {
+      expect(() => encodePaylinkInline(makeParams({ configVersion: bad }))).toThrow()
+    }
   })
 
   it("round-trips amount boundaries (0, typical, max u128)", () => {
@@ -142,7 +168,9 @@ describe("paylinkInlineCodec", () => {
   // The type ints are wire format: a link minted by an older build carries a bare int, so
   // 0 and 1 can never be reassigned. These fragments were produced by the encoder before
   // the dead flavors were dropped from the table; they fail if anyone renumbers it.
-  describe("decodes links minted by earlier builds", () => {
+  // Byte literals, so a renumbered key breaks them even when encode and decode still agree.
+  // Neither carries a version: the key is optional on the wire, not just in the encoder.
+  describe("decodes a pinned wire encoding", () => {
     const GOLDEN_TAGGING_PUBLIC_KEY =
       "17640f46bd4fbd23ed212de57a588595a0f1e9294a7dad65392de996e8da2df7" +
       "2f61a943cfef1bebe5b1dae8f1dcef6632b9426e90ce962bf0caa02a360d1c0f"
@@ -160,6 +188,7 @@ describe("paylinkInlineCodec", () => {
       expect(decoded.amount).toBe(1_000_000_000_000_000_000n)
       expect(decoded.commitment).toBeUndefined()
       expect(decoded.taggingPublicKey.toBuffer().toString("hex")).toBe(GOLDEN_TAGGING_PUBLIC_KEY)
+      expect(decoded.configVersion).toBeUndefined()
     })
 
     it("decodes an email link (type int 1)", () => {
@@ -176,6 +205,7 @@ describe("paylinkInlineCodec", () => {
       expect(decoded.amount).toBe(1_000_000_000_000_000_000n)
       expect(decoded.commitment?.toString()).toBe(new Fr(0xddddn).toString())
       expect(decoded.taggingPublicKey.toBuffer().toString("hex")).toBe(GOLDEN_TAGGING_PUBLIC_KEY)
+      expect(decoded.configVersion).toBeUndefined()
     })
   })
 
@@ -191,6 +221,12 @@ describe("paylinkInlineCodec", () => {
       m.set(8, Buffer.alloc(64)) // tagging public key
       return m
     }
+
+    // Every case below corrupts `base()` and expects the rejection to come from that corruption;
+    // a malformed `base()` would make them all pass while testing nothing.
+    it("builds a packet that decodes when nothing is corrupted", () => {
+      expect(() => decodePaylinkInline(encMap(base()))).not.toThrow()
+    })
 
     it("rejects an oversized fragment before decoding", () => {
       const big = toBase64Url(Buffer.alloc(600).toString("base64"))
@@ -254,6 +290,28 @@ describe("paylinkInlineCodec", () => {
       const m = base()
       m.delete(8)
       expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    it("rejects a config version that is not a string", () => {
+      for (const bad of [7, null, Buffer.alloc(4), ["0.5.0"]]) {
+        const m = base()
+        m.set(11, bad)
+        expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+      }
+    })
+
+    it("rejects an explicitly encoded undefined config version rather than reading it as absent", () => {
+      const m = base()
+      m.set(11, undefined)
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    it("rejects an empty, oversized, or non-visible-ASCII config version", () => {
+      for (const bad of ["", "9".repeat(65), "0.5 0", "0.5 "]) {
+        const m = base()
+        m.set(11, bad)
+        expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+      }
     })
 
     it("rejects a truncated fragment", () => {

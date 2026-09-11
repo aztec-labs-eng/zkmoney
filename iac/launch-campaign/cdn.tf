@@ -2,11 +2,16 @@
 # Cards are immutable per key (the app only generates missing objects), so the managed
 # CachingOptimized policy is safe. The bucket's direct public-read stays (main.tf). The API
 # serves CDN URLs automatically: api.tf sets OG_IMAGE_PUBLIC_BASE_URL on the function whenever
-# the CDN is enabled. Same variable scheme as the API domain: dev/staging default on, -var
+# the CDN is enabled. Same variable scheme as the API domain: every environment defaults on, -var
 # cdn_domain="" opts out; the us-east-1 certificate lives in dns.tf.
 
 locals {
-  default_cdn_domains = { dev = "cdn.launch.dev.zk.money", staging = "cdn.launch.staging.zk.money" }
+  # Prod is the same name without the environment segment: its zone is the zk.money apex.
+  default_cdn_domains = {
+    dev     = "cdn.launch.dev.zk.money"
+    staging = "cdn.launch.staging.zk.money"
+    prod    = "cdn.launch.zk.money"
+  }
 
   cdn_domain = var.cdn_domain == "" ? null : (
     var.cdn_domain != null ? var.cdn_domain : lookup(local.default_cdn_domains, var.environment, null)

@@ -11,6 +11,7 @@
     "update-versions": "scripts/update_versions.sh --oldVersion v5.2.0-nightly.20260814 --newVersion v5.2.0",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
+    "metrics:check": "node scripts/metrics/check.mjs",
     "preview:backend": "pnpm --filter ./packages/backend preview",
     "transfer:anvil": "pnpm --dir packages/backend transfer:anvil",
     "build:backend": "pnpm --filter ./packages/backend build",

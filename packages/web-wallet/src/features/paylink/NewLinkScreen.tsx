@@ -26,7 +26,7 @@ import {
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { amountError, floorToCents, parseAmount, usd } from "../../ui/format"
+import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -63,15 +63,16 @@ export function NewLinkScreen() {
   const link = useRef<PaymentLink | null>(null)
 
   useEffect(() => fireEvent("paylink_create_opened"), [])
-  useProvingOutcome(phase === "working", "paylink-create", stage)
+  const outcome = useProvingOutcome("paylink-create")
 
   // Also the exit for a create that never signs (an already-authorized session). Nothing to show
   // until the link exists, so an early signing-end just leaves the flow on screen.
   const handOff = useCallback(() => {
     if (handedOff.current || !link.current) return
     handedOff.current = true
+    outcome.finish()
     navigate("/activity", { replace: true, state: { openPaylink: link.current.url } })
-  }, [navigate])
+  }, [navigate, outcome])
 
   useEffect(() => {
     if (phase !== "working") return
@@ -107,17 +108,16 @@ export function NewLinkScreen() {
   // The asset layer connects async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   // Resolved on the review sheet, so the row promises exactly what the create will do.
-  const voucherRow = !emailLocked
   useEffect(() => {
-    if (phase !== "confirm" || !voucherRow || !deps) return
+    if (phase !== "confirm" || !deps) return
     let stale = false
     setVoucher(undefined)
     void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
     return () => {
       stale = true
     }
-  }, [phase, voucherRow, deps])
-  const voucherKnown = !voucherRow || voucher !== undefined
+  }, [phase, deps])
+  const voucherKnown = voucher !== undefined
 
   // Input complete (amount + options), review sheet next — email_locked is decided by here.
   const toConfirm = () => {
@@ -128,9 +128,11 @@ export function NewLinkScreen() {
   const create = async () => {
     fireEvent("paylink_create_submitted", { email_locked: emailLocked })
     if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
+    outcome.start("building")
     setPhase("working")
     setStage("building")
     setSigning(false)
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     link.current = null
@@ -144,7 +146,8 @@ export function NewLinkScreen() {
         deps!,
         amount,
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
+          outcome.updateStage(s)
           setStage(s)
           progress.stage(s)
         },
@@ -155,18 +158,21 @@ export function NewLinkScreen() {
           onLink: (l) => {
             link.current = l
           },
-          voucher: voucherRow && voucher === true,
+          voucher: voucher === true,
         },
       )
+      outcome.finish()
       progress.done(created.txHash)
       link.current ??= created
       handOff()
     } catch (e) {
-      if (cancelled.current) {
+      if (e === cancellation) {
+        outcome.cancel()
         progress.fail("Cancelled")
         setPhase("confirm")
         return
       }
+      outcome.finish()
       progress.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
       if (handedOff.current) return
@@ -190,7 +196,12 @@ export function NewLinkScreen() {
   return (
     <>
       <SendScreen />
-      <Modal variant="bare" label="Send via paylink" className="ww-pay" onClose={phase === "working" ? undefined : back}>
+      <Modal
+        variant="bare"
+        label="Send via paylink"
+        className="ww-pay"
+        onClose={phase === "working" ? undefined : back}
+      >
         {phase === "working" ? (
           <PayWorking
             beat={signing ? "signing" : "preparing"}
@@ -228,7 +239,7 @@ export function NewLinkScreen() {
                     autoFocus
                     className="ww-autofocus"
                     value={amount}
-                    onChange={setAmount}
+                    onChange={(v) => setAmount(decimalInput(v))}
                     onSubmit={() => canNext && setPhase("options")}
                     error={overspent ? "Balance not enough" : amountError(amount)}
                     trailing={
@@ -288,10 +299,7 @@ export function NewLinkScreen() {
                   </span>
                 </label>
                 <div className="zkm-field">
-                  <span
-                    className="zkm-field__label"
-                    title="Only the owner of this email can claim"
-                  >
+                  <span className="zkm-field__label" title="Only the owner of this email can claim">
                     Protect payment
                   </span>
                   <div className="ww-pay__summary">
@@ -337,18 +345,16 @@ export function NewLinkScreen() {
                     <ConfirmationSheetDetailRow label="Validation" value={trimmedEmail} />
                   )}
                   {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
-                  {voucherRow && (
-                    <ConfirmationSheetDetailRow
-                      label="Cash out to Ethereum"
-                      value={
-                        voucher === undefined
-                          ? "Checking…"
-                          : voucher
-                          ? "No account needed"
-                          : "Not on this link"
-                      }
-                    />
-                  )}
+                  <ConfirmationSheetDetailRow
+                    label="Cash out to Ethereum"
+                    value={
+                      voucher === undefined
+                        ? "Checking…"
+                        : voucher
+                        ? "No account needed"
+                        : "Not on this link"
+                    }
+                  />
                   <hr className="ww-divider" />
                   <ConfirmationSheetDetailRow label="Charged amount" value={usd(parsed)} />
                 </div>

@@ -9,8 +9,10 @@ export type RecoverCandidates = { first?: Fr; second?: Fr }
  * Result of `recoverPasskey`. The service produces BOTH slot candidates (an
  * assertion carries no AAGUID, so the slot cannot be re-derived here) plus the
  * persisted slot/address; it deliberately does NOT reseed the Keychain or seed
- * any cache. The caller derives each candidate's account address, verifies it
- * against `expectedAddress`, and only then calls `commitSecret`.
+ * any cache. The caller derives each candidate's account address and lets an
+ * anchor pick — the stored `expectedAddress` when the device holds one, else a
+ * record the caller looks up for each candidate — and only then calls
+ * `commitSecret`.
  */
 export type RecoverPasskeyResult = {
   authProvider: AlphaAuthProvider
@@ -22,9 +24,10 @@ export type RecoverPasskeyResult = {
   /** Whether a slot was actually persisted (vs the `"first"` default). Diagnostic/ordering only. */
   hasPersistedSlot: boolean
   /**
-   * `"webauthn"` (all production recovery) ALWAYS requires an `expectedAddress`
-   * match before commit, even when only one slot came back. `"test"` may commit
-   * a single minted candidate without an address.
+   * `"webauthn"` (all production recovery) NEVER commits an unanchored candidate:
+   * an `expectedAddress` match, or a per-candidate record lookup, has to name it
+   * first, even when only one slot came back. `"test"` may commit a single
+   * minted candidate without an address.
    */
   candidateSource: "webauthn" | "test"
   /** Canonical L2 address recorded at create, for verify-before-commit. */
@@ -46,8 +49,13 @@ export type RecoveryMetadata = {
   prfAaguid?: string
   /** Only the root onboarding credential's PRF reproduces the account MSK. */
   isMskRoot: boolean
-  /** Which authenticator created the credential (mobile; default `"platform"` when absent). */
+  /** Which authenticator class roots the credential (default `"platform"` when absent). */
   authenticatorType?: "platform" | "security-key"
+  /**
+   * Transports the creation response named for the authenticator. A later sign-in sends them with
+   * the credential so the browser offers the devices the passkey actually lives on.
+   */
+  transports?: readonly string[]
 }
 
 /** Input to the commit step — reseeds the Keychain and seeds the caches. */
@@ -69,7 +77,10 @@ export interface AlphaAuthService {
   /** Build an AlphaAuthProvider from the stored credential for the current account. */
   getAuthProvider(): Promise<AlphaAuthProvider | undefined>
 
-  /** Get the Aztec secret key (MSK) from platform-specific secure storage. */
+  /**
+   * The Aztec secret key (MSK) the implementation holds or can restore from its own store (the
+   * iOS Keychain, the web wallet's local-storage cache); `undefined` means locked.
+   */
   getSecretKey(): Promise<Fr | undefined>
 
   /**
@@ -90,6 +101,9 @@ export interface AlphaAuthService {
    * - Mobile derives it from the credential's WebAuthn PRF output (and throws
    *   when the authenticator doesn't support PRF), choosing and returning the
    *   provider-correct PRF slot (`prfSlot`) and AAGUID (`prfAaguid`).
+   * - Web derives it the same way, picking the slot from the ceremony's
+   *   reported authenticator attachment, and refuses a credential that is not
+   *   backup-eligible or returns no PRF.
    * - The test-mode service mints a random MSK internally (no credential
    *   exists to derive from) — test-only; `prfSlot`/`prfAaguid` are absent.
    *
@@ -108,12 +122,14 @@ export interface AlphaAuthService {
     pubkey: string // hex-encoded x||y (64 bytes = 128 hex chars)
     /** The MSK the implementation derived (NOT yet persisted — see `commitSecret`). */
     secretKey: Fr
-    /** PRF slot chosen from the provider AAGUID (mobile only). */
+    /** PRF slot the MSK was derived from: mobile picks it by provider AAGUID, web by the reported attachment. */
     prfSlot?: PrfSlot
-    /** Provider AAGUID the slot was chosen from (mobile only). */
+    /** Provider AAGUID the creation response reported, when readable; mobile also picks the slot from it. */
     prfAaguid?: string
-    /** Which authenticator created the credential (mobile; default `"platform"`). */
+    /** Which authenticator class roots the credential (default `"platform"`). */
     authenticatorType?: "platform" | "security-key"
+    /** Transports the creation response named, for the record a later sign-in reads. */
+    transports?: readonly string[]
   }>
 
   /**
@@ -125,10 +141,10 @@ export interface AlphaAuthService {
   recordRecoveryMetadata(meta: RecoveryMetadata): Promise<void>
 
   /**
-   * Commit a verified MSK: reseed the Keychain (mobile) / vault (test) and seed
-   * the MSK + provider caches. The ONLY place the secret is persisted and caches
-   * are mutated — recover never reseeds until the caller has verified the
-   * candidate's derived address against the stored one.
+   * Commit a verified MSK: reseed the Keychain (mobile) / vault (test) / plain-text local-storage
+   * cache (web) and seed the MSK + provider caches. The ONLY place the secret is persisted and
+   * caches are mutated — recover never reseeds until the caller has verified the candidate's
+   * derived address against the stored one.
    */
   commitSecret(input: CommitSecretInput): Promise<void>
 
@@ -139,8 +155,9 @@ export interface AlphaAuthService {
    *
    * The MSK MUST be regenerated from the credential itself (WebAuthn PRF with
    * the fixed salt on mobile) — never from local state alone — so login works
-   * wherever the credential is available. The caller selects and commits the
-   * candidate whose derived address matches `expectedAddress`.
+   * wherever the credential is available. The caller commits a candidate only
+   * once an anchor names it: the stored `expectedAddress`, or a record it looks
+   * up for each candidate.
    *
    * When `credentialId` is provided (account-picker), implementations MUST
    * pre-resolve the authenticator type + pubkey from the synced record and

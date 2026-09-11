@@ -1,0 +1,102 @@
+// The viewer-request function under node's test runner: the template rendered with a fixture
+// hostname, the `cloudfront` module stubbed. Run from the repo root:
+//   node --test iac/modules/backend-tier/modules/web-wallet/function/viewer-request.test.mjs
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import vm from "node:vm"
+
+const CANONICAL = "wallet.staging.zk.money"
+const CREDENTIAL = "Basic dGVzdDpwYXNz"
+
+/** Renders the function as Terraform would and returns its handler bound to a KVS with `keys`. */
+function load(keys, canonical = CANONICAL) {
+  const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
+    .replace("${canonical_hostname}", canonical)
+    .replace("import cf from 'cloudfront';", "")
+  const context = {
+    cf: {
+      kvs: () => ({
+        get: async (key) => {
+          if (key in keys) return keys[key]
+          throw new Error("KeyNotFound")
+        },
+      }),
+    },
+  }
+  vm.createContext(context)
+  vm.runInContext(`${source}\nthis.handler = handler;`, context)
+  return context.handler
+}
+
+const request = (host, uri, authorization) => ({
+  request: {
+    uri,
+    headers: {
+      ...(host ? { host: { value: host } } : {}),
+      ...(authorization ? { authorization: { value: authorization } } : {}),
+    },
+  },
+})
+
+test("gate on: every path on every host challenges without the credential", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL })
+  for (const [host, uri] of [
+    [CANONICAL, "/"],
+    [CANONICAL, "/settings"],
+    [CANONICAL, "/svc/usage"],
+    ["wallet-pr-12.staging.zk.money", "/"],
+    ["d123.cloudfront.net", "/"],
+  ]) {
+    const out = await handler(request(host, uri))
+    assert.equal(out.statusCode, 401, `${host}${uri}`)
+    assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money wallet"')
+  }
+})
+
+test("gate on: /bridge.html passes without the credential on any host serving a wallet", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL })
+  const canonical = await handler(request(CANONICAL, "/bridge.html"))
+  assert.equal(canonical.uri, "/bridge.html")
+  // A preview is framed by its own campaign preview and needs the same exemption, still routed
+  // into its own prefix.
+  const preview = await handler(request("wallet-pr-12.staging.zk.money", "/bridge.html"))
+  assert.equal(preview.uri, "/previews/wallet-pr-12/bridge.html")
+  // Nothing else: a host that serves no wallet has no bridge to exempt.
+  for (const host of ["d123.cloudfront.net", "typo.staging.zk.money"]) {
+    assert.equal((await handler(request(host, "/bridge.html"))).statusCode, 401, host)
+  }
+  // The exemption is the path, not the host: everything else on a preview still needs the credential.
+  assert.equal((await handler(request("wallet-pr-12.staging.zk.money", "/"))).statusCode, 401)
+})
+
+test("no campaign origin: the template renders an empty hostname and nothing is exempt", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, "")
+  assert.equal((await handler(request(CANONICAL, "/bridge.html"))).statusCode, 401)
+  // Previews are exempt because a campaign frames them, so no campaign means no exemption there.
+  assert.equal(
+    (await handler(request("wallet-pr-12.staging.zk.money", "/bridge.html"))).statusCode,
+    401,
+  )
+})
+
+test("gate off: the exemption changes nothing", async () => {
+  const handler = load({})
+  assert.equal((await handler(request(CANONICAL, "/bridge.html"))).uri, "/bridge.html")
+  assert.equal((await handler(request(CANONICAL, "/"))).uri, "/index.html")
+})
+
+test("host routing and the SPA rewrite are unchanged", async () => {
+  const handler = load({})
+  assert.equal((await handler(request(CANONICAL, "/settings"))).uri, "/index.html")
+  assert.equal((await handler(request(CANONICAL, "/assets/app.js"))).uri, "/assets/app.js")
+  assert.equal((await handler(request(CANONICAL, "/assets/nope"))).uri, "/assets/nope")
+  assert.equal((await handler(request(CANONICAL, "/svc/usage"))).uri, "/svc/usage")
+  assert.equal(
+    (await handler(request("wallet-pr-7.staging.zk.money", "/activity"))).uri,
+    "/previews/wallet-pr-7/index.html",
+  )
+  assert.equal((await handler(request("d123.cloudfront.net", "/"))).uri, "/index.html")
+  assert.equal((await handler(request("typo.staging.zk.money", "/"))).statusCode, 404)
+  assert.equal((await handler(request(undefined, "/x.wasm"))).uri, "/x.wasm")
+})

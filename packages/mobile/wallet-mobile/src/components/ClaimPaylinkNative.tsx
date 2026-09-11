@@ -13,7 +13,7 @@ import {
   useAztecContext,
   useOidcKeyRegistryContext,
   selectWalletAsset,
-  readPaylinkMemo,
+  readPaylinkNote,
 } from "@obsidion/front-core"
 import {
   assertJwtEmailMatchesCommitment,
@@ -477,18 +477,23 @@ export function ClaimPaylinkNative({
       try {
         const params = await PaylinkService.parsePaylinkUrl(url)
         parsedParamsRef.current = params
-        setParsedAmount(formatAmount(params.amount))
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)
         setParsedEmail(params.email ?? "")
-        // The memo lives in the escrow note, not the link; fail-open so a slow or failed note read
-        // never blocks the confirm sheet. Only the parse still on screen may land its result.
-        if (paylinkService) {
-          void readPaylinkMemo(paylinkService, params.paylinkType as ContractName, params).then(
-            (memo) => {
-              if (parsedParamsRef.current === params) setParsedMemo(memo ?? "")
-            },
-          )
-        }
+        // Amount and memo come from the escrow note, never the link: the link's figure is unsigned
+        // text the sender can edit. The sheet stays on its loading body until the note lands; a
+        // read that misses surfaces as a parse error. Only the parse still on screen may land.
+        if (!paylinkService) throw new Error("Payment service not initialized")
+        void readPaylinkNote(paylinkService, params.paylinkType as ContractName, params).then(
+          (note) => {
+            if (parsedParamsRef.current !== params) return
+            if (!note) {
+              setErrorMessage("Couldn't read this link's balance — try again")
+              return
+            }
+            setParsedAmount(formatAmount(note.amount))
+            setParsedMemo(note.memo ?? "")
+          },
+        )
 
         if (obsidionAccount) {
           const callerAddress = obsidionAccount.getAddress().toString()

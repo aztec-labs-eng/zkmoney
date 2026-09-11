@@ -33,6 +33,7 @@ export const SEED_TAG = "seeded"
  * forwarder's `campaign_*` fact names); the test suite holds this list and the spec together.
  */
 export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
+  "error_reported",
   // Wallet /events passthrough.
   "pxe_boot_completed",
   "pxe_boot_failed",
@@ -107,8 +108,17 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "paylink_funnel",
 ])
 
-/** Every event property a seeded panel may break down or filter on (FORWARDED_PROPS keys). */
+/** Event properties referenced by seeded analytics and error-report panels. */
 export const KNOWN_PROPS: ReadonlySet<string> = new Set([
+  "report_id",
+  "platform",
+  "app_version",
+  "title",
+  "message",
+  "diagnostic_detail",
+  "context",
+  "error_category",
+  "error_type",
   "action",
   "amount_bucket",
   "claim_status",
@@ -233,9 +243,13 @@ const funnel = (
   },
 })
 
-const hogql = (query: string): Record<string, unknown> => ({
+const hogql = (query: string, dateFrom?: string): Record<string, unknown> => ({
   kind: "DataVisualizationNode",
-  source: { kind: "HogQLQuery", query: query.trim() },
+  source: {
+    kind: "HogQLQuery",
+    query: query.trim(),
+    ...(dateFrom ? { filters: { dateRange: { date_from: dateFrom, date_to: null } } } : {}),
+  },
 })
 
 const retention = (event: string): Record<string, unknown> => ({
@@ -264,7 +278,66 @@ const ONBOARDING_FAILURE_ACTIONS = [
   "identity:unlock",
 ]
 
+export const ERROR_REPORT_DASHBOARD: DashboardSpec = {
+  name: "Error reports",
+  description:
+    "Team diagnostics from submitted reports. Filter by date, platform, app_version or context. Raw free text is omitted. Refresh to see new deliveries; target freshness is two minutes without backlog.",
+  insights: [
+    {
+      name: "Latest error reports",
+      description:
+        "Newest first, up to 200 reports. Open this insight to read title, message and diagnostic_detail in the table. Narrow the date or property filters to find older reports. report_id identifies one submission; it is not a person or analytics identity.",
+      query: {
+        kind: "DataTableNode",
+        full: true,
+        source: {
+          kind: "HogQLQuery",
+          filters: { dateRange: { date_from: "-7d", date_to: null } },
+          query: `select distinct timestamp, properties.report_id as report_id,
+  properties.platform as platform, properties.app_version as app_version, properties.context as context,
+  properties.error_category as category, properties.title as title, properties.message as message,
+  properties.diagnostic_detail as diagnostic_detail
+from events where event = 'error_reported' and {filters}
+order by timestamp desc, report_id desc limit 200`,
+        },
+      },
+    },
+    {
+      name: "Error reports per day",
+      description:
+        "Unique submitted reports per day. Counts remain stable while PostHog merges delivery retries. Dashboard date and property filters apply.",
+      query: {
+        display: "ActionsLineGraph",
+        chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
+        ...hogql(
+          `select toStartOfDay(timestamp) as day, count(distinct properties.report_id) as reports
+from events where event = 'error_reported' and {filters}
+group by day order by day`,
+          "-30d",
+        ),
+      },
+    },
+    {
+      name: "Common reported error categories",
+      description:
+        "Unique reports grouped by sanitized category and error type. Unknown means the export policy did not recognize the diagnostic content.",
+      query: {
+        kind: "DataTableNode",
+        source: {
+          kind: "HogQLQuery",
+          filters: { dateRange: { date_from: "-30d", date_to: null } },
+          query: `select properties.error_category as category, properties.error_type as error_type,
+  count(distinct properties.report_id) as reports
+from events where event = 'error_reported' and {filters}
+group by category, error_type order by reports desc`,
+        },
+      },
+    },
+  ],
+}
+
 export const DASHBOARDS: DashboardSpec[] = [
+  ERROR_REPORT_DASHBOARD,
   {
     name: "Onboarding",
     description:
@@ -752,7 +825,7 @@ order by week desc`),
       {
         name: "Proving health",
         description:
-          "Filter stage=proving for true mid-prove exits vs building/submitting/sign-in; success baseline from tx_timing status.",
+          "Cancellation or page exit before background handoff; stage is coarse and can include signing. Success baseline from tx_timing status.",
         query: trends([ev("proving_cancelled"), ev("proving_abandoned"), ev("retry_clicked")], {
           breakdown: ["flow", "stage"],
         }),

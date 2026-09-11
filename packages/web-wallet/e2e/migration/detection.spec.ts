@@ -8,6 +8,7 @@ import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
 import {
   addVirtualAuthenticator,
+  unlockIfLocked,
   forwardBrowserProblems,
   raceErrorModal,
   readAccountStorage,
@@ -15,7 +16,7 @@ import {
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { navigateTo, pollBalance, waitForDepositPool } from "../support/wallet"
+import { navigateTo, pollBalance, waitForDepositAddress, waitForDepositPool } from "../support/wallet"
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
 // deployment (`oxide:sandbox:roll-portal`): onboard + fund on deployment A, leave value in every
@@ -106,12 +107,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // broadcaster note alone.
     await waitForDepositPool(page)
     await navigateTo(page, "Deposit")
-    // The privacy disclaimer fronts the screen on first arrival; it would also sit over the
-    // migration modal after the reload below.
-    const gotIt = page.getByRole("button", { name: "Got it!" })
-    if (await gotIt.isVisible({ timeout: 15_000 }).catch(() => false)) await gotIt.click()
-    const addrButton = page.getByTestId("deposit-address")
-    await expect(addrButton).toBeVisible({ timeout: 60_000 })
+    const addrButton = await waitForDepositAddress(page)
     const sipa = (await addrButton.getAttribute("title"))!
     await navigateTo(page, "Home")
 
@@ -170,7 +166,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // Above the deposit-fee floor, in token units, as a real deposit would be.
     await fundSipaAddress(sipa, 300_000_000_000n * 10n ** 18n)
     // Drop the wallet's own record so the probe's rediscovery runs from the broadcaster note + L1
-    // alone. In-app navigation only: a full reload locks the wallet behind the passkey prompt.
+    // alone.
     await page.evaluate(() => {
       const id = localStorage.getItem("webwallet.storageId")
       if (id) localStorage.removeItem(`obsidion.${id}.@obsidion/sipa-deposits/records`)
@@ -195,8 +191,8 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
     await page.reload()
-    await page.getByRole("button", { name: "Unlock with passkey" }).click()
     const modal = page.getByTestId("migration-detected-modal")
+    await unlockIfLocked(page, modal, 240_000)
     await expect(modal).toBeVisible({ timeout: 240_000 })
     await expect(modal.getByText("Migration detected")).toBeVisible()
     const shortPortalA = `${portalA.slice(0, 6)}…${portalA.slice(-4)}`
@@ -231,8 +227,8 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(modal.getByText(/· balance/)).toHaveCount(0)
     await modal.getByRole("button", { name: "Close" }).click()
 
-    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal B; what
-    // it forwarded is what the wallet shows. $85 gross less A's processor tip and B's deposit fee
+    // Value continuity: the one Sweep since Migrate is the migration SIPA entering portal C; what
+    // it forwarded is what the wallet shows. $85 gross less A's processor tip and C's deposit fee
     // is the floor (a funded subsidy manager can credit some back).
     const sweeps = await l1.getLogs({
       event: parseAbiItem("event Sweep(uint256 index, uint256 amount)"),
@@ -242,7 +238,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     const forwarded = sweeps[0]!.args.amount!
     const depositFee = await readDepositFee(
       page,
-      token,
+      manifestC.deployments.at(-1).depositSIPAImplementation as string,
     )
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
     // The reload restored the Withdraw route the pre-roll burn left the app on.
@@ -266,7 +262,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     // The unclaimed SIPA on A keeps the reminder loud: a fresh boot re-detects, without a
     // Migrate action now that the balance is gone.
     await page.reload()
-    await page.getByRole("button", { name: "Unlock with passkey" }).click()
+    await unlockIfLocked(page, page.getByTestId("migration-detected-modal"), 240_000)
     await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 240_000 })
     await expect(
       page.getByTestId("migration-detected-modal").getByRole("button", { name: "Migrate" }),
