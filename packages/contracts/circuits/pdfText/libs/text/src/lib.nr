@@ -142,7 +142,8 @@ mod tests;
 /// 1,685,671 and 1,637,843.
 ///
 /// Three readings the corpus then showed to be wrong, and what their fixes cost, measured at the
-/// same 992 bytes: 1,711,080 before, 1,770,508 after, 30,000 under the wall. A NUL inside a
+/// same 992 bytes: 1,711,080 before, 1,770,508 after, 30,000 under the wall, and 1,778,858 once
+/// the sweep read a code before the figure and a continental grouping. A NUL inside a
 /// literal string closed it as if the stream had ended, and 72 of 263 documents write composite
 /// fonts' two-byte codes into literals as `(\0A\0r)`, so the sealed end is now a position, `end`,
 /// and a zero before it is the byte it is; that is one comparison a byte. The glyph table held 256

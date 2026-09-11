@@ -21,8 +21,10 @@ use invoice_claim::{
 
 global CAP: u32 = 12288;
 global POUND: u8 = 0xa3;
+global EURO: u8 = 0x80;
 global GBP: Field = 0x474250;
 global USD: Field = 0x555344;
+global EUR: Field = 0x455552;
 
 struct Text {
     b: [u8; CAP],
@@ -173,9 +175,9 @@ unconstrained fn splitting_the_body_moves_no_figure_and_loses_none() {
 
 /// A figure whose first byte is the chunk's last byte belongs to that chunk, whole.
 ///
-/// The forward halo is what makes it whole. Without it the leaf would read "£1,234,567" and
-/// `amount_in`'s documented backtrack would match "£1,234.56" — a smaller figure that is not in the
-/// body at all. So this is the manufacturing attack as well as the dropping one.
+/// The forward halo is what makes it whole. Without it the leaf would read "£1,234,567" and zeros,
+/// which `amount_in` refuses, so the body's largest figure would be dropped; and a grammar that
+/// read a prefix of it would manufacture a smaller figure that is not in the body at all.
 #[test]
 unconstrained fn a_straddling_figure_is_whole_and_belongs_to_the_chunk_that_starts_it() {
     let mut t = add(empty(), "Total due ");
@@ -319,11 +321,12 @@ unconstrained fn awkward_numbers_match_the_reference() {
     assert_eq(g[0].currency, GBP);
     assert_eq(g[0].label_biased as i32, LABEL_BIAS as i32 + 3);
 
-    // The comma is the decimal point here, and the figure starts inside the digit run.
+    // Dot-grouped with a comma decimal, and the digits after the dot start no figure of their own.
     let comma = add(empty(), "Amount due 1.234,56 USD now");
     let (c, cn) = sweep_chunk(window_of(comma, 0, comma.n), 0, comma.n);
     assert_eq(cn, 1);
-    assert_eq(c[0].minor, 23456);
+    assert_eq(c[0].offset, 11);
+    assert_eq(c[0].minor, 123456);
     assert_eq(c[0].currency, USD);
 
     let mut spaced = add(empty(), "Balance due ");
@@ -334,31 +337,110 @@ unconstrained fn awkward_numbers_match_the_reference() {
     assert_eq(s[0].minor, 8950);
 }
 
-/// The two places this sweep and `classify.nr` now disagree, pinned as this one behaves.
+/// The one place this sweep and `classify.nr` disagree, pinned as this one behaves.
 ///
-/// They are not statements of what is right. They are what the leaf does today, written down so
-/// the divergence in `sweep.nr`'s header is executable: porting the reference's document currency
-/// or its ordered number shapes breaks both, and that is the signal to delete them.
+/// Not a statement of what is right. `classify.nr` reads this as GBP 2231.46 under a document that
+/// names one currency. Here a figure with no mark of its own is never probed at all, so the Xero
+/// shape — a total in a column whose heading carries the only currency mark — is invisible. Porting
+/// the reference's document currency breaks this, and that is the signal to delete it.
 #[test]
 unconstrained fn a_bare_figure_is_no_candidate_until_the_document_currency_lands() {
-    // `classify.nr` reads this as GBP 2231.46 under a document that names one currency. Here a
-    // figure with no symbol in front and no ISO code behind is never probed at all, so the Xero
-    // shape — a total in a column whose heading carries the only currency mark — is invisible.
     let t = add(empty(), "Total 2231.46 due on receipt");
     let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 0);
 }
 
+/// The three number shapes, each read as `@obsidion/mail-core`'s `FIGURE` reads it: the grouped
+/// shapes outrank the plain one, and the last separator is the decimal point.
 #[test]
-unconstrained fn a_dot_grouped_figure_reads_as_its_first_group() {
-    // The comma form matches `2`, finds no comma group, and takes the dot as the decimal point, so
-    // two and a half thousand pounds reads as two pounds fifty. The reference's grouped-first
-    // ordering is what fixes it.
+unconstrained fn continental_grouping_reads_whole() {
     let mut t = add(empty(), "Gesamtbetrag ");
     t = byte(t, POUND);
-    t = add(t, "2.500,00");
+    t = add(t, "2.500,00 und 18.310,63 EUR und 1.234,56 EUR und 12,34 EUR und 1,234.56 EUR");
     let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
-    assert_eq(count, 1);
-    assert_eq(list[0].minor, 250);
+    assert_eq(count, 5);
+    let minors: [Field; 5] = [250000, 1831063, 123456, 1234, 123456];
+    let offsets: [u32; 5] = [13, 27, 45, 62, 76];
+    for j in 0..5 {
+        assert_eq(list[j].minor, minors[j]);
+        assert_eq(list[j].offset, offsets[j]);
+    }
     assert_eq(list[0].currency, GBP);
+    assert_eq(list[1].currency, EUR);
+}
+
+/// A code leads a figure with `\s?` between, on a word boundary, and the figure starts at the code.
+#[test]
+unconstrained fn a_code_leads_a_figure() {
+    let t = add(empty(), "TOTAL USD 9,999.99 due, EUR 101.95 net, GBP1,234.56 gross");
+    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 3);
+    assert_eq(list[0].offset, 6);
+    assert_eq(list[0].minor, 999999);
+    assert_eq(list[0].currency, USD);
+    assert_eq(list[1].offset, 24);
+    assert_eq(list[1].minor, 10195);
+    assert_eq(list[1].currency, EUR);
+    assert_eq(list[2].offset, 40);
+    assert_eq(list[2].minor, 123456);
+    assert_eq(list[2].currency, GBP);
+}
+
+#[test]
+unconstrained fn a_code_leads_only_on_a_word_boundary_with_one_space_at_most() {
+    let t = add(empty(), "XUSD 9,999.99 and USD  8.88 and usd 7.77");
+    let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 0);
+}
+
+/// A symbol trails a figure with `\s?` between, and the figure starts at the number.
+#[test]
+unconstrained fn a_symbol_trails_a_figure() {
+    let mut t = add(empty(), "Summe 1.234,56 ");
+    t = byte(t, EURO);
+    t = add(t, " Total 1,234.56 ");
+    t = byte(t, POUND);
+    t = add(t, " due 744.00");
+    t = byte(t, POUND);
+    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 3);
+    assert_eq(list[0].offset, 6);
+    assert_eq(list[0].minor, 123456);
+    assert_eq(list[0].currency, EUR);
+    assert_eq(list[1].offset, 23);
+    assert_eq(list[1].minor, 123456);
+    assert_eq(list[1].currency, GBP);
+    assert_eq(list[2].offset, 38);
+    assert_eq(list[2].minor, 74400);
+    assert_eq(list[2].currency, GBP);
+}
+
+/// A number between two marks is one figure, reported at the mark that leads it.
+#[test]
+unconstrained fn a_figure_between_two_marks_is_reported_once() {
+    let mut t = add(empty(), "EUR 1.234,56 EUR and $5.00 USD and ");
+    t = byte(t, POUND);
+    t = add(t, " 9.99 ");
+    t = byte(t, POUND);
+    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 3);
+    assert_eq(list[0].offset, 0);
+    assert_eq(list[0].minor, 123456);
+    assert_eq(list[1].offset, 21);
+    assert_eq(list[1].minor, 500);
+    assert_eq(list[2].offset, 35);
+    assert_eq(list[2].minor, 999);
+}
+
+/// Nothing numeric may touch either end of a figure: a longer number, a date and a group with no
+/// decimals are no figure under any mark.
+#[test]
+unconstrained fn a_number_touching_a_digit_at_either_end_is_no_figure() {
+    let mut t = add(empty(), "Rechnung vom 02.08.2026 EUR ");
+    t = byte(t, POUND);
+    t = add(t, "1,234.567 and ");
+    t = byte(t, POUND);
+    t = add(t, "1,234 and 12.345 EUR and USD 1,234,567,890.12");
+    let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 0);
 }

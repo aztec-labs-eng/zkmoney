@@ -8,8 +8,8 @@ An invoice costs one leaf proof per chunk of signed body, and two private functi
 
 | | bytes owned | gates |
 | --- | --- | --- |
-| interior leaf | 5,120 | 1,732,765 |
-| final leaf | 5,120 | 1,690,883 |
+| interior leaf | 5,120 | 1,804,546 |
+| final leaf | 5,120 | 1,757,531 |
 | base64 leaf | 13,184 | 1,378,447 |
 | `PaylinkEmail::deposit`, no proof in it at all | | 42,692 |
 | `PaylinkEmail::deposit_with_invoice`, no leaves in it at all | | 356,294 |

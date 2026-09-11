@@ -28,19 +28,19 @@
 //!
 //! FORWARD, from an owned offset `o`. Two scans read ahead, and the wider one sets the halo.
 //!
-//! `scan_candidate` evaluates `amount_at` at `o`, `o + 1` and `o + 2` — the bare,
-//! symbol-then-number and symbol-space-then-number shapes. Each reads a `Look` window of
-//! `LOOK = 15` bytes from its anchor, so the widest of the three reaches `o + 16`. `amount_in`'s
-//! longest match is the comma form at head length 3 with `MAX_GROUPS = 2` groups: `999,999,999.99`,
-//! 14 bytes, ending at `after = o + 14`. The trailing-code test at `after` reads the optional space,
-//! three code bytes and the word-boundary byte after them, reaching `after + 4 = o + 18`.
+//! `scan_at` evaluates `amount_at` at `o` and at the byte a leading mark's number would start on,
+//! at most `o + 4` — a code, then a space. Each reads a `Look` window of `LOOK = 16` bytes from its
+//! anchor, so the wider reaches `o + 19`. `amount_in`'s longest match is a grouped form at head
+//! length 3 with `MAX_GROUPS = 2` groups: `999,999,999.99`, 14 bytes, ending at `after = o + 14`.
+//! The trailing-mark test at `after` reads the optional space, three code bytes and the
+//! word-boundary byte after them, reaching `after + 4 = o + 18`.
 //!
 //! `invoice_destination::scan` reaches `DEST_REACH = 72` bytes from a label's first byte: the label
 //! itself, an optional `number`, the gap, and the widest run an IBAN may be written into. That is
 //! the binding one, and it is what `HALO_FWD` is sized against.
 //!
-//! BACKWARD, from an owned offset `o`. `scan_at` reads `o - 1` and `o - 2` to refuse a code-form
-//! match that starts inside another figure. The `label` and `emph` features read the window
+//! BACKWARD, from an owned offset `o`. `scan_at` reads `o - 1` to `o - 4` to refuse a number that
+//! a digit touches or a mark already leads. The `label` and `emph` features read the window
 //! `[o - LABEL_SPAN, o)`, and `LABEL_SPAN = min(LABEL_GAP + LABEL_MAX_LEN, LABEL_WINDOW)
 //! = min(120 + 20, 220) = 140`. So the backward reach is 140 bytes before the first owned offset.
 //!
@@ -132,7 +132,7 @@
 //! 4. So leaf `i`'s readable window is bit-for-bit `body[s_i - HALO_BACK, e_i + HALO_FWD)`, with
 //!    off-body reads zero — exactly what the monolithic `Body` yields at those indices.
 //!
-//! 5. Every read either scan makes for an owned `o` lands in that window: `o - 2 >= s_i -
+//! 5. Every read either scan makes for an owned `o` lands in that window: `o - 4 >= s_i -
 //!    HALO_BACK` and `o + 71 <= e_i - 1 + 71 < e_i + HALO_FWD`. The feature window `[o - 140, o)`
 //!    and the destination scan's one byte behind the label land in it too. So the leaf's verdict at
 //!    `o` EQUALS the monolithic circuit's verdict at `o`.
@@ -169,9 +169,10 @@
 //! shapes. Every one requires a `.` or a `,`, and it sits at most `3 + 4 * MAX_GROUPS = 11` bytes
 //! past the figure's first digit — the widest is the two-group comma form. Neither byte is admitted,
 //! and 11 is far under `HALO_FWD`, so no `amount_in` anchored at an owned offset can match.
-//! `scan_at`'s only other shape needs a currency symbol AT the offset, and none of `£`, `$` and `€`
-//! is admitted. So `scan_at` reports nothing at every owned offset. The bytes BEHIND an owned offset
-//! need no argument: `scan_at` reads two of them, and both only ever refuse a match.
+//! `scan_at`'s other shapes lead with a symbol or a code, and each still needs a number parsed
+//! within 4 bytes of the offset. So `scan_at` reports nothing at every owned offset. The bytes
+//! BEHIND an owned offset need no argument: `scan_at` reads four of them, and all only ever refuse a
+//! match.
 //!
 //! DESTINATIONS. A label can genuinely start inside the alphabet — `iban`, `acc` and `sor` are
 //! alphabetic, and `a/c`'s slash is an alphabet character — so this half is not an alphabet argument

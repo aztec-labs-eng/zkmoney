@@ -336,7 +336,7 @@ pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
 
 /// The forward halo is admitted too: that is where the readers this leaf skips would look — a
 /// figure's separator sits up to 11 bytes past its first digit and a payout label's value up to
-/// `DEST_REACH`, both inside `HALO_FWD`. The back halo is deliberately not covered: the two bytes
+/// `DEST_REACH`, both inside `HALO_FWD`. The back halo is deliberately not covered: the four bytes
 /// `scan_at` reads behind an owned offset can only ever refuse a match.
 ///
 /// A chunk shorter than `B64_CHUNK_BYTES` leaves a tail of window past its span which no reader
