@@ -104,7 +104,22 @@ export async function enqueueProof(id: string, again = false): Promise<ProofJob>
     return existing
   }
 
+  if (existing?.status === "running") await stopRun(id)
   return start(await signedBodyFor(id))
+}
+
+/**
+ * Ends the document's run of a message that is about to be proved afresh, as when the reader moves
+ * it to the service mid-proof. The document is asked first, so a run of some other message is left
+ * alone and a record that outlived its document costs nothing.
+ */
+export async function stopRun(id: string): Promise<boolean> {
+  const reply = (await chrome.runtime
+    .sendMessage({ channel: PROVE_CHANNEL, kind: "stop", id })
+    .catch(() => undefined)) as { held?: boolean } | undefined
+  if (!reply?.held) return false
+  await chrome.offscreen.closeDocument().catch(() => undefined)
+  return true
 }
 
 /** A proof made before the attachment lanes ran says nothing about a PDF: it is proved again. */

@@ -77,6 +77,11 @@ export class InvoiceJobs {
       createdAt: this.now(),
       settledAt: null,
     })
+    const bytes = body.byteLength
+    const ahead = [...this.held.values()].filter(
+      (h) => h.view.status !== "done" && h !== this.held.get(view.id),
+    ).length
+    log("invoice queued", { job: tag(view.id), bytes, ahead })
     void this.pump()
     return { job: view, created: true }
   }
@@ -105,10 +110,21 @@ export class InvoiceJobs {
     held.input = null
     held.view.status = "running"
     const started = this.now()
+    const job = tag(held.view.id)
+    log("invoice started", { job, waited: started - held.createdAt })
     const progress = (p: InvoiceProgress) => {
+      const moved = p.stage !== held.view.stage || p.done !== held.view.done
       held.view.done = p.done
       held.view.total = p.total
       held.view.stage = p.stage
+      if (moved)
+        log("invoice progress", {
+          job,
+          stage: p.stage,
+          done: p.done,
+          total: p.total,
+          ms: this.now() - started,
+        })
     }
 
     let timer: NodeJS.Timeout | undefined
@@ -126,11 +142,12 @@ export class InvoiceJobs {
       held.view.proof = proof
       held.view.done = proof.leaves.length
       held.view.total = proof.leaves.length
-      log("invoice proved", { ms: this.now() - started, leaves: proof.leaves.length })
+      log("invoice proved", { job, ms: this.now() - started, leaves: proof.leaves.length })
     } catch (error) {
       held.view.status = "failed"
       held.view.error = error instanceof Error ? error.message : String(error)
       log("invoice failed", {
+        job,
         ms: this.now() - started,
         kind: error instanceof Error ? error.name : typeof error,
       })
@@ -150,3 +167,6 @@ export class InvoiceJobs {
     }
   }
 }
+
+/** Enough of a job id to follow it through the log. */
+const tag = (id: string): string => id.slice(0, 8)

@@ -47,7 +47,7 @@ import {
 } from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
 import { DEFAULT_PROVER_ORIGIN, readProverConfig, useServerProver } from "../prove/index"
-import { proofLine, watchJob } from "../prove/queue/watch"
+import { behindAnother, proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
 import type { InvoiceMethod } from "../invoice/types"
 import "./pay.css"
@@ -257,7 +257,11 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     }
     if (job.status !== "done") {
       stamp(false)
-      status.textContent = proofLine(job)
+      status.textContent = proofLine(
+        job,
+        Date.now(),
+        job.status === "queued" && (await behindAnother(id)),
+      )
       if (job.status === "failed" && run.pressed) retry()
       return
     }

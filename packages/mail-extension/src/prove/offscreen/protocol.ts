@@ -31,7 +31,14 @@ export interface PumpJob {
   kind: "pump"
 }
 
-export type ProveRequest = ProveJob | ProbeJob | PumpJob
+/** The worker asking the document to give up the run it holds, because a fresh one replaces it. */
+export interface StopJob {
+  channel: typeof PROVE_CHANNEL
+  kind: "stop"
+  id: string
+}
+
+export type ProveRequest = ProveJob | ProbeJob | PumpJob | StopJob
 
 /**
  * What the document says while it works through the queue.

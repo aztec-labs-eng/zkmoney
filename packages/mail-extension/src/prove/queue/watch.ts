@@ -16,6 +16,11 @@ type Changes = Record<string, chrome.storage.StorageChange>
 const isLive = (job: ProofJob | null): boolean =>
   job?.status === "queued" || job?.status === "running"
 
+/** Whether some other message's proof is the one the document is working on. */
+export async function behindAnother(id: string): Promise<boolean> {
+  return (await readJobs()).some((job) => job.id !== id && job.status === "running")
+}
+
 /** One message's proof. Fires on its job, on the proof it finishes to, and while it runs. */
 export function watchJob(id: string, onChange: (job: ProofJob | null) => void): () => void {
   return watch(
@@ -76,10 +81,10 @@ const COUNTED = new Set<string>([STAGES.proving, STAGES.stream, STAGES.pages])
  * made, and names the one being worked on rather than the ones behind it. Where the run went, and
  * whether the reader chose that or the keeper found it, is said once it is done.
  */
-export function proofLine(job: ProofJob, now = Date.now()): string {
+export function proofLine(job: ProofJob, now = Date.now(), behind = false): string {
   switch (job.status) {
     case "queued":
-      return "Queued, waiting for the prover"
+      return behind ? "Queued behind another invoice's proof" : "Queued, waiting for the prover"
     case "running": {
       const at =
         COUNTED.has(job.note) && job.total > 0
