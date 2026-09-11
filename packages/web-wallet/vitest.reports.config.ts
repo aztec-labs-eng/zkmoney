@@ -6,6 +6,10 @@ const backendRequire = createRequire(
   new URL("../backend/zkmoney-api/package.json", import.meta.url),
 )
 
+const consoleRequire = createRequire(
+  new URL("../backend/cloud-console-api/package.json", import.meta.url),
+)
+
 export default defineConfig({
   ...base,
   test: {
@@ -25,6 +29,8 @@ export default defineConfig({
       "express": backendRequire.resolve("express"),
       "express-rate-limit": backendRequire.resolve("express-rate-limit"),
       "zod": backendRequire.resolve("zod"),
+      "jose": consoleRequire.resolve("jose"),
+      "openid-client": consoleRequire.resolve("openid-client"),
     },
   },
 })

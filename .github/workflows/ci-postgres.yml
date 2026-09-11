@@ -129,5 +129,7 @@ jobs:
           key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
       - run: pnpm install --frozen-lockfile
+      - name: Build @obsidion/core
+        run: pnpm --filter @obsidion/core build
       - name: Run Report-button integration tests
         run: pnpm --filter @obsidion/web-wallet test:reports
