@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import { ContactStorage, PendingConnectBackStorage, decodeInline } from "@obsidion/front-core"
 import {
@@ -39,6 +39,12 @@ export function ConnectReceiveScreen() {
   const [adding, setAdding] = useState(false)
   // The stash is consume-once; StrictMode's dev double-effect must not take it twice.
   const consumed = useRef(false)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     if (consumed.current) return
@@ -59,12 +65,14 @@ export function ConnectReceiveScreen() {
       ownL2Address: identity?.address,
     })
       .then((result) => {
+        if (!mounted.current) return
         if (result.kind === "error") {
           showReportableError(new Error(result.message), "contacts:connect-preview")
         }
         setState(result.kind === "confirm" ? { kind: "confirm", preview: result.preview } : result)
       })
       .catch((error) => {
+        if (!mounted.current) return
         showReportableError(error, "contacts:connect-preview", {
           message: "Couldn't read this code",
         })
@@ -97,7 +105,7 @@ export function ConnectReceiveScreen() {
     switch (state.kind) {
       case "loading":
         return (
-          <Modal variant="create" label="Add contact">
+          <Modal variant="create" label="Add contact" onClose={dismiss}>
             <div className="ww-connect__status">
               <Spinner size={20} />
               Verifying code…
@@ -112,7 +120,7 @@ export function ConnectReceiveScreen() {
         )
       case "error":
         // The reportable-error sheet already carries the message.
-        return null
+        return <Navigate to="/contacts" replace />
       case "confirm": {
         const { contact } = state.preview
         const handle = contact.tag ? `@${contact.tag}` : contact.name
