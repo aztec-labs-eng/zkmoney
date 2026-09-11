@@ -104,7 +104,7 @@ export const PHONE_STEPS_COPY = {
  */
 export const APPROVE_AGAIN_COPY = {
   title: "One more approval",
-  body: "Confirm with your passkey once more to finish signing in.",
+  body: "On a new browser, your passkey has to approve twice so the wallet can be sure it has the right key. Approve once more to finish signing in.",
   continueLabel: "Continue",
   cancelLabel: "Cancel",
 } as const

@@ -26,14 +26,14 @@ export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Prom
 }
 
 /**
- * Where a sign-in lands after its one passkey prompt. A second phone-steps sheet instead means the
- * account did not name its key and the passkey was asked again — reported as that, not sat out.
+ * Where a sign-in lands after its one passkey prompt. The "approve again" sheet instead means the
+ * account did not name its key and the passkey is being asked again — reported as that, not sat
+ * out.
  */
 export async function afterOnePrompt(page: Page, landed: Locator, timeout: number): Promise<void> {
-  const steps = page.getByTestId("phone-steps")
-  await expect(steps).toBeHidden()
-  await expect(landed.or(steps).first()).toBeVisible({ timeout })
-  expect(await steps.isVisible(), "the sign-in asked for the passkey a second time").toBe(false)
+  const again = page.getByTestId("approve-again")
+  await expect(landed.or(again).first()).toBeVisible({ timeout })
+  expect(await again.isVisible(), "the sign-in asked for the passkey a second time").toBe(false)
 }
 
 /**

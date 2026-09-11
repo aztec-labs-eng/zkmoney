@@ -18,9 +18,10 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
  * reject with a cancel, never an error, whether the gate is still probing or already waiting.
  *
  * A plain call starts an attempt and resolves with its signal, which the screen's cancel aborts. A
- * sign-in that needs a second prompt calls the gate again with that signal: a laptop holds at the
- * phone steps as before, a phone holds for one tap, and a cancelled attempt is refused at once
- * without touching a newer attempt's waiter. Unmount and `dismiss` abort nothing: a sign-in past
+ * sign-in that needs a second prompt calls the gate again with that signal: every device holds for
+ * one tap on a sheet that says why a second approval is needed — no probe, the first prompt just
+ * proved the route — and a cancelled attempt is refused at once without touching a newer attempt's
+ * waiter. Unmount and `dismiss` abort nothing: a sign-in past
  * its prompt finishes, and its keys reach the wallet the screen left for — but a gone screen holds
  * no second prompt, so asking it again is refused.
  */
@@ -33,7 +34,8 @@ export type GateState =
    * cross-device authenticator, so naming the route opens the sheet on it. An assertion offers no
    * choice and passes none — the browser weighs a hint against what it can already reach — and the
    * gate is then only the moment before the sheet, which is worth having on its own. `prompt` is
-   * what the screen renders: the phone steps, or a phone's one-tap "approve again".
+   * what the screen renders: the phone steps before a first prompt, or the "approve again" tap
+   * before a second.
    */
   | {
       kind: "awaiting-action"
@@ -150,8 +152,7 @@ export function useCeremonyGate(posture: () => DevicePosture = currentDevicePost
       if (options?.again) {
         const signal = options.again
         if (signal.aborted || !mounted.current) throw new GateCancelledError()
-        if (posture() === "laptop") await hold("phone-steps", true)
-        else await hold("approve-again", false)
+        await hold("approve-again", false)
         return signal
       }
       cancel()

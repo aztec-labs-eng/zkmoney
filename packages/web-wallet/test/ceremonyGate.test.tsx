@@ -252,7 +252,7 @@ describe("useCeremonyGate", () => {
     return signal
   }
 
-  it("a laptop asked again probes and holds at the phone steps, as a first call does", async () => {
+  it("a laptop asked again holds for the same tap as a phone, without probing", async () => {
     await mount("laptop")
     const signal = await firstLaptopGate()
     h.probePhoneReach.mockClear()
@@ -261,34 +261,11 @@ describe("useCeremonyGate", () => {
       void handle.gate({ again: signal }).then(() => (settled = true))
     })
     await flush()
-    expect(h.probePhoneReach).toHaveBeenCalledTimes(1)
+    expect(h.probePhoneReach).not.toHaveBeenCalled()
     const state = handle.state
-    if (state.kind !== "awaiting-action") throw new Error("expected the phone steps")
-    expect(state.prompt).toBe("phone-steps")
+    if (state.kind !== "awaiting-action") throw new Error("expected the tap")
+    expect(state.prompt).toBe("approve-again")
     await act(async () => state.proceed())
-    await flush()
-    expect(settled).toBe(true)
-  })
-
-  it("a laptop asked again keeps the route rule: below the floor refuses, no phone holds for a key", async () => {
-    await mount("laptop")
-    const signal = new AbortController().signal
-    h.probePhoneReach.mockResolvedValue("below-floor")
-    let error: unknown
-    await act(async () => handle.gate({ again: signal }).catch((e) => (error = e)))
-    await flush()
-    expect(error).toMatchObject({ name: "PhoneUnreachableError" })
-
-    h.probePhoneReach.mockResolvedValue("no-hybrid")
-    let settled = false
-    await act(async () => {
-      void handle.gate({ again: signal }).then(() => (settled = true))
-    })
-    await flush()
-    const state = handle.state
-    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
-    expect(state.reach).toBe("no-hybrid")
-    await act(async () => state.proceed("security-key"))
     await flush()
     expect(settled).toBe(true)
   })

@@ -143,8 +143,9 @@ export function PhoneSteps({
 }
 
 /**
- * A phone's one tap before a sign-in's second passkey prompt. The prompt would otherwise open
- * seconds after the last tap, which a browser may refuse.
+ * The one tap before a sign-in's second passkey prompt, on every device. The prompt would
+ * otherwise open seconds after the last tap, which a browser may refuse; the sheet also says why
+ * the passkey is asked twice.
  */
 export function ApproveAgainStep({
   onContinue,
@@ -185,8 +186,8 @@ export function ApproveAgainStep({
 }
 
 /**
- * What a screen shows while its gate holds: the phone steps before a ceremony, or a phone's one
- * tap before a sign-in's second prompt. `choose` offers the routes, for a creation the browser can
+ * What a screen shows while its gate holds: the phone steps before a ceremony, or the one tap
+ * before a sign-in's second prompt. `choose` offers the routes, for a creation the browser can
  * open on the device the user names.
  */
 export function GateStep({

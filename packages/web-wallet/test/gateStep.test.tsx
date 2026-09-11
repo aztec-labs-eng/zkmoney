@@ -77,7 +77,7 @@ describe("ApproveAgainStep", () => {
 })
 
 describe("GateStep", () => {
-  it("a phone's tap: the approve-again step, whose Continue proceeds with no route", async () => {
+  it("the tap before a second prompt: says why, and Continue proceeds with no route", async () => {
     const { state, proceed } = holding("approve-again")
     const onCancel = vi.fn()
     await act(async () =>
@@ -85,6 +85,7 @@ describe("GateStep", () => {
     )
     expect(byTestId("approve-again")).not.toBeNull()
     expect(byTestId("phone-steps")).toBeNull()
+    expect(container.textContent).toContain("approve twice")
     expect(byTestId("approve-again-cancel")!.textContent).toBe("Stop")
     await click("approve-again-continue")
     expect(proceed).toHaveBeenCalledWith()
