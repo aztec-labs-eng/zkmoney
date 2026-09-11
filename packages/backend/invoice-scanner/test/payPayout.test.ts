@@ -365,7 +365,7 @@ describe("Bridge refusing the account's standing", () => {
       }),
     })
     const deposit = await preparePayout(request({ bridge: bridge.api }))
-    expect(deposit.amount).toBe("312.4")
+    expect(deposit.amount).toBe("312.40")
   })
 
   it("files the bank's name and the BIC the invoice printed", async () => {
