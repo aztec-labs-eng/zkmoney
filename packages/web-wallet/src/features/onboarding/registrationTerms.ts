@@ -282,13 +282,35 @@ export function useRegistrationAmounts(
 }
 
 /**
- * The bridge's deposit fee on a registration sweep (the skim), read off the RegistrationSIPA
- * implementation this generation blesses; 0n until the read lands. A registration sweep registers
- * the name on the way through, so its implementation prices a heavier fee than a plain deposit's.
- * What a registration deposit credits is gross minus the registration fee minus this.
+ * What the sweep credits: gross minus the registration fee and the skim once the deposit covers the
+ * quoted total. Undefined while the skim is unread, so the feed shows a placeholder rather than a
+ * number that shrinks as reads land. A deposit short of the floor shows as-is; its credit is
+ * unknowable until it covers the total.
  */
-export function useDepositSkim(config: WebWalletConfig, token: string | undefined): bigint {
-  const [skim, setSkim] = useState(0n)
+export function registrationDepositCredit(input: {
+  gross: bigint
+  quotedTotal: bigint
+  feeOwed: bigint
+  skim: bigint | undefined
+}): bigint | undefined {
+  const { gross, quotedTotal, feeOwed, skim } = input
+  if (quotedTotal <= 0n || gross < quotedTotal) return gross
+  if (skim === undefined) return undefined
+  const deductions = feeOwed + skim
+  return gross > deductions ? gross - deductions : gross
+}
+
+/**
+ * The bridge's deposit fee on a registration sweep (the skim), read off the RegistrationSIPA
+ * implementation this generation blesses; undefined until the read lands. A registration sweep
+ * registers the name on the way through, so its implementation prices a heavier fee than a plain
+ * deposit's.
+ */
+export function useDepositSkim(
+  config: WebWalletConfig,
+  token: string | undefined,
+): bigint | undefined {
+  const [skim, setSkim] = useState<bigint>()
   useEffect(() => {
     // Gated on the token only because there is nothing to price before the record names one.
     if (!token) return

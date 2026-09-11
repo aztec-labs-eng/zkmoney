@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import type { Address } from "viem"
+import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
@@ -7,9 +7,11 @@ import { getConfig } from "../../config/env"
 import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal"
 import { useFundingTransfer } from "./registrationFunding"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rowTimestamp } from "../../ui/format"
+import { rowTimestamp, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import {
+  recordRegistrationDeposit,
+  registrationDepositCredit,
   registrationDepositGross,
   useDepositSkim,
   useRegistrationAmounts,
@@ -112,6 +114,10 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       ? { token: record.depositToken as never, address: record.sipaAddress as never }
       : null,
   )
+  // The sweep empties the address, so the gross seen here is stamped for the row to keep.
+  useEffect(() => {
+    if (record && live > 0n) recordRegistrationDeposit(record.account, record.tag, live)
+  }, [record, live])
   const funding = useFundingTransfer(record)
   const skim = useDepositSkim(config, record?.depositToken)
   const [open, setOpen] = useState(false)
@@ -130,13 +136,16 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const decimals = tokenDecimalsForNetwork(config.network)
   const feeOwed = terms?.feeWaived ? 0n : amounts.fee
   const quotedTotal = amounts.minimum + feeOwed
-  // The row is money coming in, so it carries what the sweep will credit — gross minus the
-  // registration fee and the bridge skim — never the gross that morphs smaller later. A deposit
-  // still short of the floor shows as-is; its credit is unknowable until it covers the total.
+  // The row is money coming in, so it carries what the sweep will credit, in the figure the rail's
+  // own row shows once it takes over.
   const covered = quotedTotal > 0n && gross >= quotedTotal
-  const deductions = feeOwed + skim
-  const amount = covered && gross > deductions ? gross - deductions : gross
-  const amountLabel = amount > 0n ? formatTokenAmount(amount, decimals, WALLET_TOKEN_SYMBOL) : ""
+  const credit = registrationDepositCredit({ gross, quotedTotal, feeOwed, skim })
+  const amountLabel =
+    credit === undefined
+      ? undefined
+      : credit > 0n
+      ? `+${usdFigure(formatUnits(credit, decimals))}`
+      : ""
   const feeLabel = terms?.feeWaived
     ? "Waived"
     : formatTokenAmount(amounts.fee, decimals, WALLET_TOKEN_SYMBOL)
@@ -160,7 +169,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         counterparty={`@${record.tag}`}
         counterpartyBadge="Registration"
         timestamp={rowTimestamp(ts)}
-        amount={amountLabel ? `+${amountLabel}` : ""}
+        amount={amountLabel ?? "Detecting amount…"}
         statusLabel="Pending"
         avatarIcon="arrow-down-circle"
         onClick={() => setOpen(true)}
@@ -172,11 +181,11 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         record={record}
         terms={terms}
         funding={funding}
-        amount={amountLabel ? `+${amountLabel}` : "Deposit"}
+        amount={amountLabel || "Deposit"}
         deposited={gross > 0n ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL) : undefined}
         feeLabel={feeLabel}
         skimLabel={
-          covered && skim > 0n ? formatTokenAmount(skim, decimals, WALLET_TOKEN_SYMBOL) : undefined
+          covered && skim ? formatTokenAmount(skim, decimals, WALLET_TOKEN_SYMBOL) : undefined
         }
         pay={pay}
         onClose={() => setOpen(false)}

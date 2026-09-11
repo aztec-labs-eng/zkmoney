@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   clearRegistrationTerms,
   loadRegistrationTerms,
+  registrationDepositCredit,
   saveRegistrationTerms,
   signedRegistrationAmounts,
   termsUnpriced,
@@ -75,5 +76,21 @@ describe("an unpriced quote prices nothing", () => {
   it("terms carrying no schedule at all fall through without claiming to be unpriced", () => {
     expect(termsUnpriced({})).toBe(false)
     expect(signedRegistrationAmounts({})).toBeUndefined()
+  })
+})
+
+describe("registrationDepositCredit", () => {
+  const base = { quotedTotal: 11n, feeOwed: 1n }
+
+  it("is the gross while the deposit is short of the quoted total", () => {
+    expect(registrationDepositCredit({ ...base, gross: 10n, skim: undefined })).toBe(10n)
+  })
+
+  it("withholds the figure until the skim is read", () => {
+    expect(registrationDepositCredit({ ...base, gross: 11n, skim: undefined })).toBeUndefined()
+  })
+
+  it("nets the fee and skim off a covering deposit", () => {
+    expect(registrationDepositCredit({ ...base, gross: 15n, skim: 2n })).toBe(12n)
   })
 })

@@ -296,6 +296,27 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_C)).toMatchObject({ phase: "recoverable" })
   })
 
+  it("folds a seeded registration fee into the funded snapshot's fee", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "broadcast",
+      intent: "registration",
+      registrationFee: "40",
+      messageSecret: SECRET_A.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+      recipientHash: "0xset",
+      recoveryAddress: "0xset",
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 500n, fee: 100n, sweepable: true })
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "sweeping", fee: "140" })
+  })
+
   it("settles a recoverable SIPA emptied without a Sweep as recovered", async () => {
     const store = makeStore()
     store.records.set(SIPA_A, { phase: "recoverable", startTime: 1, amount: "0.4" })

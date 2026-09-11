@@ -45,6 +45,7 @@ export function makeRegistrationDepositSeeder(env: {
         startTime: Date.now(),
         tokenAddress: env.feeToken as Address,
         intent: "registration",
+        registrationFee: seed.registrationFee.toString(),
       },
     )
   }
@@ -110,6 +111,7 @@ export async function healRegistrationDeposits(config: WebWalletConfig): Promise
         recipientHash: derivation.recipientCommitment,
         recoveryAddress: derivation.sipaArgs.recoveryAddress as `0x${string}`,
         recipientL2Address: record.l2Address,
+        registrationFee: BigInt(record.fee),
       })
       seeded += 1
     } catch (err) {
