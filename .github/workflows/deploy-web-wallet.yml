@@ -250,4 +250,4 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Publish to CDN
-        run: .github/scripts/web-wallet-publish.sh "${TARGET}"
+        run: .github/scripts/web-wallet-publish.sh staging
