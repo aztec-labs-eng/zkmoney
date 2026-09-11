@@ -25,12 +25,12 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at vendor/oxide 7f946bb0. The broadcast metadata dropped `deposit_fee_store` with the
-// DepositFeeStore itself — SIPA_INTENT_BROADCAST_METADATA_FIELDS went 6 to 5, with `implementation`
-// already carrying what the relayer needs. The class id commits to the private function signatures,
-// so losing an argument moves it. The tier sizes (8 / 80 / 800 payload fields) are unchanged.
+// Pinned at vendor/oxide bfbc6153. The broadcaster gained the L1-operation broadcast entrypoints
+// (oxide #757, SIPA sweep as an L1 operation). The class id commits to the private function
+// signatures, so new functions move it. The SIPA intent tier sizes (8 / 80 / 800 payload fields) and
+// the registration payload are unchanged.
 // VERIFY_ONCHAIN_CLASS_ID can't confirm here yet: this broadcaster isn't deployed to staging.
-const EXPECTED_CLASS_ID = "0x2f682697bc6741eb42a0d0c38e8deaeda1182e42f45618ac341b62782e1c3787"
+const EXPECTED_CLASS_ID = "0x2c351d947a31d999337457a673c56ad2778d41f5dbe41973c8f8323ae8a9ee79"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

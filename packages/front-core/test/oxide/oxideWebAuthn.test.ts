@@ -4,6 +4,7 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { hexToBytes } from "viem"
 
 import {
+  credentialIdToMetadata,
   pubkeyToR1KeyArg,
   toWebAuthnAuthArg,
   type PasskeySignResult,
@@ -89,5 +90,56 @@ describe("toWebAuthnAuthArg", () => {
     expect(() => toWebAuthnAuthArg({ ...passkeyResult(1n, 1n), signature: "0xdead" })).toThrow(
       /64-byte/,
     )
+  })
+})
+
+// base64url of raw bytes, no padding — the form WebAuthn hands the wallet.
+function toBase64Url(bytes: Uint8Array): string {
+  return Buffer.from(bytes)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")
+}
+
+describe("credentialIdToMetadata", () => {
+  it("decodes a base64url credential id to its raw bytes as 0x-hex", () => {
+    // "cred-id-001" — length 11, so its base64 needs one "=" of padding the url form drops.
+    const id = toBase64Url(new TextEncoder().encode("cred-id-001"))
+    expect(credentialIdToMetadata(id)).toBe(`0x${Buffer.from("cred-id-001").toString("hex")}`)
+  })
+
+  it("handles every padding remainder (0, 1, 2 bytes over a 3-byte group)", () => {
+    for (const len of [3, 4, 5]) {
+      const bytes = new Uint8Array(len).map((_, i) => (i * 37 + 5) & 0xff)
+      expect(credentialIdToMetadata(toBase64Url(bytes))).toBe(
+        `0x${Buffer.from(bytes).toString("hex")}`,
+      )
+    }
+  })
+
+  it("maps the url-safe alphabet (- and _) back to + and /", () => {
+    // 0xFB 0xFF 0xBF encodes to "+/+/"→ url-safe "-_-_"; a decoder that skipped the swap would corrupt it.
+    const bytes = Uint8Array.from([0xfb, 0xff, 0xbf])
+    const url = toBase64Url(bytes)
+    expect(url).toContain("-")
+    expect(url).toContain("_")
+    expect(credentialIdToMetadata(url)).toBe(`0x${Buffer.from(bytes).toString("hex")}`)
+  })
+
+  it("round-trips arbitrary byte lengths", () => {
+    for (let len = 1; len <= 64; len++) {
+      const bytes = new Uint8Array(len).map((_, i) => (i * 131 + 7) & 0xff)
+      expect(credentialIdToMetadata(toBase64Url(bytes))).toBe(
+        `0x${Buffer.from(bytes).toString("hex")}`,
+      )
+    }
+  })
+
+  it("rejects the empty string and non-alphabet input, fail-closed", () => {
+    expect(() => credentialIdToMetadata("")).toThrow(/base64url/)
+    expect(() => credentialIdToMetadata("has spaces")).toThrow(/base64url/)
+    expect(() => credentialIdToMetadata("with=padding")).toThrow(/base64url/)
+    expect(() => credentialIdToMetadata("plus+slash/")).toThrow(/base64url/)
   })
 })

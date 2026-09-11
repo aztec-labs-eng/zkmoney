@@ -27,6 +27,7 @@ import {
   encodeRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
+  type R1InstallArg,
   type SignedTermsArg,
   type SipaDeployArgs,
   type SweepArgs,
@@ -468,6 +469,8 @@ export function buildRegistrationSweepCall(params: {
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
+  /** The passkey install the sweep bundles through the EntryPoint. */
+  r1Install: R1InstallArg
   token: Address
   /** Credited the pool tip — the user's own L1 address for a self-sweep. */
   relayer: Address
@@ -486,6 +489,7 @@ export function buildRegistrationSweepCall(params: {
         consentSig: params.consentSig,
         domainAuth: params.domainAuth,
         signedTerms: params.signedTerms,
+        r1Install: params.r1Install,
       }),
     },
     multicall3: params.multicall3,

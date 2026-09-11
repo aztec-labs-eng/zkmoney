@@ -22,6 +22,7 @@ import {
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
+  resolveStoredCredentialId,
   createRegistrationSipaDeriver,
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
@@ -663,6 +664,18 @@ function broadcasterFor(
     : registrationBroadcastSeam
 }
 
+/** The current account's passkey credential id, or a loud failure — registration installs the r1 key
+ *  through the sweep and cannot without it. */
+async function requireCredentialId(): Promise<string> {
+  const credentialId = await resolveStoredCredentialId()
+  if (!credentialId) {
+    throw new Error(
+      "no passkey credential id for the current account — cannot install the r1 key on registration",
+    )
+  }
+  return credentialId
+}
+
 /** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
 async function registrationSessionDeps(
   handle: string,
@@ -683,6 +696,7 @@ async function registrationSessionDeps(
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationAmounts(config).then((amounts) => amounts.fee),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
+    credentialId: await requireCredentialId(),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
@@ -753,6 +767,9 @@ export async function buildRetrySignDeps(
   return {
     masterSecret: keys.secretKey,
     accountService: accountServiceFor(config, keys),
+    r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
+    credentialId: await requireCredentialId(),
+    l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
       env,

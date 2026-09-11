@@ -14,6 +14,7 @@
 import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
+  buildRegistrationR1Install,
   buildRegistrationSelfSweepCall,
   createOxideL1Reader,
   createRegistrationSipaDeriver,
@@ -170,6 +171,18 @@ export async function manualRegistrationSweep(
       }
     : EMPTY_SIGNED_TERMS
 
+  if (!record.r1Key || !record.credentialId) {
+    throw new Error("pending registration record lacks the passkey to install — cannot sweep")
+  }
+  const r1Install = await buildRegistrationR1Install(
+    opts.keys.secretKey,
+    record.account as Address,
+    env,
+    createOxideL1Reader(publicClient),
+    record.r1Key,
+    record.credentialId,
+  )
+
   const l1Client: PublicClient = createPublicClient({ transport: l1Transport(config) })
   const channel = await registrationSweepChannel(record, l1Client, opts)
   await assertScreened(opts.screen, channel.target)
@@ -187,6 +200,7 @@ export async function manualRegistrationSweep(
         signature: claim.signature as Hex,
       },
       signedTerms,
+      r1Install,
     },
     {
       deployed,
