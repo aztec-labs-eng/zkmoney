@@ -43,6 +43,7 @@ jobs:
       contracts: ${{ steps.filter.outputs.contracts }}
       wallet:    ${{ steps.filter.outputs.wallet }}
       desktop:   ${{ steps.filter.outputs.desktop }}
+      cloud_console: ${{ steps.filter.outputs.cloud_console }}
       desktop_download_page: ${{ steps.filter.outputs.desktop_download_page }}
       mobile:    ${{ steps.filter.outputs.mobile }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
@@ -92,6 +93,14 @@ jobs:
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.sdk == 'true'
     uses: ./.github/workflows/ci-postgres.yml
+    secrets:
+      OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+
+  cloud-console-checks:
+    name: cloud-console
+    needs: detect
+    if: needs.detect.outputs.cloud_console == 'true'
+    uses: ./.github/workflows/ci-cloud-console.yml
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
@@ -239,6 +248,7 @@ jobs:
       - drift-guards
       - mobile-tests
       - infra-checks
+      - cloud-console-checks
       - desktop-checks
       - desktop-download-page-checks
     runs-on: ubuntu-latest
@@ -264,6 +274,7 @@ jobs:
             drift-guards   ${{ needs.drift-guards.result }}
             mobile-tests   ${{ needs.mobile-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
+            cloud-console-checks ${{ needs.cloud-console-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}
             desktop-download-page-checks ${{ needs.desktop-download-page-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"

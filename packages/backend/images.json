@@ -11,5 +11,16 @@
     "kind": "service",
     "migrations": "src/db/migrate.ts"
   },
-  "oidc-jwk-cron": { "dir": "packages/backend/oidc-jwk-cron", "entry": "jwk-cron.ts", "kind": "scheduled" }
+  "oidc-jwk-cron": {
+    "dir": "packages/backend/oidc-jwk-cron",
+    "entry": "jwk-cron.ts",
+    "kind": "scheduled"
+  },
+  "cloud-console-api": {
+    "dir": "packages/backend/cloud-console-api",
+    "entry": "dist/app.js",
+    "kind": "service",
+    "dockerfile": "packages/backend/Dockerfile.cloud-console",
+    "deployment": "central-cloud-console"
+  }
 }
