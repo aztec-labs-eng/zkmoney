@@ -16,10 +16,9 @@
 
 import { anchorFor, messageSites, type MessageSite } from "./messageNodes"
 import { request, type MessageVerdict } from "../background/messages"
-import { formatMinorUnits } from "../pay/money"
-import { readResult, type ProofJob } from "../prove/queue/store"
-import { proofLine, watchJob } from "../prove/queue/watch"
-import { foldClaims } from "../prove/tree/claim"
+import type { ProvabilityLevel } from "../prove/provability"
+import type { ProofJob } from "../prove/queue/store"
+import { duration, proofLine, watchJob } from "../prove/queue/watch"
 
 const CARD = "obsidion-invoice-card"
 const CLAIMED = "data-obsidion-claimed"
@@ -71,7 +70,7 @@ async function mount(site: MessageSite): Promise<void> {
   const card = document.createElement("div")
   card.className = CARD
   card.dataset.state = "checking"
-  card.textContent = "Checking the signature…"
+  card.appendChild(part("p", "status", "Checking the signature…"))
   anchor.parent.insertBefore(card, anchor.before)
 
   try {
@@ -83,287 +82,221 @@ async function mount(site: MessageSite): Promise<void> {
 
 function fail(card: HTMLElement, detail: string): void {
   card.dataset.state = "unknown"
-  card.textContent = ""
-  card.appendChild(line("Could not check this message", detail))
+  card.replaceChildren(said("Could not check this message", detail))
 }
 
 /**
- * Four states, never collapsed into two. An unaligned pass is a fact about a mail platform rather
- * than about the supplier, and "not an invoice" is not a verification failure.
+ * Who is paid, how much, and how far it is proved, in the pay page's words and marks. Everything
+ * else is on the pay page, one press away.
+ *
+ * Refusals are never collapsed into one. An unaligned pass is a fact about a mail platform rather
+ * than about the supplier, a rotated key is age, and an unmatched hash is the alarming one.
  */
 function render(card: HTMLElement, verdict: MessageVerdict): void {
-  card.textContent = ""
+  card.replaceChildren()
 
   if (!verdict.signed) {
-    const said = UNSIGNED[verdict.outcome]
-    card.dataset.state = said?.state ?? "unsigned"
-    // An unrecognised gateway and a forgery both fail the hash, and only one is alarming. Say which
-    // this looks like rather than leaving the reader to assume the worse one.
+    // An unrecognised gateway and a forgery both fail the hash, and only one is alarming.
     if (verdict.rebuilt) {
       card.dataset.state = "aged"
-      card.appendChild(
-        line(
+      card.append(
+        said(
           "Your mail gateway rewrote this message",
-          "It was decoded and written out again on the way in, so the bytes the sender signed no longer exist. Nothing suggests anyone else altered it.",
+          "The signed bytes no longer exist. Nothing suggests anyone else changed them.",
         ),
+        trace(verdict),
       )
-      card.appendChild(debugDetails(verdict))
       return
     }
-
+    const refusal = UNSIGNED[verdict.outcome]
+    card.dataset.state = refusal?.state ?? "unsigned"
     const detail =
       verdict.outcome === "hash-mismatch" && !verdict.repair
-        ? `${
-            said!.detail
-          } No known gateway edit reproduced the signed body, so this may be a gateway not recognised here.`
-        : said?.detail ?? verdict.reason
-    card.appendChild(line(said?.title ?? "Not verified", detail))
-    card.appendChild(debugDetails(verdict))
+        ? "Changed in transit or forged, or by a mail gateway this extension does not know."
+        : refusal?.detail ?? verdict.reason
+    card.append(said(refusal?.title ?? "Not verified", detail), trace(verdict))
     return
   }
   if (!verdict.aligned) {
     card.dataset.state = "unaligned"
-    card.appendChild(
-      line(
+    card.append(
+      said(
         `Signed by ${verdict.signingDomain ?? "another domain"}, not the sender`,
-        "That is the mail platform's signature, not the supplier's. It cannot authorise a payment.",
+        "A mail platform's signature cannot authorise a payment.",
       ),
     )
     return
   }
 
   card.dataset.state = verdict.expiredAt ? "expired" : "verified"
-  card.appendChild(
-    verdict.expiredAt
-      ? line(
-          `Verified: ${verdict.payeeDomain} signed this invoice`,
-          `Its signing window closed on ${new Date(
-            verdict.expiredAt,
-          ).toLocaleDateString()}. It still verifies, and an invoice is a record rather than a login, so it is shown.`,
-        )
-      : line(`Verified: ${verdict.payeeDomain} signed this invoice`, ""),
+  card.append(head(verdict), signedBy(verdict))
+  // The signature verified, so a missing total is a failure of the read. Say what was read.
+  card.append(verdict.amount ? foot(verdict) : trace(verdict))
+}
+
+/** Who is paid, then how much: the pay page's order. */
+function head(verdict: MessageVerdict): HTMLElement {
+  const row = part("div", "head")
+  row.append(
+    part(
+      "strong",
+      "payee",
+      verdict.payee?.name ?? verdict.accountName ?? verdict.payeeDomain ?? "",
+    ),
   )
+  const amount = verdict.amount
+  const figure = part(
+    "span",
+    "amount",
+    amount ? `${amount.currency} ${amount.value}` : "No total found",
+  )
+  if (!amount) figure.dataset.missing = ""
+  row.append(figure)
+  return row
+}
 
-  if (!verdict.amount) {
-    card.appendChild(line("No total found", "Nothing here can be paid automatically."))
-    card.appendChild(provabilityRow(verdict))
-    // The signature verified, so this failure is in the read, not the message. Say what was read.
-    card.appendChild(debugDetails(verdict))
-    return
+/** The pay page's first row. The browser checked it, so its mark is verified, not proved. */
+function signedBy(verdict: MessageVerdict): HTMLElement {
+  const row = part("p", "signed", `Signed by ${verdict.payeeDomain ?? ""}`)
+  const mark = part("span", "mark")
+  mark.dataset.mark = "verified"
+  mark.setAttribute("role", "img")
+  mark.setAttribute("aria-label", "verified")
+  row.append(mark)
+  // It still verifies, and an invoice is a record rather than a login.
+  if (verdict.expiredAt) {
+    row.title = `Signing window closed on ${new Date(verdict.expiredAt).toLocaleDateString()}`
   }
+  return row
+}
 
-  const rows = document.createElement("dl")
-  // Who the document names. Not the signer: a platform signs for the supplier it bills for.
-  if (verdict.payee) add(rows, "Payee", verdict.payee.name)
-  if (verdict.payee?.address) {
-    const a = verdict.payee.address
-    add(
-      rows,
-      "Address",
-      [a.streetLine1, [a.postalCode, a.city].filter(Boolean).join(" ")].join(", "),
-    )
-  }
-  add(rows, "Amount", `${verdict.amount.currency} ${verdict.amount.value}`)
-  // Where the figure came from. A PDF total is what the document says it prints, which is a
-  // weaker claim than a figure the signed bytes decode to, and a reader should be told which.
-  if (verdict.amount.source === "pdf") add(rows, "Read from", "the attached PDF")
-  if (verdict.reference) add(rows, "Reference", verdict.reference)
-  // The destination as the invoice printed it. A UK invoice names the pair and no IBAN, which is
-  // the ordinary case here rather than the exception.
-  if (verdict.iban) add(rows, "Pays to", group(verdict.iban))
-  else if (verdict.ukAccount) {
-    add(rows, "Account", verdict.ukAccount.accountNumber)
-    add(rows, "Sort code", verdict.ukAccount.sortCode)
-  } else add(rows, "Pays to", "a wallet, on claim")
-  if (verdict.accountName) add(rows, "Account name", verdict.accountName)
-  // Only when the account came from somewhere other than the figure did.
-  if (verdict.payoutSource && verdict.payoutSource !== verdict.amount.source) {
-    add(rows, "Account from", verdict.payoutSource === "pdf" ? "the attached PDF" : "the message")
-  }
-  card.appendChild(rows)
-  card.appendChild(provabilityRow(verdict))
-
-  card.appendChild(payButton(verdict))
-  const note = document.createElement("p")
-  note.className = `${CARD}-note`
-  note.textContent = UNPROVED
-  card.appendChild(proofRow(verdict, note))
-  card.appendChild(note)
+function foot(verdict: MessageVerdict): HTMLElement {
+  const row = part("div", "foot")
+  row.append(proofState(verdict), payButton(verdict))
+  return row
 }
 
 /**
- * Eligible means: the supplier's own domain signed this message, and it names a total. Anything
- * short of that gets a disabled button saying which half is missing, because a payer who cannot
- * see why they are blocked assumes the extension is broken.
+ * The invoice proof, as it runs. Reading the message starts it and it takes minutes, so the reader
+ * sees where it has got to without leaving their mail. Its dot is the pay page's Proved step.
  */
-function payButton(verdict: MessageVerdict): HTMLElement {
-  const button = document.createElement("button")
-  button.className = `${CARD}-pay`
-  button.type = "button"
-  button.textContent = `Pay ${verdict.amount!.currency} ${verdict.amount!.value}`
-  button.onclick = () => {
-    button.disabled = true
-    button.textContent = "Opening…"
-    void request({ type: "PAY_INVOICE", id: verdict.id }).catch(() => {
-      button.disabled = false
-      button.textContent = "Could not open the payment"
-    })
-  }
-  return button
-}
-
-/**
- * The proof of this invoice, as it runs.
- *
- * Reading the message starts the proof and it takes minutes, so the reader is told where it has got
- * to without leaving their mail. Hidden until there is a job, because an invoice the queue was too
- * full to take has no progress to report.
- */
-function proofRow(verdict: MessageVerdict, note: HTMLElement): HTMLElement {
-  const row = document.createElement("p")
-  row.className = `${CARD}-proof`
-  row.hidden = true
+function proofState(verdict: MessageVerdict): HTMLElement {
+  const row = part("p", "proof")
+  const { level, reasons } = verdict.provability
   watching.set(
     row,
     watchJob(verdict.id, (job) => {
-      row.hidden = job === null
-      void footer(job, verdict).then((text) => (note.textContent = text))
-      if (!job) return
-      row.dataset.state = job.status
-      row.textContent = proofLine(job)
+      row.dataset.state = job?.status ?? (level === "none" ? "none" : "idle")
+      row.textContent = proofText(job, level)
+      // Why a proof stopped, or why it can only be partial, is a hover away, not a paragraph.
+      row.title = job?.status === "failed" ? job.error ?? "" : reasons.join("; ")
     }),
   )
   return row
 }
 
-const UNPROVED =
-  "Read from the signed bytes. Not proved yet, so check the total against the invoice."
+function proofText(job: ProofJob | null, level: ProvabilityLevel): string {
+  if (!job) return level === "none" ? "Cannot be proved" : "Not proved yet"
+  if (job.status === "failed") return "Proof stopped"
+  if (job.status !== "done") return proofLine(job)
+  return job.finishedAt !== null && job.startedAt !== null
+    ? `Proved in ${duration(job.finishedAt - job.startedAt)}`
+    : "Proved"
+}
 
-/**
- * Whether the proofs behind this card can close, decided before any run. A reader waiting on a
- * proof that can only ever be partial is told so here, and one that would be pointless is not
- * started at all.
- */
-function provabilityRow(verdict: MessageVerdict): HTMLElement {
-  const { level, reasons } = verdict.provability
-  const row = document.createElement("p")
-  row.className = `${CARD}-provability`
-  row.dataset.level = level
-  row.textContent = `Proof: ${level}${reasons.length ? `: ${reasons.join("; ")}` : ""}`
-  return row
+/** Opens the pay page, which re-verifies. Only the message id crosses. */
+function payButton(verdict: MessageVerdict): HTMLElement {
+  const button = part("button", "pay", "Review and pay")
+  button.type = "button"
+  button.onclick = () => {
+    button.disabled = true
+    button.textContent = "Opening…"
+    void request({ type: "PAY_INVOICE", id: verdict.id }).then(
+      () => {
+        button.disabled = false
+        button.textContent = "Review and pay"
+      },
+      () => {
+        button.disabled = false
+        button.textContent = "Could not open, try again"
+      },
+    )
+  }
+  return button
 }
 
 /**
- * The line under the button, which has to agree with the proof's state: "not proved yet" beside
- * "Proved in 3m" is two claims and one of them is false.
- *
- * The leaves publish the figures they found and the largest of them, not the total; the choice is
- * the escrow's. So a finished proof says whether the card's total is that largest figure, and a
- * proof that read no figure (a total inside a PDF, or printed bare) says so.
- */
-async function footer(job: ProofJob | null, verdict: MessageVerdict): Promise<string> {
-  if (job?.status !== "done") return UNPROVED
-  const proof = await readResult(job.id)
-  if (!proof) return "The proof was dropped to save space, so check the total against the invoice."
-  const claim = foldClaims(proof.leaves.map((leaf) => leaf.claim))
-  if (claim.candCount === 0)
-    return "The proof read no figure, so check the total against the invoice."
-  const largest = formatMinorUnits(BigInt(claim.maxMinor), verdict.amount!.currency)
-  return largest === `${verdict.amount!.value} ${verdict.amount!.currency.toUpperCase()}`
-    ? "The total is the largest figure the proof found."
-    : "The total is not the largest figure the proof found, so check it against the invoice."
-}
-
-/**
- * The trace, and the message it is about. Collapsed, and it goes nowhere on its own — the copy
+ * The trace, and the message it is about. Collapsed, and it goes nowhere on its own: the copy
  * button is a deliberate act, because a raw invoice carries an account number.
  */
-function debugDetails(verdict: MessageVerdict): HTMLElement {
+function trace(verdict: MessageVerdict): HTMLElement {
   const details = document.createElement("details")
-  const summary = document.createElement("summary")
-  summary.textContent = "What the check saw"
-  details.appendChild(summary)
+  details.append(part("summary", "summary", "What the check saw"))
+  details.append(part("pre", "tail", [...verdict.log, ...verdict.parse].join("\n")))
 
-  const log = document.createElement("pre")
-  log.className = `${CARD}-tail`
-  log.textContent = [...verdict.log, ...verdict.parse].join("\n")
-  details.appendChild(log)
-
-  if (verdict.raw) {
-    const copy = document.createElement("button")
-    copy.className = `${CARD}-pay`
+  const raw = verdict.raw
+  if (raw) {
+    const copy = part(
+      "button",
+      "copy",
+      `Copy the message, ${raw.bytes} bytes${raw.truncated ? ", truncated" : ""}`,
+    )
     copy.type = "button"
-    copy.textContent = `Copy the message (${verdict.raw.bytes} bytes${
-      verdict.raw.truncated ? ", truncated" : ""
-    })`
     copy.onclick = () => {
-      void navigator.clipboard.writeText(verdict.raw!.text).then(
+      void navigator.clipboard.writeText(raw.text).then(
         () => (copy.textContent = "Copied"),
         () => (copy.textContent = "Could not copy"),
       )
     }
-    details.appendChild(copy)
-
-    const raw = document.createElement("pre")
-    raw.className = `${CARD}-tail`
-    raw.textContent = verdict.raw.text
-    details.appendChild(raw)
+    details.append(copy, part("pre", "tail", raw.text))
   }
   return details
 }
 
-function line(title: string, detail: string): HTMLElement {
-  const wrap = document.createElement("div")
-  const strong = document.createElement("strong")
-  strong.textContent = title
-  wrap.appendChild(strong)
-  if (detail) {
-    const p = document.createElement("p")
-    p.className = `${CARD}-note`
-    p.textContent = detail
-    wrap.appendChild(p)
-  }
+function said(title: string, detail: string): HTMLElement {
+  const wrap = part("div", "said")
+  wrap.append(part("strong", "title", title))
+  if (detail) wrap.append(part("p", "note", detail))
   return wrap
 }
 
-function add(list: HTMLElement, label: string, value: string): void {
-  const dt = document.createElement("dt")
-  dt.textContent = label
-  const dd = document.createElement("dd")
-  dd.textContent = value
-  list.appendChild(dt)
-  list.appendChild(dd)
+/** An element of the card, under the card's own class prefix so no Gmail rule matches it. */
+function part<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  name: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag)
+  node.className = `${CARD}-${name}`
+  if (text !== undefined) node.textContent = text
+  return node
 }
 
 /**
- * Why a message did not verify, in the reader's terms.
- *
- * These differ in kind, not degree. A rotated selector means the signature can never be checked
- * again, which is ordinary for old mail. An unmatched hash means the bytes changed after signing,
- * which is the one that should alarm someone. Collapsing them into "not verified" throws away the
- * only distinction that matters.
+ * Why a message did not verify, in the reader's terms. These differ in kind, not degree: a rotated
+ * selector can never be checked again, which is ordinary for old mail, while an unmatched hash
+ * means the bytes changed after signing.
  */
 const UNSIGNED: Record<string, { state: string; title: string; detail: string }> = {
   "selector-missing": {
     state: "aged",
     title: "Too old to check",
-    detail:
-      "The sender has rotated away the signing key, so this can never be verified again. Ordinary for older mail, and not a sign it was altered.",
+    detail: "The sender retired the signing key. Common for older mail, and not a sign of change.",
   },
   "hash-mismatch": {
     state: "unsigned",
     title: "Altered after signing",
-    detail: "The signature does not match these bytes. Changed in transit, or forged.",
+    detail: "Changed in transit, or forged.",
   },
   "rejected-l-tag": {
     state: "unsigned",
     title: "Signed in part only",
-    detail: "An l= tag lets content be appended after signing, so this is refused outright.",
+    detail: "Its signature lets text be added after signing, so it is refused.",
   },
   "unsupported-algorithm": {
     state: "unsigned",
-    title: "Signed with an algorithm that means nothing",
-    detail: "rsa-sha1 or a key too weak to rely on.",
+    title: "Weak signature",
+    detail: "Signed with rsa-sha1 or a key too short to rely on.",
   },
   "dns-error": {
     state: "aged",
@@ -371,6 +304,3 @@ const UNSIGNED: Record<string, { state: string; title: string; detail: string }>
     detail: "The DNS lookup failed. A network problem, not a fact about the message.",
   },
 }
-
-/** Groups of four, the way a human checks an account against a bank statement. */
-const group = (iban: string): string => iban.replace(/(.{4})(?=.)/g, "$1 ")

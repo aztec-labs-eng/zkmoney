@@ -7,12 +7,15 @@
  * looked at without proving anything again. The popup is the real bundle over a `chrome` shim that
  * answers with what the live run captured, so a change to its markup shows up too.
  *
- * The card cannot run outside Gmail, so it is built here in the shape `inThread.ts` builds it.
+ * The card is the built content script over a Gmail-shaped page, and the pay page's actions are
+ * shot once more through the built page script. Both run over a `chrome` shim that answers with a
+ * synthetic verdict and proof job, so a change to either script shows without a live run.
  *
  *   SHOTS=live npx playwright test -c test/ui/playwright.config.ts   # ~4 minutes, needs dist/
  *   npx playwright test -c test/ui/playwright.config.ts              # seconds, needs a live run
  *
- * PNGs land in `test-results/ui/<surface>-<stage>-<tag>-<viewport>.png`; `SHOTS_TAG` names the tag.
+ * PNGs land in `test-results/ui/<surface>-<stage>-<tag>-<viewport>.png`. `SHOTS_TAG` names the tag,
+ * `SHOTS_OUT` moves the directory and `SHOTS_DIST` shoots another build.
  */
 
 import {
@@ -27,13 +30,16 @@ import {
 import { createServer, type Server } from "node:http"
 import { extname, join, normalize } from "node:path"
 import { fileURLToPath } from "node:url"
-import { chromium, expect, test, type Page } from "@playwright/test"
+import { chromium, expect, test, type Browser, type Page } from "@playwright/test"
 
 import { INVOICE } from "../e2e/invoice.ts"
 import { attachedMessage, printedMessage } from "../e2e/message.ts"
 import { clearProvingQueue, DIST, loadExtension, stubGmailSession } from "../browser/harness"
 
-const OUT = fileURLToPath(new URL("../../test-results/ui/", import.meta.url)).replace(/\/$/, "")
+const OUT =
+  process.env.SHOTS_OUT ??
+  fileURLToPath(new URL("../../test-results/ui/", import.meta.url)).replace(/\/$/, "")
+const ROOT = process.env.SHOTS_DIST ?? DIST
 /** Outside test-results/, which every Playwright run in this package wipes at startup. */
 const SNAP = fileURLToPath(new URL("./snapshots/", import.meta.url)).replace(/\/$/, "")
 const TAG = process.env.SHOTS_TAG ?? "v3"
@@ -49,7 +55,7 @@ const RECORDS = (
 type Viewport = { width: number; height: number }
 const PAGE: Record<string, Viewport> = {
   desktop: { width: 1024, height: 900 },
-  mobile: { width: 380, height: 800 },
+  mobile: { width: 400, height: 800 },
 }
 const POPUP: Record<string, Viewport> = {
   popup: { width: 460, height: 600 },
@@ -68,18 +74,35 @@ async function shoot(page: Page, name: string, viewports: Record<string, Viewpor
   }
 }
 
+/** The pay page from its top to the stepper: who, how much, how sure, and what can be pressed. */
+async function shootAction(page: Page, name: string): Promise<void> {
+  for (const [label, size] of Object.entries(PAGE)) {
+    await page.setViewportSize(size)
+    await page.evaluate(() => document.fonts.ready)
+    await page.waitForTimeout(150)
+    const clip = await page.evaluate(() => {
+      const main = document.querySelector("main")!.getBoundingClientRect()
+      const steps = document.querySelector(".steps")!.getBoundingClientRect()
+      return { x: main.left, y: main.top, width: main.width, height: steps.top - main.top - 8 }
+    })
+    const path = join(OUT, `${name}-action-${TAG}-${label}.png`)
+    await page.screenshot({ path, clip })
+    console.log(`  shot ${path}`)
+  }
+}
+
 // ---- the pay page's state, by id ------------------------------------------------------------
 
 /** Elements whose content the script writes. Their innerHTML is captured and replayed. */
 const CONTENT_IDS = [
   "title",
-  "sub",
+  "amount",
   "score",
   "missing",
   "steps",
   "rows",
   "pay-service",
-  "prove-server",
+  "prove-where",
   "prove-again",
   "pay-service-url",
   "details-rows",
@@ -137,6 +160,7 @@ async function capturePay(page: Page, stage: string): Promise<void> {
   mkdirSync(SNAP, { recursive: true })
   writeFileSync(join(SNAP, `pay-${stage}.json`), JSON.stringify(await capturePayState(page)))
   await shoot(page, `pay-${stage}`, PAGE)
+  await shootAction(page, `pay-${stage}`)
 }
 
 // ---- the popup's inputs -------------------------------------------------------------------------
@@ -277,94 +301,233 @@ async function shimChrome(page: Page, fixture: PopupFixture): Promise<void> {
   }, fixture)
 }
 
-// ---- the card, in Gmail's shape -----------------------------------------------------------------
+// ---- the card and the pay page, over a shim ---------------------------------------------------
+
+/** When the synthetic proofs below were running. Time is frozen there, so elapsed figures hold. */
+const NOW = Date.UTC(2026, 8, 10, 16, 0, 0)
+
+const TRACE = [
+  "dkim: found 1 signature",
+  `dkim: d=${INVOICE.domain} s=${INVOICE.selector} a=rsa-sha256 c=relaxed/relaxed`,
+  "dkim: body hash bh= matches",
+  "dkim: header signature verifies",
+  `align: From ${INVOICE.domain}, d=${INVOICE.domain}: aligned`,
+]
+
+/** A `MessageVerdict` for the demo invoice. */
+function verdictFor(id: string, patch: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id,
+    signed: true,
+    aligned: true,
+    signingDomain: INVOICE.domain,
+    payeeDomain: INVOICE.domain,
+    reason: "",
+    bodyHash: null,
+    amount: { value: INVOICE.total, currency: INVOICE.currency, source: "text" },
+    extraction: null,
+    figures: [],
+    reference: INVOICE.reference,
+    iban: INVOICE.iban,
+    ukAccount: null,
+    accountName: INVOICE.payee,
+    bankName: null,
+    bic: null,
+    payoutSource: "text",
+    payee: { name: INVOICE.payee, at: "bank", kind: "business", source: "text" },
+    expiredAt: null,
+    provability: { level: "full", reasons: [] },
+    outcome: "verified",
+    repair: null,
+    raw: null,
+    rebuilt: false,
+    log: TRACE,
+    parse: [`total: ${INVOICE.total} ${INVOICE.currency}`],
+    ...patch,
+  }
+}
+
+/** A `ProofJob` for that invoice. */
+function jobFor(id: string, patch: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id,
+    status: "queued",
+    bytes: 4812,
+    bodyHash: "bh",
+    done: 0,
+    total: 0,
+    note: "",
+    attempts: 1,
+    enqueuedAt: NOW - 300_000,
+    startedAt: null,
+    finishedAt: null,
+    beatAt: NOW,
+    error: null,
+    resultBytes: 0,
+    where: "local",
+    via: "configured",
+    ...patch,
+  }
+}
+
+interface Shim {
+  /** By message id. A message with none is never answered, which is the card's first state. */
+  verdicts: Record<string, Record<string, unknown>>
+  storage: Record<string, unknown>
+}
+
+/** `chrome`, answering a verify with the verdict and the queue with the storage. */
+async function shimMail(page: Page, shim: Shim): Promise<void> {
+  await page.addInitScript(
+    ({ verdicts, storage, now }) => {
+      const noop = { addListener() {}, removeListener() {} }
+      ;(window as unknown as { chrome: unknown }).chrome = {
+        runtime: {
+          sendMessage: async (message: { type: string; id?: string }) => {
+            if (message.type !== "VERIFY_MESSAGE") {
+              return { ok: false, error: `no stub for ${message.type}` }
+            }
+            const verdict = verdicts[message.id ?? ""]
+            return verdict ? { ok: true, data: verdict } : new Promise(() => {})
+          },
+          onMessage: noop,
+        },
+        storage: {
+          local: {
+            get: async (keys: null | string | string[]) => {
+              const wanted =
+                keys === null ? Object.keys(storage) : Array.isArray(keys) ? keys : [keys]
+              return Object.fromEntries(
+                wanted.filter((k) => k in storage).map((k) => [k, storage[k]]),
+              )
+            },
+          },
+          onChanged: noop,
+        },
+      }
+      Date.now = () => now
+    },
+    { ...shim, now: NOW },
+  )
+}
 
 const CARD = "obsidion-invoice-card"
+const msg = (stage: string): string => `msg-f:${stage}`
+const UNSIGNED = { signed: false, aligned: false, amount: null, payee: null, parse: [] }
 
-const rowsHtml = (pairs: [string, string][]) =>
-  `<dl>${pairs.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`
+interface CardCase {
+  stage: string
+  label: string
+  verdict?: Record<string, unknown>
+  job?: Record<string, unknown>
+  /** A finished proof as the queue stores it: one leaf, whose claim is all a card reads. */
+  result?: Record<string, unknown>
+}
 
-const line = (title: string, detail = "") =>
-  `<div><strong>${title}</strong>${detail ? `<p class="${CARD}-note">${detail}</p>` : ""}</div>`
-
-const trace = `<details><summary>What the check saw</summary><pre class="${CARD}-tail">dkim: found 1 signature
-dkim: d=acme.com s=s1 a=rsa-sha256 c=relaxed/relaxed
-dkim: body hash bh= matches
-dkim: header signature verifies
-align: From acme.com, d=acme.com: aligned</pre><button class="${CARD}-pay" type="button">Copy the message (4,812 bytes)</button></details>`
-
-const VERIFIED_ROWS: [string, string][] = [
-  ["Amount", `${INVOICE.currency} ${INVOICE.total}`],
-  ["Reference", INVOICE.reference],
-  ["Pays to", INVOICE.ibanPrinted],
-  ["Account name", INVOICE.payee],
+const CARD_CASES: CardCase[] = [
+  { stage: "ready", label: "verified, not proved yet", verdict: verdictFor(msg("ready")) },
+  {
+    stage: "proving",
+    label: "verified, proving",
+    verdict: verdictFor(msg("proving"), {
+      amount: { value: INVOICE.total, currency: INVOICE.currency, source: "pdf" },
+      payoutSource: "pdf",
+    }),
+    job: jobFor(msg("proving"), {
+      status: "running",
+      done: 1,
+      total: 3,
+      note: "proving",
+      startedAt: NOW - 72_000,
+    }),
+  },
+  {
+    stage: "proved",
+    label: "verified, proved",
+    verdict: verdictFor(msg("proved")),
+    job: jobFor(msg("proved"), {
+      status: "done",
+      done: 1,
+      total: 1,
+      note: "proof kept",
+      startedAt: NOW - 290_000,
+      finishedAt: NOW - 105_000,
+      resultBytes: 86_000,
+    }),
+    result: { leaves: [{ claim: { candCount: 1, maxMinor: INVOICE.totalMinor.toString() } }] },
+  },
+  {
+    stage: "stopped",
+    label: "verified, proof stopped",
+    verdict: verdictFor(msg("stopped")),
+    job: jobFor(msg("stopped"), {
+      status: "failed",
+      startedAt: NOW - 200_000,
+      finishedAt: NOW - 150_000,
+      error: "the proving document stopped answering",
+    }),
+  },
+  {
+    stage: "unaligned",
+    label: "signed by a mail platform",
+    verdict: verdictFor(msg("unaligned"), { aligned: false, signingDomain: "mailer.example.net" }),
+  },
+  {
+    stage: "altered",
+    label: "altered after signing",
+    verdict: verdictFor(msg("altered"), {
+      ...UNSIGNED,
+      outcome: "hash-mismatch",
+      reason: "body hash did not verify",
+      raw: {
+        bytes: 4812,
+        crlf: true,
+        text: `From: ${INVOICE.from}\r\nTo: ${INVOICE.to}\r\nSubject: ${INVOICE.subject}\r\n`,
+        truncated: false,
+      },
+    }),
+  },
+  {
+    stage: "aged",
+    label: "too old to check",
+    verdict: verdictFor(msg("aged"), {
+      ...UNSIGNED,
+      outcome: "selector-missing",
+      reason: `no key at ${INVOICE.selector}._domainkey.${INVOICE.domain}`,
+    }),
+  },
+  { stage: "checking", label: "checking" },
 ]
 
-const NOTE = `<p class="${CARD}-note">Read from the signed bytes. Not proved yet, so check the total against the invoice.</p>`
+function cardShim(): Shim {
+  const verdicts: Shim["verdicts"] = {}
+  const storage: Shim["storage"] = {}
+  for (const { stage, verdict, job, result } of CARD_CASES) {
+    if (verdict) verdicts[msg(stage)] = verdict
+    if (job) storage[`prove.job.${msg(stage)}`] = job
+    if (result) storage[`prove.result.${msg(stage)}`] = { id: msg(stage), ...result }
+  }
+  return { verdicts, storage }
+}
 
-const pay = `<button class="${CARD}-pay" type="button">Pay ${INVOICE.currency} ${INVOICE.total}</button>`
-
-const proof = (state: string, text: string) =>
-  `<p class="${CARD}-proof" data-state="${state}">${text}</p>`
-
-const CARDS: [string, string, string][] = [
-  [
-    "verified, proof finished",
-    "verified",
-    line(`Verified: ${INVOICE.domain} signed this invoice`) +
-      rowsHtml(VERIFIED_ROWS) +
-      pay +
-      proof("done", "Proved in 3m 5s, entirely in this browser") +
-      `<p class="${CARD}-note">The total is the largest figure the proof found.</p>`,
-  ],
-  [
-    "verified, proving",
-    "verified",
-    line(`Verified: ${INVOICE.domain} signed this invoice`) +
-      rowsHtml([
-        ...VERIFIED_ROWS.slice(0, 1),
-        ["Read from", "the attached PDF"],
-        ...VERIFIED_ROWS.slice(1),
-      ]) +
-      pay +
-      proof("running", "Proving 2 of 3, 1m 12s") +
-      NOTE,
-  ],
-  [
-    "signed by a mail platform",
-    "unaligned",
-    line(
-      "Signed by sendgrid.net, not the sender",
-      "That is the mail platform's signature, not the supplier's. It cannot authorise a payment.",
-    ),
-  ],
-  [
-    "altered after signing",
-    "unsigned",
-    line(
-      "Altered after signing",
-      "The signature does not match these bytes. Changed in transit, or forged.",
-    ) + trace,
-  ],
-  [
-    "too old to check",
-    "aged",
-    line(
-      "Too old to check",
-      "The sender has rotated away the signing key, so this can never be verified again. Ordinary for older mail, and not a sign it was altered.",
-    ) + trace,
-  ],
-  ["checking", "checking", "Checking the signature…"],
-]
-
+/** A thread in Gmail's shape: `inThread.js` finds each message by its id and its laid-out body. */
 function cardPage(): string {
-  const messages = CARDS.map(
-    ([label, state, inner]) => `
-    <div class="msg">
+  const messages = CARD_CASES.map(
+    ({ stage, label }) => `
+    <div class="msg" data-stage="${stage}">
       <p class="label">${label}</p>
-      <div class="hdr"><span class="av">N</span><div><div class="who">Nordwind GmbH Billing <span class="to">&lt;billing@acme.com&gt;</span></div><div class="to">to me</div></div></div>
-      <div class="${CARD}" data-state="${state}">${inner}</div>
-      <div class="body"><p>Hello,</p><p>Please find attached our invoice ${INVOICE.reference} for consulting services in August. Payment is due within 14 days by SEPA transfer to the account named on the invoice.</p><p>Kind regards,<br>Nordwind GmbH</p></div>
+      <div data-message-id="#${msg(stage)}">
+        <div class="hdr"><span class="av">N</span><div><div class="who">${
+          INVOICE.payee
+        } Billing <span class="to">&lt;${
+      INVOICE.from
+    }&gt;</span></div><div class="to">to me</div></div></div>
+        <div><div class="a3s"><p>Hello,</p><p>Please find attached our invoice ${
+          INVOICE.reference
+        } for consulting services in August. Payment is due within 14 days by SEPA transfer to the account named on the invoice.</p><p>Kind regards,<br>${
+      INVOICE.payee
+    }</p></div></div>
+      </div>
     </div>`,
   ).join("")
   return `<!doctype html><html><head><meta charset="utf-8"><title>card</title>
@@ -377,10 +540,59 @@ function cardPage(): string {
   .hdr { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; }
   .av { width: 40px; height: 40px; border-radius: 50%; background: #c5221f; color: #fff; display: grid; place-items: center; font-weight: 500; }
   .who { font-weight: 700; } .to { color: #5f6368; font-size: 12px; font-weight: 400; }
-  .body p { margin: 0 0 12px; }
+  .a3s p { margin: 0 0 12px; }
   @media (max-width: 480px) { .mail { padding: 8px 12px 32px; } }
-</style></head><body><div class="mail">${messages}</div></body></html>`
+</style></head><body><div class="mail">${messages}</div>
+<script src="/content/inThread.js"></script></body></html>`
 }
+
+async function withBrowser(run: (browser: Browser, origin: string) => Promise<void>) {
+  const { server, origin } = await serve()
+  const browser = await chromium.launch({
+    channel: "chromium",
+    headless: true,
+    args: ["--no-sandbox", "--disable-gpu"],
+  })
+  try {
+    await run(browser, origin)
+  } finally {
+    await browser.close()
+    await new Promise((resolve) => server.close(resolve))
+  }
+}
+
+const PAY_ID = msg("pay")
+
+/** The pay page before the press: a proof under way, and one stopped at the service. */
+const PAY_CASES: [string, Shim["storage"]][] = [
+  [
+    "proving",
+    {
+      "prove.index": [PAY_ID],
+      [`prove.job.${PAY_ID}`]: jobFor(PAY_ID, {
+        status: "running",
+        done: 1,
+        total: 2,
+        note: "proving",
+        startedAt: NOW - 48_000,
+      }),
+    },
+  ],
+  [
+    "stopped-server",
+    {
+      "prover.config": { where: "remote", baseUrl: "http://localhost:8066" },
+      "prove.index": [PAY_ID],
+      [`prove.job.${PAY_ID}`]: jobFor(PAY_ID, {
+        status: "failed",
+        where: "remote",
+        startedAt: NOW - 90_000,
+        finishedAt: NOW - 30_000,
+        error: "the proving service did not answer",
+      }),
+    },
+  ],
+]
 
 // ---- a plain server over dist/, plus the card page --------------------------------------------
 
@@ -400,8 +612,8 @@ function serve(): Promise<{ server: Server; origin: string }> {
       response.writeHead(200, { "content-type": TYPES[".html"]! }).end(cardPage())
       return
     }
-    const path = normalize(join(DIST, pathname))
-    if (!path.startsWith(DIST) || !existsSync(path) || statSync(path).isDirectory()) {
+    const path = normalize(join(ROOT, pathname))
+    if (!path.startsWith(ROOT) || !existsSync(path) || statSync(path).isDirectory()) {
       response.writeHead(404).end()
       return
     }
@@ -506,7 +718,7 @@ const snapshots = (prefix: string): string[] =>
         .map((f) => f.slice(prefix.length + 1, -".json".length))
     : []
 
-test("static: the pay page, the popup and the card over the current build", async () => {
+test("static: the pay page and the popup over the current build", async () => {
   test.skip(LIVE, "the live run shoots as it goes")
   const { server, origin } = await serve()
   const browser = await chromium.launch({
@@ -525,6 +737,7 @@ test("static: the pay page, the popup and the card over the current build", asyn
         await page.locator("details").evaluate((d) => ((d as HTMLDetailsElement).open = true))
       }
       await shoot(page, `pay-${stage}`, PAGE)
+      await shootAction(page, `pay-${stage}`)
       await page.close()
     }
 
@@ -542,13 +755,72 @@ test("static: the pay page, the popup and the card over the current build", asyn
       await shoot(page, `popup-${stage}`, POPUP)
       await page.close()
     }
-
-    const card = await browser.newPage()
-    await card.goto(`${origin}/card.html`)
-    await shoot(card, "card", { desktop: { width: 820, height: 900 }, mobile: PAGE.mobile! })
-    await card.close()
   } finally {
     await browser.close()
     await new Promise((resolve) => server.close(resolve))
   }
+})
+
+test("static: the card, the built content script in a Gmail-shaped thread", async () => {
+  test.skip(LIVE, "the live run shoots as it goes")
+  await withBrowser(async (browser, origin) => {
+    const page = await browser.newPage()
+    page.on("pageerror", (e) => console.log(`  [page error] ${e.message}`))
+    await shimMail(page, cardShim())
+    await page.goto(`${origin}/card.html`)
+    await expect(page.locator(`.${CARD}[data-state="verified"]`)).toHaveCount(4)
+    await page.waitForTimeout(400)
+    const views: Record<string, Viewport> = {
+      desktop: { width: 820, height: 900 },
+      mobile: PAGE.mobile!,
+    }
+    for (const [label, size] of Object.entries(views)) {
+      await page.setViewportSize(size)
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(150)
+      mkdirSync(OUT, { recursive: true })
+      await page.screenshot({ path: join(OUT, `card-all-${TAG}-${label}.png`), fullPage: true })
+      for (const { stage } of CARD_CASES) {
+        const path = join(OUT, `card-${stage}-${TAG}-${label}.png`)
+        await page.locator(`.msg[data-stage="${stage}"]`).screenshot({ path })
+        console.log(`  shot ${path}`)
+      }
+    }
+    const cards = await page.$$eval(`.${CARD}`, (nodes) =>
+      nodes.map((node) => ({
+        state: (node as HTMLElement).dataset.state,
+        elements: node.querySelectorAll("*").length,
+        text: (node as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
+      })),
+    )
+    console.log(JSON.stringify(cards, null, 2))
+    await page.close()
+  })
+})
+
+test("static: the pay page's actions, the built page script over a shim", async () => {
+  test.skip(LIVE, "the live run shoots as it goes")
+  await withBrowser(async (browser, origin) => {
+    for (const [stage, storage] of PAY_CASES) {
+      const page = await browser.newPage()
+      page.on("pageerror", (e) => console.log(`  [page error] ${e.message}`))
+      await shimMail(page, { verdicts: { [PAY_ID]: verdictFor(PAY_ID) }, storage })
+      await page.goto(`${origin}/pay.html#${encodeURIComponent(PAY_ID)}`)
+      await expect(page.locator("#rows")).toBeVisible()
+      await page.waitForTimeout(400)
+      const actions = await page.evaluate(() => ({
+        header: document.querySelector(".hero")!.textContent!.replace(/\s+/g, " ").trim(),
+        buttons: Array.from(document.querySelectorAll<HTMLButtonElement>("main button"))
+          .filter((b) => !b.hidden && b.offsetParent !== null)
+          .map((b) => `${b.id || b.className}: ${b.textContent}${b.disabled ? " [disabled]" : ""}`),
+        secondary: document
+          .querySelector<HTMLElement>(".secondary")!
+          .innerText.replace(/\s+/g, " "),
+      }))
+      console.log(`  ${stage}: ${JSON.stringify(actions)}`)
+      await shoot(page, `pay-script-${stage}`, PAGE)
+      await shootAction(page, `pay-script-${stage}`)
+      await page.close()
+    }
+  })
 })

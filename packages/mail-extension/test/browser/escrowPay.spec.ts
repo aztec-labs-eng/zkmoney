@@ -127,9 +127,8 @@ test("the pay page opens a funded escrow through the service", async () => {
     )
 
     await expect(page.locator("#rows")).toBeVisible()
-    expect(await page.locator("#title").textContent()).toBe(
-      `Pay ${INVOICE.currency} ${INVOICE.total}`,
-    )
+    expect(await page.locator("#title").textContent()).toBe(INVOICE.payee)
+    expect(await page.locator("#amount").textContent()).toBe(`${INVOICE.currency} ${INVOICE.total}`)
     await expect(page.locator("#pay-service")).toBeVisible({ timeout: 60_000 })
 
     const pressed = Date.now()
