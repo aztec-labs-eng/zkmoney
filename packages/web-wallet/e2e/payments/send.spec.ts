@@ -37,10 +37,14 @@ const SEND_AMOUNT = 12
 
 /** Pay `tag` by @tag from the top-bar search: resolve, add as a contact, send `amount`. */
 async function sendToTag(page: Page, tag: string, amount: number) {
-  // No local match, so the row offered is a live Registry resolution — picking it saves the contact
-  // and opens their chat.
+  // The row is a live Registry resolution the first time ("Not a contact" — picking it saves the
+  // contact) and a saved contact after that: a wiped browser re-adopts past recipients from its own
+  // Transfer events on rescan. Either row opens their chat.
   await page.getByPlaceholder("Search @tag").fill(tag)
-  await page.getByText("Not a contact").click({ timeout: 60_000 })
+  await page
+    .getByRole("region", { name: "Contact search results" })
+    .getByText(`@${tag}`, { exact: true })
+    .click({ timeout: 60_000 })
   await expect(page.getByText(`@${tag}`).first()).toBeVisible({ timeout: 30_000 })
 
   // Send: amount → confirm. The screen hands off at the passkey ceremony, so the proof and the
