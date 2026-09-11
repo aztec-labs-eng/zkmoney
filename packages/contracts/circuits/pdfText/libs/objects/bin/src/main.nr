@@ -10,7 +10,7 @@
 
 use pdf_objects::document::{ObjectsWitness, prove};
 
-/// Bytes of PDF one proof holds. The Telcom invoice is 30,666; the Lexware one 57,060.
+/// Bytes of PDF one proof holds. The Harbour Freight invoice is 30,666; the Lexware one 57,060.
 global FILE_MAX_LEN: u32 = 32768;
 
 fn main(w: ObjectsWitness<FILE_MAX_LEN>) -> pub (Field, Field) {

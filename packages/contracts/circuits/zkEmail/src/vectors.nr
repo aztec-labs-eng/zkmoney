@@ -35,18 +35,18 @@ fn pick<let N: u32>(body: BoundedVec<u8, BODY_MAX_LEN>, offsets: [u32; N]) -> Pi
 
 /// pair sum carries the total
 ///
-/// The reference picks GBP 760.80 by 1280 over 3.
+/// The reference picks GBP 744.00 by 1280 over 3.
 global PAIR_SUM_CARRIES_THE_TOTAL: [u8; 53] = [
-    83, 117, 98, 116, 111, 116, 97, 108, 32, 163, 54, 51, 52, 46, 48, 48,
-    10, 84, 111, 116, 97, 108, 32, 84, 97, 120, 32, 163, 49, 50, 54, 46,
-    56, 48, 10, 84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 163, 55, 54,
-    48, 46, 56, 48, 10,
+    83, 117, 98, 116, 111, 116, 97, 108, 32, 163, 54, 50, 48, 46, 48, 48,
+    10, 84, 111, 116, 97, 108, 32, 84, 97, 120, 32, 163, 49, 50, 52, 46,
+    48, 48, 10, 84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 163, 55, 52,
+    52, 46, 48, 48, 10,
 ];
 
 #[test]
 unconstrained fn pair_sum_carries_the_total() {
     let p = pick(body_of(PAIR_SUM_CARRIES_THE_TOTAL), [10, 28, 46]);
-    assert_eq(p.amount, 76080);
+    assert_eq(p.amount, 74400);
     assert_eq(p.currency, 0x474250);
     assert_eq(p.margin, 1280);
 }

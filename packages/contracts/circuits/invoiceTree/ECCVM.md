@@ -8,7 +8,7 @@ Measured 2026-09-10 on real client-proved transactions. Every number below is re
 
 If the batch constant were raised so one fold call took every leaf, the ECCVM would hold **19 verifications (20 at the margin, 21 never)**. Splitting the same leaves across calls buys nothing, because the ECCVM is one table for the whole transaction and a second call adds its own kernel step on top.
 
-For `docs/paylink/pdf-invoice-proof.md` this is the "under 12" world, and slightly worse: Telcom's 12 leaves need two batches and do not fit as built; they fit a single 19-slot batch, and RE0512 (27) and INV20021 (58) fit neither.
+For `docs/paylink/pdf-invoice-proof.md` this is the "under 12" world, and slightly worse: Harbour Freight's 12 leaves need two batches and do not fit as built; they fit a single 19-slot batch, and the Lexware invoice (27) and the Xero invoice (58) fit neither.
 
 ## What was proved
 

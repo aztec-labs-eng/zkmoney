@@ -2,7 +2,7 @@
   "name": "subdomain-alignment",
   "pins": "d= on a subdomain of the From domain is organizationally aligned",
   "fromDomain": "telcom.example",
-  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD1tYWlsLnRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPU10bXlqaDBSc1FnOVJTMzVSUVJBMXZrMXQ3UkZHYmYrNlVDL3cyTSs2UUE9OyBiPUVHT3ZCbFYzcWU0ZGJ2SWQwWGZUUDdBMDAyMlFmdTJwc3l3UmJTR2ZzeHh3ZC9jWkp5TUdsdmxuY1RYclpRelZUelh3UEhtNEY4VE1UVmt6R0J4SUFUZzdsN1B6YW9oeUtTWW5paFg2OE4rNU5XNm1lYUg3eUlISDluUk9Xd0w3eGZEV3ArbDZqN0FGNFlxQmxtTEZieTNpV0RDaC93NUN6eXZQZ1JtVTRuVDhObzlpQlRPWWlodUYxNG9qZ1ZLT1VqdWhLNUZmUk5YTGNITHg1KzUwVkY3cHRleVo5dmgyZmxHcHJkdjJMNnE0OHhVWERzZUovaGE3V3U3STk3MFo3M0w1LzhQaERaV0ttWkdTaGFSQnB5d1VqdTBkL2t2aWRJY2F5ZStHWHBNZkpONTF2NHlmWldDZTJmTytqSVVITEc3U2JwenVmMG9qb0xTWmxjUTNwdz09DQpGcm9tOiBUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NClRvOiBhY2NvdW50c0BidXllci5leGFtcGxlDQpTdWJqZWN0OiBNYXJjaCBzdGF0ZW1lbnQNCkRhdGU6IFR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCg0KWW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpUZWxjb20gTHRkDQo=",
+  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD1tYWlsLnRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPU1kQksyMk5wY01QK1c2OExBY3drSU4zQUtqOVRxRDNXaEVMRTRzVUI1bEk9OyBiPURRc3prWk5KRk5MTnpCTjFha1hSOVNlNlRFSGdiT21jTUlYc2JqQjRwREp2Mk15Nk95RVNaVkpaakszU0FESVlTT3ZhbWJuUUFiQ3J0ZHJQN3ZJdFFaTXJvRXJ6dmxaZnEraUdEV0JLWEliS0FiZmpabDRYZ2ZvZTRPeHRqeklTaHZYOFR3U0NoMlpITEs0QXRVR3VLTzJyQXk3NWZSTm15dWNXQjg2WTh1TktkcTBnampkZHdTQzg4ZW0zU1F1bTdzZEUzV3E5ZU1QUzJJL1Fnb3dQR21BZGhoSm8vR0t6T1FKRkZFZU9GMEdaNlczbWM4bHl1cjZHMHJWTE93MjJpQWFLck43TXgxNlE1OHJyVllTOVN4eit2TjlkQ2xCcVg2SWpXcXBzdmFyUUIvVm1DRUlaZ2pzK0wrMzdGcERhZGk2L0RaaFhjMjdUNi9KN1J6MUJwZz09DQpGcm9tOiBIYXJib3VyIEZyZWlnaHQgQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NClRvOiBhY2NvdW50c0BidXllci5leGFtcGxlDQpTdWJqZWN0OiBNYXJjaCBzdGF0ZW1lbnQNCkRhdGU6IFR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCg0KWW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpIYXJib3VyIEZyZWlnaHQgTHRkDQo=",
   "signatures": [
     {
       "index": 0,
@@ -10,30 +10,30 @@
       "selector": "s2026",
       "headerCanon": "relaxed",
       "bodyCanon": "relaxed",
-      "signedHeaders": "ZnJvbTpUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD1tYWlsLnRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPU10bXlqaDBSc1FnOVJTMzVSUVJBMXZrMXQ3UkZHYmYrNlVDL3cyTSs2UUE9OyBiPQ==",
-      "signature": "EGOvBlV3qe4dbvId0XfTP7A0022Qfu2psywRbSGfsxxwd/cZJyMGlvlncTXrZQzVTzXwPHm4F8TMTVkzGBxIATg7l7PzaohyKSYnihX68N+5NW6meaH7yIHH9nROWwL7xfDWp+l6j7AF4YqBlmLFby3iWDCh/w5CzyvPgRmU4nT8No9iBTOYihuF14ojgVKOUjuhK5FfRNXLcHLx5+50VF7pteyZ9vh2flGprdv2L6q48xUXDseJ/ha7Wu7I970Z73L5/8PhDZWKmZGShaRBpywUju0d/kvidIcaye+GXpMfJN51v4yfZWCe2fO+jIUHLG7Sbpzuf0ojoLSZlcQ3pw==",
+      "signedHeaders": "ZnJvbTpIYXJib3VyIEZyZWlnaHQgQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD1tYWlsLnRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPU1kQksyMk5wY01QK1c2OExBY3drSU4zQUtqOVRxRDNXaEVMRTRzVUI1bEk9OyBiPQ==",
+      "signature": "DQszkZNJFNLNzBN1akXR9Se6TEHgbOmcMIXsbjB4pDJv2My6OyESZVJZjK3SADIYSOvambnQAbCrtdrP7vItQZMroErzvlZfq+iGDWBKXIbKAbfjZl4Xgfoe4OxtjzIShvX8TwSCh2ZHLK4AtUGuKO2rAy75fRNmyucWB86Y8uNKdq0gjjddwSC88em3SQum7sdE3Wq9eMPS2I/QgowPGmAdhhJo/GKzOQJFFEeOF0GZ6W3mc8lyur6G0rVLOw22iAaKrN7Mx16Q58rrVYS9Sxz+vN9dClBqX6IjWqpsvarQB/VmCEIZgjs+L+37FpDadi6/DZhXc27T6/J7Rz1Bpg==",
       "signatureLimbs": [
-        "0x6ed26e9cee7f4a23a0b49995c437a7",
-        "0xde75bf8c9f65609ed9f3be8c85072c",
-        "0xed1dfe4be274871ac9ef865e931f24",
-        "0xc3e10d958a99919285a441a72c148e",
-        "0xc789fe16bb5aeec8f7bd19ef72f9ff",
-        "0xf8767e51a9addbf62faab8f315170e",
-        "0xd5cb7072f1e7ee74545ee9b5ec99f6",
-        "0x1b85d78a2381528e523ba12b915f44",
-        "0x2bcf811994e274fc368f620533988a",
-        "0x8a819662c56f2de25830a1ff0e42cf",
-        "0x744e5b02fbc5f0d6a7e97a8fb005e1",
-        "0x15faf0dfb9356ea679a1fbc881c7f6",
-        "0x1c4801383b97b3f36a88722926278a",
-        "0xcd54f35f03c79b817c4cc4d593318",
-        "0x1c7077f71927230696f9677135eb65",
-        "0xb034d36d907eeda9b32c116d219fb3",
-        "0x63af065577a9ee1d6ef21dd177d33f",
-        "0x10"
+        "0x2ebf0d9857736ed3ebf27b473d41a6",
+        "0xf566084219823b3e2fedfb1690da76",
+        "0xdf5d0a506a5fa2235aaa6cbdaad007",
+        "0xdeccc75e90e7caeb5584bd4b1cfebc",
+        "0xc972babe86d2b54b3b0db688068aac",
+        "0x62b339024514478e174199e96de673",
+        "0xc3d2d88fd0828c0f1a601d861268fc",
+        "0x20bcf1e9b7490ba6eec744dd6abd78",
+        "0xe71607ce98f2e34a76ad208e375dc1",
+        "0xae00b541ae28edab032ef97d1366ca",
+        "0xec6d8f321286f5fc4f04828766472c",
+        "0x604a5c86ca01b7e3665e1781fa1ee0",
+        "0xf22d41932ba04af3be565fabe8860d",
+        "0x321848ebda99b9d001b0abb5dacfee",
+        "0x326fd8ccba3b21126552598cadd200",
+        "0x27ba4c41e06ce99c3085ec6e3078a4",
+        "0xb3391934914d2cdcc13756a45d1f5",
+        "0xd"
       ],
-      "bodyHash": "Mtmyjh0RsQg9RS35RQRA1vk1t7RFGbf+6UC/w2M+6QA=",
-      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpUZWxjb20gTHRkDQo="
+      "bodyHash": "MdBK22NpcMP+W68LAcwkIN3AKj9TqD3WhELE4sUB5lI=",
+      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpIYXJib3VyIEZyZWlnaHQgTHRkDQo="
     }
   ],
   "publicKey": {
@@ -87,7 +87,7 @@
     "aligned": true,
     "signingDomain": "mail.telcom.example",
     "selector": "s2026",
-    "body": "Your March statement is attached.\r\nTelcom Ltd\r\n"
+    "body": "Your March statement is attached.\r\nHarbour Freight Ltd\r\n"
   },
   "classify": null
 }

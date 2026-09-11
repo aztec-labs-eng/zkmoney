@@ -2,7 +2,7 @@
   "name": "relaxed-relaxed",
   "pins": "the ordinary path: relaxed header and body canonicalisation",
   "fromDomain": "telcom.example",
-  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOyBiaD1NdG15amgwUnNRZzlSUzM1UlFSQTF2azF0N1JGR2JmKzZVQy93Mk0rNlFBPTsgYj14YU5qakFhWXp1Mm1CMEcxRlZsb1BvRTZUU2g1N2JMTTFKNWpFRjlTNlhpZ2FJclFpNU1PTldVSGhHUnRSMWVwRFZZOU10Rk5VdWRDazBpQ2FnWWgwaDlDMVFWV2NZKzJhL1FUZGJrMloxcTEwRUIwY3A2VkFFQndRNkNvQTA2b0lzdUVYYXNhRWFndGJ2b1F1dEEzQTVjL1N2dkFKc3dXVVZPeG5kdEh4a1EvSjIxYnJCd3dXeHZONHdhMjZMeVhVd2lLdk80Z0IrV2RuR2tGd2xsT3Vza1p0aFdMckp2OXQrdUcxRlBaSWZ0dkNnTmJmOGl1ZE1zTmh6ZVhxbUUwVXVhWGNkQXFXcGZzWUkycWh3eGRSZG1mZW1iaGZOTzJOUjdTSDgyVjF6bWQxNmhTVW1OWHlMSnd3N2tiSzc2QTZlWkFQZzU1K29ETElhU29KQ3hjT0E9PQ0KRnJvbTogVGVsY29tIEJpbGxpbmcgPGJpbGxpbmdAdGVsY29tLmV4YW1wbGU+DQpUbzogYWNjb3VudHNAYnV5ZXIuZXhhbXBsZQ0KU3ViamVjdDogTWFyY2ggc3RhdGVtZW50DQpEYXRlOiBUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQoNCllvdXIgTWFyY2ggc3RhdGVtZW50IGlzIGF0dGFjaGVkLg0KVGVsY29tIEx0ZA0K",
+  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOyBiaD1NZEJLMjJOcGNNUCtXNjhMQWN3a0lOM0FLajlUcUQzV2hFTEU0c1VCNWxJPTsgYj1MNnNZQThUMWdHSmNVWHh1K0h6OWhWMGJId3MrVldmQ0hKT0x5UnoxcXhtVXZ0c2M1Mmw1SW9IYlhkcDJLcFlsWTFXYnBmcms4K1hCNFVDdjB1d2pCZ0hYbkd3RTdSSDhEOEpnL3hoL01CUFltWHVueFBVOWVWUlhvcjFwdS9nQkZFRFVWVnEyUGNVT3NPaFFGeVB3a3lyOXN4Tjc2YzFpczg2TXQzVUoxNDdOOVNndGxMdjN3U1N5S3ZvUkZHT1ZJK09tZ3llK0l5emFzUFJ2aFZrQWtKVkVUM0ZkQzVrUHJJcDZpdlVoeXNMUCtVWmEwQUVtQ3FidTBnczE1S1h2UHlsN0ExNlIxdkhWazFSK2N6VHNzRDhMaWF3NDNiZTUvK2F4dWFabFVybHcybVBlaEd0am1TWXh5Y2xkSHcvRFNBMHloWlhnNUNOcGtlUG9lbDdxUGc9PQ0KRnJvbTogSGFyYm91ciBGcmVpZ2h0IEJpbGxpbmcgPGJpbGxpbmdAdGVsY29tLmV4YW1wbGU+DQpUbzogYWNjb3VudHNAYnV5ZXIuZXhhbXBsZQ0KU3ViamVjdDogTWFyY2ggc3RhdGVtZW50DQpEYXRlOiBUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQoNCllvdXIgTWFyY2ggc3RhdGVtZW50IGlzIGF0dGFjaGVkLg0KSGFyYm91ciBGcmVpZ2h0IEx0ZA0K",
   "signatures": [
     {
       "index": 0,
@@ -10,30 +10,30 @@
       "selector": "s2026",
       "headerCanon": "relaxed",
       "bodyCanon": "relaxed",
-      "signedHeaders": "ZnJvbTpUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOyBiaD1NdG15amgwUnNRZzlSUzM1UlFSQTF2azF0N1JGR2JmKzZVQy93Mk0rNlFBPTsgYj0=",
-      "signature": "xaNjjAaYzu2mB0G1FVloPoE6TSh57bLM1J5jEF9S6XigaIrQi5MONWUHhGRtR1epDVY9MtFNUudCk0iCagYh0h9C1QVWcY+2a/QTdbk2Z1q10EB0cp6VAEBwQ6CoA06oIsuEXasaEagtbvoQutA3A5c/SvvAJswWUVOxndtHxkQ/J21brBwwWxvN4wa26LyXUwiKvO4gB+WdnGkFwllOuskZthWLrJv9t+uG1FPZIftvCgNbf8iudMsNhzeXqmE0UuaXcdAqWpfsYI2qhwxdRdmfembhfNO2NR7SH82V1zmd16hSUmNXyLJww7kbK76A6eZAPg55+oDLIaSoJCxcOA==",
+      "signedHeaders": "ZnJvbTpIYXJib3VyIEZyZWlnaHQgQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOyBiaD1NZEJLMjJOcGNNUCtXNjhMQWN3a0lOM0FLajlUcUQzV2hFTEU0c1VCNWxJPTsgYj0=",
+      "signature": "L6sYA8T1gGJcUXxu+Hz9hV0bHws+VWfCHJOLyRz1qxmUvtsc52l5IoHbXdp2KpYlY1Wbpfrk8+XB4UCv0uwjBgHXnGwE7RH8D8Jg/xh/MBPYmXunxPU9eVRXor1pu/gBFEDUVVq2PcUOsOhQFyPwkyr9sxN76c1is86Mt3UJ147N9SgtlLv3wSSyKvoRFGOVI+Omgye+IyzasPRvhVkAkJVET3FdC5kPrIp6ivUhysLP+UZa0AEmCqbu0gs15KXvPyl7A16R1vHVk1R+czTssD8Liaw43be5/+axuaZlUrlw2mPehGtjmSYxycldHw/DSA0yhZXg5CNpkePoel7qPg==",
       "signatureLimbs": [
-        "0xe6403e0e79fa80cb21a4a8242c5c38",
-        "0xa852526357c8b270c3b91b2bbe80e9",
-        "0x66e17cd3b6351ed21fcd95d7399dd7",
-        "0xd02a5a97ec608daa870c5d45d99f7a",
-        "0xc8ae74cb0d873797aa613452e69771",
-        "0x9bfdb7eb86d453d921fb6f0a035b7f",
-        "0xe59d9c6905c2594ebac919b6158bac",
-        "0x1bcde306b6e8bc9753088abcee2007",
-        "0x53b19ddb47c6443f276d5bac1c305b",
-        "0xfa10bad03703973f4afbc026cc1651",
-        "0xa0a8034ea822cb845dab1a11a82d6e",
-        "0xb936675ab5d04074729e9500407043",
-        "0x621d21f42d50556718fb66bf41375",
-        "0x57a90d563d32d14d52e7429348826a",
-        "0x78a0688ad08b930e35650784646d47",
-        "0x813a4d2879edb2ccd49e63105f52e9",
-        "0xa3638c0698ceeda60741b51559683e",
-        "0xc5"
+        "0xd328595e0e4236991e3e87a5eea3e",
+        "0x63de846b63992631c9c95d1f0fc348",
+        "0xac38ddb7b9ffe6b1b9a66552b970da",
+        "0x5e91d6f1d593547e7334ecb03f0b89",
+        "0x1260aa6eed20b35e4a5ef3f297b03",
+        "0x990fac8a7a8af521cac2cff9465ad0",
+        "0x2cdab0f46f8559009095444f715d0b",
+        "0x24b22afa1114639523e3a68327be23",
+        "0xce8cb77509d78ecdf5282d94bbf7c1",
+        "0xe8501723f0932afdb3137be9cd62b3",
+        "0xbd69bbf8011440d4555ab63dc50eb0",
+        "0x187f3013d8997ba7c4f53d795457a2",
+        "0xec230601d79c6c04ed11fc0fc260ff",
+        "0x962563559ba5fae4f3e5c1e140afd2",
+        "0x1994bedb1ce769792281db5dda762a",
+        "0x5d1b1f0b3e5567c21c938bc91cf5ab",
+        "0xab1803c4f580625c517c6ef87cfd85",
+        "0x2f"
       ],
-      "bodyHash": "Mtmyjh0RsQg9RS35RQRA1vk1t7RFGbf+6UC/w2M+6QA=",
-      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpUZWxjb20gTHRkDQo="
+      "bodyHash": "MdBK22NpcMP+W68LAcwkIN3AKj9TqD3WhELE4sUB5lI=",
+      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpIYXJib3VyIEZyZWlnaHQgTHRkDQo="
     }
   ],
   "publicKey": {
@@ -87,7 +87,7 @@
     "aligned": true,
     "signingDomain": "telcom.example",
     "selector": "s2026",
-    "body": "Your March statement is attached.\r\nTelcom Ltd\r\n"
+    "body": "Your March statement is attached.\r\nHarbour Freight Ltd\r\n"
   },
   "classify": null
 }

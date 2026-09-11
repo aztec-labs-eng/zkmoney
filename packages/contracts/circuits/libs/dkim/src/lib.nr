@@ -266,9 +266,17 @@ fn scan_tags(header: BoundedVec<u8, HEADER_MAX_LEN>, field: Sequence) -> Tags {
     Tags {
         l_count,
         x_count,
-        x_value: if x_count == 1 { x_offsets as u32 } else { field_end },
+        x_value: if x_count == 1 {
+            x_offsets as u32
+        } else {
+            field_end
+        },
         d_count,
-        d_value: if d_count == 1 { d_offsets as u32 } else { field_end },
+        d_value: if d_count == 1 {
+            d_offsets as u32
+        } else {
+            field_end
+        },
     }
 }
 

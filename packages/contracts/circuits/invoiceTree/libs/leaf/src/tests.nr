@@ -79,7 +79,7 @@ fn invoice() -> Text {
     let mut t = empty();
     t = add(
         t,
-        "<html><body style=\"font-family:Arial,sans-serif\">\r\n<h1>Telcom Ltd</h1>\r\n<p>Invoice #TC-2026-04417</p>\r\n<p>Billing period 1 to 31 March 2026</p>\r\n<table cellpadding=\"6\">\r\n<tr><td>Business broadband, 12 month term</td><td>",
+        "<html><body style=\"font-family:Arial,sans-serif\">\r\n<h1>Harbour Freight Ltd</h1>\r\n<p>Invoice #TC-2026-04417</p>\r\n<p>Billing period 1 to 31 March 2026</p>\r\n<table cellpadding=\"6\">\r\n<tr><td>Business broadband, 12 month term</td><td>",
     );
     t = byte(t, POUND);
     t = add(t, "429.00</td></tr>\r\n<tr><td>Managed router rental</td><td>");
@@ -90,30 +90,30 @@ fn invoice() -> Text {
     t = byte(t, POUND);
     t = add(t, "24.00</td></tr>\r\n<tr><td>Subtotal</td><td>");
     t = byte(t, POUND);
-    t = add(t, "634.00</td></tr>\r\n<tr><td>VAT at 20%</td><td>");
+    t = add(t, "620.00</td></tr>\r\n<tr><td>VAT at 20%</td><td>");
     t = byte(t, POUND);
-    t = add(t, "126.80</td></tr>\r\n<tr><td><strong>Total due</strong></td><td><strong>");
+    t = add(t, "124.00</td></tr>\r\n<tr><td><strong>Total due</strong></td><td><strong>");
     t = byte(t, POUND);
     t = add(
         t,
-        "760.80</strong></td></tr>\r\n</table>\r\n<div style=\"margin-top:18px;padding:12px;border:1px solid #cccccc;background:#f6f6f6\">\r\nAmount due by 14 April 2026: ",
+        "744.00</strong></td></tr>\r\n</table>\r\n<div style=\"margin-top:18px;padding:12px;border:1px solid #cccccc;background:#f6f6f6\">\r\nAmount due by 14 April 2026: ",
     );
     t = byte(t, POUND);
     t = add(
         t,
-        "760.80\r\n</div>\r\n<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the\r\nstatutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>\r\n<p>Balance due ",
+        "744.00\r\n</div>\r\n<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the\r\nstatutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>\r\n<p>Balance due ",
     );
     t = byte(t, POUND);
-    t = add(t, "760.80. Thank you for your business.</p>\r\n</body></html>\r\n");
+    t = add(t, "744.00. Thank you for your business.</p>\r\n</body></html>\r\n");
     t
 }
 
 #[test]
 unconstrained fn the_invoice_body_is_the_reference_vector() {
     let t = invoice();
-    assert_eq(t.n, 972);
-    assert_eq(t.b[220], POUND);
-    assert_eq(t.b[913], POUND);
+    assert_eq(t.n, 981);
+    assert_eq(t.b[229], POUND);
+    assert_eq(t.b[922], POUND);
 }
 
 /// Every figure the monolithic scan finds, with the amount, currency, label weight and emphasis it
@@ -125,8 +125,8 @@ unconstrained fn one_chunk_finds_every_figure_the_reference_finds() {
     let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
 
     assert_eq(count, 9);
-    let offsets: [u32; 9] = [220, 277, 328, 383, 426, 472, 542, 697, 913];
-    let minors: [Field; 9] = [42900, 16500, 1600, 2400, 63400, 12680, 76080, 76080, 76080];
+    let offsets: [u32; 9] = [229, 286, 337, 392, 435, 481, 551, 706, 922];
+    let minors: [Field; 9] = [42900, 16500, 1600, 2400, 62000, 12400, 74400, 74400, 74400];
     let labels: [i32; 9] = [0, 0, 0, 0, -2, -2, 3, 3, 3];
     let emph: [bool; 9] = [false, false, false, false, false, false, true, false, false];
     for j in 0..9 {
@@ -143,7 +143,7 @@ unconstrained fn one_chunk_finds_every_figure_the_reference_finds() {
 #[test]
 unconstrained fn splitting_the_body_moves_no_figure_and_loses_none() {
     let t = invoice();
-    let cut = 500; // between the VAT figure at 472 and the total at 542
+    let cut = 500; // between the VAT figure at 481 and the total at 551
 
     let (left, left_count) = sweep_chunk(window_of(t, 0, cut), 0, cut);
     let (right, right_count) = sweep_chunk(window_of(t, cut, t.n - cut), cut, t.n - cut);
@@ -151,8 +151,8 @@ unconstrained fn splitting_the_body_moves_no_figure_and_loses_none() {
     assert_eq(left_count, 6);
     assert_eq(right_count, 3);
 
-    let offsets: [u32; 9] = [220, 277, 328, 383, 426, 472, 542, 697, 913];
-    let minors: [Field; 9] = [42900, 16500, 1600, 2400, 63400, 12680, 76080, 76080, 76080];
+    let offsets: [u32; 9] = [229, 286, 337, 392, 435, 481, 551, 706, 922];
+    let minors: [Field; 9] = [42900, 16500, 1600, 2400, 62000, 12400, 74400, 74400, 74400];
     let labels: [i32; 9] = [0, 0, 0, 0, -2, -2, 3, 3, 3];
     let emph: [bool; 9] = [false, false, false, false, false, false, true, false, false];
     for j in 0..6 {

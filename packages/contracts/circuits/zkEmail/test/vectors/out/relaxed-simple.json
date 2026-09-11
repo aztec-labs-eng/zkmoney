@@ -2,7 +2,7 @@
   "name": "relaxed-simple",
   "pins": "simple body canonicalisation, where trailing whitespace inside a line is signed",
   "fromDomain": "telcom.example",
-  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvc2ltcGxlOyBkPXRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPVVGcWc1N2ZpbkpZMlE0QnVEM242OVcvVHlIZXJjdWJJTnpqbG9zOXYwL3M9OyBiPXpWVG9CWFlCR1dRYjFaRVpaRHJ5Y1paTjBoMGxqaWRDREh2MHJaQlZndEp1QU9lRXRlQ3VJV28xcUpVa3VSMkFwTFMzckRQME5xTzZmMjVlbnVPWVN6bG1OTWh1dzNKMTY1N1dBTjJBVW1oRzhCY3ovSGNDSVJoV3VUQmFlNUJmaHFYZjFDOVJ4QXorODN5eWlSZk5jZ1pBUFpNeFN3ZWxXZmwzeDBEVXcrOVFBNHc4MDVQaFFtQXVod3pVd2V4QUp1OFJrTlVHaXczSVIrTHd1QVI5UTVOVVVqWXNwUzJrWkNTYU5sMEtvMm5zM0gvQ0hpc3ZyYWFqYVUxeGllNEkyak1takY5aFJWMGJmWnoySHZ0YzdZdm04Yy9mNGM4S3hLSVNtQ2RNcStTY3Y4a2xmQUVKR2ZLZ0JtVHlnMXB6SUo2SUFMZ1A1T3VvUjJ5dDJoRmdLZz09DQpGcm9tOiBUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NClRvOiBhY2NvdW50c0BidXllci5leGFtcGxlDQpTdWJqZWN0OiBNYXJjaCBzdGF0ZW1lbnQNCkRhdGU6IFR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCg0KWW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuICANClRlbGNvbSBMdGQJDQo=",
+  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvc2ltcGxlOyBkPXRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPWpvV2FaejFrUTQrbHQzZ1VKQmN5clFlbDZQNEx4S0JGZUxIb1dCQVZpczA9OyBiPU5YNlI1b1dGeDRWMENxVnQ0MGNpTDIwRXhtWjNGRDlmRU16Skt6cTJmTFRxRVlhQUYzS2gvUWQwMHNuTVREbjk5M1hxTEFrckltcXBvY3VDQ3UwWEMwRlcvSGtsaVpCeDRtN3RrQzlCRUo4QmpnWHE5WHZ1NUl5a1M5VTRURUt1aUJLOER3VHRkZVlVbUFEVVhCb2srNFpQaVVicVhxQ0x5Mk5STFl1QnRLT0I0TllxQTlPdldaM3kyWURpUGRhbTVwRTdqMlJYRDZqOXZxTWxCMk1ueGw1SzRBcWQyV044QVpRVmxrUDRwNTRPZTFMQVMvbERNUURHekE0RnFJM21jOXZ5QkpCWFN6Q21TSE5CQ0JXMmIwMUFBd1BURFZWcWIwa1lvbjRLSm5RNGlDRXd4MElBZmh5UUdlOEJkdlVXWkMwRmszYWJWaDVDL2lUMlRDWUZmZz09DQpGcm9tOiBIYXJib3VyIEZyZWlnaHQgQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NClRvOiBhY2NvdW50c0BidXllci5leGFtcGxlDQpTdWJqZWN0OiBNYXJjaCBzdGF0ZW1lbnQNCkRhdGU6IFR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCg0KWW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuICANCkhhcmJvdXIgRnJlaWdodCBMdGQJDQo=",
   "signatures": [
     {
       "index": 0,
@@ -10,30 +10,30 @@
       "selector": "s2026",
       "headerCanon": "relaxed",
       "bodyCanon": "simple",
-      "signedHeaders": "ZnJvbTpUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvc2ltcGxlOyBkPXRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPVVGcWc1N2ZpbkpZMlE0QnVEM242OVcvVHlIZXJjdWJJTnpqbG9zOXYwL3M9OyBiPQ==",
-      "signature": "zVToBXYBGWQb1ZEZZDrycZZN0h0ljidCDHv0rZBVgtJuAOeEteCuIWo1qJUkuR2ApLS3rDP0NqO6f25enuOYSzlmNMhuw3J1657WAN2AUmhG8Bcz/HcCIRhWuTBae5BfhqXf1C9RxAz+83yyiRfNcgZAPZMxSwelWfl3x0DUw+9QA4w805PhQmAuhwzUwexAJu8RkNUGiw3IR+LwuAR9Q5NUUjYspS2kZCSaNl0Ko2ns3H/CHisvraajaU1xie4I2jMmjF9hRV0bfZz2Hvtc7Yvm8c/f4c8KxKISmCdMq+Scv8klfAEJGfKgBmTyg1pzIJ6IALgP5OuoR2yt2hFgKg==",
+      "signedHeaders": "ZnJvbTpIYXJib3VyIEZyZWlnaHQgQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvc2ltcGxlOyBkPXRlbGNvbS5leGFtcGxlOyBzPXMyMDI2OyB0PTE3NzU1NTMyNjI7IGg9ZnJvbTp0bzpzdWJqZWN0OmRhdGU7IGJoPWpvV2FaejFrUTQrbHQzZ1VKQmN5clFlbDZQNEx4S0JGZUxIb1dCQVZpczA9OyBiPQ==",
+      "signature": "NX6R5oWFx4V0CqVt40ciL20ExmZ3FD9fEMzJKzq2fLTqEYaAF3Kh/Qd00snMTDn993XqLAkrImqpocuCCu0XC0FW/HkliZBx4m7tkC9BEJ8BjgXq9Xvu5IykS9U4TEKuiBK8DwTtdeYUmADUXBok+4ZPiUbqXqCLy2NRLYuBtKOB4NYqA9OvWZ3y2YDiPdam5pE7j2RXD6j9vqMlB2Mnxl5K4Aqd2WN8AZQVlkP4p54Oe1LAS/lDMQDGzA4FqI3mc9vyBJBXSzCmSHNBCBW2b01AAwPTDVVqb0kYon4KJnQ4iCEwx0IAfhyQGe8BdvUWZC0Fk3abVh5C/iT2TCYFfg==",
       "signatureLimbs": [
-        "0x9e8800b80fe4eba8476cadda11602a",
-        "0xc9257c010919f2a00664f2835a7320",
-        "0xcfdfe1cf0ac4a21298274cabe49cbf",
-        "0x5f61455d1b7d9cf61efb5ced8be6f1",
-        "0x2b2fada6a3694d7189ee08da33268c",
-        "0x2da464249a365d0aa369ecdc7fc21e",
-        "0xdc847e2f0b8047d43935452362ca5",
-        "0x602e870cd4c1ec4026ef1190d5068b",
-        "0xf977c740d4c3ef50038c3cd393e142",
-        "0x7cb28917cd7206403d93314b07a559",
-        "0x305a7b905f86a5dfd42f51c40cfef3",
-        "0xdd80526846f01733fc7702211856b9",
-        "0xe3984b396634c86ec37275eb9ed600",
-        "0x1d80a4b4b7ac33f436a3ba7f6e5e9e",
-        "0xd26e00e784b5e0ae216a35a89524b9",
-        "0x964dd21d258e27420c7bf4ad905582",
-        "0x54e805760119641bd59119643af271",
-        "0xcd"
+        "0x2d0593769b561e42fe24f64c26057e",
+        "0x2130c742007e1c9019ef0176f51664",
+        "0x3d30d556a6f4918a27e0a26743888",
+        "0x90574b30a64873410815b66f4d4003",
+        "0xf9433100c6cc0e05a88de673dbf204",
+        "0x637c0194159643f8a79e0e7b52c04b",
+        "0xa8fdbea325076327c65e4ae00a9dd9",
+        "0x9df2d980e23dd6a6e6913b8f64570f",
+        "0x63512d8b81b4a381e0d62a03d3af59",
+        "0xd45c1a24fb864f8946ea5ea08bcb",
+        "0xd5384c42ae8812bc0f04ed75e61498",
+        "0x2f41109f018e05eaf57beee48ca44b",
+        "0xed170b4156fc7925899071e26eed90",
+        "0x39fdf775ea2c092b226aa9a1cb820a",
+        "0xb4ea1186801772a1fd0774d2c9cc4c",
+        "0x6d04c66677143f5f10ccc92b3ab67c",
+        "0x7e91e68585c785740aa56de347222f",
+        "0x35"
       ],
-      "bodyHash": "UFqg57finJY2Q4BuD3n69W/TyHercubINzjlos9v0/s=",
-      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuICANClRlbGNvbSBMdGQJDQo="
+      "bodyHash": "joWaZz1kQ4+lt3gUJBcyrQel6P4LxKBFeLHoWBAVis0=",
+      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuICANCkhhcmJvdXIgRnJlaWdodCBMdGQJDQo="
     }
   ],
   "publicKey": {
@@ -87,7 +87,7 @@
     "aligned": true,
     "signingDomain": "telcom.example",
     "selector": "s2026",
-    "body": "Your March statement is attached.  \r\nTelcom Ltd\t\r\n"
+    "body": "Your March statement is attached.  \r\nHarbour Freight Ltd\t\r\n"
   },
   "classify": null
 }

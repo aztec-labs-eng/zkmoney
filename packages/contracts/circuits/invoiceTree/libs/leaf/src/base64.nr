@@ -65,8 +65,9 @@
 //!     2,025,247   the same at 16,448 characters, over the 1,800,718 wall
 //!
 //! So the decode is 19.7 gates a character over the alphabet test it replaces, and the leaf keeps
-//! 162,875 to the wall at the shipped width. A chunk wide enough to hold INV20021's 11,959-byte
-//! stream does not fit; that stream does not fit the inflate proof either, and is refused there.
+//! 162,875 to the wall at the shipped width. A chunk wide enough to hold the Xero invoice's
+//! 11,959-byte stream does not fit; that stream does not fit the inflate proof either, and is
+//! refused there.
 //!
 //! # The window the claim commits to
 //!

@@ -55,7 +55,7 @@
   },
   {
     "name": "invoice-nine-figures",
-    "pins": "nine currency figures, one payable total: 760.80 by label, repetition and subtotal + tax",
+    "pins": "nine currency figures, one payable total: 744.00 by label, repetition and subtotal + tax",
     "ok": true,
     "reason": "verified"
   }
