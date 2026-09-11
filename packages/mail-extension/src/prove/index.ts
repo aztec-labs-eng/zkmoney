@@ -33,6 +33,28 @@ export const DEFAULT_PROVER_ORIGIN = new URL(
   import.meta.env.VITE_INVOICE_PROVER_ORIGIN ?? "http://localhost:8091",
 ).origin
 
+/** The prover's bearer token, when the build carries one. Absent where the prover runs in test mode. */
+export const DEFAULT_PROVER_TOKEN: string | undefined =
+  (import.meta.env.VITE_INVOICE_PROVER_TOKEN as string | undefined)?.trim() || undefined
+
+/**
+ * Moves proving to the service. The token comes from the config, the build, or one question; a
+ * blank answer is a prover in test mode.
+ */
+export async function useServerProver(ask: (question: string) => string | null): Promise<void> {
+  const config = (await readProverConfig()) ?? { where: "local" as const }
+  const token =
+    config.authToken ??
+    DEFAULT_PROVER_TOKEN ??
+    (ask("The prover's bearer token. Leave blank if it runs in test mode.") ?? "").trim()
+  await writeProverConfig({
+    ...config,
+    where: "remote",
+    baseUrl: config.baseUrl ?? DEFAULT_PROVER_ORIGIN,
+    ...(token ? { authToken: token } : {}),
+  })
+}
+
 export async function readProverConfig(): Promise<ProverConfig | null> {
   const stored = await chrome.storage.local.get(CONFIG_KEY)
   const config = stored[CONFIG_KEY] as ProverConfig | undefined
