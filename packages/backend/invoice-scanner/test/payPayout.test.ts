@@ -86,6 +86,8 @@ function fakeBridge(
     held?: ExternalAccount[]
     /** Account ids the dashboard has deleted: Bridge answers 404 for them. */
     gone?: string[]
+    /** The account is deactivated: reads say so, and a transfer to it is refused until revived. */
+    deactivated?: boolean
   } = {},
 ) {
   const calls = {
@@ -93,6 +95,7 @@ function fakeBridge(
     transfers: [] as { body: TransferRequest; key: string }[],
     reads: [] as string[],
     accountReads: [] as string[],
+    revived: [] as string[],
   }
   const account = (level: MatchLevel): ExternalAccount =>
     level === "unverified"
@@ -118,12 +121,28 @@ function fakeBridge(
           JSON.stringify({ code: "not_found" }),
         )
       }
-      return { ...account(over.laterLevel ?? over.matchLevel ?? "match"), id }
+      return {
+        ...account(over.laterLevel ?? over.matchLevel ?? "match"),
+        id,
+        ...(over.deactivated ? { active: false } : {}),
+      }
     },
     async externalAccounts() {
       return over.held ?? []
     },
+    async reactivateExternalAccount(id) {
+      calls.revived.push(id)
+      over.deactivated = false
+      return { ...account(over.laterLevel ?? over.matchLevel ?? "match"), id, active: true }
+    },
     async createTransfer(body, key) {
+      if (over.deactivated) {
+        throw new BridgeError(
+          400,
+          "/transfers",
+          JSON.stringify({ code: "deactivated_external_account" }),
+        )
+      }
       calls.transfers.push({ body, key })
       return { id: TRANSFER_ID, state: "awaiting_funds" }
     },
@@ -476,6 +495,34 @@ describe("Bridge refusing the account's standing", () => {
     expect(creates).toBe(2)
     expect(inner.calls.accounts[0]!.key).not.toBe(inner.calls.accounts[1]!.key)
     expect(deposit.payout.externalAccountId).toBe(ACCOUNT_ID)
+  })
+
+  it("revives an account the dashboard deactivated, from the read or from the transfer", async () => {
+    const fromRead = fakeBridge({ deactivated: true })
+    const one = await preparePayout(request({ bridge: fromRead.api }))
+    expect(fromRead.calls.revived).toEqual([ACCOUNT_ID])
+    expect(one.transferId).toBe(TRANSFER_ID)
+
+    // The read says active; only the transfer knows.
+    const inner = fakeBridge()
+    let refused = false
+    const api: BridgeApi = {
+      ...inner.api,
+      async createTransfer(body, key) {
+        if (!refused) {
+          refused = true
+          throw new BridgeError(
+            400,
+            "/transfers",
+            JSON.stringify({ code: "deactivated_external_account" }),
+          )
+        }
+        return inner.api.createTransfer(body, key)
+      },
+    }
+    const two = await preparePayout(request({ bridge: api }))
+    expect(inner.calls.revived).toEqual([ACCOUNT_ID])
+    expect(two.transferId).toBe(TRANSFER_ID)
   })
 
   it("carries a fresh filing forward when the provider cannot read it back either", async () => {

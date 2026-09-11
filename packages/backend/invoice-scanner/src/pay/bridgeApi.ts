@@ -174,6 +174,15 @@ export class HttpBridgeApi implements BridgeApi {
     )
   }
 
+  async reactivateExternalAccount(id: string, idempotencyKey: string): Promise<ExternalAccount> {
+    return this.request(
+      `/customers/${encodeURIComponent(
+        this.options.customerId,
+      )}/external_accounts/${encodeURIComponent(id)}/reactivate`,
+      { method: "POST", idempotencyKey },
+    )
+  }
+
   async externalAccounts(): Promise<ExternalAccount[]> {
     const page = await this.request<ExternalAccount[] | { data?: ExternalAccount[] }>(
       `/customers/${encodeURIComponent(this.options.customerId)}/external_accounts`,

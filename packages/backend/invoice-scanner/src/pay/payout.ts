@@ -124,6 +124,8 @@ export interface ExternalAccountRequest {
 
 export interface ExternalAccount {
   id: string
+  /** False once deactivated in the dashboard; Bridge keeps handing the account back and refuses transfers to it. */
+  active?: boolean
   currency?: string
   iban?: { last_4?: string }
   account?: { last_4?: string }
@@ -192,6 +194,8 @@ export interface BridgeApi {
   externalAccount(id: string): Promise<ExternalAccount>
   /** Every account filed under our customer, for the one Bridge says it already holds. */
   externalAccounts(): Promise<ExternalAccount[]>
+  /** Brings a deactivated account back; Bridge dedupes on its details, so nothing else files it. */
+  reactivateExternalAccount(id: string, idempotencyKey: string): Promise<ExternalAccount>
 }
 
 /** Why a payout was refused. Reported as-is: every one of these is actionable by a human. */
@@ -434,6 +438,7 @@ async function verifiedAccount(
     }
     try {
       account = await bridge.externalAccount(account.id)
+      if (account.active === false) account = await reactivated(bridge, account.id)
       break
     } catch (err) {
       if (!(err instanceof BridgeError) || err.status !== 404) throw err
@@ -454,6 +459,12 @@ async function verifiedAccount(
     account = await bridge.externalAccount(account.id)
   }
   return account
+}
+
+/** A deactivated account is the one Bridge will keep answering for these details, so it is revived. */
+async function reactivated(bridge: BridgeApi, id: string): Promise<ExternalAccount> {
+  console.warn(`[pay] the provider holds the account deactivated (${id}); reactivating`)
+  return bridge.reactivateExternalAccount(id, idempotencyKey("reactivate", id, String(Date.now())))
 }
 
 const HOLDER_POLL_MS = 2_000
@@ -498,30 +509,39 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
   const account = await verifiedAccount(request, rail, externalAccountFor(payout, rail))
   const matchLevel = assertHolderVerified(account, config, payout.accountName)
 
-  const created = await onRail(rail, () =>
-    bridge.createTransfer(
-      {
-        on_behalf_of: config.customerId,
-        // Our own binding of this intent to this account, which Bridge stores and signs back in the
-        // webhook. It is what makes "paying this address pays that IBAN" provable rather than asserted.
-        client_reference_id: payoutCommitment(intentId, destination),
-        source: { payment_rail: config.source.chain, currency: config.source.currency },
-        features: { allow_any_from_address: true },
-        destination: {
-          payment_rail: rail.paymentRail,
-          currency: rail.currency,
-          external_account_id: account.id,
-          amount,
-          // The remittance line the supplier reconciles against, which is their own reference.
-          ...(request.reference && rail.referenceField
-            ? { [rail.referenceField]: request.reference.slice(0, rail.referenceMaxLen) }
-            : {}),
-        },
-      },
-      idempotencyKey("transfer", intentId, account.id, amount),
-    ),
-  )
-
+  const transferBody = (): TransferRequest => ({
+    on_behalf_of: config.customerId,
+    // Our own binding of this intent to this account, which Bridge stores and signs back in the
+    // webhook. It is what makes "paying this address pays that IBAN" provable rather than asserted.
+    client_reference_id: payoutCommitment(intentId, destination),
+    source: { payment_rail: config.source.chain, currency: config.source.currency },
+    features: { allow_any_from_address: true },
+    destination: {
+      payment_rail: rail.paymentRail,
+      currency: rail.currency,
+      external_account_id: account.id,
+      amount,
+      // The remittance line the supplier reconciles against, which is their own reference.
+      ...(request.reference && rail.referenceField
+        ? { [rail.referenceField]: request.reference.slice(0, rail.referenceMaxLen) }
+        : {}),
+    },
+  })
+  const transferKey = idempotencyKey("transfer", intentId, account.id, amount)
+  let created: Transfer
+  try {
+    created = await onRail(rail, () => bridge.createTransfer(transferBody(), transferKey))
+  } catch (err) {
+    // The read-back said active, the transfer says otherwise: revive it and ask once more.
+    if (!(err instanceof BridgeError) || err.code !== "deactivated_external_account") throw err
+    await reactivated(bridge, account.id)
+    created = await onRail(rail, () =>
+      bridge.createTransfer(
+        transferBody(),
+        idempotencyKey("transfer", intentId, account.id, amount, "revived"),
+      ),
+    )
+  }
   // The address the escrow will pay, read back from Bridge rather than believed from the response.
   const confirmed = await bridge.transfer(created.id)
   const deposit = confirmed.source_deposit_instructions ?? {}
