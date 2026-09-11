@@ -142,7 +142,13 @@ export interface TransferEvent {
     client_reference_id?: string
     amount?: string
     source_deposit_instructions?: { to_address?: string; amount?: string; currency?: string }
-    destination?: { external_account_id?: string; currency?: string; payment_rail?: string }
+    /** The payee's side; under a fixed output it carries the invoiced figure in its own currency. */
+    destination?: {
+      external_account_id?: string
+      currency?: string
+      payment_rail?: string
+      amount?: string
+    }
   }
 }
 
@@ -153,6 +159,16 @@ export type AttestationRefusal =
   | "webhook carries no deposit address"
   | "webhook reference does not bind this invoice to this account"
   | "webhook is for another amount"
+
+/** `5.0` and `5.00` are one amount. */
+function sameDecimal(a: string | undefined, b: string): boolean {
+  if (a === undefined) return false
+  const [ai, af = ""] = a.split(".")
+  const [bi, bf = ""] = b.split(".")
+  if (!/^\d+$/.test(ai!) || !/^\d+$/.test(bi!)) return false
+  const width = Math.max(af.length, bf.length)
+  return BigInt(ai! + af.padEnd(width, "0")) === BigInt(bi! + bf.padEnd(width, "0"))
+}
 
 export class AttestationRefused extends Error {
   constructor(readonly refusal: AttestationRefusal, readonly detail?: string) {
@@ -247,8 +263,11 @@ export function verifyAttestation(input: AttestationInput): Attestation {
 
   const deposit = transfer.source_deposit_instructions ?? {}
   if (!deposit.to_address) throw new AttestationRefused("webhook carries no deposit address")
-  if (deposit.amount !== input.amount && transfer.amount !== input.amount) {
-    throw new AttestationRefused("webhook is for another amount", deposit.amount ?? transfer.amount)
+  // The invoiced figure is the destination's; a transfer Bridge sized on the source side says it
+  // there, and an older shape says it once at the top.
+  const paid = transfer.destination?.amount ?? transfer.amount ?? deposit.amount
+  if (!sameDecimal(paid, input.amount)) {
+    throw new AttestationRefused("webhook is for another amount", paid)
   }
 
   return {
