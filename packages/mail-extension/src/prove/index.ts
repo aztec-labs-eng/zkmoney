@@ -28,6 +28,11 @@ export interface ProverDeps {
  */
 export const CONFIG_KEY = "prover.config"
 
+/** Where `@obsidion/invoice-prover` answers, written into the manifest at build time beside this default. */
+export const DEFAULT_PROVER_ORIGIN = new URL(
+  import.meta.env.VITE_INVOICE_PROVER_ORIGIN ?? "http://localhost:8091",
+).origin
+
 export async function readProverConfig(): Promise<ProverConfig | null> {
   const stored = await chrome.storage.local.get(CONFIG_KEY)
   const config = stored[CONFIG_KEY] as ProverConfig | undefined

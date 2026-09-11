@@ -35,6 +35,7 @@ import type { Join } from "../pay/join"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
 import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
+import { DEFAULT_PROVER_ORIGIN, readProverConfig, writeProverConfig } from "../prove/index"
 import { proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
 import type { InvoiceMethod } from "../invoice/types"
@@ -429,6 +430,39 @@ function showAttachment(list: HTMLElement, proof: InvoiceProof): void {
 }
 
 /**
+ * Proving at the service instead of in this browser: the same proof, minutes sooner, at the cost
+ * of the service seeing the message. One press moves the prover config and proves this invoice
+ * again through it; the run's status is watched as before.
+ */
+function wireServerProving(id: string): void {
+  const button = el("prove-server") as HTMLButtonElement
+  button.hidden = false
+  void readProverConfig().then((config) => {
+    if (config?.where === "remote") button.textContent = "Prove on the server again"
+  })
+  button.onclick = () => {
+    button.disabled = true
+    void (async () => {
+      const config = (await readProverConfig()) ?? { where: "local" as const }
+      await writeProverConfig({
+        ...config,
+        where: "remote",
+        baseUrl: config.baseUrl ?? DEFAULT_PROVER_ORIGIN,
+      })
+      await request({ type: "PROVE_START", id, again: true })
+      el("prove-status").textContent = `Proving at ${new URL(DEFAULT_PROVER_ORIGIN).host}`
+      button.textContent = "Prove on the server again"
+    })()
+      .catch((error: unknown) => {
+        el("prove-status").textContent = `Could not start: ${detail(error)}`
+      })
+      .finally(() => {
+        button.disabled = false
+      })
+  }
+}
+
+/**
  * The press. The service lane and the proof lane run together; the payout waits on both.
  *
  * A service that is not there is not a refusal: this build then has no deposit, and the payout is
@@ -441,6 +475,7 @@ function wirePay(id: string, verdict: MessageVerdict): void {
 
   button.hidden = false
   status.textContent = `Pays through ${new URL(SERVICE_ORIGIN).host}.`
+  wireServerProving(id)
 
   button.onclick = () => {
     run.pressed = true
