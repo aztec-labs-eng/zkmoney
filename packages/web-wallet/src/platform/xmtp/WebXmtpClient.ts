@@ -32,6 +32,7 @@ import {
   deriveBootstrapKey,
   type FieldLike,
   type IStorageAdapter,
+  type DeviceSyncPort,
   type IXmtpSender,
   type InboxConversation,
   type InboxMessage,
@@ -110,12 +111,12 @@ async function warmStart(
   return undefined
 }
 
-export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
+export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, DeviceSyncPort {
   private constructor(
     private readonly client: NativeClient,
     /** This wallet's messaging address: the bootstrap EOA, the inbox's only identity. */
     readonly xmtpAddress: string,
-    /** True on the cold `Client.create` path — the mount runs history sync then (KTD-10). */
+    /** True on the cold `Client.create` path — the mount imports history then (KTD-10). */
     readonly isFirstInstallation: boolean,
   ) {}
 
@@ -278,10 +279,22 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     if (bytes) await this.client.revokeInstallations([bytes])
   }
 
-  /** Best-effort first-installation history sync (KTD-10). */
-  async requestHistorySync(): Promise<void> {
+  // ── Device sync (front-core `DeviceSyncPort`) ─────────────────────────────
+
+  async sendSyncRequest(): Promise<void> {
     await this.client.sendSyncRequest()
-    await this.client.syncAllDeviceSyncGroups()
+  }
+
+  async sendSyncArchive(pin: string): Promise<void> {
+    await this.client.sendSyncArchive(pin)
+  }
+
+  async processSyncArchive(): Promise<void> {
+    await this.client.processSyncArchive()
+  }
+
+  async syncAllDeviceSyncGroups(): Promise<unknown> {
+    return this.client.syncAllDeviceSyncGroups()
   }
 
   // ── Internal ──────────────────────────────────────────────────────────────

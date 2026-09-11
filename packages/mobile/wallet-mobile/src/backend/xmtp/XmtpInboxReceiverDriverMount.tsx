@@ -27,6 +27,8 @@ import {
   RequestReceiver,
   TransactionStorage,
   flushPendingConnectBacks,
+  importHistory,
+  startArchivePublisher,
   startRequestFulfillmentReconciler,
   useAccountContext,
   useAssetContext,
@@ -134,6 +136,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     let driverStarted = false
     let appStateSub: { remove: () => void } | null = null
     let unregisterCatchUp: (() => void) | null = null
+    let stopPublisher: (() => void) | null = null
 
     // Flip pending request rows when a verified receive carries their id in
     // `Transfer.meta`. Independent of XMTP readiness. The store reader enables the
@@ -230,6 +233,12 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       })
 
       try {
+        // A fresh installation imports the inbox's history before the driver starts, while its
+        // cursors still sit at zero — archived messages are older than anything live.
+        if (manager.deviceSyncAvailable && manager.isFirstInstallation) {
+          await importHistory(manager, logger)
+        }
+
         const driver = XmtpInboxReceiverDriver.getOrCreate({
           xmtp: manager,
           connectBackReceiver,
@@ -251,6 +260,10 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         await driver.start()
         void driver.startStream()
         logger.log("[XmtpDriverMount] driver started")
+
+        // Keep an archive on the history server so a device installed while this app is closed
+        // can still import what landed here.
+        if (manager.deviceSyncAvailable) stopPublisher = startArchivePublisher(manager, logger)
 
         // Drain the connect-back retry outbox now that XMTP is ready — an
         // offline scan may have queued a connect-back whose send failed — and
@@ -312,6 +325,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       unsubscribe()
       appStateSub?.remove()
       unregisterCatchUp?.()
+      stopPublisher?.()
       stopReconciler()
       XmtpInboxReceiverDriver.resetInstance()
     }

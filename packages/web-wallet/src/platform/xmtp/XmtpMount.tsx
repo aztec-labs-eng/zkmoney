@@ -23,6 +23,8 @@ import {
   createClaimedTagVerifier,
   flushPendingConnectBacks,
   getActiveNetworkId,
+  importHistory,
+  startArchivePublisher,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
@@ -74,13 +76,11 @@ async function mountReceivePipeline(
   client: WebXmtpClient,
   storage: WebStorageAdapter,
 ): Promise<XmtpClientHandle> {
-  // KTD-10: a fresh installation pulls history from the account's other installations.
-  if (client.isFirstInstallation) {
-    try {
-      await client.requestHistorySync()
-    } catch (err) {
-      console.warn("[XmtpMount] first-installation history sync failed", err)
-    }
+  // KTD-10: a fresh installation pulls history from the account's other installations. Must
+  // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
+  const deviceSyncAvailable = getConfig().xmtpEnv !== "local"
+  if (deviceSyncAvailable && client.isFirstInstallation) {
+    await importHistory(client, console)
   }
 
   const receiverLogger = {
@@ -139,6 +139,7 @@ async function mountReceivePipeline(
   // pin "catching-up" forever (the drain keeps running in the background; local content shows
   // meanwhile). Not awaited here: client construction is bounded by the lifecycle's own timeout.
   let disposed = false
+  let stopPublisher: (() => void) | null = null
   setXmtpInboxState("catching-up")
   await driver.start()
   void driver.startStream()
@@ -148,7 +149,11 @@ async function mountReceivePipeline(
   void withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS, "xmtp catch-up drain")
     .catch(() => {}) // a wedged drain flips "ready" anyway; it keeps running in the background
     .then(() => {
-      if (!disposed) setXmtpInboxState("ready")
+      if (disposed) return
+      setXmtpInboxState("ready")
+      // Keep an archive on the history server so a device installed while this tab is closed
+      // can still import what landed here.
+      if (deviceSyncAvailable) stopPublisher = startArchivePublisher(client, console)
     })
 
   // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
@@ -161,6 +166,7 @@ async function mountReceivePipeline(
   return {
     close: () => {
       disposed = true
+      stopPublisher?.()
       setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
