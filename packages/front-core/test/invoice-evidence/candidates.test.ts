@@ -30,6 +30,18 @@ function evidence(text: string) {
   return { tokens: [token], lines, candidates: enumerateCandidates([token], lines) }
 }
 
+function multilineEvidence(texts: string[], pages = texts.map(() => 1)) {
+  const tokens = texts.map((text, id) => ({
+    ...evidence(text).tokens[0],
+    id,
+    page: pages[id],
+    y: 0.1 + id * 0.04,
+    source: { ...evidence(text).tokens[0].source, itemIndex: id },
+  }))
+  const lines = buildLines(tokens)
+  return { tokens, lines, candidates: enumerateCandidates(tokens, lines) }
+}
+
 describe("deterministic candidate grammar", () => {
   it("retains punctuation-delimited amounts, signed credits and arbitrary exact decimal precision", () => {
     const values = evidence(
@@ -73,6 +85,109 @@ describe("deterministic candidate grammar", () => {
         expect.objectContaining({ type: "date", normalizedValue: "2026-09-11" }),
       ]),
     )
+  })
+  it("retains registry currencies, attached codes and unknown explicit currency codes", () => {
+    const { candidates } = evidence(
+      "RUB100.00; 200.00RUB; ZWG 300; XCG 400; Currency: QQQ; 500 ABC",
+    )
+    expect(candidates.filter((c) => c.type === "currency").map((c) => c.normalizedValue)).toEqual([
+      "RUB",
+      "RUB",
+      "ZWG",
+      "XCG",
+      "QQQ",
+      "ABC",
+    ])
+    expect(candidates.filter((c) => c.type === "money").map((c) => c.normalizedValue)).toEqual([
+      "100.00",
+      "200.00",
+      "300.00",
+      "400.00",
+      "500.00",
+    ])
+    expect(
+      evidence("INVOICE VAT TOTAL INV-2026").candidates.some((c) => c.type === "currency"),
+    ).toBe(false)
+    const unknownAttached = evidence("ABC123.45; 543.21QQQ").candidates
+    expect(
+      unknownAttached.filter((c) => c.type === "currency").map((c) => c.normalizedValue),
+    ).toEqual(["ABC", "QQQ"])
+    expect(unknownAttached.filter((c) => c.type === "money").map((c) => c.normalizedValue)).toEqual(
+      ["123.45", "543.21"],
+    )
+  })
+  it("retains wrapped IBAN segments with exact provenance and deterministic outer context", () => {
+    const { tokens, lines, candidates } = multilineEvidence([
+      "Bank transfer",
+      "IBAN: GB82 WEST 1234",
+      "5698 7654 32 (GBP)",
+      "Thank you",
+    ])
+    const iban = candidates.find(
+      (c) => c.type === "iban" && c.normalizedValue === "GB82WEST12345698765432",
+    )!
+    expect(iban).toMatchObject({
+      rawValue: "GB82 WEST 1234\n5698 7654 32",
+      tokenIds: [1, 2],
+      page: 1,
+      span: { lineId: 1, start: 6, end: 20 },
+      spans: [
+        { lineId: 1, start: 6, end: 20 },
+        { lineId: 2, start: 0, end: 12 },
+      ],
+    })
+    expect(iban.bbox.y).toBeCloseTo(tokens[1].y)
+    expect(iban.bbox.y + iban.bbox.height).toBeCloseTo(tokens[2].y + tokens[2].height)
+    for (const segment of iban.spans!) {
+      const line = lines.find((line) => line.id === segment.lineId)!
+      expect(iban.rawValue).toContain(line.text.slice(segment.start, segment.end))
+    }
+    const contexts = buildCandidateContexts(tokens, lines, candidates)
+    expect(contexts.find((c) => c.candidateId === iban.id)).toMatchObject({
+      sameLine: "IBAN: GB82 WEST 1234\n5698 7654 32 (GBP)",
+      left: "IBAN:",
+      right: "(GBP)",
+      above: "Bank transfer",
+      below: "Thank you",
+    })
+    expect(buildCandidateContexts(tokens, lines, enumerateCandidates(tokens, lines))).toEqual(
+      contexts,
+    )
+  })
+  it("keeps repeated wrapped bank occurrences and spaced prefixes without crossing pages", () => {
+    const { candidates } = multilineEvidence([
+      "IBAN GB 82 WEST",
+      "1234 5698",
+      "7654 32",
+      "IBAN GB 82 WEST",
+      "1234 5698",
+      "7654 32",
+    ])
+    const found = candidates.filter(
+      (c) => c.type === "iban" && c.normalizedValue === "GB82WEST12345698765432",
+    )
+    expect(found).toHaveLength(2)
+    expect(found.map((c) => c.spans?.length)).toEqual([3, 3])
+    expect(
+      multilineEvidence(["GB82 WEST 1234", "5698 7654 32"], [1, 2]).candidates.some(
+        (c) => c.type === "iban",
+      ),
+    ).toBe(false)
+  })
+  it("bounds unknown-country bank syntax without silently truncating or skipping lines", () => {
+    const { candidates } = multilineEvidence([
+      "ZZ12 ABCD 1234",
+      "5678 9012 3456 7890 1234 5678",
+      "9012",
+    ])
+    const ibans = candidates.filter((c) => c.type === "iban")
+    expect(ibans.some((c) => c.normalizedValue === "ZZ12ABCD12345678")).toBe(true)
+    expect(ibans.every((c) => c.normalizedValue.length <= 34)).toBe(true)
+    expect(
+      multilineEvidence(["GB82 WEST 1234", "Note:", "5698 7654 32"]).candidates.some(
+        (c) => c.type === "iban",
+      ),
+    ).toBe(false)
   })
   it("refuses truncation and generates one escaped context for each occurrence", () => {
     const { tokens, lines, candidates } = evidence("Amount Due £10.00, Amount Due £10.00")

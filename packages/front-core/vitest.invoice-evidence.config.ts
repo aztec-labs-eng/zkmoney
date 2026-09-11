@@ -6,11 +6,4 @@ export default defineConfig({
     pool: "forks",
     poolOptions: { forks: { singleFork: true } },
   },
-  resolve: {
-    alias: {
-      "@obsidion/core/types": new URL("../core/src/types/invoiceEvidence.ts", import.meta.url)
-        .pathname,
-      "@obsidion/mail-core": new URL("../mail-core/src/index.ts", import.meta.url).pathname,
-    },
-  },
 })

@@ -5,10 +5,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./invoice-scoring": {
+      "types": "./dist/invoiceScoring.d.ts",
+      "import": "./dist/invoiceScoring.js"
+    }
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "tsc --noEmit && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "fetch-psl": "node scripts/fetch-psl.mjs"

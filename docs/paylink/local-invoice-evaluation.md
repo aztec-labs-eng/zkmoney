@@ -18,7 +18,7 @@ These are local scorer/preflight measurements. No cryptographic proofs were gene
 | decimal-balance | 7/7 | 7/7 | 8000000 | proof-preflight |  |
 | conflicting-dues | 3/3 | 3/3 | 9000 | review-required | DOCUMENT_CONFLICT, SEMANTIC_CONFLICT |
 | multiple-currencies | 5/5 | 5/5 | none | review-required | CURRENCY_AMBIGUOUS, CANDIDATE_SET_MISMATCH, SCORER_SET_MISMATCH, SCORER_AMBIGUOUS, SEMANTIC_VETO |
-| negative-credit | 5/5 | 5/5 | 9000 | review-required | PAYMENT_SYNTAX_UNSUPPORTED, CANDIDATE_SET_MISMATCH, SCORER_AMBIGUOUS, SEMANTIC_CONFLICT |
+| negative-credit | 5/5 | 5/5 | 9000 | review-required | PAYMENT_SYNTAX_UNSUPPORTED, CANDIDATE_SET_MISMATCH, SCORER_AMBIGUOUS, DOCUMENT_CONFLICT, SEMANTIC_CONFLICT |
 | split-money | 3/3 | 3/3 | 700000 | proof-preflight |  |
 | dates-references-parties | 8/8 | 8/8 | 4250 | review-required | REFERENCE_UNSUPPORTED |
 | ambiguous-date | 4/4 | 4/4 | 4250 | review-required | DATE_AMBIGUOUS |

@@ -1,12 +1,10 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "noEmit": true,
-    "paths": {
-      "@obsidion/core/types": ["../core/src/types/invoiceEvidence.ts"],
-      "@obsidion/mail-core": ["../mail-core/src/index.ts"]
-    },
-    "allowImportingTsExtensions": true
+    "rootDir": "src",
+    "outDir": "dist"
   },
-  "include": ["src/invoice-evidence/**/*.ts"]
+  "include": [
+    "src/invoice-evidence/**/*.ts"
+  ]
 }

@@ -62,3 +62,21 @@ test("a docs-only change sets neither app nor backend", () => {
   assert.equal(flags.app, false)
   assert.equal(flags.backend, false)
 })
+
+for (const packageName of ["mail-core", "mail-extension"]) {
+  test(`${packageName} source, tests and build inputs reach the invoice-evidence unit suite`, () => {
+    for (const relativePath of ["src/index.ts", "test/invoice.test.ts", "package.json", "tsconfig.json"]) {
+      const path = `packages/${packageName}/${relativePath}`
+      assert.equal(computeFlags([path]).app, true, `${path} must schedule app checks`)
+    }
+  })
+
+  test(`${packageName} documentation alone does not schedule code checks`, () => {
+    const paths = [
+      `packages/${packageName}/README.md`,
+      `packages/${packageName}/src/invoice/README.md`,
+      `packages/${packageName}/docs/guide.mdx`,
+    ]
+    assert.deepEqual(computeFlags(paths), computeFlags([]))
+  })
+}

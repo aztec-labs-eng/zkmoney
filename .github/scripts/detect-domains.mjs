@@ -101,6 +101,8 @@ export function computeFlags(rawFiles) {
         "packages/contracts/",
         "packages/mobile/wallet-mobile/",
         "packages/front-core/",
+        "packages/mail-core/",
+        "packages/mail-extension/",
         "packages/mobile/obsidion/",
         "packages/mobile/noir/",
         "packages/mobile/patches/",

@@ -1,10 +1,32 @@
 import type { CandidateType, InvoiceCandidate, InvoiceLine, PdfToken } from "@obsidion/core/types"
 import { unionBoxes } from "./layout.js"
 
-const MONEY =
-  /(?<![A-Za-z0-9_])(?<!\d[.,/])(?:\([ \t]*)?(?:[+\-−][ \t]*)?(?:(?:US\$|CA\$|AU\$|NZ\$|HK\$|SG\$|GBP|USD|EUR|CAD|AUD|NZD|CHF|JPY|CNY|INR|SEK|NOK|DKK|PLN|ZAR|SGD|HKD|AED|SAR|[£€$¥])[ \t]*)?(?:\d{1,3}(?:[, \u00a0\u202f]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?:[ \t]*(?:GBP|USD|EUR|CAD|AUD|CHF|JPY|CNY|INR|[£€$¥]))?(?:[ \t]*\))?(?![A-Za-z0-9_]|[.,/]\d)/g
-const CURRENCIES =
-  /US\$|CA\$|AU\$|NZ\$|HK\$|SG\$|[£€$¥]|\b(?:GBP|USD|EUR|CAD|AUD|NZD|CHF|JPY|CNY|SEK|NOK|DKK|PLN|CZK|HUF|INR|ZAR|SGD|HKD|AED|SAR|BRL|MXN|ILS|TRY|RON|BGN|KRW|THB|TWD)\b/g
+// Pinned SIX ISO 4217 List One, published 2026-01-01; no runtime locale or network lookup.
+// https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml
+// BGN is retained for older invoices. Unknown explicit codes are also enumerated below.
+const CURRENCY_CODES = (
+  "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD " +
+  "CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP " +
+  "GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR " +
+  "KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN " +
+  "MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR " +
+  "SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN " +
+  "UYI UYU UYW UZS VED VES VND VUV WST XAD XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT " +
+  "XSU XTS XUA XXX YER ZAR ZMW ZWG BGN"
+).split(" ")
+const CURRENCY_CODE = CURRENCY_CODES.join("|")
+const CURRENCY_MARK = String.raw`(?:US\$|CA\$|AU\$|NZ\$|HK\$|SG\$|${CURRENCY_CODE}|[£€$¥])`
+// Attached unknown codes must not make the numeric value disappear at a word boundary.
+const MONEY_PREFIX = String.raw`(?:${CURRENCY_MARK}|[A-Z]{3}(?=\d))`
+const MONEY_SUFFIX = String.raw`(?:${CURRENCY_MARK}|(?<=\d)[A-Z]{3})`
+const MONEY = new RegExp(
+  String.raw`(?<![A-Za-z0-9_])(?<!\d[.,/])(?:\([ \t]*)?(?:[+\-−][ \t]*)?(?:${MONEY_PREFIX}[ \t]*)?(?:\d{1,3}(?:[, \u00a0\u202f]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?:[ \t]*${MONEY_SUFFIX})?(?:[ \t]*\))?(?![A-Za-z0-9_]|[.,/]\d)`,
+  "g",
+)
+const CURRENCIES = new RegExp(
+  String.raw`US\$|CA\$|AU\$|NZ\$|HK\$|SG\$|[£€$¥]|(?<![A-Za-z_])(?:${CURRENCY_CODE})(?![A-Za-z_])`,
+  "g",
+)
 const CURRENCY: Record<string, string> = {
   "£": "GBP",
   "€": "EUR",
@@ -99,44 +121,80 @@ export function enumerateCandidates(
   const tokenMap = new Map(tokens.map((t) => [t.id, t]))
   const out: InvoiceCandidate[] = []
   const seen = new Set<string>()
-  for (const line of lines) {
-    const add = (type: CandidateType, start: number, end: number, normalized?: string) => {
-      const rawValue = line.text.slice(start, end)
-      if (!rawValue.trim()) return
-      const normalizedValue = normalized ?? rawValue.trim().replace(/\s+/g, " ")
-      const key = [line.id, start, end, type, normalizedValue].join(":")
-      if (seen.has(key)) return
-      const spans = line.tokens.filter((s) => s.end > start && s.start < end)
+  const lineMap = new Map(lines.map((line) => [line.id, line]))
+  const addSegments = (
+    type: CandidateType,
+    segments: InvoiceCandidate["span"][],
+    normalized?: string,
+  ) => {
+    const source = segments.map((segment) => {
+      const line = lineMap.get(segment.lineId)
+      if (!line) throw new Error("Candidate has no source line")
+      return { line, segment }
+    })
+    const page = source[0].line.page
+    if (source.some(({ line }) => line.page !== page))
+      throw new Error("Candidate spans multiple pages")
+    const rawValue = source
+      .map(({ line, segment }) => line.text.slice(segment.start, segment.end))
+      .join("\n")
+    if (!rawValue.trim()) return
+    const normalizedValue = normalized ?? rawValue.trim().replace(/\s+/g, " ")
+    const key = JSON.stringify([segments, type, normalizedValue])
+    if (seen.has(key)) return
+    const sourceTokens = source.flatMap(({ line, segment }) => {
+      const spans = line.tokens.filter((s) => s.end > segment.start && s.start < segment.end)
       if (!spans.length) throw new Error("Candidate has no source tokens")
-      const boxes = spans.map((s) => {
-        const t = tokenMap.get(s.tokenId)!
-        const from = Math.max(start, s.start) - s.start
-        const to = Math.min(end, s.end) - s.start
+      return spans.map((s) => {
+        const t = tokenMap.get(s.tokenId)
+        if (!t) throw new Error("Candidate has no source token")
+        const from = Math.max(segment.start, s.start) - s.start
+        const to = Math.min(segment.end, s.end) - s.start
         return {
-          x: t.x + (t.width * from) / t.text.length,
-          y: t.y,
-          width: (t.width * (to - from)) / t.text.length,
-          height: t.height,
+          tokenId: s.tokenId,
+          box: {
+            x: t.x + (t.width * from) / t.text.length,
+            y: t.y,
+            width: (t.width * (to - from)) / t.text.length,
+            height: t.height,
+          },
         }
       })
-      seen.add(key)
-      out.push({
-        id: out.length,
-        type,
-        rawValue,
-        normalizedValue,
-        tokenIds: spans.map((s) => s.tokenId),
-        page: line.page,
-        bbox: unionBoxes(boxes),
-        span: { lineId: line.id, start, end },
-      })
-      if (out.length > maxCandidates)
-        throw new Error("Candidate limit exceeded; refusing to truncate evidence")
-    }
+    })
+    seen.add(key)
+    out.push({
+      id: out.length,
+      type,
+      rawValue,
+      normalizedValue,
+      tokenIds: [...new Set(sourceTokens.map((s) => s.tokenId))],
+      page,
+      bbox: unionBoxes(sourceTokens.map((s) => s.box)),
+      span: { ...segments[0] },
+      ...(segments.length > 1 ? { spans: segments.map((s) => ({ ...s })) } : {}),
+    })
+    if (out.length > maxCandidates)
+      throw new Error("Candidate limit exceeded; refusing to truncate evidence")
+  }
+  for (const [lineIndex, line] of lines.entries()) {
+    const add = (type: CandidateType, start: number, end: number, normalized?: string) =>
+      addSegments(type, [{ lineId: line.id, start, end }], normalized)
     for (const m of line.text.matchAll(DATES))
       add("date", m.index, m.index + m[0].length, normalizeDate(m[0]))
     for (const m of line.text.matchAll(CURRENCIES))
       add("currency", m.index, m.index + m[0].length, CURRENCY[m[0]] ?? m[0])
+    // Unknown/new codes must not disappear merely because the pinned registry lacks them.
+    // Uppercase words alone are not currencies: require an explicit currency field or digits.
+    for (const m of line.text.matchAll(/(?<![A-Za-z_])[A-Z]{3}(?![A-Za-z_])/g)) {
+      const left = line.text.slice(0, m.index)
+      const right = line.text.slice(m.index + m[0].length)
+      if (
+        /\bcurrency(?:[ \t]+code)?[ \t]*[:=]?[ \t]*$/i.test(left) ||
+        /^(?:[ \t]+[+\-−]?|[+−])?(?:\d|\.\d)/.test(right) ||
+        /\d[ \t]*$/.test(left)
+      )
+        add("currency", m.index, m.index + m[0].length, m[0])
+    }
     for (const m of line.text.matchAll(MONEY)) {
       add("money", m.index, m.index + m[0].length, normalizeMoney(m[0]))
       // A space-grouped figure can also be adjacent table cells. Retain both readings;
@@ -155,19 +213,42 @@ export function enumerateCandidates(
       add("sort_code", m.index, m.index + m[0].length, m[0].replace(/\D/g, ""))
     for (const m of line.text.matchAll(/(?<!\d)(?:\d{8}|\d{4}[ -]\d{4})(?!\d)/g))
       add("account_number", m.index, m.index + m[0].length, m[0].replace(/\D/g, ""))
-    for (const m of line.text.matchAll(/\b[A-Za-z]{2}\d{2}/g)) {
+    for (const m of line.text.matchAll(/\b[A-Za-z]{2}[ \t]*\d{2}/g)) {
       let compact = ""
       const target = IBAN_LENGTH[m[0].slice(0, 2).toUpperCase()]
-      for (let i = m.index; i < line.text.length && compact.length < (target ?? 34); i++) {
-        const char = line.text[i]
-        if (/[ \t]/.test(char)) continue
-        if (!/[A-Za-z0-9]/.test(char)) break
-        compact += char.toUpperCase()
-        if (
-          (target ? compact.length === target : compact.length >= 15) &&
-          !/[A-Za-z0-9]/.test(line.text[i + 1] ?? "")
-        )
-          add("iban", m.index, i + 1, compact)
+      const segments: InvoiceCandidate["span"][] = []
+      let stopped = false
+      // Adjacent lines on one page only. Each continuation must contribute characters;
+      // the 34-character syntax bound also bounds the number of continuation lines.
+      for (
+        let j = lineIndex;
+        j < lines.length && !stopped && compact.length < (target ?? 34);
+        j++
+      ) {
+        const current = lines[j]
+        if (current.page !== line.page) break
+        const start = j === lineIndex ? m.index : current.text.search(/[^ \t]/)
+        if (start < 0) break
+        let end = start
+        let contributed = false
+        for (let i = start; i < current.text.length && compact.length < (target ?? 34); i++) {
+          const char = current.text[i]
+          if (/[ \t]/.test(char)) continue
+          if (!/[A-Za-z0-9]/.test(char)) {
+            stopped = true
+            break
+          }
+          compact += char.toUpperCase()
+          contributed = true
+          end = i + 1
+          if (
+            (target ? compact.length === target : compact.length >= 15) &&
+            !/[A-Za-z0-9]/.test(current.text[i + 1] ?? "")
+          )
+            addSegments("iban", [...segments, { lineId: current.id, start, end }], compact)
+        }
+        if (!contributed) break
+        segments.push({ lineId: current.id, start, end })
       }
     }
     for (const m of line.text.matchAll(/\b[A-Za-z0-9][A-Za-z0-9._/-]*\b/g)) {

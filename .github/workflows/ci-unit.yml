@@ -64,6 +64,17 @@ jobs:
             build_core: true
             run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
 
+          # Local PDF extraction and existing scorer integration; no proving runtime required.
+          - name: invoice-evidence
+            needs_oxide: true
+            run: |
+              pnpm --filter @obsidion/mail-extension build:invoice-evidence
+              pnpm --filter @obsidion/front-core test:skip-build-sdk test/invoice-evidence
+              pnpm --filter @obsidion/mail-core test test/classify.test.ts test/classifyVectors.test.ts
+              pnpm --filter @obsidion/mail-extension test test/evidenceAdapter.test.ts test/evidenceEvaluation.test.ts
+              pnpm --filter @obsidion/mail-extension exec playwright install --with-deps chromium --only-shell
+              pnpm --filter @obsidion/mail-extension test:invoice-browser
+
           # ── Routing ──────────────────────────────────────────────────────
           # A routing rule that stops firing looks exactly like a passing suite.
           - name: detect-domains

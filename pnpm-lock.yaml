@@ -1004,6 +1004,9 @@ importers:
       '@zkpassport/poseidon2':
         specifier: 0.6.2
         version: 0.6.2
+      pdfjs-dist:
+        specifier: 5.6.205
+        version: 5.6.205
       react:
         specifier: 19.2.0
         version: 19.2.0

@@ -28,7 +28,7 @@ import {
   features,
   payoutInBody,
   preferredDestination,
-} from "@obsidion/mail-core"
+} from "@obsidion/mail-core/invoice-scoring"
 
 import type {
   InvoiceProofReader,
@@ -120,18 +120,21 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? "undefined"
 }
 
+function containsCandidate(container: InvoiceCandidate, candidate: InvoiceCandidate): boolean {
+  return (candidate.spans ?? [candidate.span]).every((part) =>
+    (container.spans ?? [container.span]).some(
+      (outer) => outer.lineId === part.lineId && outer.start <= part.start && outer.end >= part.end,
+    ),
+  )
+}
+
 /** The parser deliberately over-includes identifier digits as amounts; only syntax excludes them. */
 function paymentFigures(evidence: InvoiceEvidence): InvoiceCandidate[] {
   return evidence.candidates.filter((candidate) => {
     if (candidate.type !== "money") return false
     const line = evidence.lines.find((line) => line.id === candidate.span.lineId)!
     return !evidence.candidates.some((other) => {
-      if (
-        other.span.lineId !== candidate.span.lineId ||
-        other.span.start > candidate.span.start ||
-        other.span.end < candidate.span.end
-      )
-        return false
+      if (!containsCandidate(other, candidate)) return false
       if (other.type === "date" || other.type === "iban") return true
       const left = line.text.slice(0, other.span.start)
       if (other.type === "sort_code") return /\bsort\s*code\s*[:#]?\s*$/i.test(left)
@@ -143,6 +146,27 @@ function paymentFigures(evidence: InvoiceEvidence): InvoiceCandidate[] {
         )
       return false
     })
+  })
+}
+
+const PAYABLE_PHRASE =
+  /\b(?:balance\s+due|amount\s+due|total\s+due|(?:amount|total|net)\s+payable|(?:outstanding|remaining)\s+balance|residual)\b/i
+
+/**
+ * A semantic model cannot erase an explicit payable declaration. A labelled row with multiple
+ * figures is deliberately treated as ambiguous; this guard vetoes, it does not rank its values.
+ * A standalone label above a value is also evidence, but a previous row containing its own value
+ * must not relabel the following row (for example, "Balance Due £10.00" above "Tax £2.00").
+ */
+function explicitlyPayableFigures(
+  evidence: InvoiceEvidence,
+  figures: InvoiceCandidate[],
+): InvoiceCandidate[] {
+  return figures.filter((candidate) => {
+    const context = evidence.contexts.find((item) => item.candidateId === candidate.id)!
+    if (PAYABLE_PHRASE.test(context.sameLine)) return true
+    if (!PAYABLE_PHRASE.test(context.above)) return false
+    return !/\d/.test(context.above)
   })
 }
 
@@ -244,12 +268,7 @@ async function review(
   }
   const currency = [...currencies][0] ?? ""
   const figures = paymentFigures(evidence)
-  const explicitlyDue = figures.filter((c) => {
-    const context = evidence.contexts.find((context) => context.candidateId === c.id)!
-    return /\b(?:balance due|amount due|total due|amount payable|outstanding balance)\s*[:=]?\s*$/i.test(
-      context.left,
-    )
-  })
+  const explicitlyDue = explicitlyPayableFigures(evidence, figures)
   if (new Set(explicitlyDue.map((c) => c.normalizedValue)).size > 1) {
     refuse("DOCUMENT_CONFLICT", "The PDF explicitly names multiple different payable amounts")
   }
@@ -383,6 +402,15 @@ async function review(
       "The existing text scorer and exact circuit-record scorer select different amounts",
     )
   }
+  if (
+    circuitPick &&
+    explicitlyDue.some((candidate) => minors.get(candidate.id) !== circuitPick.cents.toString())
+  ) {
+    refuse(
+      "DOCUMENT_CONFLICT",
+      "The existing scorer's selection disagrees with an explicit payable amount in the PDF",
+    )
+  }
   const winnerLinks = result.links.filter(
     (link) => result.records[link.recordIndex]!.minor === circuitPick?.cents,
   )
@@ -427,11 +455,7 @@ async function review(
     const left = evidence.lines.find((l) => l.id === c.span.lineId)!.text.slice(0, c.span.start)
     if (/\b(?:sort\s*code|account\s*(?:number|no)|a\/c)\s*[:#]?\s*$/i.test(left)) return true
     return !evidence.candidates.some(
-      (other) =>
-        ["iban", "date", "money"].includes(other.type) &&
-        other.span.lineId === c.span.lineId &&
-        other.span.start <= c.span.start &&
-        other.span.end >= c.span.end,
+      (other) => ["iban", "date", "money"].includes(other.type) && containsCandidate(other, c),
     )
   })
   for (const type of ["iban", "sort_code", "account_number"] as const) {

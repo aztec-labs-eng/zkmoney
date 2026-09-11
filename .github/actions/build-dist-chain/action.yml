@@ -1,12 +1,12 @@
 name: Build the @obsidion dist chain
 description: >-
   The core -> contracts -> sdk chain (plus the vendored @oxide build), restored from cache or built
-  on a miss. `scope: web` widens it to config-client and front-core for the browser wallet.
+  on a miss. `scope: web` widens it to config-client, mail-core and front-core for the browser wallet.
 
 # One action for every job that needs this chain, so the path list and the key live in one place.
 # Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
 # make sdk-tests, fpc-helpers, front-core and profile-consumers miss on every front-core edit and
-# build more than they need. `web` adds two paths (blank lines in a cache `path` are ignored) and
+# build more than they need. `web` adds three paths (blank lines in a cache `path` are ignored) and
 # selects its own key shape.
 #
 # Deliberately a cache rather than a producer job the consumers depend on: consumers already run
@@ -22,7 +22,7 @@ description: >-
 
 inputs:
   scope:
-    description: '`sdk` for the core->sdk chain; `web` to also cache config-client and front-core.'
+    description: '`sdk` for the core->sdk chain; `web` to also cache config-client, mail-core and front-core.'
     default: sdk
   oxide-sha:
     description: Vendored oxide commit, from init-oxide-submodule.sh.
@@ -63,13 +63,16 @@ runs:
           vendor/oxide/noir-projects/frozen_deposit_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
+          ${{ inputs.scope == 'web' && 'packages/mail-core/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
-        # Two key shapes, not one templated string: both must stay byte-identical to the keys
-        # these jobs used before this action existed, or every warm cache is thrown away.
+        # Keep the sdk key stable when widening the web cache. The web key includes mail-core
+        # sources and compiler options because front-core imports its compiled invoice scorer.
         key:
           ${{ inputs.scope == 'web' && format('web-deps-{0}-{1}-{2}', inputs.oxide-sha,
           inputs.aztec-version, hashFiles('packages/core/src/**', 'packages/core/package.json',
           'packages/config-client/src/**', 'packages/config-client/package.json',
+          'packages/mail-core/src/**', 'packages/mail-core/package.json',
+          'packages/mail-core/tsconfig.json', 'packages/mail-core/tsconfig.build.json',
           'packages/contracts/src/**/*.ts',
           'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',

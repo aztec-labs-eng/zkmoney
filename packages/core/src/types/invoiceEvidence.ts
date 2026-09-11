@@ -37,6 +37,8 @@ export type InvoiceCandidate = {
   bbox: BoundingBox
   /** UTF-16 span in deterministic line text, never a proof byte offset. */
   span: { lineId: number; start: number; end: number }
+  /** Exact ordered source segments for a wrapped value. `span` equals the first segment. */
+  spans?: { lineId: number; start: number; end: number }[]
 }
 export type InvoiceLine = {
   id: number

@@ -31,9 +31,16 @@ export function buildCandidateContexts(
       ),
     )
   return candidates.map((c) => {
-    const index = lineMap.get(c.span.lineId)
-    if (index === undefined) throw new Error("Candidate has no source line")
-    const line = lines[index]
+    const spans = c.spans ?? [c.span]
+    const sourceLines = spans.map((span) => {
+      const index = lineMap.get(span.lineId)
+      if (index === undefined || lines[index].page !== c.page)
+        throw new Error("Candidate has no source line on its page")
+      return { index, line: lines[index], span }
+    })
+    const first = sourceLines[0]
+    const last = sourceLines[sourceLines.length - 1]
+    if (!first) throw new Error("Candidate has no source line")
     const selected = c.tokenIds.map((id) => {
       const token = tokenMap.get(id)
       if (!token) throw new Error("Candidate has no source token")
@@ -46,11 +53,12 @@ export function buildCandidateContexts(
       candidateId: c.id,
       type: c.type,
       value: c.rawValue,
-      sameLine: line.text,
-      left: line.text.slice(0, c.span.start).trim().slice(-256),
-      right: line.text.slice(c.span.end).trim().slice(0, 256),
-      above: lines[index - 1]?.page === c.page ? lines[index - 1].text.slice(0, 512) : "",
-      below: lines[index + 1]?.page === c.page ? lines[index + 1].text.slice(0, 512) : "",
+      sameLine: sourceLines.map(({ line }) => line.text).join("\n"),
+      left: first.line.text.slice(0, first.span.start).trim().slice(-256),
+      right: last.line.text.slice(last.span.end).trim().slice(0, 256),
+      above:
+        lines[first.index - 1]?.page === c.page ? lines[first.index - 1].text.slice(0, 512) : "",
+      below: lines[last.index + 1]?.page === c.page ? lines[last.index + 1].text.slice(0, 512) : "",
       page: c.page,
       bbox: { ...c.bbox },
       fontSize,

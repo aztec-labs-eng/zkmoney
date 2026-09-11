@@ -109,6 +109,60 @@ describe("existing scorer adapter trust boundary", () => {
     expect(result.amount).toBeNull()
   })
   it.each([
+    ["right-hand labels", ["£10.00 Balance Due", "£20.00 Balance Due"]],
+    ["labels above", ["Balance Due", "£10.00", "Balance Due", "£20.00"]],
+    ["descriptive labels above", ["Current Balance Due (GBP)", "£10.00", "Balance Due", "£20.00"]],
+    ["other payable vocabulary", ["£10.00 Net Payable", "£20.00 Remaining Balance"]],
+    ["mixed label positions", ["£10.00 Balance Due", "Amount Due £20.00"]],
+    ["multiple figures on a labelled row", ["Balance Due £10.00 or £20.00"]],
+  ] as const)("cannot hide conflicting due amounts with %s", async (_name, lines) => {
+    const result = await extractAndPreflightInvoice(makeSyntheticPdf([...lines, account]), {
+      model: {
+        id: "hide-payable-evidence",
+        async classify(input) {
+          const money = new Map(
+            input.candidates.filter((c) => c.type === "money").map((c) => [c.id, c]),
+          )
+          return (await localBaselineClassifier.classify(input)).map((c) => {
+            const candidate = money.get(c.candidateId)
+            return candidate
+              ? {
+                  ...c,
+                  label:
+                    candidate.normalizedValue === "20.00"
+                      ? ("BALANCE_DUE" as const)
+                      : ("OTHER_AMOUNT" as const),
+                  abstained: false,
+                }
+              : c
+          })
+        },
+      },
+    })
+    expect(result.issues.map((issue) => issue.code)).toContain("DOCUMENT_CONFLICT")
+    expect(result.status).toBe("review-required")
+    expect(result.amount).toBeNull()
+    expect(result.destination).toBeNull()
+  })
+  it("does not apply a previous payable row's label to the next row", async () => {
+    const result = await extractAndPreflightInvoice(
+      makeSyntheticPdf(["Balance Due £125.00", "Tax £20.00", account]),
+    )
+    expect(result.status).toBe("proof-preflight")
+    expect(result.amount?.minor).toBe("12500")
+    expect(result.issues).toEqual([])
+  })
+  it("keeps wrapped IBAN fragments out of the money and competing bank sets", async () => {
+    const result = await extractAndPreflightInvoice(
+      makeSyntheticPdf(["Amount Due £125.00", "IBAN: GB82 WEST 1234", "5698 7654 32"]),
+    )
+    const iban = result.classified.evidence.candidates.find((c) => c.type === "iban")
+    expect(iban?.normalizedValue).toBe("GB82WEST12345698765432")
+    expect(iban?.spans).toHaveLength(2)
+    expect(result.issues.map((issue) => issue.code)).not.toContain("PAYMENT_SYNTAX_UNSUPPORTED")
+    expect(result.issues.map((issue) => issue.code)).not.toContain("ACCOUNT_AMBIGUOUS")
+  })
+  it.each([
     ["integer syntax", ["Amount Due £125", account], "PAYMENT_SYNTAX_UNSUPPORTED"],
     ["signed amount", ["Amount Due -£125.00", account], "PAYMENT_SYNTAX_UNSUPPORTED"],
     [
