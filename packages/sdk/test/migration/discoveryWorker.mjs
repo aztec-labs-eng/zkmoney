@@ -57,6 +57,7 @@ const sipas = new SIPASyncer({
 const operations = new L1OperationSyncer(common)
 let settlement
 let operationSettlement
+let liveWithdrawalProcessor
 let sanctions
 if (config.settlement) {
   const { DepositRelayer } = await fromRuntime("@oxide/oxide-relayer/deposits/deposit_relayer.js")
@@ -96,6 +97,37 @@ if (config.settlement) {
       priceOracle,
       l1TxUtils,
     })
+    if (config.settlement.liveSource) {
+      const source = config.settlement.liveSource
+      const { OxideTippedWithdrawalProcessor } = await fromRuntime(
+        "@oxide/atlatl-oxide/withdrawal/index.js",
+      )
+      const { LocalTeeSigner } = await fromRuntime("@oxide/tee-enclave/signer.js")
+      const { SignatureBudget } = await fromRuntime("@oxide/tee-enclave/signature_budget.js")
+      const { Buffer32 } = await fromRuntime("@aztec/foundation/buffer")
+      liveWithdrawalProcessor = await OxideTippedWithdrawalProcessor.create({
+        node,
+        poolAddress: EthAddress.fromString(source.pool),
+        portalAddress: EthAddress.fromString(source.portal),
+        subsidyManagerAddress: EthAddress.fromString(source.subsidyManager),
+        operationExecutor: EthAddress.fromString(config.settlement.executor),
+        teeSigner: new LocalTeeSigner(
+          Buffer32.fromString(source.teeSecret),
+          {
+            l1Portal: EthAddress.fromString(source.portal),
+            l1ChainId: BigInt(config.chainId),
+            l2Portal: AztecAddress.fromStringUnsafe(source.l2Token),
+            rollupVersion: BigInt(config.rollupVersion),
+          },
+          SignatureBudget.create(),
+        ),
+        l1TxUtils,
+        priceOracle,
+        allowUnprofitable: false,
+        deferralBackoffMs: 100,
+      })
+      await liveWithdrawalProcessor.start()
+    }
   }
   settlement = await DepositRelayer.create({
     ...common,
@@ -147,6 +179,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
 } finally {
+  await liveWithdrawalProcessor?.stop()
   sanctions?.stop()
   await store.close()
 }

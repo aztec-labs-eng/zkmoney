@@ -34,7 +34,7 @@ function fixture() {
     destinationAsset: recipient,
     destination: { portal: recipient, pool: recipient, factory: recipient, rollupVersion: 5n },
     registered: { user: AztecAddress.ZERO },
-    client: { getBlockNumber: async () => 1n },
+    client: { getBlockNumber: async () => 1n, call: vi.fn(async () => ({})) },
     batches: {
       get: async (id: string) => saved.get(id),
       set: async (id: string, batch: MigrationFundingBatch) => {
@@ -44,7 +44,7 @@ function fixture() {
     quoteProcessorTip: async () => 3n,
   } as unknown as ConstructorParameters<typeof FrozenMetadataMigrationSource>[0]
   const make = () => new FrozenMetadataMigrationSource(options)
-  return { runtime, recipient, saved, make }
+  return { runtime, recipient, saved, make, client: options.client }
 }
 
 describe("frozen migration batch selection and restart", () => {
@@ -69,6 +69,13 @@ describe("frozen migration batch selection and restart", () => {
     const f = fixture()
     await expect(f.make().prepare(f.recipient, 27n)).rejects.toThrow("No single frozen batch")
     expect(f.runtime.build).not.toHaveBeenCalled()
+    expect(f.saved.size).toBe(0)
+  })
+
+  it("rejects a proof that the deployed source verifier cannot execute before saving a plan", async () => {
+    const f = fixture()
+    vi.mocked(f.client.call).mockRejectedValue(new Error("source verifier rejected refund"))
+    await expect(f.make().prepare(f.recipient, 15n)).rejects.toThrow("source verifier rejected")
     expect(f.saved.size).toBe(0)
   })
 

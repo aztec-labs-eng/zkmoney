@@ -74,9 +74,11 @@ RUNTIME_RESOLVER_PINNED_VK="$WORKDIR/noir-projects/resolver_circuit/pinned/vk"
 
 REBUILD=0
 BUILD_ONLY=0
-while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" ]]; do
+BUILD_TEST_SIGNER=0
+while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" || "${1:-}" == "--build-test-signer" ]]; do
   [[ "$1" == "--rebuild" ]] && REBUILD=1
   [[ "$1" == "--build-only" ]] && BUILD_ONLY=1
+  [[ "$1" == "--build-test-signer" ]] && BUILD_TEST_SIGNER=1
   shift
 done
 
@@ -109,6 +111,11 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
 fi
 
 if [[ "$BUILD_ONLY" == "1" ]]; then
+  # Local migration fixtures run the registered test TEE signer in this SAME module realm.
+  # Keep the upstream workspace's own build command; no wallet dependency/output symlinks.
+  if [[ "$BUILD_TEST_SIGNER" == "1" ]]; then
+    (cd "$WORKDIR/yarn-project" && yarn workspace @oxide/tee-enclave build)
+  fi
   echo "== build complete: $WORKDIR/yarn-project/oxide-relayer/dest =="
   exit 0
 fi

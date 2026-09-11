@@ -126,6 +126,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const built = await o.runtime.build(selection, recipient, tip)
     if (built.amount !== amount)
       throw new Error("Source proof amount differs from the selected notes")
+    await this.validateOperation(built.operation, recipient)
     this.prepared.set(id, built)
     if (!(await o.batches.get(id)))
       await o.batches.set(id, {
@@ -168,7 +169,17 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       (await this.o.runtime.build(batch.sourceSelection!, recipient, BigInt(batch.processorTip)))
     if (built.amount !== BigInt(batch.amount))
       throw new Error("Restored source proof amount changed")
+    await this.validateOperation(built.operation, recipient)
     return { netAmount: built.amount - BigInt(batch.processorTip), operation: built.operation }
+  }
+
+  private async validateOperation(
+    operation: Awaited<ReturnType<FrozenMigrationRuntime["build"]>>["operation"],
+    recipient: Address,
+  ) {
+    // Verify against the DEPLOYED source Pool/verifier before consuming destination sponsorship.
+    // eth_call discards all effects; a nonzero caller lets the source Pool simulate tip payment.
+    await this.o.client.call({ account: recipient, to: operation.target, data: operation.calldata })
   }
 
   async fund(): Promise<void> {

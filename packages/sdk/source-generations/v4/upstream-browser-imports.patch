@@ -1,0 +1,19 @@
+diff --git a/yarn-project/oxide-lib/src/types.ts b/yarn-project/oxide-lib/src/types.ts
+--- a/yarn-project/oxide-lib/src/types.ts
++++ b/yarn-project/oxide-lib/src/types.ts
+@@ -1,5 +1,5 @@
+ import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+-import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
++import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib/types';
+ import {
+   ARCHIVE_HEIGHT,
+   L1_TO_L2_MSG_TREE_HEIGHT,
+diff --git a/yarn-project/oxide-client/src/produce_ancestor_effects_hints.ts b/yarn-project/oxide-client/src/produce_ancestor_effects_hints.ts
+--- a/yarn-project/oxide-client/src/produce_ancestor_effects_hints.ts
++++ b/yarn-project/oxide-client/src/produce_ancestor_effects_hints.ts
+@@ -1,4 +1,4 @@
+-import { SpongeBlob } from '@aztec/blob-lib';
++import { SpongeBlob } from '@aztec/blob-lib/types';
+ import { encodeBlockBlobData } from '@aztec/blob-lib/encoding';
+ import { ARCHIVE_HEIGHT } from '@aztec/constants';
+ import { BlockNumber } from '@aztec/foundation/branded-types';

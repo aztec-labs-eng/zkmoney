@@ -67,6 +67,7 @@ export async function tryDeploySandboxTeePortalStack(
   node: AztecNode,
   teeSigner: LocalTeeSigner,
   registration?: RegistrationDeployOpts,
+  existingTestToken?: Address,
 ): Promise<SandboxTeePortalStack | null> {
   const httpUrl = SANDBOX_L1_RPC
   try {
@@ -110,6 +111,7 @@ export async function tryDeploySandboxTeePortalStack(
       l1ChainTimestampMillis:
         Math.max(Number(l1Block.timestamp), Math.ceil(Date.now() / 1000)) * 1000,
       registration,
+      existingTestToken,
     },
   )
 
@@ -303,6 +305,8 @@ export type OxideTokenSandboxOptions = {
   simulatedSimulations?: boolean
   /** Deploy a real register()-capable AccountRegistry (+ OxideAccountFactory); see {@link RegistrationDeployOpts}. */
   registration?: RegistrationDeployOpts
+  /** Reuse the actual source underlying for inter-rollup value continuity. */
+  existingTestToken?: Address
 }
 
 /**
@@ -348,7 +352,12 @@ export async function setupOxideTokenSandbox(
     rollupVersion,
   })
 
-  const oxideStack = await tryDeploySandboxTeePortalStack(node, teeSigner, opts.registration)
+  const oxideStack = await tryDeploySandboxTeePortalStack(
+    node,
+    teeSigner,
+    opts.registration,
+    opts.existingTestToken,
+  )
   if (!oxideStack) {
     throw new Error(
       "Oxide-token tests require Anvil on L1 (same host as `aztec start --local-network`). " +
@@ -416,9 +425,7 @@ export async function setupOxideTokenSandbox(
 
   await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenContract.address)
 
-  const bridgeArtifact = await contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.oxideToken,
-  )
+  const bridgeArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
   await initializePortalAndRegisterTeeForOxideToken({
     teeSigner,
     oxideStack,

@@ -27,12 +27,19 @@ import {
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import {
   deployDepositSubsidyManager,
+  deployOperationExecutor,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   setResolverOperator,
 } from "@oxide/l1-contracts"
 import { replaceMetadataRegistry } from "./metadataRegistryFixture.js"
 import { MetadataMigrationService } from "../../src/services/MetadataMigrationService.js"
+import { FrozenMetadataMigrationSource } from "../../src/services/FrozenMetadataMigrationSource.js"
+import { LiveMetadataMigrationSource } from "../../src/services/LiveMetadataMigrationSource.js"
+import { hasClaimFpcSubscription } from "../../src/services/claimSponsor.js"
+import { prepareLiveMetadataSource } from "./liveMetadataFixture.js"
+import type { MigrationFundingBatch } from "@obsidion/core/types"
+import { startV4SourceFixture } from "./v4SourceFixture.js"
 import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import {
@@ -41,8 +48,15 @@ import {
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
 import { claimFpcSponsoredFee } from "../../src/feePaymentMethod/claimFpcBatchGas.js"
-import { readSweepEvents, readDepositMessageKey } from "../../src/services/sipaClaim.js"
-import { buildSipaBroadcast } from "../../src/services/sipaIntents.js"
+import {
+  readSweepEvents,
+  readDepositMessageKey,
+  readDepositFee,
+} from "../../src/services/sipaClaim.js"
+import {
+  buildSipaBroadcast,
+  readDepositSIPAImplementation,
+} from "../../src/services/sipaIntents.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { makeSettlementConsent } from "./metadataConsentFixture.js"
 import { MetadataMigrationController } from "../../../front-core/src/core/migration/MetadataMigrationController.js"
@@ -67,6 +81,8 @@ import { METADATA_DOMAIN_KEY, registerMigrationIdentity } from "./metadataMigrat
 
 const TIMEOUT = 900_000
 const RUN = process.env.METADATA_MIGRATION_E2E === "1"
+const SOURCE_CHECKOUT = process.env.MIGRATION_V4_CHECKOUT
+const LIVE_SOURCE = process.env.METADATA_LIVE_SOURCE === "1"
 
 async function until<T>(read: () => Promise<T | undefined>, timeout = 90_000): Promise<T> {
   const end = Date.now() + timeout
@@ -81,9 +97,14 @@ async function until<T>(read: () => Promise<T | undefined>, timeout = 90_000): P
 describe.skipIf(!RUN)("funded metadata migration through the real relayer", () => {
   let sandbox: OxideTokenSandbox
   let worker: ChildProcess | undefined
+  let frozenSource: Awaited<ReturnType<typeof startV4SourceFixture>> | undefined
   beforeAll(async () => {
+    if (SOURCE_CHECKOUT && LIVE_SOURCE)
+      throw new Error("Choose either MIGRATION_V4_CHECKOUT or METADATA_LIVE_SOURCE for this run")
+    if (SOURCE_CHECKOUT) frozenSource = await startV4SourceFixture(SOURCE_CHECKOUT)
     const domainOwner = privateKeyToAccount(METADATA_DOMAIN_KEY).address
     sandbox = await setupOxideTokenSandbox({
+      existingTestToken: frozenSource?.asset,
       registration: {
         domainOwner,
         feeBeneficiary: domainOwner,
@@ -95,6 +116,7 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
   afterAll(async () => {
     worker?.kill("SIGTERM")
     await sandbox?.wallet.stop()
+    await frozenSource?.stop()
   })
 
   afterEach(async () => {
@@ -106,10 +128,21 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
     worker = undefined
   })
 
-  it.each(["compatible", "absent", "legacy-layout", "legacy-passkey"] as const)(
-    "resumes externally funded %s migration and executes a recurring sponsored transaction",
+  it.each(
+    LIVE_SOURCE
+      ? (["live-source"] as const)
+      : SOURCE_CHECKOUT
+      ? (["inter-rollup"] as const)
+      : (["compatible", "absent", "legacy-layout", "legacy-passkey"] as const),
+  )(
+    "resumes %s migration and executes a recurring sponsored transaction",
     async (mode) => {
-      const layout = mode === "legacy-passkey" ? "legacy-layout" : mode
+      const layout =
+        mode === "live-source"
+          ? "compatible"
+          : mode === "legacy-passkey" || mode === "inter-rollup"
+          ? "legacy-layout"
+          : mode
       const { wallet, node, accounts, sponsoredFeePaymentMethod, oxideStack } = sandbox
       const { publicClient, relayerWallet, l1Deployment: d } = oxideStack
       const admin = accounts[0]!
@@ -215,6 +248,107 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
         fpcArtifact: fpc.fpcArtifact,
         user: user.getAddress(),
       }
+      const savedBatches = new Map<string, MigrationFundingBatch>()
+      const liveSource =
+        mode === "live-source" ? await prepareLiveMetadataSource(sandbox, user) : undefined
+      let migrationSource: FrozenMetadataMigrationSource | LiveMetadataMigrationSource | undefined =
+        mode === "inter-rollup"
+          ? new FrozenMetadataMigrationSource({
+              runtime: frozenSource!.runtime,
+              destinationAsset: d.testToken,
+              client: publicClient,
+              wallet,
+              destination: {
+                portal: d.tokenPortal,
+                pool: d.pool,
+                factory: d.sipaFactory,
+                rollupVersion: sandbox.rollupVersion,
+                tokenService: sandbox.tokenService,
+              },
+              selfResolver: resolver,
+              broadcaster,
+              registered: {
+                ...commonFpc,
+                railId: registeredRail.railId,
+                policy: registeredRail.policy,
+              },
+              // A 0.2-token source tip covers local execution at the relayer's Anvil gas policy.
+              // The actual executor simulation and its profitability gate must still accept it.
+              quoteProcessorTip: async () => 2n * 10n ** 17n,
+              batches: {
+                get: async (id) => savedBatches.get(id),
+                set: async (id, batch) => {
+                  savedBatches.set(id, structuredClone(batch))
+                },
+              },
+            })
+          : undefined
+      if (liveSource) {
+        expect(await liveSource.portal.isFrozen()).toBe(false)
+        const sourceFpc = await setupClaimFPC(
+          wallet,
+          admin,
+          sponsoredFeePaymentMethod,
+          await makeTestClaimFpcConfig([openRailSpec({ maxTx: 10 })], {
+            namePortalAddress: d.namePortal,
+            deployedIdentity,
+          }),
+        )
+        const rail = sourceFpc.rails[0]!
+        migrationSource = new LiveMetadataMigrationSource({
+          client: publicClient,
+          wallet,
+          account: user,
+          source: {
+            portal: liveSource.worker.portal,
+            pool: liveSource.worker.pool,
+            tokenService: liveSource.tokenService,
+          },
+          destination: {
+            portal: d.tokenPortal,
+            pool: d.pool,
+            factory: d.sipaFactory,
+            rollupVersion: sandbox.rollupVersion,
+            tokenService: sandbox.tokenService,
+          },
+          selfResolver: resolver,
+          broadcaster,
+          registered: {
+            ...commonFpc,
+            railId: registeredRail.railId,
+            policy: registeredRail.policy,
+          },
+          quoteProcessorTip: async () => 2n * 10n ** 17n,
+          batches: {
+            get: async (id) => savedBatches.get(id),
+            set: async (id, batch) => {
+              savedBatches.set(id, structuredClone(batch))
+            },
+          },
+          sourceSponsor: async () => ({
+            fpcAddress: sourceFpc.fpcAddress,
+            fpcArtifact: sourceFpc.fpcArtifact,
+            railId: rail.railId,
+            policy: rail.policy,
+            gate: "nameClaim",
+            subscribe: (await hasClaimFpcSubscription(
+              wallet,
+              sourceFpc.fpcAddress,
+              sourceFpc.fpcArtifact,
+              user.getAddress(),
+              rail.railId,
+            ))
+              ? undefined
+              : { gate: nameClaimGate(witness) },
+          }),
+        })
+      }
+      if (frozenSource) {
+        expect(frozenSource.rollup.toLowerCase()).not.toBe(
+          (await node.getNodeInfo()).l1ContractAddresses.rollupAddress.toString().toLowerCase(),
+        )
+        expect(d.testToken.toLowerCase()).toBe(frozenSource.asset.toLowerCase())
+      }
       const service = new MetadataMigrationService({
         client: publicClient,
         wallet,
@@ -263,7 +397,7 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
             ),
           }
         },
-        source: {
+        source: migrationSource ?? {
           identity: "registered-without-source-funds",
           state: async () => "empty",
           prepare: async () => {
@@ -314,6 +448,15 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
         EthAddress.fromString(canonicalFeed),
         EthAddress.fromString(d.sipaFactory),
       )
+      const executor = migrationSource
+        ? await deployOperationExecutor(
+            createExtendedL1Client(
+              ["http://localhost:8545"],
+              OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+              foundry,
+            ),
+          )
+        : undefined
       const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-settlement-"))
       const configPath = join(dir, "config.json")
       const statusPath = join(dir, "status.json")
@@ -334,7 +477,11 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
           rollupVersion: sandbox.rollupVersion.toString(),
           database: join(dir, "state.sqlite"),
           status: statusPath,
-          settlement: { depositSubsidyManager: manager.toString() },
+          settlement: {
+            depositSubsidyManager: manager.toString(),
+            executor: executor?.toString(),
+            liveSource: liveSource?.worker,
+          },
         }),
       )
       const startWorker = () =>
@@ -363,11 +510,17 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
       await controller.load()
       const funding = await service.funding(controller.getSnapshot()!.plan!)
       const gross = 2n * 10n ** 18n
-      await mintTestTokens(relayerWallet, publicClient, d.testToken, funding.address, gross)
+      if (!migrationSource)
+        await mintTestTokens(relayerWallet, publicClient, d.testToken, funding.address, gross)
+      if (liveSource) {
+        await controller.advance()
+        expect(controller.getSnapshot()?.error).toBeUndefined()
+      }
       const sweep = await until(async () =>
         (await readSweepEvents(publicClient, funding.address)).at(-1),
       )
-      expect(sweep.amount).toBe(gross - funding.fee)
+      if (!migrationSource) expect(sweep.amount).toBe(gross - funding.fee)
+      else expect(sweep.amount).toBeGreaterThan(0n)
       const messageKey = await readDepositMessageKey(
         publicClient,
         d.tokenPortal,
@@ -383,8 +536,46 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
       controller = new MetadataMigrationController(storage, service, "migration")
       await controller.load()
       await controller.advance()
+      if (migrationSource) {
+        await until(async () => {
+          const record = await controller.advance()
+          if (record?.phase === "needsAttention") throw new Error(record.error)
+          if (record?.phase === "done") return true
+          for (const batch of savedBatches.values()) {
+            if (!batch.broadcastTx || batch.received) continue
+            for (const remainingSweep of await readSweepEvents(
+              publicClient,
+              batch.recipient,
+              BigInt(batch.fromBlock),
+            )) {
+              const key = await readDepositMessageKey(
+                publicClient,
+                d.tokenPortal,
+                remainingSweep.txHash,
+                remainingSweep.index,
+              )
+              if (key)
+                await waitForSandboxL1ToL2Message(wallet, admin, key, {
+                  feePaymentMethod: sponsoredFeePaymentMethod,
+                })
+            }
+          }
+          return undefined
+        }, 300_000)
+        expect(await migrationSource.remainingComplete()).toBe(true)
+        expect([...savedBatches.keys()].some((key) => key.startsWith("remaining"))).toBe(true)
+        // Metadata and ordinary deposits have distinct deployed fees.
+        const ordinaryFee = await readDepositFee(
+          publicClient,
+          await readDepositSIPAImplementation(publicClient, d.sipaFactory, d.pool),
+        )
+        expect(await sandbox.tokenService.getBalance(user)).toBe(
+          (liveSource?.total ?? frozenSource!.total) - 4n * 10n ** 17n - funding.fee - ordinaryFee,
+        )
+        if (liveSource) expect(await liveSource.portal.isFrozen()).toBe(false)
+      }
       expect(controller.getSnapshot()).toMatchObject({ phase: "done", allowance: "registered" })
-      expect(await sandbox.tokenService.getBalance(user)).toBe(sweep.amount)
+      if (!migrationSource) expect(await sandbox.tokenService.getBalance(user)).toBe(sweep.amount)
       // Execute a further transaction through sponsor, demonstrating usable recurring allowance.
       const ordinary = await resolver.resolveAddress({
         user: user.getAddress(),
