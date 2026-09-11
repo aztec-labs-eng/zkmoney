@@ -87,13 +87,16 @@ function fakeBridge(
     reads: [] as string[],
     accountReads: [] as string[],
   }
-  const account = (level: MatchLevel): ExternalAccount => ({
-    id: ACCOUNT_ID,
-    account_verification: {
-      match_level: level,
-      ...(over.validatedName ? { validated_account_owner_name: over.validatedName } : {}),
-    },
-  })
+  const account = (level: MatchLevel): ExternalAccount =>
+    level === "unverified"
+      ? { id: ACCOUNT_ID }
+      : {
+          id: ACCOUNT_ID,
+          account_verification: {
+            match_level: level,
+            ...(over.validatedName ? { validated_account_owner_name: over.validatedName } : {}),
+          },
+        }
   const api: BridgeApi = {
     async createExternalAccount(body, key): Promise<ExternalAccount> {
       calls.accounts.push({ body, key })
@@ -426,6 +429,13 @@ describe("Bridge refusing the account's standing", () => {
     await expect(preparePayout(request({ bridge: stuck.api }))).rejects.toThrow(
       /could not be verified: pending, filed as "/,
     )
+  })
+
+  it("pays an account the provider offers no holder check on, and says so", async () => {
+    const none = fakeBridge({ matchLevel: "unverified" })
+    const deposit = await preparePayout(request({ bridge: none.api }))
+    expect(deposit.payout.matchLevel).toBe("unverified")
+    expect(none.calls.transfers).toHaveLength(1)
   })
 
   it("pays on a pending holder check only when told to", async () => {

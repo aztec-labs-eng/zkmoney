@@ -91,8 +91,11 @@ export function accountLabel(details: PayoutDetails): string {
   throw new PayoutRefused("invoice names no bank account")
 }
 
-/** Bridge's holder-verification verdicts. Only the first is unattended. */
-export type MatchLevel = "match" | "close_match" | "no_match" | "pending" | "error"
+/**
+ * Bridge's holder-verification verdicts, and `unverified` for a rail it offers no check on: the
+ * account then stands on the signed invoice alone, and the page says so.
+ */
+export type MatchLevel = "match" | "close_match" | "no_match" | "pending" | "error" | "unverified"
 
 export interface ExternalAccountRequest {
   currency: string
@@ -334,7 +337,9 @@ async function onRail<T>(rail: PayoutRail, call: () => Promise<T>): Promise<T> {
 }
 
 const levelOf = (account: ExternalAccount): MatchLevel =>
-  account.account_verification?.match_level ?? "pending"
+  account.account_verification
+    ? account.account_verification.match_level ?? "pending"
+    : "unverified"
 
 function assertHolderVerified(
   account: ExternalAccount,
@@ -343,6 +348,12 @@ function assertHolderVerified(
 ): MatchLevel {
   const level = levelOf(account)
   if (level === "match") return level
+  if (level === "unverified") {
+    console.warn(
+      `[pay] the provider offers no holder check on this rail; "${filed}" stands on the invoice`,
+    )
+    return level
+  }
   if (level === "close_match" && config.acceptCloseMatch) return level
   if (level === "pending" && config.acceptPending) {
     console.warn(`[pay] paying "${filed}" on a holder check still pending`)
