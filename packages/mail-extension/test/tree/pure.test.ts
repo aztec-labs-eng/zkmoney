@@ -258,11 +258,16 @@ describe("planLeaves at the part header", () => {
   const part =
     `--b\r\nContent-Type: application/pdf; name="invoice.pdf"\r\n` +
     `Content-Disposition: attachment; filename="invoice.pdf"\r\nContent-Transfer-Encoding: `
-  const lines = Buffer.from(bytes(20_000)).toString("base64").match(/.{1,76}/g)!.join("\r\n")
+  const lines = Buffer.from(bytes(20_000))
+    .toString("base64")
+    .match(/.{1,76}/g)!
+    .join("\r\n")
 
   /** A cover of `n` bytes, then the part, so the sweep's 64-byte cut lands wherever `n` puts it. */
   const mixed = (n: number) =>
-    new Uint8Array(Buffer.from(`${"x".repeat(n)}\r\n${part}base64\r\n\r\n${lines}\r\n--b--\r\n`, "latin1"))
+    new Uint8Array(
+      Buffer.from(`${"x".repeat(n)}\r\n${part}base64\r\n\r\n${lines}\r\n--b--\r\n`, "latin1"),
+    )
 
   it("cuts the sweep at the payload's first byte, never inside the header's own base64", () => {
     // Every residue of the cut against the header: the base64 leaf starts at or past the payload,
@@ -291,14 +296,18 @@ describe("planLeaves at the part header", () => {
 describe("planLeaves around a content stream", () => {
   /** A PDF whose page content stream sits `before` bytes of filler into the file. */
   function pdfWithStreamAt(before: number): Uint8Array {
-    const content = deflateSync(Buffer.from("BT /F1 12 Tf (Total EUR 12.00) Tj ET\n".repeat(60), "latin1"))
+    const content = deflateSync(
+      Buffer.from("BT /F1 12 Tf (Total EUR 12.00) Tj ET\n".repeat(60), "latin1"),
+    )
     const objects = [
       "<</Type/Catalog/Pages 2 0 R>>",
       "<</Type/Pages/Kids[3 0 R]/Count 1>>",
       "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 6 0 R>>",
       "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
       `<</Type/Filler/Note(${"y".repeat(before)})>>`,
-      `<</Length ${content.length}/Filter/FlateDecode>>\nstream\n${content.toString("latin1")}\nendstream`,
+      `<</Length ${content.length}/Filter/FlateDecode>>\nstream\n${content.toString(
+        "latin1",
+      )}\nendstream`,
       `<</Type/Filler/Note(${"z".repeat(30_000)})>>`,
     ]
     let out = "%PDF-1.4\n"
