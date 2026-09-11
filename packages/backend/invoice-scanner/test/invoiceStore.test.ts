@@ -28,7 +28,7 @@ describe("exact money", () => {
   it("round-trips the decimal the sender wrote, trailing zero included", async () => {
     await store.upsertScanned(TENANT, scanned())
     const row = await store.invoice(TENANT, "msg-1")
-    expect(row?.parsed?.value).toBe("760.80")
+    expect(row?.parsed?.value).toBe("744.00")
     expect(typeof row?.parsed?.value).toBe("string")
   })
 
@@ -38,7 +38,7 @@ describe("exact money", () => {
       scanned({
         gmailMessageId: "msg-cents",
         extraction: {
-          payeeDomain: "elevate.uk",
+          payeeDomain: "harbourfreight.example",
           amount: { value: "10000000.07", currency: "GBP", margin: 1, candidates: 2 },
           reference: null,
           dueDate: null,
@@ -54,7 +54,7 @@ describe("exact money", () => {
     const bad = scanned({
       gmailMessageId: "msg-float",
       extraction: {
-        payeeDomain: "elevate.uk",
+        payeeDomain: "harbourfreight.example",
         amount: { value: 760.8 as unknown as string, currency: "GBP", margin: 1, candidates: 2 },
         reference: null,
         dueDate: null,
@@ -68,7 +68,7 @@ describe("exact money", () => {
     const bad = scanned({
       gmailMessageId: "msg-nocur",
       extraction: {
-        payeeDomain: "elevate.uk",
+        payeeDomain: "harbourfreight.example",
         amount: { value: "10.00", currency: "pounds", margin: 1, candidates: 1 },
         reference: null,
         dueDate: null,
@@ -85,8 +85,8 @@ describe("the DKIM verdict", () => {
     const v = (await store.invoice(TENANT, "msg-1"))!.verification
     expect(v).toEqual({
       status: "pass",
-      signingDomain: "elevate.uk",
-      selector: "trustifi1",
+      signingDomain: "harbourfreight.example",
+      selector: "mail1",
       aligned: true,
       repair: { attempted: true, applied: "gateway-html-footer" },
     })
@@ -103,7 +103,7 @@ describe("the DKIM verdict", () => {
         gmailMessageId: "forged",
         dkim: {
           status: "fail",
-          signingDomain: "elevate.uk",
+          signingDomain: "harbourfreight.example",
           reason: "body hash did not verify after repair",
           repair: { attempted: true, applied: null },
         },
@@ -132,7 +132,7 @@ describe("re-scanning a message", () => {
     expect(first.inserted).toBe(true)
     await store.markPaid(TENANT, "msg-1", "0xtx-1")
     await store.recordProof(TENANT, "msg-1", {
-      value: "760.80",
+      value: "744.00",
       currency: "GBP",
       proofReference: "proof-1",
     })
@@ -140,16 +140,16 @@ describe("re-scanning a message", () => {
 
     const again = await store.upsertScanned(
       TENANT,
-      scanned({ subject: "Reminder: invoice #SINTN0080527", dkim: CLEAN_PASS }),
+      scanned({ subject: "Reminder: invoice #INV-2026-0527", dkim: CLEAN_PASS }),
     )
     expect(again.inserted).toBe(false)
 
     const after = (await store.invoice(TENANT, "msg-1"))!
-    expect(after.subject).toBe("Reminder: invoice #SINTN0080527")
+    expect(after.subject).toBe("Reminder: invoice #INV-2026-0527")
     expect(after.verification.status).toBe("pass")
     expect(after.paymentState).toBe("paid")
     expect(after.paidTxReference).toBe("0xtx-1")
-    expect(after.proven?.value).toBe("760.80")
+    expect(after.proven?.value).toBe("744.00")
     expect(after.firstSeenAt.getTime()).toBe(before!.firstSeenAt.getTime())
   })
 })
@@ -159,7 +159,7 @@ describe("parsed versus proven", () => {
     await store.upsertScanned(TENANT, scanned())
     const row = (await store.invoice(TENANT, "msg-1"))!
     expect(row.parsed).toMatchObject({
-      value: "760.80",
+      value: "744.00",
       currency: "GBP",
       margin: 4.2,
       candidates: 7,
@@ -170,13 +170,13 @@ describe("parsed versus proven", () => {
   it("keeps a proof that disagrees with the classifier as its own value", async () => {
     await store.upsertScanned(TENANT, scanned())
     await store.recordProof(TENANT, "msg-1", {
-      value: "634.00",
+      value: "620.00",
       currency: "GBP",
       proofReference: "proof-2",
     })
     const row = (await store.invoice(TENANT, "msg-1"))!
-    expect(row.parsed?.value).toBe("760.80")
-    expect(row.proven?.value).toBe("634.00")
+    expect(row.parsed?.value).toBe("744.00")
+    expect(row.proven?.value).toBe("620.00")
   })
 })
 
@@ -193,7 +193,7 @@ describe("payee history", () => {
 
     const history = await store.payeeHistory(TENANT)
     expect(history).toHaveLength(1)
-    expect(history[0]).toMatchObject({ domain: "elevate.uk", timesPaid: 1 })
+    expect(history[0]).toMatchObject({ domain: "harbourfreight.example", timesPaid: 1 })
   })
 
   it("marks the second invoice from a known payee as not first-time", async () => {
@@ -257,7 +257,7 @@ describe("the digest", () => {
   })
 
   it("sums each currency exactly and never mixes the parsed total with the proven one", async () => {
-    await store.recordProof(TENANT, "a", { value: "760.80", currency: "GBP", proofReference: "p" })
+    await store.recordProof(TENANT, "a", { value: "744.00", currency: "GBP", proofReference: "p" })
     await store.upsertScanned(
       TENANT,
       scanned({
@@ -275,10 +275,10 @@ describe("the digest", () => {
 
     const totals = await store.totals(TENANT)
     expect(totals.parsed).toEqual([
-      { currency: "GBP", total: "2282.40", count: 3 },
+      { currency: "GBP", total: "2232.00", count: 3 },
       { currency: "USD", total: "2133.88", count: 1 },
     ])
-    expect(totals.proven).toEqual([{ currency: "GBP", total: "760.80", count: 1 }])
+    expect(totals.proven).toEqual([{ currency: "GBP", total: "744.00", count: 1 }])
   })
 
   it("scopes every row to its own tenant", async () => {

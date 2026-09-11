@@ -48,9 +48,9 @@ describe("buildWitness", () => {
     expect(header).toBe(Buffer.from(record.signedHeaders, "base64").toString("latin1"))
 
     const a = witness.dkim.anchors
-    expect(header.slice(a.sdid.index, a.sdid.index + a.sdid.length)).toBe("telcom.example")
+    expect(header.slice(a.sdid.index, a.sdid.index + a.sdid.length)).toBe(record.signingDomain)
     expect(header.slice(a.fromDomain.index, a.fromDomain.index + a.fromDomain.length)).toBe(
-      "telcom.example",
+      v.fromDomain,
     )
     expect(header.slice(a.bodyHashIndex, a.bodyHashIndex + record.bodyHash.length)).toBe(
       record.bodyHash,

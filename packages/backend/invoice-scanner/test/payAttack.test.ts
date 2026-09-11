@@ -23,13 +23,13 @@ const WALLET_ORIGIN = "https://wallet.zk.money"
 const NUL = "\u0000"
 
 function invoice(over: Record<string, unknown> = {}): AlignedInvoice {
-  const { reference = "INV-42", domain = "figma.com", ...rest } = over as any
+  const { reference = "INV-42", domain = "nordwind.example", ...rest } = over as any
   const scanned: ScannedInvoice = {
     gmailMessageId: "m1",
     gmailThreadId: null,
     receivedAt: new Date(0),
     subject: "Invoice",
-    fromAddress: "billing@figma.com",
+    fromAddress: "billing@nordwind.example",
     dkim: {
       status: "pass",
       signingDomain: domain,
@@ -43,7 +43,7 @@ function invoice(over: Record<string, unknown> = {}): AlignedInvoice {
   return requireAlignedInvoice(scanned)
 }
 
-const AMT = { evidence: "parsed", value: "287.85", currency: "USD" } as const
+const AMT = { evidence: "parsed", value: "312.40", currency: "USD" } as const
 
 describe("A. commitment collisions", () => {
   it("a NUL-padded reference is a different commitment", () => {
@@ -56,7 +56,7 @@ describe("A. commitment collisions", () => {
   })
 
   it("a NUL-padded payee domain is a different payee field", () => {
-    expect(payeeField("figma.com" + NUL)).not.toBe(payeeField("figma.com"))
+    expect(payeeField("nordwind.example" + NUL)).not.toBe(payeeField("nordwind.example"))
   })
 
   /** Why `packStringBound` exists: bare `packString` zero-pads to a fixed field count, so a value
@@ -67,8 +67,12 @@ describe("A. commitment collisions", () => {
   })
 
   it("invoiceField separates two references that pack alike", () => {
-    const f1 = invoiceField({ payeeDomain: "figma.com", reference: "INV-42", amount: AMT })
-    const f2 = invoiceField({ payeeDomain: "figma.com", reference: "INV-42" + NUL, amount: AMT })
+    const f1 = invoiceField({ payeeDomain: "nordwind.example", reference: "INV-42", amount: AMT })
+    const f2 = invoiceField({
+      payeeDomain: "nordwind.example",
+      reference: "INV-42" + NUL,
+      amount: AMT,
+    })
     expect(f2).not.toBe(f1)
   })
 })
@@ -90,14 +94,14 @@ describe("B. escrow reopen check", () => {
     const b = invoice({
       reference: "INV-42" + NUL,
       gmailMessageId: "m2",
-      fromAddress: "attacker@figma.com",
+      fromAddress: "attacker@nordwind.example",
     })
     const intent = createPaymentIntent({
       invoice: { tenantId: "t", gmailMessageId: "m1" },
       commitment: buildCommitment(a, AMT, SALT),
       fundingToken: { address: "0xdai", symbol: "DAI", decimals: 18 },
       settlementToken: { address: "0xusdc", symbol: "USDC", decimals: 6 },
-      amount: "287.85",
+      amount: "312.40",
       currency: "USD",
       bufferBps: 50,
     })
@@ -150,7 +154,7 @@ describe("D. claim link binding", () => {
         partialAddress: "0xpartial",
         secret: SALT,
         token: { address: "0xusdc", symbol: "USDC", decimals: 6 },
-        amount: "287850000",
+        amount: "312400000",
         claimableFrom: 0,
         claimableUntil: 10_000,
         paylinkUrl: "https://attacker.example/claim#someOtherEscrowFragment",

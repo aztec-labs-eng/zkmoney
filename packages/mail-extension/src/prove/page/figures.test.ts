@@ -52,7 +52,7 @@ describe("show_figures, mirrored", () => {
   })
 
   it("reads an octal escape as the byte the classifier matches", () => {
-    expect(text("BT /F1 12 Tf (\\243760.80) Tj ET")).toEqual([0xa3, 55, 54, 48, 46, 56, 48])
+    expect(text("BT /F1 12 Tf (\\243744.00) Tj ET")).toEqual([0xa3, 55, 52, 52, 46, 48, 48])
   })
 
   it("draws a hex string", () => {
@@ -60,8 +60,8 @@ describe("show_figures, mirrored", () => {
   })
 
   it("reads a large kern as a word gap", () => {
-    expect(text("BT /F1 12 Tf [(Total)-400(due)-400(\\243760.80)] TJ ET")).toEqual([
-      84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 54, 48, 46, 56, 48,
+    expect(text("BT /F1 12 Tf [(Total)-400(due)-400(\\243744.00)] TJ ET")).toEqual([
+      84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 52, 52, 46, 48, 48,
     ])
   })
 
@@ -142,8 +142,8 @@ describe("show_figures, mirrored", () => {
   })
 
   it("parts a label from its value across a large kern", () => {
-    expect(text("BT /F1 12 Tf [(Total due)-500(\\243760.80)] TJ ET")).toEqual([
-      84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 54, 48, 46, 56, 48,
+    expect(text("BT /F1 12 Tf [(Total due)-500(\\243744.00)] TJ ET")).toEqual([
+      84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 52, 52, 46, 48, 48,
     ])
   })
 

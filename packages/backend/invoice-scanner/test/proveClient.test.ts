@@ -8,7 +8,7 @@ import { canonicaliseBody } from "../src/mailcore/dkim.js"
 
 const hex = (n: bigint) => `0x${n.toString(16)}`
 
-/** A proof of £760.80, as the prover hands one back: fields, and the names the circuit publishes. */
+/** A proof of £744.00, as the prover hands one back: fields, and the names the circuit publishes. */
 const response = (over: Record<string, string> = {}) => ({
   now: 1_760_000_000,
   proof: ["0x01", "0x02"],
@@ -16,7 +16,7 @@ const response = (over: Record<string, string> = {}) => ({
   publicInputs: {
     now: hex(1_760_000_000n),
     payeeDomainHash: "0x0a",
-    amount: hex(76_080n),
+    amount: hex(74_400n),
     currency: hex(0x474250n),
     reference: "0x0b",
     nullifier: "0x0c",
@@ -39,14 +39,14 @@ const refusal = (status: number, reason: string) =>
 function signedMessage(body: string): Uint8Array {
   const bh = createHash("sha256").update(canonicaliseBody(body, "simple")).digest("base64")
   const headers = [
-    "From: billing@elevate.uk",
-    "Subject: You have a new invoice",
-    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=elevate.uk; s=k1; h=from:subject; bh=${bh}; b=AAAA`,
+    "From: billing@harbourfreight.example",
+    "Subject: Your invoice is ready",
+    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=harbourfreight.example; s=k1; h=from:subject; bh=${bh}; b=AAAA`,
   ].join("\r\n")
   return Buffer.from(`${headers}\r\n\r\n${body}`, "latin1")
 }
 
-const BODY = "<p>Total due: £760.80</p>\r\n<p>VAT £126.80</p>"
+const BODY = "<p>Total due: £744.00</p>\r\n<p>VAT £124.00</p>"
 
 describe("the prover client", () => {
   it("sends the message as base64 and the anchors beside it", async () => {
@@ -75,7 +75,7 @@ describe("the prover client", () => {
       fetchImpl: (async () => ok(response())) as unknown as typeof fetch,
     })
     const total = provenTotal(await client.prove({ message: Buffer.from("x") }))
-    expect(total).toMatchObject({ amountMinor: "76080", value: "760.80", currency: "GBP" })
+    expect(total).toMatchObject({ amountMinor: "74400", value: "744.00", currency: "GBP" })
     expect(total.proofRef).toMatch(/^sha256:[0-9a-f]{64}$/)
   })
 
@@ -145,8 +145,8 @@ describe("the candidate hint", () => {
     // The offset is the figure's first digit, not its currency mark: a figure need not carry one,
     // and the document's stated currency covers those that do not.
     expect(anchors?.candidateOffsets).toEqual([
-      canonical.indexOf("760.80"),
-      canonical.indexOf("126.80"),
+      canonical.indexOf("744.00"),
+      canonical.indexOf("124.00"),
     ])
   })
 
@@ -155,7 +155,7 @@ describe("the candidate hint", () => {
     // left, guessing which body the circuit reads would invent a 409.
     const bh = createHash("sha256").update(canonicaliseBody(BODY, "simple")).digest("base64")
     const withLength = Buffer.from(
-      `From: billing@elevate.uk\r\nDKIM-Signature: v=1; d=elevate.uk; s=k1; l=10; bh=${bh}; b=AAAA\r\n\r\n${BODY}`,
+      `From: billing@harbourfreight.example\r\nDKIM-Signature: v=1; d=harbourfreight.example; s=k1; l=10; bh=${bh}; b=AAAA\r\n\r\n${BODY}`,
       "latin1",
     )
     expect(candidateAnchors(withLength, 1_760_000_000)).toBeUndefined()
@@ -164,7 +164,7 @@ describe("the candidate hint", () => {
 
   it("sends nothing when no reconstruction hashes to what was signed", () => {
     const wrong = Buffer.from(
-      `From: billing@elevate.uk\r\nDKIM-Signature: v=1; d=elevate.uk; s=k1; bh=AAAA; b=AAAA\r\n\r\n${BODY}`,
+      `From: billing@harbourfreight.example\r\nDKIM-Signature: v=1; d=harbourfreight.example; s=k1; bh=AAAA; b=AAAA\r\n\r\n${BODY}`,
       "latin1",
     )
     expect(candidateAnchors(wrong, 1_760_000_000)).toBeUndefined()

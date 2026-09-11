@@ -1,7 +1,7 @@
 /**
  * Money crosses this service only as an exact decimal string.
  *
- * A JS number cannot hold 760.80, and a total that is wrong in the last place is a total a business
+ * A JS number cannot hold 312.40, and a total that is wrong in the last place is a total a business
  * pays. The columns are NUMERIC, every read casts `::text`, and this guard is what stops a `number`
  * that TypeScript did not catch (a JSON body, an untyped extraction) from reaching them.
  */

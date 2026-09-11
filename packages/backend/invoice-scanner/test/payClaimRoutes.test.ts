@@ -23,7 +23,7 @@ import { withServer } from "./harness/withServer.js"
 
 const ALIGNED_PASS: DkimVerdict = {
   status: "pass",
-  signingDomain: "figma.com",
+  signingDomain: "nordwind.example",
   selector: "s1",
   aligned: true,
   repair: { attempted: true, applied: null },
@@ -35,20 +35,20 @@ const PAYLINK_URL = "https://paylink.zk.money/claim#Zm9vYmFy"
 const WALLET_ORIGIN = "https://paylink.zk.money"
 const FROM = 1_754_649_840
 const UNTIL = 1_757_241_840
-const INTENT = "intent-figma"
+const INTENT = "intent-nordwind"
 
-function figma(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
+function nordwind(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
   return {
-    gmailMessageId: "msg-figma-2025-08-08",
-    gmailThreadId: "thread-figma",
-    receivedAt: new Date("2025-08-08T10:04:00.000Z"),
-    subject: "Receipt for subscription payment Aug 08, 2025",
-    fromAddress: "Figma <billing@figma.com>",
+    gmailMessageId: "msg-nordwind-0142",
+    gmailThreadId: "thread-nordwind",
+    receivedAt: new Date("2026-02-14T10:04:00.000Z"),
+    subject: "Invoice NW-2026-0142",
+    fromAddress: "Nordwind <billing@nordwind.example>",
     dkim: ALIGNED_PASS,
     extraction: {
-      payeeDomain: "figma.com",
-      amount: { value: "287.85", currency: "USD", margin: 3.1, candidates: 5 },
-      reference: "2025-08-08",
+      payeeDomain: "nordwind.example",
+      amount: { value: "312.40", currency: "USD", margin: 3.1, candidates: 5 },
+      reference: "NW-2026-0142",
       dueDate: null,
       payout: null,
     },
@@ -58,8 +58,8 @@ function figma(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
 
 const SALT = "0x0000000000000000000000000000000000000000000000000000000000000007" as const
 const COMMITMENT = buildCommitment(
-  requireAlignedInvoice(figma()),
-  parsedAmount(figma().extraction.amount!),
+  requireAlignedInvoice(nordwind()),
+  parsedAmount(nordwind().extraction.amount!),
   SALT,
 )
 
@@ -67,13 +67,13 @@ function claimRecord(): ClaimRecord {
   return {
     link: buildClaimLink({
       intentId: INTENT,
-      invoice: requireAlignedInvoice(figma()),
+      invoice: requireAlignedInvoice(nordwind()),
       commitment: COMMITMENT,
       escrowAddress: "0xescrow",
       partialAddress: "0xpartial",
       secret: "0x0000000000000000000000000000000000000000000000000000000000000009",
       token: USDC,
-      amount: "287850000",
+      amount: "312400000",
       claimableFrom: FROM,
       claimableUntil: UNTIL,
       paylinkUrl: PAYLINK_URL,
@@ -115,7 +115,7 @@ describe("the claim page", () => {
       expect(await (await fetch(`${base}/claim/whatever`)).text()).toBe(known)
     })
     // The page is a shell: it carries no record, so serving it proves nothing about the mailbox.
-    expect(known).not.toContain("figma.com")
+    expect(known).not.toContain("nordwind.example")
     expect(known).not.toContain(PAYLINK_URL)
   })
 
@@ -146,14 +146,14 @@ describe("the claim context", () => {
       const view = await res.json()
       expect(view).toMatchObject({
         intentId: INTENT,
-        payeeDomain: "figma.com",
-        replyTo: "billing@figma.com",
-        reference: "2025-08-08",
+        payeeDomain: "nordwind.example",
+        replyTo: "billing@nordwind.example",
+        reference: "NW-2026-0142",
         status: "claimable",
         walletUrl: PAYLINK_URL,
       })
-      expect(view.amount).toEqual({ evidence: "parsed", value: "287.85", currency: "USD" })
-      expect(view.escrow).toMatchObject({ display: "287.85", symbol: "USDC" })
+      expect(view.amount).toEqual({ evidence: "parsed", value: "312.40", currency: "USD" })
+      expect(view.escrow).toMatchObject({ display: "312.4", symbol: "USDC" })
     })
   })
 
@@ -230,7 +230,7 @@ describe("the challenge route", () => {
       expect(res.status).toBe(200)
       expect(body.challenge).toBe(claimChallenge(INTENT, "0x2f1a5c0e"))
       expect(body.subject).toBe(claimSubject(body.challenge))
-      expect(body.replyTo).toBe("billing@figma.com")
+      expect(body.replyTo).toBe("billing@nordwind.example")
     })
   })
 
@@ -256,7 +256,7 @@ describe("the challenge route", () => {
   it("refuses anything that is not an address", async () => {
     const record = claimRecord()
     await withServer(appWith(record), async (base) => {
-      for (const claimer of ["", "billing@figma.com", "0x" + "f".repeat(80), "not-hex"]) {
+      for (const claimer of ["", "billing@nordwind.example", "0x" + "f".repeat(80), "not-hex"]) {
         expect((await challenge(base, record.link.claimToken, { claimer })).status).toBe(400)
       }
     })

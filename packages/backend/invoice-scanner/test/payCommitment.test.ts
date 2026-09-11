@@ -1,6 +1,6 @@
 /**
- * The commitment, against the invoice this whole lane exists to pay: figma.com, DKIM pass with `d=`
- * aligned to the From domain, USD 287.85 parsed and NOT proven.
+ * The commitment, against the invoice this whole lane exists to pay: nordwind.example, DKIM pass with `d=`
+ * aligned to the From domain, USD 312.40 parsed and NOT proven.
  */
 
 import { describe, expect, it } from "vitest"
@@ -22,24 +22,24 @@ import {
 
 const ALIGNED_PASS: DkimVerdict = {
   status: "pass",
-  signingDomain: "figma.com",
+  signingDomain: "nordwind.example",
   selector: "s1",
   aligned: true,
   repair: { attempted: true, applied: null },
 }
 
-function figma(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
+function nordwind(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
   return {
-    gmailMessageId: "msg-figma-2025-08-08",
-    gmailThreadId: "thread-figma",
-    receivedAt: new Date("2025-08-08T10:04:00.000Z"),
-    subject: "Receipt for subscription payment Aug 08, 2025",
-    fromAddress: "billing@figma.com",
+    gmailMessageId: "msg-nordwind-0142",
+    gmailThreadId: "thread-nordwind",
+    receivedAt: new Date("2026-02-14T10:04:00.000Z"),
+    subject: "Invoice NW-2026-0142",
+    fromAddress: "billing@nordwind.example",
     dkim: ALIGNED_PASS,
     extraction: {
-      payeeDomain: "figma.com",
-      amount: { value: "287.85", currency: "USD", margin: 3.1, candidates: 5 },
-      reference: "2025-08-08",
+      payeeDomain: "nordwind.example",
+      amount: { value: "312.40", currency: "USD", margin: 3.1, candidates: 5 },
+      reference: "NW-2026-0142",
       dueDate: null,
       payout: null,
     },
@@ -47,13 +47,13 @@ function figma(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
   }
 }
 
-const PARSED = parsedAmount(figma().extraction.amount!)
+const PARSED = parsedAmount(nordwind().extraction.amount!)
 const SALT = "0x0000000000000000000000000000000000000000000000000000000000000007" as const
 
 describe("commitment", () => {
   it("is the same field element for the same inputs", () => {
-    const a = buildCommitment(requireAlignedInvoice(figma()), PARSED, SALT)
-    const b = buildCommitment(requireAlignedInvoice(figma()), PARSED, SALT)
+    const a = buildCommitment(requireAlignedInvoice(nordwind()), PARSED, SALT)
+    const b = buildCommitment(requireAlignedInvoice(nordwind()), PARSED, SALT)
 
     expect(a.commitment).toBe(b.commitment)
     expect(a.payee).toBe(b.payee)
@@ -66,15 +66,15 @@ describe("commitment", () => {
   // Moved when commitment inputs began binding their byte length: without it a value and its
   // NUL-padded twin hashed alike, and one escrow could be opened by two different payees.
   it("hashes the target invoice to a fixed vector", () => {
-    const c = buildCommitment(requireAlignedInvoice(figma()), PARSED, SALT)
+    const c = buildCommitment(requireAlignedInvoice(nordwind()), PARSED, SALT)
 
-    expect(c.payee).toBe("0x1183267c783aa937152c5212c4df8d32e7361e816abbedf23e494cac42f8ec04")
-    expect(c.invoice).toBe("0x0b6c22c6618e907afd738bbe8dc9df0f5eccabb0c0b80fcd80ad79bf18962102")
-    expect(c.commitment).toBe("0x2c98e7d35067c0f6f0c0d6db1a6457ce1488999bcac094897454c0ccf0a779cf")
+    expect(c.payee).toBe("0x29269dc3b68bd3509a4990c461065818195fd93d021980de0efee07afb30d8b0")
+    expect(c.invoice).toBe("0x185527bc26e60c4554006f0697ccd662fae3a087f59bb4857d3cee874da8d63c")
+    expect(c.commitment).toBe("0x0e535c604979308b98ec13b029dc5354fc8e2acfeefc9069da1dbaa3d47d9fbe")
   })
 
   it("is a different field element under a different salt", () => {
-    const invoice = requireAlignedInvoice(figma())
+    const invoice = requireAlignedInvoice(nordwind())
     const a = buildCommitment(invoice, PARSED, SALT)
     const b = buildCommitment(invoice, PARSED, randomSalt())
 
@@ -86,17 +86,17 @@ describe("commitment", () => {
   })
 
   it("cannot be built for an unaligned or unverified invoice", () => {
-    const unaligned = figma({ dkim: { ...ALIGNED_PASS, aligned: false } })
-    const failed = figma({
+    const unaligned = nordwind({ dkim: { ...ALIGNED_PASS, aligned: false } })
+    const failed = nordwind({
       dkim: {
         status: "fail",
-        signingDomain: "figma.com",
+        signingDomain: "nordwind.example",
         reason: "body hash did not verify",
         repair: { attempted: true, applied: null },
       },
     })
-    const absent = figma({ dkim: { status: "absent" } })
-    const nameless = figma({ extraction: { ...figma().extraction, payeeDomain: "" } })
+    const absent = nordwind({ dkim: { status: "absent" } })
+    const nameless = nordwind({ extraction: { ...nordwind().extraction, payeeDomain: "" } })
 
     for (const invoice of [unaligned, failed, absent, nameless]) {
       expect(alignedInvoice(invoice)).toBeNull()
@@ -110,11 +110,11 @@ describe("commitment", () => {
   })
 
   it("commits a parsed amount differently from the same figure proven", () => {
-    const invoice = requireAlignedInvoice(figma())
+    const invoice = requireAlignedInvoice(nordwind())
     const parsed = buildCommitment(invoice, PARSED, SALT)
     const proven = buildCommitment(
       invoice,
-      provenAmount({ value: "287.85", currency: "USD", proofReference: "proof-1" }),
+      provenAmount({ value: "312.40", currency: "USD", proofReference: "proof-1" }),
       SALT,
     )
 
@@ -124,7 +124,7 @@ describe("commitment", () => {
   })
 
   it("commits no figure at all when there is no evidence", () => {
-    const invoice = requireAlignedInvoice(figma())
+    const invoice = requireAlignedInvoice(nordwind())
     const none = buildCommitment(invoice, noAmount(), SALT)
 
     expect(none.preimage.amount).toEqual({ evidence: "none", value: null, currency: null })
@@ -132,17 +132,17 @@ describe("commitment", () => {
   })
 
   it("separates the payee hash from the invoice hash", () => {
-    const c = buildCommitment(requireAlignedInvoice(figma()), PARSED, SALT)
+    const c = buildCommitment(requireAlignedInvoice(nordwind()), PARSED, SALT)
     expect(c.payee).not.toBe(c.invoice)
     expect(c.commitment).not.toBe(c.payee)
   })
 
   it("moves when the payee domain moves", () => {
-    const other = figma({
-      dkim: { ...ALIGNED_PASS, signingDomain: "figmaa.com" },
-      extraction: { ...figma().extraction, payeeDomain: "figmaa.com" },
+    const other = nordwind({
+      dkim: { ...ALIGNED_PASS, signingDomain: "nordwinda.com" },
+      extraction: { ...nordwind().extraction, payeeDomain: "nordwinda.com" },
     })
-    const a = buildCommitment(requireAlignedInvoice(figma()), PARSED, SALT)
+    const a = buildCommitment(requireAlignedInvoice(nordwind()), PARSED, SALT)
     const b = buildCommitment(requireAlignedInvoice(other), PARSED, SALT)
 
     expect(b.payee).not.toBe(a.payee)
@@ -150,7 +150,7 @@ describe("commitment", () => {
   })
 
   it("fails verification when the preimage is edited under the hash", () => {
-    const c = buildCommitment(requireAlignedInvoice(figma()), PARSED, SALT)
+    const c = buildCommitment(requireAlignedInvoice(nordwind()), PARSED, SALT)
     const tampered = {
       ...c,
       preimage: { ...c.preimage, amount: { ...c.preimage.amount, evidence: "proven" as const } },

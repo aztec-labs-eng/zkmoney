@@ -274,13 +274,13 @@ describe("scanTenant — what it stores", () => {
       { ...input, sinceHistoryId: "1000" },
       {
         reader,
-        mail: fakeMail({ extract: () => extraction("760.80") }),
+        mail: fakeMail({ extract: () => extraction("744.00") }),
         store,
         config: config(),
       },
     )
 
-    expect(recorded[0]?.extraction.amount?.value).toBe("760.80")
+    expect(recorded[0]?.extraction.amount?.value).toBe("744.00")
   })
 
   it("orders on Gmail's receipt time, not the sender's Date header", async () => {
@@ -621,7 +621,7 @@ describe("createMailboxScanner", () => {
 
     expect(result.historyId).toBe("1200")
     expect(result.invoices).toHaveLength(1)
-    expect(result.invoices[0]?.extraction.amount?.value).toBe("760.80")
+    expect(result.invoices[0]?.extraction.amount?.value).toBe("744.00")
   })
 
   it("throws when a first scan produced no cursor, as the seam requires", async () => {

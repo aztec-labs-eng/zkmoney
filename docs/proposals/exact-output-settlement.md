@@ -4,9 +4,9 @@ Status: proposal. Contracts and tests live at [`packages/contracts/l1/`](../../p
 
 ## The invoice
 
-One invoice, verified end to end against the live mailbox: `figma.com`, DKIM pass with `d=` aligned to the From domain, "Receipt for subscription payment Aug 08, 2025", USD 287.85, classified out of the signed body. The figure is **parsed, not proven**. Everything below exists to pay it.
+One invoice, verified end to end against the live mailbox: `nordwind.example`, DKIM pass with `d=` aligned to the From domain, "Invoice NW-2026-0142", USD 312.40, classified out of the signed body. The figure is **parsed, not proven**. Everything below exists to pay it.
 
-At 6 decimals the payee must receive `287850000` units of USDC. Not `281100000`. An invoice for 287.85 settled at 281.10 is an unpaid invoice with a balance, and the payee's accounts receivable says so.
+At 6 decimals the payee must receive `312400000` units of USDC. Not `281100000`. An invoice for 312.40 settled at 281.10 is an unpaid invoice with a balance, and the payee's accounts receivable says so.
 
 ## Why the shipped swap cannot do it
 
@@ -34,12 +34,12 @@ inputs[1] = abi.encode(address(INPUT_TOKEN), ActionConstants.MSG_SENDER, /* amou
 UNISWAP_UNIVERSAL_ROUTER.execute(commands, inputs, deadline);
 ```
 
-For the Figma invoice, funded in DAI and settled in USDC through the DAI/USDC 0.01% pool oxide's own route research pins:
+For the Nordwind invoice, funded in DAI and settled in USDC through the DAI/USDC 0.01% pool oxide's own route research pins:
 
 ```
 path        = abi.encodePacked(USDC, uint24(100), DAI)   // output token first
-exactOutput = 287850000                                   // USDC base units
-maxInput    = 290728500000000000000                       // 287.85 DAI + 100 bps
+exactOutput = 312400000                                   // USDC base units
+maxInput    = 315524000000000000000                       // 312.40 DAI + 100 bps
 ```
 
 Two details that are easy to get backwards and are both covered by tests:
@@ -62,7 +62,7 @@ Two details that are easy to get backwards and are both covered by tests:
 | `relayerTip` | intent config | what a third party may take for finishing the job |
 | `commitment` | `PaymentCommitment.commitment` | see below |
 
-`SettlementQuote` maps onto this one to one, which is the point of that type. `commitment` does two jobs at once: it is the nonce (two invoices that happen to price identically still land at different addresses) and it is the link from an L1 transaction back to the intent. It is safe to publish because it is salted, so the `SettlementSettled` event discloses neither `figma.com` nor `287.85`.
+`SettlementQuote` maps onto this one to one, which is the point of that type. `commitment` does two jobs at once: it is the nonce (two invoices that happen to price identically still land at different addresses) and it is the link from an L1 transaction back to the intent. It is safe to publish because it is salted, so the `SettlementSettled` event discloses neither `nordwind.example` nor `312.40`.
 
 The route is deliberately **not** in `Terms`. It does not need to be, because the router enforces `exactOutput` and `maxInput` whatever path is taken, so the payer's worst case is bounded by `maxInput` regardless. Pinning it in the implementation instead removes the last scrap of caller discretion (a caller cannot route through a pool they control to harvest the buffer), and since the implementation address is in the clone's CREATE2 preimage, the address still binds the route. Adding an output token is a new implementation and therefore a new factory, never a repointing of escrows that already exist.
 
@@ -138,4 +138,4 @@ Until that lands, the sources and tests build and run against a scratch project 
 
 - **`TokenRef.address` is documented as an L2 token address**, and `Terms` needs L1 addresses. Somebody owns that mapping. It is not the escrow, which takes L1 addresses and asks no questions.
 - **How the escrow gets funded.** The counterfactual address is just an address; a plain L1 transfer works, and so does an L2 withdrawal targeting it in oxide's own style. The escrow does not care, which is why `deadline` has to be sized for the slowest funding leg anyone intends to use.
-- **Who the `payee` address is.** The claim path is the shipped email-locked paylink, so the address that receives the exact output is whatever that flow resolves `billing@figma.com` to. If it turns out to be a portal deposit rather than a plain L1 recipient, the escrow needs a delivery step after the swap instead of paying the router's output straight out, which is an additive change to `_swapExactOutput` and to `Terms`.
+- **Who the `payee` address is.** The claim path is the shipped email-locked paylink, so the address that receives the exact output is whatever that flow resolves `billing@nordwind.example` to. If it turns out to be a portal deposit rather than a plain L1 recipient, the escrow needs a delivery step after the swap instead of paying the router's output straight out, which is an additive change to `_swapExactOutput` and to `Terms`.

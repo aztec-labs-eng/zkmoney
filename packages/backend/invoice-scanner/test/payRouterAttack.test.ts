@@ -17,14 +17,14 @@ import type { EscrowChain, EscrowDeposit, TokenRef } from "../src/pay/index.js"
 import { withServer } from "./harness/withServer.js"
 
 const TENANT = "tenant-spilsbury"
-const MESSAGE = "msg-figma-2025-08-08"
+const MESSAGE = "msg-nordwind-0142"
 const HEADER = CREDENTIAL_HEADERS[0]
 const USDC: TokenRef = { address: "0xusdc", symbol: "USDC", decimals: 6 }
 const ETH: TokenRef = { address: "0xeth", symbol: "ETH", decimals: 18 }
 
 const ALIGNED_PASS: DkimVerdict = {
   status: "pass",
-  signingDomain: "figma.com",
+  signingDomain: "nordwind.example",
   selector: "s1",
   aligned: true,
   repair: { attempted: true, applied: null },
@@ -32,14 +32,14 @@ const ALIGNED_PASS: DkimVerdict = {
 
 const row: InvoiceRow = {
   gmailMessageId: MESSAGE,
-  gmailThreadId: "thread-figma",
-  receivedAt: new Date("2025-08-08T10:04:00.000Z"),
+  gmailThreadId: "thread-nordwind",
+  receivedAt: new Date("2026-02-14T10:04:00.000Z"),
   subject: "Receipt",
-  fromAddress: "Figma <billing@figma.com>",
-  payee: { domain: "figma.com", timesPaid: 3, firstPaidAt: null, lastPaidAt: null },
+  fromAddress: "Nordwind <billing@nordwind.example>",
+  payee: { domain: "nordwind.example", timesPaid: 3, firstPaidAt: null, lastPaidAt: null },
   verification: ALIGNED_PASS,
-  parsed: { value: "287.85", currency: "USD", margin: 3.1, candidates: 5 },
-  reference: "2025-08-08",
+  parsed: { value: "312.40", currency: "USD", margin: 3.1, candidates: 5 },
+  reference: "NW-2026-0142",
   dueDate: null,
   payout: null,
   proven: null,
@@ -47,7 +47,7 @@ const row: InvoiceRow = {
   paymentState: "unpaid",
   paidTxReference: null,
   paidAt: null,
-  firstSeenAt: new Date("2025-08-08T10:05:00.000Z"),
+  firstSeenAt: new Date("2026-02-14T10:05:00.000Z"),
 }
 
 class StubVerifier implements TenantCredentialVerifier {
@@ -133,7 +133,7 @@ function appWith(over: Partial<PayRouterDeps>) {
 }
 
 async function post(base: string, mode: "quote" | "pay", approvedMaxInput?: string) {
-  const value = "287.85"
+  const value = "312.40"
   const currency = "USD"
   const preimage = PAY_PREIMAGE(TENANT, MESSAGE, mode, value, currency, approvedMaxInput ?? "")
   const res = await fetch(`${base}/tenants/${TENANT}/invoices/${MESSAGE}/pay`, {

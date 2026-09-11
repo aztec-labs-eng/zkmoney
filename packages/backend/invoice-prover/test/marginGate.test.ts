@@ -27,14 +27,14 @@ describe("the margin gate", () => {
   })
 
   it("agrees with the reference on a body it accepts", () => {
-    const text = "Subtotal \xa3634.00\nTotal Tax \xa3126.80\nTotal due \xa3760.80\n"
+    const text = "Subtotal \xa3620.00\nTotal Tax \xa3124.00\nTotal due \xa3744.00\n"
     const picked = classify(text)!
     expect(ambiguous(picked)).toBe(false)
     expect(classifyWitness(part(text), HEADERS).candidateOffsets).toHaveLength(3)
   })
 
   it("refuses a body that declares no MIME boundary, which the circuit cannot scope", () => {
-    expect(() => classifyWitness(part("Total due \xa3760.80\n"), "content-type: text/plain")).toThrow(
+    expect(() => classifyWitness(part("Total due \xa3744.00\n"), "content-type: text/plain")).toThrow(
       /no MIME boundary/,
     )
   })

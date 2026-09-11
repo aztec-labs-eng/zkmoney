@@ -26,18 +26,18 @@ import {
   type TransferRequest,
 } from "../src/pay/index.js"
 
-const IBAN = "IE04MODR99035512826162"
+const IBAN = "DE89370400440532013000"
 const ACCOUNT_ID = "ext_acct_1"
 const TRANSFER_ID = "tr_1"
 
 const BODY = [
   "Please pay:",
-  "IBAN: IE04 MODR 9903 5512 8261 62",
-  "Account name: Figma Ireland Ltd",
-  "Address: 2 Grand Canal Square",
-  "City: Dublin",
-  "Postal code: D02 A342",
-  "Country: IRL",
+  "IBAN: DE89 3704 0044 0532 0130 00",
+  "Account name: Nordwind GmbH",
+  "Address: Hafenstrasse 12",
+  "City: Hamburg",
+  "Postal code: 20457",
+  "Country: DEU",
 ].join("\n")
 
 const CONFIG: PayoutConfig = {
@@ -58,7 +58,7 @@ function transfer(over: Partial<Transfer> = {}): Transfer {
     state: "awaiting_funds",
     source_deposit_instructions: {
       payment_rail: "ethereum",
-      amount: "287.85",
+      amount: "312.40",
       currency: "usdc",
       to_address: "0xbridge",
     },
@@ -104,9 +104,9 @@ function fakeBridge(
 }
 
 const request = (over: Partial<Parameters<typeof preparePayout>[0]> = {}) => ({
-  intentId: "intent-figma",
+  intentId: "intent-nordwind",
   details: details(),
-  amount: "287.85",
+  amount: "312.40",
   currency: "EUR",
   reference: "INV-42",
   config: CONFIG,
@@ -117,14 +117,14 @@ const request = (over: Partial<Parameters<typeof preparePayout>[0]> = {}) => ({
 describe("reading payout details out of a body", () => {
   it("takes a labelled IBAN, name and address", () => {
     expect(payoutInBody(BODY)).toMatchObject({
-      iban: { value: IBAN, countryAlpha3: "IRL" },
-      accountName: "Figma Ireland Ltd",
-      address: { streetLine1: "2 Grand Canal Square", city: "Dublin", country: "IRL" },
+      iban: { value: IBAN, countryAlpha3: "DEU" },
+      accountName: "Nordwind GmbH",
+      address: { streetLine1: "Hafenstrasse 12", city: "Hamburg", country: "DEU" },
     })
   })
 
   it("rejects an IBAN that fails its own check digits", () => {
-    expect(parseIban("IE05MODR99035512826162")).toBeNull()
+    expect(parseIban("DE88370400440532013000")).toBeNull()
     expect(parseIban("not an iban")).toBeNull()
   })
 
@@ -134,7 +134,7 @@ describe("reading payout details out of a body", () => {
 
   // Only the IBAN has to be printed. The rest is what an AP department already keeps on file.
   it("still reads an invoice that prints only the account number", () => {
-    const hints = payoutInBody("Please pay IBAN: IE04 MODR 9903 5512 8261 62")
+    const hints = payoutInBody("Please pay IBAN: DE89 3704 0044 0532 0130 00")
     expect(hints?.iban?.value).toBe(IBAN)
     expect(hints?.accountName).toBeUndefined()
     expect(completePayout(hints!)).toBeNull()
@@ -151,26 +151,26 @@ describe("reading payout details out of a body", () => {
   })
 
   it("completes from the payer's supplier record without ever taking an IBAN from it", () => {
-    const hints = payoutInBody("IBAN: IE04 MODR 9903 5512 8261 62")!
+    const hints = payoutInBody("IBAN: DE89 3704 0044 0532 0130 00")!
     const complete = completePayout(hints, {
-      accountName: "Figma Ireland Ltd",
-      address: { streetLine1: "2 Grand Canal Square", city: "Dublin", postalCode: "D02 A342" },
+      accountName: "Nordwind GmbH",
+      address: { streetLine1: "Hafenstrasse 12", city: "Hamburg", postalCode: "20457" },
     })
     expect(complete).toMatchObject({
       iban: { value: IBAN },
-      accountName: "Figma Ireland Ltd",
+      accountName: "Nordwind GmbH",
       // Falls back to the IBAN's own country rather than being guessed.
-      address: { country: "IRL" },
+      address: { country: "DEU" },
     })
   })
 
   // An account number in a quoted footer is not an instruction; only a labelled line is.
   it("ignores a bare number with no label", () => {
-    expect(payoutInBody(`Regards\n${IBAN}\nAccount name: Figma`)).toBeNull()
+    expect(payoutInBody(`Regards\n${IBAN}\nAccount name: Nordwind`)).toBeNull()
   })
 
   it("accepts a country written as alpha-2", () => {
-    expect(payoutInBody(BODY.replace("Country: IRL", "Country: IE"))?.address?.country).toBe("IRL")
+    expect(payoutInBody(BODY.replace("Country: DEU", "Country: DE"))?.address?.country).toBe("DEU")
   })
 })
 
@@ -183,7 +183,7 @@ describe("preparing a payout", () => {
       transferId: TRANSFER_ID,
       chain: "ethereum",
       currency: "usdc",
-      amount: "287.85",
+      amount: "312.40",
       toAddress: "0xbridge",
       payout: { externalAccountId: ACCOUNT_ID, account: IBAN, matchLevel: "match" },
     })
@@ -191,14 +191,14 @@ describe("preparing a payout", () => {
       account_type: "iban",
       currency: "eur",
       account_owner_type: "business",
-      business_name: "Figma Ireland Ltd",
-      iban: { account_number: IBAN, country: "IRL" },
-      address: { street_line_1: "2 Grand Canal Square", postal_code: "D02 A342", country: "IRL" },
+      business_name: "Nordwind GmbH",
+      iban: { account_number: IBAN, country: "DEU" },
+      address: { street_line_1: "Hafenstrasse 12", postal_code: "20457", country: "DEU" },
     })
     expect(bridge.calls.transfers[0]!.body).toMatchObject({
       on_behalf_of: "cust_us",
-      amount: "287.85",
-      client_reference_id: payoutCommitment("intent-figma", { iban: IBAN }),
+      amount: "312.40",
+      client_reference_id: payoutCommitment("intent-nordwind", { iban: IBAN }),
       destination: { payment_rail: "sepa", currency: "eur", external_account_id: ACCOUNT_ID },
     })
   })
@@ -241,7 +241,7 @@ describe("preparing a payout", () => {
       account: { account_number: "12345678", sort_code: "200000" },
     })
     expect(bridge.calls.transfers[0]!.body).toMatchObject({
-      client_reference_id: payoutCommitment("intent-figma", { ukAccount }),
+      client_reference_id: payoutCommitment("intent-nordwind", { ukAccount }),
       destination: { payment_rail: "faster_payments", currency: "gbp" },
     })
   })
@@ -253,7 +253,7 @@ describe("preparing a payout", () => {
       request({
         bridge: bridge.api,
         currency: "GBP",
-        reference: "INV-20021",
+        reference: "INV-2026-0527",
         details: {
           ...details(),
           iban: undefined,
@@ -303,7 +303,7 @@ describe("preparing a payout", () => {
     ],
     [
       "a transfer with no deposit address",
-      transfer({ source_deposit_instructions: { amount: "287.85", currency: "usdc" } }),
+      transfer({ source_deposit_instructions: { amount: "312.40", currency: "usdc" } }),
     ],
   ])("refuses %s", async (_why, confirmed) => {
     const bridge = fakeBridge({ confirmed })

@@ -61,7 +61,7 @@ What it costs, and it is worth naming: the account's passkey signature over `arg
 
 | body | bytes | swept only | with base64 leaves |
 | --- | --- | --- | --- |
-| Telcom | 43,520 | 11 slots | **5** — 3 base64, 1 sweep, 1 final |
+| Harbour Freight | 43,520 | 11 slots | **5** — 3 base64, 1 sweep, 1 final |
 | German | 80,589 | 20 slots | **8** — 6 base64, 1 sweep, 1 final |
 | Xero | 208,486 | 51 slots | **18** |
 

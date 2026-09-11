@@ -67,7 +67,7 @@ describe("the reference verifier's verdict is the gate", () => {
     const raw = messageBytes(vector("invoice-nine-figures"))
     const tampered = Buffer.from(raw)
     // One digit inside the total. The body hash is the only referee, so this cannot get through.
-    const at = tampered.indexOf(Buffer.from("760.80", "latin1"))
+    const at = tampered.indexOf(Buffer.from("744.00", "latin1"))
     expect(at).toBeGreaterThan(0)
     tampered[at] = "9".charCodeAt(0)
 
@@ -106,9 +106,9 @@ describe("the reference verifier's verdict is the gate", () => {
     ]
     const body = "Total due: 10.00 GBP\r\n"
     const signed = sign(priv, fields, body, {
-      // The signer owns telcom.example; the From says buyer.example. Neither is a suffix of the
+      // The signer owns harbourfreight.example; the From says buyer.example. Neither is a suffix of the
       // other, so no organizational relationship can be claimed.
-      domain: "telcom.example",
+      domain: "harbourfreight.example",
       selector: "unaligned",
       h: ["from", "to", "subject", "date"],
       headerCanon: "relaxed",
@@ -116,7 +116,7 @@ describe("the reference verifier's verdict is the gate", () => {
     })
     const raw = assemble([{ name: "DKIM-Signature", value: signed.field }, ...fields], body)
 
-    dns = withCorpusDns([{ domain: "telcom.example", selector: "unaligned", spki }])
+    dns = withCorpusDns([{ domain: "harbourfreight.example", selector: "unaligned", spki }])
     const err = await refusal(raw, dns.resolveKey)
     expect(err.status).toBe(422)
     expect(err.options.details?.reason).toBe("signing domain is not aligned with the From domain")

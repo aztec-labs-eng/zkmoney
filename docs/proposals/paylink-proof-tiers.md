@@ -67,7 +67,7 @@ Six fields become seven. `oidc_key_registry` stays a note field rather than movi
 
 ### The payee binding, and why `ROLE_IDENTITY` is not zkJWT
 
-The gap this tier originally shipped with: the note committed to a full mailbox (`emailhash`, poseidon2 over 64 packed bytes) and the invoice proof to a From **domain** (`payee_domain_hash`), with no circuit relating the two, so the payer chose who could claim. An escrow funded from a genuine Figma invoice could be addressed to an attacker's mailbox and the chain would not object.
+The gap this tier originally shipped with: the note committed to a full mailbox (`emailhash`, poseidon2 over 64 packed bytes) and the invoice proof to a From **domain** (`payee_domain_hash`), with no circuit relating the two, so the payer chose who could claim. An escrow funded from a genuine supplier invoice could be addressed to an attacker's mailbox and the chain would not object.
 
 It closes by making both sides speak domain rather than by relating a mailbox to one. `TIER_INVOICE` sets `hash` to the **payee-domain field the payment commitment already carries** - `H("eip/payee", domain)` - and `ROLE_IDENTITY` admits a DKIM reply circuit whose `payee_domain_hash` public input the escrow compares against it. `get_note_and_unpack_data` already does that comparison against the caller-supplied commitment hash, so no new machinery: the claimer passes the domain field where a zkJWT claimer passes `pre_email_hash`.
 

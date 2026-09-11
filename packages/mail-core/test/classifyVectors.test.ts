@@ -41,7 +41,7 @@ const CORPUS: readonly (readonly [string, string])[] = [
   // pair_sum: the total is the subtotal plus the tax, and nothing else is.
   [
     "pair_sum_carries_the_total",
-    "Subtotal \xa3634.00\nTotal Tax \xa3126.80\nTotal due \xa3760.80\n",
+    "Subtotal \xa3620.00\nTotal Tax \xa3124.00\nTotal due \xa3744.00\n",
   ],
   // label: the nearest end wins and a tie on it goes to the longest, so the VAT row reads as
   // "total tax" rather than as the "total" or the "tax" inside it.

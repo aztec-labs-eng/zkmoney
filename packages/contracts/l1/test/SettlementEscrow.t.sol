@@ -9,7 +9,7 @@ import {SettlementEscrowFactory} from "../src/SettlementEscrowFactory.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockUniversalRouter} from "./mocks/MockUniversalRouter.sol";
 
-/// @notice The invoice under test throughout: figma.com, USD 287.85, settled in USDC.
+/// @notice The invoice under test throughout: nordwind.example, USD 312.40, settled in USDC.
 contract SettlementEscrowTest is Test {
   MockERC20 internal dai;
   MockERC20 internal usdc;
@@ -20,9 +20,9 @@ contract SettlementEscrowTest is Test {
   address internal payer;
   address internal keeper;
 
-  uint256 internal constant EXACT_OUTPUT = 287_850_000;
-  uint256 internal constant QUOTED_INPUT = 287.85e18;
-  uint256 internal constant MAX_INPUT = 290.7285e18;
+  uint256 internal constant EXACT_OUTPUT = 312_400_000;
+  uint256 internal constant QUOTED_INPUT = 312.40e18;
+  uint256 internal constant MAX_INPUT = 315.524e18;
   uint256 internal constant TIP = 1e18;
   uint64 internal constant DEADLINE = 1_800_000_000;
   bytes32 internal constant COMMITMENT = 0x06514bd597e232d739a7790fbd2aaa56a7b981c413074e6fd0a4f5264cf169e6;
@@ -79,7 +79,7 @@ contract SettlementEscrowTest is Test {
     factory.settle(_terms());
 
     assertEq(usdc.balanceOf(payee), EXACT_OUTPUT, "output is fixed");
-    assertEq(dai.balanceOf(payer), MAX_INPUT - 289.289_25e18, "the price moved on the input side");
+    assertEq(dai.balanceOf(payer), MAX_INPUT - 313.962e18, "the price moved on the input side");
   }
 
   function test_overfundingIsReturnedToThePayer() public {

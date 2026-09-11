@@ -150,9 +150,9 @@ describe("a real request prints nothing about the message", () => {
     const fragments = [
       header(msg.headers, "From")!,
       header(msg.headers, "Subject")!,
-      "billing@telcom.example",
+      "billing@harbourfreight.example",
       "TC-2026-04417",
-      "760.80",
+      "744.00",
       raw.toString("base64").slice(0, 48),
     ]
     for (let i = 0; i + 40 < msg.body.length; i += Math.ceil(msg.body.length / 12)) {

@@ -18,8 +18,8 @@ export async function truncateAll(pool: pg.Pool): Promise<void> {
 /** The repaired-gateway case: the body hash only verified after the footer was undone. */
 export const REPAIRED_PASS: DkimVerdict = {
   status: "pass",
-  signingDomain: "elevate.uk",
-  selector: "trustifi1",
+  signingDomain: "harbourfreight.example",
+  selector: "mail1",
   aligned: true,
   repair: { attempted: true, applied: "gateway-html-footer" },
 }
@@ -37,13 +37,13 @@ export function scanned(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
     gmailMessageId: "msg-1",
     gmailThreadId: "thread-1",
     receivedAt: new Date("2026-09-01T09:00:00.000Z"),
-    subject: "You have a new invoice (#SINTN0080527)",
-    fromAddress: "billing@elevate.uk",
+    subject: "Your invoice is ready (#INV-2026-0527)",
+    fromAddress: "billing@harbourfreight.example",
     dkim: REPAIRED_PASS,
     extraction: {
-      payeeDomain: "elevate.uk",
-      amount: { value: "760.80", currency: "GBP", margin: 4.2, candidates: 7 },
-      reference: "SINTN0080527",
+      payeeDomain: "harbourfreight.example",
+      amount: { value: "744.00", currency: "GBP", margin: 4.2, candidates: 7 },
+      reference: "INV-2026-0527",
       dueDate: "2026-10-01",
       payout: null,
     },

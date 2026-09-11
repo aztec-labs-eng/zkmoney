@@ -16,11 +16,11 @@ The proof is what makes the button trustworthy. Without it the amount on screen 
 
 ## What the evidence says
 
-Three real invoices from the target mailbox drove most of the design, and two of the findings were not guessable.
+Three real invoices drove most of the design, and two of the findings were not guessable.
 
-**Every one arrived with a broken body hash.** `dkim=neutral (body hash did not verify)`, because Trustifi, the inbound security gateway, appends 310 bytes to the HTML part. The injected bytes are byte-identical across all three messages. The header signature still verifies; only `bh=` fails. So the body is recoverable and the sender binding was never lost.
+**Every one arrived with a broken body hash.** `dkim=neutral (body hash did not verify)`, because the inbound security gateway appends 310 bytes to the HTML part. The injected bytes are byte-identical across all three messages. The header signature still verifies; only `bh=` fails. So the body is recoverable and the sender binding was never lost.
 
-**The only real payable had nothing useful in its headers.** Subject: "You have a new invoice". No amount, no reference. Both live in the HTML body, among nine currency figures, and the payable total is distinguished only by a table cell adjacent to one reading "Total due". Two of the three messages carried the invoice reference in the subject; the one that mattered did not.
+**The only real payable had nothing useful in its headers.** The subject carried no amount and no reference. Both live in the HTML body, among nine currency figures, and the payable total is distinguished only by a table cell adjacent to one reading "Total due". Two of the three messages carried the invoice reference in the subject; the one that mattered did not.
 
 **None carried structured markup.** No schema.org JSON-LD, no microdata, table-based HTML throughout. PDF attachments are dompdf output with FlateDecode content streams, so the attachment path is closed.
 
@@ -84,7 +84,7 @@ Binding is to the domain rather than the mailbox, because whoever sent an invoic
 
 ## Settlement
 
-Swap-on-withdraw exists but is exact-input, which fixes the currency and not the amount, and an invoice settled at 747 against a 760.80 bill is an unpaid invoice with a balance. Settlement is therefore an **exact-output swap as its own SIPA intent**: the SIPA is funded with the payer's token, the sweep buys exactly the invoiced amount for the payee, and the unspent input refunds to the sender. Ours to write, with oxide untouched.
+Swap-on-withdraw exists but is exact-input, which fixes the currency and not the amount, and an invoice settled at 731 against a 744.00 bill is an unpaid invoice with a balance. Settlement is therefore an **exact-output swap as its own SIPA intent**: the SIPA is funded with the payer's token, the sweep buys exactly the invoiced amount for the payee, and the unspent input refunds to the sender. Ours to write, with oxide untouched.
 
 The blessing gate is the thing to design around. `SIPABase._route` ends in `depositPool.relayedDeposit`, gated by `Resolver.isSIPA`, whose blessed set is two immutable addresses fixed in the resolver's constructor - so an intent inheriting `SIPABase` needs an oxide source change and a governance call. `OxidePortal.deposit` is permissionless, so a clone of ours doing its own L2 leg avoids the gate entirely, at the cost of supplying our own sweeper. Three separate fee deductions also sit between swap output and L2 credit, which is why "exact" is unreachable through the base regardless.
 

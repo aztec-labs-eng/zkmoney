@@ -1,6 +1,6 @@
 /**
- * The payee's claim link, against the invoice this lane exists to pay: figma.com, DKIM pass with
- * `d=` aligned to the From domain, USD 287.85 parsed and NOT proven.
+ * The payee's claim link, against the invoice this lane exists to pay: nordwind.example, DKIM pass with
+ * `d=` aligned to the From domain, USD 312.40 parsed and NOT proven.
  *
  * The property under test throughout: only an address at the verified payee domain can be locked
  * to, and the description a payee is shown cannot disagree with the escrow they are handed.
@@ -29,7 +29,7 @@ import {
 
 const ALIGNED_PASS: DkimVerdict = {
   status: "pass",
-  signingDomain: "figma.com",
+  signingDomain: "nordwind.example",
   selector: "s1",
   aligned: true,
   repair: { attempted: true, applied: null },
@@ -43,18 +43,18 @@ const WALLET_ORIGIN = "https://paylink.zk.money"
 const FROM = 1_754_649_840
 const UNTIL = 1_757_241_840
 
-function figma(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
+function nordwind(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
   return {
-    gmailMessageId: "msg-figma-2025-08-08",
-    gmailThreadId: "thread-figma",
-    receivedAt: new Date("2025-08-08T10:04:00.000Z"),
-    subject: "Receipt for subscription payment Aug 08, 2025",
-    fromAddress: "Figma <billing@figma.com>",
+    gmailMessageId: "msg-nordwind-0142",
+    gmailThreadId: "thread-nordwind",
+    receivedAt: new Date("2026-02-14T10:04:00.000Z"),
+    subject: "Invoice NW-2026-0142",
+    fromAddress: "Nordwind <billing@nordwind.example>",
     dkim: ALIGNED_PASS,
     extraction: {
-      payeeDomain: "figma.com",
-      amount: { value: "287.85", currency: "USD", margin: 3.1, candidates: 5 },
-      reference: "2025-08-08",
+      payeeDomain: "nordwind.example",
+      amount: { value: "312.40", currency: "USD", margin: 3.1, candidates: 5 },
+      reference: "NW-2026-0142",
       dueDate: null,
       payout: null,
     },
@@ -62,20 +62,20 @@ function figma(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
   }
 }
 
-const PARSED = parsedAmount(figma().extraction.amount!)
+const PARSED = parsedAmount(nordwind().extraction.amount!)
 const SALT = "0x0000000000000000000000000000000000000000000000000000000000000007" as const
-const COMMITMENT = buildCommitment(requireAlignedInvoice(figma()), PARSED, SALT)
+const COMMITMENT = buildCommitment(requireAlignedInvoice(nordwind()), PARSED, SALT)
 
 function linkInput(over: Partial<ClaimLinkInput> = {}): ClaimLinkInput {
   return {
-    intentId: "intent-figma",
-    invoice: requireAlignedInvoice(figma()),
+    intentId: "intent-nordwind",
+    invoice: requireAlignedInvoice(nordwind()),
     commitment: COMMITMENT,
     escrowAddress: "0xescrow",
     partialAddress: "0xpartial",
     secret: "0x0000000000000000000000000000000000000000000000000000000000000009",
     token: USDC,
-    amount: "287850000",
+    amount: "312400000",
     claimableFrom: FROM,
     claimableUntil: UNTIL,
     paylinkUrl: PAYLINK_URL,
@@ -94,7 +94,7 @@ describe("who the escrow locks to", () => {
   it("takes the address from the verified From header", () => {
     const link = buildClaimLink(linkInput())
 
-    expect(link.replyTo).toBe("billing@figma.com")
+    expect(link.replyTo).toBe("billing@nordwind.example")
     expect(link.payeeLock).toBe(COMMITMENT.payee)
     expect(link.commitment).toBe(COMMITMENT.commitment)
   })
@@ -103,12 +103,12 @@ describe("who the escrow locks to", () => {
   // before it is paid, and the DKIM key belongs to the domain either way.
   it("locks to the payee domain the commitment already hashed", () => {
     const link = buildClaimLink(linkInput())
-    expect(link.payeeLock).toBe(toFieldHex(payeeField("figma.com")))
-    expect(link.payeeDomain).toBe("figma.com")
+    expect(link.payeeLock).toBe(toFieldHex(payeeField("nordwind.example")))
+    expect(link.payeeDomain).toBe("nordwind.example")
   })
 
   it("refuses a From address outside the verified payee domain", () => {
-    const spoofed = figma({ fromAddress: "billing@figma.com.evil.example" })
+    const spoofed = nordwind({ fromAddress: "billing@nordwind.example.evil.example" })
     expect(() => buildClaimLink(linkInput({ invoice: requireAlignedInvoice(spoofed) }))).toThrow(
       TypeError,
     )
@@ -116,7 +116,9 @@ describe("who the escrow locks to", () => {
 
   it("refuses an invoice with no usable From address", () => {
     expect(() =>
-      buildClaimLink(linkInput({ invoice: requireAlignedInvoice(figma({ fromAddress: null })) })),
+      buildClaimLink(
+        linkInput({ invoice: requireAlignedInvoice(nordwind({ fromAddress: null })) }),
+      ),
     ).toThrow(TypeError)
   })
 })
@@ -127,16 +129,16 @@ describe("the record cannot lie about itself", () => {
       ...COMMITMENT,
       preimage: {
         ...COMMITMENT.preimage,
-        amount: parsedAmount({ ...figma().extraction.amount!, value: "28.78" }),
+        amount: parsedAmount({ ...nordwind().extraction.amount!, value: "28.78" }),
       },
     }
     expect(() => buildClaimLink(linkInput({ commitment: edited }))).toThrow(/does not match/)
   })
 
   it("refuses a commitment naming a payee the invoice does not", () => {
-    const stripe = figma({
+    const stripe = nordwind({
       fromAddress: "billing@stripe.com",
-      extraction: { ...figma().extraction, payeeDomain: "stripe.com" },
+      extraction: { ...nordwind().extraction, payeeDomain: "stripe.com" },
     })
     const elsewhere = buildCommitment(requireAlignedInvoice(stripe), PARSED, SALT)
 
@@ -148,7 +150,7 @@ describe("the record cannot lie about itself", () => {
   })
 
   it("refuses an amount that is not whole base units", () => {
-    expect(() => buildClaimLink(linkInput({ amount: "287.85" }))).toThrow(TypeError)
+    expect(() => buildClaimLink(linkInput({ amount: "312.40" }))).toThrow(TypeError)
   })
 })
 
@@ -156,7 +158,7 @@ describe("the two links", () => {
   it("puts the capability in the fragment of the link the payee receives", () => {
     const link = buildClaimLink(linkInput())
 
-    expect(link.url).toBe(`${CLAIM_ORIGIN}/claim/intent-figma#${link.claimToken}`)
+    expect(link.url).toBe(`${CLAIM_ORIGIN}/claim/intent-nordwind#${link.claimToken}`)
     // Everything before the # is what a server, a proxy or a Referer would ever see.
     expect(link.url.split("#")[0]).not.toContain(link.claimToken)
   })
@@ -217,10 +219,10 @@ describe("what the page renders", () => {
   it("names the payee domain, the reference and the escrowed balance", () => {
     const view = claimView(record(), FROM + 60)
 
-    expect(view.payeeDomain).toBe("figma.com")
-    expect(view.replyTo).toBe("billing@figma.com")
-    expect(view.reference).toBe("2025-08-08")
-    expect(view.escrow).toMatchObject({ amount: "287850000", display: "287.85", symbol: "USDC" })
+    expect(view.payeeDomain).toBe("nordwind.example")
+    expect(view.replyTo).toBe("billing@nordwind.example")
+    expect(view.reference).toBe("NW-2026-0142")
+    expect(view.escrow).toMatchObject({ amount: "312400000", display: "312.4", symbol: "USDC" })
     expect(view.status).toBe("claimable")
     expect(view.walletUrl).toBe(PAYLINK_URL)
   })
@@ -229,12 +231,12 @@ describe("what the page renders", () => {
   // looking like one a proof binds.
   it("carries the evidence tier with the figure, never a bare amount", () => {
     const view = claimView(record(), FROM + 60)
-    expect(view.amount).toEqual({ evidence: "parsed", value: "287.85", currency: "USD" })
+    expect(view.amount).toEqual({ evidence: "parsed", value: "312.40", currency: "USD" })
     expect(Object.keys(view)).not.toContain("value")
 
     const proven = buildCommitment(
-      requireAlignedInvoice(figma()),
-      provenAmount({ value: "287.85", currency: "USD", proofReference: "proof-1" }),
+      requireAlignedInvoice(nordwind()),
+      provenAmount({ value: "312.40", currency: "USD", proofReference: "proof-1" }),
       SALT,
     )
     const provenView = claimView(record({ commitment: proven }), FROM + 60)
@@ -265,7 +267,9 @@ describe("what the page renders", () => {
   it("serves nothing when the link and the commitment name different invoices", () => {
     const good = record()
     const other = buildCommitment(
-      requireAlignedInvoice(figma({ extraction: { ...figma().extraction, reference: "other" } })),
+      requireAlignedInvoice(
+        nordwind({ extraction: { ...nordwind().extraction, reference: "other" } }),
+      ),
       PARSED,
       SALT,
     )

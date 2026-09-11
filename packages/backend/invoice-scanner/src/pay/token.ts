@@ -35,7 +35,7 @@ export function assertDecimals(decimals: number, label: string): number {
   return decimals
 }
 
-/** "287.85" at 6 decimals is "287850000". More places than the token holds is an error, not a round. */
+/** "312.40" at 6 decimals is "312400000". More places than the token holds is an error, not a round. */
 export function toBaseUnits(value: string, decimals: number): string {
   assertExactDecimal(value, "amount")
   assertDecimals(decimals, "token")

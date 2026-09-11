@@ -21,12 +21,12 @@ const DER = publicKey.export({ type: "spki", format: "der" }).toString("base64")
 
 const CLAIMER = "0x2f1a5c0e"
 const LINK = {
-  intentId: "intent-figma",
-  payeeDomain: "figma.com",
-  payeeLock: "0x1183267c783aa937152c5212c4df8d32e7361e816abbedf23e494cac42f8ec04",
-  replyTo: "billing@figma.com",
+  intentId: "intent-nordwind",
+  payeeDomain: "nordwind.example",
+  payeeLock: "0x29269dc3b68bd3509a4990c461065818195fd93d021980de0efee07afb30d8b0",
+  replyTo: "billing@nordwind.example",
   claimableUntil: 1_800_000_000,
-  url: "https://invoices.zk.money/claim/intent-figma#tok",
+  url: "https://invoices.zk.money/claim/intent-nordwind#tok",
 } as unknown as ClaimLink
 
 /** Serves the generated key for any selector, so a test never reaches real DNS. */
@@ -47,9 +47,9 @@ function reply(
     extraTags: string
   }> = {},
 ) {
-  const from = over.from ?? "billing@figma.com"
-  const subject = over.subject ?? `Re: You have a new invoice ${claimSubject(CHALLENGE)}`
-  const d = over.d ?? "figma.com"
+  const from = over.from ?? "billing@nordwind.example"
+  const subject = over.subject ?? `Re: Your invoice is ready ${claimSubject(CHALLENGE)}`
+  const d = over.d ?? "nordwind.example"
   const h = over.h ?? ["from", "to", "subject"]
   const body = over.body ?? "Thanks.\r\n"
 
@@ -75,7 +75,7 @@ function reply(
   return new TextEncoder().encode(`${headers}\r\n\r\n${body}`)
 }
 
-const CHALLENGE = claimChallenge("intent-figma", CLAIMER)
+const CHALLENGE = claimChallenge("intent-nordwind", CLAIMER)
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -105,10 +105,10 @@ describe("verifying the reply", () => {
     const auth = await verifyClaimReply({ raw: reply(), link: LINK, claimer: CLAIMER })
 
     expect(auth).toEqual({
-      intentId: "intent-figma",
+      intentId: "intent-nordwind",
       claimer: CLAIMER,
       payeeLock: LINK.payeeLock,
-      signingDomain: "figma.com",
+      signingDomain: "nordwind.example",
       selector: "sel",
       challenge: CHALLENGE,
       payout: null,
@@ -158,17 +158,19 @@ describe("verifying the reply", () => {
 
   it("refuses an unsigned reply", async () => {
     stubDns()
-    const raw = new TextEncoder().encode("From: billing@figma.com\r\nSubject: hi\r\n\r\nbody\r\n")
+    const raw = new TextEncoder().encode(
+      "From: billing@nordwind.example\r\nSubject: hi\r\n\r\nbody\r\n",
+    )
     expect(await verifyClaimReply({ raw, link: LINK, claimer: CLAIMER })).toBe("no dkim signature")
   })
 })
 
 describe("the reply the payer sends", () => {
   it("goes to the invoice's own From address, in its own thread", () => {
-    const draft = buildReplyDraft(LINK, "You have a new invoice")
+    const draft = buildReplyDraft(LINK, "Your invoice is ready")
 
-    expect(draft.to).toBe("billing@figma.com")
-    expect(draft.subject).toBe("Re: You have a new invoice")
+    expect(draft.to).toBe("billing@nordwind.example")
+    expect(draft.subject).toBe("Re: Your invoice is ready")
     expect(draft.body).toContain(LINK.url)
   })
 
@@ -180,12 +182,12 @@ describe("the reply the payer sends", () => {
 const PAYOUT_BODY = [
   "Thanks. Please pay our bank:",
   "",
-  "IBAN: IE04 MODR 9903 5512 8261 62",
-  "Account name: Figma Ireland Ltd",
-  "Address: 2 Grand Canal Square",
-  "City: Dublin",
-  "Postal code: D02 A342",
-  "Country: IRL",
+  "IBAN: DE89 3704 0044 0532 0130 00",
+  "Account name: Nordwind GmbH",
+  "Address: Hafenstrasse 12",
+  "City: Hamburg",
+  "Postal code: 20457",
+  "Country: DEU",
   "",
 ].join("\r\n")
 
@@ -222,13 +224,13 @@ describe("payout details in the reply", () => {
 
     expect(auth).toMatchObject({
       payout: {
-        iban: { value: "IE04MODR99035512826162", country: "IE", countryAlpha3: "IRL" },
-        accountName: "Figma Ireland Ltd",
+        iban: { value: "DE89370400440532013000", country: "DE", countryAlpha3: "DEU" },
+        accountName: "Nordwind GmbH",
         address: {
-          streetLine1: "2 Grand Canal Square",
-          city: "Dublin",
-          postalCode: "D02 A342",
-          country: "IRL",
+          streetLine1: "Hafenstrasse 12",
+          city: "Hamburg",
+          postalCode: "20457",
+          country: "DEU",
         },
       },
     })
@@ -241,7 +243,7 @@ describe("payout details in the reply", () => {
     const tampered = new TextEncoder().encode(
       new TextDecoder()
         .decode(raw)
-        .replace("IE04 MODR 9903 5512 8261 62", "GB29 NWBK 6016 1331 9268 19"),
+        .replace("DE89 3704 0044 0532 0130 00", "GB29 NWBK 6016 1331 9268 19"),
     )
     expect(await verifyClaimReply({ raw: tampered, link: LINK, claimer: CLAIMER })).toBe(
       "dkim did not verify",

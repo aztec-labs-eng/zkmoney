@@ -76,7 +76,7 @@ beforeAll(async () => {
 
 async function signedMessage(): Promise<Uint8Array> {
   const headers = [
-    "From: Telcom Billing <billing@telcom.example>",
+    "From: Harbour Freight Billing <billing@harbourfreight.example>",
     "To: accounts@buyer.example",
     "Subject: Invoice INV-2026-0042",
     "Date: Tue, 07 Apr 2026 09:14:22 +0000",
@@ -86,7 +86,7 @@ async function signedMessage(): Promise<Uint8Array> {
     await webCrypto.sha256(binaryToBytes(canonicalizeBody(BODY, "relaxed"))),
   )
   const unsigned =
-    "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=telcom.example;" +
+    "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=harbourfreight.example;" +
     ` s=s2026; t=1775553262; h=${names.join(":")}; bh=${bodyHash}; b=`
 
   let block = ""

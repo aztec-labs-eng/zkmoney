@@ -1,7 +1,7 @@
 /**
  * The page leaf, proved for real over a real invoice.
  *
- * Telcom's invoice is in the local corpus, gitignored and never copied anywhere tracked; a checkout
+ * Harbour Freight's invoice is in the local corpus, gitignored and never copied anywhere tracked; a checkout
  * without it skips. Every leaf of both pages is first executed, so a mirror that disagrees with the
  * circuit is named field by field in seconds, and only then proved: the first leaf of page 1, then
  * the rest of page 1, then page 2. The seams are checked as `join_attachment` checks them, and the
@@ -37,12 +37,12 @@ import { createPagePort, type PagePort, type ProvedPageLeaf, readPageArtifact } 
 
 const MINUTES = 60_000
 
-const TELCOM = fileURLToPath(
-  new URL("../corpus/invoices/c6e23ad5-Telcom_Invoice_SINTN0080527.pdf", import.meta.url),
+const HARBOUR_FREIGHT = fileURLToPath(
+  new URL("../corpus/invoices/supplier-invoice.pdf", import.meta.url),
 )
 
 const artifact = process.env.PROVE ? readPageArtifact() : null
-const ready = artifact !== null && existsSync(TELCOM)
+const ready = artifact !== null && existsSync(HARBOUR_FREIGHT)
 
 interface PlannedPage {
   index: number
@@ -78,13 +78,13 @@ function expectChain(claims: PageLeafClaim[]): void {
   expect(claims[claims.length - 1]!.last).toBe(true)
 }
 
-describe.skipIf(!ready)("page leaves over Telcom's invoice", () => {
+describe.skipIf(!ready)("page leaves over Harbour Freight's invoice", () => {
   let pages: PlannedPage[] = []
   let port: PagePort
   const proved = new Map<string, ProvedPageLeaf>()
 
   beforeAll(async () => {
-    const document = parsePdfObjects(new Uint8Array(readFileSync(TELCOM)))
+    const document = parsePdfObjects(new Uint8Array(readFileSync(HARBOUR_FREIGHT)))
     await expandObjectStreams(document)
     pages = await planPages(document, pdfPages(document))
     port = await createPagePort(artifact!, (m) => console.log(m))

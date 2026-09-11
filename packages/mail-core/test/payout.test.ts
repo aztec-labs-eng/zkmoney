@@ -64,27 +64,27 @@ describe("both destinations on one invoice", () => {
 describe("a remittance block with no colons in it", () => {
   const table =
     "Payment details\n" +
-    "Account name Telcom Ltd\n" +
-    "Sort code 20-15-55\n" +
-    "Account number 60125718\n" +
+    "Account name Harbour Freight Ltd\n" +
+    "Sort code 20-00-00\n" +
+    "Account number 12345678\n" +
     "IBAN GB33BUKB20201555555555\n"
 
   it("reads the destination out of the table", () => {
     const hints = payoutInBody(table)
-    expect(hints?.ukAccount).toEqual({ accountNumber: "60125718", sortCode: "20-15-55" })
+    expect(hints?.ukAccount).toEqual({ accountNumber: "12345678", sortCode: "20-00-00" })
     expect(hints?.iban?.value).toBe("GB33BUKB20201555555555")
-    expect(hints?.accountName).toBe("Telcom Ltd")
+    expect(hints?.accountName).toBe("Harbour Freight Ltd")
   })
 
   it("reads a label the table qualifies", () => {
     const body = table.replace("Account number", "Bank account number")
-    expect(payoutInBody(body)?.ukAccount?.accountNumber).toBe("60125718")
+    expect(payoutInBody(body)?.ukAccount?.accountNumber).toBe("12345678")
   })
 
   // Space alone introduces a value only at the head of a line. Prose still has to punctuate, or
   // every sentence mentioning an account number names one.
   it("does not take a number out of a sentence", () => {
-    const body = "Sort code 20-15-55\nPlease quote account number 60125718 in the reference\n"
+    const body = "Sort code 20-00-00\nPlease quote account number 12345678 in the reference\n"
     expect(payoutInBody(body)).toBeNull()
   })
 

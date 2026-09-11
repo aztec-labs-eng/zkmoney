@@ -121,7 +121,7 @@ describe("the gate", () => {
 })
 
 describe("POST /invoices", () => {
-  const RAW = Buffer.from("Subject: Invoice 42\r\n\r\nTotal 760.80 GBP\r\n").toString("base64")
+  const RAW = Buffer.from("Subject: Invoice 42\r\n\r\nTotal 744.00 GBP\r\n").toString("base64")
   const post = (base: string, body: unknown, header?: string) =>
     fetch(`${base}/tenants/${TENANT}/invoices`, {
       method: "POST",
@@ -151,7 +151,7 @@ describe("POST /invoices", () => {
 
       const row = await store.invoice(TENANT, "m-1")
       expect(row?.gmailThreadId).toBe("t-1")
-      expect(row?.parsed?.value).toBe("760.80")
+      expect(row?.parsed?.value).toBe("744.00")
       expect(row?.verification.status).toBe("pass")
     })
   })
@@ -237,7 +237,7 @@ describe("GET /digest", () => {
       const proven = body.invoices.find((i: any) => i.messageId === "msg-2")
 
       expect(unproven.amount).toEqual({
-        parsed: { value: "760.80", currency: "GBP", margin: 4.2, candidates: 7 },
+        parsed: { value: "744.00", currency: "GBP", margin: 4.2, candidates: 7 },
         proven: null,
       })
       expect(proven.amount.parsed.value).toBe("2133.88")
@@ -255,8 +255,8 @@ describe("GET /digest", () => {
       const row = body.invoices.find((i: any) => i.messageId === "msg-1")
       expect(row.verification).toEqual({
         status: "pass",
-        signingDomain: "elevate.uk",
-        selector: "trustifi1",
+        signingDomain: "harbourfreight.example",
+        selector: "mail1",
         aligned: true,
         repair: { attempted: true, applied: "gateway-html-footer" },
       })
@@ -270,7 +270,11 @@ describe("GET /digest", () => {
       const body = await (await get(base)).json()
       const known = body.invoices.find((i: any) => i.messageId === "msg-3")
       const fresh = body.invoices.find((i: any) => i.messageId === "msg-2")
-      expect(known.payee).toMatchObject({ domain: "elevate.uk", firstTime: false, timesPaid: 1 })
+      expect(known.payee).toMatchObject({
+        domain: "harbourfreight.example",
+        firstTime: false,
+        timesPaid: 1,
+      })
       expect(fresh.payee).toMatchObject({ domain: "github.com", firstTime: true, timesPaid: 0 })
     })
   })
@@ -321,7 +325,7 @@ describe("POST /invoices/:messageId/paid", () => {
     await withServer(appWith(), async (base) => {
       const body = await (await mark(base, "0xtx-1")).json()
       expect(body).toMatchObject({ state: "paid", changed: true })
-      expect(body.payee).toMatchObject({ domain: "elevate.uk", timesPaid: 1 })
+      expect(body.payee).toMatchObject({ domain: "harbourfreight.example", timesPaid: 1 })
       expect(body.invoice.payment).toMatchObject({ state: "paid", txReference: "0xtx-1" })
     })
   })
