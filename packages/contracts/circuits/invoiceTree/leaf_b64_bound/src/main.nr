@@ -12,9 +12,10 @@ use invoice_leaf_lib::base64::{B64LeafWitness, DecodedChain, prove_base64_bound}
 
 fn main(
     witness: B64LeafWitness,
+    back_span: u32,
     state_in: Field,
     carry_in: Carry,
     count_in: u32,
 ) -> pub (RangeClaim, DecodedChain) {
-    prove_base64_bound(witness, state_in, carry_in, count_in)
+    prove_base64_bound(witness, back_span, state_in, carry_in, count_in)
 }
