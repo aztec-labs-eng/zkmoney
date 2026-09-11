@@ -10,6 +10,11 @@
 //! Numbers are still tokenised, because they have to be skipped, but their value is read in one
 //! place: a kern inside a `TJ` array.
 //!
+//! The tokeniser itself is `tokens.nr`: a byte's class and the automaton's state index one row, and
+//! the row says where the byte goes and what it does there. What is left here is what the row does
+//! not decide - what a closing name, number or operator means, and what a drawn glyph does to the
+//! text.
+//!
 //! # Word separation without a pen
 //!
 //! A space goes before the first glyph drawn after the pen was moved: after a positioning operator
@@ -43,19 +48,19 @@
 //! function of the bytes before the cut. The cut itself is fixed - every leaf but the last owns
 //! exactly `W` bytes - so a prover chooses nothing by chunking.
 //!
-//! What a halo buys here is small and bounded: one byte behind, for `alone`'s test that `ID` and
-//! `EI` stand on their own, and two ahead, for the tokeniser's lookahead. The drawn text crosses
-//! the same cut as a stream of its own, with the classifier's halos over it; the leaf lays its text
+//! What a halo buys here is small and bounded: one byte behind, for the test that `ID` and `EI`
+//! stand on their own, and two ahead, for the tokeniser's lookahead. The drawn text crosses the
+//! same cut as a stream of its own, with the classifier's halos over it; the leaf lays its text
 //! into a body leaf's window and the bin publishes the body leaf's four edge commitments over it.
 
-use crate::font::{decode, find_font, FontTable, MAX_FONTS};
+use crate::font::{decode, find_font, FontTable, MAX_FONTS, NAME_MAX_LEN};
 use crate::scan::{
-    alone, DIGIT, H_NONE, H_QUOTE, H_TJ, hex_byte, literal_byte, M_ARR, M_DICT, M_HEX, M_IMG_EI,
-    M_IMG_ID, M_LIT, M_NAME, M_NUM, M_OP, M_OUT, M_SKIP_DICT, M_SKIP_OUT, name_of, NAME_BYTE,
-    NUM_BYTE, OP_BI, OP_BT, OP_BYTE, OP_DQUOTE, OP_MAX_LEN, OP_OVERLONG, OP_QUOTE, OP_START,
-    OP_TD_LOWER, OP_TD_UPPER, OP_TF, OP_TJ_LOWER, OP_TJ_UPPER, OP_TM, OP_TSTAR, op_cap, PageText,
-    PageWitness, splits_a_figure, StringToken, T_ARR, T_NONE, T_OTHER, T_STR, take_code,
+    ESCAPE, H_NONE, H_QUOTE, H_TJ, HEX_VAL, M_DICT, M_LIT, M_OUT, M_SKIP_OUT, name_of, OP_BI,
+    OP_BT, OP_DQUOTE, OP_MAX_LEN, OP_OVERLONG, OP_QUOTE, OP_TD_LOWER, OP_TD_UPPER, OP_TF,
+    OP_TJ_LOWER, OP_TJ_UPPER, OP_TM, OP_TSTAR, PageText, PageWitness, SPACE, splits_a_figure,
+    T_ARR, T_NONE, T_OTHER, T_STR, take_code,
 };
+use crate::tokens;
 use crate::{CONTENT_MAX_LEN, MAX_CODES, MAX_RUNS, TEXT_MAX_LEN};
 
 /// A kern whose integer part is below minus this, in thousandths of an em, is a word gap. The
@@ -63,10 +68,10 @@ use crate::{CONTENT_MAX_LEN, MAX_CODES, MAX_RUNS, TEXT_MAX_LEN};
 /// -250 to -333 and letter spacing at 0 to -100; every threshold from 100 to 300 reads it the same.
 pub global KERN_SPACE: u32 = 200;
 
-/// Content bytes one leaf owns: whole 31-byte packs, so the content chain closes. Measured at
-/// 248, 496, 744 and 992 (`crate::CONTENT_MAX_LEN`); thirty-two packs is the widest leaf under
-/// the 1.8M browser wall with the sweeps sized to the text it draws.
-pub global WINDOW_BYTES: u32 = 992;
+/// Content bytes one leaf owns: whole 31-byte packs, so the content chain closes. Forty packs is
+/// the widest leaf under the 1.8M browser wall with the sweeps sized to the text it draws; the
+/// slope and the wall are in `crate::CONTENT_MAX_LEN`.
+pub global WINDOW_BYTES: u32 = 1240;
 
 /// Bytes a leaf reads around its window: one behind, two ahead.
 pub global LEAF_BACK: u32 = 1;
@@ -162,8 +167,32 @@ pub struct LeafText {
 }
 
 /// The scan's whole state. One value in, one value out, per byte.
+///
+/// The tokeniser's position is `tokens::Q_*` rather than `ScanState`'s `mode`, `esc` and escape
+/// depth, which the head and the tail of a leaf translate. Carrying the state the table is indexed
+/// by is what makes the index free on every byte but the first.
 struct Fig {
-    c: ScanState,
+    q: u32,
+    ret: u8,
+    lit_depth: u32,
+    oct: u32,
+    oct_n: u32,
+    hex_hi: u32,
+    hex_have: bool,
+    dict_depth: u32,
+    num_neg: bool,
+    num_int: u32,
+    num_dot: bool,
+    acc: Field,
+    acc_len: u32,
+    last_name: Field,
+    last_tok: u8,
+    shown: u32,
+    hint: u8,
+    drawing: bool,
+    sep: bool,
+    code_hi: u32,
+    code_have: bool,
     /// Slot in the font table, or `MAX_FONTS` before any `Tf`, which reads as WinAnsi throughout.
     font: u32,
     font_width: u32,
@@ -171,6 +200,67 @@ struct Fig {
     code_idx: u32,
     cursor: u32,
     unmapped: u32,
+}
+
+fn enter(c: ScanState, font: u32, font_width: u32) -> Fig {
+    assert(c.mode <= M_SKIP_OUT, "carried state is in no tokeniser mode");
+    assert(c.esc <= 2, "carried state is at no escape depth");
+    Fig {
+        q: tokens::state_of(c.mode, c.esc, c.oct_n, c.hex_have),
+        ret: c.ret,
+        lit_depth: c.lit_depth,
+        oct: c.oct,
+        oct_n: c.oct_n,
+        hex_hi: c.hex_hi,
+        hex_have: c.hex_have,
+        dict_depth: c.dict_depth,
+        num_neg: c.num_neg,
+        num_int: c.num_int,
+        num_dot: c.num_dot,
+        acc: c.acc,
+        acc_len: c.acc_len,
+        last_name: c.last_name,
+        last_tok: c.last_tok,
+        shown: c.shown,
+        hint: c.hint,
+        drawing: c.drawing,
+        sep: c.sep,
+        code_hi: c.code_hi,
+        code_have: c.code_have,
+        font,
+        font_width,
+        run_idx: 0,
+        code_idx: 0,
+        cursor: 0,
+        unmapped: 0,
+    }
+}
+
+fn leave(s: Fig) -> ScanState {
+    ScanState {
+        mode: tokens::mode_of(s.q),
+        ret: s.ret,
+        lit_depth: s.lit_depth,
+        esc: tokens::esc_of(s.q),
+        oct: s.oct,
+        oct_n: s.oct_n,
+        hex_hi: s.hex_hi,
+        hex_have: s.hex_have,
+        dict_depth: s.dict_depth,
+        num_neg: s.num_neg,
+        num_int: s.num_int,
+        num_dot: s.num_dot,
+        acc: s.acc,
+        acc_len: s.acc_len,
+        last_name: s.last_name,
+        last_tok: s.last_tok,
+        shown: s.shown,
+        hint: s.hint,
+        drawing: s.drawing,
+        sep: s.sep,
+        code_hi: s.code_hi,
+        code_have: s.code_have,
+    }
 }
 
 /// Read one leaf's window of a content stream.
@@ -208,15 +298,8 @@ pub fn show_figures_leaf<let W: u32, let T: u32>(
     }
 
     let live = font_in < table.font_count;
-    let mut s = Fig {
-        c: state_in,
-        font: font_in,
-        font_width: if live { table.fonts[if live { font_in } else { 0 }].width } else { 1 },
-        run_idx: 0,
-        code_idx: 0,
-        cursor: 0,
-        unmapped: 0,
-    };
+    let width = if live { table.fonts[if live { font_in } else { 0 }].width } else { 1 };
+    let mut s = enter(state_in, font_in, width);
 
     for i in 0..W {
         // Past the stream's last byte is a delimiter to every open token, whatever the sealed byte
@@ -229,11 +312,11 @@ pub fn show_figures_leaf<let W: u32, let T: u32>(
     if last {
         s = step(s, cs[W], 0, 0, 0, true, table, w, text, text_start);
         // The run after the last operator has nothing to close it, so its hint is held here.
-        assert(s.c.hint == H_NONE, "a run after the stream's last operator draws nothing");
+        assert(s.hint == H_NONE, "a run after the stream's last operator draws nothing");
     }
 
     assert(s.cursor == text_len, "leaf draws text the witness does not carry");
-    LeafText { state_out: s.c, font_out: s.font, text_len, unmapped: s.unmapped }
+    LeafText { state_out: leave(s), font_out: s.font, text_len, unmapped: s.unmapped }
 }
 
 /// Read one page's content stream for its figures, as one leaf. The shape `tests` pin the drawn
@@ -282,6 +365,11 @@ pub fn show_figures(
 
 /// One byte of the stream. `prev` is the byte before it and `n1`, `n2` the two after; `end` says
 /// the position is past the stream's last byte.
+///
+/// Three phases, disjoint by the state the byte arrives in: the token it may close, the token it
+/// may open, and the string byte it may draw. A byte that closes a scalar is read again under the
+/// container the close leaves it in, which is why the open phase is indexed by `qx` rather than by
+/// the state the byte arrived in.
 fn step<let W: u32, let T: u32>(
     mut s: Fig,
     prev: u8,
@@ -294,214 +382,197 @@ fn step<let W: u32, let T: u32>(
     ts: [u8; T],
     text_start: u32,
 ) -> Fig {
-    let ci = c as u32;
-    // Every branch below keys off the mode the byte ARRIVED in, so a token this byte opens is not
-    // also read as a byte of itself.
-    let m0 = s.c.mode;
+    let cls = tokens::class_of(c, n1, end);
+    let digit = tokens::is_digit_class(cls);
+    let q = s.q;
 
-    if m0 == M_SKIP_DICT {
-        s.c.mode = M_DICT;
-    } else if m0 == M_SKIP_OUT {
-        s.c.mode = M_OUT;
-    }
+    // ------------------------------------------------------------------------- scalar tokens
+    let scal = tokens::scal_of(q, cls);
+    let is_name = q == tokens::Q_NAME;
+    let is_num = q == tokens::Q_NUM;
 
-    // ---------------------------------------------------------------------- scalar tokens
-    let in_scalar = (m0 == M_NAME) | (m0 == M_NUM) | (m0 == M_OP);
-    let keeps = (((m0 == M_NAME) & NAME_BYTE[ci])
-        | ((m0 == M_NUM) & NUM_BYTE[ci])
-        | ((m0 == M_OP) & OP_BYTE[ci]))
-        & !end;
-    let closing = in_scalar & !keeps;
-
-    if in_scalar & keeps {
-        if m0 == M_NUM {
-            s = take_digit(s, c);
+    if scal == tokens::SC_KEEP {
+        if is_num {
+            s = take_digit(s, c, cls, digit);
         } else {
-            s.c.acc = if s.c.acc_len < op_cap(m0) {
-                s.c.acc * 256 + c as Field
-            } else {
-                s.c.acc
-            };
-            s.c.acc_len += 1;
+            let cap = if is_name { NAME_MAX_LEN } else { OP_MAX_LEN };
+            s.acc = if s.acc_len < cap { s.acc * 256 + c as Field } else { s.acc };
+            s.acc_len += 1;
         }
     }
+    let closing = scal == tokens::SC_CLOSE;
+    let mut image = false;
     if closing {
-        if m0 == M_NAME {
-            s.c.last_name = name_of(s.c.acc, s.c.acc_len);
-            s.c.last_tok = T_OTHER;
-            s.c.mode = M_OUT;
-            s.c.ret = M_OUT;
-        } else if m0 == M_NUM {
+        if is_name {
+            s.last_name = name_of(s.acc, s.acc_len);
+            s.last_tok = T_OTHER;
+            s.ret = M_OUT;
+        } else if is_num {
             s = close_number(s);
         } else {
-            s = close_operator(s, table, w);
+            let (next, opened) = close_operator(s, table, w);
+            s = next;
+            image = opened;
         }
     }
 
-    // ---------------------------------------------------------------------- containers
-    let cmode = s.c.mode;
-    let container = (closing | (m0 == M_OUT) | (m0 == M_ARR) | (m0 == M_DICT))
-        & ((cmode == M_OUT) | (cmode == M_ARR) | (cmode == M_DICT));
-
-    if container {
-        let dict_open = (c == 60) & (n1 == 60);
-        let dict_close = (c == 62) & (n1 == 62);
-
-        if cmode == M_DICT {
-            if dict_open {
-                s.c.dict_depth += 1;
-                s.c.mode = M_SKIP_DICT;
-            } else if dict_close {
-                s.c.dict_depth -= 1;
-                s.c.mode = if s.c.dict_depth == 0 {
-                    M_SKIP_OUT
-                } else {
-                    M_SKIP_DICT
-                };
-            } else if c == 40 {
-                s = open_literal(s, M_DICT);
-            } else if c == 60 {
-                s = open_hex(s, M_DICT);
-            }
+    // An operator that opened an inline image leaves no container, so its closing byte opens
+    // nothing; a number returns to whatever held it, and a name and an operator to the outside.
+    let after = if is_num { s.ret as u32 } else { tokens::Q_OUT };
+    let qx = if closing {
+        if image {
+            tokens::Q_NONE
         } else {
-            // `M_OUT` and `M_ARR` share every shape but the four only the outer one opens.
-            let out = cmode == M_OUT;
-            if c == 40 {
-                s = open_literal(s, cmode);
-            } else if out & dict_open {
-                s.c.dict_depth = 1;
-                s.c.mode = M_SKIP_DICT;
-            } else if c == 60 {
-                s = open_hex(s, cmode);
-            } else if NUM_BYTE[ci] {
-                s.c.mode = M_NUM;
-                s.c.ret = cmode;
-                s.c.num_neg = c == 45;
-                s.c.num_int = 0;
-                s.c.num_dot = false;
-                s = take_digit(s, c);
-            } else if out & (c == 91) {
-                s.c.mode = M_ARR;
-            } else if out & (c == 47) {
-                s.c.mode = M_NAME;
-                s.c.acc = 0;
-                s.c.acc_len = 0;
-            } else if out & OP_START[ci] {
-                s.c.mode = M_OP;
-                s.c.acc = c as Field;
-                s.c.acc_len = 1;
-            } else if !out & (c == 93) {
-                s.c.mode = M_OUT;
-                s.c.last_tok = T_ARR;
-                s.c.shown += 1;
-            }
+            after
         }
+    } else {
+        q
+    };
+    let row = tokens::row_of(qx, cls);
 
-        // A run starts exactly where the block above opened a string.
-        if (s.c.mode == M_LIT) | (s.c.mode == M_HEX) {
-            s = open_run(s);
+    // ---------------------------------------------------------------------------- containers
+    let open = row.open;
+    let o_lit = open == tokens::O_LIT;
+    let o_hex = open == tokens::O_HEX;
+    let o_num = open == tokens::O_NUM;
+    if o_lit | o_hex | o_num {
+        s.ret = qx as u8;
+    }
+    if o_lit | o_hex {
+        // A literal opens one deep; a hex string counts no parentheses.
+        s.lit_depth = o_lit as u32;
+        s.oct = 0;
+        s.oct_n = 0;
+        s.hex_hi = 0;
+        s.hex_have = false;
+        // A run starts exactly where a string opened. A dictionary's strings are never drawn, which
+        // is what keeps `<</MCID 0>>` from painting its own contents onto the page. A run `'` or
+        // `"` will draw opens a line, so the gap is owed before its first glyph.
+        s.drawing = (s.hint != H_NONE) & (s.ret != M_DICT);
+        if s.drawing {
+            s.sep = s.sep | (s.hint == H_QUOTE);
+            s.code_have = false;
+            s.code_hi = 0;
         }
     }
-
-    // ---------------------------------------------------------------------- strings and images
-    let mut byte: u8 = 0;
-    let mut have = false;
-    let mut closes = false;
-
-    if m0 == M_LIT {
-        let (st, b, h, cl) = literal_byte(string_of(s.c), c, n1);
-        s.c = with_string(s.c, st);
-        byte = b;
-        have = h & !end;
-        closes = cl | end;
-    } else if m0 == M_HEX {
-        let (st, b, h, cl) = hex_byte(string_of(s.c), c);
-        s.c = with_string(s.c, st);
-        byte = b;
-        have = h & !end;
-        closes = cl | end;
-    } else if m0 == M_IMG_ID {
-        // `ID` standing alone, so image samples spelling one do not end the scan early.
-        if alone(prev, c, n1, n2, 73, 68) {
-            s.c.mode = M_IMG_EI;
-        }
-    } else if m0 == M_IMG_EI {
-        if alone(prev, c, n1, n2, 69, 73) {
-            s.c.mode = M_SKIP_OUT;
-        }
+    if o_num {
+        s.num_neg = cls == tokens::C_MINUS;
+        s.num_int = 0;
+        s.num_dot = false;
+        s = take_digit(s, c, cls, digit);
     }
+    if open == tokens::O_DINC {
+        s.dict_depth += 1;
+    }
+    if open == tokens::O_DSET {
+        s.dict_depth = 1;
+    }
+    if open == tokens::O_DDEC {
+        s.dict_depth -= 1;
+    }
+    if open == tokens::O_NAME {
+        s.acc = 0;
+        s.acc_len = 0;
+    }
+    if open == tokens::O_OP {
+        s.acc = c as Field;
+        s.acc_len = 1;
+    }
+    if open == tokens::O_ACLS {
+        s.last_tok = T_ARR;
+        s.shown += 1;
+    }
+
+    // --------------------------------------------------------------------- strings and images
+    let act = row.str_act;
+    // A digit's value, and a hex letter's. The one thing the class does not carry.
+    let v = HEX_VAL[c as u32] as u32;
+
+    let lit_open = act == tokens::S_LIT_OPEN;
+    let lit_close = act == tokens::S_LIT_CLOSE;
+    if lit_open {
+        s.lit_depth += 1;
+    }
+    if lit_close {
+        s.lit_depth -= 1;
+    }
+    let popped = lit_close & (s.lit_depth == 0);
+
+    // An octal escape runs to three digits or to the first byte that is not one, and the one-byte
+    // lookahead is what put that in the class rather than in a second read of the byte.
+    let oct_last = act == tokens::S_OCT_LAST;
+    if act == tokens::S_ESC_BEGIN {
+        s.oct = 0;
+        s.oct_n = 0;
+    } else if oct_last | (act == tokens::S_OCT_MORE) {
+        s.oct = s.oct * 8 + v;
+        s.oct_n += 1;
+    }
+    assert(!oct_last | (s.oct < 256), "octal escape is wider than a byte");
+
+    let hex_pair = act == tokens::S_HEX_PAIR;
+    let hex_pad = act == tokens::S_HEX_ENDPAD;
+    let paired = (s.hex_hi * 16 + v) as u8;
+    let padded = (s.hex_hi * 16) as u8;
+    if act == tokens::S_HEX_HOLD {
+        s.hex_hi = v;
+        s.hex_have = true;
+    }
+    if hex_pair {
+        s.hex_have = false;
+    }
+
+    let esc_byte = act == tokens::S_ESC_BYTE;
+    let byte: u8 = if esc_byte {
+        ESCAPE[c as u32]
+    } else if oct_last {
+        s.oct as u8
+    } else if hex_pair {
+        paired
+    } else if hex_pad {
+        padded
+    } else {
+        c
+    };
+    let have = (act == tokens::S_LIT_BYTE)
+        | lit_open
+        | (lit_close & !popped)
+        | esc_byte
+        | oct_last
+        | hex_pair
+        | hex_pad;
+    let closes = popped | (act == tokens::S_HEX_END) | hex_pad | (act == tokens::S_STR_END);
+
+    // `ID` and `EI` standing alone, so image samples spelling one do not end the scan early.
+    let image_word = act == tokens::S_IMG_HIT;
+    let alone = SPACE[prev as u32] & (SPACE[n2 as u32] | (n2 == 0));
+
+    let mut qn = tokens::resolve(row.next, s.ret, s.lit_depth, s.dict_depth);
+    if image_word & !alone {
+        qn = q;
+    }
+    if image {
+        qn = tokens::Q_IMG_ID;
+    }
+    s.q = qn;
 
     // Drawn before the run closes, so the padded nibble a hex string ends on is drawn too.
-    if have & s.c.drawing {
-        let (hi, held, code, complete) = take_code(s.font_width, s.c.code_hi, s.c.code_have, byte);
-        s.c.code_hi = hi;
-        s.c.code_have = held;
+    if have & s.drawing {
+        let (hi, held, code, complete) = take_code(s.font_width, s.code_hi, s.code_have, byte);
+        s.code_hi = hi;
+        s.code_have = held;
         if complete {
             s = draw_code(s, table, w, ts, text_start, code);
         }
     }
 
     if closes {
-        s = close_run(s);
+        s.drawing = false;
+        if s.ret == M_OUT {
+            s.last_tok = T_STR;
+            s.shown += 1;
+        }
     }
-    s
-}
-
-fn string_of(c: ScanState) -> StringToken {
-    StringToken {
-        lit_depth: c.lit_depth,
-        esc: c.esc,
-        oct: c.oct,
-        oct_n: c.oct_n,
-        hex_hi: c.hex_hi,
-        hex_have: c.hex_have,
-    }
-}
-
-fn with_string(mut c: ScanState, st: StringToken) -> ScanState {
-    c.lit_depth = st.lit_depth;
-    c.esc = st.esc;
-    c.oct = st.oct;
-    c.oct_n = st.oct_n;
-    c.hex_hi = st.hex_hi;
-    c.hex_have = st.hex_have;
-    c
-}
-
-fn open_literal(mut s: Fig, ret: u8) -> Fig {
-    s.c.mode = M_LIT;
-    s.c.ret = ret;
-    s.c = with_string(s.c, StringToken::literal());
-    s
-}
-
-fn open_hex(mut s: Fig, ret: u8) -> Fig {
-    s.c.mode = M_HEX;
-    s.c.ret = ret;
-    s.c = with_string(s.c, StringToken::hex());
-    s
-}
-
-/// Start a drawn run. A dictionary's strings are never drawn, which is what keeps `<</MCID 0>>`
-/// from painting its own contents onto the page. A run `'` or `"` will draw opens a line, so the
-/// gap is owed before its first glyph rather than after it.
-fn open_run(mut s: Fig) -> Fig {
-    s.c.drawing = (s.c.hint != H_NONE) & (s.c.ret != M_DICT);
-    if s.c.drawing {
-        s.c.sep = s.c.sep | (s.c.hint == H_QUOTE);
-        s.c.code_have = false;
-        s.c.code_hi = 0;
-    }
-    s
-}
-
-fn close_run(mut s: Fig) -> Fig {
-    s.c.drawing = false;
-    if s.c.ret == M_OUT {
-        s.c.last_tok = T_STR;
-        s.c.shown += 1;
-    }
-    s.c.mode = s.c.ret;
     s
 }
 
@@ -522,7 +593,7 @@ fn draw_code<let W: u32, let T: u32>(
     if g.out_len == 0 {
         s.unmapped += 1;
     } else {
-        if s.c.sep {
+        if s.sep {
             let at = text_start + s.cursor;
             let before = ts[if at > 0 { at - 1 } else { 0 }];
             // Nothing drawn before is a zero: the start of the page, or of its halo.
@@ -530,7 +601,7 @@ fn draw_code<let W: u32, let T: u32>(
             if (last != 0) & (last != 32) & !splits_a_figure(last, g.out[0]) {
                 s.cursor = put_at(ts, text_start, s.cursor, 32);
             }
-            s.c.sep = false;
+            s.sep = false;
         }
         s.cursor = put_at(ts, text_start, s.cursor, g.out[0]);
         if g.out_len > 1 {
@@ -553,11 +624,11 @@ fn put_at<let T: u32>(ts: [u8; T], text_start: u32, cursor: u32, b: u8) -> u32 {
 
 /// One byte of a number. Only the sign and the integer part are kept, and the integer part stops
 /// growing once it is past `KERN_SPACE`, so no width of digits can overflow it.
-fn take_digit(mut s: Fig, c: u8) -> Fig {
-    if c == 46 {
-        s.c.num_dot = true;
-    } else if DIGIT[c as u32] & !s.c.num_dot & (s.c.num_int <= KERN_SPACE) {
-        s.c.num_int = s.c.num_int * 10 + (c as u32 - 48);
+fn take_digit(mut s: Fig, c: u8, cls: u32, digit: bool) -> Fig {
+    if cls == tokens::C_DOT {
+        s.num_dot = true;
+    } else if digit & !s.num_dot & (s.num_int <= KERN_SPACE) {
+        s.num_int = s.num_int * 10 + HEX_VAL[c as u32] as u32;
     }
     s
 }
@@ -566,30 +637,29 @@ fn take_digit(mut s: Fig, c: u8) -> Fig {
 /// array can reach a glyph before an operator does, and a show operator's own operands are behind
 /// it, so the number's context is not tested.
 fn close_number(mut s: Fig) -> Fig {
-    if s.c.num_neg & (s.c.num_int > KERN_SPACE) {
-        s.c.sep = true;
+    if s.num_neg & (s.num_int > KERN_SPACE) {
+        s.sep = true;
     }
-    s.c.mode = s.c.ret;
     s
 }
 
-/// Close an operator token and apply it. `Tf` selects, `BI` opens an image, a positioning operator
-/// owes a gap; the show operators are recomputed against the run's hint, which is what makes the
-/// hint forced rather than chosen.
-fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> Fig {
-    let op = if s.c.acc_len <= OP_MAX_LEN {
-        s.c.acc
+/// Close an operator token and apply it, and say whether it opened an inline image. `Tf` selects, a
+/// positioning operator owes a gap; the show operators are recomputed against the run's hint, which
+/// is what makes the hint forced rather than chosen.
+fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> (Fig, bool) {
+    let op = if s.acc_len <= OP_MAX_LEN {
+        s.acc
     } else {
-        OP_OVERLONG + s.c.acc_len as Field
+        OP_OVERLONG + s.acc_len as Field
     };
     let is_tj = (op == OP_TJ_LOWER) | (op == OP_TJ_UPPER);
     let is_q = (op == OP_QUOTE) | (op == OP_DQUOTE);
     let shape = if op == OP_TJ_UPPER {
-        s.c.last_tok == T_ARR
+        s.last_tok == T_ARR
     } else {
-        s.c.last_tok == T_STR
+        s.last_tok == T_STR
     };
-    let draws = (is_tj | is_q) & shape & (s.c.shown == 1);
+    let draws = (is_tj | is_q) & shape & (s.shown == 1);
     let want = if draws {
         if is_tj {
             H_TJ
@@ -599,12 +669,12 @@ fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> 
     } else {
         H_NONE
     };
-    assert(s.c.hint == want, "run hint is not the show operator that closes it");
+    assert(s.hint == want, "run hint is not the show operator that closes it");
 
     let runs = W / 2 + 1;
     let hit = find_font(
         table,
-        s.c.last_name,
+        s.last_name,
         w.font_hints[if s.run_idx < runs { s.run_idx } else { 0 }],
         op == OP_TF,
     );
@@ -613,28 +683,29 @@ fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> 
             s.font = hit.slot;
             s.font_width = hit.width;
         }
-    } else if op == OP_BI {
-        s.c.mode = M_IMG_ID;
     }
 
     // `'` and `"` open a line whether or not they had a string to draw; one that drew owed its gap
-    // at `open_run`.
+    // where its run opened.
     let moves = (op == OP_TD_LOWER)
         | (op == OP_TD_UPPER)
         | (op == OP_TM)
         | (op == OP_TSTAR)
         | (op == OP_BT)
-        | (is_q & (s.c.hint == H_NONE));
-    s.c.sep = s.c.sep | moves;
-    s.c.last_name = 0;
-    s.c.last_tok = T_NONE;
-    s.c.shown = 0;
+        | (is_q & (s.hint == H_NONE));
+    s.sep = s.sep | moves;
+    s.last_name = 0;
+    s.last_tok = T_NONE;
+    s.shown = 0;
     s.run_idx += 1;
     assert(s.run_idx < runs, "leaf closes more operators than its window can");
-    s.c.hint = w.run_hints[if s.run_idx < runs { s.run_idx } else { 0 }];
-    if s.c.mode != M_IMG_ID {
-        s.c.mode = M_OUT;
-    }
-    s.c.ret = M_OUT;
-    s
+    s.hint = w.run_hints[if s.run_idx < runs { s.run_idx } else { 0 }];
+    s.ret = M_OUT;
+    (s, op == OP_BI)
+}
+
+/// `M_LIT` is named so a reader of `ScanState`'s `mode` can find where the modes are declared.
+#[test]
+fn the_literal_mode_is_the_one_the_state_carries() {
+    assert_eq(tokens::mode_of(tokens::Q_LIT), M_LIT);
 }
