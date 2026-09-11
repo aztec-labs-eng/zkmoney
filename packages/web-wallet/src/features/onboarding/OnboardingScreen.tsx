@@ -65,7 +65,7 @@ import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
-import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
+import { passkeysSupported } from "@obsidion/passkey-web"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
@@ -154,8 +154,7 @@ export function OnboardingScreen({
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
-  const handoffRpMatches = params.get("rp") === getConfig().rpId
-  const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle) && handoffRpMatches
+  const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle)
   // `?resume=1`: arrived from a signup already begun (the queue card's exit), so the tag they are
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
@@ -169,14 +168,12 @@ export function OnboardingScreen({
   const entryCohort =
     params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
   const untilHint = Number(params.get("until")) || undefined
-  const passkeyHints = handoffRpMatches
-    ? {
-        credentialId: params.get("cred") ?? undefined,
-        pubkeyHex: params.get("pk") ?? undefined,
-        expectedL2Address: params.get("l2") ?? undefined,
-        policyVersion: params.get("pv") ?? undefined,
-      }
-    : {}
+  const passkeyHints = {
+    credentialId: params.get("cred") ?? undefined,
+    pubkeyHex: params.get("pk") ?? undefined,
+    expectedL2Address: params.get("l2") ?? undefined,
+    policyVersion: params.get("pv") ?? undefined,
+  }
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -1334,7 +1331,9 @@ export function OnboardingScreen({
               )}
               {!passkeysSupported() && (
                 <p className="ww-invite-modal-error" role="alert">
-                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> {UNSUPPORTED_BROWSER_MESSAGE}
+                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> This browser
+                  doesn&apos;t support passkeys, or the browser features the wallet needs with them.
+                  Use a recent version of Chrome, Safari, Edge or Firefox to create your account.
                 </p>
               )}
             </>

@@ -107,7 +107,7 @@ async function probeL1Rpc(url) {
 
 async function start() {
   const root = resourceRoot()
-  const config = loadConfig(root, packagedResource("build-meta.json"))
+  const config = loadConfig(root)
   const chromePath = findChrome()
 
   if (!chromePath) {

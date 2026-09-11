@@ -256,31 +256,3 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(threw.transports).toBeUndefined()
   })
 })
-
-describe("related-origin failures", () => {
-  it.each(["create", "assert"] as const)("explains %s rejection without changing RP", async (operation) => {
-    const browserRequest = vi.fn().mockRejectedValue(new DOMException("RP not authorized", "SecurityError"))
-    Object.defineProperty(navigator, "credentials", {
-      configurable: true,
-      value: { create: browserRequest, get: browserRequest },
-    })
-    vi.spyOn(document, "hasFocus").mockReturnValue(true)
-    const ceremony = new BrowserPasskeyCeremony(timing)
-    const result =
-      operation === "create"
-        ? ceremony.create({
-            rpId: "auth.zk.money",
-            rpName: "zk.money",
-            userName: "alice",
-            prfFirstSalt: new Uint8Array(32),
-          })
-        : ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
-    await expect(result).rejects.toMatchObject({
-      name: "RelatedOriginPasskeyError",
-      message: expect.stringContaining("auth.zk.money"),
-    })
-    expect(browserRequest).toHaveBeenCalledTimes(1)
-    const options = browserRequest.mock.calls[0]![0].publicKey
-    expect(operation === "create" ? options.rp.id : options.rpId).toBe("auth.zk.money")
-  })
-})

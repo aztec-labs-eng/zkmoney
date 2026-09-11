@@ -1,4 +1,3 @@
-import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type PluginOption } from "vite"
@@ -20,7 +19,6 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [
-      webPasskeyBuildPlugin(env),
       metricsBuildPlugin("campaign"),
       react(),
       devServer({

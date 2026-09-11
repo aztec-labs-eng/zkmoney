@@ -18,7 +18,7 @@ const listed = JSON.parse(
   }),
 ) as { name: string; value: string }[]
 const vite = Object.fromEntries(
-  listed.filter((v) => v.name.startsWith("VITE_") && v.name !== "VITE_PASSKEY_RP_ID").map((v) => [v.name, v.value]),
+  listed.filter((v) => v.name.startsWith("VITE_")).map((v) => [v.name, v.value]),
 )
 if (Object.keys(vite).length === 0) {
   console.error(`${environment} has no VITE_ variables; nothing to build for`)
@@ -30,7 +30,6 @@ execSync("pnpm build", {
   env: {
     ...process.env,
     ...vite,
-    VITE_PASSKEY_ENVIRONMENT: env === "prod" ? "production" : "staging",
     VITE_METRICS_ENVIRONMENT: env === "prod" ? "production" : "staging",
   },
 })

@@ -13,11 +13,11 @@
  * known is a refusal, never a fresh identity: a wallet-created passkey that never signed up here
  * cannot enter until the campaign gains a Registry anchor.
  *
- * The MSK stays in memory. Storage holds RP-scoped public hints and a session marker.
- * The hand-off bridge (`walletBridge.ts`) posts candidates into the wallet origin's frame.
+ * The MSK lives in memory only: nothing about the identity is persisted on this origin. The one
+ * place it travels is the hand-off bridge (`walletBridge.ts`), which posts every candidate into the
+ * wallet origin's own frame on the user's hand-off click.
  */
 
-import { rememberCampaignSession } from "./campaignSession"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import {
   AmbiguousPasskeyError,
@@ -30,7 +30,6 @@ import {
   recordPasskeyEnvironment,
   runPasskeyAssertion,
   runPasskeyCreation,
-  selectWebPasskeyRpId,
   type DevicePosture,
   type PasskeyCeremony,
   // The WebAuthn UI hint, not this app's hand-off hint below.
@@ -61,7 +60,15 @@ const PASSKEY_HINT_KEY = "lcw.passkey-hint"
 export const PASSKEY_ENVIRONMENT_KEY = "lcw.passkeyEnv"
 
 export function rpId(): string {
-  return selectWebPasskeyRpId(import.meta.env)
+  // Byte-for-byte the wallet's own rule (`VITE_PASSKEY_RP_ID ?? "localhost"`, web-wallet config/env).
+  // The passkey MUST share the wallet's rpId so the wallet re-derives the same credential: "localhost"
+  // in dev (rpId ignores the port, so a :3000 credential works on the wallet's :5173), and deploys
+  // bake the wallet's value (staging: "staging.zk.money" via deploy-launch-campaign.yml's
+  // STAGING_PASSKEY_RP_ID, kept equal to the wallet deploy's WEB_WALLET_PASSKEY_RP_ID — a registrable
+  // suffix of both origins, so no related-origins document is involved). NEVER
+  // window.location.hostname (the campaign subdomain), which would bind the credential to a host the
+  // wallet can't assert against.
+  return import.meta.env.VITE_PASSKEY_RP_ID ?? "localhost"
 }
 
 export interface CampaignIdentity {
@@ -81,13 +88,7 @@ export interface CampaignIdentity {
 function storedPasskeyHint(): PasskeyHint | null {
   try {
     const raw = localStorage.getItem(PASSKEY_HINT_KEY)
-    if (!raw) return null
-    const stored = JSON.parse(raw) as { rpId?: string; hint?: PasskeyHint }
-    if (stored.rpId !== rpId()) {
-      localStorage.removeItem(PASSKEY_HINT_KEY)
-      return null
-    }
-    return stored.hint ?? null
+    return raw ? (JSON.parse(raw) as PasskeyHint) : null
   } catch {
     return null
   }
@@ -95,7 +96,7 @@ function storedPasskeyHint(): PasskeyHint | null {
 
 function storePasskeyHint(hint: PasskeyHint): void {
   try {
-    localStorage.setItem(PASSKEY_HINT_KEY, JSON.stringify({ rpId: rpId(), hint }))
+    localStorage.setItem(PASSKEY_HINT_KEY, JSON.stringify(hint))
   } catch {
     // Best-effort: the wallet falls back to recovering the key itself.
   }
@@ -280,7 +281,6 @@ async function signIn(identity: CampaignIdentity): Promise<void> {
     }),
   })
   if (!verifyRes.ok) throw new Error(`sign-in failed: ${verifyRes.status}`)
-  rememberCampaignSession()
 }
 
 export type ReserveOutcome =

@@ -41,7 +41,6 @@ describe("refusalFor", () => {
     const names = [
       ...POLICY_ERRORS.map((Ctor) => new Ctor().name),
       new errors.UnsupportedProviderError("manager").name,
-      new errors.RelatedOriginPasskeyError("auth.zk.money").name,
     ]
     expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(names.sort())
   })

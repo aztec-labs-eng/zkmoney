@@ -15,9 +15,9 @@ file has no extension, `vercel.json` pins that header. This is what lets the app
 (`webcredentials:auth.zk.money`, in `packages/mobile/wallet-mobile/ios/walletmobile/*.entitlements` +
 `app.json`) must resolve to an AASA that names the same app ID.
 
-`public/.well-known/webauthn` authorizes exactly four production origins to use `auth.zk.money`: `https://auth.zk.money`, `https://recovery.zk.money`, `https://wallet.zk.money` and `https://launch.zk.money`. The wallet and campaign use related-origin WebAuthn requests. Staging and previews use `staging.zk.money` through the domain-suffix rule and are excluded from this document.
-
-Publish this document before deploying the production wallet, campaign and desktop RP changes. Verify HTTP 200 and `Content-Type: application/json` over public HTTPS, without redirects or authentication. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for the coordinated rollout and physical-device checks.
+`public/.well-known/webauthn` is the WebAuthn related-origins file. It grants other origins the
+right to use `rpId = auth.zk.money` — currently `recovery.zk.money` (and `auth.zk.money` itself). Add
+a subdomain here to let a future web surface create/assert passkeys against this RP.
 
 ## Hosting
 

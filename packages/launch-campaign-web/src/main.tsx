@@ -1,5 +1,3 @@
-import { discardIncompatibleCampaignSession } from "./registration/campaignSession"
-import { clearCompletionState, setJoined } from "./mocks"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { WagmiProvider } from "wagmi"
@@ -18,11 +16,6 @@ captureTrafficSource()
 captureInviteParam()
 preloadImages()
 prefetchEligibilityTree()
-
-if (discardIncompatibleCampaignSession()) {
-  setJoined(false)
-  clearCompletionState()
-}
 
 const queryClient = new QueryClient()
 

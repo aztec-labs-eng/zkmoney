@@ -1,6 +1,5 @@
 {
   "hostname": "localhost",
-  "passkeyRpId": "localhost",
   "localPort": 5173,
   "startPath": "/",
   "windowMode": "app",
