@@ -37,9 +37,46 @@
  * bare.
  */
 export function documentCurrency(body: string): string | null {
-  const seen = new Set<string>()
-  for (const m of body.matchAll(/[\xa3$\u20ac]|\b(?:GBP|USD|EUR)\b/g)) seen.add(MARK[m[0]]!)
-  return seen.size === 1 ? [...seen][0]! : null
+  // Each currency named, and whether a figure stands beside one of its marks.
+  const named = new Map<string, boolean>()
+  for (const m of body.matchAll(MARKS)) {
+    const currency = MARK[m[0]]!
+    named.set(currency, (named.get(currency) ?? false) || besideFigure(body, m.index, m[0].length))
+  }
+  if (named.size === 1) return [...named.keys()][0]!
+  if (named.size === 0) return null
+  // A page in two currencies says under a label which it is written in, or it says nothing. A
+  // symbol that never stands beside a figure names none, as a font's stray glyph does not.
+  const declared = new Set([...body.matchAll(DECLARED)].map((m) => m[1]!.toUpperCase()))
+  if (declared.size === 1) return [...declared][0]!
+  const beside = [...named].filter(([, touches]) => touches).map(([currency]) => currency)
+  return beside.length === 1 ? beside[0]! : null
+}
+
+const MARKS = /[\xa3$\u20ac]|\b(?:GBP|USD|EUR)\b/g
+/** `Währung: GBP`, `Currency: USD`, the currency word right before the colon. */
+const DECLARED = /(?:currency|w[äa]hrung|devise|valuta)\s*[:=]\s*(GBP|USD|EUR)\b/gi
+
+/** A money figure within one space on either side of the mark, on its line. */
+function besideFigure(body: string, at: number, len: number): boolean {
+  return (
+    MONEY_BEFORE.test(body.slice(Math.max(0, at - 16), at)) ||
+    MONEY_AFTER.test(body.slice(at + len, at + len + 16))
+  )
+}
+
+const MONEY = String.raw`\d{1,3}(?:,\d{3}){1,2}\.\d{2}|\d{1,3}(?:\.\d{3}){1,2},\d{2}|\d{1,9}[.,]\d{2}`
+const MONEY_BEFORE = new RegExp(`(?:${MONEY})[ \\t]?$`)
+const MONEY_AFTER = new RegExp(`^[ \\t]?(?:${MONEY})(?![.,]?\\d)`)
+
+/** The currency a figure carries on its own, when it has a mark within one space of it. */
+function markedWith(body: string, start: number, end: number): string | null {
+  const before = body
+    .slice(Math.max(0, start - 4), start)
+    .match(/(?:\b(GBP|USD|EUR)|([\xa3$\u20ac]))[ \t]?$/)
+  if (before) return MARK[before[1] ?? before[2]!]!
+  const after = body.slice(end, end + 4).match(/^[ \t]?(?:(GBP|USD|EUR)\b|([\xa3$\u20ac]))/)
+  return after ? MARK[after[1] ?? after[2]!]! : null
 }
 
 const MARK: Record<string, string> = {
@@ -94,11 +131,10 @@ export interface Candidate {
 export function candidates(body: string): Candidate[] {
   const currency = documentCurrency(body)
   if (currency === null) return []
-  return [...body.matchAll(FIGURE)].map((m) => ({
-    offset: m.index,
-    cents: minorUnits(m[0]),
-    currency,
-  }))
+  // A figure marked in another currency is a conversion the page shows, not an amount in this one.
+  return [...body.matchAll(FIGURE)]
+    .filter((m) => (markedWith(body, m.index, m.index + m[0].length) ?? currency) === currency)
+    .map((m) => ({ offset: m.index, cents: minorUnits(m[0]), currency }))
 }
 
 /** How far back a label may sit from the figure it labels. */

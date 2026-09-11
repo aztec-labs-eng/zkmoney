@@ -240,6 +240,12 @@ function atLabel(names: string, value: string): RegExp {
 }
 
 const ACCOUNT_LABEL = atLabel("iban|account(?:[ \\t]+number)?", "[A-Z0-9][A-Z0-9 \\t-]{13,48}")
+/**
+ * `IBAN` with no punctuation, mid-line or ending its line, then the value: a remittance row a PDF
+ * flattens as `BIC DEUTDEMMXXX IBAN DE89 …`, or a label whose cell wrapped. Safe without the colon
+ * because the value carries its own check digits.
+ */
+const IBAN_BARE = /(?<![A-Za-z])IBAN[ \t]*\r?\n?[ \t]*([A-Z]{2}\d{2}[A-Z0-9 \t-]{11,48})/g
 
 /** Bridge's own bound and character class for a filed name or address line. */
 const TEXT = "a-zA-Z0-9/\\-?:().,'+ "
@@ -263,11 +269,17 @@ const ACCOUNT_NUMBER = atLabel(
  * The one value a body offers for a label. A label answered twice with different values is a body
  * that says two things, so it says nothing.
  */
-function only<T>(body: string, pattern: RegExp, parse: (raw: string) => T | null): T | null {
+function only<T>(
+  body: string,
+  patterns: RegExp | RegExp[],
+  parse: (raw: string) => T | null,
+): T | null {
   const found = new Map<string, T>()
-  for (const [, candidate] of body.matchAll(pattern)) {
-    const value = parse(candidate)
-    if (value !== null) found.set(JSON.stringify(value), value)
+  for (const pattern of Array.isArray(patterns) ? patterns : [patterns]) {
+    for (const [, candidate] of body.matchAll(pattern)) {
+      const value = parse(candidate!)
+      if (value !== null) found.set(JSON.stringify(value), value)
+    }
   }
   return found.size === 1 ? [...found.values()][0]! : null
 }
@@ -292,7 +304,7 @@ function parseCountry(raw: string): string | null {
  * decides where money lands is never guessed at, and never merged in from elsewhere.
  */
 export function payoutInBody(body: string): PayoutHints | null {
-  const iban = only(body, ACCOUNT_LABEL, ibanPrefix)
+  const iban = only(body, [ACCOUNT_LABEL, IBAN_BARE], ibanPrefix)
   const ukAccount = ukAccountIn(body)
   // The name is verified against the bank, so a misread refuses the payout rather than misdirecting
   // it. That is what lets it take a table cell where the routing fields would want punctuation.

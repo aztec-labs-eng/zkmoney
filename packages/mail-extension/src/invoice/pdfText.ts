@@ -51,7 +51,30 @@ export interface PdfText {
   unmapped: number
 }
 
+/**
+ * Reading a message asks for the same PDF's text several times over: the total, the payee, the
+ * account. Parsing a large document is tenths of a second, so the last few are kept by content.
+ */
+const RECENT = new Map<string, PdfText>()
+const RECENT_MAX = 8
+
 export async function readPdfText(pdf: Uint8Array): Promise<PdfText> {
+  const key = `${pdf.length}:${fnv1a(pdf)}`
+  const kept = RECENT.get(key)
+  if (kept) return kept
+  const read = await readPdfTextUncached(pdf)
+  if (RECENT.size >= RECENT_MAX) RECENT.delete(RECENT.keys().next().value!)
+  RECENT.set(key, read)
+  return read
+}
+
+function fnv1a(bytes: Uint8Array): string {
+  let h = 0x811c9dc5
+  for (const b of bytes) h = Math.imul(h ^ b, 0x01000193) >>> 0
+  return h.toString(16)
+}
+
+async function readPdfTextUncached(pdf: Uint8Array): Promise<PdfText> {
   const document = parsePdfObjects(pdf)
   await expandObjectStreams(document)
 

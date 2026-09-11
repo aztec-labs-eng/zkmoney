@@ -268,6 +268,19 @@ describe("the currency the body is written in", () => {
     expect(documentCurrency("Total 10.00")).toBeNull()
     expect(candidates("Total 10.00")).toEqual([])
   })
+
+  it("takes the currency a label declares when the page shows a second one", () => {
+    const body =
+      "Währung: GBP\nSteuerbetrag in GBP 12,00\nSteuerbetrag in EUR 14,00\nBrutto 112,00\n"
+    expect(documentCurrency(body)).toBe("GBP")
+    // The EUR figure is a conversion the page shows, not an amount in the document's currency.
+    expect(candidates(body).map((c) => c.cents)).toEqual([1200n, 11200n])
+  })
+
+  it("drops a symbol that never stands beside a figure", () => {
+    expect(documentCurrency("Total £10.00\n$#%Ä$MDQ garbage from a font\n")).toBe("GBP")
+    expect(documentCurrency("£10.00 or $12.00")).toBeNull()
+  })
 })
 
 describe("finding the figures", () => {
