@@ -353,6 +353,21 @@ describe("Bridge refusing the account's standing", () => {
   })
   const path = "/customers/cust_us/external_accounts"
 
+  it("reads 5.0 back as the 5.00 it sent", async () => {
+    const bridge = fakeBridge({
+      confirmed: transfer({
+        source_deposit_instructions: {
+          payment_rail: "ethereum",
+          amount: "312.4",
+          currency: "usdc",
+          to_address: "0xbridge",
+        },
+      }),
+    })
+    const deposit = await preparePayout(request({ bridge: bridge.api }))
+    expect(deposit.amount).toBe("312.4")
+  })
+
   it("files the bank's name and the BIC the invoice printed", async () => {
     const bridge = fakeBridge()
     await preparePayout(

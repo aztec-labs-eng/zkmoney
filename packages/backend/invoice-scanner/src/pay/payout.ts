@@ -336,6 +336,16 @@ async function onRail<T>(rail: PayoutRail, call: () => Promise<T>): Promise<T> {
   }
 }
 
+/** `5.0` and `5.00` are one amount; Bridge writes back fewer decimals than it was sent. */
+function sameAmount(a: string | undefined, b: string): boolean {
+  if (a === undefined) return false
+  const [ai, af = ""] = a.split(".")
+  const [bi, bf = ""] = b.split(".")
+  const width = Math.max(af.length, bf.length)
+  if (!/^\d+$/.test(ai!) || !/^\d+$/.test(bi!)) return false
+  return BigInt(ai! + af.padEnd(width, "0")) === BigInt(bi! + bf.padEnd(width, "0"))
+}
+
 const levelOf = (account: ExternalAccount): MatchLevel =>
   account.account_verification
     ? account.account_verification.match_level ?? "pending"
@@ -500,7 +510,7 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
       confirmed.destination?.external_account_id,
     )
   }
-  if (deposit.amount !== amount || deposit.currency !== config.source.currency) {
+  if (!sameAmount(deposit.amount, amount) || deposit.currency !== config.source.currency) {
     throw new PayoutRefused(
       "transfer is for another amount",
       `${deposit.amount ?? "?"} ${deposit.currency ?? "?"}`,
