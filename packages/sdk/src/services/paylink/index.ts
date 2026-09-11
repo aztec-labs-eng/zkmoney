@@ -27,10 +27,6 @@ export {
   tierVkeyArgs,
   type TierRoleKeys,
 } from "./proofTiers.js"
-export {
-  ProofRegistryUnresolvedError,
-  resolveProofRegistryAddress,
-} from "./proofRegistryAddress.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
 export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 export {

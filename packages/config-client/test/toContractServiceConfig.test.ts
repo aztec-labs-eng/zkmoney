@@ -69,6 +69,14 @@ describe("toContractServiceConfig", () => {
     expect(config.contracts.sponsorFPC?.classId).toMatch(/^0x[0-9a-f]{64}$/)
   })
 
+  it("preserves a configured proof registry's singleton address and class", () => {
+    const doc = stagingDoc()
+    const registry = { address: "0x" + "8".repeat(64), classId: "0x" + "9".repeat(64) }
+    doc.versions[doc.current].contracts.paylinkProofRegistry = registry
+    const config = toContractServiceConfig(parseConfigProfile(doc))
+    expect(config.contracts.paylinkProofRegistry).toEqual(registry)
+  })
+
   it("keeps L1 entries out of the snapshot's contracts map", () => {
     // Two ways an L1 entry could reach the loop: an unmapped name (stealthPortal, from the
     // fixture) and a KNOWN name carrying an L1 shape — only the shape check catches the latter.
