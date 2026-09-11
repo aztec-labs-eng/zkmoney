@@ -38,6 +38,26 @@ export function flattenFields(fields: readonly string[]): Uint8Array {
   return out
 }
 
+/**
+ * A value `execute` returns, flattened in the ABI's declaration order: what a proof's public inputs
+ * would be. `abiType` is the artifact's `abi.return_type.abi_type`.
+ */
+export function flattenReturn(abiType: unknown, value: unknown): string[] {
+  const t = abiType as { kind: string; fields?: { name: string; type: unknown }[]; type?: unknown }
+  switch (t.kind) {
+    case "struct":
+      return (t.fields ?? []).flatMap((f) =>
+        flattenReturn(f.type, (value as Record<string, unknown>)[f.name]),
+      )
+    case "array":
+      return (value as unknown[]).flatMap((v) => flattenReturn(t.type, v))
+    case "boolean":
+      return [toField(value === true || value === "0x01" || value === 1 ? 1 : 0)]
+    default:
+      return [toField(value as string | number)]
+  }
+}
+
 /** Just enough of `Barretenberg` to hash. Kept structural so this file pulls in no backend. */
 interface Poseidon2 {
   poseidon2Hash(command: { inputs: Uint8Array[] }): Promise<{ hash: Uint8Array }>
