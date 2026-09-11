@@ -12,6 +12,7 @@
 
 import { createPublicKey } from "node:crypto"
 
+import { rsaWidth, SUPPORTED_RSA_BITS } from "../../../../mail-extension/src/prove/tree/dkim.js"
 import { HttpError } from "../httpError.js"
 import {
   binaryToBytes,
@@ -51,26 +52,24 @@ export async function verifyInvoice(
   if (bodyHash !== null && (winner?.tags?.bodyHash ?? null) !== bodyHash) throw mismatch("bodyHash")
 }
 
-/** The DKIM circuit's RSA width. */
-const CIRCUIT_KEY_BITS = 2048
-
 /**
- * A key the circuit cannot take is refused here, before any leaf is proved: the final leaf is where
- * the key enters the witness, and a tree reaches it minutes in.
+ * A key the escrow cannot verify is refused here, before any leaf is proved: the key enters only the
+ * escrow's DKIM witness, after the tree, minutes in.
  */
 function assertCircuitKey(spki: Uint8Array | null): void {
   const details = spki
     ? createPublicKey({ key: Buffer.from(spki), format: "der", type: "spki" })
     : null
   const bits = details?.asymmetricKeyDetails?.modulusLength
-  if (details?.asymmetricKeyType === "rsa" && bits === CIRCUIT_KEY_BITS) return
+  if (details?.asymmetricKeyType === "rsa" && bits !== undefined && rsaWidth(bits) !== null) return
   const what =
     details?.asymmetricKeyType === "rsa"
       ? `${bits}-bit RSA`
       : details?.asymmetricKeyType ?? "absent"
+  const widths = SUPPORTED_RSA_BITS.join("- and ")
   throw new HttpError(
     422,
-    `the sender's DKIM key is ${what}; the escrow binds ${CIRCUIT_KEY_BITS}-bit RSA keys only`,
+    `the sender's DKIM key is ${what}; the escrow verifies ${widths}-bit RSA keys`,
     { details: { reason: "key_unsupported" } },
   )
 }

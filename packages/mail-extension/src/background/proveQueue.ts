@@ -163,6 +163,7 @@ export async function queueScannedInvoice(id: string, raw: Uint8Array): Promise<
     signedBody: verification.signedBody,
     canonicalization:
       parseCanonicalization(winner?.tags?.canonicalization ?? null)?.body ?? "simple",
+    signingKey: verification.preimage?.publicKey ?? null,
   })
   if (provability.level === "none") return null
   return queueReadInvoice(id, verification, total !== null, message.headers)

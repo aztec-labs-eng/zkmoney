@@ -27,6 +27,7 @@ import { levelsToFit, rootsAfter } from "./page/fold"
 import { assertTableFits } from "./page/font"
 import { bodyCandidates } from "./tree/candidates"
 import { MAX_CANDIDATES, MAX_INVOICE_LEAVES } from "./tree/constants"
+import { modulusOf } from "./tree/dkim"
 import { planLeaves, type LeafPlan } from "./tree/plan"
 import { findSender, senderDomainOf } from "./tree/sender"
 import type { CandidateRecord } from "./tree/sweep"
@@ -51,6 +52,8 @@ export interface ProvabilityInput {
   signedBody: string | null
   /** The body half of the winning signature's `c=`: the leaves hash the canonical bytes. */
   canonicalization: Canonicalization
+  /** The winning signature's key, SPKI. Checked against the widths the escrow verifies. */
+  signingKey?: Uint8Array | null
 }
 
 /** What the escrow settles. */
@@ -96,6 +99,13 @@ export async function triageProvability(input: ProvabilityInput): Promise<Provab
   if (!input.aligned) {
     out.say("none", "the signature is not the sender's own, so a proof would bind nobody")
     return out.done()
+  }
+  if (input.signingKey) {
+    const refused = await modulusOf(input.signingKey).then(() => null, text)
+    if (refused) {
+      out.say("none", refused)
+      return out.done()
+    }
   }
 
   const canonical = canonicalizeBody(input.signedBody, input.canonicalization)

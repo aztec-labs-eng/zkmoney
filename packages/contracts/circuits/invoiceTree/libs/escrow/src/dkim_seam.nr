@@ -12,8 +12,8 @@
 //! header alone is a `BoundedVec<u8, 1024>`, which is 1,025 arguments carrying one byte each.
 //! Packed 31 bytes to a field it is 34, and the whole witness fits in `DKIM_WITNESS_FIELDS`.
 
-use invoice_dkim::{DkimWitness, verify_dkim as verify_signature};
-use zkemail::{dkim::RSAPubkey, KEY_LIMBS_2048, Sequence};
+use invoice_dkim::{DkimWitnessOf, key::EitherKey, verify_dkim as verify_signature};
+use zkemail::{KEY_LIMBS_2048, Sequence};
 
 /// Largest canonicalised signed header block. Matches `zkEmail`.
 pub global HEADER_MAX_LEN: u32 = 1024;
@@ -49,9 +49,9 @@ pub use invoice_dkim::VerifiedDkim;
 
 /// Verify the signature, bind the signing domain to the sender, and reject an expired one.
 ///
-/// RSA-2048 over the header, `bh=` read from the pinned DKIM-Signature field, `l=` rejected, `x=`
-/// checked against `now`, and the signing domain organizationally aligned with the From domain —
-/// all of it `invoice_dkim`'s, over the witness decoded here.
+/// RSA over the header at the key's own width, `bh=` read from the pinned DKIM-Signature field,
+/// `l=` rejected, `x=` checked against `now`, and the signing domain organizationally aligned with
+/// the From domain — all of it `invoice_dkim`'s, over the witness decoded here.
 pub fn verify_dkim(flat: [Field; DKIM_WITNESS_FIELDS], now: u64) -> VerifiedDkim {
     verify_signature(decode(flat), now)
 }
@@ -63,11 +63,11 @@ pub fn verify_dkim(flat: [Field; DKIM_WITNESS_FIELDS], now: u64) -> VerifiedDkim
 /// indexes into it, so a pointer that does not land where it claims fails there. The one cast that
 /// does carry a check is the header's own bytes — `to_be_bytes` refuses a field too large to be 31
 /// of them, which is what keeps the packing injective and stops one field standing for two headers.
-fn decode(flat: [Field; DKIM_WITNESS_FIELDS]) -> DkimWitness {
-    DkimWitness {
+fn decode(flat: [Field; DKIM_WITNESS_FIELDS]) -> DkimWitnessOf<EitherKey, KEY_LIMBS_2048> {
+    DkimWitnessOf {
         header: header(flat, flat[HEADER_LEN_AT] as u32),
         signature: limbs(flat, SIGNATURE_AT),
-        pubkey: RSAPubkey { modulus: limbs(flat, MODULUS_AT), redc: limbs(flat, REDC_AT) },
+        pubkey: EitherKey { modulus: limbs(flat, MODULUS_AT), redc: limbs(flat, REDC_AT) },
         dkim_field: sequence(flat, DKIM_FIELD_AT),
         from_field: sequence(flat, FROM_FIELD_AT),
         body_hash_index: flat[BODY_HASH_INDEX_AT] as u32,

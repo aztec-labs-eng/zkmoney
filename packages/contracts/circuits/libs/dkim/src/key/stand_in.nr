@@ -1,0 +1,115 @@
+//! One key per width, generated for nothing else, and its signature over SHA-256 of the empty
+//! string. Any valid triple serves; every proof checks this one.
+
+use super::Signed;
+use zkemail::{dkim::RSAPubkey, KEY_LIMBS_1024, KEY_LIMBS_2048};
+
+global DIGEST: [u8; 32] = [
+    227, 176, 196, 66, 152, 252, 28, 20, 154, 251, 244, 200, 153, 111, 185, 36, 39, 174, 65, 228,
+    100, 155, 147, 76, 164, 149, 153, 27, 120, 82, 184, 85,
+];
+
+pub(crate) global KEY_1024: Signed<RSAPubkey<KEY_LIMBS_1024>, KEY_LIMBS_1024> = Signed {
+    key: RSAPubkey {
+        modulus: [
+            0xa8762b2291533a7fa7c9f0d56d8b49,
+            0xae0d22d59f6bd9c4bb35eb61c069b9,
+            0x7240ac6cd10c86336ae6cdf3641f1e,
+            0xe7ef0c4dc4f30e4b09ad8c4523d07a,
+            0x62050f1f02d4c053caede7eec1cd83,
+            0x53c117a936e9cf99d976fdc13cb45d,
+            0x2ee3c9c6a97619410a5e7f77d6104,
+            0xf52733916ded995b619170bc5fc426,
+            0xc0168a5b44f59da3,
+        ],
+        redc: [
+            0x9e2a56fee0f86691edb71b4c1f738,
+            0x85dc385074a4483669728c2552f24a,
+            0x9a0edeb2d1287589bb744db4986855,
+            0x473d2d522727f117f91bb3bdc3b36,
+            0xa98b43d6903b6e1cf7a9c3ce4d1cc3,
+            0xff5a6a503cf752075015fa4c15a83a,
+            0xf1db59115ee771f2b85d1ee7995938,
+            0xb44301deb5f2337896d37522d62751,
+            0x554b51e7eee3512d01,
+        ],
+    },
+    signature: [
+        0x8f86a8e3ca73575a71fb34debba92d,
+        0xb9a091a6142d0b556de2b15d5da031,
+        0xec854ecaa5de061ed40b123420142c,
+        0x157186bf1cb2bd0f5384dd5c3e5a5a,
+        0xa093db034ad5fc2b7e1f8723e6e0d3,
+        0x81f3a66b752f27ccf0d49a2d16234c,
+        0xa0129e8affcc8a5ac1e3f39779e237,
+        0x6a96019da8159559631c2b974ad204,
+        0x79e11d1f00a2ce2d,
+    ],
+    digest: DIGEST,
+};
+
+pub(crate) global KEY_2048: Signed<RSAPubkey<KEY_LIMBS_2048>, KEY_LIMBS_2048> = Signed {
+    key: RSAPubkey {
+        modulus: [
+            0x5b259d34ac805662e120848f636735,
+            0x6163f8b516f4753f7bce2340230889,
+            0x630346ace2435f29a58614ae62fc6d,
+            0x9dade6ce1e948857ef4a93f6235349,
+            0x45ba19ea9ecbfb79c2d451af745aa2,
+            0x1c8984ab4ca884a8bde3156705be24,
+            0xf9f82fbed526d10a8104a1a22d0c83,
+            0x6631c1535911dbbf6e98731d2e5ca4,
+            0x9ea2e49d23f26298dfc06620df5763,
+            0x5dd0e104ea6011b5ed362aa0b12655,
+            0xcb5e2994f0f9db8900073c652b3418,
+            0x1ac3af78a34028d741af11a1a3fbbb,
+            0x87c7e3bd64750b58b643cfa793b361,
+            0x253b2830445668047201d8b6fd0b2e,
+            0xee9d6aee24ee79fb10cba3f22de6d6,
+            0xf9e28bd218cee62e394cd0afa337e3,
+            0x56420f59d50cd542671dadefde1387,
+            0xa0,
+        ],
+        redc: [
+            0x8a1bf2422ef591b0fe99bd45942b60,
+            0xdc66e91842660e9d6682b91976423a,
+            0xc33f8ee81f1850ed4f65cbc81a685a,
+            0x353707c06b29e87b2a2a2da9299483,
+            0xe58e62a8e515dfc566c6e4e4769c7f,
+            0xa91780d9f85a5c601c4dd8062de7d4,
+            0xf442d24c74e3008c6adc369411be95,
+            0xe184ac25d5f761ecd0c9eab92ee320,
+            0x8cb924a0f1ab02ad62951d4e18a7ef,
+            0x63121857ed29af9f62e8d83bca508,
+            0x8f998b4e46a5c9ad23df29c51eeb8,
+            0x16b0b206590dc702cfa8a5657f47c3,
+            0xd32f72dc7a5033d244d7740f17d731,
+            0xe8af726294e4e5dba9b48c51eda1aa,
+            0x24e242ada0b12a67aeda05caf884e6,
+            0xe037f26482434cafba4919fc11e869,
+            0x4f94b4a2ec87848388858dcde19036,
+            0x662f,
+        ],
+    },
+    signature: [
+        0xfc200eff9f4c3fdfbd711e91c68b90,
+        0x532f051b9e521eea16edbb3619b8cd,
+        0x8040cc7fe4a5134f20a839cfd6c4bf,
+        0x6d9c5b7fca052e8dbdb9fce45c39d7,
+        0x12453d7ab8201393e90bdceb3c0691,
+        0x1144a096055765f966349cf313dfd7,
+        0x875780ac42b023f7c3b311b0626fc2,
+        0x726fa96fe2e2a52588af7ffcfb4777,
+        0x2fd87df539e41b07b84515aff9623c,
+        0xd78dabd5014e0fc9c94352bb9fd8b1,
+        0xdab22d62983f561b9b13bf37dac0a,
+        0xa33410df50bfe194d901218e0f6653,
+        0xdaeafce472bbe0d2456d766e0a990,
+        0xb37ceb8ac68d6042316aaeb7d9ec6,
+        0xd343639e1979b5b6a92f39377aa91a,
+        0x454d41b9337f655be33e0637068154,
+        0xf5cd4e123d722f76c5aad5614ad1b0,
+        0x2e,
+    ],
+    digest: DIGEST,
+};

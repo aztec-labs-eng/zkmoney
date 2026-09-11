@@ -2,10 +2,10 @@
  * The flat DKIM witness, run through the circuit that decodes it.
  *
  * The claim under test is that `dkimWitnessFields` builds something
- * `invoice_escrow::dkim_seam::verify_dkim` accepts. Nothing about that is checkable in TypeScript:
- * the circuit re-hashes the header and verifies RSA-2048 over it, and every pointer in the witness
- * indexes into those same bytes, so a wrong offset fails inside the proof rather than here. Running
- * the circuit is the only test that means anything.
+ * `invoice_escrow::dkim_seam::verify_dkim` accepts, at every width the escrow verifies. Nothing
+ * about that is checkable in TypeScript: the circuit re-hashes the header and verifies RSA over it,
+ * and every pointer in the witness indexes into those same bytes, so a wrong offset fails inside the
+ * proof rather than here. Running the circuit is the only test that means anything.
  *
  * Execution, not proving. The witness solver runs every assertion; the proof after it adds nothing
  * this file is asking about and costs minutes. The harness circuit is not shipped, so it is not in
@@ -38,10 +38,17 @@ import {
   dkimKeyHash,
   dkimPointers,
   dkimWitnessFields,
+  DkimWitnessRefused,
   EXPIRY_AT,
   HEADER_LEN_AT,
+  KEY_LIMBS,
+  KEY_LIMBS_2048,
   modulusOf,
+  MODULUS_AT,
+  REDC_AT,
   SDID_AT,
+  SIGNATURE_AT,
+  SUPPORTED_RSA_BITS,
   toLimbs,
 } from "../../src/prove/tree/dkim"
 import { payeeDomainHash } from "../../src/prove/tree/sender"
@@ -56,24 +63,34 @@ const ARTIFACT = fileURLToPath(
 /** Seconds. After the fixture's `t=` and before any `x=` it carries. */
 const NOW = 1780000000
 
-let keyPair: CryptoKeyPair
-let spki: Uint8Array
+/** A width the escrow does not verify. */
+const UNSUPPORTED_BITS = 1536
+
+interface Key {
+  pair: CryptoKeyPair
+  spki: Uint8Array
+}
+
+const keys = new Map<number, Key>()
 
 beforeAll(async () => {
-  keyPair = (await crypto.subtle.generateKey(
-    {
-      name: "RSASSA-PKCS1-v1_5",
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: "SHA-256",
-    },
-    true,
-    ["sign", "verify"],
-  )) as CryptoKeyPair
-  spki = new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey))
+  for (const bits of [...SUPPORTED_RSA_BITS, UNSUPPORTED_BITS]) {
+    const pair = (await crypto.subtle.generateKey(
+      {
+        name: "RSASSA-PKCS1-v1_5",
+        modulusLength: bits,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: "SHA-256",
+      },
+      true,
+      ["sign", "verify"],
+    )) as CryptoKeyPair
+    keys.set(bits, { pair, spki: new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey)) })
+  }
 })
 
 interface Fixture {
+  bits?: number
   from?: string
   domain?: string
   body?: string
@@ -108,7 +125,11 @@ async function signedMessage(fixture: Fixture = {}): Promise<{ raw: Uint8Array; 
     block + canonicalizeHeaderField(stripSignatureValue(unsigned), "relaxed"),
   )
   const signature = new Uint8Array(
-    await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keyPair.privateKey, signedData),
+    await crypto.subtle.sign(
+      "RSASSA-PKCS1-v1_5",
+      keys.get(fixture.bits ?? 2048)!.pair.privateKey,
+      signedData,
+    ),
   )
   return {
     raw: binaryToBytes(
@@ -118,12 +139,12 @@ async function signedMessage(fixture: Fixture = {}): Promise<{ raw: Uint8Array; 
   }
 }
 
-const keyFound = (): KeyLookup => async () => ({
+const keyFound = (bits: number): KeyLookup => async () => ({
   status: "found",
   records: [
     {
       keyType: "rsa",
-      publicKey: spki,
+      publicKey: keys.get(bits)!.spki,
       hashAlgorithms: null,
       serviceTypes: null,
       testingMode: false,
@@ -134,7 +155,10 @@ const keyFound = (): KeyLookup => async () => ({
 
 async function witnessFor(fixture: Fixture = {}) {
   const { raw, bodyHash } = await signedMessage(fixture)
-  const verification = await verifyMessage(raw, { now: NOW * 1000, lookupKey: keyFound() })
+  const verification = await verifyMessage(raw, {
+    now: NOW * 1000,
+    lookupKey: keyFound(fixture.bits ?? 2048),
+  })
   expect(verification.outcome).toBe("verified-and-aligned")
   expect(verification.preimage).not.toBeNull()
   return { verification, bodyHash }
@@ -174,9 +198,25 @@ describe("the flat DKIM witness", () => {
     expect(BigInt(fields[SDID_AT]!)).toBe(BigInt(pointers.sdid.index))
     expect(BigInt(fields[BODY_HASH_INDEX_AT]!)).toBe(BigInt(pointers.bodyHashIndex))
   })
+
+  it("puts a 1024-bit key in the low limbs of each slot, the rest zero", async () => {
+    const { verification } = await witnessFor({ bits: 1024 })
+    const fields = (await dkimWitnessFields(verification.preimage!)).map((f) => BigInt(f))
+    for (const at of [SIGNATURE_AT, MODULUS_AT, REDC_AT]) {
+      const slot = fields.slice(at, at + KEY_LIMBS_2048)
+      expect(slot.slice(0, KEY_LIMBS[1024]).some((limb) => limb !== 0n)).toBe(true)
+      expect(slot.slice(KEY_LIMBS[1024])).toEqual(Array(KEY_LIMBS_2048 - KEY_LIMBS[1024]).fill(0n))
+    }
+  })
+
+  it("refuses a key of a width the escrow does not verify", async () => {
+    const { verification } = await witnessFor({ bits: UNSUPPORTED_BITS })
+    await expect(dkimWitnessFields(verification.preimage!)).rejects.toThrow(DkimWitnessRefused)
+    await expect(dkimWitnessFields(verification.preimage!)).rejects.toThrow(/1536-bit RSA/)
+  })
 })
 
-describe("invoice_escrow::dkim_seam over it", () => {
+describe.each(SUPPORTED_RSA_BITS)("invoice_escrow::dkim_seam over a %i-bit key", (bits) => {
   const noir = () => {
     if (!existsSync(ARTIFACT)) {
       throw new Error(`compile the harness first: (cd ${ARTIFACT.replace(/\/target\/.*/, "")} && nargo compile)`)
@@ -187,7 +227,7 @@ describe("invoice_escrow::dkim_seam over it", () => {
   it(
     "verifies the signature and reads bh= back out of the header",
     async () => {
-      const { verification, bodyHash } = await witnessFor()
+      const { verification, bodyHash } = await witnessFor({ bits })
       const dkim = await dkimWitnessFields(verification.preimage!)
 
       const { returnValue } = await noir().execute({ dkim, now: NOW } as never)
@@ -206,6 +246,7 @@ describe("invoice_escrow::dkim_seam over it", () => {
     "publishes the payee field and the registry's key entry the mirrors compute",
     async () => {
       const { verification } = await witnessFor({
+        bits,
         from: "Billing <billing@nordwind.example>",
         domain: "mail.nordwind.example",
       })
@@ -213,11 +254,17 @@ describe("invoice_escrow::dkim_seam over it", () => {
       const { returnValue } = await noir().execute({ dkim, now: NOW } as never)
       const out = (returnValue as string[]).map((f) => BigInt(f))
 
-      // The payee is the From domain; the key entry is bound to `d=`, which here is a subdomain.
+      // The payee is the From domain; the key entry is bound to `d=`, which here is a subdomain,
+      // and taken over the key's own limbs.
       expect(out[32]).toBe(payeeDomainHash("nordwind.example"))
-      const modulus = await modulusOf(spki)
+      const modulus = await modulusOf(keys.get(bits)!.spki)
+      const limbs = KEY_LIMBS[bits]
       expect(out[33]).toBe(
-        dkimKeyHash("mail.nordwind.example", toLimbs(modulus), toLimbs(barrettReduction(modulus))),
+        dkimKeyHash(
+          "mail.nordwind.example",
+          toLimbs(modulus, limbs),
+          toLimbs(barrettReduction(modulus, bits), limbs),
+        ),
       )
     },
     120_000,
@@ -226,7 +273,7 @@ describe("invoice_escrow::dkim_seam over it", () => {
   it(
     "refuses a header with a byte moved in it",
     async () => {
-      const { verification } = await witnessFor()
+      const { verification } = await witnessFor({ bits })
       const dkim = await dkimWitnessFields(verification.preimage!)
       // One bit of the first packed field, which is a byte of the From field the RSA covers.
       dkim[0] = `0x${(BigInt(dkim[0]!) ^ 1n).toString(16).padStart(64, "0")}`
@@ -238,7 +285,7 @@ describe("invoice_escrow::dkim_seam over it", () => {
   it(
     "refuses a signing domain pointer that does not point at d=",
     async () => {
-      const { verification } = await witnessFor()
+      const { verification } = await witnessFor({ bits })
       const dkim = await dkimWitnessFields(verification.preimage!)
       dkim[SDID_AT] = `0x${(BigInt(dkim[SDID_AT]!) + 1n).toString(16).padStart(64, "0")}`
       await expect(noir().execute({ dkim, now: NOW } as never)).rejects.toThrow()

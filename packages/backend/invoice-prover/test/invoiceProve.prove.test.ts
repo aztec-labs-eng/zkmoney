@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest"
 import createApp from "../app.js"
 import { corpusLookup, attached } from "./harness/demo.js"
 import { testConfig } from "./harness/config.js"
+import { keyedInvoice } from "./harness/keyed.js"
 import { withServer } from "./harness/withServer.js"
 
 type Job = {
@@ -83,6 +84,34 @@ describe("the invoice tree, proved here", () => {
         expect(proof.attachment?.stream.proved).toBe(true)
         expect(proof.attachment?.pages.proved).toBe(true)
         expect(proof.attachment?.pages.proof?.open).toEqual([])
+      })
+    },
+    40 * 60_000,
+  )
+
+  it(
+    "proves a message signed with a 1024-bit key through its final leaf",
+    async () => {
+      const invoice = await keyedInvoice(1024)
+      const { app } = createApp(testConfig({ invoiceTimeoutMs: 30 * 60_000 }), {
+        lookupKey: invoice.lookupKey,
+      })
+      await withServer(app, async (base) => {
+        const res = await fetch(`${base}/prove/invoice`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(invoice.request),
+        })
+        expect(res.status).toBe(202)
+        let job = (await res.json()) as Job
+        while (job.status !== "done" && job.status !== "failed") {
+          await new Promise((r) => setTimeout(r, 2_000))
+          job = (await (await fetch(`${base}/prove/invoice/${job.id}`)).json()) as Job
+        }
+        expect(job.error).toBeNull()
+        expect(job.status).toBe("done")
+        expect(job.proof!.leaves.every((leaf) => leaf.proofFields.length === 410)).toBe(true)
+        expect(Object.keys(job.proof!.keys)).toContain("leafFinal")
       })
     },
     40 * 60_000,
