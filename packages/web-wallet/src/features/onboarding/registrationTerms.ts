@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
-import { readDepositFee } from "@obsidion/sdk"
+import { readDepositFee, readFpcFundingCut } from "@obsidion/sdk"
 import { registrationSipaImplementation } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
@@ -281,37 +281,44 @@ export function useRegistrationAmounts(
   return amounts
 }
 
+/** What sits between a swept gross and the L2 credit besides the registration fee. */
+export interface SweepDeductions {
+  /** The registration SIPA's deposit fee; carved out of the registration fee, so it only bites
+   *  beyond a smaller (or waived) fee. */
+  skim: bigint
+  /** `OxidePortal.FPC_FUNDING_CUT`, taken off every deposit the portal credits. */
+  fpcCut: bigint
+}
+
 /**
- * What the sweep credits once the deposit covers the quoted total. The SIPA carves its deposit fee
- * (the skim) out of the registration fee, so the deduction is the larger of the two, never their sum;
- * a waived fee leaves the skim. Undefined while the skim is unread, so the feed shows a placeholder
- * rather than a number that shrinks as reads land. A deposit short of the floor shows as-is; its
- * credit is unknowable until it covers the total.
+ * What the sweep credits once the deposit covers the quoted total: gross minus the larger of the
+ * registration fee and the skim, minus the portal's cut. Undefined while the deductions are unread,
+ * so the feed shows a placeholder rather than a number that shrinks as reads land. A deposit short of
+ * the floor shows as-is; its credit is unknowable until it covers the total.
  */
 export function registrationDepositCredit(input: {
   gross: bigint
   quotedTotal: bigint
   feeOwed: bigint
-  skim: bigint | undefined
+  deductions: SweepDeductions | undefined
 }): bigint | undefined {
-  const { gross, quotedTotal, feeOwed, skim } = input
+  const { gross, quotedTotal, feeOwed, deductions } = input
   if (quotedTotal <= 0n || gross < quotedTotal) return gross
-  if (skim === undefined) return undefined
-  const deductions = feeOwed > skim ? feeOwed : skim
-  return gross > deductions ? gross - deductions : gross
+  if (deductions === undefined) return undefined
+  const { skim, fpcCut } = deductions
+  const total = (feeOwed > skim ? feeOwed : skim) + fpcCut
+  return gross > total ? gross - total : gross
 }
 
 /**
- * The bridge's deposit fee on a registration sweep (the skim), read off the RegistrationSIPA
- * implementation this generation blesses; undefined until the read lands. A registration sweep
- * registers the name on the way through, so its implementation prices a heavier fee than a plain
- * deposit's.
+ * The deployment's sweep deductions, read off the RegistrationSIPA implementation this generation
+ * blesses and the portal; undefined until both reads land.
  */
-export function useDepositSkim(
+export function useSweepDeductions(
   config: WebWalletConfig,
   token: string | undefined,
-): bigint | undefined {
-  const [skim, setSkim] = useState<bigint>()
+): SweepDeductions | undefined {
+  const [deductions, setDeductions] = useState<SweepDeductions>()
   useEffect(() => {
     // Gated on the token only because there is nothing to price before the record names one.
     if (!token) return
@@ -319,22 +326,24 @@ export function useDepositSkim(
     const publicClient = l1PublicClient(config)
     getOxideTuple(config)
       .then((tuple) =>
-        registrationSipaImplementation(
-          publicClient,
-          requireTupleField(tuple, "sipaFactory") as Address,
-          requireTupleField(tuple, "pool") as Address,
-        ),
+        Promise.all([
+          registrationSipaImplementation(
+            publicClient,
+            requireTupleField(tuple, "sipaFactory") as Address,
+            requireTupleField(tuple, "pool") as Address,
+          ).then((implementation) => readDepositFee(publicClient, implementation)),
+          readFpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
+        ]),
       )
-      .then((implementation) => readDepositFee(publicClient, implementation))
-      .then((fee) => {
-        if (live) setSkim(fee)
+      .then(([skim, fpcCut]) => {
+        if (live) setDeductions({ skim, fpcCut })
       })
-      .catch((err) => console.warn("deposit skim read failed", err))
+      .catch((err) => console.warn("sweep deductions read failed", err))
     return () => {
       live = false
     }
   }, [token, config.network, config.l1RpcUrl])
-  return skim
+  return deductions
 }
 
 /** "3 days", "5 hours", "40 minutes" left until `deadlineMs`, or "" once it has passed. */

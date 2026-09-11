@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   readFundingTransfers: vi.fn(),
   readSipaFundingStatus: vi.fn(),
   readDepositFee: vi.fn(),
+  readFpcFundingCut: vi.fn(),
   readDepositSIPAImplementation: vi.fn(),
   readRegistrationSIPAImplementation: vi.fn(),
   computeStealthRecipientHash: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("@obsidion/sdk", () => ({
   readFundingTransfers: mocks.readFundingTransfers,
   readSipaFundingStatus: mocks.readSipaFundingStatus,
   readDepositFee: mocks.readDepositFee,
+  readFpcFundingCut: mocks.readFpcFundingCut,
   readDepositSIPAImplementation: mocks.readDepositSIPAImplementation,
   readRegistrationSIPAImplementation: mocks.readRegistrationSIPAImplementation,
 }))
@@ -171,6 +173,7 @@ beforeEach(() => {
   mocks.isL1ToL2MessageReady.mockResolvedValue(true)
   mocks.readDepositMessageKey.mockResolvedValue(fr(`0x${"0a".repeat(32)}`))
   mocks.readDepositFee.mockResolvedValue(100n)
+  mocks.readFpcFundingCut.mockResolvedValue(10n)
   mocks.readDepositSIPAImplementation.mockResolvedValue(IMPLEMENTATION)
   mocks.readRegistrationSIPAImplementation.mockResolvedValue(REGISTRATION_IMPLEMENTATION)
   mocks.readFundingTransfers.mockResolvedValue([])
@@ -296,7 +299,7 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_C)).toMatchObject({ phase: "recoverable" })
   })
 
-  it("stamps the larger of the deposit fee and the seeded registration fee, never their sum", async () => {
+  it("stamps the larger of the deposit fee and the seeded registration fee, plus the portal's cut", async () => {
     const store = makeStore()
     const pinned = (secret: ReturnType<typeof fr>, registrationFee: string) => ({
       phase: "broadcast",
@@ -316,8 +319,9 @@ describe("syncSipaDeposits", () => {
 
     await syncSipaDeposits(deps)
 
-    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "sweeping", fee: "140" })
-    expect(store.records.get(SIPA_B)).toMatchObject({ phase: "sweeping", fee: "100" })
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "sweeping", fee: "150" })
+    expect(store.records.get(SIPA_B)).toMatchObject({ phase: "sweeping", fee: "110" })
+    expect(mocks.readFpcFundingCut).toHaveBeenCalledTimes(1)
   })
 
   it("settles a recoverable SIPA emptied without a Sweep as recovered", async () => {

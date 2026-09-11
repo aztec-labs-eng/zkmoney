@@ -46,6 +46,7 @@ import {
   fetchSipaNotes,
   readDepositFee,
   readDepositMessageKey,
+  readFpcFundingCut,
   readFundingTransfers,
   readSipaFundingStatus,
   readSweepEvents,
@@ -264,7 +265,16 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       tuple.sipaFactory as Address,
       tuple.pool as Address,
     ).then((address) => EthAddress.fromString(address))
-  const run: SyncRunContext = { head, now, feeFor, registrationImplementation, localBySalt }
+  let cut: Promise<bigint> | undefined
+  const fpcCut = () => (cut ??= readFpcFundingCut(deps.publicClient, tuple.portal as Address))
+  const run: SyncRunContext = {
+    head,
+    now,
+    feeFor,
+    fpcCut,
+    registrationImplementation,
+    localBySalt,
+  }
 
   for (const note of notes) {
     const secretHex = note.sharedSecretSalt.toString()
@@ -372,6 +382,8 @@ interface SyncRunContext {
   head: bigint
   now: number
   feeFor: (implementation: EthAddress) => Promise<bigint>
+  /** `OxidePortal.FPC_FUNDING_CUT`, taken off every deposit the portal credits; one read per run. */
+  fpcCut: () => Promise<bigint>
   registrationImplementation: () => Promise<EthAddress>
   /** salt -> recorded address of locally-initiated SIPAs; overrides the deposit-intent derivation. */
   localBySalt: Map<string, Address>
@@ -498,7 +510,9 @@ async function syncOneNote(
     // sweep overwrites `amount` with the net.
     const funded = {
       amount: formatUnits(funding.balance, deps.token.decimals),
-      fee: bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)).toString(),
+      fee: (
+        bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)) + (await run.fpcCut())
+      ).toString(),
     }
     const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
     if (funding.balance > 0n && !funding.sweepable) {

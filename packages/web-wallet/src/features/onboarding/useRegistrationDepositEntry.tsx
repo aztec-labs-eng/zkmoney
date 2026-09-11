@@ -14,7 +14,7 @@ import {
   registrationDepositCredit,
   registrationDepositGross,
   signedRegistrationAmounts,
-  useDepositSkim,
+  useSweepDeductions,
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
@@ -120,7 +120,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     if (record && live > 0n) recordRegistrationDeposit(record.account, record.tag, live)
   }, [record, live])
   const funding = useFundingTransfer(record)
-  const skim = useDepositSkim(config, record?.depositToken)
+  const deductions = useSweepDeductions(config, record?.depositToken)
   const [open, setOpen] = useState(false)
   if (!record) return null
   const gross = registrationDepositGross(
@@ -143,7 +143,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   // The row is money coming in, so it carries what the sweep will credit, in the figure the rail's
   // own row shows once it takes over.
   const covered = quotedTotal > 0n && gross >= quotedTotal
-  const credit = registrationDepositCredit({ gross, quotedTotal, feeOwed, skim })
+  const credit = registrationDepositCredit({ gross, quotedTotal, feeOwed, deductions })
   const amountLabel =
     credit === undefined
       ? undefined
@@ -189,8 +189,13 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         deposited={gross > 0n ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL) : undefined}
         feeLabel={feeLabel}
         skimLabel={
-          covered && skim !== undefined && skim > feeOwed
-            ? formatTokenAmount(skim, decimals, WALLET_TOKEN_SYMBOL)
+          covered && deductions && deductions.skim > feeOwed
+            ? formatTokenAmount(deductions.skim, decimals, WALLET_TOKEN_SYMBOL)
+            : undefined
+        }
+        cutLabel={
+          covered && deductions && deductions.fpcCut > 0n
+            ? formatTokenAmount(deductions.fpcCut, decimals, WALLET_TOKEN_SYMBOL)
             : undefined
         }
         pay={pay}
