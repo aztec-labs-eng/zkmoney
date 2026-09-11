@@ -94,7 +94,7 @@ async function handle(request: UiRequest): Promise<unknown> {
     case "RAW_MESSAGE":
       return rawMessageFor(request.id)
     case "PROVE_START":
-      return enqueueProof(request.id)
+      return enqueueProof(request.id, request.again === true)
     case "PROVE_CANCEL":
       return cancelProof(request.id)
     case "PROVE_QUEUE":

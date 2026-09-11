@@ -159,7 +159,7 @@ export type UiRequest =
   /** The whole message as delivered, for filing with the service. */
   | { type: "RAW_MESSAGE"; id: string }
   /** Queue a proof of that message. It runs in the offscreen document, not in the asking page. */
-  | { type: "PROVE_START"; id: string }
+  | { type: "PROVE_START"; id: string; again?: boolean }
   /** Drop a proof that has not started. */
   | { type: "PROVE_CANCEL"; id: string }
   /** Every job, in the order they were asked for. */
