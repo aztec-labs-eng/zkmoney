@@ -39,7 +39,7 @@ derives a deposit address for a person that transacts with your tag from outside
 system.
 
 Oxide is a separate protocol from zk.money, and every role in it is permissionless. zk.money runs
-the default enclave, relayer and resolver, and anyone, including you, can run their own and point
+the default enclave and resolver, and anyone, including you, can run their own and point
 the wallet at it.
 
 **Aztec Network** is the decentralized and private network on which your notes and zk.money balance
