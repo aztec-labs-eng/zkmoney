@@ -57,8 +57,7 @@ If a sign-up does not finish, one of these is usually the cause:
 - **The tag is taken or reserved.** zk.money will not issue it. Choose another.
 - **You used a different passkey than the one that started the claim.** The claim is bound to the
   passkey that opened it, so zk.money refuses the new one. Start again with the original passkey.
-- **Your claim is still in flight.** Deposit addresses are derived from a settled claim, so they
-  become available once it settles.
+- **Your claim is still in flight.** Deposit addresses become available once it settles.
 
 ## Keeping access to your wallet
 
