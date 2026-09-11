@@ -12,6 +12,7 @@ import {
   coversHeader,
   decimal,
   isVerifiedSender,
+  parseCanonicalization,
   parseMessage,
   repairCandidates,
   split,
@@ -24,6 +25,7 @@ import { record } from "./journal"
 import { queueReadInvoice } from "./proveQueue"
 import { extractInvoice } from "../invoice/extract"
 import { parseTrace, payeeOf, payoutOf, totalOf } from "../invoice/total"
+import { triageProvability } from "../prove/provability"
 import type { MessageVerdict } from "./messages"
 
 /** Outcomes where a signature verified. Alignment is a separate question, asked separately. */
@@ -39,6 +41,14 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
   const winner = verification.signatures.find((s) => VERIFIED.has(s.outcome))
   const signed = winner !== undefined
   const aligned = isVerifiedSender(verification)
+  // Before a proof is queued, whether one could close: the leaves hash the canonical bytes.
+  const provability = await triageProvability({
+    aligned,
+    headers: message?.headers ?? "",
+    signedBody: verification.signedBody,
+    canonicalization:
+      parseCanonicalization(winner?.tags?.canonicalization ?? null)?.body ?? "simple",
+  })
 
   const verdict: MessageVerdict = {
     id,
@@ -66,6 +76,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     payoutSource: null,
     payee: null,
     expiredAt: winner?.expiresAt ? new Date(winner.expiresAt * 1000).toISOString() : null,
+    provability,
   }
 
   // Only an aligned pass is the supplier's own word, so only then is anything worth reading.
@@ -116,11 +127,15 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
 
   // Reading an invoice is what starts proving it: the tree takes minutes, and by the time a reader
   // decides to pay, the proof can already exist. Gated on exactly what puts a Pay button on the
-  // card, so a message that cannot be paid is never one being proved. A refusal here — a full
-  // queue, a job already held — is not a message that failed to read.
-  await queueReadInvoice(id, verification, read.amount !== null, message?.headers ?? "").catch(
-    () => null,
-  )
+  // card and on a triage that is not `none`, so a message that cannot be paid, or whose proof could
+  // never close, is never one being proved. A refusal here — a full queue, a job already held — is
+  // not a message that failed to read.
+  await queueReadInvoice(
+    id,
+    verification,
+    read.amount !== null && provability.level !== "none",
+    message?.headers ?? "",
+  ).catch(() => null)
 
   return kept(read)
 }

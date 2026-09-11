@@ -18,6 +18,7 @@ import { repairCandidates, bodyHash, signatures, signedBody, verify } from "./dk
 import { address, domainOf, header, split, textParts } from "./mime.js"
 import { classify, decimal, reference } from "./classify.js"
 import { payoutInBody } from "../pay/payoutDetails.js"
+import { triageProvability } from "../../../../mail-extension/src/prove/provability.js"
 
 const parseDate = (value: string | null): Date | null => {
   if (!value) return null
@@ -131,6 +132,23 @@ export function createMailCore(): MailCoreOps {
         // the caller's gate, not this function's.
         payout: mergePayout(payoutInBody(body), hint ? payoutFromHint(hint) : null),
       }
+    },
+
+    async triageProvability(message, dkim) {
+      const msg = split(message.raw)
+      const signed = msg ? await signedBody(message.raw) : null
+      // The leaves hash the canonical bytes, and `c=` is the winning signature's: the one whose
+      // `bh=` the signed body reproduces.
+      const winner =
+        msg && signed !== null
+          ? signatures(msg.headers).find((s) => bodyHash(signed, s.bodyCanon) === s.bh)
+          : undefined
+      return triageProvability({
+        aligned: dkim.status === "pass" && dkim.aligned,
+        headers: msg?.headers ?? "",
+        signedBody: signed,
+        canonicalization: winner?.bodyCanon ?? "simple",
+      })
     },
   }
 }

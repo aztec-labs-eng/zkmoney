@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { GmailApiError, HistoryExpiredError } from "../src/gmail/errors.js"
-import { runTenantScan, scanTenant } from "../src/scan/scanner.js"
+import { readMessage, runTenantScan, scanTenant } from "../src/scan/scanner.js"
 import { createMailboxScanner } from "../src/scan/mailboxScanner.js"
 import {
   config,
@@ -17,6 +17,22 @@ import {
 const input = { tenantId: "tenant-1", mailbox: "ap@business.example" }
 const ref = (id: string) => ({ id, threadId: `t-${id}` })
 const historyMessage = (id: string, labelIds = ["INBOX"]) => ({ id, threadId: `t-${id}`, labelIds })
+
+describe("readMessage — provability", () => {
+  it("files the triage beside the extraction", async () => {
+    const provability = {
+      level: "partial" as const,
+      reasons: ["the figure is printed without a currency mark the leaves can read"],
+    }
+    const read = await readMessage(fakeMail({ provability }), rawMessage("m1"), 0)
+    expect(read.invoice?.provability).toEqual(provability)
+  })
+
+  it("does not triage a message that is not an invoice", async () => {
+    const read = await readMessage(fakeMail({ extract: () => null }), rawMessage("m1"), 0)
+    expect(read.invoice).toBeNull()
+  })
+})
 
 describe("scanTenant — mode selection", () => {
   it("scans incrementally when a cursor exists and never lists the mailbox", async () => {

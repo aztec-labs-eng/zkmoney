@@ -38,6 +38,17 @@ export type DkimVerdict =
 
 import type { PayoutHints } from "./pay/payoutDetails.js"
 
+/**
+ * Whether the proofs behind a row can close, from the one triage the extension's card also runs.
+ * Imported from the extension's source the way the prover service imports its pipeline: the mirrors
+ * it runs — the leaf planner, the sweep, the page scanner — live beside the circuits they mirror.
+ */
+export type {
+  Provability,
+  ProvabilityLevel,
+} from "../../../mail-extension/src/prove/provability.js"
+import type { Provability } from "../../../mail-extension/src/prove/provability.js"
+
 /** An amount the classifier READ out of a body. Never a proof. Exact decimal string, never a float. */
 export interface ParsedAmount {
   value: string
@@ -81,6 +92,8 @@ export interface ScannedInvoice {
   fromAddress: string | null
   dkim: DkimVerdict
   extraction: InvoiceExtraction
+  /** Absent where the caller did not triage; the store keeps NULL, which the digest ranks unknown. */
+  provability?: Provability
 }
 
 export interface MailboxScanInput {

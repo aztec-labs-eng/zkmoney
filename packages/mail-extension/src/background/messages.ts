@@ -3,6 +3,7 @@ import type { JournalEntry } from "./journal"
 
 import type { SessionFailure } from "../gmail/session"
 import type { InvoiceConfidence, InvoiceMethod } from "../invoice/types"
+import type { Provability } from "../prove/provability"
 import type { ProofJob } from "../prove/queue/store"
 
 export type ScanPhase = "listing" | "fetching" | "done" | "cancelled" | "error"
@@ -97,6 +98,8 @@ export interface MessageVerdict {
   } | null
   /** The signature verified, but its own `x=` window had closed by this date. */
   expiredAt: string | null
+  /** Whether the proofs the pay page needs can close, decided at read and before any proving. */
+  provability: Provability
   /**
    * `DkimSummaryOutcome`. Carried whole because the reasons differ in kind, not degree: a rotated
    * selector is age, an unmatched hash is tampering, and a reader must never read one as the other.

@@ -295,6 +295,30 @@ describe("GET /digest", () => {
     })
   })
 
+  it("carries the triage, lists what cannot be proved last, and leaves it out of the total", async () => {
+    await store.upsertScanned(
+      TENANT,
+      scanned({
+        gmailMessageId: "msg-3",
+        receivedAt: new Date("2026-09-03T09:00:00Z"),
+        provability: { level: "none", reasons: ["the message names no payable total"] },
+      }),
+    )
+    await withServer(appWith(), async (base) => {
+      const body = await (await get(base)).json()
+      expect(body.invoices.map((i: any) => i.messageId)).toEqual(["msg-2", "msg-1", "msg-3"])
+      expect(body.invoices[2].provability).toEqual({
+        level: "none",
+        reasons: ["the message names no payable total"],
+      })
+      expect(body.invoices[0].provability).toEqual({ level: "full", reasons: [] })
+      expect(body.totals.parsed).toEqual([
+        { currency: "GBP", total: "744.00", count: 1 },
+        { currency: "USD", total: "2133.88", count: 1 },
+      ])
+    })
+  })
+
   it("pages with the cursor it handed back", async () => {
     await withServer(appWith(), async (base) => {
       const first = await (await get(base, "?limit=1")).json()

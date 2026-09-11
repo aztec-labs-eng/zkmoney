@@ -10,7 +10,7 @@
  * this package that did any of that would be the bug this file exists to prevent.
  */
 
-import type { DkimVerdict, InvoiceExtraction, RepairOutcome } from "../mailCore.js"
+import type { DkimVerdict, InvoiceExtraction, Provability, RepairOutcome } from "../mailCore.js"
 import type { PayoutAddress, UkAccount } from "../pay/payoutDetails.js"
 
 /**
@@ -69,4 +69,7 @@ export interface MailCoreOps {
     headers: ParsedHeaders,
     hint?: ExtractionHint,
   ): Promise<InvoiceExtraction | null>
+
+  /** Whether the proofs behind this message could close. No proving; milliseconds. */
+  triageProvability(message: RepairedMessage, dkim: DkimVerdict): Promise<Provability>
 }

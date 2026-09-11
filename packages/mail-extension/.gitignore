@@ -11,3 +11,6 @@ test/corpus/invoices/expected.json
 # `accuracy.test.ts` and extended by hand for documents that carry none. Ignored because the PDFs it
 # describes are: the amounts and IBANs in it are the suppliers'.
 test/corpus/truth.json
+
+# The provability triage over the corpus, index by index. Ignored with the PDFs it reads.
+test/corpus/.provability.test.ts

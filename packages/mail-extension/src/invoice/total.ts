@@ -51,7 +51,7 @@ export interface Figure {
  * multipart/alternative inside multipart/mixed, and a single split reaches only the container,
  * which is not a text part and is skipped. That reads as an invoice with no figures in it.
  */
-function readable(headers: string, signedBody: string): string {
+export function readableText(headers: string, signedBody: string): string {
   return signedParts(headers, signedBody)
     .filter((part) => part.mediaType.startsWith("text/") && part.disposition !== "attachment")
     .map((part) => htmlToText(decodeTextPart(part)))
@@ -79,7 +79,7 @@ function signedParts(headers: string, signedBody: string) {
 const READABLE_GLYPHS = 0.9
 
 export async function totalOf(headers: string, signedBody: string): Promise<Total | null> {
-  const text = readable(headers, signedBody)
+  const text = readableText(headers, signedBody)
   const fromText = classify(text)
   if (fromText && !ambiguous(fromText)) {
     return { ...fromText, source: "text", figures: figuresIn(text) }
@@ -126,7 +126,7 @@ export async function payeeOf(
   headers: string,
   signedBody: string,
 ): Promise<(Payee & { source: "text" | "pdf" }) | null> {
-  const fromText = findPayee(readable(headers, signedBody))
+  const fromText = findPayee(readableText(headers, signedBody))
   if (fromText?.address) return { ...fromText, source: "text" }
   // A signature names the supplier and seldom its address; the invoice prints both.
   for (const pdf of pdfParts(headers, signedBody)) {
@@ -137,7 +137,7 @@ export async function payeeOf(
 }
 
 export async function payoutOf(headers: string, signedBody: string): Promise<Payout | null> {
-  const fromText = payoutInBody(readable(headers, signedBody))
+  const fromText = payoutInBody(readableText(headers, signedBody))
   if (fromText) return { ...fromText, source: "text" }
 
   for (const pdf of pdfParts(headers, signedBody)) {
@@ -201,7 +201,7 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
   )
   if (parts.length === 0) out.push("no parts: the body did not split into any")
 
-  const text = readable(headers, signedBody)
+  const text = readableText(headers, signedBody)
   out.push(`readable text ${text.length} chars`)
 
   out.push(figureLine(text))
