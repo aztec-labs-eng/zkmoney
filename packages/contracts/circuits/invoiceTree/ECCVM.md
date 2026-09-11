@@ -139,3 +139,31 @@ Ceiling, as built: `6,816 + b × 14,540 ≤ 32,768` gives `b = 1`, one batch, 11
 - The leaves were proved for `noir-recursive-no-zk` (410-field proofs), which is what the escrow verifies today. A ZK target adds commitments to verify, so it would cost more rows per verification, not fewer.
 - The fixed cost is a transaction with the SponsoredFPC and `TestToken`; the wallet's real path (an FPC plus `OxideToken`) may sit a few hundred rows either side of 6,816. That moves the 19 by at most one, and the 11 not at all.
 - Batching does not multiply the budget, exactly as `TOPOLOGY.md` said of the op queue; it now also cannot reach the op queue's three batches, because the ECCVM refuses the second.
+
+## A slot under `if` still pays
+
+Measured 2026-09-11 with `bb gates -s chonk` (bb 5.2.0-nightly.20260807, nargo 1.0.0-beta.25), which prints the Mega circuit's `ecc_op` block: two rows per op, the ops the transaction's ECCVM will hold. Two four-slot circuits over the same 115-field key and 410-field proofs, `verify_proof_with_type` on every slot in one and under `if i < n` in the other:
+
+| circuit | ecc_op rows | ops | arithmetic |
+| --- | --- | --- | --- |
+| every slot | 620 | 310 | 15,467 |
+| `if i < n` | 620 | 310 | 19,699 |
+
+310 is `79 × 4 − 6`, the per-verification cost the fit above uses. The predicate does reach bb: nargo emits `BLACKBOX::RECURSIVE_AGGREGATION ... predicate: w1768`, and bb uses it only to make a skipped slot satisfiable. A zero proof under a false predicate proves, where the unconditional circuit refuses one at witness construction (`bn254_commitment point at infinity must be canonical`). The verifier circuit and its ops are built either way, so a skipped slot needs no padding proof and still costs its 1,276 rows.
+
+The compiled contract at `INVOICE_BATCH = 18` and `MAX_PAGE_LEAVES = 12`, one function at a time:
+
+| function | ecc_op rows | verifications |
+| --- | --- | --- |
+| `deposit` | 0 | 0 |
+| `deposit_with_invoice` | 0 | 0 |
+| `fold_invoice_leaves` | 2,832 | 18 |
+| `deposit_with_pdf_invoice` | 2,200 | 14: inflate, objects and twelve page slots, whatever `page_leaf_count` says |
+
+So `deposit_with_pdf_invoice` is a 32-verification transaction at any page count: about `6,816 + 500 + 32 × 1,276 = 48,100` rows against 32,768. It does not prove as built, and no value of `MAX_PAGE_LEAVES` changes that while the body fold keeps its 18 slots: the two share the 19, and the body's 18 leave one. What spends the budget is the compiled slot count of every function in the transaction, not the invoice. A PDF invoice fits only when the slots a transaction pays are chosen for the invoice: narrower fold calls chained, each about 500 rows of kernel, or an entry point per shape, and a browser join for anything past about 17 verifications in all.
+
+```
+nargo compile --silence-warnings                      # each four-slot circuit
+bb gates -s chonk -b target/<name>.json
+bb gates -s chonk -b <one function's {"bytecode"} from paylink_email-PaylinkEmail.json>
+```
