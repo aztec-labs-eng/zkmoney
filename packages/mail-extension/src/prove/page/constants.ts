@@ -10,7 +10,7 @@
 import { HALO_BACK, HALO_FWD } from "../tree/constants"
 
 /** `figures::WINDOW_BYTES`: content bytes one leaf owns. Whole 31-byte packs. */
-export const WINDOW_BYTES = 992
+export const WINDOW_BYTES = 1240
 
 /** `figures::LEAF_BACK` / `LEAF_FWD`: content bytes read around the window. */
 export const LEAF_BACK = 1
@@ -29,7 +29,7 @@ export const TEXT_BYTES = WINDOW_BYTES
 export const TEXT_WINDOW = HALO_BACK + TEXT_BYTES + HALO_FWD
 
 /** `page_figures::MAX_LEAF_CANDIDATES` / `MAX_LEAF_PROBES` / `MAX_LEAF_LABELS`. */
-export const MAX_LEAF_CANDIDATES = 8
+export const MAX_LEAF_CANDIDATES = 9
 export const MAX_LEAF_PROBES = 24
 export const MAX_LEAF_LABELS = 8
 
