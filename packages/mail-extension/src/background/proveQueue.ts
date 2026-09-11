@@ -30,6 +30,7 @@ import {
   pruneResults,
   readBody,
   readHeaders,
+  readResult,
   readJob,
   readJobs,
   writeEnv,
@@ -63,13 +64,20 @@ const AUTO_QUEUE_LIMIT = 3
 /** Start proving a message, or reattach to the run that is already under way. */
 export async function enqueueProof(id: string): Promise<ProofJob> {
   const existing = await readJob(id)
-  if (existing && existing.status !== "failed") {
+  if (existing && existing.status !== "failed" && !(await staleProof(existing))) {
     // Already queued, running or proved. Pressing Prove again is a reader checking, not a second job.
     if (existing.status !== "done") await wake()
     return existing
   }
 
   return start(await signedBodyFor(id))
+}
+
+/** A proof made before the attachment lanes ran says nothing about a PDF: it is proved again. */
+async function staleProof(job: ProofJob): Promise<boolean> {
+  if (job.status !== "done") return false
+  const proof = await readResult(job.id)
+  return proof !== null && proof.attachment === undefined
 }
 
 /**
