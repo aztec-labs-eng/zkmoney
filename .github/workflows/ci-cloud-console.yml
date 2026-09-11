@@ -52,6 +52,17 @@ jobs:
       - name: Browser isolation and accessibility checks
         if: hashFiles('packages/cloud-console/package.json') != ''
         run: pnpm --filter @obsidion/cloud-console test
+      - name: Integrated HTTPS sign-in and API browser check
+        if: hashFiles('packages/cloud-console/package.json') != ''
+        run: pnpm --filter @obsidion/cloud-console test:integration
+      - name: Retain browser evidence
+        if: always() && hashFiles('packages/cloud-console/package.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-console-browser-${{ github.sha }}
+          path: packages/cloud-console/test-results
+          if-no-files-found: warn
+          retention-days: 3
       - name: Build combined image
         if: hashFiles('packages/cloud-console/package.json') != ''
         run: docker build -f packages/backend/Dockerfile.cloud-console -t cloud-console:${{ github.sha }} .

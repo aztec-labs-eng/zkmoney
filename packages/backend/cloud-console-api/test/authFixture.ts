@@ -5,7 +5,7 @@ import { googleConfiguration, GoogleLogin } from "../src/auth/google.js"
 import type { TransactionStore } from "../src/auth/transactions.js"
 
 export const fixtureOrigin = "https://console.test"
-export async function googleFixture() {
+export async function googleFixture(origin = fixtureOrigin) {
   const pair = await generateKeyPair("RS256")
   const attacker = await generateKeyPair("RS256")
   const jwk = { ...(await exportJWK(pair.publicKey)), kid: "fixture", alg: "RS256", use: "sig" }
@@ -24,7 +24,7 @@ export async function googleFixture() {
       createHash("sha256")
         .update(params.get("code_verifier") ?? "")
         .digest("base64url") !== pending.challenge ||
-      params.get("redirect_uri") !== fixtureOrigin + "/auth/google/callback"
+      params.get("redirect_uri") !== origin + "/auth/google/callback"
     )
       return new Response(JSON.stringify({ error: "invalid_grant" }), {
         status: 400,
@@ -39,7 +39,7 @@ export async function googleFixture() {
     )
   }
   return {
-    login: new GoogleLogin(config, fixtureOrigin),
+    login: new GoogleLogin(config, origin),
     authorize(url: string, override: JWTPayload = {}, forged = false) {
       const params = new URL(url).searchParams
       const code = String(codes.size) + Math.random()
