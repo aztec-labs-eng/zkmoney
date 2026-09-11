@@ -129,7 +129,21 @@ function fakeBridge(
     },
     async transfer(id) {
       calls.reads.push(id)
-      return over.confirmed ?? transfer()
+      if (over.confirmed) return over.confirmed
+      // Read back as asked: the destination the create named, its amount fixed.
+      const asked = calls.transfers[calls.transfers.length - 1]?.body.destination
+      return transfer(
+        asked
+          ? {
+              destination: {
+                payment_rail: asked.payment_rail,
+                currency: asked.currency,
+                external_account_id: asked.external_account_id,
+                amount: asked.amount,
+              },
+            }
+          : {},
+      )
     },
   }
   return { api, calls }
@@ -215,7 +229,8 @@ describe("preparing a payout", () => {
       transferId: TRANSFER_ID,
       chain: "ethereum",
       currency: "usdc",
-      amount: "312.40",
+      amount: "341.12",
+      invoiced: { amount: "312.40", currency: "EUR" },
       toAddress: "0xbridge",
       payout: { externalAccountId: ACCOUNT_ID, account: IBAN, matchLevel: "match" },
     })
@@ -229,9 +244,13 @@ describe("preparing a payout", () => {
     })
     expect(bridge.calls.transfers[0]!.body).toMatchObject({
       on_behalf_of: "cust_us",
-      amount: "312.40",
       client_reference_id: payoutCommitment("intent-nordwind", { iban: IBAN }),
-      destination: { payment_rail: "sepa", currency: "eur", external_account_id: ACCOUNT_ID },
+      destination: {
+        payment_rail: "sepa",
+        currency: "eur",
+        external_account_id: ACCOUNT_ID,
+        amount: "312.40",
+      },
     })
   })
 
@@ -330,7 +349,12 @@ describe("preparing a payout", () => {
     [
       "a transfer for another amount",
       transfer({
-        source_deposit_instructions: { amount: "1.00", currency: "usdc", to_address: "0xbridge" },
+        destination: {
+          payment_rail: "sepa",
+          currency: "eur",
+          external_account_id: ACCOUNT_ID,
+          amount: "1.00",
+        },
       }),
     ],
     [
