@@ -37,6 +37,18 @@ async function main(): Promise<void> {
     rule("What this run does not show")
     for (const warning of report.warnings) console.log(`  - ${warning}`)
 
+    if (report.funding) {
+      rule("Funding leg, on the sandbox")
+      console.log(`  burn            ${report.funding.l2TxHash}`)
+      console.log(`  withdrawal      ${report.funding.withdrawalId}`)
+      console.log(`  L1 release      ${report.funding.l1TxHash ?? "(tx not resolved)"}`)
+      console.log(`  address         ${report.funding.toAddress}`)
+      console.log(
+        `  holds           ${report.funding.balance} base units = ${report.funding.amount}`,
+      )
+      console.log(`  after           ${report.funding.seconds}s`)
+    }
+
     if (report.ibanHash) {
       rule("iban_hash")
       console.log(`  invoice proof       ${report.ibanHash.fromProof}`)
@@ -48,7 +60,7 @@ async function main(): Promise<void> {
     const failed = report.steps.filter((s) => !s.ok)
     console.log(
       report.ok
-        ? `PASS — ${report.steps.length}/7 steps, ${report.faked.length} faked interface(s)`
+        ? `PASS — ${report.steps.length} steps, ${report.faked.length} faked interface(s)`
         : `FAIL — step ${failed[0]?.n}: ${failed[0]?.error}`,
     )
     if (!report.ok) process.exitCode = 1

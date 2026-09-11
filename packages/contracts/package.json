@@ -13,6 +13,8 @@
   },
   "scripts": {
     "build": "pnpm --filter @obsidion/core build && rm -rf dist && tsc -b",
+    "build:l1": "cd l1 && forge build",
+    "test:l1": "cd l1 && forge test",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"

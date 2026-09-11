@@ -23,6 +23,8 @@ export function applySandboxEnv(): void {
   }
   for (const [key, value] of Object.entries(defaults)) process.env[key] ??= value
   // Bank payouts off, whatever `.env.local` says: with Bridge configured the pay router refuses
-  // every invoice it cannot pay to a bank, and a sandbox pays to a wallet.
-  process.env.INVOICE_SCANNER_BRIDGE_API_KEY = ""
+  // every invoice it cannot pay to a bank, and a sandbox pays to a wallet. INVOICE_SCANNER_SANDBOX_PAYOUTS=1
+  // keeps Bridge on so the depositor funds each transfer's deposit address over L2->L1.
+  if (process.env.INVOICE_SCANNER_SANDBOX_PAYOUTS !== "1")
+    process.env.INVOICE_SCANNER_BRIDGE_API_KEY = ""
 }

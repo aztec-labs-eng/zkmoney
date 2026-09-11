@@ -39,7 +39,12 @@ import {
   createWebhookRouter,
   type PayoutLedger,
 } from "./src/routes/index.js"
-import { createPayRouter, type SettlementRoute } from "./src/routes/payRouter.js"
+import {
+  createPayRouter,
+  type FundedIntent,
+  type FundingLedger,
+  type SettlementRoute,
+} from "./src/routes/payRouter.js"
 import type { FieldHex } from "./src/pay/fields.js"
 import type { Attestation, PayoutDestination } from "./src/pay/payoutAttestation.js"
 import type { ClaimRecord } from "./src/pay/claim.js"
@@ -59,6 +64,14 @@ import { createSandboxDepositor } from "./src/chain/sandboxDepositor.js"
 dotenv.config({ path: [".env.local", ".env", "../.env.local", "../.env"] })
 
 const ZERO_ADDRESS = `0x${"0".repeat(64)}`
+
+/** The funding token has to be the transfer's source token, or the leg cannot be exact. */
+const fundingMatches = (
+  a: { chain: string; currency: string },
+  b: { chain: string; currency: string },
+): boolean =>
+  a.chain.toLowerCase() === b.chain.toLowerCase() &&
+  a.currency.toLowerCase() === b.currency.toLowerCase()
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
@@ -132,6 +145,23 @@ export function createPayoutTrail(): PayoutTrail {
 }
 
 /**
+ * Each bank-route burn, by intent. In memory like the trail above: the burn is on L2 and the
+ * release on L1, so a restart costs the poll view and never the money.
+ */
+export function createFundingLedger(): FundingLedger {
+  const entries = new Map<string, FundedIntent>()
+  const key = (tenantId: string, intentId: string) => `${tenantId}/${intentId}`
+  return {
+    async put(entry) {
+      entries.set(key(entry.intent.invoice.tenantId, entry.intent.id), entry)
+    },
+    async get(tenantId, intentId) {
+      return entries.get(key(tenantId, intentId)) ?? null
+    },
+  }
+}
+
+/**
  * Pricing while no exact-output router is reachable.
  *
  * It answers the question a router would — what the payer is debited for the invoiced total — at a
@@ -185,6 +215,8 @@ export async function createApp(
   tokens: GmailTokenService
   /** What Bridge has signed about each transfer this service created. */
   payouts: PayoutTrail
+  /** Each bank-route burn, and whether L1 has released it. */
+  fundings: FundingLedger
   /** The background proof queue, and the proofs it is still holding. */
   proofs: ProofRunner
   shutdown: () => Promise<void>
@@ -210,6 +242,7 @@ export async function createApp(
   }
 
   const payouts = createPayoutTrail()
+  const fundings = createFundingLedger()
 
   // Ahead of express.json, and before the freeze gate reads a body: a webhook signature is over the
   // bytes Bridge sent, so nothing may parse and re-serialise them first.
@@ -249,6 +282,19 @@ export async function createApp(
       ? `bridge ${config.bridge.baseUrl}, funded from ${config.bridge.source.currency} on ${config.bridge.source.chain}`
       : "off — INVOICE_SCANNER_BRIDGE_API_KEY unset, so every invoice takes the wallet route",
     webhooks: config.bridge ? "verifying" : "refusing — no bridge webhook key",
+    funding: !config.bridge
+      ? "off — no payout provider to fund"
+      : config.settlementEscrow
+      ? `unwired — INVOICE_SCANNER_SETTLEMENT_ESCROW_FACTORY ${config.settlementEscrow.factory} is ` +
+        "configured and nothing here funds or settles an escrow yet; the plain withdrawal is the one leg"
+      : !depositor
+      ? "unwired — no funding chain, so a deposit address is answered and left unfunded"
+      : fundingMatches(depositor.funding.source, config.bridge.source)
+      ? `L2->L1 withdrawal of ${depositor.token.symbol} from ${depositor.payer}, standing for ` +
+        `${depositor.funding.source.currency} on ${depositor.funding.source.chain}`
+      : `unwired — the depositor's token stands for ${depositor.funding.source.currency} on ` +
+        `${depositor.funding.source.chain}, transfers fund in ${config.bridge.source.currency} on ` +
+        `${config.bridge.source.chain}`,
     supplierBook: "none — a bank account that changed between invoices cannot be detected",
     proving: `queued to ${config.proverUrl}${proverAuthToken ? "" : ", no bearer token"}`,
   }
@@ -261,6 +307,10 @@ export async function createApp(
   }
   if (l2NodeUrl) {
     console.warn(`[boot] settlement quoting is withheld: ${lanes.settlement}.`)
+  }
+
+  if (config.bridge && !lanes.funding.startsWith("L2->L1")) {
+    console.warn(`[boot] bank payouts are not funded from here: ${lanes.funding}.`)
   }
 
   const pool = createPool()
@@ -369,6 +419,9 @@ export async function createApp(
               // is always empty, so an account that changed between invoices reads as unchanged.
               suppliers: { supplier: async () => ({ fallback: {}, knownIbans: [] }) },
               remember: payouts.remember,
+              ...(depositor && fundingMatches(depositor.funding.source, config.bridge.source)
+                ? { funding: { chain: depositor.funding, ledger: fundings } }
+                : {}),
             },
           }
         : {}),
@@ -445,6 +498,7 @@ export async function createApp(
     app,
     tokens,
     payouts,
+    fundings,
     proofs,
     shutdown: async () => {
       await proofs.stop()
@@ -493,6 +547,7 @@ export async function serve(): Promise<void> {
     console.log(`  GET  /tenants/${tenant}/digest`)
     console.log(`  POST /tenants/${tenant}/scan`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/pay`)
+    console.log(`  GET  /tenants/${tenant}/intents/:intentId   (bank route: the funding leg)`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/paid`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/prove`)
     console.log(`  GET  /tenants/${tenant}/proofs/:jobId`)

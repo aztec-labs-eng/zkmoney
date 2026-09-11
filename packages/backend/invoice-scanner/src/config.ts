@@ -65,6 +65,11 @@ export interface InvoiceScannerConfig {
   bridge: BridgeConfig | null
   /** Absent means no depositor: paying to a wallet answers 503. Sandbox only (`src/chain`). */
   sandboxDepositor?: SandboxDepositorConfig | null
+  /**
+   * The L1 exact-output escrow factory, for a funding token that is not the transfer's source token.
+   * Absent (the sandbox, which has no Uniswap) means such a transfer is refused, never approximated.
+   */
+  settlementEscrow?: SettlementEscrowConfig | null
   /** AES-256-GCM key for refresh tokens at rest, 32 bytes. */
   tokenEncryptionKey: Buffer
   /** HMAC key over the OAuth `state` and its PKCE cookie. */
@@ -142,6 +147,26 @@ export interface SandboxDepositorConfig {
   secretKey: string
   /** PXE store and parked funding deposits, relative to the working directory. */
   dataDirectory: string
+  /**
+   * What the sandbox token stands for on L1, in Bridge's names. The funding leg pays a transfer only
+   * when the transfer's source is this; the sandbox has one token, so it is a declaration, not a read.
+   */
+  standsFor: { chain: string; currency: string }
+}
+
+export interface SettlementEscrowConfig {
+  /** `SettlementEscrowFactory` on L1, as `DeploySettlementEscrowFactory.s.sol` printed it. */
+  factory: string
+  l1RpcUrl: string
+}
+
+function loadSettlementEscrowConfig(env: NodeJS.ProcessEnv): SettlementEscrowConfig | null {
+  const factory = env.INVOICE_SCANNER_SETTLEMENT_ESCROW_FACTORY?.trim()
+  if (!factory) return null
+  if (!/^0x[0-9a-fA-F]{40}$/.test(factory)) {
+    throw new Error("INVOICE_SCANNER_SETTLEMENT_ESCROW_FACTORY must be a 20-byte hex address")
+  }
+  return { factory, l1RpcUrl: requireUrl(env, "INVOICE_SCANNER_L1_RPC_URL") }
 }
 
 /** Sandbox stand-in for the depositor key. Never a secret; the chain it funds is thrown away. */
@@ -159,11 +184,20 @@ function loadSandboxDepositorConfig(
         "published key through the drainable SponsorFPC",
     )
   }
+  const [chain, currency] = (env.INVOICE_SCANNER_DEPOSITOR_STANDS_FOR?.trim() || "ethereum/usdc")
+    .toLowerCase()
+    .split("/")
+  if (!chain || !currency) {
+    throw new Error(
+      "INVOICE_SCANNER_DEPOSITOR_STANDS_FOR must be <chain>/<currency>, e.g. ethereum/usdc",
+    )
+  }
   return {
     profileUrl: requireUrl(env, "INVOICE_SCANNER_CONFIG_PROFILE_URL"),
     secretKey:
       env.INVOICE_SCANNER_DEPOSITOR_SECRET_KEY?.trim() || INSECURE_SANDBOX_DEPOSITOR_SECRET_KEY,
     dataDirectory: env.INVOICE_SCANNER_DEPOSITOR_DATA_DIR?.trim() || "pxe-sandbox-depositor",
+    standsFor: { chain, currency },
   }
 }
 
@@ -243,6 +277,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): InvoiceScanner
     walletOrigin: new URL(requireUrl(env, "INVOICE_SCANNER_WALLET_ORIGIN")).origin,
     bridge: loadBridgeConfig(env),
     sandboxDepositor: loadSandboxDepositorConfig(env, IS_TEST_MODE),
+    settlementEscrow: loadSettlementEscrowConfig(env),
     tokenEncryptionKey: parseEncryptionKey(env.INVOICE_SCANNER_TOKEN_ENCRYPTION_KEY, IS_TEST_MODE),
     // No default: a shared constant would be no secret, and a per-process random one would
     // invalidate every in-flight consent redirect on restart and across replicas.
