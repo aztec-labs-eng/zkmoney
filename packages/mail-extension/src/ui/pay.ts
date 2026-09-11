@@ -21,6 +21,7 @@ import { payeeDomainHash } from "../prove/tree/sender"
 import { streamOpen, type AttachmentProof, type PagesProof } from "../prove/attachment"
 import { finalizeDestination, type Destination } from "../pay/destination"
 import {
+  deliveriesSource,
   ServiceRefused,
   ServiceUnreachable,
   fileInvoice,
@@ -206,7 +207,7 @@ function missingItem(check: Check): HTMLElement {
 function payoutValue(check: Check): string {
   if (check.state === "failed") return sentence(check.note ?? "does not match")
   if (check.state === "pending" && run.payoutError) return "Proof stopped"
-  const source = run.source ?? (SINK_URL && BRIDGE_KEY_PEM ? "sink" : "stand-in")
+  const source = run.source ?? (BRIDGE_KEY_PEM ? "sink" : "stand-in")
   return check.state === "proved" || (check.state === "pending" && source === "sink")
     ? "Bridge delivery"
     : "Stand-in delivery"
@@ -709,16 +710,20 @@ function destinationOf(verdict: MessageVerdict): PayoutDestination | null {
   return verdict.amount?.currency === "GBP" ? pair ?? iban : iban ?? pair
 }
 
-/** Build-time: the sink is a demo box behind a tunnel, and Bridge's key is registered, not fetched. */
-const SINK_URL = (import.meta.env.VITE_BRIDGE_SINK_URL as string | undefined)?.replace(/\/+$/, "")
+/**
+ * Bridge's key, registered and never taken from the service: the service serves the deliveries, so
+ * it must not also say whose signature they carry.
+ */
 const BRIDGE_KEY_PEM = import.meta.env.VITE_BRIDGE_WEBHOOK_PUBLIC_KEY as string | undefined
 
 function deliverySource(): DeliverySource {
   const deposit = run.created?.deposit
-  if (run.created && deposit && SINK_URL && BRIDGE_KEY_PEM) {
+  if (run.created && deposit && BRIDGE_KEY_PEM) {
+    const service = deliveriesSource(run.created.intentId)
     return {
       kind: "sink",
-      sinkUrl: SINK_URL,
+      sinkUrl: service.sinkUrl,
+      fetch: service.fetch,
       transferId: deposit.transferId,
       intentId: run.created.intentId,
       publicKeyPem: BRIDGE_KEY_PEM.replace(/\\n/g, "\n"),
