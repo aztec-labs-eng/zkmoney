@@ -74,6 +74,7 @@ async function shoot(page: Page, name: string, viewports: Record<string, Viewpor
 const CONTENT_IDS = [
   "title",
   "sub",
+  "steps",
   "rows",
   "figures-label",
   "figure-chips",

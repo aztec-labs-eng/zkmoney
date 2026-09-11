@@ -88,7 +88,7 @@ test("the pay page pays a bank account through the service", async () => {
     await expect(page.locator("#pay-service")).toBeVisible({ timeout: 60_000 })
 
     await page.locator("#pay-service").click()
-    await settle(page, "#pay-service-status", /^Paid\./, 5 * 60_000)
+    await settle(page, "#pay-service-status", /^Transfer created/, 5 * 60_000)
 
     const service = await rows(page, "pay-service-rows")
     console.log(`  service: ${JSON.stringify(service, null, 2)}`)

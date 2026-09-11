@@ -118,6 +118,8 @@ export interface PayOutcome {
   /** Bank route with a funding chain: the L2 burn towards `deposit.toAddress`. */
   funding?: FundingLeg
   accountChanged?: { from: string[]; to: string }
+  /** Wallet route: the service's own deposit into the escrow. */
+  txHash?: string
 }
 
 /** The service's `FundingRecord`, as much of it as the page renders. */
@@ -128,9 +130,10 @@ export interface FundingLeg {
   amount: string
   baseUnits: string
   burned: string
+  token?: { symbol: string }
   l2TxHash: string
   withdrawalId: string
-  /** `escrowed` until L1 releases, then `funded`. */
+  /** `burned` until L1 releases, then `delivered`. The intent's own state is what says `funded`. */
   state: string
   /** Set once L1 released. `balance` is what the address held right after. */
   l1: { txHash: string | null; balance: string } | null
