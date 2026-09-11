@@ -105,6 +105,15 @@ describe("a remittance block with no colons in it", () => {
    * the words behind one in a line of prose join it whenever they happen to pass mod-97, which is
    * a payment to an account nobody printed.
    */
+  it("reads a bare IBAN label mid-line, and one whose value wrapped to the next line", () => {
+    expect(
+      payoutInBody("Bank BIC BUKBGB22 IBAN GB33 BUKB 2020 1555 5555 55 Ref 42\n")?.iban?.value,
+    ).toBe("GB33BUKB20201555555555")
+    expect(
+      payoutInBody("Bankverbindung: IBAN\nGB33BUKB20201555555555, BIC BUKBGB22\n")?.iban?.value,
+    ).toBe("GB33BUKB20201555555555")
+  })
+
   it("ends an IBAN at its country's length, not at the end of the line", () => {
     const body = "IBAN: GB33BUKB20201555555555 QUOTING THE INVOICE\n"
     expect(payoutInBody(body)?.iban?.value).toBe("GB33BUKB20201555555555")
