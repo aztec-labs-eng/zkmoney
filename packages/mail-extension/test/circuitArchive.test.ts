@@ -30,6 +30,13 @@ const where = (c: Circuit, relative: string) => `${ROOT}${CIRCUITS[c].dir}/${rel
 const archived = (c: Circuit) =>
   JSON.parse(gunzipSync(readFileSync(where(c, CIRCUITS[c].archived))).toString("utf8"))
 
+/** Nargo embeds the compiler machine's absolute paths; inspect this checkout's sources. */
+function localSourcePath(archivedPath: string): string | null {
+  const marker = "/circuits/"
+  const index = archivedPath.indexOf(marker)
+  return index < 0 ? null : ROOT + archivedPath.slice(index + marker.length)
+}
+
 interface AbiType {
   kind: string
   length?: number
@@ -74,6 +81,12 @@ function noirGlobal(source: string, name: string): number {
 }
 
 describe("the committed circuits", () => {
+  it("checks source paths in this checkout even when the compiler used another worktree", () => {
+    expect(
+      localSourcePath("/another/worktree/packages/contracts/circuits/invoiceTree/leaf/src/main.nr"),
+    ).toBe(`${ROOT}invoiceTree/leaf/src/main.nr`)
+    expect(localSourcePath("/another/toolchain/noir/stdlib/lib.nr")).toBeNull()
+  })
   it("are all there", () => {
     for (const c of circuits) expect(existsSync(where(c, CIRCUITS[c].archived))).toBe(true)
   })
@@ -188,16 +201,19 @@ describe("the committed circuits", () => {
       const files = Object.values(
         (archived(c).file_map ?? {}) as Record<string, { path: string; source: string }>,
       )
-      // Paths are absolute from the machine that compiled. One compiled elsewhere resolves nothing,
-      // and a guard that silently checks nothing is the hole this closes, so it says so instead.
-      const local = files.filter((f) => f.path.includes("/circuits/") && existsSync(f.path))
+      // Never read the compiler's original absolute path: it may be a different, dirty worktree
+      // on this machine, and it cannot exist on a clean CI runner. Missing local files must fail.
+      const local = files.flatMap((f) => {
+        const path = localSourcePath(f.path)
+        return path === null ? [] : [{ ...f, path }]
+      })
       expect(
         local.length,
-        `${c}: no file_map path resolves here, so nothing was checked`,
+        `${c}: no circuit sources in file_map, so nothing was checked`,
       ).toBeGreaterThan(0)
 
       const stale = local
-        .filter((f) => readFileSync(f.path, "utf8") !== f.source)
+        .filter((f) => !existsSync(f.path) || readFileSync(f.path, "utf8") !== f.source)
         .map((f) => f.path.slice(f.path.indexOf("/circuits/")))
       expect(stale, `${c} was packed from older sources — run pnpm build:circuits`).toEqual([])
     }

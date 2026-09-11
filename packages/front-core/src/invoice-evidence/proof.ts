@@ -249,12 +249,11 @@ async function review(
   ) {
     refuse("DATE_AMBIGUOUS", "A date has an invalid or ambiguous calendar interpretation")
   }
-  if (
-    evidence.lines.some((line) => /\b(?:payment|remittance)\s+reference\s*[:#]?/i.test(line.text))
-  ) {
+  // Generic references are ambiguous; model labels cannot suppress this deterministic veto.
+  if (evidence.lines.some((line) => /\b(?:reference|ref)\b/i.test(line.text))) {
     refuse(
       "REFERENCE_UNSUPPORTED",
-      "The invoice requests a payment reference that the current PDF reference circuit cannot prove",
+      "The invoice names a reference that the current PDF reference circuit cannot prove",
     )
   }
   const currencies = new Set(

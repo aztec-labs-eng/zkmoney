@@ -42,6 +42,27 @@ describe("existing scorer adapter trust boundary", () => {
     expect(result.links).toHaveLength(1)
     expect(result.reference.status).toBe("unsupported")
   })
+  it("preflights decimal-comma evidence through unchanged existing proof records", async () => {
+    const bytes = makeSyntheticPdf(["Amount Due EUR 123,45", account])
+    const result = await extractAndPreflightInvoice(bytes)
+    expect(result.status).toBe("proof-preflight")
+    expect(result.amount).toMatchObject({ minor: "12345", currency: "EUR" })
+    expect(result.scorer).toMatchObject({ amountMinor: "12345", currency: "EUR" })
+    const plan = await planPages(bytes)
+    expect(result.records).toEqual(
+      plan.pages.flatMap((page) => page.leaves.flatMap((leaf) => leaf.candidates)),
+    )
+    expect(result.settlementAuthorized).toBe(false)
+  })
+  it.each(["GBP 1,234", "EUR 1.234"])("refuses ambiguous separator evidence: %s", async (value) => {
+    const result = await extractAndPreflightInvoice(
+      makeSyntheticPdf([`Amount Due ${value}`, account]),
+    )
+    expect(result.status).toBe("review-required")
+    expect(result.issues.map((issue) => issue.code)).toContain("DOCUMENT_CONFLICT")
+    expect(result.amount).toBeNull()
+    expect(result.destination).toBeNull()
+  })
   it("rejects modified values, provenance, contexts and omitted evidence even with a matching hash", async () => {
     const bytes = pdf()
     const classified = await classifyInvoiceEvidence(await extractInvoiceEvidence(bytes))
@@ -143,6 +164,51 @@ describe("existing scorer adapter trust boundary", () => {
     expect(result.status).toBe("review-required")
     expect(result.amount).toBeNull()
     expect(result.destination).toBeNull()
+  })
+  it.each([
+    "Payment ref: TEST-42",
+    "Remittance Ref. TEST-42",
+    "Reference: TEST-42",
+    "Reference TEST-42",
+    "Ref: TEST-42",
+    "Ref TEST-42",
+    "Ref.",
+  ])("cannot hide an unprovable reference by relabelling it: %s", async (reference) => {
+    const result = await extractAndPreflightInvoice(
+      makeSyntheticPdf(["Amount Due GBP 125.00", reference, account]),
+      {
+        model: {
+          id: "hide-payment-reference",
+          async classify(input) {
+            const referenceIds = new Set(
+              input.candidates
+                .filter((candidate) => candidate.type === "reference")
+                .map((c) => c.id),
+            )
+            return (await localBaselineClassifier.classify(input)).map((classification) =>
+              referenceIds.has(classification.candidateId)
+                ? { ...classification, label: "OTHER_REFERENCE" as const, abstained: false }
+                : classification,
+            )
+          },
+        },
+      },
+    )
+    expect(result.issues.map((issue) => issue.code)).toContain("REFERENCE_UNSUPPORTED")
+    expect(result.status).toBe("review-required")
+    expect(result.scorer?.amountMinor).toBe("12500")
+    expect(result.amount).toBeNull()
+    expect(result.destination).toBeNull()
+    expect(result.settlementAuthorized).toBe(false)
+  })
+  it("keeps an invoice number advisory when the invoice names no reference", async () => {
+    const result = await extractAndPreflightInvoice(
+      makeSyntheticPdf(["Invoice Number: INV-SYN-2042", "Amount Due GBP 125.00", account]),
+    )
+    expect(result.issues).toEqual([])
+    expect(result.status).toBe("proof-preflight")
+    expect(result.amount?.minor).toBe("12500")
+    expect(result.reference.status).toBe("unsupported")
   })
   it("does not apply a previous payable row's label to the next row", async () => {
     const result = await extractAndPreflightInvoice(

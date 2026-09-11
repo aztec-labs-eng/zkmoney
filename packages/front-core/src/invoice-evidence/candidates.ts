@@ -23,6 +23,12 @@ const MONEY = new RegExp(
   String.raw`(?<![A-Za-z0-9_])(?<!\d[.,/])(?:\([ \t]*)?(?:[+\-−][ \t]*)?(?:${MONEY_PREFIX}[ \t]*)?(?:\d{1,3}(?:[, \u00a0\u202f]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?:[ \t]*${MONEY_SUFFIX})?(?:[ \t]*\))?(?![A-Za-z0-9_]|[.,/]\d)`,
   "g",
 )
+// Enumerate both separator conventions. A lone separator followed by three digits can
+// mean grouping or decimal precision; both values survive with the same source span.
+const COMMA_MONEY = new RegExp(
+  String.raw`(?<![A-Za-z0-9_])(?<!\d[.,/])(?:\([ \t]*)?(?:[+\-−][ \t]*)?(?:${MONEY_PREFIX}[ \t]*)?(?:\d{1,3}(?:[. \u00a0\u202f]\d{3})+(?:,\d+)?|\d+(?:,\d+)?|,\d+)(?:[ \t]*${MONEY_SUFFIX})?(?:[ \t]*\))?(?![A-Za-z0-9_]|[.,/]\d)`,
+  "g",
+)
 const CURRENCIES = new RegExp(
   String.raw`US\$|CA\$|AU\$|NZ\$|HK\$|SG\$|[£€$¥]|(?<![A-Za-z_])(?:${CURRENCY_CODE})(?![A-Za-z_])`,
   "g",
@@ -78,6 +84,11 @@ export function normalizeMoney(raw: string): string {
   const fraction = fractional.padEnd(2, "0")
   const zero = /^0+$/.test(integer + fraction)
   return (negative && !zero ? "-" : "") + integer + "." + fraction
+}
+
+/** The alternate syntax is parsed separately; no locale inference or floating-point coercion. */
+function normalizeCommaMoney(raw: string): string {
+  return normalizeMoney(raw.replace(/\./g, "").replace(",", "."))
 }
 
 /** Ambiguous numeric dates remain as printed; locale is not guessed. */
@@ -195,18 +206,22 @@ export function enumerateCandidates(
       )
         add("currency", m.index, m.index + m[0].length, m[0])
     }
-    for (const m of line.text.matchAll(MONEY)) {
-      add("money", m.index, m.index + m[0].length, normalizeMoney(m[0]))
-      // A space-grouped figure can also be adjacent table cells. Retain both readings;
-      // geometry/classification cannot silently remove the component values.
-      if (/\d[ \t\u00a0\u202f]+\d/.test(m[0])) {
-        for (const part of m[0].matchAll(/\d+(?:\.\d+)?/g))
-          add(
-            "money",
-            m.index + part.index,
-            m.index + part.index + part[0].length,
-            normalizeMoney(part[0]),
-          )
+    for (const { pattern, normalize } of [
+      { pattern: MONEY, normalize: normalizeMoney },
+      { pattern: COMMA_MONEY, normalize: normalizeCommaMoney },
+    ]) {
+      for (const m of line.text.matchAll(pattern)) {
+        add("money", m.index, m.index + m[0].length, normalize(m[0]))
+        // A space-grouped figure can also be adjacent table cells. Retain both readings;
+        // geometry/classification cannot silently remove the component values.
+        if (/\d[ \t\u00a0\u202f]+\d/.test(m[0])) {
+          for (const chunk of m[0].matchAll(/\S+/g)) {
+            for (const part of chunk[0].matchAll(pattern)) {
+              const start = m.index + chunk.index + part.index
+              add("money", start, start + part[0].length, normalize(part[0]))
+            }
+          }
+        }
       }
     }
     for (const m of line.text.matchAll(/(?<!\d)(?:\d{2}[- ]\d{2}[- ]\d{2}|\d{6})(?!\d)/g))

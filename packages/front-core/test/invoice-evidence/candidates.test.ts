@@ -189,6 +189,43 @@ describe("deterministic candidate grammar", () => {
       ),
     ).toBe(false)
   })
+  it("retains decimal-comma amounts, grouping and signed credits with exact provenance", () => {
+    const { lines, candidates } = evidence(
+      "Due EUR 1.234,56; credit (€12,34); tax -EUR 5,67; fee EUR ,45.",
+    )
+    const amounts = candidates.filter((c) => c.type === "money")
+    expect(amounts.map((c) => c.normalizedValue)).toEqual(
+      expect.arrayContaining(["1234.56", "-12.34", "-5.67", "0.45"]),
+    )
+    for (const candidate of amounts)
+      expect(lines[0].text.slice(candidate.span.start, candidate.span.end)).toBe(candidate.rawValue)
+    expect(evidence("EUR 999999999999999999,99").candidates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "money", normalizedValue: "999999999999999999.99" }),
+      ]),
+    )
+  })
+  it("preserves both plausible interpretations of ambiguous separators", () => {
+    const amounts = evidence(
+      "GBP 1,234; EUR 1.234; credit (EUR 2,345); GBP 1,234.56; EUR 1.234,56",
+    ).candidates.filter((c) => c.type === "money")
+    const valuesFor = (raw: string) =>
+      amounts.filter((c) => c.rawValue === raw).map((c) => c.normalizedValue)
+    expect(valuesFor("GBP 1,234")).toEqual(["1234.00", "1.234"])
+    expect(valuesFor("EUR 1.234")).toEqual(["1.234", "1234.00"])
+    expect(valuesFor("(EUR 2,345)")).toEqual(["-2345.00", "-2.345"])
+    expect(valuesFor("GBP 1,234.56")).toEqual(["1234.56"])
+    expect(valuesFor("EUR 1.234,56")).toEqual(["1234.56"])
+  })
+  it.each(["100 200,300.40", "100 200.300,40"])("retains complete numeric cells in %s", (text) => {
+    const amounts = evidence(text).candidates.filter((c) => c.type === "money")
+    expect(amounts.map((c) => c.normalizedValue)).toEqual(
+      expect.arrayContaining(["100200300.40", "100.00", "200300.40"]),
+    )
+    const cell = amounts.find((c) => c.normalizedValue === "200300.40")!
+    expect(cell.rawValue).toBe(text.slice(4))
+    expect(cell.span).toMatchObject({ start: 4, end: text.length })
+  })
   it("refuses truncation and generates one escaped context for each occurrence", () => {
     const { tokens, lines, candidates } = evidence("Amount Due £10.00, Amount Due £10.00")
     expect(candidates.filter((c) => c.type === "money")).toHaveLength(2)
