@@ -69,7 +69,8 @@ describe("the payee a document names", () => {
       "Sort code: 20-00-00",
     ].join("\n")
     expect(findPayee(text)?.address).toEqual({
-      streetLine1: "Unit 4, Quay Road",
+      streetLine1: "Unit 4",
+      streetLine2: "Quay Road",
       city: "Bristol",
       postalCode: "BS1 4DJ",
       country: "GBR",
@@ -270,6 +271,26 @@ describe("the shapes a letterhead takes", () => {
 })
 
 describe("more letterhead shapes", () => {
+  it("reads a sole trader's one-line address with the postcode as its own part", () => {
+    const text = [
+      "Jane Example",
+      "4 Wharf House, Quay Road,Bristol, BS1 4DJ",
+      "jane@example.com",
+      "INVOICE",
+    ].join("\n")
+    expect(findPayee(text)).toEqual({
+      name: "Jane Example",
+      at: "letterhead",
+      address: {
+        streetLine1: "4 Wharf House",
+        streetLine2: "Quay Road",
+        city: "Bristol",
+        postalCode: "BS1 4DJ",
+        country: "GBR",
+      },
+    })
+  })
+
   it("reads a British block with the county under the town, beside a column of invoice fields", () => {
     const text = [
       "Harbour Freight Ltd INVOICE",
