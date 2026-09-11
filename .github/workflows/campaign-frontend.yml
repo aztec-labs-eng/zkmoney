@@ -3,9 +3,9 @@ name: Helper — Launch Campaign Frontend
 # The campaign's front-end build and publish, as one reusable job. Callers:
 # deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
 #
-# The job exports build variables from the target's GitHub environment and selects the passkey
-# policy from the deployment target. It verifies the bundle and production related origins before
-# publishing. An environment with no variables fails on VITE_SITE_ORIGIN.
+# Every canonical build input is a variable of the target's GitHub environment, so the job runs
+# inside it, exports the VITE_* set, and refuses a bundle that did not bake them. An environment
+# with no variables therefore fails on VITE_SITE_ORIGIN rather than publishing something blank.
 #
 # dry_run builds and asserts, then stops before the S3 write and the invalidation
 # (publish-frontend.ts --dry-run exits after the same origin check CI relies on).
@@ -67,24 +67,23 @@ jobs:
         env:
           ENV_VARS: ${{ toJSON(vars) }}
         run: |
-          echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
-          echo "$ENV_VARS" | jq -r 'to_entries[] | select((.key | startswith("VITE_")) and .key != "VITE_PASSKEY_RP_ID" and .key != "VITE_PASSKEY_ENVIRONMENT") | .key' | sed 's/^/  /'
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
+          echo "$ENV_VARS" | jq -r 'to_entries[] | select(.key | startswith("VITE_")) | .key' | sed 's/^/  /'
 
       - name: Build
         env:
-          VITE_PASSKEY_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
           VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
-        run: |
-          pnpm --filter "$PKG_NAME" build
-          node scripts/passkeys/assert-target.mjs packages/launch-campaign-web/dist "$VITE_PASSKEY_ENVIRONMENT" --live
+        run: pnpm --filter "$PKG_NAME" build
 
       - name: Assert the environment config is baked in
         run: |
           baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
           [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
           [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on this environment"; exit 1; }
+          [ -n "${VITE_PASSKEY_RP_ID:-}" ] || { echo "::error::VITE_PASSKEY_RP_ID is not set on this environment"; exit 1; }
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
           [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
 
       - name: Assume the deploy role

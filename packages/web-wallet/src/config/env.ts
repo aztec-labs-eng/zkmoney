@@ -1,4 +1,3 @@
-import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network } from "@obsidion/sdk"
 import { admissionGateFrom, campaignOriginFrom } from "./campaignOrigin"
 import {
@@ -261,6 +260,12 @@ export function loadConfig(
   runtime: RuntimeEndpoints = runtimeEndpoints(),
 ): BaseWebWalletConfig {
   const network = resolveNetwork(env)
+  // The endpoints below fall back to localhost, and the profile overwrites every one of them —
+  // except the passkey relying party, which no document carries. A mainnet build that omits it
+  // would bind credentials to "localhost", so it fails here rather than at a user's first passkey.
+  if (network === Network.MAINNET && !env.VITE_PASSKEY_RP_ID) {
+    throw new Error("Mainnet build is missing VITE_PASSKEY_RP_ID")
+  }
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
@@ -268,7 +273,8 @@ export function loadConfig(
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
-    rpId: selectWebPasskeyRpId(env),
+    // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
+    rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
     rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL ?? "http://localhost:8545",
     // Whole fee-juice units (1 FJ = 1e18 wei).

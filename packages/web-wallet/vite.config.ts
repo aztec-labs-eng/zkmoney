@@ -1,4 +1,3 @@
-import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "path"
@@ -191,7 +190,6 @@ export default defineConfig(({ mode }) => {
     },
     ...(buildTarget ? { build: { target: buildTarget } } : {}),
     plugins: [
-      webPasskeyBuildPlugin(env),
       metricsBuildPlugin("wallet"),
       react(),
       nodePolyfills({ include: ["buffer", "assert", "util"] }),

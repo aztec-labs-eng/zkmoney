@@ -14,12 +14,12 @@ describe("getConfig", () => {
 const sandboxEnv = {}
 const testnetEnv = { VITE_NETWORK: "testnet" }
 
-// Production deployment with a mainnet chain.
+// Mainnet bakes no profile: the node, L1 and passkey settings come from env.
 const mainnetEnv = {
   VITE_NETWORK: "mainnet",
   VITE_NODE_URL: "https://node.example",
   VITE_L1_RPC_URL: "https://l1.example",
-  VITE_PASSKEY_ENVIRONMENT: "production",
+  VITE_PASSKEY_RP_ID: "wallet.zk.money",
 }
 
 describe("loadConfig", () => {
@@ -157,10 +157,12 @@ describe("loadConfig", () => {
       VITE_PREDICATE_CHAIN: "ethereum-mainnet",
     }
 
-    it("selects the RP by deployment even when the chain changes", () => {
-      expect(loadConfig({ ...mainnetEnv, ...screened }).rpId).toBe("auth.zk.money")
-      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe("auth.zk.money")
-      expect(loadConfig({ VITE_NETWORK: "mainnet", ...screened }).rpId).toBe("localhost")
+    it("requires the passkey relying party, which no profile supplies", () => {
+      // The endpoints below it all fall back to localhost and are then overwritten by the resolved
+      // profile; the rpId is the one value a document never carries, so it stays a build input.
+      expect(() => loadConfig({ VITE_NETWORK: "mainnet" })).toThrow(
+        /Mainnet build is missing VITE_PASSKEY_RP_ID/,
+      )
     })
 
     it("defaults xmtpEnv to production on mainnet, dev elsewhere", () => {
@@ -245,7 +247,9 @@ describe("loadConfig", () => {
     })
 
     it("mainnet refuses to build unscreened, with or without a client-side key", () => {
-      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_ENVIRONMENT: "production" }
+      // A mainnet build must also carry the passkey relying party, which no document supplies —
+      // set here so this case fails on screening rather than on that.
+      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_RP_ID: "zk.money" }
       expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
       expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
       const { VITE_PREDICATE_API_KEY: _key, ...keyless } = complete

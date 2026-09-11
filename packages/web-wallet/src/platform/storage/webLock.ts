@@ -6,17 +6,10 @@
  */
 const queues = new Map<string, Promise<unknown>>()
 
-export class WebLocksUnavailableError extends Error {
-  constructor() {
-    super("Web Locks are unavailable in this browser")
-    this.name = "WebLocksUnavailableError"
-  }
-}
-
 export async function withWebLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
   const locks = (globalThis.navigator as (Navigator & { locks?: LockManager }) | undefined)?.locks
   if (locks?.request) return locks.request(name, fn) as Promise<T>
-  if (typeof window !== "undefined") throw new WebLocksUnavailableError()
+  if (typeof window !== "undefined") throw new Error("Web Locks are unavailable in this browser")
   const previous = queues.get(name) ?? Promise.resolve()
   const run = previous.then(fn, fn)
   queues.set(

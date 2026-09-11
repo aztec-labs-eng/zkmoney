@@ -41,7 +41,7 @@ jobs:
         ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') &&
         format('https://wallet-pr-{0}.{1}', github.event.pull_request.number,
         vars.WEB_WALLET_PREVIEW_HOST_ZONE) || vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}
-      VITE_PASSKEY_ENVIRONMENT: preview
+      VITE_PASSKEY_RP_ID: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID }}
       VITE_ENS_DOMAIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN }}
       VITE_REGISTRATION_MIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_MIN }}
       VITE_REGISTRATION_FEE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_FEE }}
@@ -64,6 +64,7 @@ jobs:
           fi
           for pair in VITE_SITE_ORIGIN:LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN \
                       VITE_WALLET_URL:LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL \
+                      VITE_PASSKEY_RP_ID:LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID \
                       VITE_ENS_DOMAIN:LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN; do
             var="${pair%%:*}"; name="${pair##*:}"; value="${!var}"
             case "$value" in ""|REPLACE_ME_*) missing="$missing $name" ;; esac
@@ -90,15 +91,14 @@ jobs:
         run: pnpm --filter @obsidion/launch-campaign-web typecheck
 
       - name: Build
-        run: |
-          pnpm --filter @obsidion/launch-campaign-web build
-          node scripts/passkeys/assert-target.mjs packages/launch-campaign-web/dist "$VITE_PASSKEY_ENVIRONMENT"
+        run: pnpm --filter @obsidion/launch-campaign-web build
 
       - name: Assert staging config reached the bundle
         run: |
           baked() { grep -rqF -- "$1" packages/launch-campaign-web/dist || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "\"$VITE_PASSKEY_RP_ID\"" VITE_PASSKEY_RP_ID
           baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
 
       - name: Record preview mode

@@ -169,12 +169,14 @@ jobs:
           V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
+          V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
+                      V_RPID:WEB_WALLET_PASSKEY_RP_ID \
                       V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
@@ -233,7 +235,7 @@ jobs:
           # mainnet loadConfig refuses "true" outright. Never set it on the production environment.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_PASSKEY_ENVIRONMENT: ${{ github.event_name != 'push' && inputs.target == 'prod' && 'production' || 'staging' }}
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_METRICS_ENVIRONMENT: ${{ env.TARGET == 'prod' && 'production' || 'staging' }}
           VITE_APP_VERSION: ${{ github.sha }}
@@ -243,7 +245,9 @@ jobs:
           # above stay set. The build refuses it on mainnet — never set it on production.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Both tiers require campaign admission; the build checks the campaign RP.
+          # Canonical staging and production wallets both enforce campaign admission. Environment
+          # values override repository defaults, so production names launch.zk.money rather than
+          # inheriting staging's campaign origin.
           VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
@@ -253,7 +257,6 @@ jobs:
             exit 1
           }
           pnpm --filter @obsidion/web-wallet build
-          node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT" --live
 
       - name: Assert baked config reached the bundle
         env:

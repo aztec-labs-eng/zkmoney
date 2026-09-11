@@ -34,7 +34,7 @@ function readMap(): StoredMap | undefined {
  * authenticator is invisible until an assertion fails.
  */
 export function hasMskRootBreadcrumb(rpId: string): boolean {
-  return Object.values(readMap()?.entries ?? {}).some((e) => e?.rpId === rpId && e.isMskRoot)
+  return Object.values(readMap()?.entries ?? {}).some((e) => e.rpId === rpId && e.isMskRoot)
 }
 
 /** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
@@ -89,12 +89,7 @@ export class WebPasskeyIdentityMap {
       const raw = await this.storage.getItem(STORAGE_KEY)
       if (!raw) return { version: MAP_VERSION, entries: {} }
       const parsed = JSON.parse(raw) as StoredMap
-      if (
-        parsed.version !== MAP_VERSION ||
-        !parsed.entries ||
-        typeof parsed.entries !== "object" ||
-        Array.isArray(parsed.entries)
-      ) {
+      if (parsed.version !== MAP_VERSION || typeof parsed.entries !== "object") {
         return { version: MAP_VERSION, entries: {} }
       }
       return parsed
@@ -108,8 +103,7 @@ export class WebPasskeyIdentityMap {
       const map = await this.load()
       // Spread the existing entry first: re-recording a credential (every /enter) must not drop
       // the usertag hint written after the claim.
-      const stored = map.entries[meta.credentialId]
-      const previous = stored?.rpId === this.rpId ? stored : undefined
+      const previous = map.entries[meta.credentialId]
       map.entries[meta.credentialId] = {
         ...previous,
         ...meta,
@@ -128,19 +122,9 @@ export class WebPasskeyIdentityMap {
   /** Most recently created MSK-root credential for this RP. */
   async getMskRoot(): Promise<RecoveryMetadata | undefined> {
     const entries = Object.values((await this.load()).entries)
-      .filter((entry) => entry?.rpId === this.rpId && entry.isMskRoot)
+      .filter((entry) => entry.rpId === this.rpId && entry.isMskRoot)
       .sort((a, b) => b.createdAt - a.createdAt)
     return entries[0]
-  }
-
-  async discardOtherRps(): Promise<void> {
-    await withMapLock(async () => {
-      const map = await this.load()
-      const entries = Object.fromEntries(Object.entries(map.entries).filter(([, entry]) => entry?.rpId === this.rpId))
-      if (Object.keys(entries).length !== Object.keys(map.entries).length) {
-        await this.storage.setItem(STORAGE_KEY, JSON.stringify({ ...map, entries }))
-      }
-    })
   }
 
   async clear(): Promise<void> {
