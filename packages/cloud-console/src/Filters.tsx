@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from "react"
 import type { CloudConsoleFilter, CloudConsoleSourceDescriptor } from "@obsidion/core/types"
+import { Collapse } from "./Motion"
+import { Icon } from "./Visuals"
 import { supportedFilters, type Filters as FilterValues } from "./navigation"
 
 const fields: {
@@ -26,11 +28,13 @@ export function Filters({
   values,
   apply,
   refresh,
+  refreshing,
 }: {
   source: CloudConsoleSourceDescriptor
   values: FilterValues
   apply: (values: FilterValues) => void
   refresh: () => void
+  refreshing: boolean
 }) {
   const [draft, setDraft] = useState(values)
   const [error, setError] = useState("")
@@ -162,18 +166,20 @@ export function Filters({
             aria-controls={advancedId}
             onClick={() => setExpanded(!expanded)}
           >
-            More filters <span aria-hidden="true">{expanded ? "−" : "+"}</span>
+            More filters <Icon name="plus" />
           </button>
         )}
       </div>
-      <div className="filter-grid" id={advancedId} hidden={!expanded}>
-        {fields
-          .filter((field) => field.key !== "platform" && source.filters.includes(field.key))
-          .map(renderField)}
-        <span className="field-hint">
-          UTC ranges can span up to 90 days. Metadata filters match exact values.
-        </span>
-      </div>
+      <Collapse expanded={expanded} id={advancedId}>
+        <div className="filter-grid">
+          {fields
+            .filter((field) => field.key !== "platform" && source.filters.includes(field.key))
+            .map(renderField)}
+          <span className="field-hint">
+            UTC ranges can span up to 90 days. Metadata filters match exact values.
+          </span>
+        </div>
+      </Collapse>
       {error && (
         <p className="validation" role="alert">
           {error}
@@ -213,8 +219,16 @@ export function Filters({
             Reset
           </button>
         </div>
-        <button type="button" className="refresh-button" onClick={refresh}>
-          <span aria-hidden="true">↻</span> Refresh
+        <button
+          type="button"
+          className="refresh-button"
+          aria-label="Refresh"
+          aria-disabled={refreshing}
+          onClick={() => {
+            if (!refreshing) refresh()
+          }}
+        >
+          <Icon name="refresh" /> {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
       {source.capabilities.search && source.filters.includes("search") && (

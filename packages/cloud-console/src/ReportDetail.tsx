@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react"
 import type {
   CloudConsoleErrorReportDetail,
   CloudConsoleSourceDescriptor,
@@ -10,6 +10,8 @@ import {
   type CloudConsoleDetail,
   type CloudConsoleScope,
 } from "@obsidion/front-core/cloud-console"
+import { usePreviousReady } from "./Motion"
+import { contextTone, Icon } from "./Visuals"
 import { Empty, EnvironmentBadge, Failure, Loading, utc, valueOrUnknown } from "./States"
 
 export function ReportDetail({
@@ -43,6 +45,12 @@ export function ReportDetail({
       : null,
     load,
   )
+  const data = usePreviousReady(result)
+  useEffect(() => {
+    if (!copyStatus) return
+    const timer = setTimeout(() => setCopyStatus(""), 2400)
+    return () => clearTimeout(timer)
+  }, [copyStatus])
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
   }, [id])
@@ -71,27 +79,30 @@ export function ReportDetail({
       </header>
       {!source.capabilities.get ? (
         <Empty title="Details are not supported">This source provides summary records only.</Empty>
-      ) : result.status === "loading" ? (
-        <Loading label={`Loading ${environmentLabel} report…`} />
       ) : result.status === "error" ? (
         <Failure error={result.error} retry={() => setRevision((n) => n + 1)} />
+      ) : !data ? (
+        <Loading label={`Loading ${environmentLabel} report…`} />
       ) : (
         <>
-          <div className="detail-intro">
-            <h3 className="detail-report-title">{result.data.title || "Untitled report"}</h3>
+          {result.status === "loading" && (
+            <p className="detail-refresh-status" role="status">
+              Refreshing report… Showing the previous submission.
+            </p>
+          )}
+          <div className="detail-intro" data-context-tone={contextTone(data.context)}>
+            <p className="detail-context context-label">{valueOrUnknown(data.context)}</p>
+            <h3 className="detail-report-title">{data.title || "Untitled report"}</h3>
             <div className="detail-tags">
-              <span className="platform-tag">{valueOrUnknown(result.data.platform)}</span>
-              <span title={valueOrUnknown(result.data.appVersion)}>
-                {valueOrUnknown(result.data.appVersion)}
-              </span>
-              <span>{valueOrUnknown(result.data.context)}</span>
+              <span className="platform-tag">{valueOrUnknown(data.platform)}</span>
+              <span title={valueOrUnknown(data.appVersion)}>{valueOrUnknown(data.appVersion)}</span>
             </div>
             <p className="muted stored-time">
-              <time dateTime={result.data.timestamp}>{utc(result.data.timestamp)}</time>
+              <time dateTime={data.timestamp}>{utc(data.timestamp)}</time>
             </p>
           </div>
           <DetailContent
-            record={result.data}
+            record={data}
             environmentLabel={environmentLabel}
             source={source}
             active={active}
@@ -99,6 +110,7 @@ export function ReportDetail({
           />
           <footer className="detail-footer">
             <button
+              className="copy-report"
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(id)
@@ -108,9 +120,11 @@ export function ReportDetail({
                 }
               }}
             >
-              Copy report ID
+              <Icon name="copy" /> Copy report ID
             </button>
-            <span role="status">{copyStatus}</span>
+            <span className="copy-status" role="status">
+              {copyStatus}
+            </span>
             <span className="muted">Original submission · Read only</span>
           </footer>
         </>
@@ -143,7 +157,13 @@ function DetailContent({
   const tabs = detail ? ["Message", "Diagnostics", "Metadata"] : ["Message", "Metadata", "Payload"]
   return (
     <>
-      <div className="detail-tabs" role="tablist" aria-label="Report content">
+      <div
+        className="detail-tabs"
+        role="tablist"
+        aria-label="Report content"
+        style={{ "--active-tab": tabs.indexOf(active) } as CSSProperties}
+      >
+        <span className="tab-indicator" aria-hidden="true" />
         {tabs.map((tab, index) => (
           <button
             key={tab}

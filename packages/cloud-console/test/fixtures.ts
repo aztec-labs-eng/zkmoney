@@ -66,6 +66,7 @@ export type FixtureOptions = {
   failure?: (call: Call) => { status: number; error: string } | undefined
   delay?: (call: Call) => Promise<void> | undefined
   partial?: boolean
+  asOf?: string
   sessionFailure?: number
   sessionExpiresAt?: string
 }
@@ -192,7 +193,9 @@ export async function fixture(context: BrowserContext, options: FixtureOptions =
           `${value.title}\n${value.message}`.toLowerCase().includes(query.search.toLowerCase())),
     )
     const asOf =
-      query.asOf ?? `2026-09-11T11:00:${String(sequence++ % 60).padStart(2, "0")}.000000Z`
+      query.asOf ??
+      options.asOf ??
+      `2026-09-11T11:00:${String(sequence++ % 60).padStart(2, "0")}.000000Z`
     const metadata = {
       asOf,
       fetchedAt: "2026-09-11T11:01:00.000000Z",

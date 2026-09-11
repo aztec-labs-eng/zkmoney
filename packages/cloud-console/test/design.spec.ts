@@ -4,7 +4,16 @@ import { fixture, record, source } from "./fixtures"
 const rows = Array.from({ length: 20 }, (_, index) => ({
   ...record("staging", String(10482 - index)),
   title: `Wallet report ${index + 1}`,
-  context: ["wallet-init", "wallet-sync", "balance-refresh"][index % 3],
+  context: [
+    "wallet-init",
+    "wallet-sync",
+    "balance-refresh",
+    "send-payment",
+    "deposit-status",
+    "session-restore",
+    "note-discovery",
+    "account-recovery",
+  ][index % 8],
   timestamp: new Date(Date.parse("2026-09-11T10:46:32Z") - index * 180000).toISOString(),
 }))
 
@@ -119,7 +128,7 @@ test("supports keyboard tabs, copying IDs, summary expansion and refresh without
   )
   await detail.getByRole("tab", { name: "Metadata", exact: true }).focus()
   await page.keyboard.press("Escape")
-  await expect(page.getByRole("heading", { name: "Submissions Staging" })).toBeFocused()
+  await expect(report).toBeFocused()
 })
 
 for (const [width, height] of [

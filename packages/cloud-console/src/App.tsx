@@ -6,6 +6,7 @@ import {
   useCloudConsoleResource,
 } from "@obsidion/front-core/cloud-console"
 import { Card, PrimaryGradientButton, ZkMoneyRoot } from "@obsidion/web-ds"
+import { Icon } from "./Visuals"
 import { ReportWorkspace } from "./ReportWorkspace"
 import { Empty, Failure, Loading } from "./States"
 import { readRoute as readCurrentRoute, routeUrl, useRoute, type Route } from "./navigation"
@@ -214,10 +215,12 @@ function SignedIn({
               }
             }}
           >
-            <span aria-hidden="true">▤</span> Reports
+            <Icon name="report" /> Reports
           </a>
           <span className="sidebar-source">Original submissions</span>
           <p className="sidebar-footer">
+            <Icon name="lock" />
+            <br />
             aztec-labs.com
             <br />
             <span>Read-only access</span>

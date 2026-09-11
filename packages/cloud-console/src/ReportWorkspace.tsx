@@ -15,6 +15,8 @@ import { Filters } from "./Filters"
 import { Empty, EnvironmentBadge, Failure, Loading, utc, valueOrUnknown } from "./States"
 import { supportedFilters, toQuery, type Filters as FilterValues, type Route } from "./navigation"
 import { Summary } from "./Summary"
+import { DetailPresence } from "./Motion"
+import { contextTone, Icon, stagger } from "./Visuals"
 import { ReportDetail } from "./ReportDetail"
 
 type Props = {
@@ -95,7 +97,9 @@ export function ReportWorkspace({
               </option>
             ))}
           </select>
-          <span className="read-only">Read only</span>
+          <span className="read-only">
+            <Icon name="lock" /> Read only
+          </span>
         </div>
       </header>
       {!source ? (
@@ -122,6 +126,9 @@ function SourceWorkspace({
   setSearch,
 }: Props & { source: CloudConsoleSourceDescriptor }) {
   const [revision, setRevision] = useState(0)
+  const [queryRevision, setQueryRevision] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const finishRefresh = useCallback(() => setRefreshing(false), [])
   const focusReturn = useRef<HTMLElement | null>(null)
   const listScroll = useRef(0)
   const previousId = useRef(route.reportId)
@@ -159,7 +166,8 @@ function SourceWorkspace({
       filters: Object.fromEntries(Object.entries(next).filter(([key]) => key !== "search")),
       reportId: undefined,
     })
-    setRevision((n) => n + 1)
+    setQueryRevision((n) => n + 1)
+    setRefreshing(false)
   }
   const closeDetail = useCallback(() => {
     navigate({ ...route, reportId: undefined })
@@ -176,13 +184,19 @@ function SourceWorkspace({
         values={filters}
         source={source}
         apply={apply}
-        refresh={() => setRevision((n) => n + 1)}
+        refreshing={refreshing}
+        refresh={() => {
+          setRefreshing(source.capabilities.list)
+          setRevision((n) => n + 1)
+        }}
       />
       <div className={route.reportId ? "report-layout with-detail" : "report-layout"}>
         <section className="results" aria-label={`${environment.label} results`}>
           {source.capabilities.list ? (
             <ReportList
-              key={cloudConsoleQueryKey(scope, `list:${revision}`, query)}
+              key={cloudConsoleQueryKey(scope, `list:${queryRevision}`, query)}
+              refreshRevision={revision}
+              finishRefresh={finishRefresh}
               client={client}
               scope={scope}
               environmentLabel={environment.label}
@@ -205,18 +219,20 @@ function SourceWorkspace({
             </Empty>
           )}
         </section>
-        {route.reportId && (
-          <ReportDetail
-            key={cloudConsoleRecordKey({ ...scope, id: route.reportId })}
-            refreshRevision={revision}
-            client={client}
-            scope={scope}
-            environmentLabel={environment.label}
-            source={source}
-            id={route.reportId}
-            close={closeDetail}
-          />
-        )}
+        <DetailPresence id={route.reportId}>
+          {(id) => (
+            <ReportDetail
+              key={cloudConsoleRecordKey({ ...scope, id })}
+              refreshRevision={revision}
+              client={client}
+              scope={scope}
+              environmentLabel={environment.label}
+              source={source}
+              id={id}
+              close={closeDetail}
+            />
+          )}
+        </DetailPresence>
       </div>
     </>
   )
@@ -234,6 +250,8 @@ function ReportList({
   summaryExpanded,
   toggleSummary,
   narrow,
+  refreshRevision,
+  finishRefresh,
 }: {
   client: CloudConsoleClient
   scope: CloudConsoleScope
@@ -246,11 +264,18 @@ function ReportList({
   summaryExpanded: boolean
   toggleSummary: () => void
   narrow: (filters: FilterValues) => void
+  refreshRevision: number
+  finishRefresh: () => void
 }) {
-  const [cursor, setCursor] = useState<string>()
-  const [pages, setPages] = useState<CloudConsolePage[]>([])
-  const cutoff = pages[0]?.asOf
-  const paginationCutoff = cursor ? cutoff : undefined
+  const [pagination, setPagination] = useState<{
+    revision: number
+    cursor?: string
+    pages: CloudConsolePage[]
+  }>({ revision: refreshRevision, pages: [] })
+  const sameRevision = pagination.revision === refreshRevision
+  const pages = sameRevision ? pagination.pages : []
+  const cursor = sameRevision ? pagination.cursor : undefined
+  const paginationCutoff = cursor ? pages[0]?.asOf : undefined
   const request = useMemo(
     () => ({ ...query, ...(cursor ? { cursor, asOf: paginationCutoff } : {}) }),
     [query, cursor, paginationCutoff],
@@ -259,13 +284,32 @@ function ReportList({
     (signal: AbortSignal) => client.list(scope, request, signal),
     [client, scope, request],
   )
-  const result = useCloudConsoleResource(cloudConsoleQueryKey(scope, "list", request), load)
+  const result = useCloudConsoleResource(
+    cloudConsoleQueryKey(scope, `list:${refreshRevision}`, request),
+    load,
+  )
   useEffect(() => {
-    if (result.status === "ready")
-      setPages((current) => (current.includes(result.data) ? current : [...current, result.data]))
-  }, [result])
-  const visiblePages =
-    result.status === "ready" && !pages.includes(result.data) ? [...pages, result.data] : pages
+    if (result.status !== "loading") finishRefresh()
+    if (result.status === "ready") {
+      setPagination((current) => {
+        const currentPages = current.revision === refreshRevision ? current.pages : []
+        return {
+          revision: refreshRevision,
+          cursor,
+          pages: currentPages.includes(result.data) ? currentPages : [...currentPages, result.data],
+        }
+      })
+    } else if (result.status === "error" && !sameRevision) {
+      setPagination({ revision: refreshRevision, pages: [] })
+    }
+  }, [result, refreshRevision, cursor, sameRevision, finishRefresh])
+  const refreshing = !sameRevision && result.status === "loading" && pagination.pages.length > 0
+  const visiblePages = refreshing
+    ? pagination.pages
+    : result.status === "ready" && !pages.includes(result.data)
+    ? [...pages, result.data]
+    : pages
+  const cutoff = visiblePages[0]?.asOf
   const last = visiblePages.at(-1)
   const records = [
     ...new Map(
@@ -284,6 +328,8 @@ function ReportList({
           query={summaryQuery}
           source={source}
           expanded={summaryExpanded}
+          refreshing={refreshing}
+          listRevision={refreshing ? pagination.revision : refreshRevision}
           narrow={narrow}
         />
       )}
@@ -305,8 +351,10 @@ function ReportList({
       </div>
       {last && (
         <div className="freshness">
-          <span>
-            {records.length} loaded · {environmentLabel}
+          <span role="status">
+            {refreshing
+              ? `Refreshing ${environmentLabel} reports… Showing previous results.`
+              : `${records.length} loaded · ${environmentLabel}`}
           </span>
           <span className="freshness-times">
             <span>Cutoff: {utc(last.asOf)}</span>
@@ -327,7 +375,8 @@ function ReportList({
           </p>
         ))}
       {records.length > 0 && (
-        <div className="table-scroll">
+        <div className="table-scroll" aria-busy={refreshing}>
+          {refreshing && <div className="refresh-progress" aria-hidden="true" />}
           <table>
             <caption className="sr-only">
               {environmentLabel} report submissions, newest first
@@ -341,25 +390,34 @@ function ReportList({
               </tr>
             </thead>
             <tbody>
-              {records.map((record) => (
+              {records.map((record, index) => (
                 <tr
                   key={cloudConsoleRecordKey(record)}
                   className={selectedId === record.id ? "selected-row" : undefined}
+                  data-context-tone={contextTone(record.context)}
+                  style={stagger(index, 20, 100)}
                 >
                   <td>
-                    {source.capabilities.get ? (
-                      <button
-                        className="report-link"
-                        onClick={(event) => open(record.id, event.currentTarget)}
-                      >
-                        {record.title || "Untitled report"}
-                      </button>
-                    ) : (
-                      <span className="report-title">{record.title || "Untitled report"}</span>
-                    )}
-                    <div className="record-meta">
-                      <span>#{record.id}</span>
-                      <span>{valueOrUnknown(record.context)}</span>
+                    <div className="report-title-line">
+                      <span className="report-glyph">
+                        <Icon name="code" />
+                      </span>
+                      <div className="report-text">
+                        {source.capabilities.get ? (
+                          <button
+                            className="report-link"
+                            onClick={(event) => open(record.id, event.currentTarget)}
+                          >
+                            {record.title || "Untitled report"}
+                          </button>
+                        ) : (
+                          <span className="report-title">{record.title || "Untitled report"}</span>
+                        )}
+                        <div className="record-meta">
+                          <span>#{record.id}</span>
+                          <span className="context-label">{valueOrUnknown(record.context)}</span>
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td className="platform-cell">
@@ -381,7 +439,15 @@ function ReportList({
         </div>
       )}
       {result.status === "loading" ? (
-        <Loading label={pages.length ? "Loading more submissions…" : "Loading submissions…"} />
+        refreshing ? null : (
+          <Loading
+            label={
+              pages.length
+                ? "Loading more submissions…"
+                : `Loading ${environmentLabel} submissions…`
+            }
+          />
+        )
       ) : result.status === "error" ? (
         <Failure error={result.error} retry={retry} />
       ) : !records.length ? (
@@ -391,7 +457,7 @@ function ReportList({
         <button
           className="load-more"
           disabled={result.status === "loading"}
-          onClick={() => setCursor(last.nextCursor)}
+          onClick={() => setPagination((current) => ({ ...current, cursor: last.nextCursor }))}
         >
           Load more
         </button>
