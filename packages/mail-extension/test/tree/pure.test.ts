@@ -26,6 +26,7 @@ import {
 } from "../../src/prove/tree/constants"
 import {
   admitted,
+  HEAD_SKIP_MAX,
   BASE64_PAD,
   foldCallCount,
   planLeaves,
@@ -48,7 +49,9 @@ import { compressBlocks, digest, SHA256_IV } from "../../src/prove/tree/sha256"
 import { leafWindow } from "../../src/prove/tree/window"
 import { decodedLength, decodedOrigin, locateDecoded } from "../../src/prove/tree/decoded"
 import { STREAM_WINDOW } from "../../src/prove/inflate/claim"
+import { contentStreams } from "../../src/prove/inflate/span"
 import { createHash } from "node:crypto"
+import { deflateSync } from "node:zlib"
 
 /** A body of ordinary text bytes: nothing here is a long enough base64 run to earn a base64 leaf. */
 const bytes = (n: number, seed = 1) =>
@@ -248,6 +251,100 @@ describe("attachment capsules", () => {
         objects: proof(OBJECTS_CLAIM_FIELDS, 3),
       }),
     ).toThrow(new RegExp(`the escrow verifies ${MAX_PAGE_ROOTS}`))
+  })
+})
+
+describe("planLeaves at the part header", () => {
+  const part =
+    `--b\r\nContent-Type: application/pdf; name="invoice.pdf"\r\n` +
+    `Content-Disposition: attachment; filename="invoice.pdf"\r\nContent-Transfer-Encoding: `
+  const lines = Buffer.from(bytes(20_000)).toString("base64").match(/.{1,76}/g)!.join("\r\n")
+
+  /** A cover of `n` bytes, then the part, so the sweep's 64-byte cut lands wherever `n` puts it. */
+  const mixed = (n: number) =>
+    new Uint8Array(Buffer.from(`${"x".repeat(n)}\r\n${part}base64\r\n\r\n${lines}\r\n--b--\r\n`, "latin1"))
+
+  it("cuts the sweep at the payload's first byte, never inside the header's own base64", () => {
+    // Every residue of the cut against the header: the base64 leaf starts at or past the payload,
+    // with a head skip a partial quartet and a break can make, whatever the cover's length.
+    for (let n = 0; n < 128; n++) {
+      const body = mixed(n)
+      const plan = planLeaves(body)
+      const first = plan.chunks.find((c) => c.kind === "base64")!
+      const origin = body.indexOf(0x0d, body.indexOf(0x0d, part.length)) + 4
+      const payload = Buffer.from(body).indexOf("base64\r\n\r\n") + 10
+      expect(first.start, `cover ${n}`).toBeGreaterThanOrEqual(payload)
+      expect(first.start - payload, `cover ${n}`).toBeLessThan(64)
+      expect(first.headSkip!, `cover ${n}`).toBeLessThanOrEqual(HEAD_SKIP_MAX)
+      expect(origin).toBeGreaterThan(0)
+      expect(decodedOrigin(body, first)).toBeLessThan(64)
+    }
+  })
+
+  it("names a chunk that starts before its payload", () => {
+    const body = mixed(0)
+    const word = Buffer.from(body).indexOf("base64\r\n\r\n")
+    expect(() => headSkipAt(body, word + 2)).toThrow(/before its payload/)
+  })
+})
+
+describe("planLeaves around a content stream", () => {
+  /** A PDF whose page content stream sits `before` bytes of filler into the file. */
+  function pdfWithStreamAt(before: number): Uint8Array {
+    const content = deflateSync(Buffer.from("BT /F1 12 Tf (Total EUR 12.00) Tj ET\n".repeat(60), "latin1"))
+    const objects = [
+      "<</Type/Catalog/Pages 2 0 R>>",
+      "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+      "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 6 0 R>>",
+      "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+      `<</Type/Filler/Note(${"y".repeat(before)})>>`,
+      `<</Length ${content.length}/Filter/FlateDecode>>\nstream\n${content.toString("latin1")}\nendstream`,
+      `<</Type/Filler/Note(${"z".repeat(30_000)})>>`,
+    ]
+    let out = "%PDF-1.4\n"
+    const offsets: number[] = []
+    objects.forEach((o, i) => {
+      offsets.push(out.length)
+      out += `${i + 1} 0 obj\n${o}\nendobj\n`
+    })
+    const xref = out.length
+    out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+    for (const offset of offsets) out += `${String(offset).padStart(10, "0")} 00000 n \n`
+    out += `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`
+    return new Uint8Array(Buffer.from(out, "latin1"))
+  }
+  const wrap = (pdf: Uint8Array) =>
+    new Uint8Array(
+      Buffer.from(
+        `Content-Transfer-Encoding: base64\r\n\r\n${Buffer.from(pdf)
+          .toString("base64")
+          .match(/.{1,76}/g)!
+          .join("\r\n")}\r\n--b--\r\n`,
+        "latin1",
+      ),
+    )
+
+  it("moves a cut that would split the stream back, so one leaf decodes it whole", async () => {
+    // Filler that puts the stream across the first base64 chunk's natural end.
+    const decodedCut = Math.floor((B64_CHUNK_BYTES / 4) * 3)
+    const pdf = pdfWithStreamAt(decodedCut - 600)
+    const { streams } = await contentStreams(pdf)
+    expect(streams).toHaveLength(1)
+    const body = wrap(pdf)
+    const plan = planLeaves(body)
+    const first = plan.chunks.find((c) => c.kind === "base64")!
+    expect(first.len).toBeLessThan(B64_CHUNK_BYTES)
+    expect(first.len % 64).toBe(0)
+    const at = locateDecoded(body, plan, streams[0].span.offset, streams[0].span.len)
+    if ("refusal" in at) throw new Error(at.refusal)
+    expect(at.chunk.index).toBe(first.index + 1)
+  })
+
+  it("leaves a cut alone where no stream is under it", async () => {
+    const pdf = pdfWithStreamAt(100)
+    const plan = planLeaves(wrap(pdf))
+    const first = plan.chunks.find((c) => c.kind === "base64")!
+    expect(first.len).toBe(B64_CHUNK_BYTES - (B64_CHUNK_BYTES % 64))
   })
 })
 
