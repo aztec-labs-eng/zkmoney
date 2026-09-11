@@ -38,6 +38,8 @@ jobs:
         run: pnpm --filter @obsidion/cloud-console-api test:tls
       - name: Build standalone API bundle
         run: pnpm --filter @obsidion/cloud-console-api build:bundle
+      - name: Verify standalone API artifact
+        run: pnpm --filter @obsidion/cloud-console-api test:bundle
       - name: Build frontend and verify bundle boundary
         if: hashFiles('packages/cloud-console/package.json') != ''
         run: pnpm --filter @obsidion/cloud-console build
