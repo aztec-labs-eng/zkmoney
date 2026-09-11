@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { payoutInBody } from "../src/payout"
+import { completePayout, payoutInBody } from "../src/payout"
 
 describe("a UK remittance block", () => {
   const block =
@@ -45,6 +45,17 @@ describe("a UK remittance block", () => {
 })
 
 describe("both destinations on one invoice", () => {
+  it("pays the pair for a GBP invoice and the IBAN otherwise", () => {
+    const hints = payoutInBody(
+      "Account name: Acme Widgets Ltd\nAddress: Unit 4\nCity: Bristol\n" +
+        "IBAN: GB33BUKB20201555555555\nAccount number: 55555555\nSort code: 20-20-15\n",
+    )!
+    expect(completePayout(hints, {}, "GBP")?.ukAccount?.accountNumber).toBe("55555555")
+    expect(completePayout(hints, {}, "GBP")?.iban).toBeUndefined()
+    expect(completePayout(hints, {}, "EUR")?.iban?.value).toBe("GB33BUKB20201555555555")
+    expect(completePayout(hints)?.iban?.value).toBe("GB33BUKB20201555555555")
+  })
+
   it("reads each without the other's label stealing it", () => {
     const body =
       "Account name: Streets Steele Limited\n" +
@@ -112,6 +123,13 @@ describe("a remittance block with no colons in it", () => {
     expect(
       payoutInBody("Bankverbindung: IBAN\nGB33BUKB20201555555555, BIC BUKBGB22\n")?.iban?.value,
     ).toBe("GB33BUKB20201555555555")
+  })
+
+  it("joins the group of an IBAN a page wrapped onto the next line", () => {
+    const body = "IBAN: DE89 3704 0044 0532 0130\n00\nBIC: COBADEFFXXX\n"
+    expect(payoutInBody(body)?.iban?.value).toBe("DE89370400440532013000")
+    // The next line was not the IBAN's, and the check digits say so.
+    expect(payoutInBody("IBAN: DE89 3704 0044 0532 0130\nBIC: COBADEFFXXX\n")?.iban).toBeUndefined()
   })
 
   it("ends an IBAN at its country's length, not at the end of the line", () => {

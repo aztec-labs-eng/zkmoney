@@ -81,12 +81,13 @@ async function main(): Promise<void> {
     add(rows, "Payee", payee, "read")
     if (verdict.reference) add(rows, "Reference", verdict.reference, "read")
     if (verdict.extraction?.dueDate) add(rows, "Due", verdict.extraction.dueDate, "read")
-    // The destination as the invoice printed it. A UK invoice names the pair and no IBAN.
-    if (verdict.iban) cells.account = [add(rows, "Pays to", group(verdict.iban), "read")]
-    else if (verdict.ukAccount) {
+    // The destination the invoice's currency can reach: a GBP invoice pays its UK pair.
+    const pays = paysBy(verdict)
+    if (pays && "iban" in pays) cells.account = [add(rows, "Pays to", group(pays.iban), "read")]
+    else if (pays && "ukAccount" in pays) {
       cells.account = [
-        add(rows, "Account", verdict.ukAccount.accountNumber, "read"),
-        add(rows, "Sort code", verdict.ukAccount.sortCode, "read"),
+        add(rows, "Account", pays.ukAccount.accountNumber, "read"),
+        add(rows, "Sort code", pays.ukAccount.sortCode, "read"),
       ]
     } else add(rows, "Pays to", "a wallet, on claim", "read")
     // What a provider files the account under, when the document names it apart from the payee.
@@ -666,11 +667,18 @@ function maybePayout(verdict: MessageVerdict): void {
 }
 
 /** The account as the invoice printed it, in the shape the commitment takes. */
-function destinationOf(verdict: MessageVerdict): PayoutDestination | null {
-  if (verdict.iban) return { iban: verdict.iban }
-  if (verdict.ukAccount) return { ukAccount: verdict.ukAccount }
-  return null
+/**
+ * The account the invoice's currency can reach, where it printed both: a GBP invoice pays its UK
+ * pair, since SEPA carries no pounds, and anything else pays the IBAN. Mirrors mail-core's
+ * `preferredDestination`.
+ */
+function paysBy(verdict: MessageVerdict): PayoutDestination | null {
+  const iban = verdict.iban ? { iban: verdict.iban } : null
+  const pair = verdict.ukAccount ? { ukAccount: verdict.ukAccount } : null
+  return verdict.amount?.currency === "GBP" ? pair ?? iban : iban ?? pair
 }
+
+const destinationOf = paysBy
 
 /**
  * Where a real delivery would come from. Both are build-time: the sink is a demo box behind a

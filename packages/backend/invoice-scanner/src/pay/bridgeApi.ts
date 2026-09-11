@@ -33,6 +33,8 @@ export interface BridgeApiOptions {
   baseUrl?: string
   timeoutMs?: number
   fetch?: typeof globalThis.fetch
+  /** Print each request and answer, minus the key. For an operator watching a payout land. */
+  logRequests?: boolean
 }
 
 /** Bridge's JSON error body, the parts a caller can act on. */
@@ -127,8 +129,14 @@ export class HttpBridgeApi implements BridgeApi {
       },
       signal: AbortSignal.timeout(this.timeoutMs),
     })
+    if (this.options.logRequests) {
+      console.info(`[bridge] ${rest.method ?? "GET"} ${path} ${rest.body ?? ""} -> ${res.status}`)
+    }
     if (!res.ok) throw new BridgeError(res.status, path, await res.text().catch(() => ""))
-    return (await res.json()) as T
+    const answer = (await res.json()) as T
+    if (this.options.logRequests)
+      console.info(`[bridge] ${path} answered ${JSON.stringify(answer)}`)
+    return answer
   }
 
   async createExternalAccount(

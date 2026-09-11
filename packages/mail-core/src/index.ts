@@ -101,7 +101,7 @@ export type {
   SignedPreimage,
 } from "./types"
 
-export { completePayout, formatIban, parseIban, payoutInBody } from "./payout"
+export { completePayout, formatIban, parseIban, payoutInBody, preferredDestination } from "./payout"
 export type {
   Iban,
   PayoutAddress,
