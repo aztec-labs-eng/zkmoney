@@ -50,12 +50,17 @@ const IDLE_CLOSE_MS = 5 * 60_000
 const SEND_TRIES = 5
 
 let pumping = false
+/** The job this document is proving, while it is. */
+let current: string | null = null
 let lastWorkAt = Date.now()
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 
 export function startProvingQueue(options: HostOptions = {}): void {
-  chrome.runtime.onMessage.addListener((message) => {
-    if (isProveMessage(message) && message.kind === "pump") void pump(options)
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!isProveMessage(message)) return false
+    if (message.kind === "pump") void pump(options)
+    // A run has no abort: the worker closes this document once it knows the run is the one here.
+    if (message.kind === "stop") sendResponse({ held: current === message.id })
     return false
   })
   void send({ channel: PROVE_CHANNEL, kind: "env", env: probe() })
@@ -83,8 +88,12 @@ async function pump(options: HostOptions): Promise<void> {
   pumping = true
   try {
     for (;;) {
-      const work = (await send({ channel: PROVE_CHANNEL, kind: "take" })) as QueuedWork | null
+      const work = (await send({ channel: PROVE_CHANNEL, kind: "take" })) as
+        | QueuedWork
+        | { error: string }
+        | null
       if (!work) break
+      if ("error" in work) throw new Error(work.error)
       await run(work, options)
     }
   } catch (error) {
@@ -127,6 +136,7 @@ export async function run(work: QueuedWork, options: RunOptions): Promise<void> 
       : proveInvoice(body, work.headers, await provingPort(options), { onProgress })
   }
 
+  current = work.id
   await send({ channel: PROVE_CHANNEL, kind: "started", id: work.id, total })
   const ticking = setInterval(() => void beat(), BEAT_MS)
   let proof: StoredProof
@@ -161,6 +171,7 @@ export async function run(work: QueuedWork, options: RunOptions): Promise<void> 
     return
   } finally {
     clearInterval(ticking)
+    current = null
     lastWorkAt = Date.now()
   }
 

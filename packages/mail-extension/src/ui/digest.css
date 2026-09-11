@@ -495,6 +495,27 @@
   word-break: break-word;
 }
 
+/* Where proofs run. One switch, and a line under it saying what the switch means right now. */
+.mx-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  cursor: pointer;
+}
+.mx-toggle input {
+  margin: 3px 0 0;
+  accent-color: var(--accent-green);
+}
+.mx-toggle__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mx-toggle__meta {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
 /* The proving queue. The line moves while a proof runs, turns green when it has finished, and
    pink when it stopped. */
 .mx-proofs {

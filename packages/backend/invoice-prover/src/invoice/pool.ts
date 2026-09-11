@@ -20,6 +20,7 @@ import type {
   ProvingPort,
   VerificationKey,
 } from "../../../../mail-extension/src/prove/node.js"
+import { log } from "../logging.js"
 import type { WorkerReport, WorkerRequest } from "./worker.js"
 
 /** `MAX_PAGE_LEAVES` page leaves, the inflate proof and one leaf of the body chain at once. */
@@ -55,6 +56,7 @@ export interface PoolPort extends ProvingPort {
 interface Task {
   request: WorkerRequest
   hooks?: ProveHooks
+  startedAt: number
   resolve: (value: unknown) => void
   reject: (error: Error) => void
 }
@@ -81,10 +83,20 @@ export function pooledPort(options: { workers?: number; threads?: number } = {})
       const task = slot.task
       if (!task || task.request.id !== report.id) return
       if (report.kind === "solved") {
+        log("witness solved", {
+          ...about(task.request),
+          slot: slots.indexOf(slot),
+          ms: Date.now() - task.startedAt,
+        })
         task.hooks?.onSolved?.(report.publicInputs)
         return
       }
       slot.task = null
+      log(report.kind === "done" ? "task done" : "task failed", {
+        ...about(task.request),
+        slot: slots.indexOf(slot),
+        ms: Date.now() - task.startedAt,
+      })
       if (report.kind === "done") task.resolve(report.result)
       else task.reject(new Error(report.error))
       dispatch()
@@ -107,6 +119,12 @@ export function pooledPort(options: { workers?: number; threads?: number } = {})
       if (slot.task) continue
       slot.worker ??= spawn(slot)
       slot.task = queue.shift()!
+      slot.task.startedAt = Date.now()
+      log("task started", {
+        ...about(slot.task.request),
+        slot: slots.indexOf(slot),
+        queued: queue.length,
+      })
       slot.worker.postMessage(slot.task.request)
     }
   }
@@ -123,6 +141,7 @@ export function pooledPort(options: { workers?: number; threads?: number } = {})
       queue.push({
         request: { ...request, id: `${nextId++}` } as WorkerRequest,
         hooks,
+        startedAt: 0,
         resolve: resolve as (value: unknown) => void,
         reject,
       })
@@ -160,3 +179,9 @@ export function pooledPort(options: { workers?: number; threads?: number } = {})
     },
   }
 }
+
+/** A task as the log names it: what it is and which circuit, never what it carries. */
+const about = (request: WorkerRequest): { kind: string; circuit: string } => ({
+  kind: request.kind,
+  circuit: request.kind === "warm" ? `${request.circuits.length} circuits` : request.circuit,
+})

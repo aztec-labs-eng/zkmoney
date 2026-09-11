@@ -19,6 +19,12 @@ import { credentialPublicKey } from "../pay/credential"
 import { SERVICE_ORIGIN, SERVICE_TENANT } from "../pay/service"
 import type { JournalEntry } from "../background/journal"
 import { proofLine, watchQueue } from "../prove/queue/watch"
+import {
+  DEFAULT_PROVER_ORIGIN,
+  readProverConfig,
+  useServerProver,
+  writeProverConfig,
+} from "../prove/index"
 import type { ProofJob } from "../prove/queue/store"
 import "./digest.css"
 
@@ -117,6 +123,58 @@ function Journal({
           </details>
         ))
       )}
+    </section>
+  )
+}
+
+/**
+ * Where the next proof runs. On, the message goes to the proving service; off, the browser proves
+ * it. A proof already under way keeps the prover it started on.
+ */
+function ProverSetting() {
+  const [remote, setRemote] = useState<boolean | null>(null)
+  const [host, setHost] = useState(new URL(DEFAULT_PROVER_ORIGIN).host)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    void readProverConfig().then((config) => {
+      setRemote(config?.where === "remote")
+      if (config?.baseUrl) setHost(new URL(config.baseUrl).host)
+    })
+  }, [])
+
+  const change = (on: boolean) => {
+    setRemote(on)
+    setError(null)
+    const write = on
+      ? useServerProver((question) => window.prompt(question, ""))
+      : writeProverConfig({ where: "local" })
+    write
+      .then(() => readProverConfig())
+      .then((config) => {
+        if (config?.baseUrl) setHost(new URL(config.baseUrl).host)
+      })
+      .catch((e: unknown) => {
+        setRemote(!on)
+        setError(e instanceof Error ? e.message : String(e))
+      })
+  }
+
+  if (remote === null) return null
+  return (
+    <section className="mx-section" aria-labelledby="prover">
+      <label className="mx-toggle">
+        <input type="checkbox" checked={remote} onChange={(e) => change(e.target.checked)} />
+        <span className="mx-toggle__text">
+          <span className="mx-section__title" id="prover">
+            Prove on the server
+          </span>
+          <span className="mx-toggle__meta">
+            {remote ? `Proofs go to ${host}` : "Proofs are made in this browser"}
+          </span>
+        </span>
+      </label>
+      {error && <p className="mx-line mx-line--danger">{error}</p>}
     </section>
   )
 }
@@ -241,6 +299,8 @@ function Status() {
             Gmail tab open, {status.messages === 1 ? "1 message" : `${status.messages} messages`}.
           </p>
         )}
+
+        <ProverSetting />
 
         <Proving jobs={jobs} entries={entries} />
 
