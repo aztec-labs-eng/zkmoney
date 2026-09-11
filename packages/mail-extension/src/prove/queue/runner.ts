@@ -15,7 +15,9 @@
  * `chrome.storage` is undefined here, so the document holds no pen. It reports; the worker writes.
  */
 
-import { probe, proveBody, type HostOptions } from "../offscreen/host"
+import { pdfParts } from "../../invoice/total"
+import { planStreams, provePages, proveStream, type AttachmentProof } from "../attachment"
+import { probe, proveBody, provingPort, type HostOptions } from "../offscreen/host"
 import {
   decodeBody,
   isProveMessage,
@@ -83,7 +85,8 @@ async function pump(options: HostOptions): Promise<void> {
 
 async function run(work: QueuedWork, options: HostOptions): Promise<void> {
   const body = decodeBody(work.bodyBase64)
-  const total = planLeaves(body).chunks.length
+  const plan = planLeaves(body)
+  const total = plan.chunks.length
   let done = 0
   let stage: ProveStage = STAGES.starting
   const beat = () => send({ channel: PROVE_CHANNEL, kind: "beat", id: work.id, done, total, stage })
@@ -92,14 +95,39 @@ async function run(work: QueuedWork, options: HostOptions): Promise<void> {
   const ticking = setInterval(() => void beat(), BEAT_MS)
   let proof: unknown
   try {
+    // The attachment's stream is located before the leaves run: the base64 leaf holding it
+    // publishes the decoded window the inflate proof is then held to.
+    const pdf = pdfParts(work.headers, latin1(body))[0] ?? null
+    // A PDF the reader cannot follow costs the attachment lanes, not the leaves.
+    const streams = pdf ? await planStreams(body, plan, pdf).catch(() => null) : null
     const report = await proveBody(body, {
       ...options,
+      ...(streams ? { decoded: streams.decoded } : {}),
       onProgress: (progress) => {
         done = progress.done
         stage = done === total ? STAGES.closing : STAGES.proving
         void beat()
       },
     })
+    let attachment: AttachmentProof | null = null
+    if (pdf && !streams) {
+      const refusal = "the reader could not follow the PDF's content streams"
+      attachment = { stream: { proved: false, refusal }, pages: { proved: false, refusal } }
+    }
+    if (pdf && streams) {
+      // The leaves are a whole proof on their own; a lane the PDF defeats is recorded, not fatal.
+      const port = await provingPort(options)
+      const leaves = report.leaves.map((leaf) => leaf.claim)
+      stage = STAGES.stream
+      void beat()
+      const stream = await proveStream(port, streams, leaves).catch(refused)
+      stage = STAGES.pages
+      void beat()
+      const pages = await provePages(port, pdf, stream.proved ? stream.proof.claim : null)
+        .then((proof) => ({ proved: true as const, proof }))
+        .catch(refused)
+      attachment = { stream, pages }
+    }
     proof = {
       id: work.id,
       bytes: work.bytes,
@@ -109,6 +137,7 @@ async function run(work: QueuedWork, options: HostOptions): Promise<void> {
       timings: report.timings.map(({ claim: _claim, ...step }) => step),
       totalMs: report.totalMs,
       provedAt: Date.now(),
+      attachment,
     }
   } catch (error) {
     await send({ channel: PROVE_CHANNEL, kind: "failed", id: work.id, error: text(error) })
@@ -122,6 +151,17 @@ async function run(work: QueuedWork, options: HostOptions): Promise<void> {
   // the watchdog runs it again. Reporting a delivery failure as a proving failure would throw away a
   // proof that was made.
   await send({ channel: PROVE_CHANNEL, kind: "done", id: work.id, proof })
+}
+
+const refused = (error: unknown) => ({ proved: false as const, refusal: text(error) })
+
+/** The body as the MIME reader takes it: one char per byte. */
+function latin1(bytes: Uint8Array): string {
+  let out = ""
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    out += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return out
 }
 
 function scheduleClose(options: HostOptions): void {

@@ -27,26 +27,17 @@ import {
 } from "../../src/pay/bridgeWebhook"
 import { CHUNK_BYTES } from "../../src/prove/tree/constants"
 import { foldClaims } from "../../src/prove/tree/claim"
-import { locateDecoded, type DecodedWindow } from "../../src/prove/tree/decoded"
 import { planLeaves } from "../../src/prove/tree/plan"
 import { proveLeaves } from "../../src/prove/tree/orchestrate"
-import { fromPublicInputs as inflateClaim } from "../../src/prove/inflate/claim"
-import { parseDeflate } from "../../src/prove/inflate/parse"
-import { contentStreams, type ContentStream } from "../../src/prove/inflate/span"
-import { inflateInputs } from "../../src/prove/inflate/witness"
-import { expandObjectStreams, parsePdfObjects } from "../../src/invoice/pdfObjects"
-import { scanPage } from "../../src/prove/page/figures"
-import { buildFontTable } from "../../src/prove/page/font"
-import { pageContentBytes, pdfPages } from "../../src/prove/page/pdf"
+import type { InflateClaim } from "../../src/prove/inflate/claim"
 import {
-  claimFromPublicInputs as pageClaim,
-  joinFailure as pageJoinFailure,
-  type PageLeafClaim,
-  pageLeafInputs,
-  planPageLeaves,
-} from "../../src/prove/page/witness"
-import { CAND_CHAIN_SEED } from "../../src/prove/tree/constants"
-import { MAX_PAGE_LEAVES } from "../../src/prove/tree/witness"
+  planStreams,
+  provePages,
+  proveStream,
+  streamOpen,
+  type StreamPlan,
+} from "../../src/prove/attachment"
+import type { RangeClaim } from "../../src/prove/tree/claim"
 import type { ProvingPort } from "../../src/prove/tree/port"
 import { BridgeUnavailable, openBridgeLeg, type BridgeLeg } from "./bridge.ts"
 import { finalizeDestination, type Destination } from "../../src/pay/destination"
@@ -252,10 +243,9 @@ async function drive(
   // The attachment's content streams, and where each sits in a base64 leaf's decoded frame. Named
   // before the leaves prove, because the leaf holding a stream publishes that window.
   const pdf = pdfParts(headerBlock(message.raw), signature.signedBody)[0] ?? null
-  let located: { stream: ContentStream; at: DecodedWindow }[] = []
-  let readerProblems: string[] = []
-  let leafClaims: ReturnType<typeof foldClaims>[] = []
-  let streamClaim: ReturnType<typeof inflateClaim> | null = null
+  let streams: StreamPlan | null = null
+  let leafClaims: RangeClaim[] = []
+  let streamClaim: InflateClaim | null = null
 
   const tree = await run.step("the tree", pins.tree, async () => {
     const body = new Uint8Array(signature.canonical)
@@ -266,25 +256,22 @@ async function drive(
         .map((c) => `${c.kind} ${c.len}`)
         .join(", ")}`,
     )
-    const decoded = new Map<number, { offset: number; len: number }>()
+    let decoded: ReadonlyMap<number, { offset: number; len: number }> = new Map()
     if (pdf) {
-      const streams = await contentStreams(pdf)
-      readerProblems = streams.problems
-      located = streams.streams.map((stream) => ({
-        stream,
-        at: locateDecoded(body, plan, stream.span.offset, stream.span.len),
-      }))
-      for (const { stream, at } of located) {
+      streams = await planStreams(body, plan, pdf)
+      decoded = streams.decoded
+      let published = false
+      for (const { stream, at } of streams.located) {
         if (!("chunk" in at)) {
           run.say(`stream page ${stream.page}`, at.refusal)
-        } else if (decoded.size > 0) {
+        } else if (published) {
           // One window per body: `fold` refuses a second, so a second stream is not joined today.
           run.say(
             `stream page ${stream.page}`,
             `in chunk ${at.chunk.index}, not published: the body carries one decoded window`,
           )
         } else {
-          decoded.set(at.chunk.index, { offset: at.decodedOffset, len: at.decodedLen })
+          published = true
           run.say(
             `stream page ${stream.page}`,
             `${stream.span.len} bytes at attachment offset ${stream.span.offset}: chunk ${at.chunk.index}, decoded offset ${at.decodedOffset}`,
@@ -370,64 +357,39 @@ async function drive(
   // publishes the same value over its own decoded bytes. The escrow holds them equal; this checks
   // the equality here, off the two proofs' public inputs.
   await run.step("the stream", pins.stream, async () => {
-    if (!pdf) return skip("no PDF is attached")
-    if (readerProblems.length > 0) run.say("reader", readerProblems.join("; "))
-    const found = located.find((l) => "chunk" in l.at)
-    if (!found || !("chunk" in found.at)) {
-      const why = located
-        .map((l) => ("refusal" in l.at ? l.at.refusal : ""))
-        .filter(Boolean)
-        .join("; ")
-      return {
-        outcome: "GAP" as const,
-        detail: why || "the PDF has no Flate content stream to prove",
-        value: null,
-      }
-    }
-    const { stream, at } = found
-    const leaf = leafClaims[at.chunk.index]!
-    const trace = parseDeflate(stream.bytes)
-    const started = Date.now()
-    const proof = await port.prove("inflate", {
-      witness: inflateInputs(trace),
-      span: { offset: at.decodedOffset, len: at.decodedLen },
-    })
-    const verified = await port.verify("inflate", proof)
-    const claim = inflateClaim(proof.publicInputs)
-    streamClaim = claim
+    if (!pdf || !streams) return skip("no PDF is attached")
+    if (streams.problems.length > 0) run.say("reader", streams.problems.join("; "))
+    const outcome = await proveStream(port, streams, leafClaims)
+    if (!outcome.proved) return { outcome: "GAP" as const, detail: outcome.refusal, value: null }
+    const { proof } = outcome
+    streamClaim = proof.claim
     run.say(
       "stream",
-      `page ${stream.page}: ${stream.span.len} compressed bytes, ${trace.output.length} inflated, ${trace.tokens.length} tokens`,
+      `page ${proof.page}: ${proof.compressedLen} compressed bytes, ${proof.inflatedLen} inflated, ${proof.tokens} tokens`,
     )
-    run.say("proving", secs(Date.now() - started))
-    run.say("content commit", hex(BigInt(claim.contentCommit)))
-
-    const same = (a: string, b: string) => BigInt(a) === BigInt(b)
-    const seams: [string, string, boolean][] = [
-      ["verifies", "the inflate proof verifies", verified],
-      [
-        "decoded bytes",
-        "the leaf's decoded_commit is the proof's compressed_commit",
-        same(claim.compressedCommit, leaf.decodedCommit),
-      ],
-      [
-        "window",
-        "the proof names the leaf's window",
-        claim.compressedOffset === leaf.decodedOffset && claim.compressedLen === leaf.decodedLen,
-      ],
-      ["closed", "the walk consumed the whole stream", claim.closed],
+    run.say("proving", secs(proof.ms))
+    run.say("content commit", hex(BigInt(proof.claim.contentCommit)))
+    const seams: [keyof typeof proof.seams, string][] = [
+      ["verifies", "the inflate proof verifies"],
+      ["decodedBytes", "the leaf's decoded_commit is the proof's compressed_commit"],
+      ["window", "the proof names the leaf's window"],
+      ["closed", "the walk consumed the whole stream"],
     ]
-    for (const [label, name, ok] of seams) run.say(label, `${ok ? "yes" : "NO"}: ${name}`)
-    const open = seams.filter(([, , ok]) => !ok).map(([, name]) => name)
+    for (const [key, name] of seams) run.say(key, `${proof.seams[key] ? "yes" : "NO"}: ${name}`)
+    const open = streamOpen(proof)
     if (open.length > 0) {
-      return { outcome: "GAP" as const, detail: `open: ${open.join(", ")}`, value: { claim } }
+      return {
+        outcome: "GAP" as const,
+        detail: `open: ${open.join(", ")}`,
+        value: { claim: proof.claim },
+      }
     }
     return {
       outcome: "PASS" as const,
       detail:
         "the base64 leaf and the inflate proof publish one commitment over the stream; the page" +
         " leaves and the objects proof are the join still owed",
-      value: { claim },
+      value: { claim: proof.claim },
     }
   })
 
@@ -437,58 +399,23 @@ async function drive(
   // proof published, which is the second seam of the attachment join.
   await run.step("the pages", pins.pages, async () => {
     if (!pdf) return skip("no PDF is attached")
-    const document = parsePdfObjects(pdf)
-    await expandObjectStreams(document)
-    const pages = pdfPages(document)
-    let chain = CAND_CHAIN_SEED
-    let open: string[] = []
-    let figures = 0
-    let largest = 0n
-    let firstPageContent: bigint | null = null
-    let leafCount = 0
-    let pagesDest: bigint[] = [0n, 0n, 0n, 0n, 0n, 0n]
-    const started = Date.now()
-    for (const [index, page] of pages.entries()) {
-      const content = await pageContentBytes(document, page)
-      if (content === null) {
-        open.push(`page ${index} has no content stream the reader can inflate`)
-        continue
-      }
-      const table = await buildFontTable(document, page)
-      const leaves = planPageLeaves(scanPage(content, table), index, chain)
-      run.say(
-        `page ${index}`,
-        `${content.length} content bytes, ${leaves.length} leaf(s), ${table.fonts.length} font(s)`,
-      )
-      let prev: PageLeafClaim | null = null
-      for (const leaf of leaves) {
-        const proof = await port.prove("pageFigures", pageLeafInputs(leaf, table))
-        const verified = await port.verify("pageFigures", proof)
-        const claim = pageClaim(proof.publicInputs)
-        leafCount++
+    const pages = await provePages(port, pdf, streamClaim, {
+      onPage: (page) =>
+        run.say(
+          `page ${page.index}`,
+          `${page.contentBytes} content bytes, ${page.leaves} leaf(s), ${page.fonts} font(s)`,
+        ),
+      onLeaf: (leaf) =>
         run.note(
-          `page ${index} leaf ${claim.leafIndex}: execute ${secs(proof.executeMs)} prove ${secs(
-            proof.proveMs,
-          )},` + ` ${claim.candCount} figure(s), ${claim.unmapped} unmapped`,
-        )
-        if (!verified) open.push(`page ${index} leaf ${claim.leafIndex} does not verify`)
-        const failure = pageJoinFailure(prev, claim)
-        if (failure) open.push(`page ${index} leaf ${claim.leafIndex}: ${failure}`)
-        figures += claim.candCount
-        if (claim.maxMinor > largest) largest = claim.maxMinor
-        pagesDest = mergePackedDest(pagesDest, claim.dest)
-        prev = claim
-      }
-      if (prev && !prev.last) open.push(`page ${index}'s leaves do not reach its last`)
-      if (index === 0 && prev) firstPageContent = prev.contentStateOut
-      if (prev) chain = prev.candChainOut
-    }
-    run.say("proving", `${leafCount} leaf proof(s) in ${secs(Date.now() - started)}`)
-    if (leafCount > MAX_PAGE_LEAVES) {
-      open.push(`${leafCount} page leaves; the escrow verifies ${MAX_PAGE_LEAVES}`)
-    }
-    run.say("figures", `${figures} candidate(s), largest ${decimal(largest)}`)
-    if (figures > 0) {
+          `page ${leaf.page} leaf ${leaf.leaf}: execute ${secs(leaf.executeMs)} prove ${secs(
+            leaf.proveMs,
+          )},` + ` ${leaf.candCount} figure(s), ${leaf.unmapped} unmapped`,
+        ),
+    })
+    const largest = BigInt(pages.largest)
+    run.say("proving", `${pages.leafCount} leaf proof(s) in ${secs(pages.ms)}`)
+    run.say("figures", `${pages.figures} candidate(s), largest ${decimal(largest)}`)
+    if (pages.figures > 0) {
       run.say(
         "amount",
         largest === invoice.cents
@@ -497,14 +424,7 @@ async function drive(
       )
     }
     // The account the leaves read, reduced the way the escrow reduces it, beside the reader's.
-    const pagesDestination = finalizeDestination({
-      iban: `0x${pagesDest[0]!.toString(16)}`,
-      ibanSplit: pagesDest[1] !== 0n,
-      sort: `0x${pagesDest[2]!.toString(16)}`,
-      sortSplit: pagesDest[3] !== 0n,
-      account: `0x${pagesDest[4]!.toString(16)}`,
-      accountSplit: pagesDest[5] !== 0n,
-    })
+    const pagesDestination = finalizeDestination(pages.dest)
     const readDestination = payoutDestinationHash(invoice.destination)
     run.say(
       "destination",
@@ -516,25 +436,21 @@ async function drive(
           }`
         : pagesDestination.refusal,
     )
-    const streamSeam =
-      streamClaim !== null &&
-      firstPageContent !== null &&
-      BigInt(streamClaim.contentCommit) === firstPageContent
     run.say(
       "stream state",
-      streamSeam
+      pages.streamSeam
         ? "yes: the first page's last leaf leaves the sponge where the inflate proof left it"
         : "NO: the page leaves and the inflate proof disagree about the plaintext",
     )
-    if (!streamSeam) open.push("first page did not read the stream")
-    if (open.length > 0)
-      return { outcome: "GAP" as const, detail: `open: ${open.join("; ")}`, value: null }
+    if (pages.open.length > 0) {
+      return { outcome: "GAP" as const, detail: `open: ${pages.open.join("; ")}`, value: null }
+    }
     return {
       outcome: "PASS" as const,
       detail:
-        `${leafCount} page leaf proof(s) chain, and read ${figures} figure(s) out of the stream the` +
+        `${pages.leafCount} page leaf proof(s) chain, and read ${pages.figures} figure(s) out of the stream the` +
         " inflate proof bound; the objects proof is the join still owed",
-      value: { figures, largest },
+      value: { figures: pages.figures, largest },
     }
   })
 
@@ -696,17 +612,6 @@ const skip = (detail: string) => ({ outcome: "SKIP" as const, detail, value: nul
  * `invoice_destination::merge` over the packed state two leaves publish: a value the left did not
  * name is the right's, and two different values named for one field is a split.
  */
-function mergePackedDest(left: bigint[], right: bigint[]): bigint[] {
-  const out = [...left]
-  for (const at of [0, 2, 4]) {
-    const l = left[at]!
-    const r = right[at]!
-    out[at] = l === 0n ? r : l
-    out[at + 1] = left[at + 1]! | right[at + 1]! | (l !== 0n && r !== 0n && l !== r ? 1n : 0n)
-  }
-  return out
-}
-
 function finish(run: Run): Run {
   run.summary()
   return run

@@ -11,6 +11,7 @@ import {
   binaryToBytes,
   canonicalizeBody,
   parseCanonicalization,
+  split,
   verifyMessage,
   type DkimVerification,
 } from "@obsidion/mail-core"
@@ -24,11 +25,19 @@ const VERIFIED = new Set(["verified-and-aligned", "verified-but-unaligned"])
 
 export async function signedBodyFor(id: string): Promise<SignedBody> {
   const raw = await getRawMessage(id)
-  return signedBodyOf(id, await verifyMessage(raw, { allowExpired: true }))
+  return signedBodyOf(
+    id,
+    await verifyMessage(raw, { allowExpired: true }),
+    split(raw)?.headers ?? "",
+  )
 }
 
 /** The same bytes, for a caller holding a verification already — a scan verifies every message. */
-export function signedBodyOf(id: string, verification: DkimVerification): SignedBody {
+export function signedBodyOf(
+  id: string,
+  verification: DkimVerification,
+  headers: string,
+): SignedBody {
   if (!verification.signedBody) throw new Error(`nothing to prove: ${verification.reason}`)
   const winner = verification.signatures.find((s) => VERIFIED.has(s.outcome))
   // Carried with the bytes: a cached proof is held against the `bh=` of the message it claims, and
@@ -43,5 +52,5 @@ export function signedBodyOf(id: string, verification: DkimVerification): Signed
   // Latin1 in, base64 across: `chrome.runtime.sendMessage` carries JSON, not a Uint8Array, and a
   // body that decodes to different bytes is a proof about a different message.
   const bytes = binaryToBytes(canonicalizeBody(verification.signedBody, mode))
-  return { id, bytes: bytes.length, base64: encodeBody(bytes), bodyHash }
+  return { id, bytes: bytes.length, base64: encodeBody(bytes), headers, bodyHash }
 }

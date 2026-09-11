@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 
-import { decodeBase64, verifyMessage } from "@obsidion/mail-core"
+import { decodeBase64, split, verifyMessage } from "@obsidion/mail-core"
 
 import { signedBodyOf } from "../src/background/prove"
 import { decodeBody } from "../src/prove/offscreen/protocol"
@@ -22,7 +22,7 @@ const digestOf = async (message: DemoMessage) => {
     allowExpired: true,
   })
   expect(verification.outcome).toBe("verified-and-aligned")
-  const signed = signedBodyOf(message.name, verification)
+  const signed = signedBodyOf(message.name, verification, split(message.raw)?.headers ?? "")
   const bodyHash = verification.signatures.find((s) => s.outcome === verification.outcome)?.tags
     ?.bodyHash
   return {

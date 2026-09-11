@@ -19,7 +19,8 @@
  */
 
 import { foldClaims } from "../prove/tree/claim"
-import { finalizeDestination } from "../pay/destination"
+import { streamOpen, type AttachmentProof, type PagesProof } from "../prove/attachment"
+import { finalizeDestination, type Destination } from "../pay/destination"
 import {
   ServiceRefused,
   ServiceUnreachable,
@@ -31,7 +32,7 @@ import {
 } from "../pay/service"
 import { formatMinorUnits } from "../pay/money"
 import type { Join } from "../pay/join"
-import type { PayoutDestination } from "../pay/bridgeWebhook"
+import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
 import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
 import { proofLine, watchJob } from "../prove/queue/watch"
@@ -49,7 +50,11 @@ function el(id: string): HTMLElement {
 type Mark = "read" | "verified" | "proved"
 
 /** The rows whose mark a proof can raise. */
-const cells: { account: HTMLElement[]; amount: HTMLElement | null } = { account: [], amount: null }
+const cells: { account: HTMLElement[]; amount: HTMLElement | null; source: HTMLElement | null } = {
+  account: [],
+  amount: null,
+  source: null,
+}
 
 async function main(): Promise<void> {
   const id = decodeURIComponent(location.hash.replace(/^#/, ""))
@@ -105,7 +110,7 @@ async function main(): Promise<void> {
     cells.amount = add(rows, "Amount", `${amount.currency} ${amount.value}`, "read")
     // Where the figure was read and what read it. A total lifted out of a structured invoice and
     // one guessed off a page are not the same claim.
-    add(rows, "Source", SOURCE[amount.source])
+    cells.source = add(rows, "Source", SOURCE[amount.source])
     if (verdict.extraction) {
       const { method, confidence, filename } = verdict.extraction
       add(rows, "Read by", `${METHOD[method]}, ${confidence} confidence`)
@@ -247,8 +252,21 @@ interface InvoiceProof {
   /** True when the leaves' finished digest is the `bh=` the signature covers. */
   coversSignedBody: boolean
   /** What the leaves read as the payout account, reduced the way the escrow reduces it. */
-  destination: ReturnType<typeof finalizeDestination>
+  destination: Destination
+  /** The PDF's stream and pages, where the body carried one and the proof ran over it. */
+  attachment: AttachmentProof | null
 }
+
+/** The page proof, where it ran and every seam closed: its figures are read off the signed bytes. */
+function closedPages(proof: InvoiceProof): PagesProof | null {
+  const attachment = proof.attachment
+  if (!attachment || !attachment.pages.proved || attachment.pages.proof.open.length > 0) return null
+  if (!attachment.stream.proved || streamOpen(attachment.stream.proof).length > 0) return null
+  return attachment.pages.proof
+}
+
+/** The account the page proof read, reduced the way the escrow reduces it. */
+const pagesDestination = (pages: PagesProof): Destination => finalizeDestination(pages.dest)
 
 /** `bh=` is base64 as the sender wrote it; a claim carries the same 32 bytes as two halves. */
 function hex(base64: string): string {
@@ -273,13 +291,20 @@ function summarise(proof: StoredProof, bh: string | null): InvoiceProof {
     minorUnits: claim.maxMinor,
     proofFields: proof.leaves.reduce((n, leaf) => n + leaf.proofFields.length, 0),
     totalMs: proof.totalMs,
+    attachment: proof.attachment ?? null,
   }
 }
 
-/** The largest figure the leaves found, in the page's own wording, or null when they found none. */
+/**
+ * The largest figure a proof found, in the page's own wording, or null when none found one. The
+ * leaves' own comes first; the page proof's stands where the leaves swept base64 and read nothing.
+ */
 function largestFigure(proof: InvoiceProof, verdict: MessageVerdict): string | null {
-  if (proof.candidates === 0) return null
-  return formatMinorUnits(BigInt(proof.minorUnits), verdict.amount?.currency ?? "GBP")
+  const pages = closedPages(proof)
+  const minor =
+    proof.candidates > 0 ? proof.minorUnits : pages && pages.figures > 0 ? pages.largest : null
+  if (minor === null) return null
+  return formatMinorUnits(BigInt(minor), verdict.amount?.currency ?? "GBP")
 }
 
 /**
@@ -292,10 +317,17 @@ function largestFigure(proof: InvoiceProof, verdict: MessageVerdict): string | n
 const totalIsLargest = (proof: InvoiceProof, verdict: MessageVerdict): boolean =>
   largestFigure(proof, verdict) === `${verdict.amount?.value} ${verdict.amount?.currency}`
 
-/** Raises the table's marks to what the leaves established. */
+/** Raises the table's marks to what the leaves, and the page proof over the PDF, established. */
 function raise(proof: InvoiceProof, verdict: MessageVerdict): void {
-  if (proof.destination.named) for (const cell of cells.account) mark(cell, "proved")
+  const pages = closedPages(proof)
+  const printed = destinationOf(verdict)
+  const onPage =
+    pages !== null && printed !== null && pagesDestination(pages).named
+      ? (pagesDestination(pages) as { hash: bigint }).hash === payoutDestinationHash(printed)
+      : false
+  if (proof.destination.named || onPage) for (const cell of cells.account) mark(cell, "proved")
   if (cells.amount && totalIsLargest(proof, verdict)) mark(cells.amount, "proved")
+  if (cells.source && pages && verdict.amount?.source === "pdf") mark(cells.source, "proved")
 }
 
 /** What the leaves published, said as what it is. */
@@ -336,12 +368,48 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
     add(list, "Account it read", proof.destination.refusal)
   }
 
+  showAttachment(list, proof)
   add(list, "Signed bytes", `${proof.bytes}`)
   add(list, "Body digest", proof.bodyDigest)
   add(list, "Covers the signed body", proof.coversSignedBody ? "yes" : "NO, not the signed digest")
   add(list, "Proof size", `${proof.proofFields} fields`)
   el("prove-label").hidden = false
   list.hidden = false
+}
+
+/** The attachment lanes, each as what it established or why it stopped. */
+function showAttachment(list: HTMLElement, proof: InvoiceProof): void {
+  const attachment = proof.attachment
+  if (!attachment) return
+  const { stream, pages } = attachment
+  if (!stream.proved) add(list, "PDF stream", stream.refusal)
+  else {
+    const open = streamOpen(stream.proof)
+    add(
+      list,
+      "PDF stream",
+      open.length === 0
+        ? `${stream.proof.inflatedLen} bytes inflated, bound to the signed bytes`
+        : `open: ${open.join(", ")}`,
+    )
+  }
+  if (!pages.proved) add(list, "PDF pages", pages.refusal)
+  else {
+    const { proof: p } = pages
+    add(
+      list,
+      "PDF pages",
+      p.open.length === 0
+        ? `${p.leafCount} leaf proof(s), ${p.figures} figure(s) read off the stream`
+        : `open: ${p.open.join("; ")}`,
+    )
+    const destination = pagesDestination(p)
+    add(
+      list,
+      "PDF account",
+      destination.named ? `${destination.via}, read by the page proof` : destination.refusal,
+    )
+  }
 }
 
 /**
@@ -732,20 +800,37 @@ function renderCovers(): void {
       not("Not the signed body.", "The proof's digest is not the one the signature covers.")
     }
 
+    const pages = closedPages(invoice)
     if (invoice.candidates > 0) {
       yes("The figures it found, and the largest.", "Proved over the signed bytes.")
       not("Not which figure is the total.", "The escrow scores the set at deposit, not here.")
       not("Not every figure.", "A total printed without a currency mark is missing from the set.")
+    } else if (pages && pages.figures > 0) {
+      yes(
+        "The figures on the PDF's page, and the largest.",
+        "Read by the page proof off the stream the inflate proof bound to the signed bytes.",
+      )
+      not("Not which figure is the total.", "The escrow scores the set at deposit, not here.")
+    } else if (fromPdf && invoice.attachment) {
+      not("Not the total.", "The PDF's proof did not close: see the details.")
     } else if (fromPdf) {
-      not("Not the total.", "It is inside the PDF, which the proof covers but does not read.")
+      not("Not the total.", "It is inside the PDF, which this proof covers but does not read.")
     } else {
       not("Not the total.", "No figure with a currency mark in the signed bytes.")
     }
 
+    const onPage = pages ? pagesDestination(pages) : null
     if (invoice.destination.named) {
       yes("The account the signed bytes name.", "Reduced the way the escrow reduces it.")
+    } else if (onPage?.named) {
+      yes(
+        "The account the PDF names.",
+        "Read by the page proof, reduced the way the escrow reduces it.",
+      )
+    } else if (accountFromPdf && invoice.attachment) {
+      not("Not the account.", onPage ? onPage.refusal : "The PDF's proof did not close.")
     } else if (accountFromPdf) {
-      not("Not the account.", "It is inside the PDF, which the proof covers but does not read.")
+      not("Not the account.", "It is inside the PDF, which this proof covers but does not read.")
     } else {
       not("Not the account.", `The leaves published none: ${invoice.destination.refusal}.`)
     }

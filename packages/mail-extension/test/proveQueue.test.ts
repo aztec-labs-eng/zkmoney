@@ -80,28 +80,28 @@ describe("proofs the extension starts by itself", () => {
   beforeEach(installFakeChrome)
 
   it("queues an aligned invoice that carries a total", async () => {
-    const job = await queueReadInvoice("one", await verified(), true)
+    const job = await queueReadInvoice("one", await verified(), true, "")
     expect(job?.status).toBe("queued")
     expect(job?.bodyHash).not.toBeNull()
     expect((await readJobs()).map((held) => held.id)).toEqual(["one"])
   })
 
   it("leaves a message with no total alone", async () => {
-    expect(await queueReadInvoice("one", await verified(), false)).toBeNull()
+    expect(await queueReadInvoice("one", await verified(), false, "")).toBeNull()
     expect(await readJobs()).toHaveLength(0)
   })
 
   it("leaves a signature that is not the supplier's own alone", async () => {
     const verification = await unaligned()
     expect(verification.outcome).toBe("verified-but-unaligned")
-    expect(await queueReadInvoice("one", verification, true)).toBeNull()
+    expect(await queueReadInvoice("one", verification, true, "")).toBeNull()
     expect(await readJobs()).toHaveLength(0)
   })
 
   it("reads the same message twice without queueing it twice", async () => {
     const verification = await verified()
-    await queueReadInvoice("one", verification, true)
-    expect(await queueReadInvoice("one", verification, true)).toBeNull()
+    await queueReadInvoice("one", verification, true, "")
+    expect(await queueReadInvoice("one", verification, true, "")).toBeNull()
     expect(await readJobs()).toHaveLength(1)
   })
 
@@ -110,7 +110,7 @@ describe("proofs the extension starts by itself", () => {
   it("holds three outstanding jobs against a whole batch arriving at once", async () => {
     const verification = await verified()
     const queued = await Promise.all(
-      ["a", "b", "c", "d", "e"].map((id) => queueReadInvoice(id, verification, true)),
+      ["a", "b", "c", "d", "e"].map((id) => queueReadInvoice(id, verification, true, "")),
     )
     expect(queued.filter(Boolean)).toHaveLength(3)
     expect(await readJobs()).toHaveLength(3)
@@ -118,12 +118,12 @@ describe("proofs the extension starts by itself", () => {
 
   it("takes another once one of them is out of the way", async () => {
     const verification = await verified()
-    for (const id of ["a", "b", "c", "d"]) await queueReadInvoice(id, verification, true)
+    for (const id of ["a", "b", "c", "d"]) await queueReadInvoice(id, verification, true, "")
     expect(await readJobs()).toHaveLength(3)
 
     const [first] = await readJobs()
     await chrome.storage.local.set({ [`prove.job.${first.id}`]: { ...first, status: "done" } })
-    expect(await queueReadInvoice("d", verification, true)).not.toBeNull()
+    expect(await queueReadInvoice("d", verification, true, "")).not.toBeNull()
     expect(await readJobs()).toHaveLength(4)
   })
 })

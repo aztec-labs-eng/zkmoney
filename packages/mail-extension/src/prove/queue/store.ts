@@ -10,6 +10,7 @@
  * over `runtime` and the worker writes what it hears. See `../offscreen/protocol.ts`.
  */
 
+import type { AttachmentProof } from "../attachment"
 import type { RangeClaim } from "../tree/claim"
 import type { LeafKeys } from "../tree/orchestrate"
 import type { ProbeResult } from "../offscreen/protocol"
@@ -19,6 +20,7 @@ export const ENV_KEY = "prove.env"
 export const jobKey = (id: string) => `prove.job.${id}`
 export const resultKey = (id: string) => `prove.result.${id}`
 const bodyKey = (id: string) => `prove.body.${id}`
+const headersKey = (id: string) => `prove.headers.${id}`
 
 /**
  * Finished proofs kept, oldest dropped first.
@@ -75,6 +77,8 @@ export interface StoredProof {
   }[]
   totalMs: number
   provedAt: number
+  /** The attachment lanes, where the body carries a PDF. Absent on proofs made before they ran. */
+  attachment?: AttachmentProof | null
 }
 
 export async function readIndex(): Promise<string[]> {
@@ -112,10 +116,18 @@ export async function patchJob(id: string, patch: Partial<ProofJob>): Promise<Pr
   return writeJob({ ...job, ...patch })
 }
 
-export async function enqueueJob(job: ProofJob, bodyBase64: string): Promise<ProofJob> {
+export async function enqueueJob(
+  job: ProofJob,
+  bodyBase64: string,
+  headers: string,
+): Promise<ProofJob> {
   const index = await readIndex()
   const kept = [...index.filter((id) => id !== job.id), job.id].slice(-KEEP_JOBS)
-  await chrome.storage.local.set({ [bodyKey(job.id)]: bodyBase64, [jobKey(job.id)]: job })
+  await chrome.storage.local.set({
+    [bodyKey(job.id)]: bodyBase64,
+    [headersKey(job.id)]: headers,
+    [jobKey(job.id)]: job,
+  })
   // Last, and its own write: the index is what wakes a listening document.
   await chrome.storage.local.set({ [INDEX_KEY]: kept })
   return job
@@ -126,9 +138,14 @@ export async function readBody(id: string): Promise<string | null> {
   return (stored[bodyKey(id)] as string | undefined) ?? null
 }
 
+export async function readHeaders(id: string): Promise<string> {
+  const stored = await chrome.storage.local.get(headersKey(id))
+  return (stored[headersKey(id)] as string | undefined) ?? ""
+}
+
 /** Once proved, the body has no further use and is the largest thing a job holds. */
 export async function dropBody(id: string): Promise<void> {
-  await chrome.storage.local.remove(bodyKey(id))
+  await chrome.storage.local.remove([bodyKey(id), headersKey(id)])
 }
 
 export async function readResult(id: string): Promise<StoredProof | null> {

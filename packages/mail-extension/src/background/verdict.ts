@@ -114,7 +114,9 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
   // decides to pay, the proof can already exist. Gated on exactly what puts a Pay button on the
   // card, so a message that cannot be paid is never one being proved. A refusal here — a full
   // queue, a job already held — is not a message that failed to read.
-  await queueReadInvoice(id, verification, read.amount !== null).catch(() => null)
+  await queueReadInvoice(id, verification, read.amount !== null, message?.headers ?? "").catch(
+    () => null,
+  )
 
   return kept(read)
 }

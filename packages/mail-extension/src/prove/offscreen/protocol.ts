@@ -66,6 +66,8 @@ export const STAGES = {
   starting: "starting the prover",
   proving: "proving",
   closing: "closing the proof",
+  stream: "proving the attachment's stream",
+  pages: "proving the attachment's pages",
 } as const
 
 export type ProveStage = (typeof STAGES)[keyof typeof STAGES]
@@ -74,6 +76,8 @@ export type ProveStage = (typeof STAGES)[keyof typeof STAGES]
 export interface QueuedWork {
   id: string
   bodyBase64: string
+  /** The message's header block, which is where the body's part boundaries are named. */
+  headers: string
   bytes: number
 }
 
