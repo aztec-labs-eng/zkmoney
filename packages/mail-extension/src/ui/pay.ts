@@ -557,7 +557,13 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
       approvedMaxInput: quote.debit.max,
     })
 
-    say(paid.route === "bank" ? "Paid." : "Escrow opened.")
+    say(
+      paid.deposit
+        ? `Paid: ${paid.deposit.amount} ${paid.deposit.currency.toUpperCase()} funds ` +
+            `${paid.deposit.invoiced.amount} ${paid.deposit.invoiced.currency}` +
+            (paid.exchangeRate ? ` at ${paid.exchangeRate}` : "")
+        : "Escrow opened.",
+    )
     showServicePayment(rows, filed.inserted, quote, paid)
     run.paid = paid
     run.route = paid.route === "bank" ? "bank" : "wallet"
@@ -597,7 +603,17 @@ function showServicePayment(
       paid.payee.firstTime ? "first payment" : `paid ${paid.payee.timesPaid} times`
     }`,
   )
-  add(list, "Debit", `${quote.debit.quotedDisplay}, up to ${quote.debit.maxDisplay}`)
+  // On the bank route the quote was an estimate; the debit is what the provider answered.
+  if (paid.deposit) {
+    add(
+      list,
+      "Debit",
+      `${paid.debit.quotedDisplay} ${
+        paid.debit.token?.symbol ?? paid.deposit.currency.toUpperCase()
+      }`,
+    )
+    add(list, "Quoted", `${quote.debit.quotedDisplay}, up to ${quote.debit.maxDisplay}`)
+  } else add(list, "Debit", `${quote.debit.quotedDisplay}, up to ${quote.debit.maxDisplay}`)
   add(list, "Route", paid.route === "bank" ? "bank" : "wallet, the supplier claims")
   add(list, "Intent", paid.intentId)
   add(list, "State", paid.state)

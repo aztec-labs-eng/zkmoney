@@ -15,15 +15,21 @@
  * read is committed as `parsed` and says so in every field it reaches; only the prover service
  * writes a proven one, and nothing here promotes one to the other.
  *
- * Custody state lives on the intent (intended/escrowed), not on the invoice row. Settling the
+ * Custody state lives on the intent (intended/escrowed/funded), not on the invoice row. Settling the
  * tenant's ledger stays POST .../paid, which takes the transaction that did it.
+ *
+ * On the bank route the money leaves here too: once Bridge has named the deposit address, the
+ * funding chain burns the tenant's L2 balance towards it and the answer carries the burn. The L1
+ * release is asynchronous, so GET /tenants/:tenantId/intents/:intentId is what a page polls.
  */
 
+import { toBaseUnits } from "../pay/token.js"
 import { Router, type Request } from "express"
 import { z } from "zod"
 
 import type { ScannedInvoice } from "../mailCore.js"
 import {
+  advance,
   alignedInvoice,
   buildCommitment,
   buildSettlementQuote,
@@ -48,7 +54,13 @@ import {
   type ClaimReplyDraft,
   type DepositInstruction,
   accountLabel,
+  assertFundable,
   destinationOf,
+  fundDeposit,
+  FundingRefused,
+  watchDelivery,
+  type FundingChain,
+  type FundingRecord,
   type PayoutConfig,
   type PayoutDestination,
   type PayoutFallback,
@@ -76,6 +88,9 @@ export const PAY_PREIMAGE = (
   currency: string,
   approvedMaxInput: string,
 ) => `${NS}:PAY:${mode}:${tenantId}:${messageId}:${value} ${currency}:${approvedMaxInput}`
+
+export const INTENT_PREIMAGE = (tenantId: string, intentId: string) =>
+  `${NS}:INTENT:${tenantId}:${intentId}`
 
 /** Tens of bps of headroom, refunded when unspent. Zero would race every quote. */
 const DEFAULT_BUFFER_BPS = 50
@@ -180,6 +195,28 @@ export interface PayoutDeps {
     destination: PayoutDestination
     amount: string
   }): Promise<void>
+  /** Sends the tenant's funds to the deposit address. Absent means the address is answered unfunded. */
+  funding?: FundingDeps
+}
+
+export interface FundingDeps {
+  chain: FundingChain
+  ledger: FundingLedger
+  /** How the L1 watch polls. Defaults suit a relayer that finalizes within minutes. */
+  watch?: { pollMs?: number; timeoutMs?: number }
+}
+
+/** One bank-route intent as the poll route reads it back. */
+export interface FundedIntent {
+  intent: PaymentIntent
+  deposit: DepositInstruction
+  funding: FundingRecord
+}
+
+/** Where a burn is recorded, and what the poll route and the L1 watch read and patch. */
+export interface FundingLedger {
+  put(entry: FundedIntent): Promise<void>
+  get(tenantId: string, intentId: string): Promise<FundedIntent | null>
 }
 
 /** Where the claim page reads a link back from. Written here, never anywhere else. */
@@ -222,6 +259,8 @@ export interface PayResponse {
   claim?: ClaimLink
   /** On the bank route: the address to pay, and the transfer it funds. */
   deposit?: DepositInstruction
+  /** On the bank route with a funding chain: the burn towards `deposit.toAddress`. */
+  funding?: FundingRecord
   /** Set when the account on this invoice is not the one this payee was last paid on. */
   accountChanged?: { from: string[]; to: string }
   txHash?: string
@@ -476,8 +515,24 @@ export function createPayRouter(deps: PayRouterDeps): Router {
             }),
           )
           console.info(`[pay] ${tenant.id} ${messageId} -> ${deposit.transferId} (bank)`)
+          // The quote was an estimate; what Bridge answered is what is paid, so the page shows that.
+          const funding = deps.tokens.funding
           res.json({
             ...view,
+            debit: {
+              token: funding,
+              quoted: toBaseUnits(deposit.amount, funding.decimals),
+              quotedDisplay: deposit.amount,
+              max: toBaseUnits(deposit.amount, funding.decimals),
+              maxDisplay: deposit.amount,
+              bufferBps: 0,
+            },
+            receives: {
+              token: settlementToken,
+              baseUnits: toBaseUnits(deposit.invoiced.amount, settlementToken.decimals),
+              display: deposit.invoiced.amount,
+            },
+            ...(deposit.exchangeRate ? { exchangeRate: deposit.exchangeRate } : {}),
             commitment: {
               commitment: intent.commitment.commitment,
               payee: intent.commitment.payee,
@@ -546,7 +601,103 @@ export function createPayRouter(deps: PayRouterDeps): Router {
     },
   )
 
+  /** One bank-route intent's custody state and its funding leg. What a page polls until `funded`. */
+  router.get(
+    "/:tenantId/intents/:intentId",
+    requireTenant(deps.gate, (req) =>
+      INTENT_PREIMAGE(pathParam(req, "tenantId"), pathParam(req, "intentId")),
+    ),
+    async (req, res) => {
+      try {
+        const tenant = tenantOf(req)
+        const ledger = deps.payout?.funding?.ledger
+        if (!ledger) throw new HttpError(503, "no funding chain configured")
+        const entry = await ledger.get(tenant.id, pathParam(req, "intentId"))
+        if (!entry) throw new HttpError(404, "unknown intent")
+        res.json(intentView(entry))
+      } catch (err) {
+        respondHttpError(res, err, "intent")
+      }
+    },
+  )
+
   return router
+}
+
+export interface IntentView {
+  intentId: string
+  state: PaymentIntent["state"]
+  route: "bank"
+  deposit: DepositInstruction
+  funding: FundingRecord
+}
+
+function intentView(entry: FundedIntent): IntentView {
+  return {
+    intentId: entry.intent.id,
+    state: entry.intent.state,
+    route: "bank",
+    deposit: entry.deposit,
+    funding: entry.funding,
+  }
+}
+
+/**
+ * Burn towards the deposit address and record it, then watch L1 in the background. The burn is
+ * answered as `escrowed`; the watch patches the ledger to `funded` when L1 releases, and logs
+ * rather than throws, since nobody is waiting on it.
+ */
+async function fundTowards(args: {
+  intent: PaymentIntent
+  deposit: DepositInstruction
+  deps: FundingDeps
+  tenantId: string
+}): Promise<FundedIntent> {
+  const { deposit, deps } = args
+  try {
+    assertFundable(deposit, deps.chain)
+  } catch (err) {
+    if (err instanceof FundingRefused) {
+      // The transfer exists at Bridge and waits for funds; nothing moved. Said loudly, with what an
+      // operator needs to fund it by hand.
+      throw new HttpError(502, `funding refused: ${err.message}`, {
+        details: {
+          transferId: deposit.transferId,
+          toAddress: deposit.toAddress,
+          amount: `${deposit.amount} ${deposit.currency} on ${deposit.chain}`,
+        },
+      })
+    }
+    throw err
+  }
+
+  let funded
+  try {
+    funded = await fundDeposit({ intent: args.intent, deposit, chain: deps.chain })
+  } catch (err) {
+    console.error(`[pay] funding ${deposit.transferId} failed:`, err)
+    throw new HttpError(502, "funding failed", {
+      details: { transferId: deposit.transferId, toAddress: deposit.toAddress },
+    })
+  }
+  const entry: FundedIntent = { intent: funded.intent, deposit, funding: funded.record }
+  await lane("funding record", () => deps.ledger.put(entry))
+  console.info(
+    `[pay] ${args.tenantId} intent ${entry.intent.id} burned ${entry.funding.burned} in ` +
+      `${entry.funding.l2TxHash} towards ${deposit.toAddress} (${deposit.amount} ${deposit.currency})`,
+  )
+
+  void watchDelivery(deps.chain, entry.funding, deps.watch)
+    .then(async (delivered) => {
+      await deps.ledger.put({ ...entry, intent: advance(entry.intent, "funded"), funding: delivered })
+      console.info(
+        `[pay] intent ${entry.intent.id} funded: ${deposit.toAddress} holds ${delivered.l1!.balance}` +
+          (delivered.l1!.txHash ? ` (L1 ${delivered.l1!.txHash})` : ""),
+      )
+    })
+    .catch((err) => console.error(`[pay] intent ${entry.intent.id} L1 delivery not seen:`, err))
+
+  return entry
 }
 
 /**

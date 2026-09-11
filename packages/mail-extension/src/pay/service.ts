@@ -80,7 +80,16 @@ export interface PayOutcome {
   evidence: "proven" | "parsed" | "none"
   invoiced: { value: string; currency: string }
   payee: { domain: string; firstTime: boolean; timesPaid: number; replyTo: string }
-  debit: { quoted: string; quotedDisplay: string; max: string; maxDisplay: string }
+  debit: {
+    quoted: string
+    quotedDisplay: string
+    max: string
+    maxDisplay: string
+    token?: { symbol: string }
+  }
+  receives?: { display: string; token?: { symbol: string } }
+  /** Bridge's rate between what is funded and what the payee receives, on the bank route. */
+  exchangeRate?: string
   route: "wallet" | "bank"
   /** Wallet route only: why the invoice was not paid to its bank account. */
   bankRefusal?: string
