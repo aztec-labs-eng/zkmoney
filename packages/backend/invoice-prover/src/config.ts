@@ -26,6 +26,15 @@ const DEFAULT_RATE_LIMIT_MAX = 10
 /** Wall clock for one proof, DNS lookup included. A stalled prover must not hold a slot forever. */
 const DEFAULT_PROVE_TIMEOUT_MS = 300_000
 
+/** One invoice tree: leaves and lanes, one proof at a time. Minutes, so its own bound. */
+const DEFAULT_INVOICE_TIMEOUT_MS = 20 * 60_000
+
+/** Invoice jobs held, running or waiting. A queue is what a minutes-long job needs; this bounds it. */
+const DEFAULT_MAX_QUEUED_INVOICES = 8
+
+/** How long a finished tree waits to be collected. */
+const DEFAULT_INVOICE_RESULT_TTL_MS = 30 * 60_000
+
 export interface RateLimitConfig {
   windowMs: number
   max: number
@@ -47,6 +56,16 @@ export interface InvoiceProverConfig {
   maxRequestBytes: number
   maxConcurrentProofs: number
   proveTimeoutMs: number
+  invoiceTimeoutMs: number
+  maxQueuedInvoices: number
+  invoiceResultTtlMs: number
+  /** bb.js threads for the invoice tree. Undefined takes the port's own ceiling. */
+  threads: number | undefined
+  /**
+   * Test mode only: a JSON file of published DKIM records that answers key lookups instead of DNS,
+   * so a harness-signed message verifies here. Null means DNS.
+   */
+  keyRecordsPath: string | null
   rateLimit: RateLimitConfig
   /** Bearer token the caller presents. Proving is expensive; an open endpoint is a CPU sink. */
   authToken: string
@@ -91,6 +110,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): InvoiceProverC
   assertTestModeAllowed(env, IS_TEST_MODE)
 
   const artifact = env.INVOICE_PROVER_CIRCUIT_ARTIFACT?.trim()
+  const keyRecords = env.INVOICE_PROVER_KEY_RECORDS?.trim()
+  if (keyRecords && !IS_TEST_MODE) {
+    throw new Error(
+      "INVOICE_PROVER_KEY_RECORDS replaces DNS and is allowed only with IS_TEST_MODE=true",
+    )
+  }
 
   return {
     port: parseIntEnv(env, "PORT", DEFAULT_PORT),
@@ -109,6 +134,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): InvoiceProverC
       DEFAULT_MAX_CONCURRENT_PROOFS,
     ),
     proveTimeoutMs: parseIntEnv(env, "INVOICE_PROVER_TIMEOUT_MS", DEFAULT_PROVE_TIMEOUT_MS),
+    invoiceTimeoutMs: parseIntEnv(
+      env,
+      "INVOICE_PROVER_INVOICE_TIMEOUT_MS",
+      DEFAULT_INVOICE_TIMEOUT_MS,
+    ),
+    maxQueuedInvoices: parseIntEnv(
+      env,
+      "INVOICE_PROVER_MAX_QUEUED_INVOICES",
+      DEFAULT_MAX_QUEUED_INVOICES,
+    ),
+    invoiceResultTtlMs: parseIntEnv(
+      env,
+      "INVOICE_PROVER_RESULT_TTL_MS",
+      DEFAULT_INVOICE_RESULT_TTL_MS,
+    ),
+    threads: env.INVOICE_PROVER_THREADS?.trim()
+      ? parseIntEnv(env, "INVOICE_PROVER_THREADS", 0)
+      : undefined,
+    keyRecordsPath: keyRecords ? resolve(keyRecords) : null,
     rateLimit: {
       windowMs: parseIntEnv(env, "INVOICE_PROVER_RATE_WINDOW_MS", DEFAULT_RATE_LIMIT_WINDOW_MS),
       max: parseIntEnv(env, "INVOICE_PROVER_RATE_MAX", DEFAULT_RATE_LIMIT_MAX),

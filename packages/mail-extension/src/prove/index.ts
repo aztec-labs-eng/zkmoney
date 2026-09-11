@@ -8,27 +8,25 @@
 
 import { createLocalProver } from "./local"
 import { createRemoteProver } from "./remote"
-import type { ProverTransport } from "./prover"
+import type { ProverConfig, ProverTransport } from "./prover"
 
-export type { ProofResponse, ProveInput, ProverTransport } from "./prover"
+export type { ProofResponse, ProveInput, ProverConfig, ProverTransport } from "./prover"
 export { ProveFailure } from "./prover"
 export { createLocalProver } from "./local"
 export { createRemoteProver } from "./remote"
 export { probeProving } from "./offscreen/client"
-
-export interface ProverConfig {
-  where: "remote" | "local"
-  /** Origin of `@obsidion/invoice-prover`. Unused when proving locally. */
-  baseUrl?: string
-  authToken?: string
-}
 
 /** What only the caller can supply: which bytes the signature covers. See `local.ts`. */
 export interface ProverDeps {
   signedBody: (message: Uint8Array) => Uint8Array
 }
 
-const CONFIG_KEY = "prover.config"
+/**
+ * `chrome.storage.local`, so the queue's keeper can read it and hand it to the proving document,
+ * which has no storage of its own. Absent means local: the message never leaves the browser
+ * unless somebody wrote otherwise here.
+ */
+export const CONFIG_KEY = "prover.config"
 
 export async function readProverConfig(): Promise<ProverConfig | null> {
   const stored = await chrome.storage.local.get(CONFIG_KEY)

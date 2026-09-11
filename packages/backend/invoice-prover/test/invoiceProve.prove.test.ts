@@ -1,0 +1,90 @@
+/**
+ * The attached demo, proved for real through the route: the same leaves and lanes the extension's
+ * proving document makes, out of this process. Minutes, and the circuits on disk — `pnpm test:prove`.
+ */
+
+import { describe, expect, it } from "vitest"
+
+import createApp from "../app.js"
+import { corpusLookup, attached } from "./harness/demo.js"
+import { testConfig } from "./harness/config.js"
+import { withServer } from "./harness/withServer.js"
+
+type Job = {
+  id: string
+  status: string
+  done: number
+  total: number
+  stage: string | null
+  error: string | null
+  proof: {
+    leaves: { claim: { kind: number }; proofFields: string[] }[]
+    keys: Record<string, { fields: string[]; hash: string }>
+    timings: {
+      circuit: string
+      label: string
+      executeMs: number
+      proveMs: number
+      verifyMs: number
+    }[]
+    totalMs: number
+    attachment: {
+      stream: { proved: boolean }
+      pages: { proved: boolean; proof?: { leafCount: number; open: string[] } }
+    } | null
+  } | null
+}
+
+describe("the invoice tree, proved here", () => {
+  it(
+    "proves the attached demo's leaves and lanes",
+    async () => {
+      const { app } = createApp(testConfig({ invoiceTimeoutMs: 30 * 60_000 }), {
+        lookupKey: corpusLookup(),
+      })
+      const invoice = await attached()
+      const started = Date.now()
+      await withServer(app, async (base) => {
+        const res = await fetch(`${base}/prove/invoice`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            body: invoice.body,
+            headers: invoice.headers,
+            bodyHash: invoice.bodyHash,
+          }),
+        })
+        expect(res.status).toBe(202)
+        let job = (await res.json()) as Job
+        let last = ""
+        while (job.status !== "done" && job.status !== "failed") {
+          const line = `${job.status} ${job.stage ?? ""} ${job.done}/${job.total}`
+          if (line !== last)
+            console.log(`  [${((Date.now() - started) / 1000).toFixed(0)}s] ${line}`)
+          last = line
+          await new Promise((r) => setTimeout(r, 2_000))
+          job = (await (await fetch(`${base}/prove/invoice/${job.id}`)).json()) as Job
+        }
+        const wall = Date.now() - started
+        expect(job.error).toBeNull()
+        expect(job.status).toBe("done")
+        const proof = job.proof!
+        for (const step of proof.timings) {
+          console.log(
+            `  ${step.circuit.padEnd(9)} ${step.label.padEnd(10)} execute ${
+              step.executeMs
+            }ms prove ${step.proveMs}ms verify ${step.verifyMs}ms`,
+          )
+        }
+        console.log(`  leaves ${proof.totalMs}ms, wall ${wall}ms`)
+        expect(proof.leaves.length).toBe(3)
+        expect(proof.leaves.every((leaf) => leaf.proofFields.length === 410)).toBe(true)
+        expect(Object.keys(proof.keys).sort()).toEqual(["leaf", "leafB64", "leafFinal"])
+        expect(proof.attachment?.stream.proved).toBe(true)
+        expect(proof.attachment?.pages.proved).toBe(true)
+        expect(proof.attachment?.pages.proof?.open).toEqual([])
+      })
+    },
+    40 * 60_000,
+  )
+})

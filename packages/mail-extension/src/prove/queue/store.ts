@@ -11,8 +11,7 @@
  */
 
 import type { AttachmentProof } from "../attachment"
-import type { RangeClaim } from "../tree/claim"
-import type { LeafKeys } from "../tree/orchestrate"
+import type { InvoiceProof } from "../pipeline"
 import type { ProbeResult } from "../offscreen/protocol"
 
 export const INDEX_KEY = "prove.index"
@@ -58,26 +57,13 @@ export interface ProofJob {
   error: string | null
   /** What the stored proof costs in storage. */
   resultBytes: number
+  /** Which prover the run went to. Absent on a job taken before the choice existed. */
+  where?: "local" | "remote"
 }
 
-/** What the escrow's deposit takes, as the leaves published it. */
-export interface StoredProof {
+/** An `InvoiceProof` filed under its message. `attachment` is absent on proofs made before the lanes ran. */
+export type StoredProof = Omit<InvoiceProof, "attachment"> & {
   id: string
-  /** SHA-256 of the signed body, hex. Held against the signature's `bh=`. */
-  bodyDigest: string
-  bytes: number
-  leaves: { claim: RangeClaim; proofFields: string[] }[]
-  keys: LeafKeys
-  timings: {
-    circuit: string
-    label: string
-    executeMs: number
-    proveMs: number
-    verifyMs: number
-  }[]
-  totalMs: number
-  provedAt: number
-  /** The attachment lanes, where the body carries a PDF. Absent on proofs made before they ran. */
   attachment?: AttachmentProof | null
 }
 

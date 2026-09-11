@@ -101,6 +101,11 @@ export async function startProver(options: StartProverOptions): Promise<RunningP
     maxRequestBytes: 1_048_576,
     maxConcurrentProofs: 1,
     proveTimeoutMs: 60_000,
+    invoiceTimeoutMs: 60_000,
+    maxQueuedInvoices: 1,
+    invoiceResultTtlMs: 60_000,
+    threads: undefined,
+    keyRecordsPath: null,
     rateLimit: { windowMs: 60_000, max: 100 },
     authToken: "",
   }

@@ -7,7 +7,8 @@
     "build": "tsc --noEmit",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:prove": "PROVE=1 vitest run --testTimeout=3600000 test/invoiceProve.prove.test.ts"
   },
   "dependencies": {
     "@obsidion/mail-core": "workspace:*",

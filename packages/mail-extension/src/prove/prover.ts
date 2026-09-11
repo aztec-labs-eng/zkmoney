@@ -11,6 +11,14 @@
  * about the message it sends and the only figures worth recording are ones a proof published.
  */
 
+export interface ProverConfig {
+  /** The privacy decision: `remote` sends the message to `@obsidion/invoice-prover`. */
+  where: "remote" | "local"
+  /** Origin of `@obsidion/invoice-prover`. Unused when proving locally. */
+  baseUrl?: string
+  authToken?: string
+}
+
 export interface ProveInput {
   /** The message exactly as delivered. Anything else has no valid witness. */
   message: Uint8Array

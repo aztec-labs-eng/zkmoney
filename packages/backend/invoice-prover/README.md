@@ -79,6 +79,26 @@ On success:
 `now` is the service's own clock and is a public input, so the verifier sees the value that was
 actually used. A caller-supplied one would let an expired signature be proved fresh.
 
+## POST /prove/invoice
+
+The invoice tree, proved here instead of in the browser: the same leaf proofs and attachment lanes the extension's proving document makes (`packages/mail-extension/src/prove/pipeline.ts`, imported and never restated), over the Node port, on a worker thread. The escrow verifies exactly these, so the choice of where to prove changes nothing downstream — only who saw the message.
+
+```jsonc
+{
+  "body": "<base64 of the canonicalised signed body>",
+  "headers": "<the header block as delivered>",
+  "bodyHash": "<bh= the caller saw, or null>" // a checked hint
+}
+```
+
+Rule 2 holds here too: the message is put back together from the header block and the body and the reference verifier runs on it. Canonicalisation is idempotent, so `bh=` lands where the sender left it, and the body handed over must be byte for byte the one the signature covers (`409 anchor_mismatch`, field `body` or `bodyHash`). The header block the extension's queue keeps is unfolded, which a relaxed header canonicalisation reads exactly as the delivered one; a message signed `c=simple/*` does not verify from it and is refused, not proved.
+
+A tree is minutes, so the answer is a job: `202` with `{ id, status, done, total, stage, error, proof }`, then `GET /prove/invoice/:id` until `status` is `done` (with `proof`, the extension's `StoredProof` minus the message id) or `failed` (with `error`). The job is keyed on the bytes, so posting the same message again answers `200` with the job already running. Jobs prove one at a time; over `INVOICE_PROVER_MAX_QUEUED_INVOICES` in flight the answer is `429 prover_busy`, a circuit missing from `packages/contracts/circuits` is `503 circuit_unavailable` naming it, and a tree past `INVOICE_PROVER_INVOICE_TIMEOUT_MS` is failed with `proving timed out`. The message is dropped the moment the run settles; the result waits `INVOICE_PROVER_RESULT_TTL_MS` to be collected. The bearer gate covers the poll as well as the post; the rate limit covers the post alone.
+
+Measured on the extension's attached demo (three leaves, one inflate proof, one page leaf), `test/browser/pdfProof.spec.ts` end to end on a 192-core host: 172.7 s with the queue sent here against 356.0 s proved in Chromium at 16 threads, the same proof read back either way; through the route alone, 208 s wall with 156 s of leaves while other lanes shared the host. bb.js in Node at 128 threads proves an interior leaf in 8.8 s where native `bb prove` takes 11.7 s with its vk write, and both produce the same 410 fields under the same key hash; the shared cost is the 15-22 s witness solve per leaf, which is acvm in wasm either way and is why the tree proves on a worker thread rather than the request thread.
+
+The extension takes this path when `prover.config` in its `chrome.storage.local` reads `{ "where": "remote", "baseUrl": "http://localhost:8066" }` (plus `authToken` outside test mode): `readProverConfig` / `writeProverConfig` in `packages/mail-extension/src/prove/index.ts`, and `PROVER_URL=http://localhost:8066` for `test/browser/pdfProof.spec.ts`. Absent, the queue proves in the browser and the message never leaves it.
+
 ### Refusals
 
 | Status | `reason`                                             | What it means                                         |
@@ -154,6 +174,11 @@ secrets arrive as SSM SecureStrings, exactly as account-service loads its own. S
 | `INVOICE_PROVER_MAX_CONCURRENT_PROOFS` | no       | proofs in flight, default 2                            |
 | `INVOICE_PROVER_RATE_WINDOW_MS/_MAX`   | no       | per-IP budget, default 10 a minute                     |
 | `INVOICE_PROVER_TIMEOUT_MS`            | no       | wall clock for one proof, default 5 minutes            |
+| `INVOICE_PROVER_INVOICE_TIMEOUT_MS`    | no       | wall clock for one invoice tree, default 20 minutes    |
+| `INVOICE_PROVER_MAX_QUEUED_INVOICES`   | no       | invoice jobs held, running or waiting, default 8       |
+| `INVOICE_PROVER_RESULT_TTL_MS`         | no       | how long a finished tree waits, default 30 minutes     |
+| `INVOICE_PROVER_THREADS`               | no       | bb.js threads for the tree; unset is the port's ceiling |
+| `INVOICE_PROVER_KEY_RECORDS`           | no       | test mode only: DKIM records file instead of DNS       |
 | `IS_TEST_MODE`, `FREEZE`, `PORT`       | no       | bearer pass-through, kill switch, port 8066            |
 
 `IS_TEST_MODE=true` opens the bearer gate in front of a CPU-bound endpoint, so it is refused on any
@@ -167,10 +192,17 @@ IS_TEST_MODE=true pnpm start
 curl -s localhost:8066/health
 ```
 
+For the extension's demo invoices, whose key is in no DNS:
+
+```sh
+IS_TEST_MODE=true INVOICE_PROVER_KEY_RECORDS=../../mail-extension/test/fixtures/corpus/keys.json pnpm start
+```
+
 ## Test
 
 ```sh
-pnpm test        # 48 cases, no network and no database
+pnpm test        # no network and no database
+pnpm test:prove  # the attached demo through /prove/invoice, for real: minutes, circuits on disk
 ```
 
 The suites drive the ten committed vectors in

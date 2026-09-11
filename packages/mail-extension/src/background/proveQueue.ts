@@ -14,6 +14,7 @@ import { isVerifiedSender, split, verifyMessage, type DkimVerification } from "@
 
 import { emit, errorText, type SignedBody } from "./messages"
 import { totalOf } from "../invoice/total"
+import { readProverConfig } from "../prove/index"
 import { ensureProvingDocument } from "../prove/offscreen/client"
 import {
   isProveMessage,
@@ -273,14 +274,25 @@ async function takeNext(): Promise<QueuedWork | null> {
       })
       continue
     }
+    // Read per job, not per document: a setting changed while the queue runs takes effect on the
+    // next job rather than the next document.
+    const prover = (await readProverConfig()) ?? { where: "local" as const }
     await patchJob(job.id, {
       status: "running",
       attempts: job.attempts + 1,
       startedAt: job.startedAt ?? Date.now(),
       beatAt: Date.now(),
       error: null,
+      where: prover.where,
     })
-    return { id: job.id, bodyBase64: body, headers: await readHeaders(job.id), bytes: job.bytes }
+    return {
+      id: job.id,
+      bodyBase64: body,
+      headers: await readHeaders(job.id),
+      bytes: job.bytes,
+      bodyHash: job.bodyHash,
+      prover,
+    }
   }
   return null
 }
