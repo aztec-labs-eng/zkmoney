@@ -31,6 +31,7 @@
 import { createHash, createVerify } from "node:crypto"
 
 import { assertCurrency, assertExactDecimal } from "../store/exactDecimal.js"
+import { BridgeError } from "./bridgeApi.js"
 import { payoutCommitment, type PayoutDestination } from "./payoutAttestation.js"
 import type { PayoutDetails } from "./payoutDetails.js"
 
@@ -174,6 +175,8 @@ export type PayoutRefusal =
   | "transfer names another account"
   | "transfer is for another amount"
   | "transfer has no deposit address"
+  | "payout provider has not enabled this rail for the account"
+  | "payout provider already holds this account and will not file it twice"
 
 export class PayoutRefused extends Error {
   constructor(readonly refusal: PayoutRefusal, readonly detail?: string) {
@@ -260,6 +263,40 @@ function externalAccountFor(payout: PayoutDetails, rail: PayoutRail): ExternalAc
   }
 }
 
+/**
+ * Bridge refusing our standing rather than this payment: a rail it has not endorsed the customer
+ * for, or an account type it has not switched on. The invoice is fine; the fix is with the provider.
+ */
+function railNotEnabled(err: unknown): err is BridgeError {
+  if (!(err instanceof BridgeError) || err.status < 400 || err.status >= 500) return false
+  if (err.code === "endorsement_requirements_not_met") return true
+  return Object.values(err.parameters).some((why) => /not enabled/i.test(why))
+}
+
+async function onRail<T>(rail: PayoutRail, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call()
+  } catch (err) {
+    // Bridge dedupes by account data; a later intent for the same supplier carries a new
+    // idempotency key and lands here. The account exists; this run holds no id for it.
+    if (err instanceof BridgeError && err.code === "duplicate_external_account") {
+      throw new PayoutRefused(
+        "payout provider already holds this account and will not file it twice",
+        `${rail.currency} on ${rail.paymentRail}`,
+      )
+    }
+    if (!railNotEnabled(err)) throw err
+    const detail = [`${rail.currency} on ${rail.paymentRail}`]
+    const owed = Object.keys(err.requirements)
+    if (owed.length) detail.push(`requires ${owed.join(", ")}`)
+    for (const [key, why] of Object.entries(err.parameters)) detail.push(`${key}: ${why}`)
+    throw new PayoutRefused(
+      "payout provider has not enabled this rail for the account",
+      detail.join("; "),
+    )
+  }
+}
+
 function assertHolderVerified(account: ExternalAccount, config: PayoutConfig): MatchLevel {
   const level = account.account_verification?.match_level ?? "pending"
   if (level === "match") return level
@@ -294,32 +331,36 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
     )
   }
 
-  const account = await bridge.createExternalAccount(
-    externalAccountFor(payout, rail),
-    idempotencyKey("external-account", intentId, account_label),
+  const account = await onRail(rail, () =>
+    bridge.createExternalAccount(
+      externalAccountFor(payout, rail),
+      idempotencyKey("external-account", intentId, account_label),
+    ),
   )
   const matchLevel = assertHolderVerified(account, config)
 
-  const created = await bridge.createTransfer(
-    {
-      on_behalf_of: config.customerId,
-      amount,
-      // Our own binding of this intent to this account, which Bridge stores and signs back in the
-      // webhook. It is what makes "paying this address pays that IBAN" provable rather than asserted.
-      client_reference_id: payoutCommitment(intentId, destination),
-      source: { payment_rail: config.source.chain, currency: config.source.currency },
-      features: { allow_any_from_address: true },
-      destination: {
-        payment_rail: rail.paymentRail,
-        currency: rail.currency,
-        external_account_id: account.id,
-        // The remittance line the supplier reconciles against, which is their own reference.
-        ...(request.reference && rail.referenceField
-          ? { [rail.referenceField]: request.reference.slice(0, rail.referenceMaxLen) }
-          : {}),
+  const created = await onRail(rail, () =>
+    bridge.createTransfer(
+      {
+        on_behalf_of: config.customerId,
+        amount,
+        // Our own binding of this intent to this account, which Bridge stores and signs back in the
+        // webhook. It is what makes "paying this address pays that IBAN" provable rather than asserted.
+        client_reference_id: payoutCommitment(intentId, destination),
+        source: { payment_rail: config.source.chain, currency: config.source.currency },
+        features: { allow_any_from_address: true },
+        destination: {
+          payment_rail: rail.paymentRail,
+          currency: rail.currency,
+          external_account_id: account.id,
+          // The remittance line the supplier reconciles against, which is their own reference.
+          ...(request.reference && rail.referenceField
+            ? { [rail.referenceField]: request.reference.slice(0, rail.referenceMaxLen) }
+            : {}),
+        },
       },
-    },
-    idempotencyKey("transfer", intentId, account.id, amount),
+      idempotencyKey("transfer", intentId, account.id, amount),
+    ),
   )
 
   // The address the escrow will pay, read back from Bridge rather than believed from the response.

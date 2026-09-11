@@ -48,3 +48,16 @@ export const INVOICE_LINES: readonly string[] = [
   `IBAN: ${INVOICE.ibanPrinted}`,
   `Account name: ${INVOICE.payee}`,
 ]
+
+/**
+ * The same invoice with the remittance block written the way a payout provider files an account:
+ * every line labelled. `INVOICE_LINES` prints the address as a letterhead, which a reader passes
+ * over, so a payment of it stops at the wallet route.
+ */
+export const INVOICE_LINES_FILED: readonly string[] = [
+  ...INVOICE_LINES,
+  "Address: Hafenstrasse 12",
+  "City: Hamburg",
+  "Postal code: 20457",
+  "Country: DEU",
+]
