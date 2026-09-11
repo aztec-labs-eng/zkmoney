@@ -295,7 +295,17 @@ export function NameGate() {
   const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return <NameRequiredScreen />
   // Demo mode never creates the wallet services needed to check registration.
-  if (registrationPending && !isDemoMode()) return <NameRequiredScreen pending />
+  if (!isDemoMode()) {
+    // Not yet known: the services are booting or the first L1 read is in flight. A registered
+    // account spends a few seconds here on every cold load, so it reads as loading, not pending.
+    if (registrationPending === undefined)
+      return (
+        <div style={{ padding: 24 }}>
+          <BootSplash />
+        </div>
+      )
+    if (registrationPending) return <NameRequiredScreen pending />
+  }
   return <Outlet />
 }
 
