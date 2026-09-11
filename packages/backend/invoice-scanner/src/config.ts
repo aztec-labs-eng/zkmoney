@@ -152,6 +152,10 @@ export interface SandboxDepositorConfig {
    * when the transfer's source is this; the sandbox has one token, so it is a declaration, not a read.
    */
   standsFor: { chain: string; currency: string }
+  /** Grumpkin scalar hex that admits DKIM keys. Absent means the sandbox operator's. */
+  dkimOperatorSecret?: string
+  /** Prove every deposit client-side even when the node does not require proofs. */
+  proveDeposits: boolean
 }
 
 export interface SettlementEscrowConfig {
@@ -198,6 +202,10 @@ function loadSandboxDepositorConfig(
       env.INVOICE_SCANNER_DEPOSITOR_SECRET_KEY?.trim() || INSECURE_SANDBOX_DEPOSITOR_SECRET_KEY,
     dataDirectory: env.INVOICE_SCANNER_DEPOSITOR_DATA_DIR?.trim() || "pxe-sandbox-depositor",
     standsFor: { chain, currency },
+    ...(env.INVOICE_SCANNER_DKIM_OPERATOR_SECRET?.trim()
+      ? { dkimOperatorSecret: env.INVOICE_SCANNER_DKIM_OPERATOR_SECRET.trim() }
+      : {}),
+    proveDeposits: env.INVOICE_SCANNER_DEPOSITOR_PROVE === "1",
   }
 }
 

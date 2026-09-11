@@ -41,6 +41,8 @@ export interface FakeBridge {
   webhookPublicKey: string
   calls: BridgeCall[]
   transfer(id: string): StoredTransfer | null
+  /** Every transfer created so far, oldest first. A driver outside this process watches it. */
+  list(): StoredTransfer[]
   /**
    * One signed event, exactly as Bridge would deliver it: the bytes, and the header over them.
    * `mutate` is how a run shows a check is not vacuous.
@@ -220,6 +222,7 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
     webhookPublicKey: (publicKey.export({ type: "spki", format: "pem" }) as string).trim(),
     calls,
     transfer: (id) => transfers.get(id) ?? null,
+    list: () => [...transfers.values()],
     event(transferId, { eventId, mutate } = {}) {
       const stored = transfers.get(transferId)
       if (!stored) throw new Error(`no transfer ${transferId}`)

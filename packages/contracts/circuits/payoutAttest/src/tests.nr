@@ -19,7 +19,42 @@ fn assert_binds(claim: PayoutClaim) {
     assert_eq(claim.deposit_address_hash, vectors::ADDRESS_HASH);
     assert_eq(claim.destination_minor, vectors::DESTINATION_MINOR);
     assert_eq(claim.destination_currency, vectors::DESTINATION_CURRENCY);
+    assert_eq(claim.source_amount, vectors::SOURCE_AMOUNT);
+    assert_eq(claim.source_currency, vectors::SOURCE_CURRENCY);
+    assert_eq(claim.source_rail, vectors::SOURCE_RAIL);
     assert(claim.bridge_key_hash != 0, "the signing key has no public name");
+}
+
+/// What Bridge asks to be sent, at the funding token's eighteen places, in its own currency and rail.
+#[test]
+fn the_source_amount_is_read_off_the_deposit_instructions() {
+    let claim = attested(vectors::compact());
+    assert_eq(claim.source_amount, vectors::FUNDED_MINOR * 10000000000000000);
+    assert_eq(claim.source_currency, 0x75736463);
+    assert_eq(claim.source_rail, 0x657468657265756d);
+}
+
+/// A figure at USDC's six places is read exactly, not rounded to the payee's two.
+#[test]
+fn a_six_place_source_amount_is_read_exactly() {
+    let claim = attested(vectors::six_places());
+    assert_eq(claim.source_amount, 313760001000000000000);
+    assert_eq(claim.destination_minor, vectors::DESTINATION_MINOR);
+}
+
+#[test(should_fail_with = "the deposit address is not in the deposit instructions")]
+fn an_address_outside_the_deposit_instructions_is_refused() {
+    let _ = attested(vectors::address_outside_deposit());
+}
+
+#[test(should_fail_with = "the deposit instructions name no amount")]
+fn deposit_instructions_without_an_amount_are_refused() {
+    let _ = attested(vectors::no_deposit_amount());
+}
+
+#[test(should_fail_with = "the signed event must carry exactly one set of deposit instructions")]
+fn a_second_set_of_deposit_instructions_is_refused() {
+    let _ = attested(vectors::two_deposits());
 }
 
 #[test]

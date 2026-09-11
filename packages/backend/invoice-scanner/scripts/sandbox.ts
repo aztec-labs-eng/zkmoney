@@ -22,6 +22,18 @@ const { records } = JSON.parse(readFileSync(keysFile, "utf8")) as {
 publishKeyRecords(records)
 console.log(`[sandbox] ${Object.keys(records).length} DKIM key record(s) answered from ${keysFile}`)
 
+// bb prints its ECCVM row count under `vinfo`, and bb.js pipes the child stderr only when the
+// process-wide singleton was created with a logger. Nothing else creates it with one, so a run that
+// wants the rows makes it here, before the PXE.
+if (process.env.BB_VERBOSE === "1") {
+  const { Barretenberg } = await import("@aztec/bb.js")
+  await Barretenberg.initSingleton({
+    threads: Number(process.env.BB_THREADS ?? "16"),
+    logger: (line: string) => console.log(`[bb] ${line}`),
+  })
+  console.log("[sandbox] bb singleton created with a logger: ECCVM rows will be printed")
+}
+
 // After the env: the app and the SDK under it read `process.env` as they load.
 const { serve } = await import("../app.js")
 await serve()

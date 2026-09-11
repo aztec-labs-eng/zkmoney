@@ -1,8 +1,8 @@
 {
-  "note": "The public inputs of a real proof over the \"compact\" vector, in the order src/main.nr declares them: bridge_key_hash, iban_hash, deposit_address_len, deposit_address[0..3], deposit_address_hash, commitment, destination_minor, destination_currency.",
-  "regenerate": "aztec-nargo compile && aztec-nargo execute && bb prove -b target/payoutAttest.json -w target/payoutAttest.gz --verifier_target noir-recursive --output_format json --write_vk --verify -o <dir>",
+  "note": "The public inputs of a real proof over the \"compact\" vector, in the order src/main.nr declares them: bridge_key_hash, iban_hash, deposit_address_len, deposit_address[0..3], deposit_address_hash, commitment, destination_minor, destination_currency, source_amount, source_currency, source_rail.",
+  "regenerate": "nargo compile && nargo execute && bb prove -b target/payoutAttest.json -w target/payoutAttest.gz --verifier_target noir-recursive-no-zk --output_format json --write_vk --verify -o <dir>",
   "bbVersion": "5.2.0-nightly.20260807",
-  "proofFields": 458,
+  "proofFields": 410,
   "vkeyFields": 115,
   "publicInputs": [
     "0x112595a8fb76dd35be4f03e1466969fd603ec8fc08f1f1e75472f59b5b9e9db3",
@@ -14,6 +14,9 @@
     "0x1eb99e4d8fae7d3bca02a4497787f43337aaf75c19bc5b27a664b0aa7e306d44",
     "0x1fc858095a00f0fab2f236bd99b654a498da19b4d783020a298bb291c03478b3",
     "0x0000000000000000000000000000000000000000000000000000000000007071",
-    "0x0000000000000000000000000000000000000000000000000000000000455552"
+    "0x0000000000000000000000000000000000000000000000000000000000455552",
+    "0x000000000000000000000000000000000000000000000011024b71a0d6900000",
+    "0x0000000000000000000000000000000000000000000000000000000075736463",
+    "0x000000000000000000000000000000000000000000000000657468657265756d"
   ]
 }

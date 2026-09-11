@@ -12,21 +12,25 @@
  *
  * The artifact is a PARAMETER rather than a path, which is what lets the pay page prove this: the
  * page fetches the copy the build bundled, and the end-to-end harness reads the one on disk.
+ *
+ * The proof is made at the leaves' target, because the escrow verifies it the way it verifies a
+ * leaf: inside a private function, whose own proof is the zero-knowledge one.
  */
 
 import { Noir } from "@aztec/noir-noir_js"
-import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
+import { Barretenberg, deflattenFields, UltraHonkBackend } from "@aztec/bb.js"
 
+import { LEAF_PROOF_SIZE, LEAF_TARGET, VKEY_SIZE } from "../prove/tree/constants"
 import { barrettReduction, modulusOf, toLimbs } from "../prove/tree/dkim"
-import { toField } from "../prove/tree/field"
+import { keyCommitment, toField } from "../prove/tree/field"
 import { INTENT_ID_MAX_LEN, SIGNED_MAX_LEN, spki, type BridgePayoutWitness } from "./bridgeWebhook"
 import { unpackCurrency } from "./money"
 
 /** `PayoutClaim`'s public inputs, in proof order. The escrow reads them positionally. */
-export const PAYOUT_PUBLIC_INPUTS = 10
+export const PAYOUT_PUBLIC_INPUTS = 13
 
 /** The circuit's public inputs, in proof order. */
-export interface PayoutProof {
+export interface PayoutStatement {
   /** Poseidon2 over the modulus and Barrett parameter the signature verified under. */
   bridgeKeyHash: bigint
   ibanHash: bigint
@@ -39,6 +43,18 @@ export interface PayoutProof {
   destinationMinor: bigint
   /** Its ISO-4217 code, unpacked from the field the circuit publishes. */
   destinationCurrency: string
+  /** What to send, off the deposit instructions: base units at `SOURCE_PLACES`. */
+  sourceAmount: bigint
+  /** Lowercased, as the circuit packs them. */
+  sourceCurrency: string
+  sourceRail: string
+}
+
+export interface PayoutProof extends PayoutStatement {
+  /** What the escrow verifies: the public inputs, the proof, and the key with its commitment. */
+  publicInputs: string[]
+  proofFields: string[]
+  vk: { fields: string[]; hash: string }
   executeMs: number
   proveMs: number
   verifyMs: number
@@ -129,34 +145,58 @@ export async function provePayout(
 
     await stage("proving")
     const proveStart = Date.now()
-    const proof = await backend.generateProof(solved.witness)
+    const proof = await backend.generateProof(solved.witness, { verifierTarget: LEAF_TARGET })
     const proveMs = Date.now() - proveStart
 
     await stage("verifying")
     const verifyStart = Date.now()
-    const ok = await backend.verifyProof(proof)
+    const ok = await backend.verifyProof(proof, { verifierTarget: LEAF_TARGET })
     const verifyMs = Date.now() - verifyStart
     if (!ok) throw new Error("the payout proof does not verify")
 
-    return { ...readPublicInputs(proof.publicInputs), executeMs, proveMs, verifyMs }
+    const proofFields = deflattenFields(proof.proof)
+    if (proofFields.length !== LEAF_PROOF_SIZE) {
+      throw new Error(`payout proof is ${proofFields.length} fields, expected ${LEAF_PROOF_SIZE}`)
+    }
+    const vkFields = deflattenFields(await backend.getVerificationKey({ verifierTarget: LEAF_TARGET }))
+    if (vkFields.length !== VKEY_SIZE) {
+      throw new Error(`payout vk is ${vkFields.length} fields, expected ${VKEY_SIZE}`)
+    }
+
+    return {
+      ...readPublicInputs(proof.publicInputs),
+      publicInputs: proof.publicInputs,
+      proofFields,
+      vk: { fields: vkFields, hash: await keyCommitment(api, vkFields) },
+      executeMs,
+      proveMs,
+      verifyMs,
+    }
   } finally {
     await api.destroy()
   }
 }
 
-/**
- * `PayoutClaim` in declaration order: key, account, address length and fields, address hash,
- * commitment, then the destination's minor units and packed currency.
- */
-export function readPublicInputs(
-  fields: readonly string[],
-): Omit<PayoutProof, "executeMs" | "proveMs" | "verifyMs"> {
+/** `amount::lower_code`: lowercased, packed big-endian. */
+export const packCode = (code: string): bigint =>
+  BigInt(`0x${Array.from(new TextEncoder().encode(code.toLowerCase()), (b) => b.toString(16).padStart(2, "0")).join("")}`)
+
+/** A lowercase code the circuit packed big-endian. */
+function unpackCode(packed: bigint): string {
+  let hex = packed.toString(16)
+  if (hex.length % 2) hex = `0${hex}`
+  return String.fromCharCode(...(hex.match(/../g) ?? []).map((b) => parseInt(b, 16)))
+}
+
+/** `PayoutClaim` in declaration order. */
+export function readPublicInputs(fields: readonly string[]): PayoutStatement {
   if (fields.length !== PAYOUT_PUBLIC_INPUTS) {
     throw new Error(
       `payout proof has ${fields.length} public inputs, expected ${PAYOUT_PUBLIC_INPUTS}`,
     )
   }
   const [key, iban, length, word0, word1, word2, hash, commitment, minor, currency] = fields
+  const [sourceAmount, sourceCurrency, sourceRail] = fields.slice(10)
   const code = unpackCurrency(BigInt(currency!))
   if (code === null) throw new Error(`payout proof publishes a currency the leaves never write`)
   return {
@@ -168,5 +208,8 @@ export function readPublicInputs(
     commitment: BigInt(commitment!),
     destinationMinor: BigInt(minor!),
     destinationCurrency: code,
+    sourceAmount: BigInt(sourceAmount!),
+    sourceCurrency: unpackCode(BigInt(sourceCurrency!)),
+    sourceRail: unpackCode(BigInt(sourceRail!)),
   }
 }

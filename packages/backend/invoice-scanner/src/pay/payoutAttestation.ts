@@ -141,7 +141,12 @@ export interface TransferEvent {
     state?: string
     client_reference_id?: string
     amount?: string
-    source_deposit_instructions?: { to_address?: string; amount?: string; currency?: string }
+    source_deposit_instructions?: {
+      to_address?: string
+      amount?: string
+      currency?: string
+      payment_rail?: string
+    }
     /** The payee's side; under a fixed output it carries the invoiced figure in its own currency. */
     destination?: {
       external_account_id?: string
@@ -161,6 +166,27 @@ export type AttestationRefusal =
   | "webhook is for another amount"
   | "webhook destination names no amount"
   | "webhook currency is not one the leaves read"
+  | "webhook deposit instructions name no amount"
+  | "webhook deposit instructions name no currency"
+  | "webhook deposit instructions name no payment rail"
+  | "webhook source amount is not a decimal"
+
+/** `payoutAttest::SOURCE_PLACES`: the source amount is published in the funding token's base units. */
+export const SOURCE_PLACES = 18
+
+/** `amount::base_units`: a decimal at `SOURCE_PLACES`; a non-zero digit past the last is refused. */
+function sourceUnits(decimal: string): bigint | null {
+  const found = /^(\d+)(?:\.(\d+))?$/.exec(decimal)
+  if (!found) return null
+  const [, whole, fraction = ""] = found
+  if (/[1-9]/.test(fraction.slice(SOURCE_PLACES))) return null
+  return BigInt(whole! + fraction.padEnd(SOURCE_PLACES, "0").slice(0, SOURCE_PLACES))
+}
+
+/** `amount::lower_code`: lowercased and packed big-endian. */
+export function packCode(code: string): bigint {
+  return BigInt(`0x${Buffer.from(code.toLowerCase(), "ascii").toString("hex")}`)
+}
 
 /** ISO-4217 codes packed big-endian, as the invoice leaves publish a figure's currency. */
 const CURRENCY_CODES: Record<string, bigint> = { GBP: 0x474250n, USD: 0x555344n, EUR: 0x455552n }
@@ -209,6 +235,11 @@ export interface PayoutPublicInputs {
   destinationMinor: FieldHex
   /** Its ISO-4217 code packed big-endian, the way the invoice leaves publish a figure's. */
   destinationCurrency: FieldHex
+  /** What to send, off `source_deposit_instructions`: base units at `SOURCE_PLACES`. */
+  sourceAmount: FieldHex
+  /** Its currency and rail, lowercased and packed big-endian. */
+  sourceCurrency: FieldHex
+  sourceRail: FieldHex
 }
 
 export interface Attestation {
@@ -297,6 +328,15 @@ export function verifyAttestation(input: AttestationInput): Attestation {
       transfer.destination?.currency,
     )
   }
+  if (deposit.amount === undefined) throw new AttestationRefused("webhook deposit instructions name no amount")
+  if (!deposit.currency) throw new AttestationRefused("webhook deposit instructions name no currency")
+  if (!deposit.payment_rail) {
+    throw new AttestationRefused("webhook deposit instructions name no payment rail")
+  }
+  const sourceAmount = sourceUnits(deposit.amount)
+  if (sourceAmount === null) {
+    throw new AttestationRefused("webhook source amount is not a decimal", deposit.amount)
+  }
 
   return {
     transferId: transfer.id,
@@ -310,6 +350,9 @@ export function verifyAttestation(input: AttestationInput): Attestation {
       commitment: expected,
       destinationMinor: toFieldHex(destinationMinor),
       destinationCurrency: toFieldHex(currency),
+      sourceAmount: toFieldHex(sourceAmount),
+      sourceCurrency: toFieldHex(packCode(deposit.currency)),
+      sourceRail: toFieldHex(packCode(deposit.payment_rail)),
     },
   }
 }

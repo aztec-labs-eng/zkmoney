@@ -18,10 +18,25 @@ import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata
 import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCall.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
+import {
+  claimInvoiceEscrow,
+  fundInvoiceEscrow,
+  invoiceEscrowContract,
+  invoiceEscrowInstance,
+  registerInvoiceEscrow,
+  type InvoiceClaimWitness,
+  type PayoutProofArgs,
+} from "./paylink/invoiceEscrow.js"
+import type { InvoiceTerms } from "./paylink/invoiceDeposit.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  ContractName,
+  registerContractInPXE,
+} from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
@@ -34,7 +49,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { type PublicKey } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
-import { TxEffect, TxHash } from "@aztec/stdlib/tx"
+import { Capsule, TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec/stdlib/hash"
@@ -69,6 +84,7 @@ import {
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
+import type { DkimAdmission, InvoiceDepositWitness } from "./paylink/invoiceDeposit.js"
 import {
   findDepositTxHash,
   PAYLINK_NONCE_EPOCH_DAY,
@@ -650,6 +666,215 @@ export class PaylinkService extends ServiceBase {
     }
 
     return paylinkParams
+  }
+
+  /**
+   * The escrow one invoice payment runs at: `InvoiceTerms::hash` is its salt, so its address is the
+   * payment. Registers it and its keys, and returns what both legs need.
+   */
+  public async invoiceEscrow(
+    terms: InvoiceTerms,
+    masterSecret: Fr,
+  ): Promise<{ instance: ContractInstanceWithAddress; artifact: ContractArtifact; keys: PaylinkKeyMaterial }> {
+    const paylinkType = DEFAULT_CONTRACTS.paylinkInvoice
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const keys = await deriveDeterministicPaylinkKeys(masterSecret, 0, 0, paylinkType)
+    const instance = await invoiceEscrowInstance({ artifact, terms, keys })
+    this.assertEscrowClass(paylinkType, instance)
+    await registerInvoiceEscrow({ wallet: this.wallet, instance, artifact, keys })
+
+    // The claim spends the invoice at `InvoiceNullifiers`, so the PXE must hold it to run the call.
+    const nullifiersArtifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.invoiceNullifiers,
+    )
+    const nullifiers = await getContractInstanceFromInstantiationParams(nullifiersArtifact, {
+      salt: Fr.ZERO,
+    })
+    await registerContractInPXE(this.wallet.pxe, nullifiers, nullifiersArtifact)
+
+    return { instance, artifact, keys }
+  }
+
+  /**
+   * Fund the escrow and pay the invoice in ONE transaction: `fund` pulls what the terms bind, and
+   * `claim` proves the invoice, both admissions and Bridge's transfer and withdraws to the deposit
+   * address the payout proof publishes. No amount and no recipient are arguments — the terms and
+   * the proofs decide both.
+   */
+  public async payInvoiceEscrow(
+    request: {
+      terms: InvoiceTerms
+      masterSecret: Fr
+      invoice: InvoiceClaimWitness
+      payout: PayoutProofArgs
+    },
+    options?: MethodOptions<{
+      resolveSpendMetadata?: SpendMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+    }>,
+  ): Promise<{ escrowAddress: AztecAddress; txHash: string }> {
+    const { terms, invoice, payout } = request
+    const { instance, artifact } = await this.invoiceEscrow(terms, request.masterSecret)
+    const escrow = invoiceEscrowContract(instance, artifact, this.wallet)
+
+    // The escrow pulls from the payer, so the payer authorizes that pull and nothing else.
+    const authwit = await this.tokenService.constructTransferCallAuthwit(
+      terms.funded,
+      this.sender.getAddress(),
+      instance.address,
+    )
+
+    const { batchCall, sendOpts } = await prepareDepositSubmit({
+      wallet: this.wallet,
+      node: this.wallet.node,
+      sender: this.sender.getAddress(),
+      teeSigner: this.getTeeSigner(),
+      tokenContract: await this.tokenService.getTokenContract(),
+      depositInteraction: fundInvoiceEscrow(escrow, terms),
+      claimInteraction: claimInvoiceEscrow({ escrow, terms, invoice, payout }),
+      paylinkInstance: instance,
+      authwit,
+      options: {
+        ...options,
+        kind: "paylink-create",
+        resolveDepositSpendMetadata:
+          options?.resolveDepositSpendMetadata ??
+          (this.sender instanceof ObsidionAccount
+            ? await this.sender.makeDepositSpendMetadataResolver()
+            : undefined),
+      },
+    })
+    assertNotCancelled(options)
+
+    const result = this.sendAndWait(
+      async () => ({ interaction: batchCall, sendOpts }),
+      ({ txHash, receipt }) => ({ txHash, receipt }),
+      {
+        sendOptions: {
+          from: this.sender.getAddress(),
+          additionalScopes: [instance.address],
+          sendMessagesAs: instance.address,
+        },
+        operationId: options?.operationId,
+        kind: "paylink-create",
+        silent: true,
+        confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
+      },
+    )
+    result.txPromise.catch(() => {})
+    // Answered on send: the page reports a transaction sent, never a payment made.
+    const sent = await result.sentTx
+
+    return { escrowAddress: instance.address, txHash: sent.txHash }
+  }
+
+  /**
+   * `payInvoiceEscrow`, sponsored: the ClaimFPC dispatches the whole payment and the payer holds no
+   * fee juice. The batch is exactly the four calls the FPC will dispatch — the account's
+   * authorization, `fund`, `claim`, and the token's `publish_da` — which is `MAX_SPONSORED_CALLS`.
+   *
+   * One signature covers the only thing the payer authorizes: the escrow's pull. `claim` needs
+   * none — `msg_sender` is the FPC, and the escrow spends a note of its own.
+   */
+  public async payInvoiceEscrowSponsored(
+    request: {
+      terms: InvoiceTerms
+      masterSecret: Fr
+      invoice: InvoiceClaimWitness
+      payout: PayoutProofArgs
+    },
+    sponsor: ClaimSponsorContext,
+    options?: { operationId?: string },
+  ): Promise<{ escrowAddress: AztecAddress; txHash: string }> {
+    const account = this.asObsidionAccount()
+    const user = account.getAddress()
+    const { chainId, version } = await chainInfoFields(this.wallet)
+
+    const { instance, artifact } = await this.invoiceEscrow(request.terms, request.masterSecret)
+    const escrow = invoiceEscrowContract(instance, artifact, this.wallet)
+    const token = await this.tokenService.getTokenContract()
+    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
+
+    const pull = token.methods.transfer!(
+      user,
+      instance.address,
+      request.terms.funded,
+      emptyTransferMeta(),
+      0,
+    )
+    const intentHash = await computeAuthWitMessageHash(
+      { caller: instance.address, action: pull },
+      { chainId, version },
+    )
+    const combinedWitness = await account
+      .getAuthProvider()
+      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
+    const accountCall = await buildAccountBatchCall(
+      this.wallet,
+      this.contractService,
+      user,
+      [intentHash],
+      sponsor.subscribe?.setupPubkey,
+    )
+
+    const classWitness = await contractClassWitness(instance)
+    const op = await buildSponsoredTeeOperation(
+      {
+        wallet: this.wallet,
+        node: this.wallet.node as never,
+        operationId: options?.operationId,
+        benchmarkFlow: "paylink-create",
+      },
+      {
+        fpcAddress: sponsor.fpcAddress,
+        fpcArtifact,
+        policy: sponsor.policy,
+        user,
+        tokenContract: token,
+        signer: this.getTeeSigner(),
+        operations: [
+          {
+            kind: "outerCall",
+            interaction: fundInvoiceEscrow(escrow, request.terms),
+            additionalScopes: [instance.address],
+          },
+          {
+            kind: "outerCall",
+            interaction: claimInvoiceEscrow({
+              escrow,
+              terms: request.terms,
+              invoice: request.invoice,
+              payout: request.payout,
+            }),
+            additionalScopes: [instance.address],
+          },
+        ],
+        buildOperationCall,
+        resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+        resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
+        operationClassWitnesses: [classWitness, classWitness],
+        accountCall,
+        intentHashes: [intentHash],
+        combinedAuthWitness: combinedWitness,
+        ...(sponsor.subscribe?.claim ? { claim: sponsor.subscribe.claim } : {}),
+      },
+    )
+
+    const sent = await this.wallet.sendTx(op.payload, {
+      from: NO_FROM,
+      sendMessagesAs: user,
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
+      finalize: op.sendOpts.finalize,
+      fee: op.sendOpts.fee,
+      operationId: options?.operationId,
+      kind: "paylink-create",
+    })
+    const txHash = (
+      sent as { receipt?: { txHash?: { toString(): string } } }
+    ).receipt?.txHash?.toString()
+    if (!txHash) throw new Error("sponsored invoice payment returned no tx hash")
+    return { escrowAddress: instance.address, txHash }
   }
 
   /**

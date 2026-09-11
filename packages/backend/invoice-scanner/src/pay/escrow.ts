@@ -1,11 +1,12 @@
 /**
  * The escrow that holds a payee's money until they claim it.
  *
- * It is the shipped email-locked paylink, unchanged. `PaylinkEmail.deposit` funds a counterfactual,
+ * It is the shipped email-locked paylink's vocabulary. `PaylinkEmail.deposit` funds a counterfactual,
  * initializerless contract whose address derives from its key material alone, and the note it writes
  * binds a locked hash, a key registry the claim is checked against, and the vkey the claim proof
  * must verify under. No new on-chain machinery: this file builds that one call from an intent and
- * hands it to a chain.
+ * hands it to a chain. With an invoice witness the chain funds `PaylinkInvoice` instead, through
+ * the invoice's own proof (`invoiceDeposit.ts`).
  *
  * The note names a proof TIER rather than a circuit, so the vkey is not a deposit argument: a
  * claimer supplies the key their proof was made against and `PaylinkProofTierRegistry` reverts the
@@ -26,6 +27,7 @@ import { buildCommitment, verifyCommitment, type AmountEvidence } from "./commit
 import type { FieldHex } from "./fields.js"
 import { advance, transition, type PaymentIntent } from "./intent.js"
 import { settlesInvoice, type SettlementQuote } from "./settlement.js"
+import type { InvoiceWitness } from "./invoiceDeposit.js"
 import { assertBaseUnits, toBaseUnits } from "./token.js"
 
 /** The escrow flavor. Same string the wallet's contract map keys `paylinkEmail` under. */
@@ -104,6 +106,10 @@ export interface EscrowDepositResult {
   txHash: string
   /** What `PaylinkService.generatePaymentLink` returned. Carried verbatim, never rebuilt here. */
   paylinkUrl: string
+  /** The block the deposit landed in. */
+  block?: number
+  /** From the call to the transaction leaving: simulation, the client proof and the send. */
+  sendMs?: number
 }
 
 /**
@@ -113,8 +119,11 @@ export interface EscrowDepositResult {
 export interface EscrowChain {
   /** L2 head, unix seconds. The claim window is checked against L2 time, so wall clock cannot set it. */
   headTimestamp(): Promise<number>
-  /** Runs `PaylinkEmail.deposit` with exactly these arguments. */
-  deposit(deposit: EscrowDeposit): Promise<EscrowDepositResult>
+  /**
+   * Runs `PaylinkEmail.deposit` with exactly these arguments, or `deposit_with_invoice` over them
+   * and the invoice's witness.
+   */
+  deposit(deposit: EscrowDeposit, invoice?: InvoiceWitness): Promise<EscrowDepositResult>
 }
 
 /**
@@ -138,6 +147,8 @@ export interface EscrowRequest {
   /** The swap that produced the escrowed balance. Checked against the intent when present. */
   quote?: SettlementQuote
   chain?: EscrowChain
+  /** The invoice's proof, rebuilt. Present, the escrow is funded only if the proof holds. */
+  invoiceWitness?: InvoiceWitness
 }
 
 export interface Escrow {
@@ -146,6 +157,8 @@ export interface Escrow {
   deposit: EscrowDeposit
   link: ClaimLink
   txHash: string
+  block?: number
+  sendMs?: number
 }
 
 /** The intent, the invoice and the quote disagree about what is being paid. */
@@ -311,7 +324,7 @@ export async function createEscrow(request: EscrowRequest): Promise<Escrow> {
     )
   }
 
-  const result = await request.chain.deposit(deposit)
+  const result = await request.chain.deposit(deposit, request.invoiceWitness)
 
   // Money has moved. A bad claim origin or paylink url now strands funds in a real escrow, so it
   // is reported as that rather than as a link that failed to render.
@@ -336,5 +349,12 @@ export async function createEscrow(request: EscrowRequest): Promise<Escrow> {
     throw new EscrowLinkError(deposit, result, cause)
   }
 
-  return { intent: advance(intent, "escrowed"), deposit, txHash: result.txHash, link }
+  return {
+    intent: advance(intent, "escrowed"),
+    deposit,
+    txHash: result.txHash,
+    link,
+    ...(result.block !== undefined ? { block: result.block } : {}),
+    ...(result.sendMs !== undefined ? { sendMs: result.sendMs } : {}),
+  }
 }

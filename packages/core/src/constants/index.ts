@@ -40,6 +40,8 @@ export const DEFAULT_CONTRACTS = {
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   paylinkEmail: "paylinkEmail",
   paylinkDirect: "paylinkDirect",
+  paylinkInvoice: "paylinkInvoice",
+  invoiceNullifiers: "invoiceNullifiers",
   passwordFPC: "passwordFPC",
 } as const
 
@@ -53,6 +55,8 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.paylinkEmail,
   DEFAULT_CONTRACTS.paylinkDirect,
+  DEFAULT_CONTRACTS.paylinkInvoice,
+  DEFAULT_CONTRACTS.invoiceNullifiers,
   DEFAULT_CONTRACTS.passwordFPC,
 ] as const
 

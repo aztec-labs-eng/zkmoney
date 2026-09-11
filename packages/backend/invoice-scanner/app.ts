@@ -59,6 +59,7 @@ import { createMailCore } from "./src/mailcore/index.js"
 import { createProofRunner, createProverClient, type ProofRunner } from "./src/prove/index.js"
 import { silentReporter } from "./src/scan/events.js"
 import { createSandboxDepositor } from "./src/chain/sandboxDepositor.js"
+import type { SignedWebhook } from "./src/pay/payoutAttestation.js"
 
 // `.env.local` first: dotenv keeps the first value it sees, so a local override beats the shared file.
 dotenv.config({ path: [".env.local", ".env", "../.env.local", "../.env"] })
@@ -464,7 +465,7 @@ export async function createApp(
         windowSeconds: 30 * 24 * 60 * 60,
         // No `chain`: the claim window closes on the L2 clock, so paying answers 503 until a node
         // is wired. Quoting needs none and works.
-        ...(depositor ? { chain: depositor.chain } : {}),
+        ...(depositor ? { chain: depositor.chain, invoicePay: depositor.invoicePay } : {}),
       },
     }),
   )
@@ -574,6 +575,7 @@ export async function serve(): Promise<void> {
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/pay`)
     console.log(`  GET  /tenants/${tenant}/intents/:intentId   (bank route: the funding leg)`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/paid`)
+    console.log(`  POST /tenants/${tenant}/invoices/:messageId/settle  (both proofs: one transaction)`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/prove`)
     console.log(`  GET  /tenants/${tenant}/proofs/:jobId`)
     console.log(`  POST /tenants/${tenant}/claims/:intentId/reply`)

@@ -30,6 +30,8 @@ const INTENT = "intent-nordwind"
 const TRANSFER = "tr_1"
 const ADDRESS = "0xBRIDGEdeposit"
 const AMOUNT = "312.40"
+/** What Bridge asks to be sent, in the funding token. */
+const FUNDED = "341.33"
 const NOW = 1_800_000_000
 
 function event(over: Record<string, unknown> = {}, transfer: Record<string, unknown> = {}) {
@@ -42,7 +44,12 @@ function event(over: Record<string, unknown> = {}, transfer: Record<string, unkn
       state: "awaiting_funds",
       client_reference_id: payoutCommitment(INTENT, { iban: IBAN }),
       amount: AMOUNT,
-      source_deposit_instructions: { to_address: ADDRESS, amount: AMOUNT, currency: "usdc" },
+      source_deposit_instructions: {
+        payment_rail: "ethereum",
+        to_address: ADDRESS,
+        amount: FUNDED,
+        currency: "usdc",
+      },
       destination: {
         external_account_id: "ext_1",
         currency: "eur",
@@ -85,6 +92,10 @@ describe("the address-to-IBAN attestation", () => {
       // The payee's side as the invoice leaves write a figure: two places, the code big-endian.
       destinationMinor: toFieldHex(31240n),
       destinationCurrency: toFieldHex(0x455552n),
+      // The funding side at the token places, its codes lowercased and packed.
+      sourceAmount: toFieldHex(341_330_000_000_000_000_000n),
+      sourceCurrency: toFieldHex(0x75736463n),
+      sourceRail: toFieldHex(0x657468657265756dn),
     })
     expect(attestation.transferId).toBe(TRANSFER)
   })

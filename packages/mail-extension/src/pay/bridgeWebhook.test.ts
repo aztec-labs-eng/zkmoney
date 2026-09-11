@@ -174,12 +174,26 @@ describe("the browser's copy of the payout rule", () => {
     expect(publicInputs.destinationMinor).toBe(BigInt(expected.destinationMinor))
     expect(publicInputs.destinationCurrency).toBe("EUR")
     expect(packCurrency(publicInputs.destinationCurrency)).toBe(BigInt(currency!))
+    // The funding side: the token's eighteen places, the codes lowercased and packed.
+    const [sourceAmount, sourceCurrency, sourceRail] = proven.publicInputs.slice(10)
+    expect(publicInputs.sourceAmount).toBe(BigInt(sourceAmount!))
+    expect(publicInputs.sourceCurrency).toBe("usdc")
+    expect(publicInputs.sourceRail).toBe("ethereum")
+    expect(BigInt(sourceCurrency!)).toBe(0x75736463n)
+    expect(BigInt(sourceRail!)).toBe(0x657468657265756dn)
   })
 
   it("reads the destination's amount and not the funding amount", async () => {
     const { publicInputs, signed } = await witness("compact")
     expect(signed.preimage).toContain('"amount":"313.76"')
     expect(publicInputs.destinationMinor).toBe(28785n)
+  })
+
+  it("reads what to send off the deposit instructions, at the funding token's places", async () => {
+    expect((await witness("compact")).publicInputs.sourceAmount).toBe(313_760_000_000_000_000_000n)
+    const six = await witness("six_places")
+    expect(six.publicInputs.sourceAmount).toBe(313_760_001_000_000_000_000n)
+    expect(six.publicInputs.destinationMinor).toBe(28785n)
   })
 
   it("reads a dollar payout at two places", async () => {
@@ -300,6 +314,8 @@ describe("what the rule refuses", () => {
     expect(fieldToHex(fields.reference)).toBe(real.clientReferenceId)
     expect(fields.destinationMinor).toBe(10195n)
     expect(fields.destinationCurrency).toBe("USD")
+    expect(fields.sourceAmount).toBe(101_950_000_000_000_000_000n)
+    expect(fields.sourceRail).toBe("base")
   })
 
   it("refuses a real delivery whose reference is not a field", async () => {
@@ -343,6 +359,24 @@ describe("what the rule refuses", () => {
     )
   })
 
+  it("refuses a deposit address outside the deposit instructions", async () => {
+    expect(await refusalOf(() => witness("address_outside_deposit"))).toBe(
+      "webhook deposit address is not in the deposit instructions",
+    )
+  })
+
+  it("refuses deposit instructions that name no amount", async () => {
+    expect(await refusalOf(() => witness("no_deposit_amount"))).toBe(
+      "webhook deposit instructions name no amount",
+    )
+  })
+
+  it("refuses a second set of deposit instructions rather than choosing one", async () => {
+    expect(await refusalOf(() => witness("two_deposits"))).toBe(
+      "webhook carries more than one set of deposit instructions",
+    )
+  })
+
   it("refuses an address edited after signing", async () => {
     expect(await refusalOf(() => witness("swapped_address"))).toBe(
       "webhook signature did not verify",
@@ -371,13 +405,16 @@ describe("what the rule refuses", () => {
     const ref = `"0x${"00".repeat(31)}ab"`
     const at = (reference: string, address: string) =>
       readBridgeFields(
-        `1.{"destination":{"amount":"1","currency":"eur"},"client_reference_id":${reference},"to_address":${address}}`,
+        `1.{"destination":{"amount":"1","currency":"eur"},"client_reference_id":${reference},"source_deposit_instructions":{"payment_rail":"ethereum","amount":"1","currency":"usdc","to_address":${address}}}`,
       )
     expect(at(ref, '   "0xAB"')).toEqual({
       reference: 0xabn,
       address: "0xab",
       destinationMinor: 100n,
       destinationCurrency: "EUR",
+      sourceAmount: 1_000_000_000_000_000_000n,
+      sourceCurrency: "usdc",
+      sourceRail: "ethereum",
     })
     expect(() => at('"0xab"', '"0xab"')).toThrow("not a field")
     expect(() => at(ref, `${" ".repeat(8)}"0xab"`)).toThrow("not a JSON string")
@@ -393,7 +430,7 @@ describe("what the rule refuses", () => {
       readBridgeFields(
         `1.{"amount":"9.99","currency":"usd","client_reference_id":"0x${"00".repeat(
           31,
-        )}ab","to_address":"0xab","destination":${destination}}`,
+        )}ab","destination":${destination},"source_deposit_instructions":{"payment_rail":"ethereum","to_address":"0xab","amount":"9.99","currency":"usdc"}}`,
       )
     const paid = (destination: string) => {
       const { destinationMinor, destinationCurrency } = at(destination)

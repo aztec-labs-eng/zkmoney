@@ -71,7 +71,18 @@ import {
   type PaymentIntent,
   type SettlementQuote,
   type TokenRef,
+  buildInvoiceWitness,
+  InvoiceProofRefused,
+  type InvoiceWitness,
+  payeeLockFor,
+  payoutDestinationHash,
 } from "../pay/index.js"
+import { toFieldHex } from "../pay/fields.js"
+import {
+  InvoicePayRefused,
+  payInvoiceThroughEscrow,
+  type InvoicePayChain,
+} from "../pay/invoiceEscrowPay.js"
 import type { InvoiceRow, PgInvoiceStore } from "../store/PgInvoiceStore.js"
 import { HttpError, respondHttpError } from "../httpError.js"
 import { pathParam, requireTenant, tenantOf, type TenantGateDeps } from "./gate.js"
@@ -89,6 +100,9 @@ export const PAY_PREIMAGE = (
   approvedMaxInput: string,
 ) => `${NS}:PAY:${mode}:${tenantId}:${messageId}:${value} ${currency}:${approvedMaxInput}`
 
+export const SETTLE_PREIMAGE = (tenantId: string, messageId: string) =>
+  `${NS}:SETTLE:${tenantId}:${messageId}`
+
 export const INTENT_PREIMAGE = (tenantId: string, intentId: string) =>
   `${NS}:INTENT:${tenantId}:${intentId}`
 
@@ -98,6 +112,8 @@ const DEFAULT_BUFFER_BPS = 50
 const BASE_UNITS = /^(?:0|[1-9]\d{0,38})$/
 
 export type PayMode = "quote" | "pay"
+
+const VerificationKeySchema = z.object({ fields: z.array(z.string()), hash: z.string() })
 
 const PaySchema = z
   .object({
@@ -112,6 +128,17 @@ const PaySchema = z
     acknowledgeFirstTimePayee: z.boolean().optional(),
     /** Required when this payee's invoice names an account they were not last paid on. */
     acknowledgeAccountChange: z.boolean().optional(),
+    /** The wallet route's invoice proof, and the message it was made over. Rebuilt, never trusted. */
+    invoiceProof: z
+      .object({
+        raw: z.string().min(1),
+        leaves: z
+          .array(z.object({ publicInputs: z.array(z.string()), proofFields: z.array(z.string()) }))
+          .min(1)
+          .max(31),
+        keys: z.object({ leaf: VerificationKeySchema, leafFinal: VerificationKeySchema, leafB64: VerificationKeySchema }),
+      })
+      .optional(),
   })
   .refine((b) => b.mode !== "pay" || b.approvedMaxInput !== undefined, {
     message: "approvedMaxInput is required to pay: an unbounded debit is not an approval",
@@ -119,6 +146,32 @@ const PaySchema = z
   })
 
 type PayBody = z.infer<typeof PaySchema>
+
+/** What only a page can make: the invoice's own proof, and the proof of Bridge's signed delivery. */
+const SettleSchema = z.object({
+  intentId: z.string().min(1).max(64),
+  transferId: z.string().min(1).max(128),
+  invoiceProof: z.object({
+    raw: z.string().min(1),
+    leaves: z
+      .array(z.object({ publicInputs: z.array(z.string()), proofFields: z.array(z.string()) }))
+      .min(1)
+      .max(31),
+    keys: z.object({
+      leaf: VerificationKeySchema,
+      leafFinal: VerificationKeySchema,
+      leafB64: VerificationKeySchema,
+    }),
+  }),
+  payoutProof: z.object({
+    publicInputs: z.array(z.string()).length(13),
+    proofFields: z.array(z.string()).length(410),
+    vk: z.object({ fields: z.array(z.string()).length(115), hash: z.string() }),
+  }),
+})
+
+type SettleBody = z.infer<typeof SettleSchema>
+
 
 /** A committed amount that carries a figure. `none` has nothing to settle. */
 type PayableAmount = Extract<CommittedAmount, { value: string }>
@@ -145,6 +198,10 @@ export interface EscrowDeps {
   windowSeconds: number
   /** Absent means no node: the deposit is still built, and reported as unsent. */
   chain?: EscrowChain
+  /** Rebuilds the page's invoice proof into deposit arguments. Defaults to `buildInvoiceWitness`. */
+  witness?: typeof buildInvoiceWitness
+  /** Where an invoice escrow is funded and claimed. Absent means `settle` answers 503. */
+  invoicePay?: InvoicePayChain
 }
 
 export interface PayRouterDeps {
@@ -271,6 +328,8 @@ export interface PayResponse {
   /** Set when the account on this invoice is not the one this payee was last paid on. */
   accountChanged?: { from: string[]; to: string }
   txHash?: string
+  /** Wallet route: the deposit as it landed. `invoice` says whether the proof decided it. */
+  escrowTx?: { invoice: boolean; block?: number; sendMs?: number }
   /** The reply that carries the link back into the invoice thread. Sent when a mailer is wired. */
   reply?: ClaimReplyDraft & { sent: boolean }
 }
@@ -523,7 +582,9 @@ export function createPayRouter(deps: PayRouterDeps): Router {
             }),
           )
           console.info(`[pay] ${tenant.id} ${messageId} -> ${deposit.transferId} (bank)`)
-          const funded = deps.payout!.funding
+          // One funding leg per payment: where the invoice escrow is wired, the page settles the
+          // transfer out of it against both proofs, and this service funds nothing on its own.
+          const funded = deps.payout!.funding && !deps.escrow?.invoicePay
             ? await fundTowards({
                 intent,
                 deposit,
@@ -563,12 +624,19 @@ export function createPayRouter(deps: PayRouterDeps): Router {
           return
         }
 
+        const witness = await invoiceWitnessFor({
+          proof: body.invoiceProof,
+          row,
+          payeeLock: intent.commitment.payee,
+          deps: escrowDeps!,
+        })
         const escrow = await escrowFor({
           intent,
           invoice,
           quote,
           payer: deps.payer,
           deps: escrowDeps!,
+          witness,
         })
 
         // The claim page has to answer for this link before it is sent anywhere.
@@ -607,6 +675,11 @@ export function createPayRouter(deps: PayRouterDeps): Router {
           },
           claim: escrow.link,
           txHash: escrow.txHash,
+          escrowTx: {
+            invoice: witness !== undefined,
+            ...(escrow.block !== undefined ? { block: escrow.block } : {}),
+            ...(escrow.sendMs !== undefined ? { sendMs: escrow.sendMs } : {}),
+          },
         })
       } catch (err) {
         // A refused payout is the supplier's own details failing a check, not this service failing.
@@ -615,6 +688,114 @@ export function createPayRouter(deps: PayRouterDeps): Router {
           return
         }
         respondHttpError(res, err, "pay")
+      }
+    },
+  )
+
+  /**
+   * Pay one invoice out of an escrow whose address commits to the payment.
+   *
+   * The transfer already exists — `pay` created it — so this step carries what only a page can make:
+   * the invoice's own proof, and the proof of Bridge's signed delivery. Both are rebuilt and held to
+   * the transfer before anything is sent, and the escrow checks all of it again in circuit. The
+   * answer is the transaction as SENT: an invoice is paid when Bridge pays it, not when this returns.
+   */
+  router.post(
+    "/:tenantId/invoices/:messageId/settle",
+    requireTenant(deps.gate, (req) =>
+      SETTLE_PREIMAGE(pathParam(req, "tenantId"), pathParam(req, "messageId")),
+    ),
+    validateRequest(SettleSchema),
+    async (req, res) => {
+      try {
+        const tenant = tenantOf(req)
+        const messageId = pathParam(req, "messageId")
+        const body = req.body as SettleBody
+        const chain = deps.escrow?.invoicePay
+        if (!chain) throw new HttpError(503, "paying an invoice escrow needs an L2 node")
+        if (!deps.payout) throw new HttpError(503, "bank payouts are off")
+
+        const row = await deps.store.invoice(tenant.id, messageId)
+        if (!row) throw new HttpError(404, "unknown invoice")
+        if (!row.payout) throw new HttpError(422, "the invoice names no account")
+
+        // The transfer this settles is the one this tenant's own intent created.
+        const known = await deps.payout.deliveries?.call(deps.payout, body.transferId)
+        if (!known || known.tenantId !== tenant.id || known.intentId !== body.intentId) {
+          throw new HttpError(404, "unknown transfer")
+        }
+
+        // Read back from Bridge rather than believed from the page: the figures the escrow is held
+        // to are the ones Bridge stands behind.
+        const transfer = await deps.payout.bridge.transfer(body.transferId)
+        const instructions = transfer.source_deposit_instructions ?? {}
+        const paid = transfer.destination
+        if (!instructions.to_address || !instructions.amount || !paid?.amount || !paid.currency) {
+          throw new HttpError(409, "the transfer does not say what to send or what it pays")
+        }
+        // The account as the supplier record completes it, which is what the transfer was created
+        // against — the invoice prints less than Bridge files an account under.
+        const bank = await bankDestination(deps.payout, tenant.id, row, paid.currency.toUpperCase())
+        if (!bank) throw new HttpError(422, "the invoice does not name a payable account")
+        const destination = destinationOf(bank.details)
+        const deposit: DepositInstruction = {
+          transferId: transfer.id,
+          chain: instructions.payment_rail ?? deps.payout.config.source.chain,
+          currency: instructions.currency ?? deps.payout.config.source.currency,
+          amount: instructions.amount,
+          invoiced: { amount: paid.amount, currency: paid.currency },
+          toAddress: instructions.to_address,
+          payout: {
+            externalAccountId: paid.external_account_id ?? "",
+            accountName: bank.details.accountName,
+            account: accountLabel(bank.details),
+            matchLevel: "unverified",
+          },
+        }
+
+        const payeeLock = toFieldHex(payeeLockFor(row.payee.domain))
+        const now = await lane("L2 clock", () => chain.headTimestamp())
+        const witness = await (deps.escrow!.witness ?? buildInvoiceWitness)({
+          proof: body.invoiceProof,
+          payeeDomain: row.payee.domain,
+          payeeLock,
+          now,
+        })
+
+        const settled = await payInvoiceThroughEscrow({
+          intentId: body.intentId,
+          deposit,
+          payeeDomainHash: payeeLock,
+          ibanHash: payoutDestinationHash(destination),
+          invoice: witness,
+          payout: body.payoutProof,
+          chain,
+        })
+
+        console.info(`[settle] ${tenant.id} ${messageId} -> ${settled.txHash} (${body.transferId})`)
+        res.json({
+          intentId: body.intentId,
+          transferId: body.transferId,
+          escrowAddress: settled.escrowAddress,
+          txHash: settled.txHash,
+          funded: settled.terms.funded.toString(),
+          deposit: {
+            toAddress: deposit.toAddress,
+            amount: deposit.amount,
+            currency: deposit.currency,
+          },
+          ...(settled.sendMs !== undefined ? { sendMs: settled.sendMs } : {}),
+        })
+      } catch (err) {
+        if (err instanceof InvoiceProofRefused) {
+          respondHttpError(res, new HttpError(409, `invoice proof refused: ${err.message}`), "settle")
+          return
+        }
+        if (err instanceof InvoicePayRefused) {
+          respondHttpError(res, new HttpError(409, err.message), "settle")
+          return
+        }
+        respondHttpError(res, err, "settle")
       }
     },
   )
@@ -780,6 +961,40 @@ async function bankDestination(
   return { details, changed }
 }
 
+/**
+ * The invoice's own proof, rebuilt into the deposit's arguments. A wallet payment is funded only
+ * through it, so the escrow holds money only for the invoice the proof is of. No chain, no witness:
+ * the escrow answers that itself.
+ */
+async function invoiceWitnessFor(args: {
+  proof: PayBody["invoiceProof"]
+  row: InvoiceRow
+  payeeLock: FieldHex
+  deps: EscrowDeps
+}): Promise<InvoiceWitness | undefined> {
+  const chain = args.deps.chain
+  if (!chain) return undefined
+  if (!args.proof) throw new HttpError(422, "paying to a wallet needs the invoice proof")
+  const now = await lane("L2 clock", () => chain.headTimestamp())
+  try {
+    return await (args.deps.witness ?? buildInvoiceWitness)({
+      proof: args.proof,
+      payeeDomain: args.row.payee.domain,
+      payeeLock: args.payeeLock,
+      now,
+    })
+  } catch (err) {
+    if (err instanceof InvoiceProofRefused) {
+      throw new HttpError(409, `invoice proof refused: ${err.message}`)
+    }
+    throw err
+  }
+}
+
+/** What the escrow's own asserts say when a deposit's simulation refuses the invoice. */
+const ESCROW_REFUSALS =
+  /escrow amount is not the invoiced total|note lock is not the invoice's From domain|dkim key not admitted|is not the admitted one|body hash does not match bh=|invoice already funded|signature expired/
+
 /** Each refusal names what actually happened, because one of them means funds already moved. */
 async function escrowFor(args: {
   intent: PaymentIntent
@@ -787,6 +1002,7 @@ async function escrowFor(args: {
   quote: SettlementQuote
   payer: string
   deps: EscrowDeps
+  witness?: InvoiceWitness
 }) {
   try {
     return await createEscrow({
@@ -799,12 +1015,15 @@ async function escrowFor(args: {
       window: { seconds: args.deps.windowSeconds },
       quote: args.quote,
       chain: args.deps.chain,
+      ...(args.witness ? { invoiceWitness: args.witness } : {}),
     })
   } catch (err) {
     if (err instanceof EscrowChainUnavailableError) {
       throw new HttpError(503, `paying to a wallet needs an L2 node: ${err.message}`)
     }
     if (err instanceof EscrowMismatchError) throw new HttpError(409, err.message)
+    const refusal = err instanceof Error ? err.message.match(ESCROW_REFUSALS)?.[0] : undefined
+    if (refusal) throw new HttpError(409, `the escrow refused the invoice: ${refusal}`)
     if (err instanceof EscrowLinkError) {
       console.error("[pay] escrow funded without a claim link:", err)
       throw new HttpError(502, err.message, { details: { escrow: err.result.escrowAddress } })

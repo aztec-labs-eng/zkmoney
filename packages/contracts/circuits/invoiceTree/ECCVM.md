@@ -185,3 +185,35 @@ Measured 2026-09-11 with `bb gates -s chonk` on the compiled contract, after the
 Each width is `79 × W − 6` ops, as before; what changed is that `W` is chosen by the invoice. Against the fit above (6,816 fixed, about 500 a fold call, 1,276 a verification) the transaction pays `6,816 + 500 × popcount(n) + 1,276 × n` for a text body, and `1,276 × 6` more with a PDF. The two-page corpus invoice (5 body leaves, 9 page leaves folded to 3 roots) is `6,816 + 1,000 + 11 × 1,276 = 21,852` rows; the one-page 23-leaf invoice (8 body leaves, 3 roots) is `6,816 + 500 + 14 × 1,276 = 25,180`; before this both were 32 verifications and did not prove. An 18-leaf body still fills the budget on its own, so the 50-leaf corpus invoice, whose envelope is 18 base64 leaves, needs the body folded in the browser too, which is the body node deleted at `3d37384b1`.
 
 Page leaves are folded in the browser by `page_node` (1,437,971 Ultra gates, two children, the same 79-field claim in and out; `page_figures` is 1,778,862 with the two key hashes it now carries), so a page of any length is a few roots to the escrow: at `MAX_PAGE_ROOTS = 4` the six corpus PDFs fold in 2 to 4 levels into 3 or 4 roots each, at 6 to 46 node proofs. A root slot is paid whether or not it is filled, like every slot; four is a root a page for the invoices that fit the transaction at all.
+
+## One invoice paid, end to end on the sandbox
+
+Measured 2026-09-11 through `test/browser/escrowPay.spec.ts`. The pay page proved the demo invoice (one leaf) in Chromium at 4 threads in 2 m 6 s and Bridge's signed delivery in 32 s, and the invoice service sent ONE transaction carrying both proofs: `PaylinkInvoice::fund` pulls what the terms bind, `claim` verifies the leaves, the payout proof, both operator admissions and every equality, spends the invoice at `InvoiceNullifiers`, and withdraws to the deposit address Bridge named. The account is a Schnorr initializerless one, the fee payer SponsorFPC, the token OxideToken with its TEE capsules.
+
+```
+[bb] Chonk: accumulating SchnorrInitializerlessAccount:entrypoint
+[bb] Chonk: accumulating SponsorFPC:fee_entrypoint_private
+[bb] Chonk: accumulating PaylinkInvoice:fund
+[bb] Chonk: accumulating private_kernel_init_3
+[bb] Chonk: accumulating OxideToken:transfer
+[bb] Chonk: accumulating SchnorrInitializerlessAccount:verify_private_authwit
+[bb] Chonk: accumulating PaylinkInvoice:claim
+[bb] Chonk: accumulating private_kernel_inner_3
+[bb] Chonk: accumulating PaylinkInvoice:fold_invoice_leaves_1
+[bb] Chonk: accumulating InvoiceNullifiers:consume
+[bb] Chonk: accumulating OxideToken:withdraw
+[bb] Chonk: accumulating private_kernel_inner_3
+[bb] Chonk: accumulating OxideToken:publish_da
+[bb] Chonk: accumulating private_kernel_inner
+[bb] Chonk: accumulating private_kernel_reset_tail
+[bb] Chonk: accumulating hiding_kernel
+[bb] Goblin: num ultra ops = 1578
+[bb] Num rows in the ECCVM: 11501
+[bb] Translator circuit size: 8192
+```
+
+11,501 rows of 32,768 at TWO recursive verifications: one leaf inside `fold_invoice_leaves_1`, and the payout proof inside `claim`. The fixed cost is what the rest of the transaction spends, so the headroom is `(32,768 - 11,501) / 1,276`, about sixteen more verifications — a body of seventeen leaves, or fewer leaves beside the attachment lanes. The kernel set ends in `private_kernel_reset_tail`, so the transaction has no public phase.
+
+Per function with `bb gates -s chonk`, against 2^19 = 524,288: `claim` 348,573, `claim_pdf` 430,378, `fold_invoice_leaves_1` 22,401, `fund` 7,577, `refund` 8,354. The text claim is smaller than the deposit-time design it replaces (371,260) because the payout proof is one verification where the escrow used to carry none, and nothing else moved.
+
+What L1 saw: the escrow burned the funded amount, the portal took the flat processor tip, and the deposit address held exactly `112240000000000000000` base units — the source amount Bridge asked for, to the unit.

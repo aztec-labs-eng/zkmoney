@@ -91,6 +91,8 @@ function paylinkFlavorId(flavor: ContractName): Fr {
   switch (flavor) {
     case DEFAULT_CONTRACTS.paylinkDirect:
       return new Fr(1)
+    case DEFAULT_CONTRACTS.paylinkInvoice:
+      return new Fr(3)
     case DEFAULT_CONTRACTS.paylinkEmail:
       return new Fr(2)
     default:

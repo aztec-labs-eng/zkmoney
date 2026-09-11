@@ -20,7 +20,7 @@ import {
 } from "../src/pay/bridgeWebhook"
 import { fieldToHex } from "../src/pay/fields"
 import { join, type InvoiceSide } from "../src/pay/join"
-import type { PayoutProof } from "../src/pay/payoutProof"
+import type { PayoutStatement } from "../src/pay/payoutProof"
 import { signStandInDelivery } from "../src/pay/standInDelivery"
 
 const IBAN = "DE89370400440532013000"
@@ -43,7 +43,7 @@ const deliver = async (
 }
 
 /** The reader's fields in the shape the circuit publishes them, so the join runs on them. */
-const asProof = (witness: BridgePayoutWitness): PayoutProof => ({
+const asProof = (witness: BridgePayoutWitness): PayoutStatement => ({
   bridgeKeyHash: 0n,
   ibanHash: witness.publicInputs.ibanHash,
   addressLength: witness.publicInputs.depositAddress.length,
@@ -52,9 +52,9 @@ const asProof = (witness: BridgePayoutWitness): PayoutProof => ({
   commitment: witness.publicInputs.commitment,
   destinationMinor: witness.publicInputs.destinationMinor,
   destinationCurrency: witness.publicInputs.destinationCurrency,
-  executeMs: 0,
-  proveMs: 0,
-  verifyMs: 0,
+  sourceAmount: witness.publicInputs.sourceAmount,
+  sourceCurrency: witness.publicInputs.sourceCurrency,
+  sourceRail: witness.publicInputs.sourceRail,
 })
 
 const invoice: InvoiceSide = {

@@ -59,6 +59,12 @@ export interface PayoutOutcome {
   join: Join
   /** Who held the signing key. Only Bridge's makes the delivery evidence about Bridge. */
   signedBy: "this browser" | "Bridge"
+  /** What the escrow verifies: the proof, its public inputs, and the key with its commitment. */
+  proof: {
+    publicInputs: string[]
+    proofFields: string[]
+    vk: { fields: string[]; hash: string }
+  }
   totalMs: number
 }
 
@@ -95,6 +101,7 @@ export async function runPayout(
   return {
     join: join(invoice, proof),
     signedBy: request.source.kind === "sink" ? "Bridge" : "this browser",
+    proof: { publicInputs: proof.publicInputs, proofFields: proof.proofFields, vk: proof.vk },
     totalMs: Date.now() - started,
   }
 }
