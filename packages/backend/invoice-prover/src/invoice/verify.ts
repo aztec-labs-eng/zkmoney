@@ -10,6 +10,8 @@
  * refused rather than proved.
  */
 
+import { createPublicKey } from "node:crypto"
+
 import { HttpError } from "../httpError.js"
 import {
   binaryToBytes,
@@ -41,9 +43,34 @@ export async function verifyInvoice(
   if (!isVerifiedSender(verification) || !verification.signedBody) {
     throw refuse(verification.reason)
   }
+  assertCircuitKey(verification.preimage?.publicKey ?? null)
   const winner = verification.signatures.find((s) => s.outcome === verification.outcome)
   const mode = parseCanonicalization(winner?.tags?.canonicalization ?? null)?.body ?? "simple"
   const canonical = binaryToBytes(canonicalizeBody(verification.signedBody, mode))
   if (!Buffer.from(canonical).equals(Buffer.from(body))) throw mismatch("body")
   if (bodyHash !== null && (winner?.tags?.bodyHash ?? null) !== bodyHash) throw mismatch("bodyHash")
+}
+
+/** The DKIM circuit's RSA width. */
+const CIRCUIT_KEY_BITS = 2048
+
+/**
+ * A key the circuit cannot take is refused here, before any leaf is proved: the final leaf is where
+ * the key enters the witness, and a tree reaches it minutes in.
+ */
+function assertCircuitKey(spki: Uint8Array | null): void {
+  const details = spki
+    ? createPublicKey({ key: Buffer.from(spki), format: "der", type: "spki" })
+    : null
+  const bits = details?.asymmetricKeyDetails?.modulusLength
+  if (details?.asymmetricKeyType === "rsa" && bits === CIRCUIT_KEY_BITS) return
+  const what =
+    details?.asymmetricKeyType === "rsa"
+      ? `${bits}-bit RSA`
+      : details?.asymmetricKeyType ?? "absent"
+  throw new HttpError(
+    422,
+    `the sender's DKIM key is ${what}; the escrow binds ${CIRCUIT_KEY_BITS}-bit RSA keys only`,
+    { details: { reason: "key_unsupported" } },
+  )
 }

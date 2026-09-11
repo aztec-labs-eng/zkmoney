@@ -30,7 +30,7 @@ export const CONFIG_KEY = "prover.config"
 
 /** Where `@obsidion/invoice-prover` answers, written into the manifest at build time beside this default. */
 export const DEFAULT_PROVER_ORIGIN = new URL(
-  import.meta.env.VITE_INVOICE_PROVER_ORIGIN ?? "http://localhost:8091",
+  import.meta.env.VITE_INVOICE_PROVER_ORIGIN ?? "http://localhost:8066",
 ).origin
 
 /** The prover's bearer token, when the build carries one. Absent where the prover runs in test mode. */
@@ -50,7 +50,8 @@ export async function useServerProver(ask: (question: string) => string | null):
   await writeProverConfig({
     ...config,
     where: "remote",
-    baseUrl: config.baseUrl ?? DEFAULT_PROVER_ORIGIN,
+    // The build's origin, so a setting written against another port does not outlive a rebuild.
+    baseUrl: DEFAULT_PROVER_ORIGIN,
     ...(token ? { authToken: token } : {}),
   })
 }
