@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -9,7 +9,15 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { foundry } from "viem/chains"
-import { getContractAddress, keccak256, toBytes, toHex, type Hex } from "viem"
+import {
+  createWalletClient,
+  http,
+  getContractAddress,
+  keccak256,
+  toBytes,
+  toHex,
+  type Hex,
+} from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import {
   SIPABroadcasterContract,
@@ -23,6 +31,7 @@ import {
   MockV3AggregatorBytecode,
   setResolverOperator,
 } from "@oxide/l1-contracts"
+import { replaceMetadataRegistry } from "./metadataRegistryFixture.js"
 import { MetadataMigrationService } from "../../src/services/MetadataMigrationService.js"
 import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
@@ -35,7 +44,7 @@ import { claimFpcSponsoredFee } from "../../src/feePaymentMethod/claimFpcBatchGa
 import { readSweepEvents, readDepositMessageKey } from "../../src/services/sipaClaim.js"
 import { buildSipaBroadcast } from "../../src/services/sipaIntents.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
-import { signMetadataConsent } from "../../../front-core/src/oxide/metadataConsent.js"
+import { makeSettlementConsent } from "./metadataConsentFixture.js"
 import { MetadataMigrationController } from "../../../front-core/src/core/migration/MetadataMigrationController.js"
 import {
   setupOxideTokenSandbox,
@@ -88,9 +97,19 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
     await sandbox?.wallet.stop()
   })
 
-  it(
-    "resumes externally funded migration and executes a recurring sponsored transaction",
-    async () => {
+  afterEach(async () => {
+    if (worker && worker.exitCode === null) {
+      const exited = new Promise((resolve) => worker!.once("exit", resolve))
+      worker.kill("SIGTERM")
+      await exited
+    }
+    worker = undefined
+  })
+
+  it.each(["compatible", "absent", "legacy-layout", "legacy-passkey"] as const)(
+    "resumes externally funded %s migration and executes a recurring sponsored transaction",
+    async (mode) => {
+      const layout = mode === "legacy-passkey" ? "legacy-layout" : mode
       const { wallet, node, accounts, sponsoredFeePaymentMethod, oxideStack } = sandbox
       const { publicClient, relayerWallet, l1Deployment: d } = oxideStack
       const admin = accounts[0]!
@@ -117,7 +136,7 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
       const oldRecord = {
         l2Address: admin.getAddress().toString() as Hex,
         rollupVersion: sandbox.rollupVersion,
-        publicKey: resolver.userPublicKey,
+        publicKey: new SipaSelfResolver(777777n, resolver.resolverPublicKey).userPublicKey,
         resolverOperator: relayerWallet.account!.address,
       }
       const { owner, bootstrap } = await registerMigrationIdentity(sandbox, {
@@ -127,6 +146,31 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
         recipientCommitment: (
           await resolver.resolve(admin.getAddress(), 1, 1)
         ).recipientHash.toString() as Hex,
+      })
+      const verifyLegacy =
+        layout === "compatible"
+          ? async () => {}
+          : await replaceMetadataRegistry(sandbox, owner, layout)
+      if (layout !== "compatible") {
+        await setResolverOperator(relayerWallet, publicClient, d.accountMetadataRegistry, {
+          publicKey: resolver.resolverPublicKey,
+          l2Address: admin.getAddress().toString() as Hex,
+          url: "http://localhost:9999",
+          oxidePortal: d.pool,
+        })
+      }
+      const destinationResolver = createWalletClient({
+        chain: foundry,
+        transport: http("http://localhost:8545"),
+        account: privateKeyToAccount(
+          "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6",
+        ),
+      })
+      await setResolverOperator(destinationResolver, publicClient, d.accountMetadataRegistry, {
+        publicKey: resolver.resolverPublicKey,
+        l2Address: admin.getAddress().toString() as Hex,
+        url: "http://localhost:9999",
+        oxidePortal: d.pool,
       })
       const deployedIdentity = {
         nameRegistry: d.nameRegistry,
@@ -160,6 +204,12 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
         bootstrapKey,
         deployedIdentity,
       )
+      const signConsent = await makeSettlementConsent(
+        sandbox,
+        owner,
+        bootstrap,
+        mode === "legacy-passkey" ? "passkey" : "bootstrap",
+      )
       const commonFpc = {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
@@ -181,7 +231,12 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
           implementation: d.updateMetadataSIPAImplementation,
           namePortal: d.namePortal!,
         },
-        record: { ...oldRecord, l2Address: user.getAddress().toString() as Hex },
+        record: {
+          ...oldRecord,
+          l2Address: user.getAddress().toString() as Hex,
+          publicKey: resolver.userPublicKey,
+          resolverOperator: destinationResolver.account.address,
+        },
         selfResolver: resolver,
         broadcaster,
         tokenService: sandbox.tokenService,
@@ -189,8 +244,7 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
         registered: { ...commonFpc, railId: registeredRail.railId, policy: registeredRail.policy },
         nameClaim: async () => nameClaimGate(witness),
         bindingWitness: async () => witness,
-        signConsent: (digest) =>
-          signMetadataConsent({ client: publicClient, owner, bootstrap }, digest),
+        signConsent,
         accountSetup: async () => {
           if (await user.getIsInitialized()) return {}
           const [x, y] = await auth.getPubkeys()
@@ -365,6 +419,7 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
         fee: claimFpcSponsoredFee(registeredRail.policy, innerCalls),
       })
       expect((await service.observe(controller.getSnapshot()!)).recurringSponsorship).toBe(true)
+      await verifyLegacy()
     },
     TIMEOUT,
   )

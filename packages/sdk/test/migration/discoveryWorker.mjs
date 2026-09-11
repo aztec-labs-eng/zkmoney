@@ -56,6 +56,7 @@ const sipas = new SIPASyncer({
 })
 const operations = new L1OperationSyncer(common)
 let settlement
+let operationSettlement
 let sanctions
 if (config.settlement) {
   const { DepositRelayer } = await fromRuntime("@oxide/oxide-relayer/deposits/deposit_relayer.js")
@@ -76,6 +77,26 @@ if (config.settlement) {
         "<sdnList><sdnEntry><idList><id><idType>Digital Currency Address - ETH</idType><idNumber>0x000000000000000000000000000000000000dead</idNumber></id></idList></sdnEntry></sdnList>",
       ),
   )
+  const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId: BigInt(config.chainId) })
+  const l1TxUtils = createRelayerL1TxUtils(client, {
+    checkIntervalMs: 100,
+    // Anvil gas policy; the upstream profitability checks remain enabled.
+    maxGwei: 0.01,
+    minimumPriorityFeePerGas: 0,
+  })
+  if (config.settlement.executor) {
+    const { L1OperationRelayer } = await fromRuntime(
+      "@oxide/oxide-relayer/l1_operations/l1_operation_relayer.js",
+    )
+    operationSettlement = L1OperationRelayer.create({
+      ...common,
+      rollupVersion: BigInt(config.rollupVersion),
+      executor: EthAddress.fromString(config.settlement.executor),
+      l1OperationsSubmission: { retryBackoffMs: 100, maxRetries: 3 },
+      priceOracle,
+      l1TxUtils,
+    })
+  }
   settlement = await DepositRelayer.create({
     ...common,
     publicClient,
@@ -90,16 +111,10 @@ if (config.settlement) {
     resolverAllowlist: [],
     depositSubsidyManager: EthAddress.fromString(config.settlement.depositSubsidyManager),
     depositSubmission: { minProfit: 0n, retryBackoffMs: 100, batchSize: 1 },
-    priceOracle: new ChainlinkPriceOracle(publicClient, { chainId: BigInt(config.chainId) }),
+    priceOracle,
     allowUnprofitable: false,
     sanctionsList: sanctions,
-    l1TxUtils: createRelayerL1TxUtils(client, {
-      checkIntervalMs: 100,
-      // This local chain has a near-zero base fee. Keep the normal profitability check;
-      // don't spend a production priority-fee floor that exceeds the SIPA's reward.
-      maxGwei: 0.01,
-      minimumPriorityFeePerGas: 0,
-    }),
+    l1TxUtils,
   })
 }
 let stopped = false
@@ -110,7 +125,8 @@ try {
   while (!stopped) {
     if (settlement) await settlement.runOnce()
     else await sipas.runOnce()
-    await operations.runOnce()
+    if (operationSettlement) await operationSettlement.runOnce()
+    else await operations.runOnce()
     const known = await store.listKnownSIPAs()
     const pending = await store.listPendingL1Operations()
     await writeFile(
