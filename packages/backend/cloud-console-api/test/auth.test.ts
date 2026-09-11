@@ -256,7 +256,9 @@ describe("Google authentication over HTTP", () => {
   it.each([
     { "content-type": "application/json; charset=latin1", "content-encoding": "identity" },
     { "content-type": "application/json", "content-encoding": "compress" },
-  ])("rejects unsupported JSON request formats as client errors: %j", async (format) => {
+    { "content-type": "application/json", "content-encoding": "gzip" },
+    { "content-type": "application/json", "content-encoding": "deflate" },
+  ])("rejects invalid JSON request formats as client errors: %j", async (format) => {
     const fixture = await setup()
     const { response } = await fixture.login()
     const sessionCookie = cookie(response, SESSION_COOKIE)
