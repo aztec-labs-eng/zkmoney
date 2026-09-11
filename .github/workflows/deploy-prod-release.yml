@@ -7,9 +7,10 @@ name: Deploy Production Release
 
 run-name: Deploy ${{ github.ref_name }}
 
+# Semver-exact: "v*" would also match a scratch tag like v2-spike.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read

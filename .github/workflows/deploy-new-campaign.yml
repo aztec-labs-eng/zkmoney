@@ -93,13 +93,13 @@ jobs:
           case "$TARGET" in
             staging) ;;
             prod)
-              case "$EVENT_NAME:$REF" in
-                push:refs/tags/v*) ;;
-                *)
-                  echo "::error::prod only runs from a protected v* tag push"
-                  exit 1
-                  ;;
-              esac
+              # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
+              # admit a scratch tag like v2-spike.
+              if [ "$EVENT_NAME" != push ] ||
+                 [[ ! "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::prod only runs from a protected v<semver> tag push, got $EVENT_NAME $REF"
+                exit 1
+              fi
               ;;
             *)
               echo "::error::target must be staging or prod, got: $TARGET"

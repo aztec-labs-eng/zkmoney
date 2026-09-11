@@ -45,8 +45,9 @@ on:
   push:
     branches: [next]
     # Path filters are not evaluated for tag pushes, so every production release republishes the
-    # page from the same immutable commit even when its own sources did not change.
-    tags: ["v*"]
+    # page from the same immutable commit even when its own sources did not change. Semver-exact,
+    # matching deploy-prod-release.yml.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
     paths:
       - "packages/desktop-download-web/**"
       # src/main.tsx bundles the design-system CSS + Sen font via relative imports.
@@ -159,7 +160,7 @@ jobs:
             }
 
             if (context.eventName === 'push') {
-              // The `on.push` filter already restricted the source to next or a v* tag.
+              // The `on.push` filter already restricted the source to next or a release tag.
               out('head_sha', context.sha);
               out('trusted_ref', context.sha);
               out('slot', context.ref.startsWith('refs/tags/v') ? 'production' : 'staging');
