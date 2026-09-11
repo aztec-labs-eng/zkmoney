@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
 import type {
   CloudConsoleErrorReportDetail,
   CloudConsoleSourceDescriptor,
@@ -11,10 +11,6 @@ import {
   type CloudConsoleScope,
 } from "@obsidion/front-core/cloud-console"
 import { Empty, EnvironmentBadge, Failure, Loading, utc, valueOrUnknown } from "./States"
-
-const renderers: Record<string, ComponentType<{ record: CloudConsoleDetail }>> = {
-  "error-report": ErrorReportPayload,
-}
 
 export function ReportDetail({
   client,
@@ -35,6 +31,8 @@ export function ReportDetail({
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const [revision, setRevision] = useState(0)
+  const [copyStatus, setCopyStatus] = useState("")
+  const [active, setActive] = useState("Message")
   const load = useCallback(
     (signal: AbortSignal) => client.detail(scope, id, signal),
     [client, scope, id],
@@ -46,13 +44,12 @@ export function ReportDetail({
     load,
   )
   useEffect(() => {
-    heading.current?.focus()
+    heading.current?.focus({ preventScroll: true })
   }, [id])
-  const Renderer = renderers[source.kind] ?? GenericPayload
   return (
     <aside
       className="detail"
-      aria-labelledby="detail-title"
+      aria-label={`Submission #${id}`}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault()
@@ -60,15 +57,14 @@ export function ReportDetail({
         }
       }}
     >
+      <button className="mobile-back text-button" onClick={close}>
+        ← Back to reports
+      </button>
       <header className="detail-header">
-        <div>
-          <p className="eyebrow">Report details</p>
-          <h2 id="detail-title" ref={heading} tabIndex={-1}>
-            Submission #{id}
-          </h2>
-          <EnvironmentBadge label={environmentLabel} />
-          <p className="muted">{source.label}</p>
-        </div>
+        <h2 ref={heading} tabIndex={-1}>
+          Submission #{id}
+        </h2>
+        <EnvironmentBadge label={environmentLabel} environment={scope.environment} />
         <button aria-label="Close report details" className="close-detail" onClick={close}>
           ×
         </button>
@@ -81,77 +77,169 @@ export function ReportDetail({
         <Failure error={result.error} retry={() => setRevision((n) => n + 1)} />
       ) : (
         <>
-          <section className="detail-section">
-            <h3>Title</h3>
-            <pre>{result.data.title}</pre>
-            <h3>Message</h3>
-            <pre>{result.data.message}</pre>
-          </section>
-          <section className="detail-section">
-            <h3>Submission</h3>
-            <dl>
-              <dt>Environment</dt>
-              <dd>{environmentLabel}</dd>
-              <dt>Source</dt>
-              <dd>{source.label}</dd>
-              <dt>Report ID</dt>
-              <dd>{result.data.id}</dd>
-              <dt>Stored at</dt>
-              <dd>{utc(result.data.timestamp)}</dd>
-              <dt>Platform</dt>
-              <dd>{valueOrUnknown(result.data.platform)}</dd>
-              <dt>App version</dt>
-              <dd>{valueOrUnknown(result.data.appVersion)}</dd>
-              <dt>Context</dt>
-              <dd>{valueOrUnknown(result.data.context)}</dd>
-            </dl>
-          </section>
-          <Renderer record={result.data} />
+          <div className="detail-intro">
+            <h3 className="detail-report-title">{result.data.title || "Untitled report"}</h3>
+            <div className="detail-tags">
+              <span className="platform-tag">{valueOrUnknown(result.data.platform)}</span>
+              <span title={valueOrUnknown(result.data.appVersion)}>
+                {valueOrUnknown(result.data.appVersion)}
+              </span>
+              <span>{valueOrUnknown(result.data.context)}</span>
+            </div>
+            <p className="muted stored-time">
+              <time dateTime={result.data.timestamp}>{utc(result.data.timestamp)}</time>
+            </p>
+          </div>
+          <DetailContent
+            record={result.data}
+            environmentLabel={environmentLabel}
+            source={source}
+            active={active}
+            setActive={setActive}
+          />
+          <footer className="detail-footer">
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(id)
+                  setCopyStatus("Report ID copied.")
+                } catch {
+                  setCopyStatus("Could not copy. Select the report ID in Metadata to copy it.")
+                }
+              }}
+            >
+              Copy report ID
+            </button>
+            <span role="status">{copyStatus}</span>
+            <span className="muted">Original submission · Read only</span>
+          </footer>
         </>
       )}
     </aside>
   )
 }
 
-function ErrorReportPayload({ record }: { record: CloudConsoleDetail }) {
-  if (
-    record.kind !== "error-report" ||
-    !(record.detail === null || typeof record.detail === "string") ||
-    typeof record.metadata !== "object" ||
-    !record.metadata
-  )
-    return <GenericPayload record={record} />
-  const detail = record as unknown as CloudConsoleErrorReportDetail
+function DetailContent({
+  record,
+  environmentLabel,
+  source,
+  active,
+  setActive,
+}: {
+  record: CloudConsoleDetail
+  environmentLabel: string
+  source: CloudConsoleSourceDescriptor
+  active: string
+  setActive: (tab: string) => void
+}) {
+  const prefix = useId()
+  const isError =
+    source.kind === "error-report" &&
+    record.kind === "error-report" &&
+    (record.detail === null || typeof record.detail === "string") &&
+    typeof record.metadata === "object" &&
+    record.metadata !== null
+  const detail = isError ? (record as unknown as CloudConsoleErrorReportDetail) : undefined
+  const tabs = detail ? ["Message", "Diagnostics", "Metadata"] : ["Message", "Metadata", "Payload"]
   return (
     <>
-      <section className="detail-section">
-        <h3>Diagnostics / stack</h3>
-        <pre>{detail.detail ?? "No diagnostics provided."}</pre>
-      </section>
-      <details className="detail-section">
-        <summary>Report metadata</summary>
-        <p className="muted">
-          Report-stream identifiers describe the submission context. They are not unique submission
-          IDs.
-        </p>
-        <dl>
-          <dt>Report environment</dt>
-          <dd>{detail.metadata.reportEnvironment}</dd>
-          <dt>Session ID</dt>
-          <dd>{valueOrUnknown(detail.metadata.sessionId)}</dd>
-          <dt>User agent</dt>
-          <dd>{valueOrUnknown(detail.metadata.userAgent)}</dd>
-        </dl>
-      </details>
+      <div className="detail-tabs" role="tablist" aria-label="Report content">
+        {tabs.map((tab, index) => (
+          <button
+            key={tab}
+            id={`${prefix}-${tab}`}
+            role="tab"
+            type="button"
+            aria-selected={active === tab}
+            aria-controls={`${prefix}-${tab}-panel`}
+            tabIndex={active === tab ? 0 : -1}
+            onClick={() => setActive(tab)}
+            onKeyDown={(event) => {
+              const next =
+                event.key === "ArrowRight"
+                  ? (index + 1) % tabs.length
+                  : event.key === "ArrowLeft"
+                  ? (index + tabs.length - 1) % tabs.length
+                  : event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                  ? tabs.length - 1
+                  : undefined
+              if (next !== undefined) {
+                event.preventDefault()
+                setActive(tabs[next])
+                document.getElementById(`${prefix}-${tabs[next]}`)?.focus()
+              }
+            }}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+      {tabs.map((tab) => (
+        <section
+          key={tab}
+          id={`${prefix}-${tab}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${prefix}-${tab}`}
+          hidden={active !== tab}
+          tabIndex={0}
+          className="detail-section"
+        >
+          {tab === "Message" ? (
+            <>
+              <p className="eyebrow">Original message</p>
+              <pre>{record.message}</pre>
+              <p className="field-hint">Report content is displayed as plain text.</p>
+            </>
+          ) : tab === "Diagnostics" ? (
+            <>
+              <p className="eyebrow">Diagnostics / stack</p>
+              <pre className="diagnostics">{detail?.detail ?? "No diagnostics provided."}</pre>
+            </>
+          ) : tab === "Metadata" ? (
+            <>
+              <dl>
+                <dt>Environment</dt>
+                <dd>{environmentLabel}</dd>
+                <dt>Source</dt>
+                <dd>{source.label}</dd>
+                <dt>Report ID</dt>
+                <dd>{record.id}</dd>
+                <dt>Stored at</dt>
+                <dd>{utc(record.timestamp)}</dd>
+                <dt>Platform</dt>
+                <dd>{valueOrUnknown(record.platform)}</dd>
+                <dt>App version</dt>
+                <dd>{valueOrUnknown(record.appVersion)}</dd>
+                <dt>Context</dt>
+                <dd>{valueOrUnknown(record.context)}</dd>
+                {detail && (
+                  <>
+                    <dt>Report environment</dt>
+                    <dd>{detail.metadata.reportEnvironment}</dd>
+                    <dt>Session ID</dt>
+                    <dd>{valueOrUnknown(detail.metadata.sessionId)}</dd>
+                    <dt>User agent</dt>
+                    <dd>{valueOrUnknown(detail.metadata.userAgent)}</dd>
+                  </>
+                )}
+              </dl>
+              {detail && (
+                <p className="field-hint">
+                  Report-stream identifiers describe the submission context. They are not unique
+                  submission IDs.
+                </p>
+              )}
+            </>
+          ) : (
+            <details open>
+              <summary>Source payload</summary>
+              <pre>{JSON.stringify(record, null, 2)}</pre>
+            </details>
+          )}
+        </section>
+      ))}
     </>
-  )
-}
-
-function GenericPayload({ record }: { record: CloudConsoleDetail }) {
-  return (
-    <details className="detail-section">
-      <summary>Source payload</summary>
-      <pre>{JSON.stringify(record, null, 2)}</pre>
-    </details>
   )
 }

@@ -182,9 +182,10 @@ try {
   await page.getByRole("button", { name: "staging integrated API record", exact: true }).waitFor()
   await page.getByLabel("Environment", { exact: true }).selectOption("production")
   await page.getByRole("button", { name: "production integrated API record", exact: true }).click()
-  await page.getByRole("complementary").locator("pre").last().waitFor()
+  await page.getByRole("tab", { name: "Diagnostics", exact: true }).click()
+  await page.getByRole("tabpanel", { name: "Diagnostics" }).locator("pre").waitFor()
   assert.equal(
-    await page.getByRole("complementary").locator("pre").last().textContent(),
+    await page.getByRole("tabpanel", { name: "Diagnostics" }).locator("pre").textContent(),
     "<script>window.executed=true</script>\nOriginal stack",
   )
   assert.equal(
@@ -196,6 +197,7 @@ try {
     undefined,
   )
   await page.screenshot({ path: join(outputDir, "integrated-details.png"), fullPage: true })
+  await page.getByLabel("Account menu").click()
   await page.getByRole("button", { name: "Sign out", exact: true }).click()
   await page.getByRole("heading", { name: "Signed out", exact: true }).waitFor()
   assert(!(await context.cookies(origin)).some((cookie) => cookie.name === session.name))

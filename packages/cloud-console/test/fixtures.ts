@@ -65,6 +65,7 @@ export type FixtureOptions = {
   rows?: Record<string, CloudConsoleErrorReportDetail[]>
   failure?: (call: Call) => { status: number; error: string } | undefined
   delay?: (call: Call) => Promise<void> | undefined
+  partial?: boolean
   sessionFailure?: number
   sessionExpiresAt?: string
 }
@@ -192,16 +193,26 @@ export async function fixture(context: BrowserContext, options: FixtureOptions =
     )
     const asOf =
       query.asOf ?? `2026-09-11T11:00:${String(sequence++ % 60).padStart(2, "0")}.000000Z`
-    const metadata = { asOf, fetchedAt: "2026-09-11T11:01:00.000000Z", status: "complete" }
+    const metadata = {
+      asOf,
+      fetchedAt: "2026-09-11T11:01:00.000000Z",
+      status: options.partial ? "partial" : "complete",
+      ...(options.partial ? { warnings: ["One partition could not be read."] } : {}),
+    }
     if (action === "summary") {
       const counts = new Map<string | null, number>()
       for (const value of values) counts.set(value.context, (counts.get(value.context) ?? 0) + 1)
+      const days = new Map<string, number>()
+      for (const value of values)
+        days.set(value.timestamp.slice(0, 10), (days.get(value.timestamp.slice(0, 10)) ?? 0) + 1)
       await fulfill(route, {
         ...metadata,
         environment,
         sourceId,
         submissions: String(values.length),
-        daily: [{ date: "2026-09-11", submissions: String(values.length) }],
+        daily: [...days.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([date, count]) => ({ date, submissions: String(count) })),
         contexts: [...counts.entries()].map(([context, count]) => ({
           context,
           submissions: String(count),

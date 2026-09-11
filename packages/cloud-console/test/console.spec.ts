@@ -52,13 +52,18 @@ test("honors deep links and renders maximum raw fields, Unicode and bigint IDs a
   await fixture(context, { rows: { production: [row] } })
   await page.goto(`/environments/production/reports/error-reports/${row.id}`)
   const detail = page.getByRole("complementary", { name: `Submission #${row.id}` })
-  await expect(detail.locator("pre").nth(0)).toHaveText(rawTitle)
-  await expect(detail.locator("pre").nth(1)).toHaveText(rawMessage)
-  await expect(detail.locator("pre").nth(2)).toHaveText(rawDetail)
-  await expect(detail.getByText(sha, { exact: true })).toBeVisible()
-  await expect(detail.getByText("2026-09-11 10:24:33.123456 UTC")).toBeVisible()
+  await expect(detail.getByRole("heading", { name: rawTitle, exact: true })).toHaveText(rawTitle)
+  await expect(
+    detail.getByRole("tabpanel", { name: "Message", exact: true }).locator("pre"),
+  ).toHaveText(rawMessage)
+  await detail.getByRole("tab", { name: "Diagnostics", exact: true }).click()
+  await expect(detail.getByRole("tabpanel", { name: "Diagnostics" }).locator("pre")).toHaveText(
+    rawDetail,
+  )
+  await expect(detail.locator(".detail-tags").getByText(sha, { exact: true })).toBeVisible()
+  await expect(detail.locator(".stored-time")).toHaveText("2026-09-11 10:24:33.123456 UTC")
   await expect(detail.getByText("fixture-report-stream")).not.toBeVisible()
-  await detail.getByText("Report metadata", { exact: true }).click()
+  await detail.getByRole("tab", { name: "Metadata", exact: true }).click()
   await expect(detail.getByText("fixture-report-stream")).toBeVisible()
   expect(
     await page.evaluate(() => (window as unknown as { reportExecuted?: boolean }).reportExecuted),
@@ -133,6 +138,7 @@ test("filters via POST without exposing search in URLs or history and matches su
   await page.goto("/environments/staging/reports/error-reports")
   await expect(page.getByRole("button", { name: reportName })).toBeVisible()
   await page.getByLabel("Search title or message").fill("Failed to load")
+  await page.getByRole("button", { name: "More filters" }).click()
   await page.getByLabel("App version / full SHA").fill(sha)
   await page.getByLabel("Report ID", { exact: true }).fill("9223372036854775807")
   await page.getByLabel("From (UTC, inclusive)").fill("2026-09-10T00:00")
@@ -215,6 +221,7 @@ test("derives a seven-day UTC range when only an older To value is supplied", as
 }) => {
   const { calls } = await fixture(context)
   await page.goto("/environments/staging/reports/error-reports")
+  await page.getByRole("button", { name: "More filters" }).click()
   await page.getByLabel("To (UTC, exclusive)").fill("2026-08-22T12:34:56")
   await page.getByRole("button", { name: "Apply filters" }).click()
   await expect(page.getByLabel("From (UTC, inclusive)")).toHaveValue("2026-08-15T12:34:56")
@@ -281,7 +288,7 @@ test("uses a second adapter through the same shell and strips unsupported filter
   ).toBeVisible()
   expect(page.url()).not.toContain("appVersion")
   await page.getByRole("button", { name: reportName }).click()
-  await page.getByText("Source payload", { exact: true }).click()
+  await page.getByRole("tab", { name: "Payload", exact: true }).click()
   await expect(page.getByRole("complementary").locator("pre").last()).toContainText(
     "fixture-adapter",
   )
@@ -322,12 +329,12 @@ test("discards delayed list, summary and detail results when switching environme
   await expect.poll(() => held.has("summary") && held.has("detail")).toBe(true)
   await page.getByLabel("Environment", { exact: true }).selectOption("production")
   await page.getByRole("button", { name: "production · Failed to load wallet" }).click()
-  await expect(page.getByRole("complementary").locator("pre").first()).toHaveText(
+  await expect(page.getByRole("complementary").locator(".detail-report-title")).toHaveText(
     "production · Failed to load wallet",
   )
   held.get("summary")!()
   held.get("detail")!()
-  await expect(page.getByRole("complementary").locator("pre").first()).toHaveText(
+  await expect(page.getByRole("complementary").locator(".detail-report-title")).toHaveText(
     "production · Failed to load wallet",
   )
   expect(calls.filter((call) => call.action === "session")).toHaveLength(1)
@@ -376,6 +383,7 @@ test("supports keyboard detail navigation and narrow screens with visible enviro
 }, testInfo) => {
   await fixture(context)
   await page.goto("/environments/staging/reports/error-reports")
+  await page.getByRole("button", { name: "More filters" }).click()
   const contextFilter = page.getByLabel("Context", { exact: true })
   await contextFilter.fill("wallet-init")
   await contextFilter.press("Enter")
@@ -407,7 +415,8 @@ test("refreshes an open detail without moving keyboard focus", async ({ page, co
   await page.goto("/environments/staging/reports/error-reports")
   await page.getByRole("button", { name: reportName }).click()
   const detail = page.getByRole("complementary")
-  await expect(detail.locator("pre").first()).toHaveText(reportName)
+  await expect(detail.locator(".detail-report-title")).toHaveText(reportName)
+  await detail.getByRole("tab", { name: "Diagnostics", exact: true }).click()
   const previous = calls.filter((call) => call.action === "detail").length
   rows.staging[0].detail = "Updated diagnostics after refresh"
   const refresh = page.getByRole("button", { name: "Refresh", exact: true })
@@ -416,7 +425,9 @@ test("refreshes an open detail without moving keyboard focus", async ({ page, co
   await expect
     .poll(() => calls.filter((call) => call.action === "detail").length)
     .toBe(previous + 1)
-  await expect(detail.locator("pre").nth(2)).toHaveText("Updated diagnostics after refresh")
+  await expect(
+    detail.getByRole("tabpanel", { name: "Diagnostics", exact: true }).locator("pre"),
+  ).toHaveText("Updated diagnostics after refresh")
   await expect(refresh).toBeFocused()
 })
 
@@ -453,6 +464,7 @@ test("clears report data after logout and does not load unsupported operations",
   expect(calls.every((call) => ["session", "environments", "sources"].includes(call.action))).toBe(
     true,
   )
+  await page.getByLabel("Account menu").click()
   await page.getByRole("button", { name: "Sign out", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Signed out", exact: true })).toBeVisible()
   await expect(page.getByRole("complementary")).toHaveCount(0)

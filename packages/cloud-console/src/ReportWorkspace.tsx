@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type {
   CloudConsoleEnvironment,
   CloudConsolePage,
@@ -11,7 +11,6 @@ import {
   useCloudConsoleResource,
   type CloudConsoleScope,
 } from "@obsidion/front-core/cloud-console"
-import { Card } from "@obsidion/web-ds"
 import { Filters } from "./Filters"
 import { Empty, EnvironmentBadge, Failure, Loading, utc, valueOrUnknown } from "./States"
 import { supportedFilters, toQuery, type Filters as FilterValues, type Route } from "./navigation"
@@ -66,32 +65,39 @@ export function ReportWorkspace({
     )
   return (
     <>
-      <div className="source-bar">
-        <label htmlFor="source">Source</label>
-        <select
-          id="source"
-          value={route.sourceId ?? ""}
-          onChange={(event) => {
-            const next = sources.data.find((item) => item.id === event.target.value)!
-            navigate({
-              ...route,
-              sourceId: next.id,
-              reportId: undefined,
-              filters: supportedFilters(route.filters, next),
-            })
-          }}
-        >
-          {!source && (
-            <option value={route.sourceId ?? ""}>{route.sourceId ?? "Select a source"}</option>
-          )}
-          {sources.data.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-        <span className="read-only">Read only</span>
-      </div>
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">Reports</p>
+          <h1>{source?.kind === "error-report" ? "Error reports" : source?.label ?? "Reports"}</h1>
+          <p className="muted">Original submissions{source ? ` · ${source.label}` : ""}</p>
+        </div>
+        <div className="source-bar" data-single={sources.data.length === 1 && Boolean(source)}>
+          <label htmlFor="source">Source</label>
+          <select
+            id="source"
+            value={route.sourceId ?? ""}
+            onChange={(event) => {
+              const next = sources.data.find((item) => item.id === event.target.value)!
+              navigate({
+                ...route,
+                sourceId: next.id,
+                reportId: undefined,
+                filters: supportedFilters(route.filters, next),
+              })
+            }}
+          >
+            {!source && (
+              <option value={route.sourceId ?? ""}>{route.sourceId ?? "Select a source"}</option>
+            )}
+            {sources.data.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <span className="read-only">Read only</span>
+        </div>
+      </header>
       {!source ? (
         <Empty title="Source not available">
           Select a configured source for {environment.label}.
@@ -117,6 +123,24 @@ function SourceWorkspace({
 }: Props & { source: CloudConsoleSourceDescriptor }) {
   const [revision, setRevision] = useState(0)
   const focusReturn = useRef<HTMLElement | null>(null)
+  const listScroll = useRef(0)
+  const previousId = useRef(route.reportId)
+  const restoreFocus = useRef(true)
+  const [summaryExpanded, setSummaryExpanded] = useState(!route.reportId)
+  useLayoutEffect(() => {
+    if (route.reportId && previousId.current !== route.reportId) {
+      setSummaryExpanded(false)
+      if (matchMedia("(max-width: 760px)").matches) window.scrollTo(0, 0)
+    } else if (!route.reportId && previousId.current && restoreFocus.current) {
+      ;(focusReturn.current?.isConnected
+        ? focusReturn.current
+        : document.getElementById("results-title")
+      )?.focus({ preventScroll: true })
+      if (matchMedia("(max-width: 760px)").matches) window.scrollTo(0, listScroll.current)
+    }
+    previousId.current = route.reportId
+    restoreFocus.current = true
+  }, [route.reportId])
   const scope = useMemo(
     () => ({ environment: environment.id, sourceId: source.id }),
     [environment.id, source.id],
@@ -128,6 +152,7 @@ function SourceWorkspace({
   const filterKey = JSON.stringify(filters)
   const query = useMemo(() => toQuery(JSON.parse(filterKey) as FilterValues), [filterKey])
   const apply = (next: FilterValues) => {
+    restoreFocus.current = false
     setSearch(next.search ?? "")
     navigate({
       ...route,
@@ -138,12 +163,6 @@ function SourceWorkspace({
   }
   const closeDetail = useCallback(() => {
     navigate({ ...route, reportId: undefined })
-    requestAnimationFrame(() =>
-      (focusReturn.current?.isConnected
-        ? focusReturn.current
-        : document.getElementById("results-title")
-      )?.focus(),
-    )
   }, [route, navigate])
   useEffect(() => {
     if (!source.capabilities.search || !source.filters.includes("search")) setSearch("")
@@ -153,20 +172,14 @@ function SourceWorkspace({
   }, [source, route, navigate, setSearch])
   return (
     <>
-      <Card className="filter-card" padding={24}>
-        <Filters values={filters} source={source} apply={apply} />
-      </Card>
+      <Filters
+        values={filters}
+        source={source}
+        apply={apply}
+        refresh={() => setRevision((n) => n + 1)}
+      />
       <div className={route.reportId ? "report-layout with-detail" : "report-layout"}>
         <section className="results" aria-label={`${environment.label} results`}>
-          <div className="results-heading">
-            <div>
-              <h2 id="results-title" tabIndex={-1}>
-                Submissions <EnvironmentBadge label={environment.label} />
-              </h2>
-              <p className="muted">{source.label} · Newest first</p>
-            </div>
-            <button onClick={() => setRevision((n) => n + 1)}>Refresh</button>
-          </div>
           {source.capabilities.list ? (
             <ReportList
               key={cloudConsoleQueryKey(scope, `list:${revision}`, query)}
@@ -175,8 +188,13 @@ function SourceWorkspace({
               environmentLabel={environment.label}
               source={source}
               query={query}
+              selectedId={route.reportId}
+              summaryExpanded={!route.reportId || summaryExpanded}
+              toggleSummary={() => setSummaryExpanded((expanded) => !expanded)}
+              narrow={(next) => apply({ ...filters, ...next })}
               open={(id, element) => {
                 focusReturn.current = element
+                listScroll.current = window.scrollY
                 navigate({ ...route, reportId: id })
               }}
               retry={() => setRevision((n) => n + 1)}
@@ -212,6 +230,10 @@ function ReportList({
   query,
   open,
   retry,
+  selectedId,
+  summaryExpanded,
+  toggleSummary,
+  narrow,
 }: {
   client: CloudConsoleClient
   scope: CloudConsoleScope
@@ -220,6 +242,10 @@ function ReportList({
   query: ReturnType<typeof toQuery>
   open: (id: string, element: HTMLElement) => void
   retry: () => void
+  selectedId?: string
+  summaryExpanded: boolean
+  toggleSummary: () => void
+  narrow: (filters: FilterValues) => void
 }) {
   const [cursor, setCursor] = useState<string>()
   const [pages, setPages] = useState<CloudConsolePage[]>([])
@@ -252,22 +278,39 @@ function ReportList({
   return (
     <>
       {cutoff && source.capabilities.summarize && (
-        <Summary client={client} scope={scope} query={summaryQuery} />
+        <Summary
+          client={client}
+          scope={scope}
+          query={summaryQuery}
+          source={source}
+          expanded={summaryExpanded}
+          narrow={narrow}
+        />
       )}
       {!source.capabilities.summarize && (
         <p className="muted capability-note">
           Submission summaries are not supported by this source.
         </p>
       )}
+      <div className="results-heading">
+        <h2 id="results-title" tabIndex={-1}>
+          Submissions <EnvironmentBadge label={environmentLabel} environment={scope.environment} />
+        </h2>
+        {selectedId && source.capabilities.summarize && (
+          <button className="text-button" onClick={toggleSummary}>
+            {summaryExpanded ? "Hide summary" : "Show summary"}
+          </button>
+        )}
+        <span className="muted">Newest first</span>
+      </div>
       {last && (
         <div className="freshness">
           <span>
             {records.length} loaded · {environmentLabel}
           </span>
-          <span>
-            Cutoff: {utc(last.asOf)}
-            <br />
-            Fetched: {utc(last.fetchedAt)}
+          <span className="freshness-times">
+            <span>Cutoff: {utc(last.asOf)}</span>
+            <span>Fetched: {utc(last.fetchedAt)}</span>
           </span>
         </div>
       )}
@@ -291,15 +334,18 @@ function ReportList({
             </caption>
             <thead>
               <tr>
-                <th scope="col">Report / time (UTC)</th>
-                <th scope="col">Context</th>
+                <th scope="col">Submission</th>
                 <th scope="col">Platform</th>
-                <th scope="col">App version</th>
+                <th scope="col">Version</th>
+                <th scope="col">Stored at · UTC</th>
               </tr>
             </thead>
             <tbody>
               {records.map((record) => (
-                <tr key={cloudConsoleRecordKey(record)}>
+                <tr
+                  key={cloudConsoleRecordKey(record)}
+                  className={selectedId === record.id ? "selected-row" : undefined}
+                >
                   <td>
                     {source.capabilities.get ? (
                       <button
@@ -311,16 +357,23 @@ function ReportList({
                     ) : (
                       <span className="report-title">{record.title || "Untitled report"}</span>
                     )}
-                    <div className="row-message">{record.message}</div>
                     <div className="record-meta">
-                      #{record.id}
-                      <br />
-                      <time dateTime={record.timestamp}>{utc(record.timestamp)}</time>
+                      <span>#{record.id}</span>
+                      <span>{valueOrUnknown(record.context)}</span>
                     </div>
                   </td>
-                  <td>{valueOrUnknown(record.context)}</td>
-                  <td>{valueOrUnknown(record.platform)}</td>
-                  <td className="version">{valueOrUnknown(record.appVersion)}</td>
+                  <td className="platform-cell">
+                    <span className="platform-tag">{valueOrUnknown(record.platform)}</span>
+                  </td>
+                  <td className="version" title={valueOrUnknown(record.appVersion)}>
+                    <span>{valueOrUnknown(record.appVersion)}</span>
+                  </td>
+                  <td className="time-cell">
+                    <time dateTime={record.timestamp} title={utc(record.timestamp)}>
+                      {record.timestamp.slice(11, 19)}
+                      <span>{record.timestamp.slice(0, 10)}</span>
+                    </time>
+                  </td>
                 </tr>
               ))}
             </tbody>

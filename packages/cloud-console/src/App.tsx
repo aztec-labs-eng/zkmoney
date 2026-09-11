@@ -7,7 +7,7 @@ import {
 } from "@obsidion/front-core/cloud-console"
 import { Card, PrimaryGradientButton, ZkMoneyRoot } from "@obsidion/web-ds"
 import { ReportWorkspace } from "./ReportWorkspace"
-import { Empty, EnvironmentBadge, Failure, Loading } from "./States"
+import { Empty, Failure, Loading } from "./States"
 import { readRoute as readCurrentRoute, routeUrl, useRoute, type Route } from "./navigation"
 
 const publicClient = new CloudConsoleClient()
@@ -141,56 +141,89 @@ function SignedIn({
           </span>
           cloud-console
         </a>
-        <span className="staff-label">Staff console</span>
-        <button className="quiet" onClick={logout} disabled={loggingOut}>
-          {loggingOut ? "Signing out…" : "Sign out"}
-        </button>
+        <span className="breadcrumb">
+          / <span>Reports</span>
+        </span>
+        <div className="environment-control" data-environment={selected?.id}>
+          <label htmlFor="environment" className="sr-only">
+            Environment
+          </label>
+          <span aria-hidden="true" className="environment-dot" />
+          <select
+            id="environment"
+            value={route.environment ?? ""}
+            onChange={(event) =>
+              navigate({ environment: event.target.value, filters: route.filters })
+            }
+            disabled={environments.status !== "ready" || !environments.data.length}
+          >
+            {!selected && (
+              <option value={route.environment ?? ""}>
+                {route.environment ?? "Select an environment"}
+              </option>
+            )}
+            {environments.status === "ready" &&
+              environments.data.map((env) => (
+                <option key={env.id} value={env.id}>
+                  {env.label}
+                  {env.availability !== "ready" ? ` · ${env.availability}` : ""}
+                </option>
+              ))}
+          </select>
+        </div>
+        <details className="account-menu">
+          <summary aria-label="Account menu">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="8" r="3" />
+              <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
+            </svg>
+          </summary>
+          <div className="account-popover">
+            <strong>Staff account</strong>
+            <span className="muted">aztec-labs.com</span>
+            <button onClick={logout} disabled={loggingOut}>
+              {loggingOut ? "Signing out…" : "Sign out"}
+            </button>
+          </div>
+        </details>
       </header>
       <div className="app-layout">
         <nav className="sidebar" aria-label="Main">
           <span className="eyebrow">Workspace</span>
-          <a aria-current="page" href={routeUrl({ ...route, reportId: undefined })}>
+          <a
+            aria-current="page"
+            href={routeUrl({ ...route, reportId: undefined })}
+            onClick={(event) => {
+              if (
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault()
+                navigate({ ...route, reportId: undefined })
+              }
+            }}
+          >
             <span aria-hidden="true">▤</span> Reports
           </a>
-          <p>
-            Original submissions.
+          <span className="sidebar-source">Original submissions</span>
+          <p className="sidebar-footer">
+            aztec-labs.com
             <br />
-            Read-only access.
+            <span>Read-only access</span>
           </p>
         </nav>
-        <main id="reports-main" className="main">
-          <header className="page-header">
-            <div>
-              <p className="eyebrow">cloud-console / Reports</p>
-              <h1>Reports</h1>
-              <p className="muted">Find a submission. Read the original details.</p>
-            </div>
-            <div className="environment-control">
-              <label htmlFor="environment">Environment</label>
-              <select
-                id="environment"
-                value={route.environment ?? ""}
-                onChange={(event) =>
-                  navigate({ environment: event.target.value, filters: route.filters })
-                }
-                disabled={environments.status !== "ready" || !environments.data.length}
-              >
-                {!selected && (
-                  <option value={route.environment ?? ""}>
-                    {route.environment ?? "Select an environment"}
-                  </option>
-                )}
-                {environments.status === "ready" &&
-                  environments.data.map((env) => (
-                    <option key={env.id} value={env.id}>
-                      {env.label}
-                      {env.availability !== "ready" ? ` · ${env.availability}` : ""}
-                    </option>
-                  ))}
-              </select>
-              {selected && <EnvironmentBadge label={selected.label} />}
-            </div>
-          </header>
+        <main id="reports-main" className="main" data-detail={Boolean(route.reportId)}>
           {logoutError ? <Failure error={logoutError} retry={logout} /> : null}
           {environments.status === "loading" ? (
             <Loading label="Loading environments…" />

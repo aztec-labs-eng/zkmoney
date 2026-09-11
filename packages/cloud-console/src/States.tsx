@@ -51,9 +51,9 @@ export function Empty({ title, children }: { title: string; children: React.Reac
     </div>
   )
 }
-export function EnvironmentBadge({ label }: { label: string }) {
+export function EnvironmentBadge({ label, environment }: { label: string; environment?: string }) {
   return (
-    <span className="environment-badge">
+    <span className="environment-badge" data-environment={environment}>
       <span aria-hidden="true" />
       {label}
     </span>
