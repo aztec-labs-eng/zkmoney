@@ -18,7 +18,7 @@ The console includes no analytics or session replay. Report fields render as tex
 
 ## Infrastructure and reader access
 
-Deploy the shared service once. Record its host, exact HTTPS Google callback, central hosting VPC, DNS/certificates, ECS task role and central SSM prefix. Keep CloudFront caching disabled and forward cookies and OAuth callback parameters. Enforce origin restrictions and allow task ingress only from the ALB. Verify authorization through the actual edge path.
+Deploy the shared service once through [the central infrastructure root](../iac/cloud-console/README.md); [API configuration](../packages/backend/cloud-console-api/README.md) defines the exact SSM parameters and registry schema. Record its host, exact HTTPS Google callback, central hosting VPC, DNS/certificates, ECS task role and central SSM prefix. Keep CloudFront caching disabled and forward cookies and OAuth callback parameters. Enforce origin restrictions and allow task ingress only from the ALB. Verify authorization through the actual edge path.
 
 For each environment, record the private database destination, certificate identity, security rules, return route, reader credential reference and verified report classification. The checked-in VPC defaults overlap at `10.0.0.0/16`; inspect deployed ranges before choosing routing. Where ranges overlap, use an approved private endpoint or address-translation design. Keep RDS private.
 
@@ -26,7 +26,7 @@ Run ingest migrations before provisioning the reader with `iac/scripts/cloud-con
 
 The view hides unclassified, wrong-environment and expired rows independently of API filters. No policy row means no visible reports. Verify actual reader credentials with SELECT and denied INSERT/UPDATE/DELETE/base-table/schema-create checks. Register staging first; enable production only after its independent routing, provenance and access checks pass.
 
-Rotate one environment's reader secret at a time and verify the affected pool reconnects without interrupting the other environment. Test assumed-role credential refresh where used. Each task permits three connections per environment: six for staging plus production. Include all replicas, ingestion, migrations and maintenance in the total connection budget. Database failure should mark only its environment/source unavailable; the API and identity service remain shared dependencies.
+Rotate one environment's reader secret at a time and verify the affected pool reconnects without interrupting the other environment. Test assumed-role credential refresh where used. Each task permits three connections per environment: six steady-state connections for staging plus production. Budget another three per simultaneously rotating pool while active reads drain, and allow for ECS rollout overlap. Include all replicas, ingestion, migrations and maintenance in the total connection budget. Database failure should mark only its environment/source unavailable; the API and identity service remain shared dependencies.
 
 ## Retention and legacy classification
 
