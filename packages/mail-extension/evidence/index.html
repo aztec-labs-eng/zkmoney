@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local invoice evidence</title>
+  </head>
+  <body>
+    <h1>Local invoice evidence</h1>
+    <p>
+      Select a born-digital English invoice PDF. Processing stays in this browser. This preview
+      cannot authorize a payment.
+    </p>
+    <input id="invoice" type="file" accept="application/pdf" aria-label="Invoice PDF" />
+    <p id="status" role="status">Choose a PDF to inspect its evidence.</p>
+    <pre id="evidence"></pre>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

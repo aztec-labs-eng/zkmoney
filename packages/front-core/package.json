@@ -15,7 +15,9 @@
     "test:e2e:requests": "vitest run -c vitest.e2e.config.ts test/e2e/requestMetaFulfillment.e2e.ts",
     "test:e2e:transfer-scan": "vitest run -c vitest.e2e.config.ts test/e2e/webWalletTransferScan.e2e.ts",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "build:invoice-evidence": "tsc -p tsconfig.invoice-evidence.json",
+    "test:invoice-evidence": "vitest run --config vitest.invoice-evidence.config.ts"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",
@@ -25,8 +27,8 @@
     "@aztec/foundation": "v5.2.0",
     "@aztec/kv-store": "v5.2.0",
     "@aztec/pxe": "v5.2.0",
-    "@aztec/stdlib": "v5.2.0",
     "@aztec/simulator": "v5.2.0",
+    "@aztec/stdlib": "v5.2.0",
     "@noble/curves": "^1.7.0",
     "@obsidion/core": "workspace:*",
     "@obsidion/proving-progress": "workspace:*",
@@ -40,13 +42,15 @@
     "eventemitter3": "^5.0.1",
     "lodash-es": "^4.17.21",
     "ox": "^0.6.9",
+    "pdfjs-dist": "5.6.205",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^6.30.0",
     "ts-essentials": "^10.0.2",
     "uuid": "^11.1.0",
     "viem": "npm:@aztec/viem@2.38.2",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@obsidion/mail-core": "workspace:*"
   },
   "devDependencies": {
     "@eslint/js": "^9.21.0",
@@ -79,5 +83,10 @@
   },
   "engines": {
     "node": ">=20.10.0"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./invoice-evidence": "./src/invoice-evidence/index.ts",
+    "./*": "./*"
   }
 }

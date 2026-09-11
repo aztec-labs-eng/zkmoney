@@ -12,7 +12,11 @@
     "test:browser": "playwright test",
     "test:prove": "PROVE=1 vitest run --testTimeout=3600000 test/tree test/inflate test/page",
     "e2e": "E2E=1 vitest run --testTimeout=5400000 test/e2e",
-    "test:escrow": "playwright test test/browser/escrowPay.spec.ts"
+    "test:escrow": "playwright test test/browser/escrowPay.spec.ts",
+    "test:invoice-evidence": "vitest run --config vitest.evidence.config.ts",
+    "build:invoice-evidence": "tsc -p tsconfig.evidence.json && vite build --config vite.evidence.config.ts",
+    "dev:invoice-evidence": "vite --config vite.evidence.config.ts",
+    "test:invoice-browser": "playwright test --config playwright.evidence.config.ts"
   },
   "dependencies": {
     "@obsidion/mail-core": "workspace:*",
@@ -22,7 +26,8 @@
     "@aztec/bb.js": "v5.2.0",
     "@aztec/noir-acvm_js": "5.2.0",
     "@aztec/noir-noir_js": "5.2.0",
-    "@aztec/noir-noirc_abi": "5.2.0"
+    "@aztec/noir-noirc_abi": "5.2.0",
+    "@obsidion/front-core": "workspace:*"
   },
   "devDependencies": {
     "@types/chrome": "^0.2.9",

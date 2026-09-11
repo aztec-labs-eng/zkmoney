@@ -65,6 +65,7 @@ export {
   ambiguous,
   candidates,
   classify,
+  classifyCandidates,
   decimal,
   decimalScore,
   features,

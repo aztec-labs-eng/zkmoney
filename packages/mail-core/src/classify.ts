@@ -414,9 +414,15 @@ export function classify(body: string): Pick | null {
   const found = candidates(body)
   if (!found.length) return null
   const set = shared(found)
+  return classifyCandidates(found, index => featuresWith(body, found, index, set))
+}
+
+/** The existing ranker, shared by text reads and unchanged proof candidate records. */
+export function classifyCandidates(found: readonly Candidate[], featuresAt: (index: number) => Features): Pick | null {
+  if (!found.length) return null
 
   const scored = found
-    .map((c, index) => ({ c, score: score(featuresWith(body, found, index, set)) }))
+    .map((c, index) => ({ c, score: score(featuresAt(index)) }))
     // Integer scores, so a tie is a tie and the earlier offset takes it, as the circuit's argmax
     // does. Under float weights the sort settled these by rounding error instead.
     .sort((a, b) => b.score - a.score || a.c.offset - b.c.offset)

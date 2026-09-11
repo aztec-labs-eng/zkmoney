@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["vite/client", "node"],
+    "paths": {
+      "@obsidion/core/types": ["../core/src/types/invoiceEvidence.ts"],
+      "@obsidion/front-core/invoice-evidence": ["../front-core/src/invoice-evidence/index.ts"],
+      "@obsidion/mail-core": ["../mail-core/src/index.ts"]
+    }
+  },
+  "include": ["src/invoice/evidenceAdapter.ts", "evidence/main.ts"]
+}

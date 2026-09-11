@@ -1,6 +1,8 @@
 # Playwright's per-run artefacts from the browser proving suite.
 test-results/
 playwright-report/
+dist-evidence/
+.cache-evidence/
 
 # Real invoices, kept locally as a corpus and never committed: they carry suppliers' bank details.
 # Drop PDFs in here and `corpus.test.ts` reads whatever it finds.

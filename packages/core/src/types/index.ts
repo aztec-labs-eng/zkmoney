@@ -3,6 +3,7 @@
 // Invariant: this module must not transitively import contract artifacts,
 // any @obsidion workspace package, or @aztec/* runtime entry points.
 // All @aztec/* references are type-only.
+export type * from "./invoiceEvidence.js"
 
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
