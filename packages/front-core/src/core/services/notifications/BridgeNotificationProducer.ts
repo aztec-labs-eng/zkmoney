@@ -16,6 +16,7 @@ import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
 import { logger } from "src/utils/logger"
 import { AMOUNT_MAX_DECIMALS } from "src/utils/validate"
+import { formatUnits, parseUnits } from "viem"
 
 export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 
@@ -120,19 +121,10 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
   return item.record.endTime
 }
 
-/**
- * `99.73 USDC` — the record's amount at cents, the figure its activity row shows. A sweep is stamped
- * at the pool token's full precision, unreadable in a one-line notification.
- */
+/** `99.73 USDC` — at cents like the activity row; a sweep is stamped at the pool token's full precision. */
 function amountLabel(record: SIPADepositRecord | WithdrawalRecord): string {
-  return `${centsFigure(record.amount)} ${record.tokenSymbol}`
-}
-
-function centsFigure(display: string): string {
-  const n = Number(display)
-  if (!Number.isFinite(n)) return display
-  if (n > 0 && n < 0.005) return "<0.01"
-  return n.toLocaleString("en-US", { maximumFractionDigits: AMOUNT_MAX_DECIMALS })
+  const cents = formatUnits(parseUnits(record.amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
+  return `${cents} ${record.tokenSymbol}`
 }
 
 function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
