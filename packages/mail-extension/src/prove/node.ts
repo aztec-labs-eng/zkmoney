@@ -18,7 +18,14 @@ export {
   type InvoiceProofOptions,
 } from "./pipeline"
 export { STAGES, type ProveStage } from "./offscreen/protocol"
-export type { ProvingPort } from "./tree/port"
+export type {
+  CircuitId,
+  InputMap,
+  ProvedCircuit,
+  ProveHooks,
+  ProvingPort,
+  VerificationKey,
+} from "./tree/port"
 export type {
   RemoteInvoiceJob,
   RemoteInvoiceRequest,

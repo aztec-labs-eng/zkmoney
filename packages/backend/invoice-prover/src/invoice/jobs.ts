@@ -1,8 +1,9 @@
 /**
  * Invoice jobs, in memory, proved one at a time.
  *
- * A tree is minutes, so the caller gets an id and polls. One at a time because bb.js spends every
- * thread on one proof; a second in flight halves both. A job is keyed on the bytes it proves, so a
+ * A tree is minutes, so the caller gets an id and polls. One at a time because a tree already
+ * spreads its proofs over every worker; a second in flight would only share them. A job is keyed
+ * on the bytes it proves, so a
  * caller that lost its place reattaches to the run instead of starting another. The message is
  * dropped the moment the run settles; the finished tree waits a while to be collected, then goes.
  */

@@ -1,15 +1,16 @@
 /**
- * The extension's own pipeline, on a worker thread: the same leaves and lanes the proving document
- * proves in the browser, imported and never restated. The thread lives as long as the process and
- * holds the one port; a thread that dies fails what it was proving and is replaced on the next job.
+ * The extension's own pipeline over the pool: the same leaves and lanes the proving document
+ * proves in the browser, imported and never restated, with `concurrency` set to the pool's width
+ * so the page leaves, the stream and the body chain prove together.
  */
 
-import { randomUUID } from "node:crypto"
-import { Worker } from "node:worker_threads"
-
-import { missingCircuits } from "../../../../mail-extension/src/prove/node.js"
-import type { InvoiceProgress, InvoiceProof } from "../../../../mail-extension/src/prove/node.js"
-import type { WorkerJob, WorkerReport } from "./worker.js"
+import { missingCircuits, proveInvoice } from "../../../../mail-extension/src/prove/node.js"
+import type {
+  CircuitId,
+  InvoiceProgress,
+  InvoiceProof,
+} from "../../../../mail-extension/src/prove/node.js"
+import { pooledPort, type PoolSize } from "./pool.js"
 
 export type { InvoiceProgress, InvoiceProof }
 
@@ -23,56 +24,22 @@ export interface NodePipeline {
   prove: InvoicePipeline
   /** Which circuits are neither compiled nor archived. Empty means every one is on disk. */
   missing: () => string[]
+  size: PoolSize
+  /** Spins every worker up with every circuit loaded, so the first job pays none of that. */
+  warm: () => Promise<void>
+  dispose: () => Promise<void>
 }
 
-interface Pending {
-  onProgress: (progress: InvoiceProgress) => void
-  resolve: (proof: InvoiceProof) => void
-  reject: (error: Error) => void
-}
+const CIRCUITS: CircuitId[] = ["leaf", "leafFinal", "leafB64", "inflate", "pageFigures"]
 
-export function nodePipeline(options: { threads?: number } = {}): NodePipeline {
-  let worker: Worker | null = null
-  const pending = new Map<string, Pending>()
-
-  const spawn = (): Worker => {
-    const spawned = new Worker(new URL("./worker.ts", import.meta.url), {
-      workerData: { threads: options.threads },
-      // The thread loads TypeScript the way the process does, under tsx and under vitest alike.
-      execArgv: ["--import", "tsx"],
-    })
-    spawned.on("message", (report: WorkerReport) => {
-      const job = pending.get(report.id)
-      if (!job) return
-      if (report.kind === "progress") {
-        const { kind: _kind, id: _id, ...progress } = report
-        job.onProgress(progress)
-        return
-      }
-      pending.delete(report.id)
-      if (report.kind === "done") job.resolve(report.proof)
-      else job.reject(new Error(report.error))
-    })
-    const gone = (why: string) => {
-      if (worker === spawned) worker = null
-      for (const [id, job] of pending) {
-        pending.delete(id)
-        job.reject(new Error(why))
-      }
-    }
-    spawned.on("error", (error) => gone(`the proving thread failed: ${error.message}`))
-    spawned.on("exit", (code) => gone(`the proving thread exited (${code})`))
-    return spawned
-  }
-
+export function nodePipeline(options: { workers?: number; threads?: number } = {}): NodePipeline {
+  const port = pooledPort(options)
   return {
+    size: port.size,
     missing: () => missingCircuits(),
     prove: (body, headers, onProgress) =>
-      new Promise<InvoiceProof>((resolve, reject) => {
-        worker ??= spawn()
-        const id = randomUUID()
-        pending.set(id, { onProgress, resolve, reject })
-        worker.postMessage({ id, body, headers } satisfies WorkerJob)
-      }),
+      proveInvoice(body, headers, port, { onProgress, concurrency: port.size.workers }),
+    warm: () => port.warm(CIRCUITS),
+    dispose: () => port.dispose(),
   }
 }

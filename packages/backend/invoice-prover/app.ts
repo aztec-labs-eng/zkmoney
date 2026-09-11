@@ -35,6 +35,7 @@ import { ConcurrencyGate, createProveLimiter } from "./src/gating/rateLimiting.j
 import { InvoiceJobs } from "./src/invoice/jobs.js"
 import { recordsLookup } from "./src/invoice/keys.js"
 import { nodePipeline, type NodePipeline } from "./src/invoice/pipeline.js"
+import { poolSize } from "./src/invoice/pool.js"
 import { selectProver, type Prover } from "./src/prover/index.js"
 import { createInvoiceRouter } from "./src/routes/invoiceRouter.js"
 import { createProveRouter } from "./src/routes/proveRouter.js"
@@ -89,6 +90,8 @@ export function createApp(
   invoices: InvoiceJobs
   /** Invoice circuits not on disk. */
   missingCircuits: () => string[]
+  /** Loads every circuit into every worker ahead of the first job. */
+  warm: () => Promise<void>
   shutdown: () => Promise<void>
 } {
   const app: Express = express()
@@ -106,12 +109,21 @@ export function createApp(
     }),
   )
   app.use(express.json({ limit: config.maxRequestBytes }))
+  // A page claim carries field elements as bigints; on the wire they are hex fields.
+  app.set("json replacer", (_key: string, value: unknown) =>
+    typeof value === "bigint" ? `0x${value.toString(16).padStart(64, "0")}` : value,
+  )
   app.use(bodyLimitGate)
   app.use(freezeGate(config.freeze))
 
   const prover = overrides.prover ?? selectProver(config)
   const gate = new ConcurrencyGate(config.maxConcurrentProofs)
-  const pipeline = overrides.invoicePipeline ?? nodePipeline({ threads: config.threads })
+  const pipeline =
+    overrides.invoicePipeline ??
+    nodePipeline({
+      ...(config.workers !== undefined ? { workers: config.workers } : {}),
+      ...(config.threads !== undefined ? { threads: config.threads } : {}),
+    })
   const invoices = new InvoiceJobs(pipeline.prove, {
     maxQueued: config.maxQueuedInvoices,
     timeoutMs: config.invoiceTimeoutMs,
@@ -149,10 +161,18 @@ export function createApp(
       inFlight: gate.busy,
       invoiceTree: pipeline.missing().length === 0 ? "configured" : "unavailable",
       invoicesQueued: invoices.depth,
+      workers: pipeline.size.workers,
     })
   })
 
-  return { app, prover, invoices, missingCircuits: pipeline.missing, shutdown: async () => {} }
+  return {
+    app,
+    prover,
+    invoices,
+    missingCircuits: pipeline.missing,
+    warm: pipeline.warm,
+    shutdown: () => pipeline.dispose(),
+  }
 }
 
 async function main() {
@@ -161,7 +181,8 @@ async function main() {
   console.log("=".repeat(60))
 
   const config = loadConfig()
-  const { app, prover, missingCircuits } = createApp(config)
+  const { app, prover, missingCircuits, warm } = createApp(config)
+  const size = poolSize(config)
 
   app.listen(config.port, () => {
     console.log(`\nServer listening on http://localhost:${config.port}`)
@@ -172,6 +193,7 @@ async function main() {
       }`,
     )
     console.log(`  Max concurrent proofs: ${config.maxConcurrentProofs}`)
+    console.log(`  Invoice workers: ${size.workers} x ${size.threads} threads`)
     console.log(`  Max request bytes: ${config.maxRequestBytes}`)
     console.log(`  Test mode: ${config.IS_TEST_MODE}`)
     console.log("\nEndpoints:")
@@ -181,6 +203,17 @@ async function main() {
     console.log("  GET  /prove/invoice/:id")
     console.log("\nPress Ctrl+C to stop\n")
   })
+
+  if (missingCircuits().length === 0) {
+    const started = Date.now()
+    warm()
+      .then(() => log("invoice workers warm", { ms: Date.now() - started, workers: size.workers }))
+      .catch((error: unknown) =>
+        log("invoice workers failed to warm", {
+          kind: error instanceof Error ? error.name : typeof error,
+        }),
+      )
+  }
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {

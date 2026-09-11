@@ -17,8 +17,11 @@
  * this only turns a doomed deposit from a minute of proving into a thrown error that names the
  * chunk.
  *
- * Proofs run one at a time. bb.js spends every thread on one proof, so a second in flight would
- * halve the threads and double the peak — and peak is the thing this design is buying.
+ * In the browser proofs run one at a time: bb.js spends every thread on one proof, so a second in
+ * flight would halve the threads and double the peak — and peak is the thing this design is buying.
+ * A port that spreads proofs over a pool takes `concurrency` above one, and then each leaf is
+ * solved off the previous leaf's solved return value while that proof is still running. The seam
+ * checks are the same either way, in chunk order, over the proofs' own public inputs.
  */
 
 import { assertRoundTrip, foldFailure, type RangeClaim } from "./claim"
@@ -89,6 +92,24 @@ export interface LeafOptions {
    * stream inside it has nothing to join to.
    */
   decoded?: ReadonlyMap<number, { offset: number; len: number }>
+  /**
+   * Proofs the port takes at once. Above one, the next leaf's witness is solved while this leaf
+   * proves, and each proof is verified as soon as it exists rather than after its seam is checked.
+   */
+  concurrency?: number
+}
+
+interface ChainIn {
+  candChain: string
+  refState: string[]
+  inflateBit: number
+}
+
+interface Launched {
+  circuit: CircuitId
+  proof: Promise<ProvedCircuit>
+  /** Set when verification was started ahead of the seam check. */
+  verified: Promise<{ ok: boolean; ms: number }> | null
 }
 
 export async function proveLeaves(
@@ -111,14 +132,12 @@ export async function proveLeaves(
   }
 
   // The candidate list, the reference scanner and the inflate cursor chain the same way, but their
-  // `_out` values are only known once a leaf has been proved. Chunk i's inputs are chunk i-1's
-  // outputs, read off the claim it just published.
-  let candChain = CHAIN_START.candChain
-  let refState = CHAIN_START.refState
-  let inflateBit = CHAIN_START.inflateBit
-
-  const leaves: LeafProof[] = []
-  for (const chunk of plan.chunks) {
+  // `_out` values are only known once a leaf's witness has been solved. Chunk i's inputs are chunk
+  // i-1's outputs: read off the proof it published, or ahead of that off its solved return value.
+  const ahead = (options.concurrency ?? 1) > 1
+  const launched: (Launched | undefined)[] = []
+  const launch = (i: number, chainIn: ChainIn): void => {
+    const chunk = plan.chunks[i]!
     const circuit = CIRCUIT_OF[chunk.kind]
     const decoded = options.decoded?.get(chunk.index)
     if (decoded && chunk.kind !== "base64") {
@@ -128,12 +147,57 @@ export async function proveLeaves(
       chunk,
       window: leafWindow(body, chunk),
       shaStateIn: shaStates[chunk.index],
-      candChainIn: candChain,
-      refStateIn: refState,
-      inflateBitIn: inflateBit,
+      candChainIn: chainIn.candChain,
+      refStateIn: chainIn.refState,
+      inflateBitIn: chainIn.inflateBit,
       ...(decoded ? { decodedOffset: decoded.offset, decodedLen: decoded.len } : {}),
     })
-    const result = await port.prove(circuit, inputs)
+    const next = ahead && i + 1 < plan.chunks.length ? i + 1 : null
+    const proof = port.prove(
+      circuit,
+      inputs,
+      next === null
+        ? undefined
+        : {
+            onSolved: (publicInputs) => {
+              try {
+                const solved = assertRoundTrip(publicInputs)
+                launch(next, {
+                  candChain: solved.candChainOut,
+                  refState: solved.refStateOut,
+                  inflateBit: solved.inflateBitOut,
+                })
+              } catch (error) {
+                launched[next] = { circuit, proof: Promise.reject(error), verified: null }
+                launched[next]!.proof.catch(() => undefined)
+              }
+            },
+          },
+    )
+    const verified = ahead
+      ? proof.then(async (result) => {
+          const started = Date.now()
+          const ok = await port.verify(circuit, result)
+          return { ok, ms: Date.now() - started }
+        })
+      : null
+    // Awaited in chunk order below, which is where a rejection is reported.
+    proof.catch(() => undefined)
+    verified?.catch(() => undefined)
+    launched[i] = { circuit, proof, verified }
+  }
+
+  let chainIn: ChainIn = {
+    candChain: CHAIN_START.candChain,
+    refState: CHAIN_START.refState,
+    inflateBit: CHAIN_START.inflateBit,
+  }
+
+  const leaves: LeafProof[] = []
+  for (const [i, chunk] of plan.chunks.entries()) {
+    if (!launched[i]) launch(i, chainIn)
+    const { circuit, proof, verified } = launched[i]!
+    const result = await proof
     const claim = assertRoundTrip(result.publicInputs)
     assertLeafClaim(claim, chunk)
     const previous = leaves[leaves.length - 1]
@@ -141,13 +205,16 @@ export async function proveLeaves(
       const failure = foldFailure(previous.claim, claim)
       if (failure !== null) throw new SeamRejected(failure, previous.claim, claim)
     }
-    candChain = claim.candChainOut
-    refState = claim.refStateOut
-    inflateBit = claim.inflateBitOut
+    chainIn = {
+      candChain: claim.candChainOut,
+      refState: claim.refStateOut,
+      inflateBit: claim.inflateBitOut,
+    }
 
     const verifyStart = Date.now()
-    if (!(await port.verify(circuit, result))) throw new ProofRejected(circuit)
-    const verifyMs = Date.now() - verifyStart
+    const check = verified ? await verified : { ok: await port.verify(circuit, result), ms: 0 }
+    if (!check.ok) throw new ProofRejected(circuit)
+    const verifyMs = verified ? check.ms : Date.now() - verifyStart
 
     leaves.push({ claim, proofFields: result.proofFields })
     timings.push({

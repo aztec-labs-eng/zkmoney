@@ -27,6 +27,31 @@ export interface RemoteProverOptions {
 /** Rate limiting and a prover that is up but has no circuit are both "come back", not "give up". */
 const retryableStatus = (status: number): boolean => status === 429 || status >= 500
 
+const hostOf = (baseUrl: string): string => new URL(baseUrl).host
+
+/** What a prover that did not answer is called: the host, and the wait where it ran out. */
+function unreachable(baseUrl: string, error: unknown, timeoutMs: number): ProveFailure {
+  const timedOut = error instanceof Error && error.name === "TimeoutError"
+  const wait = timedOut ? ` within ${Math.round(timeoutMs / 1000)}s` : ""
+  return new ProveFailure(`the prover at ${hostOf(baseUrl)} did not answer${wait}`, true)
+}
+
+/**
+ * A refusal in the prover's own words: `answered 503 circuit_unavailable: the invoice circuits are
+ * not on this host`. The reader can act on the status and the reason; a bare status could not be
+ * told from a prover that is simply gone.
+ */
+function refused(baseUrl: string, response: Response, body: unknown): ProveFailure {
+  const said = body as { error?: string; reason?: string } | undefined
+  const reason = said?.reason ? ` ${said.reason}` : ""
+  const detail = said?.error ?? response.statusText
+  return new ProveFailure(
+    `the prover at ${hostOf(baseUrl)} answered ${response.status}${reason}: ${detail}`,
+    retryableStatus(response.status),
+    response.status,
+  )
+}
+
 export function createRemoteProver(options: RemoteProverOptions): ProverTransport {
   const call = options.fetchImpl ?? fetch
   const url = new URL("/prove", options.baseUrl).toString()
@@ -49,18 +74,11 @@ export function createRemoteProver(options: RemoteProverOptions): ProverTranspor
           signal: AbortSignal.timeout(timeoutMs),
         })
       } catch (error) {
-        const timedOut = error instanceof Error && error.name === "TimeoutError"
-        throw new ProveFailure(
-          timedOut ? "the prover timed out" : "the prover is unreachable",
-          true,
-        )
+        throw unreachable(options.baseUrl, error, timeoutMs)
       }
 
       const body: unknown = await response.json().catch(() => undefined)
-      if (!response.ok) {
-        const detail = (body as { error?: string } | undefined)?.error ?? response.statusText
-        throw new ProveFailure(detail, retryableStatus(response.status), response.status)
-      }
+      if (!response.ok) throw refused(options.baseUrl, response, body)
       return readProof(body)
     },
   }
@@ -139,7 +157,8 @@ export async function proveInvoiceRemotely(
     ...(options.authToken ? { authorization: `Bearer ${options.authToken}` } : {}),
   }
 
-  const started = await callJob(call, base, {
+  const host = hostOf(options.baseUrl)
+  const started = await callJob(call, options.baseUrl, base, {
     method: "POST",
     headers: { ...headers, "content-type": "application/json" },
     body: JSON.stringify(request),
@@ -147,38 +166,44 @@ export async function proveInvoiceRemotely(
 
   let job = started
   while (job.status !== "done" && job.status !== "failed") {
-    if (Date.now() > deadline) throw new ProveFailure("the prover took too long", true)
+    if (Date.now() > deadline) {
+      throw new ProveFailure(`the prover at ${host} took too long`, true)
+    }
     onProgress?.({ done: job.done, total: job.total, stage: job.stage ?? STAGES.starting })
     await new Promise((resolve) => setTimeout(resolve, pollMs))
-    job = await callJob(call, `${base}/${encodeURIComponent(job.id)}`, { headers })
+    job = await callJob(call, options.baseUrl, `${base}/${encodeURIComponent(job.id)}`, {
+      headers,
+    })
   }
   if (job.status === "failed" || !job.proof) {
-    throw new ProveFailure(job.error ?? "the prover answered with no proof", false)
+    throw new ProveFailure(
+      `the prover at ${host} stopped: ${job.error ?? "it answered with no proof"}`,
+      false,
+    )
   }
   onProgress?.({ done: job.done, total: job.total, stage: STAGES.closing })
   return job.proof
 }
 
+const CALL_TIMEOUT_MS = 60_000
+
 async function callJob(
   call: typeof fetch,
+  baseUrl: string,
   url: string,
   init: RequestInit,
 ): Promise<RemoteInvoiceJob> {
   let response: Response
   try {
-    response = await call(url, { ...init, signal: AbortSignal.timeout(60_000) })
+    response = await call(url, { ...init, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) })
   } catch (error) {
-    const timedOut = error instanceof Error && error.name === "TimeoutError"
-    throw new ProveFailure(timedOut ? "the prover timed out" : "the prover is unreachable", true)
+    throw unreachable(baseUrl, error, CALL_TIMEOUT_MS)
   }
   const body: unknown = await response.json().catch(() => undefined)
-  if (!response.ok) {
-    const detail = (body as { error?: string } | undefined)?.error ?? response.statusText
-    throw new ProveFailure(detail, retryableStatus(response.status), response.status)
-  }
+  if (!response.ok) throw refused(baseUrl, response, body)
   const job = body as Partial<RemoteInvoiceJob> | undefined
   if (typeof job?.id !== "string" || typeof job.status !== "string") {
-    throw new ProveFailure("the prover answered with no job", false)
+    throw new ProveFailure(`the prover at ${hostOf(baseUrl)} answered with no job`, false)
   }
   return {
     id: job.id,

@@ -11,7 +11,12 @@
  * per circuit would re-download 64 MiB and re-spawn the pool between every proof.
  */
 
-import { Barretenberg, deflattenFields, UltraHonkBackend } from "@aztec/bb.js"
+import {
+  Barretenberg,
+  deflattenFields,
+  UltraHonkBackend,
+  UltraHonkVerifierBackend,
+} from "@aztec/bb.js"
 import { Noir } from "@aztec/noir-noir_js"
 import {
   assertArtifactAgrees,
@@ -21,7 +26,7 @@ import {
   SRS_POINTS,
   VKEY_SIZE,
 } from "./constants"
-import { flattenFields, keyCommitment } from "./field"
+import { flattenFields, flattenReturn, keyCommitment } from "./field"
 import type { CircuitId, InputMap, ProvedCircuit, ProvingPort, VerificationKey } from "./port"
 
 /** A compiled Noir program, as `nargo` writes it. */
@@ -92,8 +97,10 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
     },
   )
 
+  const verifier = new UltraHonkVerifierBackend(api)
   const loaded = new Map<CircuitId, { noir: Noir; backend: UltraHonkBackend; abi: unknown }>()
-  const keys = new Map<CircuitId, VerificationKey>()
+  const keys = new Map<CircuitId, Promise<VerificationKey>>()
+  const keyBytes = new Map<CircuitId, Promise<Uint8Array>>()
 
   async function load(circuit: CircuitId) {
     const existing = loaded.get(circuit)
@@ -113,30 +120,49 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
   assertArtifactAgrees((await load("leaf")).abi)
   assertB64ArtifactAgrees((await load("leafB64")).abi)
 
+  // Computing a key costs as much as a small proof, and bb.js recomputes it inside every
+  // `verifyProof`, so the bytes are made once per circuit and every verification takes them.
+  const bytesOf = (circuit: CircuitId): Promise<Uint8Array> => {
+    let pending = keyBytes.get(circuit)
+    if (!pending) {
+      pending = load(circuit).then(({ backend }) =>
+        backend.getVerificationKey({ verifierTarget: LEAF_TARGET }),
+      )
+      keyBytes.set(circuit, pending)
+    }
+    return pending
+  }
+
   return {
-    async vk(circuit) {
-      const cached = keys.get(circuit)
-      if (cached) return cached
-      const { backend } = await load(circuit)
-      const started = Date.now()
-      const { vkAsFields } = await backend.generateRecursiveProofArtifacts(new Uint8Array(0), 0, {
-        verifierTarget: LEAF_TARGET,
-      })
-      if (vkAsFields.length !== VKEY_SIZE) {
-        throw new Error(`${circuit} vk is ${vkAsFields.length} fields, expected ${VKEY_SIZE}`)
+    vk(circuit) {
+      let pending = keys.get(circuit)
+      if (!pending) {
+        pending = (async () => {
+          const started = Date.now()
+          const fields = deflattenFields(await bytesOf(circuit))
+          if (fields.length !== VKEY_SIZE) {
+            throw new Error(`${circuit} vk is ${fields.length} fields, expected ${VKEY_SIZE}`)
+          }
+          const hash = await keyCommitment(api, fields)
+          log(`vk ${circuit}: ${hash} in ${Date.now() - started}ms`)
+          return { fields, hash }
+        })()
+        keys.set(circuit, pending)
       }
-      const hash = await keyCommitment(api, vkAsFields)
-      log(`vk ${circuit}: ${hash} in ${Date.now() - started}ms`)
-      const key: VerificationKey = { fields: vkAsFields, hash }
-      keys.set(circuit, key)
-      return key
+      return pending
     },
 
-    async prove(circuit, inputs: InputMap): Promise<ProvedCircuit> {
-      const { noir, backend } = await load(circuit)
+    async prove(circuit, inputs: InputMap, hooks): Promise<ProvedCircuit> {
+      const { noir, backend, abi } = await load(circuit)
       const executeStart = Date.now()
-      const { witness } = await noir.execute(inputs as never)
+      const { witness, returnValue } = await noir.execute(inputs as never)
       const executeMs = Date.now() - executeStart
+      hooks?.onSolved?.(
+        flattenReturn(
+          (abi as { return_type?: { abi_type: unknown } }).return_type?.abi_type,
+          returnValue,
+        ),
+      )
 
       const proveStart = Date.now()
       const proof = await backend.generateProof(witness, { verifierTarget: LEAF_TARGET })
@@ -157,9 +183,12 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
     },
 
     async verify(circuit, proof) {
-      const { backend } = await load(circuit)
-      return backend.verifyProof(
-        { proof: flattenFields(proof.proofFields), publicInputs: proof.publicInputs },
+      return verifier.verifyProof(
+        {
+          proof: flattenFields(proof.proofFields),
+          publicInputs: proof.publicInputs,
+          verificationKey: await bytesOf(circuit),
+        },
         { verifierTarget: LEAF_TARGET },
       )
     },
@@ -167,6 +196,7 @@ export async function createBbPort(options: BbPortOptions): Promise<ProvingPort>
     async dispose() {
       loaded.clear()
       keys.clear()
+      keyBytes.clear()
       await api.destroy()
     },
   }

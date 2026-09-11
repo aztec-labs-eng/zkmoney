@@ -11,6 +11,7 @@
  */
 
 import type { AttachmentProof } from "../attachment"
+import type { ProverVia } from "../prover"
 import type { InvoiceProof } from "../pipeline"
 import type { ProbeResult } from "../offscreen/protocol"
 
@@ -59,6 +60,10 @@ export interface ProofJob {
   resultBytes: number
   /** Which prover the run went to. Absent on a job taken before the choice existed. */
   where?: "local" | "remote"
+  /** How that prover was chosen. Absent on a job taken before discovery existed. */
+  via?: ProverVia
+  /** Why a prover the keeper found did not take the job, when the browser proved it instead. */
+  fallbackReason?: string
 }
 
 /** An `InvoiceProof` filed under its message. `attachment` is absent on proofs made before the lanes ran. */

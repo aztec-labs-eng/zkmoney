@@ -44,6 +44,10 @@ function installFakeChrome(): void {
       names.filter((name) => held.has(name)).map((name) => [name, held.get(name)]),
     )
   }
+  // The keeper probes for a prover on wake-up; a unit test has no network to find one on.
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch")
+  }
   globalThis.chrome = {
     storage: {
       local: {

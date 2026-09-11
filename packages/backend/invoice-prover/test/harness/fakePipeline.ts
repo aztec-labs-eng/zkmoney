@@ -41,6 +41,9 @@ export function fakePipeline(
     seen,
     release: () => unblock(),
     missing: () => options.missing ?? [],
+    size: { workers: 1, threads: 1 },
+    warm: async () => undefined,
+    dispose: async () => undefined,
     async prove(body, headers, onProgress) {
       seen.push({ body, headers })
       if (options.progress) onProgress(options.progress)

@@ -66,11 +66,15 @@ function watch<T>(
   }
 }
 
+/** Stages during which a proof count means something. */
+const COUNTED = new Set<string>([STAGES.proving, STAGES.stream, STAGES.pages])
+
 /**
  * What a proof is doing, in one line, with no trailing stop so a caller can add a sentence.
  *
- * The stage is the prover's own word. The chunk count goes beside it only while chunks are being
- * proved, and names the one being worked on rather than the ones behind it.
+ * The stage is the prover's own word. The proof count goes beside it only while proofs are being
+ * made, and names the one being worked on rather than the ones behind it. Where the run went, and
+ * whether the reader chose that or the keeper found it, is said once it is done.
  */
 export function proofLine(job: ProofJob, now = Date.now()): string {
   switch (job.status) {
@@ -78,16 +82,15 @@ export function proofLine(job: ProofJob, now = Date.now()): string {
       return "Queued, waiting for the prover"
     case "running": {
       const at =
-        job.note === STAGES.proving && job.total > 0
+        COUNTED.has(job.note) && job.total > 0
           ? ` ${Math.min(job.done + 1, job.total)} of ${job.total}`
           : ""
-      return `${sentence(job.note)}${at}${since(job.startedAt, now)}`
+      const on = job.where === "remote" ? ", on the proving service" : ""
+      return `${sentence(job.note)}${at}${since(job.startedAt, now)}${on}`
     }
     case "done":
       return job.resultBytes > 0
-        ? `Proved in ${elapsed(job.finishedAt, job.startedAt)}, ${
-            job.where === "remote" ? "by the proving service" : "entirely in this browser"
-          }`
+        ? `Proved in ${elapsed(job.finishedAt, job.startedAt)}, ${where(job)}`
         : "Proved, and the proof was dropped to save space"
     case "failed":
       return `Proving stopped: ${job.error ?? "no reason given"}`
@@ -95,6 +98,18 @@ export function proofLine(job: ProofJob, now = Date.now()): string {
 }
 
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+function where(job: ProofJob): string {
+  if (job.where === "remote") {
+    return job.via === "discovered"
+      ? "by the proving service the extension found"
+      : "by the proving service"
+  }
+  if (job.via === "fallback") {
+    return `in this browser, as ${job.fallbackReason ?? "no proving service answered"}`
+  }
+  return "entirely in this browser"
+}
 
 function since(startedAt: number | null, now: number): string {
   return startedAt === null ? "" : `, ${duration(now - startedAt)}`
