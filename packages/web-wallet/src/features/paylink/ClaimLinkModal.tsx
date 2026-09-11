@@ -47,7 +47,7 @@ export function ClaimLinkModal({
   onClose: () => void
   onClaim: () => void
   onClaimApple: () => void
-  /** Open the withdraw-to-Ethereum prompt instead of claiming into the wallet. */
+  /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
   const config = getConfig()
@@ -111,8 +111,12 @@ export function ClaimLinkModal({
         ) : link.flavor === "email" ? (
           <div className="ww-claim-modal__brand-actions">
             {onClaimToL1 && (
-              <button type="button" className="zkm-btn-reset ww-claim-modal__alt" onClick={onClaimToL1}>
-                Withdraw to Ethereum instead
+              <button
+                type="button"
+                className="zkm-btn-reset ww-claim-modal__alt"
+                onClick={onClaimToL1}
+              >
+                Claim to an external wallet instead
               </button>
             )}
             <button
@@ -145,7 +149,7 @@ export function ClaimLinkModal({
                 className="zkm-btn-reset ww-claim-modal__alt"
                 onClick={onClaimToL1}
               >
-                Withdraw to Ethereum instead
+                Claim to an external wallet instead
               </button>
             )}
           </>
