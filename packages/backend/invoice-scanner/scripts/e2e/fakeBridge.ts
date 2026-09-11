@@ -133,6 +133,15 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
     })
   })
 
+  app.post("/customers/:customerId/external_accounts/:id/reactivate", (req, res) => {
+    const held = accounts.get(String(req.params.id))
+    if (!held) {
+      res.status(404).json({ code: "not_found" })
+      return
+    }
+    res.json({ id: req.params.id, active: true, currency: "eur" })
+  })
+
   app.get("/customers/:customerId/external_accounts", (_req, res) => {
     res.json({
       data: [...accounts].map(([id, held]) => ({
