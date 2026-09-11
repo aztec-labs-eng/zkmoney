@@ -45,7 +45,7 @@ export function localReturnPath(value: unknown): string {
   )
     throw new ConsoleError("invalid_query")
   const parsed = new URL(value, "https://console.invalid")
-  if (parsed.origin !== "https://console.invalid" || parsed.pathname.startsWith("/auth/"))
+  if (parsed.origin !== "https://console.invalid" || parsed.pathname.toLowerCase().startsWith("/auth/"))
     throw new ConsoleError("invalid_query")
   return parsed.pathname + parsed.search + parsed.hash
 }

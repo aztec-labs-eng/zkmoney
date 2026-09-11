@@ -153,7 +153,6 @@ export function createConsoleApp(deps: ServerDependencies) {
         res.locals.session = { subject: identity.sub }
         res.redirect(302, transaction.returnTo)
       } catch (error) {
-        clearCookie(res, SESSION_COOKIE)
         const code =
           error instanceof ConsoleError && ["unauthenticated", "forbidden"].includes(error.code)
             ? error.code
@@ -277,14 +276,18 @@ export function createConsoleApp(deps: ServerDependencies) {
     )
   }
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const type = (error as { type?: unknown })?.type
+    const invalidBody =
+      typeof type === "string" &&
+      (type.startsWith("entity.") ||
+        type === "charset.unsupported" ||
+        type === "encoding.unsupported")
     const failure =
       error instanceof ConsoleError
         ? error
         : new ConsoleError(
-            (error as { type?: string })?.type?.startsWith("entity.")
-              ? "invalid_query"
-              : "internal_error",
-            (error as { type?: string })?.type?.startsWith("entity.") ? 400 : 500,
+            invalidBody ? "invalid_query" : "internal_error",
+            invalidBody ? 400 : 500,
           )
     res.locals.outcome = failure.code
     res.status(failure.status).json({ error: failure.code })
