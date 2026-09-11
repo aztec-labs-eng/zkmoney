@@ -1,0 +1,63 @@
+name: Deploy cloud-console
+on:
+  workflow_dispatch:
+    inputs:
+      build_only:
+        description: "Publish the image without rolling ECS (use for initial provisioning)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: deploy-cloud-console
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci-cloud-console.yml
+    secrets:
+      OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+  deploy:
+    needs: build
+    environment: cloud-console
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-console-release-${{ github.sha }}
+          path: packages
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_CLOUD_CONSOLE }}
+          aws-region: ${{ vars.CLOUD_CONSOLE_REGION }}
+      - name: Publish immutable combined image
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          repository=$(aws ecr describe-repositories --repository-names cloud-console --query 'repositories[0].repositoryUri' --output text)
+          registry=${repository%%/*}
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          image="$repository:$SOURCE_SHA"
+          docker build -f packages/backend/Dockerfile.cloud-console -t "$image" .
+          if ! aws ecr describe-images --repository-name cloud-console --image-ids imageTag="$SOURCE_SHA" >/dev/null 2>&1; then
+            docker push "$image"
+          fi
+          echo "CLOUD_CONSOLE_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Roll the central service
+        if: ${{ !inputs.build_only }}
+        run: |
+          set -euo pipefail
+          service=$(aws ecs describe-services --cluster cloud-console --services cloud-console-api)
+          jq -e '.services[0].desiredCount > 0' <<< "$service" >/dev/null
+          task=$(jq -r '.services[0].taskDefinition' <<< "$service")
+          aws ecs describe-task-definition --task-definition "$task" > /tmp/cloud-console-task.json
+          jq --arg image "$CLOUD_CONSOLE_IMAGE" '.taskDefinition | {family,taskRoleArn,executionRoleArn,networkMode,containerDefinitions,volumes,placementConstraints,requiresCompatibilities,cpu,memory,runtimePlatform} | .containerDefinitions |= map(if .name == "api" then .image = $image else . end)' /tmp/cloud-console-task.json > /tmp/cloud-console-next.json
+          next=$(aws ecs register-task-definition --cli-input-json file:///tmp/cloud-console-next.json --query 'taskDefinition.taskDefinitionArn' --output text)
+          aws ecs update-service --cluster cloud-console --service cloud-console-api --task-definition "$next" >/dev/null
+          aws ecs wait services-stable --cluster cloud-console --services cloud-console-api
+          actual=$(aws ecs describe-services --cluster cloud-console --services cloud-console-api --query 'services[0].taskDefinition' --output text)
+          test "$actual" = "$next"

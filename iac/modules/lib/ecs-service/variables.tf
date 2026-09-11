@@ -145,3 +145,14 @@ variable "track_deployed_image" {
   type        = bool
   default     = false
 }
+
+variable "runtime_kms_key_arns" {
+  description = "KMS keys allowed for SSM secret decryption."
+  type        = list(string)
+  default     = ["*"]
+}
+variable "runtime_ssm_actions" {
+  description = "SSM read operations used by this service's loader."
+  type        = list(string)
+  default     = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:DescribeParameters"]
+}

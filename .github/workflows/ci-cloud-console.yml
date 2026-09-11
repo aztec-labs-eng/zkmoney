@@ -1,0 +1,65 @@
+name: CI — cloud-console
+on:
+  workflow_call:
+    secrets:
+      OXIDE_SUBMODULE_PAT:
+        required: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize pinned Oxide dependencies
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/setup-pnpm
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: "5.2.0"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          foundry: always
+      - uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: "5.2.0"
+      - run: pnpm build-contracts
+      - name: Build aggregate backend
+        run: pnpm --dir packages/backend build
+      - name: API unit and authentication tests
+        run: pnpm --filter @obsidion/cloud-console-api test
+      - name: Read-model Postgres tests
+        run: pnpm --filter @obsidion/cloud-console-api test:pg
+      - name: TLS, rotation and outage tests
+        run: pnpm --filter @obsidion/cloud-console-api test:tls
+      - name: Build standalone API bundle
+        run: pnpm --filter @obsidion/cloud-console-api build:bundle
+      - name: Build frontend and verify bundle boundary
+        if: hashFiles('packages/cloud-console/package.json') != ''
+        run: pnpm --filter @obsidion/cloud-console build
+      - name: Client and environment-state tests
+        if: hashFiles('packages/cloud-console/package.json') != ''
+        run: pnpm --filter @obsidion/front-core test:cloud-console
+      - name: Install browser
+        if: hashFiles('packages/cloud-console/package.json') != ''
+        run: pnpm --filter @obsidion/cloud-console exec playwright install --with-deps chromium
+      - name: Browser isolation and accessibility checks
+        if: hashFiles('packages/cloud-console/package.json') != ''
+        run: pnpm --filter @obsidion/cloud-console test
+      - name: Build combined image
+        if: hashFiles('packages/cloud-console/package.json') != ''
+        run: docker build -f packages/backend/Dockerfile.cloud-console -t cloud-console:${{ github.sha }} .
+      - name: Retain release inputs
+        if: hashFiles('packages/cloud-console/package.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-console-release-${{ github.sha }}
+          path: |
+            packages/backend/cloud-console-api/dist/app.js
+            packages/cloud-console/dist
+          if-no-files-found: error
+          retention-days: 3

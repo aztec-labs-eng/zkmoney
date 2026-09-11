@@ -43,12 +43,7 @@ resource "aws_iam_role" "task" {
 
 data "aws_iam_policy_document" "task" {
   statement {
-    actions = [
-      "ssm:GetParameter",
-      "ssm:GetParameters",
-      "ssm:GetParametersByPath",
-      "ssm:DescribeParameters",
-    ]
+    actions   = var.runtime_ssm_actions
     resources = var.runtime_secret_arns
   }
 
@@ -57,7 +52,7 @@ data "aws_iam_policy_document" "task" {
   # decrypts only so this isn't a blanket KMS grant.
   statement {
     actions   = ["kms:Decrypt"]
-    resources = ["*"]
+    resources = var.runtime_kms_key_arns
     condition {
       test     = "StringLike"
       variable = "kms:ViaService"

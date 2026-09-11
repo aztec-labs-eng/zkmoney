@@ -127,3 +127,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "forward_cookies" {
+  description = "Forward browser cookies to the origin for application sessions."
+  type        = bool
+  default     = false
+}

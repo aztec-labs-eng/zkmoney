@@ -158,3 +158,9 @@ test("a dispatch with nothing open, or a failed lookup, fails every flag open", 
   }
   assert.deepEqual(await listChangedFiles({ github: broken, context: dispatchContext }), [ALL])
 })
+
+test("console changes run its API/UI lane", () => {
+  for (const file of ["packages/cloud-console/src/App.tsx", "packages/backend/cloud-console-api/src/app.ts", "packages/core/src/types/cloudConsole.ts", "packages/front-core/src/cloud-console/client.ts", ".github/workflows/ci-cloud-console.yml"])
+    assert.equal(computeFlags([file]).cloud_console, true, file)
+  assert.equal(computeFlags(["docs/cloud-console.md"]).cloud_console, false)
+})
