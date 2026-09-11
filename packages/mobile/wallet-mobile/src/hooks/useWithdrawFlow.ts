@@ -189,7 +189,7 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
    *   or persist). The L2 burn already submitted; corrupting the row to
    *   CANCELLED would mis-classify a successful withdrawal. Surface alert
    *   + dismiss to home.
-   * - `'no-active-prove'` / `'suspended-no-op'` → defensive no-op.
+   * - `'no-active-prove'` → defensive no-op.
    */
   cancel: () => void
 }

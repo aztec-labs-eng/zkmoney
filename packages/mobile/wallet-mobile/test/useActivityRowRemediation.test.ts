@@ -15,7 +15,6 @@
  *  7.  Already-mined skip.
  *  8.  Cold-launch with persisted race record.
  *  9.  Cross-nonce guard `'another-prove-in-progress'`.
- *  10. Cross-nonce guard `'draft-held'`.
  *
  * Mocks `@obsidion/proving-progress` and `@obsidion/front-core` so the hook
  * runs against synthetic event emitters and stub return values.
@@ -27,8 +26,7 @@ import { EventEmitter } from "events"
 // ─── Module mocks ─────────────────────────────────────────────────────────
 
 const mockProvingEmitter = new EventEmitter()
-let currentOpContext: { state: "active" | "suspended"; kind: string } | undefined =
-  undefined
+let currentOpContext: { kind: string } | undefined = undefined
 
 vi.mock("@obsidion/proving-progress", () => ({
   provingProgress: {
@@ -365,8 +363,8 @@ describe("useActivityRowRemediation", () => {
     expect(result.current.canCancel).toBe(true)
   })
 
-  it("scenario 9: cross-nonce guard 'active' state → disabledReason='another-prove-in-progress' and gate closes", () => {
-    currentOpContext = { state: "active", kind: "send" }
+  it("scenario 9: cross-nonce guard → disabledReason='another-prove-in-progress' and gate closes", () => {
+    currentOpContext = { kind: "send" }
 
     const wallet = makeWallet()
     const service = makeService()
@@ -378,21 +376,6 @@ describe("useActivityRowRemediation", () => {
 
     expect(result.current.canCancel).toBe(false)
     expect(result.current.disabledReason).toBe("another-prove-in-progress")
-  })
-
-  it("scenario 10: cross-nonce guard 'suspended' state → disabledReason='draft-held' and gate closes", () => {
-    currentOpContext = { state: "suspended", kind: "send" }
-
-    const wallet = makeWallet()
-    const service = makeService()
-    const row = makeRow({ canShowCancel: true })
-
-    const { result } = renderHook(() =>
-      useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-    )
-
-    expect(result.current.canCancel).toBe(false)
-    expect(result.current.disabledReason).toBe("draft-held")
   })
 
   // ─── Race-in-prep claim/release contract ──

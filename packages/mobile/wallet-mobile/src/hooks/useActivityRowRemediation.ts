@@ -8,9 +8,8 @@
  *     in flight, (c) no other prove in flight (cross-nonce guard),
  *     and (d) the persisted `PendingTxRecord` not
  *     TTL-evicted.
- *   - `disabledReason`               — when (c) is the reason for `false`,
- *     surface `'another-prove-in-progress' | 'draft-held'` so callers can pick
- *     the appropriate copy.
+ *   - `disabledReason`               — `'another-prove-in-progress'` when
+ *     (c) is the reason for `false`.
  *   - `requestCancel()`              — call wallet.proveCancel, then hand
  *     off to TxLifecycleService.startRace.
  *   - `inFlight`                     — `'cancel' | null`. Reflects both
@@ -59,7 +58,7 @@ import { logger } from "@/utils/logger"
 // stays — its `txHash` is consumed by the post-submit branch to resolve
 // `liveTxHash` during the MINING-pre-patch window.
 
-export type DisabledReason = "another-prove-in-progress" | "draft-held"
+export type DisabledReason = "another-prove-in-progress"
 
 export type RemediationErrorReason =
   | "no-pending-record"
@@ -182,10 +181,9 @@ export function useActivityRowRemediation(
 
   // ─── Cross-nonce guard view ─────────────────────────────────────────────
   //
-  // H3 (cancel-tx review): `proving-progress` now emits a dedicated
-  // `operation-context-change` event whenever the registry's context is
-  // registered, state-changed (active ↔ suspended), or cleared. Subscribe
-  // to that one event — no need to scrape unrelated prove-stage events.
+  // `proving-progress` emits `operation-context-change` when the registry's
+  // context is registered or cleared. Subscribe to that one event — no need
+  // to scrape unrelated prove-stage events.
   const [opContext, setOpContext] = useState<
     ProvingOperationContext | undefined
   >(() => provingProgress.getCurrentOperationContext())
@@ -224,7 +222,7 @@ export function useActivityRowRemediation(
   // ignore the row's OWN context. When the active prove is exactly the
   // op id this row owns, the context is what enables the pre-submit cancel
   // branch — not a "different prove blocking us" condition. Other op ids
-  // still surface as "another-prove-in-progress" / "draft-held".
+  // still surface as "another-prove-in-progress".
   const disabledReason: DisabledReason | null = useMemo(() => {
     if (!opContext) return null
     if (
@@ -233,9 +231,7 @@ export function useActivityRowRemediation(
     ) {
       return null
     }
-    if (opContext.state === "active") return "another-prove-in-progress"
-    if (opContext.state === "suspended") return "draft-held"
-    return null
+    return "another-prove-in-progress"
   }, [opContext, row.synthRow?.operationId])
 
   // ─── Gate flags ────────────────────────────────────────────────────────

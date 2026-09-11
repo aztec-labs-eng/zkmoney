@@ -278,11 +278,9 @@ Separate from the on-chain race, the send/paylink/withdraw screens also
 expose an **off-chain cancel** during the ~20-30s of local
 simulation/witness-gen/proving. That cancel:
 
-- Suspends the local prove rather than aborting it (cooperative
-  AbortSignal at phase boundaries; no mid-JSI interruption).
-- Parks the resulting `ProvenTx` in a single in-memory slot for ~60s, so a
-  follow-up `sendTx` with identical encoded `(executionPayload, feeOptions, txNonce)`
-  can reuse the parked promise and skip re-proving.
+- Aborts the local prove (cooperative AbortSignal at phase boundaries; no
+  mid-JSI interruption). Native proving drains in the background and its
+  result is discarded, so a retry proves from scratch.
 - Does not write to `PendingTxStore` — activity rows do not appear until
   actual `node.sendTx` succeeds.
 

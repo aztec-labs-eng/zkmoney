@@ -1050,9 +1050,8 @@ export class TxLifecycleService {
       // load → mutate → save cycle — last writer wins, can lose either
       // detailedStatus or txHash.
       //
-      // For all other stages (or Mining without txHash, e.g. parked
-      // resume that didn't pass the hash), fall through to the queue-
-      // update bridge below which patches detailedStatus alone via
+      // For all other stages (or Mining without txHash), fall through to the
+      // queue-update bridge below which patches detailedStatus alone via
       // `patchDetailedStatusForQueue`.
       if (e.stage === ProvingStage.Mining && e.txHash !== undefined) {
         void TransactionStorage.get()

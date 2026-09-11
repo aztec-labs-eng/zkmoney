@@ -167,7 +167,7 @@ describe.skipIf(skipUnlessTestnet())(
         // Same payload + same nonce — produces the same
         // tx_nullifier(tx_nonce). Fee bump irrelevant: the rejection
         // is shape-driven by the on-chain nullifier presence.
-        const { txRequest } = await wallet.buildSendRequest(
+        const txRequest = await wallet.buildSendRequest(
           emptyPayload,
           setup.fromAddress,
           feeOptions,

@@ -335,7 +335,7 @@ export function ClaimPaylinkNative({
 
   // shared cancel state machine + double-tap latch.
   // The hook owns synchronous-before-async ordering, the writeback-failure
-  // auto-reset of the latch, and the 4-branch state machine. Wrapper-layer
+  // auto-reset of the latch, and the 3-branch state machine. Wrapper-layer
   // concerns (ids-presence ordering in `handleBack`, the
   // `inFlightAttemptRef` Symbol guard for the pre-mint / OAuth windows,
   // the `cancelRequestedRef` predicate threaded into the hook's

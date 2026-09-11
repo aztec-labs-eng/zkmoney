@@ -179,9 +179,8 @@ export function priceDeclaredEffectDeltas(deltas: DeclaredEffectDeltas | undefin
  * during `proveTx` with "Circuit execution failed: The gas used exceeds the
  * gas limits" and never reaches this check. This guard exists for any path
  * where a proven tx materializes over-limit anyway (kernel semantics drift
- * across versions, parked proves checked against a different limits source)
- * — it is nearly free and turns a node-side rejection into a typed local
- * error.
+ * across versions) — it is nearly free and turns a node-side rejection into
+ * a typed local error.
  *
  * For staged sends, over-limit means the finalizer's
  * {@link DeclaredEffectDeltas} under-declared what the finalized payload

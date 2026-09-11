@@ -552,16 +552,6 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    * - "cancel-failed" → "Retry cancel" CTA (fires `onRetryCancel`)
    */
   failureKind?: "generic" | "submitted-tracking-failed" | "cancel-failed"
-  /**
-   * parked-prove Send button state. When set, overrides the standard
-   * Send / Try again CTA. Mirrors `usePaymentFlow.parkedSendButtonState`.
-   */
-  parkedSendButtonState?: {
-    label: string
-    disabled: boolean
-    spinner: boolean
-    failedReason?: string
-  }
   onBack?: () => void
   /** User submitted the amount-entry CTA. Carries the entered amount as a string. */
   onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void

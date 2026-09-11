@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
-  type ParkedProveStatusEvent,
   type ProvingOperationContext,
   ProvingStage,
   provingProgress,
@@ -90,7 +89,6 @@ const newCtx = (
   abortController: new AbortController(),
   operationId: "send_test",
   kind: "send",
-  state: "active",
   ...overrides,
 })
 
@@ -111,21 +109,6 @@ describe("provingProgress operation-context registry", () => {
       provingProgress.registerOperationContext(newCtx({ operationId: "second" })),
     ).toThrow("LocalProvingInFlight")
     expect(provingProgress.getCurrentOperationContext()).toBe(original)
-  })
-
-  it("setOperationContextState mutates the registered context", () => {
-    const ctx = newCtx()
-    provingProgress.registerOperationContext(ctx)
-    expect(ctx.state).toBe("active")
-    provingProgress.setOperationContextState("suspended")
-    expect(ctx.state).toBe("suspended")
-    provingProgress.setOperationContextState("active")
-    expect(ctx.state).toBe("active")
-  })
-
-  it("setOperationContextState is a no-op when no context registered", () => {
-    expect(() => provingProgress.setOperationContextState("suspended")).not.toThrow()
-    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
   })
 })
 
@@ -301,18 +284,6 @@ describe("provingProgress terminal-state event", () => {
   })
 })
 
-describe("provingProgress parked-prove status", () => {
-  it("emitParkedProveStatus fires with the supplied status", () => {
-    const events: ParkedProveStatusEvent[] = []
-    provingProgress.on("parked-prove-status", (e: ParkedProveStatusEvent) => events.push(e))
-    provingProgress.emitParkedProveStatus("pending")
-    provingProgress.emitParkedProveStatus("ready")
-    provingProgress.emitParkedProveStatus("failed")
-    provingProgress.emitParkedProveStatus("none")
-    expect(events.map((e) => e.status)).toEqual(["pending", "ready", "failed", "none"])
-  })
-})
-
 describe("provingProgress hot-reload-safe singleton", () => {
   it("re-importing the module via globalThis returns the same instance", async () => {
     // Verify the singleton lives on globalThis.__obsidionProvingProgress.
@@ -343,7 +314,6 @@ describe("provingProgress getCurrentStageSnapshot", () => {
       abortController: new AbortController(),
       operationId: "snap_op_clear",
       kind: "send",
-      state: "active",
       submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)
@@ -365,7 +335,6 @@ describe("provingProgress getCurrentStageSnapshot", () => {
       abortController: new AbortController(),
       operationId: "snap_op_reuse",
       kind: "send",
-      state: "active",
       submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)
