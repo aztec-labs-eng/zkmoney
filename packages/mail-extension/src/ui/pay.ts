@@ -213,6 +213,12 @@ function watchProof(id: string, verdict: MessageVerdict): void {
       status.textContent = "The proof was dropped to save space. Pay again to prove it again."
       return
     }
+    // Made before the attachment lanes ran: the queue proves it again, and this page waits.
+    if (proof.attachment === undefined && verdict.amount?.source === "pdf") {
+      status.textContent = "Proving the PDF"
+      await request({ type: "PROVE_START", id })
+      return
+    }
     status.textContent = `Invoice ${lower(proofLine(job))}.`
     const summary = summarise(proof, verdict.bodyHash)
     show(rows, summary, verdict)
@@ -347,7 +353,8 @@ function show(list: HTMLElement, proof: InvoiceProof, verdict: MessageVerdict): 
         : "No figure with a currency mark in the signed bytes.",
     )
   } else {
-    add(list, "Figures found", String(proof.candidates))
+    const found = proof.candidates > 0 ? proof.candidates : closedPages(proof)?.figures ?? 0
+    add(list, "Figures found", String(found))
     add(list, "Largest", largest)
     // The sweep needs a currency mark, so the largest of what it found says nothing about a
     // total printed bare.
