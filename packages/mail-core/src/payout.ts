@@ -345,6 +345,7 @@ export function payoutInBody(body: string): PayoutHints | null {
     ),
     text(2),
   )
+  const bankLine = bankName ?? bankAbove(body)
   const bic = only(
     body,
     atLabel(
@@ -390,10 +391,32 @@ export function payoutInBody(body: string): PayoutHints | null {
     ...(iban ? { iban } : {}),
     ...(ukAccount ? { ukAccount } : {}),
     ...(accountName ? { accountName } : {}),
-    ...(bankName ? { bankName } : {}),
+    ...(bankLine ? { bankName: bankLine } : {}),
     ...(bic ? { bic } : {}),
     ...(Object.keys(address).length ? { address } : {}),
   }
+}
+
+/** A word a bank's own name carries, in the languages the corpus prints. */
+const BANK_WORD =
+  /\b(?:bank|banque|banco|banca|sparkasse|volksbank|raiffeisen|kreditinstitut|building society|credit union|postbank)\b/i
+
+/**
+ * The bank named on its own line above the account, with no label: `Landesbank Berlin - Berliner
+ * Sparkasse` over `IBAN: …`. The line has to carry a bank's word, and a line that is itself a label
+ * or the holder's company is not it.
+ */
+function bankAbove(body: string): string | null {
+  const lines = body.split(/\r?\n/)
+  const at = lines.findIndex((line) => /^[ \t>]*(?:iban|bic|swift)\b/i.test(line))
+  if (at < 0) return null
+  for (let i = at - 1; i >= Math.max(0, at - 2); i--) {
+    const line = lines[i]!.replace(/\s+/g, " ").trim()
+    if (!line) continue
+    if (/:/.test(line) || !BANK_WORD.test(line) || line.length > 60) return null
+    return line
+  }
+  return null
 }
 
 /**
