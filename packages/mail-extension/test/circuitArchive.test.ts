@@ -19,7 +19,8 @@ import { CIRCUIT_BOUNDS } from "../src/prove/inflate/witness"
 import { PAGE_LEAF_FIELDS } from "../src/prove/page/constants"
 import { CLAIM_FIELDS } from "../src/prove/tree/constants"
 
-const ROOT = fileURLToPath(new URL("../../contracts/circuits/", import.meta.url))
+const CONTRACTS_ROOT = fileURLToPath(new URL("../../contracts/", import.meta.url))
+const ROOT = `${CONTRACTS_ROOT}circuits/`
 const circuits = Object.keys(CIRCUITS) as Circuit[]
 
 /** The leaves alone. The payout circuit answers a different question and has its own shape. */
@@ -32,6 +33,10 @@ const archived = (c: Circuit) =>
 
 /** Nargo embeds the compiler machine's absolute paths; inspect this checkout's sources. */
 function localSourcePath(archivedPath: string): string | null {
+  const projectMarker = "/packages/contracts/"
+  const projectIndex = archivedPath.indexOf(projectMarker)
+  if (projectIndex >= 0)
+    return CONTRACTS_ROOT + archivedPath.slice(projectIndex + projectMarker.length)
   const marker = "/circuits/"
   const index = archivedPath.indexOf(marker)
   return index < 0 ? null : ROOT + archivedPath.slice(index + marker.length)
@@ -85,6 +90,9 @@ describe("the committed circuits", () => {
     expect(
       localSourcePath("/another/worktree/packages/contracts/circuits/invoiceTree/leaf/src/main.nr"),
     ).toBe(`${ROOT}invoiceTree/leaf/src/main.nr`)
+    expect(
+      localSourcePath("/another/worktree/packages/contracts/contracts/libs/zkemail/src/dkim.nr"),
+    ).toBe(`${CONTRACTS_ROOT}contracts/libs/zkemail/src/dkim.nr`)
     expect(localSourcePath("/another/toolchain/noir/stdlib/lib.nr")).toBeNull()
   })
   it("are all there", () => {
@@ -209,12 +217,12 @@ describe("the committed circuits", () => {
       })
       expect(
         local.length,
-        `${c}: no circuit sources in file_map, so nothing was checked`,
+        `${c}: no project sources in file_map, so nothing was checked`,
       ).toBeGreaterThan(0)
 
       const stale = local
         .filter((f) => !existsSync(f.path) || readFileSync(f.path, "utf8") !== f.source)
-        .map((f) => f.path.slice(f.path.indexOf("/circuits/")))
+        .map((f) => f.path.slice(CONTRACTS_ROOT.length))
       expect(stale, `${c} was packed from older sources — run pnpm build:circuits`).toEqual([])
     }
   })
