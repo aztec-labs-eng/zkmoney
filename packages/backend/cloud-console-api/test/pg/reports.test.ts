@@ -154,6 +154,41 @@ describe("real read-only Postgres", () => {
       submissions: "2",
     })
   })
+  it("treats percent and underscore search characters literally", async () => {
+    const inserted = await admin.query(
+      "INSERT INTO error_reports (title, message, report_environment, created_at) VALUES ('staging 猫 ab', 'x', 'staging', $1), ('staging 猫 %x', 'x', 'staging', $1) RETURNING id::text",
+      [time + ".123456Z"],
+    )
+    try {
+      for (const [search, expected] of [
+        ["猫 %", 6],
+        ["猫 %_", 5],
+      ] as const) {
+        const page = await source.list({ search })
+        expect(page.items).toHaveLength(expected)
+        expect(page.items.every((item) => item.title.includes(search))).toBe(true)
+        expect((await source.summarize({ search, asOf: page.asOf })).submissions).toBe(
+          String(expected),
+        )
+      }
+    } finally {
+      await admin.query("DELETE FROM error_reports WHERE id = ANY($1::bigint[])", [
+        inserted.rows.map((row) => row.id),
+      ])
+    }
+  })
+  it("includes the exact from boundary and excludes the exact to boundary", async () => {
+    for (const [range, expected] of [
+      [{ from: daysFromTime(-10), to: daysFromTime(-9) }, ["100", "99", "10", "9"]],
+      [{ from: daysFromTime(-11), to: daysFromTime(-10) }, []],
+    ] as const) {
+      const page = await source.list(range)
+      expect(page.items.map((item) => item.id)).toEqual(expected)
+      expect((await source.summarize({ ...range, asOf: page.asOf })).submissions).toBe(
+        String(expected.length),
+      )
+    }
+  })
   it("applies retention and provenance to direct details and excludes future commits at the cutoff", async () => {
     const excluded = await admin.query(
       "SELECT id::text FROM error_reports WHERE title IN ('expired','unclassified','wrong')",

@@ -25,6 +25,8 @@ describe("bounded queries", () => {
     { reportId: "9223372036854775808" },
     { from: "2026-01-01T00:00:00Z" },
     { from: "2026-02-30T00:00:00Z" },
+    { from: "0000-01-01T00:00:00Z", to: "0000-01-02T00:00:00Z" },
+    { asOf: "2026-09-11T12:00:00.123457Z" },
     { platform: ["web"] },
     { sort: "title" },
     { search: "abc\u0000" },

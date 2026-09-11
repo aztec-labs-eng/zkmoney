@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
 
 export const container = "cloud-console-test-db"
@@ -33,29 +33,45 @@ export function provisionerSql(input: {
 
 /** Runs SQL through the container's psql as `user`; the image trusts socket logins. */
 export function psql(user: string, database: string, input: Buffer | string): string {
-  return execFileSync(
-    "docker",
-    [
-      "exec",
-      "-i",
-      container,
-      "psql",
-      "--no-psqlrc",
-      "-U",
-      user,
-      "-d",
-      database,
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    { input, stdio: ["pipe", "pipe", "pipe"] },
-  ).toString()
+  return execFileSync("docker", psqlArgs(user, database), {
+    input,
+    stdio: ["pipe", "pipe", "pipe"],
+  }).toString()
 }
 
-export function migrationsSql(): string {
+const psqlArgs = (user: string, database: string) => [
+  "exec",
+  "-i",
+  container,
+  "psql",
+  "--no-psqlrc",
+  "-U",
+  user,
+  "-d",
+  database,
+  "-v",
+  "ON_ERROR_STOP=1",
+]
+
+export function psqlAsync(user: string, database: string, input: Buffer | string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      "docker",
+      psqlArgs(user, database),
+      { timeout: 15000 },
+      (error, stdout, stderr) => {
+        if (error) reject(new Error(stderr, { cause: error }))
+        else resolve(stdout)
+      },
+    )
+    child.stdin!.end(input)
+  })
+}
+
+export function migrationsSql(through?: string): string {
   const dir = new URL("../../../zkmoney-api/src/db/migrations/", import.meta.url)
   return readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
+    .filter((f) => f.endsWith(".sql") && (through === undefined || f <= through))
     .sort()
     .map((f) => readFileSync(new URL(f, dir), "utf8"))
     .join("\n")

@@ -74,10 +74,16 @@ Passwords are only generated on first creation. Re-running does not rotate.
 Edit the `SERVICES` array at the top of the script. Append `"<dashed-slug>:<postgres_underscored>"`.
 Re-run.
 
+For cloud-console read-only access to the existing report databases, use [cloud-console-reader.sh](#cloud-console-readersh) after the ingest migrations.
+
 ### Drift
 
 Not tracked. The script is the source of truth. If someone manually drops a role, you find out when
 the service can't connect. Mitigation: read the script before reasoning about who has access.
+
+## cloud-console-reader.sh
+
+Provisions a separate read-only error-report login for each verified database environment. Run it after the zkmoney-api ingest migrations. See the [cloud-console-api provisioning instructions](../../packages/backend/cloud-console-api/README.md) for the required administrator permissions, environment and credential variables, TLS certificate, and classification rules.
 
 ## kms-eoa-address.mjs
 

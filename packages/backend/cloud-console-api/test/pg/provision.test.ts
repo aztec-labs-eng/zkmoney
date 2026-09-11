@@ -1,6 +1,6 @@
 import pg from "pg"
 import { describe, expect, it } from "vitest"
-import { adminUrl, migrationsSql, provisionerSql, psql } from "./provisioner.js"
+import { adminUrl, migrationsSql, provisionerSql, psql, psqlAsync } from "./provisioner.js"
 
 const superuserOnly = [
   "log_statement",
@@ -31,6 +31,94 @@ async function delegates(url: string, recipient: string, check: pg.Pool) {
 }
 
 describe("reader provisioner", () => {
+  it("refuses a different classification with a new reader and preserves the existing reader", async () => {
+    psql("postgres", "postgres", "CREATE DATABASE classification")
+    psql("postgres", "classification", migrationsSql())
+    psql(
+      "postgres",
+      "classification",
+      "INSERT INTO error_reports (title, message, report_environment) VALUES ('staging row', 'x', 'staging'), ('production row', 'x', 'production')",
+    )
+    const existing = {
+      database: "classification",
+      environment: "staging",
+      role: "cloud-console-error-report-reader-classification-a",
+      password: "classification-reader",
+    }
+    psql("postgres", "classification", provisionerSql(existing))
+    const reader = new pg.Client({
+      connectionString: `postgres://${existing.role}:${existing.password}@localhost:5438/classification`,
+    })
+    await reader.connect()
+    try {
+      const rows = [{ title: "staging row", report_environment: "staging" }]
+      expect((await reader.query(`SELECT title, report_environment FROM ${view}`)).rows).toEqual(
+        rows,
+      )
+      expect(() =>
+        psql(
+          "postgres",
+          "classification",
+          provisionerSql({
+            ...existing,
+            environment: "production",
+            role: "cloud-console-error-report-reader-classification-b",
+          }),
+        ),
+      ).toThrow(/Database is already classified as staging/)
+      expect(psql("postgres", "classification", "COPY cloud_console_policy TO STDOUT")).toBe(
+        "t\tstaging\n",
+      )
+      expect((await reader.query(`SELECT title, report_environment FROM ${view}`)).rows).toEqual(
+        rows,
+      )
+      expect(
+        psql(
+          "postgres",
+          "classification",
+          "COPY (SELECT rolname FROM pg_roles WHERE rolname = 'cloud-console-error-report-reader-classification-b') TO STDOUT",
+        ),
+      ).toBe("")
+    } finally {
+      await reader.end()
+    }
+  })
+
+  it("serializes conflicting first-time classifications", async () => {
+    psql("postgres", "postgres", "CREATE DATABASE concurrent_classification")
+    psql("postgres", "concurrent_classification", migrationsSql())
+    const results = await Promise.allSettled(
+      ["staging", "production"].map((environment) =>
+        psqlAsync(
+          "postgres",
+          "concurrent_classification",
+          provisionerSql({
+            database: "concurrent_classification",
+            environment,
+            role: `cloud-console-error-report-reader-race-${environment}`,
+            password: "race-reader",
+          }),
+        ),
+      ),
+    )
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
+    const rejected = results.find((result) => result.status === "rejected")
+    expect(rejected?.status === "rejected" && rejected.reason.message).toMatch(
+      /Database is already classified/,
+    )
+    const winner = results[0].status === "fulfilled" ? "staging" : "production"
+    expect(
+      psql("postgres", "concurrent_classification", "COPY cloud_console_policy TO STDOUT"),
+    ).toBe(`t\t${winner}\n`)
+    expect(
+      psql(
+        "postgres",
+        "concurrent_classification",
+        "COPY (SELECT rolname FROM pg_roles WHERE rolname LIKE 'cloud-console-error-report-reader-race-%') TO STDOUT",
+      ),
+    ).toBe(`cloud-console-error-report-reader-race-${winner}\n`)
+  })
+
   it("replays the actual reader SQL and refuses role reuse for another database", () => {
     const reader = {
       database: "staging",
@@ -76,7 +164,7 @@ describe("reader provisioner", () => {
     }
   })
 
-  it("provisions through a NOSUPERUSER CREATEROLE administrator that owns the database", async () => {
+  it("upgrades existing reports and provisions through a NOSUPERUSER CREATEROLE database owner", async () => {
     const root = new pg.Pool({ connectionString: adminUrl + "postgres" })
     try {
       await root.query(
@@ -84,12 +172,23 @@ describe("reader provisioner", () => {
       )
       psql("scoped_admin", "postgres", "CREATE DATABASE scoped")
       psql("postgres", "scoped", "GRANT ALL ON SCHEMA public TO scoped_ingest")
-      psql("scoped_ingest", "scoped", migrationsSql())
+      psql("scoped_ingest", "scoped", migrationsSql("008_error_report_delivery.sql"))
       psql(
         "scoped_ingest",
         "scoped",
         "INSERT INTO error_reports (title, message, report_environment) VALUES ('scoped', 'x', 'staging')",
       )
+      const reports = "COPY (SELECT row_to_json(r) FROM error_reports r ORDER BY id) TO STDOUT"
+      const beforeUpgrade = psql("scoped_ingest", "scoped", reports)
+      expect(
+        psql(
+          "scoped_ingest",
+          "scoped",
+          "COPY (SELECT to_regclass('cloud_console_error_reports') IS NULL) TO STDOUT",
+        ),
+      ).toBe("t\n")
+      psql("scoped_ingest", "scoped", migrationsSql())
+      expect(psql("scoped_ingest", "scoped", reports)).toBe(beforeUpgrade)
       const sql = provisionerSql({
         database: "scoped",
         environment: "staging",

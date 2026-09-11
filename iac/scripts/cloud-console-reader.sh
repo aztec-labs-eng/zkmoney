@@ -33,6 +33,8 @@ scope = 'cloud-console:' + os.environ['PGHOST'] + ':' + os.environ['PGDATABASE']
 settings = {'default_transaction_read_only': 'on', 'statement_timeout': '3s', 'log_statement': 'none', 'log_min_duration_statement': '-1', 'log_min_error_statement': 'panic', 'log_parameter_max_length': '0', 'log_parameter_max_length_on_error': '0', 'log_min_duration_sample': '-1', 'log_statement_sample_rate': '0'}
 print("SET standard_conforming_strings = on;")
 print("BEGIN;")
+print("LOCK TABLE cloud_console_policy IN EXCLUSIVE MODE;")
+print("DO $$ DECLARE classified text; BEGIN SELECT report_environment INTO classified FROM cloud_console_policy WHERE singleton; IF classified IS NOT NULL AND classified <> " + literal(os.environ['VERIFIED_REPORT_ENVIRONMENT']) + " THEN RAISE EXCEPTION 'Database is already classified as %; reclassification is a deliberate manual step', classified; END IF; END $$;")
 print("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=" + literal(role) + " AND shobj_description(oid, 'pg_authid') IS DISTINCT FROM " + literal(scope) + ") THEN RAISE EXCEPTION 'Reader role is not reserved for this database'; END IF; END $$;")
 print("DO $$ DECLARE missing text; BEGIN SELECT string_agg(name, ', ') INTO missing FROM pg_settings WHERE name IN (" + ", ".join(literal(k) for k in settings) + ") AND context = 'superuser' AND NOT has_parameter_privilege(current_user, name, 'SET'); IF missing IS NOT NULL THEN RAISE EXCEPTION 'Administrator cannot set reader logging defaults: %', missing; END IF; END $$;")
 print("SELECT 'CREATE ROLE " + ident + " LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=" + literal(role) + ")\\gexec")
@@ -50,7 +52,7 @@ print('GRANT USAGE ON SCHEMA public TO ' + ident + ';')
 print('GRANT SELECT ON cloud_console_error_reports TO ' + ident + ';')
 for key, value in settings.items():
     print('ALTER ROLE ' + ident + ' SET ' + key + ' = ' + literal(value) + ';')
-print('INSERT INTO cloud_console_policy (singleton, report_environment) VALUES (true, ' + literal(os.environ['VERIFIED_REPORT_ENVIRONMENT']) + ') ON CONFLICT (singleton) DO UPDATE SET report_environment = EXCLUDED.report_environment;')
+print('INSERT INTO cloud_console_policy (singleton, report_environment) VALUES (true, ' + literal(os.environ['VERIFIED_REPORT_ENVIRONMENT']) + ') ON CONFLICT (singleton) DO NOTHING;')
 print("DO $$ DECLARE reader text := " + literal(role) + "; extra text; BEGIN"
       " IF NOT has_database_privilege(reader, current_database(), 'CONNECT') OR has_database_privilege(reader, current_database(), 'TEMP') OR has_database_privilege(reader, current_database(), 'CREATE')"
       " OR NOT has_schema_privilege(reader, 'public', 'USAGE') OR has_schema_privilege(reader, 'public', 'CREATE')"

@@ -20,7 +20,10 @@ export const timestampSql = (column: string) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
 
 export function timestamp(value: unknown): string {
-  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(value)) {
+  if (
+    typeof value !== "string" ||
+    !/^(?!0000)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(value)
+  ) {
     throw new ConsoleError("invalid_query")
   }
   const parsed = new Date(value)
@@ -104,8 +107,8 @@ export function buildQuery(
     throw new ConsoleError("invalid_query")
   const cursor = raw.cursor === undefined ? undefined : codec.decode(raw.cursor)
   const asOf = timestamp(raw.asOf ?? cursor?.asOf ?? now)
-  if (asOf > timestamp(now) || (cursor && cursor.asOf !== asOf))
-    throw new ConsoleError("invalid_cursor")
+  if (asOf > timestamp(now)) throw new ConsoleError("invalid_query")
+  if (cursor && cursor.asOf !== asOf) throw new ConsoleError("invalid_cursor")
   const from = timestamp(
     raw.from ?? new Date(new Date(asOf).getTime() - limits.defaultDays * DAY).toISOString(),
   )
