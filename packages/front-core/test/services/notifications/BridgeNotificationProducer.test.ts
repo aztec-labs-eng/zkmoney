@@ -123,6 +123,17 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it("rounds a full-precision sweep amount to cents in the description", async () => {
+    producer.start()
+
+    feed.emit([sipaDeposit({ amount: "99.732114451234567891", tokenSymbol: "USDC" })])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([
+      expect.objectContaining({ description: "99.73 USDC arrived" }),
+    ])
+  })
+
   it("creates a recovered notification with its own title", async () => {
     producer.start()
 
