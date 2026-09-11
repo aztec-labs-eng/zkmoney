@@ -43,6 +43,7 @@ describe("refusalFor", () => {
       new errors.UnsupportedProviderError("manager").name,
       new errors.SecurityKeyNoPrfError().name,
       new errors.SecurityKeyRequiredError().name,
+      new errors.RelatedOriginPasskeyError("auth.zk.money").name,
     ]
     expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(names.sort())
   })
