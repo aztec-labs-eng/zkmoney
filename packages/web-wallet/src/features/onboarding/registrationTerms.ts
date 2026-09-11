@@ -281,21 +281,15 @@ export function useRegistrationAmounts(
   return amounts
 }
 
-/** What sits between a swept gross and the L2 credit besides the registration fee. */
+/** Sweep costs besides the registration fee. */
 export interface SweepDeductions {
-  /** The registration SIPA's deposit fee; carved out of the registration fee, so it only bites
-   *  beyond a smaller (or waived) fee. */
+  /** Registration SIPA deposit fee. Only applies when larger than the registration fee. */
   skim: bigint
-  /** `OxidePortal.FPC_FUNDING_CUT`, taken off every deposit the portal credits. */
+  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
   fpcCut: bigint
 }
 
-/**
- * What the sweep credits once the deposit covers the quoted total: gross minus the larger of the
- * registration fee and the skim, minus the portal's cut. Undefined while the deductions are unread,
- * so the feed shows a placeholder rather than a number that shrinks as reads land. A deposit short of
- * the floor shows as-is; its credit is unknowable until it covers the total.
- */
+/** Projected L2 credit. Undefined until deductions are known so the row never shrinks as reads land. */
 export function registrationDepositCredit(input: {
   gross: bigint
   quotedTotal: bigint
@@ -310,10 +304,7 @@ export function registrationDepositCredit(input: {
   return gross > total ? gross - total : gross
 }
 
-/**
- * The deployment's sweep deductions, read off the RegistrationSIPA implementation this generation
- * blesses and the portal; undefined until both reads land.
- */
+/** Registration SIPA deposit fee and portal FPC cut for this deployment. */
 export function useSweepDeductions(
   config: WebWalletConfig,
   token: string | undefined,

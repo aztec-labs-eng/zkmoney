@@ -96,7 +96,7 @@ export function RegistrationDepositDetailModal({
   feeLabel: string
   /** The bridge's sweep skim, once the deposit covers the total. */
   skimLabel?: string
-  /** The portal's cut that funds sponsored gas, once the deposit covers the total. */
+  /** Portal cut that funds sponsored gas. */
   cutLabel?: string
   /** Set while the address still needs funds: renders the pay QR + address inline. */
   pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }

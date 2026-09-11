@@ -382,7 +382,7 @@ interface SyncRunContext {
   head: bigint
   now: number
   feeFor: (implementation: EthAddress) => Promise<bigint>
-  /** `OxidePortal.FPC_FUNDING_CUT`, taken off every deposit the portal credits; one read per run. */
+  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
   fpcCut: () => Promise<bigint>
   registrationImplementation: () => Promise<EthAddress>
   /** salt -> recorded address of locally-initiated SIPAs; overrides the deposit-intent derivation. */
@@ -642,7 +642,6 @@ async function syncOneNote(
   })
 }
 
-/** The registration SIPA carves its deposit fee out of the registration fee, so the sweep takes the larger. */
 function bigMax(a: bigint, b: bigint): bigint {
   return a > b ? a : b
 }

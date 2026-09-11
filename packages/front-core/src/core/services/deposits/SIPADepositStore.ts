@@ -68,11 +68,9 @@ export interface SIPADepositRecord {
   claimedInboxIndexes?: string[]
   /** Net amount forwarded to the portal (gross − fee), raw token units. */
   netAmount?: string
-  /** Everything between the gross and what L2 credits, raw token units: the SIPA's deposit fee (or the
-   *  `registrationFee` it is carved out of, when larger) plus the portal's FPC funding cut. Stamped
-   *  alongside the gross `amount`. */
+  /** Deductions between the gross and L2 credit, raw token units. */
   fee?: string
-  /** The registration fee a registration sweep pays the beneficiary, raw token units. Seeded locally. */
+  /** Registration fee paid to the beneficiary, raw token units. */
   registrationFee?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash

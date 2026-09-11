@@ -115,7 +115,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       ? { token: record.depositToken as never, address: record.sipaAddress as never }
       : null,
   )
-  // The sweep empties the address, so the gross seen here is stamped for the row to keep.
+  // Stamp the live gross; the sweep empties the address.
   useEffect(() => {
     if (record && live > 0n) recordRegistrationDeposit(record.account, record.tag, live)
   }, [record, live])
@@ -135,13 +135,10 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     record.sweptAt !== undefined
   if (!seen) return null
   const decimals = tokenDecimalsForNetwork(config.network)
-  // The sweep pays exactly the fee the address committed to (the signed terms', which may be
-  // reduced); the schedule only prices a record from before the intent committed.
+  // Committed fee on the record wins; the schedule is only for pre-intent records.
   const quoted = signedRegistrationAmounts(terms) ?? amounts
   const feeOwed = terms?.feeWaived ? 0n : record.fee !== undefined ? BigInt(record.fee) : quoted.fee
   const quotedTotal = quoted.minimum + feeOwed
-  // The row is money coming in, so it carries what the sweep will credit, in the figure the rail's
-  // own row shows once it takes over.
   const covered = quotedTotal > 0n && gross >= quotedTotal
   const credit = registrationDepositCredit({ gross, quotedTotal, feeOwed, deductions })
   const amountLabel =
