@@ -576,7 +576,13 @@ function showServicePayment(
     add(list, "Fund", `${paid.deposit.amount} ${paid.deposit.currency} on ${paid.deposit.chain}`)
     add(list, "Deposit address", paid.deposit.toAddress)
     add(list, "Pays", `${paid.deposit.payout.accountName}, ${paid.deposit.payout.account}`)
-    add(list, "Holder check", paid.deposit.payout.matchLevel)
+    add(
+      list,
+      "Holder check",
+      paid.deposit.payout.matchLevel === "unverified"
+        ? "not offered by the provider on this rail"
+        : paid.deposit.payout.matchLevel,
+    )
   }
   if (paid.accountChanged) {
     add(
