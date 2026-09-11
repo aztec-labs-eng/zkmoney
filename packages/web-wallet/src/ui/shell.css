@@ -655,36 +655,6 @@
   color: var(--text-secondary);
   text-decoration: none;
 }
-.ww-deposit-qr {
-  padding: 1px;
-  border-radius: 13px;
-  background: var(--gradient-brand);
-}
-.ww-deposit-qr__code {
-  border-radius: 12px;
-  overflow: hidden;
-  background: rgba(253, 253, 253, 0.2);
-}
-.ww-deposit-qr__code svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-/* Show/Hide QR: the design keeps the code behind a pill rather than always on screen. */
-.ww-qr-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  align-self: center;
-  padding: 8px 24px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-}
 /* Deposit sheet header: brand badge, @tag pill, reservation in mono green. */
 .ww-shell .ww-invite-modal-badge--brand {
   width: 64px;
@@ -2970,6 +2940,10 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
   text-align: left;
+}
+.ww-deposit__connect:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .ww-deposit__connect-icon {
   display: inline-flex;

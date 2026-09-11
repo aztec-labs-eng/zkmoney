@@ -29,7 +29,7 @@ import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms } from "./registrationTerms"
-import { DepositAddressRow, DepositQrBlock } from "./steps/DepositAddress"
+import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -165,7 +165,7 @@ export function RegistrationDepositDetailModal({
       {pay && (
         <div style={{ marginTop: 16 }}>
           <DepositAddressRow address={record.sipaAddress as Address} />
-          <DepositQrBlock
+          <DepositPayBlock
             address={record.sipaAddress as Address}
             token={pay.token}
             chainId={pay.chainId}
