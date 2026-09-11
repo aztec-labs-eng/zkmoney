@@ -148,7 +148,27 @@ export function computeFlags(rawFiles) {
     // installer builds stay on release-web-wallet-desktop.yml's tag/dispatch cadence.
     desktop: all || any("packages/web-wallet-desktop/"),
 
-    cloud_console: all || any("packages/cloud-console/", "packages/backend/cloud-console-api/", "packages/backend/zkmoney-api/", "packages/core/", "packages/front-core/", "packages/design-system/", "iac/modules/cloud-console", "iac/cloud-console/", ".github/workflows/ci-cloud-console.yml", ".github/workflows/deploy-cloud-console.yml", "packages/backend/Dockerfile.cloud-console"),
+    cloud_console:
+      all ||
+      any(
+        "packages/cloud-console/",
+        "packages/backend/cloud-console-api/",
+        "packages/backend/zkmoney-api/",
+        "packages/core/",
+        "packages/front-core/",
+        "packages/design-system/",
+        "packages/sdk/",
+        "packages/contracts/",
+        "packages/proving-progress/",
+        "vendor/oxide",
+        "iac/modules/cloud-console",
+        "iac/modules/lib/cloudfront-origin/",
+        "iac/modules/lib/ecs-service/",
+        "iac/cloud-console/",
+        ".github/workflows/ci-cloud-console.yml",
+        ".github/workflows/deploy-cloud-console.yml",
+        "packages/backend/Dockerfile.cloud-console",
+      ),
 
     // The desktop download page's typecheck + vite build (ci.yml's desktop-download-page-checks
     // job) — the only per-PR CI that reaches the package; deploys live on
