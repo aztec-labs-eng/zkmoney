@@ -123,9 +123,11 @@ export function proofCount(plan: LeafPlan): number {
   return plan.chunks.length
 }
 
-/** Fold calls the escrow makes for this plan. The last one is short unless the count divides. */
-export function batchCount(plan: LeafPlan): number {
-  return Math.ceil(plan.chunks.length / INVOICE_BATCH)
+/** Fold calls the escrow makes for this plan: one per set bit of the leaf count. */
+export function foldCallCount(plan: LeafPlan): number {
+  let bits = 0
+  for (let n = plan.chunks.length; n > 0; n >>= 1) bits += n & 1
+  return bits
 }
 
 /**

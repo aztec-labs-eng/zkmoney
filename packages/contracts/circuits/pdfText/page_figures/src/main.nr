@@ -64,7 +64,7 @@ pub struct LeafWitness {
     pub hints: LeafHints<WINDOW_BYTES>,
 }
 
-/// What one leaf claims. Flattened in declaration order; `attachment.nr` pins it.
+/// What one leaf claims. Flattened in declaration order, which `invoice_page::PageClaim` mirrors.
 pub struct LeafClaim {
     /// Which page of the file this is, 0-based.
     pub page_index: u32,
@@ -108,6 +108,10 @@ pub struct LeafClaim {
     /// The automaton entering the window, and leaving it.
     pub state_in: ScanState,
     pub state_out: ScanState,
+    /// The page leaf key and the page node key, as handed in. A node requires both children to
+    /// carry its own pair, and the escrow holds a root's to the registry; see `invoice_page`.
+    pub page_vk_hash: Field,
+    pub node_vk_hash: Field,
 }
 
 fn main(
@@ -123,6 +127,8 @@ fn main(
     font_in: u32,
     table: FontTable,
     witness: LeafWitness,
+    page_vk_hash: Field,
+    node_vk_hash: Field,
 ) -> pub LeafClaim {
     // The content chain closes against one absorb over the whole stream only if every window but
     // the last is whole packs.
@@ -208,5 +214,7 @@ fn main(
         text_back_halo_commit: back_halo_commit(text),
         state_in,
         state_out: drawn.state_out,
+        page_vk_hash,
+        node_vk_hash,
     }
 }

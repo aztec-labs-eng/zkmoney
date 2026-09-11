@@ -243,8 +243,13 @@ function watchProof(id: string, verdict: MessageVerdict): void {
   const status = el("prove-status")
   const rows = el("prove-rows")
 
+  const again = el("prove-again") as HTMLButtonElement
+
   const render = async (job: ProofJob | null): Promise<void> => {
     run.job = job
+    // A proof can be asked for again once one has been asked for at all, and not while it runs.
+    again.hidden = job === null
+    again.disabled = job !== null && job.status !== "done" && job.status !== "failed"
     if (job === null) {
       stamp(false)
       status.textContent = await ready()
@@ -312,10 +317,14 @@ interface InvoiceProof {
   attachment: AttachmentProof | null
 }
 
-/** The page proof, where it ran and every seam closed: its figures are read off the signed bytes. */
+/**
+ * The page proof, where it ran, every seam closed and the roots fit the escrow's budget: its
+ * figures are read off the signed bytes.
+ */
 function closedPages(proof: InvoiceProof): PagesProof | null {
   const attachment = proof.attachment
   if (!attachment || !attachment.pages.proved || attachment.pages.proof.open.length > 0) return null
+  if (attachment.pages.proof.roots.length > attachment.pages.proof.budget) return null
   if (!attachment.stream.proved || streamOpen(attachment.stream.proof).length > 0) return null
   return attachment.pages.proof
 }
@@ -496,6 +505,22 @@ function wireServerProving(id: string): void {
   }
 }
 
+/** The same proof once more, wherever the prover config points; `watchProof` shows and gates it. */
+function wireProveAgain(id: string): void {
+  const button = el("prove-again") as HTMLButtonElement
+  button.onclick = () => {
+    button.disabled = true
+    void request({ type: "PROVE_START", id, again: true })
+      .then(() => {
+        el("prove-status").textContent = "Proving again"
+      })
+      .catch((error: unknown) => {
+        el("prove-status").textContent = `Could not start: ${detail(error)}`
+        button.disabled = false
+      })
+  }
+}
+
 /**
  * The press. The service lane and the proof lane run together; the payout waits on both.
  *
@@ -510,6 +535,7 @@ function wirePay(id: string, verdict: MessageVerdict): void {
   button.hidden = false
   status.textContent = `Pays through ${new URL(SERVICE_ORIGIN).host}.`
   wireServerProving(id)
+  wireProveAgain(id)
 
   button.onclick = () => {
     run.pressed = true

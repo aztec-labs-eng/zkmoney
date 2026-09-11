@@ -60,9 +60,9 @@ export const HALO_TAG = 0x686f6c61n
 /** `invoice_commit::PACK_BYTES`: bytes per field in the content sponge and the halo commitments. */
 export const PACK_BYTES = 31
 
-/** `attachment::SCAN_STATE_FIELDS` and `PAGE_LEAF_FIELDS`: a `ScanState` and a `LeafClaim` flat. */
+/** `invoice_page::SCAN_STATE_FIELDS` and `PAGE_CLAIM_FIELDS`: a `ScanState` and a claim flat. */
 export const SCAN_STATE_FIELDS = 22
-export const PAGE_LEAF_FIELDS = 33 + 2 * SCAN_STATE_FIELDS
+export const PAGE_LEAF_FIELDS = 35 + 2 * SCAN_STATE_FIELDS
 
 // Tokeniser modes, `scan::M_*`.
 export const M_OUT = 0

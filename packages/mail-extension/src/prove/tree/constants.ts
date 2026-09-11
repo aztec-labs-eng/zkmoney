@@ -66,7 +66,7 @@ export const CAND_CHAIN_SEED = 0x63616e64n
 export const INFLATE_BIT_START = 0
 
 /**
- * `PaylinkEmail::INVOICE_BATCH` — leaf slots ONE fold call verifies.
+ * `PaylinkEmail::fold_invoice_leaves_*` — the widths the escrow folds a body in, widest first.
  *
  * Not a ceiling on the body. `fold_invoice_leaves` calls itself for the next batch, and each call is
  * a separate MEGA circuit with its own ClientIVC trace, so a long invoice is folded by a line of

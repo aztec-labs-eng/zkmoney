@@ -167,3 +167,21 @@ nargo compile --silence-warnings                      # each four-slot circuit
 bb gates -s chonk -b target/<name>.json
 bb gates -s chonk -b <one function's {"bytecode"} from paylink_email-PaylinkEmail.json>
 ```
+
+## The fold shaped per invoice, and the page roots
+
+Measured 2026-09-11 with `bb gates -s chonk` on the compiled contract, after the fold was split into one `#[only_self]` function per width and `deposit_with_pdf_invoice` was made to verify page roots rather than page leaves. A body of `n` leaves is folded by one call per set bit of `n`, widest first (`_fold_body`), so every slot is a leaf and a short body pays for what it has:
+
+| function | gates | ecc_op rows | verifications |
+| --- | --- | --- | --- |
+| `fold_invoice_leaves_16` | 186,225 | 2,516 | 16 |
+| `fold_invoice_leaves_8` | 98,861 | 1,252 | 8 |
+| `fold_invoice_leaves_4` | 55,179 | 620 | 4 |
+| `fold_invoice_leaves_2` | 33,337 | 304 | 2 |
+| `fold_invoice_leaves_1` | 22,416 | 146 | 1 |
+| `deposit_with_invoice` | 364,835 | 0 | 0 |
+| `deposit_with_pdf_invoice` at `MAX_PAGE_ROOTS = 4` | 446,518 | 936 | 6: inflate, objects, four root slots |
+
+Each width is `79 × W − 6` ops, as before; what changed is that `W` is chosen by the invoice. Against the fit above (6,816 fixed, about 500 a fold call, 1,276 a verification) the transaction pays `6,816 + 500 × popcount(n) + 1,276 × n` for a text body, and `1,276 × 6` more with a PDF. The two-page corpus invoice (5 body leaves, 9 page leaves folded to 3 roots) is `6,816 + 1,000 + 11 × 1,276 = 21,852` rows; the one-page 23-leaf invoice (8 body leaves, 3 roots) is `6,816 + 500 + 14 × 1,276 = 25,180`; before this both were 32 verifications and did not prove. An 18-leaf body still fills the budget on its own, so the 50-leaf corpus invoice, whose envelope is 18 base64 leaves, needs the body folded in the browser too, which is the body node deleted at `3d37384b1`.
+
+Page leaves are folded in the browser by `page_node` (1,437,971 Ultra gates, two children, the same 79-field claim in and out; `page_figures` is 1,778,862 with the two key hashes it now carries), so a page of any length is a few roots to the escrow: at `MAX_PAGE_ROOTS = 4` the six corpus PDFs fold in 2 to 4 levels into 3 or 4 roots each, at 6 to 46 node proofs. A root slot is paid whether or not it is filled, like every slot; four is a root a page for the invoices that fit the transaction at all.
