@@ -44,6 +44,9 @@ pub global ROLE_INVOICE_B64: Field = 4;
 pub global ROLE_INVOICE_INFLATE: Field = 5;
 pub global ROLE_INVOICE_PAGE: Field = 6;
 pub global ROLE_INVOICE_OBJECTS: Field = 7;
+/// The page node, which folds a page's leaves pairwise in the browser so the escrow verifies a few
+/// roots. A root is a leaf's proof or a node's, and the escrow admits both.
+pub global ROLE_INVOICE_PAGE_NODE: Field = 8;
 
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH

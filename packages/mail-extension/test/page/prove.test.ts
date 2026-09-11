@@ -37,6 +37,9 @@ import { createPagePort, type PagePort, type ProvedPageLeaf, readPageArtifact } 
 
 const MINUTES = 60_000
 
+/** The leaf carries whatever pair it is handed; here nothing verifies a root, so zeros. */
+const KEYS = { pageVkHash: 0n, nodeVkHash: 0n }
+
 const HARBOUR_FREIGHT = fileURLToPath(
   new URL("../corpus/invoices/supplier-invoice.pdf", import.meta.url),
 )
@@ -68,7 +71,7 @@ async function planPages(document: PdfDocument, pages: PdfValue[]): Promise<Plan
 /** Every field of the mirror's claim against the circuit's, named on a mismatch. */
 function expectClaim(actual: PageLeafClaim, leaf: PageLeafWitness, table: FontTable): void {
   const { dest: _dest, ...comparable } = actual
-  expect(comparable).toEqual(expectedClaim(leaf, table))
+  expect(comparable).toEqual(expectedClaim(leaf, table, KEYS))
 }
 
 function expectChain(claims: PageLeafClaim[]): void {
@@ -111,7 +114,7 @@ describe.skipIf(!ready)("page leaves over Harbour Freight's invoice", () => {
       for (const page of pages) {
         const claims: PageLeafClaim[] = []
         for (const leaf of page.leaves) {
-          const { claim, ms } = await port.execute(pageLeafInputs(leaf, page.table))
+          const { claim, ms } = await port.execute(pageLeafInputs(leaf, page.table, KEYS))
           console.log(
             `page ${page.index} leaf ${leaf.scan.index}: execute ${ms}ms, ` +
               `${leaf.candidates.length} figures, text ${leaf.scan.text.length}`,
@@ -140,7 +143,7 @@ describe.skipIf(!ready)("page leaves over Harbour Freight's invoice", () => {
     async () => {
       const page = pages[0]!
       const leaf = page.leaves[0]!
-      const result = await port.prove(pageLeafInputs(leaf, page.table))
+      const result = await port.prove(pageLeafInputs(leaf, page.table, KEYS))
       proved.set("0/0", result)
       expect(result.verified).toBe(true)
       expectClaim(result.claim, leaf, page.table)
@@ -163,7 +166,7 @@ describe.skipIf(!ready)("page leaves over Harbour Freight's invoice", () => {
           const key = `${pageIndex}/${leaf.scan.index}`
           let result = proved.get(key)
           if (!result) {
-            result = await port.prove(pageLeafInputs(leaf, page.table))
+            result = await port.prove(pageLeafInputs(leaf, page.table, KEYS))
             proved.set(key, result)
           }
           expect(result.verified, key).toBe(true)

@@ -9,8 +9,9 @@
 
 /** The compiled circuits a port proves. The three leaves are one per `invoice_claim::KIND_*`: which
  *  runs is never the prover's choice; the plan decides, and the claim's own `kind` is what the escrow
- *  verifies it against. `inflate` is the attachment lane's proof over one content stream. */
-export type CircuitId = "leaf" | "leafFinal" | "leafB64" | "inflate" | "pageFigures"
+ *  verifies it against. `inflate` is the attachment lane's proof over one content stream;
+ *  `pageFigures` one leaf of a page, `pageNode` two page leaves or nodes folded. */
+export type CircuitId = "leaf" | "leafFinal" | "leafB64" | "inflate" | "pageFigures" | "pageNode"
 
 /** Inputs as `abiEncode` takes them: Noir field names, integers as numbers, fields as `0x` hex. */
 export type InputMap = Record<string, unknown>
@@ -23,6 +24,17 @@ export interface ProvedCircuit {
   /** Wall time inside the port, split so a slow witness is not read as a slow proof. */
   executeMs: number
   proveMs: number
+}
+
+/** What a port says mid-proof. */
+export interface ProveHooks {
+  /**
+   * The circuit's return value, flattened as its public inputs, the moment the witness is solved and
+   * before the proof starts. A leaf whose inputs are the previous leaf's outputs can be solved off
+   * this while that proof is still running; the proof's own public inputs remain what every seam
+   * check reads.
+   */
+  onSolved?: (publicInputs: string[]) => void
 }
 
 export interface VerificationKey {
@@ -42,7 +54,7 @@ export interface VerificationKey {
 export interface ProvingPort {
   /** Cached per circuit: computing a VK is as expensive as a small proof. */
   vk(circuit: CircuitId): Promise<VerificationKey>
-  prove(circuit: CircuitId, inputs: InputMap): Promise<ProvedCircuit>
+  prove(circuit: CircuitId, inputs: InputMap, hooks?: ProveHooks): Promise<ProvedCircuit>
   /**
    * Whether a proof holds.
    *

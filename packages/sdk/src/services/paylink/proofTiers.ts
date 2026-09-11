@@ -32,9 +32,11 @@ export const ROLE_INVOICE_B64 = 4n
 export const ROLE_INVOICE_INFLATE = 5n
 export const ROLE_INVOICE_PAGE = 6n
 export const ROLE_INVOICE_OBJECTS = 7n
+/** The page node, which folds a page's leaves in the browser; a page root is a leaf's or a node's. */
+export const ROLE_INVOICE_PAGE_NODE = 8n
 
 /** Proof slots one tier can define — `MAX_ROLES` in the registry contract. */
-export const MAX_ROLES = 8
+export const MAX_ROLES = 9
 /** Keys admitted per role in one generation — `MAX_VKEYS_PER_ROLE` in the registry contract. */
 export const MAX_VKEYS_PER_ROLE = 4
 

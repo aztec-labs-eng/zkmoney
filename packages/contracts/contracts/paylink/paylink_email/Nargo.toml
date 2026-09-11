@@ -12,3 +12,4 @@ oidc_key_registry = { path = '../../oidc_key_registry' }
 paylink_note = { path = '../../libs/paylink_note' }
 invoice_claim = { path = '../../../circuits/invoiceTree/libs/claim' }
 invoice_escrow = { path = '../../../circuits/invoiceTree/libs/escrow' }
+invoice_page = { path = '../../../circuits/invoiceTree/libs/page' }

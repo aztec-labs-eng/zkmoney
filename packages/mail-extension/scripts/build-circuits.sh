@@ -14,6 +14,7 @@ for entry in \
   invoiceTree:leaf_b64:invoice_leaf_b64:invoice_leaf_b64 \
   inflate:bin:inflate_bin:inflate \
   pdfText:page_figures:pdf_text_page_figures:page_figures \
+  invoiceTree:page_node:page_node:page_node \
   payoutAttest:.:payoutAttest:payoutAttest
 do
   root="${entry%%:*}"; rest="${entry#*:}"

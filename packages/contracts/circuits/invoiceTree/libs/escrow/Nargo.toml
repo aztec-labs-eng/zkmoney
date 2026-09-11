@@ -13,3 +13,4 @@ zkemail = { path = "../../../../contracts/libs/zkemail" }
 poseidon = { tag = "v0.3.0", git = "https://github.com/noir-lang/poseidon" }
 pdf_text = { path = "../../../pdfText/libs/text" }
 invoice_commit = { path = "../../../libs/commit" }
+invoice_page = { path = "../page" }

@@ -16,7 +16,7 @@ import {
   CLAIM_FIELDS,
   HALO_BACK,
   HALO_FWD,
-  INVOICE_BATCH,
+  FOLD_WIDTHS,
   KIND_FINAL,
   LEAF_PROOF_SIZE,
   LEAF_WINDOW,
@@ -27,7 +27,7 @@ import {
 import {
   admitted,
   BASE64_PAD,
-  batchCount,
+  foldCallCount,
   planLeaves,
   proofCount,
   headSkipAt,
@@ -39,7 +39,7 @@ import {
   invoiceCapsules,
   KEYS_CAPSULE_SLOT,
   type LeafProof,
-  MAX_PAGE_LEAVES,
+  MAX_PAGE_ROOTS,
   OBJECTS_CLAIM_FIELDS,
   PAGE_LEAF_FIELDS,
   SLOT_CAPSULE_BASE,
@@ -77,23 +77,24 @@ describe("planLeaves", () => {
   })
 
   it("costs one proof a chunk and nothing above them", () => {
-    for (const count of [1, 2, 3, 5, 7, INVOICE_BATCH]) {
+    for (const count of [1, 2, 3, 5, 7, MAX_INVOICE_LEAVES]) {
       const plan = planLeaves(bytes(CHUNK_BYTES * (count - 1) + 1))
       expect(plan.chunks).toHaveLength(count)
       expect(proofCount(plan)).toBe(count)
     }
   })
 
-  // One fold call is the transaction: the ECCVM holds one batch and refuses a second (ECCVM.md),
-  // so a body one chunk past the batch is refused here rather than failing after proving.
-  it("fills one fold call, and refuses a body past it", () => {
-    expect(MAX_INVOICE_LEAVES).toBe(INVOICE_BATCH)
-    expect(batchCount(planLeaves(bytes(CHUNK_BYTES)))).toBe(1)
+  // The ECCVM holds about nineteen verifications (ECCVM.md), so a body past the budget is refused
+  // here rather than failing after proving. The fold calls are the set bits of the count.
+  it("folds in one call per set bit of the count, and refuses a body past the budget", () => {
+    expect(FOLD_WIDTHS).toEqual([16, 8, 4, 2, 1])
+    expect(foldCallCount(planLeaves(bytes(CHUNK_BYTES)))).toBe(1)
+    expect(foldCallCount(planLeaves(bytes(CHUNK_BYTES * 4 + 1)))).toBe(2)
 
     const full = planLeaves(bytes(CHUNK_BYTES * MAX_INVOICE_LEAVES))
     expect(full.chunks).toHaveLength(MAX_INVOICE_LEAVES)
     expect(proofCount(full)).toBe(MAX_INVOICE_LEAVES)
-    expect(batchCount(full)).toBe(1)
+    expect(foldCallCount(full)).toBe(2)
     expect(() => planLeaves(bytes(CHUNK_BYTES * MAX_INVOICE_LEAVES + 1))).toThrow(
       new RegExp(`the escrow verifies ${MAX_INVOICE_LEAVES}`),
     )
@@ -192,43 +193,61 @@ describe("attachment capsules", () => {
   it("writes six keys, zero where the body has no attachment", () => {
     const bare = invoiceCapsules([leaf], keys)[0]
     expect(bare.slot).toBe(KEYS_CAPSULE_SLOT)
-    expect(bare.fields).toHaveLength(6 * VKEY_SIZE)
+    expect(bare.fields).toHaveLength(7 * VKEY_SIZE)
     expect(bare.fields.slice(3 * VKEY_SIZE).every((f) => BigInt(f) === 0n)).toBe(true)
 
     const attached = invoiceCapsules([leaf], keys, {
       inflate: key(4),
       page: key(5),
       objects: key(6),
+      node: key(7),
     })[0]
     expect(attached.fields.slice(3 * VKEY_SIZE, 4 * VKEY_SIZE)).toEqual(key(4).fields)
-    expect(attached.fields.slice(5 * VKEY_SIZE)).toEqual(key(6).fields)
+    expect(attached.fields.slice(5 * VKEY_SIZE, 6 * VKEY_SIZE)).toEqual(key(6).fields)
+    expect(attached.fields.slice(6 * VKEY_SIZE)).toEqual(key(7).fields)
   })
 
-  it("lays the lanes out where hint.nr reads them: inflate, page leaves by index, objects", () => {
+  it("lays the lanes out where hint.nr reads them: inflate, page roots by index led by kind, objects", () => {
     const capsules = attachmentCapsules({
       inflate: proof(INFLATE_CLAIM_FIELDS, 100),
-      pages: [proof(PAGE_LEAF_FIELDS, 200), proof(PAGE_LEAF_FIELDS, 300)],
+      roots: [
+        { ...proof(PAGE_LEAF_FIELDS, 200), isNode: true },
+        { ...proof(PAGE_LEAF_FIELDS, 300), isNode: false },
+      ],
       objects: proof(OBJECTS_CLAIM_FIELDS, 400),
     })
     expect(capsules.map((c) => c.slot)).toEqual([
       ATTACHMENT_CAPSULE_BASE,
       ATTACHMENT_CAPSULE_BASE + 1,
       ATTACHMENT_CAPSULE_BASE + 2,
-      ATTACHMENT_CAPSULE_BASE + 1 + MAX_PAGE_LEAVES,
+      ATTACHMENT_CAPSULE_BASE + 1 + MAX_PAGE_ROOTS,
     ])
     expect(capsules[0].fields).toHaveLength(INFLATE_CLAIM_FIELDS + LEAF_PROOF_SIZE)
-    expect(capsules[1].fields).toHaveLength(PAGE_LEAF_FIELDS + LEAF_PROOF_SIZE)
+    expect(capsules[1].fields).toHaveLength(1 + PAGE_LEAF_FIELDS + LEAF_PROOF_SIZE)
+    expect(BigInt(capsules[1].fields[0])).toBe(1n)
+    expect(BigInt(capsules[2].fields[0])).toBe(0n)
+    expect(capsules[2].fields[1]).toBe(proof(PAGE_LEAF_FIELDS, 300).publicInputs[0])
     expect(capsules[3].fields.slice(0, 2)).toEqual(["0x190", "0x191"])
   })
 
-  it("refuses a lane whose claim is the wrong width", () => {
+  it("refuses a lane whose claim is the wrong width, and more roots than the escrow verifies", () => {
     expect(() =>
       attachmentCapsules({
         inflate: proof(INFLATE_CLAIM_FIELDS + 1, 1),
-        pages: [proof(PAGE_LEAF_FIELDS, 2)],
+        roots: [{ ...proof(PAGE_LEAF_FIELDS, 2), isNode: false }],
         objects: proof(OBJECTS_CLAIM_FIELDS, 3),
       }),
     ).toThrow(/inflate publishes 6 fields, not 5/)
+    expect(() =>
+      attachmentCapsules({
+        inflate: proof(INFLATE_CLAIM_FIELDS, 1),
+        roots: Array.from({ length: MAX_PAGE_ROOTS + 1 }, () => ({
+          ...proof(PAGE_LEAF_FIELDS, 2),
+          isNode: false,
+        })),
+        objects: proof(OBJECTS_CLAIM_FIELDS, 3),
+      }),
+    ).toThrow(new RegExp(`the escrow verifies ${MAX_PAGE_ROOTS}`))
   })
 })
 
@@ -435,38 +454,24 @@ describe("invoiceCapsules", () => {
   const at = (capsules: ReturnType<typeof invoiceCapsules>, slot: number) =>
     capsules.find((c) => c.slot === slot)
 
-  it("carries the leaf keys in the order LeafKeys names them, then three zero attachment keys", () => {
+  it("carries the leaf keys in the order LeafKeys names them, then four zero attachment keys", () => {
     const capsules = invoiceCapsules([leafOf(0)], keys)
     const fields = at(capsules, KEYS_CAPSULE_SLOT)?.fields ?? []
     expect(fields.slice(0, 6)).toEqual(["0xaa", "0xab", "0xbb", "0xbc", "0xcc", "0xcd"])
-    expect(fields).toHaveLength(6 + 3 * VKEY_SIZE)
+    expect(fields).toHaveLength(6 + 4 * VKEY_SIZE)
     expect(fields.slice(6).every((f) => BigInt(f) === 0n)).toBe(true)
   })
 
-  it("lays the leaves out in batch and slot order", () => {
-    const leaves = Array.from({ length: INVOICE_BATCH * 2 }, (_, i) => leafOf(i))
+  // The fold calls' widths are the set bits of the count, so every slot is a leaf: one capsule a
+  // leaf at its index, and nothing repeated into a spare slot.
+  it("lays one capsule per leaf at the leaf's index, with no padding", () => {
+    const leaves = Array.from({ length: MAX_INVOICE_LEAVES }, (_, i) => leafOf(i))
     const capsules = invoiceCapsules(leaves, keys)
-    expect(capsules).toHaveLength(1 + INVOICE_BATCH * 2)
-    for (let i = 0; i < INVOICE_BATCH * 2; i++) {
+    expect(capsules).toHaveLength(1 + MAX_INVOICE_LEAVES)
+    for (let i = 0; i < MAX_INVOICE_LEAVES; i++) {
       expect(BigInt(at(capsules, SLOT_CAPSULE_BASE + i)!.fields[0])).toBe(BigInt(i))
     }
-  })
-
-  // Every slot in a batch is verified whether it is counted or not, so a short last batch has to
-  // carry something that verifies. A leaf that already proved is the only such thing.
-  it("pads a short last batch with the final leaf", () => {
-    const capsules = invoiceCapsules([leafOf(0), leafOf(1), leafOf(2)], keys)
-    expect(capsules).toHaveLength(1 + INVOICE_BATCH)
-    for (let slot = 3; slot < INVOICE_BATCH; slot++) {
-      expect(BigInt(at(capsules, SLOT_CAPSULE_BASE + slot)!.fields[0])).toBe(2n)
-    }
-  })
-
-  it("gives a body over one batch a capsule for every slot of every batch", () => {
-    const leaves = Array.from({ length: INVOICE_BATCH * 3 + 2 }, (_, i) => leafOf(i))
-    const capsules = invoiceCapsules(leaves, keys)
-    expect(capsules).toHaveLength(1 + INVOICE_BATCH * 4)
-    expect(new Set(capsules.map((c) => c.slot)).size).toBe(capsules.length)
+    expect(invoiceCapsules([leafOf(0), leafOf(1), leafOf(2)], keys)).toHaveLength(4)
   })
 
   it("refuses an invoice with no leaf", () => {

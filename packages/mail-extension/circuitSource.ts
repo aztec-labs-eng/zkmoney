@@ -19,7 +19,7 @@ export type TreeCircuit = "leaf" | "leafFinal" | "leafB64"
  * Every circuit the extension proves. The payout half, the inflate proof and the page leaf are not
  * leaves of the body tree, and ship the same way.
  */
-export type Circuit = TreeCircuit | "payout" | "inflate" | "pageFigures"
+export type Circuit = TreeCircuit | "payout" | "inflate" | "pageFigures" | "pageNode"
 
 interface CircuitPaths {
   /** Directory under `packages/contracts/circuits`, because they do not share one. */
@@ -66,6 +66,12 @@ export const CIRCUITS: Record<Circuit, CircuitPaths> = {
     bundled: "circuits/page_figures.json",
     compiled: "page_figures/target/pdf_text_page_figures.json",
     archived: "artifacts/page_figures.json.gz",
+  },
+  pageNode: {
+    dir: "invoiceTree",
+    bundled: "circuits/page_node.json",
+    compiled: "page_node/target/page_node.json",
+    archived: "artifacts/page_node.json.gz",
   },
 }
 

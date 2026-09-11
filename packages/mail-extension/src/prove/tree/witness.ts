@@ -5,11 +5,11 @@ import type { SignedPreimage } from "@obsidion/mail-core"
 import { type RangeClaim, toPublicInputs } from "./claim"
 import { candidateList } from "./candidates"
 import { dkimWitnessFields } from "./dkim"
+import { PAGE_LEAF_FIELDS } from "../page/constants"
 import {
   CAND_CHAIN_SEED,
   CAND_RECORD_FIELDS,
   INFLATE_BIT_START,
-  INVOICE_BATCH,
   LEAF_PROOF_SIZE,
   MAX_CANDIDATES,
   REF_STATE_FIELDS,
@@ -138,18 +138,19 @@ export const KEYS_CAPSULE_SLOT = 1
 export const SLOT_CAPSULE_BASE = 2
 /** `invoice_escrow::hint::ATTACHMENT_CAPSULE_BASE`: the attachment's proofs, above any leaf slot. */
 export const ATTACHMENT_CAPSULE_BASE = 0x10000
-/** `invoice_escrow::attachment::MAX_PAGE_LEAVES`. */
-export const MAX_PAGE_LEAVES = 12
-/** The three lanes' public-input widths, as `invoice_escrow::attachment` reads them. */
+/** `invoice_escrow::attachment::MAX_PAGE_ROOTS`: page roots the escrow verifies, every slot paid. */
+export const MAX_PAGE_ROOTS = 4
+/** The lanes' public-input widths, as `invoice_escrow::attachment` reads them. */
 export const INFLATE_CLAIM_FIELDS = 5
-export const PAGE_LEAF_FIELDS = 77
+export { PAGE_LEAF_FIELDS }
 export const OBJECTS_CLAIM_FIELDS = 2
 
-/** The three attachment keys, in `invoice_claim::recursion::AttachmentKeys` order. */
+/** The four attachment keys, in `invoice_claim::recursion::AttachmentKeys` order. */
 export interface AttachmentKeys {
   inflate: VerificationKey
   page: VerificationKey
   objects: VerificationKey
+  node: VerificationKey
 }
 
 /** One proof of one lane, as the port returned it. */
@@ -158,11 +159,16 @@ export interface LaneProof {
   proofFields: string[]
 }
 
+/** One page root: a leaf's proof, or a node's over a run of leaves. */
+export interface PageRootProof extends LaneProof {
+  isNode: boolean
+}
+
 /** What `deposit_with_pdf_invoice` reads out of the attachment slots. */
 export interface AttachmentProofs {
   inflate: LaneProof
-  /** In attachment order across every page: page 0's leaves, then page 1's. */
-  pages: LaneProof[]
+  /** In attachment order across every page: page 0's roots, then page 1's. */
+  roots: PageRootProof[]
   objects: LaneProof
 }
 
@@ -173,9 +179,9 @@ export interface InvoiceCapsule {
 }
 
 /**
- * The capsules `fold_invoice_leaves` reads its leaves and keys out of.
+ * The capsules the fold calls read their leaves and keys out of.
  *
- * A fold call reads the batch it is about to verify rather than taking it as an argument, because a
+ * A fold call reads the leaves it is about to verify rather than taking them as arguments, because a
  * private function hashes its own arguments and a leaf slot is 459 fields of which 410 are the proof.
  * Nothing is given away: `verify_leaf` passes the claim as the proof's public inputs, so the
  * statement stays hashed and only the witness satisfying it moves. A wrong capsule fails the
@@ -184,8 +190,8 @@ export interface InvoiceCapsule {
  * Capsules rather than a live PXE hook because PXE re-executes the private functions when it proves,
  * and a hook could answer differently the second time.
  *
- * Slots past the last leaf repeat the final one. Every slot in a batch costs a recursive verification
- * whether it is counted or not, and a leaf that already proved is the only padding that verifies.
+ * One capsule a leaf, at the leaf's index: the fold calls' widths are the set bits of the count, so
+ * every slot is a leaf and none is padding.
  */
 export function invoiceCapsules(
   leaves: LeafProof[],
@@ -194,7 +200,7 @@ export function invoiceCapsules(
 ): InvoiceCapsule[] {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
 
-  // Six keys wide whatever the body: the three leaf keys, then the three attachment keys, zero
+  // Seven keys wide whatever the body: the three leaf keys, then the four attachment keys, zero
   // where the body has no attachment.
   const none = new Array<string>(VKEY_SIZE).fill(ZERO_FIELD)
   const out: InvoiceCapsule[] = [
@@ -205,53 +211,61 @@ export function invoiceCapsules(
         ...keys.leafFinal.fields,
         ...keys.leafB64.fields,
         ...(attachment
-          ? [...attachment.inflate.fields, ...attachment.page.fields, ...attachment.objects.fields]
-          : [...none, ...none, ...none]),
+          ? [
+              ...attachment.inflate.fields,
+              ...attachment.page.fields,
+              ...attachment.objects.fields,
+              ...attachment.node.fields,
+            ]
+          : [...none, ...none, ...none, ...none]),
       ],
     },
   ]
-
-  const batches = Math.ceil(leaves.length / INVOICE_BATCH)
-  for (let batch = 0; batch < batches; batch++) {
-    for (let slot = 0; slot < INVOICE_BATCH; slot++) {
-      const leaf = leaves[batch * INVOICE_BATCH + slot] ?? leaves[leaves.length - 1]
-      out.push({
-        slot: SLOT_CAPSULE_BASE + batch * INVOICE_BATCH + slot,
-        fields: [...toPublicInputs(leaf.claim), ...leaf.proofFields],
-      })
-    }
-  }
+  leaves.forEach((leaf, i) => {
+    out.push({
+      slot: SLOT_CAPSULE_BASE + i,
+      fields: [...toPublicInputs(leaf.claim), ...leaf.proofFields],
+    })
+  })
   return out
 }
 
 /**
- * The attachment's capsules: the inflate proof at the base, page leaf `i` at `base + 1 + i`, the
- * objects proof after the last page slot. Each is the lane's public inputs then its proof, which is
- * how `hint::split` reads it back.
+ * The attachment's capsules: the inflate proof at the base, page root `i` at `base + 1 + i` led by
+ * its kind, the objects proof after the last root slot. Each is the lane's public inputs then its
+ * proof, which is how `hint::split` reads it back.
  */
 export function attachmentCapsules(proofs: AttachmentProofs): InvoiceCapsule[] {
-  if (proofs.pages.length === 0) throw new Error("an attachment has no page leaf")
-  if (proofs.pages.length > MAX_PAGE_LEAVES) {
+  if (proofs.roots.length === 0) throw new Error("an attachment has no page root")
+  if (proofs.roots.length > MAX_PAGE_ROOTS) {
     throw new Error(
-      `an attachment carries ${proofs.pages.length} page leaves; the escrow verifies ${MAX_PAGE_LEAVES}`,
+      `an attachment carries ${proofs.roots.length} page roots; the escrow verifies ${MAX_PAGE_ROOTS}`,
     )
   }
-  const capsule = (slot: number, proof: LaneProof, width: number, lane: string) => {
+  const capsule = (
+    slot: number,
+    proof: LaneProof,
+    width: number,
+    lane: string,
+    lead: string[] = [],
+  ) => {
     if (proof.publicInputs.length !== width) {
       throw new Error(`${lane} publishes ${proof.publicInputs.length} fields, not ${width}`)
     }
     if (proof.proofFields.length !== LEAF_PROOF_SIZE) {
       throw new Error(`${lane} proof is ${proof.proofFields.length} fields, not ${LEAF_PROOF_SIZE}`)
     }
-    return { slot, fields: [...proof.publicInputs, ...proof.proofFields] }
+    return { slot, fields: [...lead, ...proof.publicInputs, ...proof.proofFields] }
   }
   return [
     capsule(ATTACHMENT_CAPSULE_BASE, proofs.inflate, INFLATE_CLAIM_FIELDS, "inflate"),
-    ...proofs.pages.map((page, i) =>
-      capsule(ATTACHMENT_CAPSULE_BASE + 1 + i, page, PAGE_LEAF_FIELDS, `page leaf ${i}`),
+    ...proofs.roots.map((root, i) =>
+      capsule(ATTACHMENT_CAPSULE_BASE + 1 + i, root, PAGE_LEAF_FIELDS, `page root ${i}`, [
+        toField(root.isNode ? 1 : 0),
+      ]),
     ),
     capsule(
-      ATTACHMENT_CAPSULE_BASE + 1 + MAX_PAGE_LEAVES,
+      ATTACHMENT_CAPSULE_BASE + 1 + MAX_PAGE_ROOTS,
       proofs.objects,
       OBJECTS_CLAIM_FIELDS,
       "objects",
@@ -264,17 +278,18 @@ export function pdfInvoiceDepositArgs(
   leaves: LeafProof[],
   keys: LeafKeys,
   attachment: AttachmentKeys,
-  pageLeafCount: number,
+  pageRootCount: number,
   extras: InvoiceExtras,
 ): InputMap {
-  if (pageLeafCount === 0 || pageLeafCount > MAX_PAGE_LEAVES) {
-    throw new Error(`the escrow verifies 1 to ${MAX_PAGE_LEAVES} page leaves, not ${pageLeafCount}`)
+  if (pageRootCount === 0 || pageRootCount > MAX_PAGE_ROOTS) {
+    throw new Error(`the escrow verifies 1 to ${MAX_PAGE_ROOTS} page roots, not ${pageRootCount}`)
   }
   return {
     ...invoiceDepositArgs(leaves, keys, extras),
     inflate_vkey_hash: attachment.inflate.hash,
     page_vkey_hash: attachment.page.hash,
     objects_vkey_hash: attachment.objects.hash,
-    page_leaf_count: pageLeafCount,
+    node_vkey_hash: attachment.node.hash,
+    page_root_count: pageRootCount,
   }
 }

@@ -1,0 +1,11 @@
+[package]
+name = "invoice_page"
+type = "lib"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+invoice_claim = { path = "../claim" }
+invoice_commit = { path = "../../../libs/commit" }
+invoice_destination = { path = "../../../libs/destination" }
+pdf_text = { path = "../../../pdfText/libs/text" }

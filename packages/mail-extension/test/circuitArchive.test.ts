@@ -16,6 +16,7 @@ import { gunzipSync } from "node:zlib"
 import { CIRCUITS, type Circuit, TREE_CIRCUITS, type TreeCircuit } from "../circuitSource"
 import { INFLATE_CLAIM_FIELDS } from "../src/prove/inflate/claim"
 import { CIRCUIT_BOUNDS } from "../src/prove/inflate/witness"
+import { PAGE_LEAF_FIELDS } from "../src/prove/page/constants"
 import { CLAIM_FIELDS } from "../src/prove/tree/constants"
 
 const ROOT = fileURLToPath(new URL("../../contracts/circuits/", import.meta.url))
@@ -138,13 +139,29 @@ describe("the committed circuits", () => {
   })
 
   it("publish the widths the escrow's attachment reader unpacks", () => {
-    // `invoice_escrow::attachment` reads each lane's public inputs by position, so a lane whose
-    // return flattens to another width verifies a proof about different numbers.
+    // `invoice_escrow::attachment` and `invoice_page` read each lane's public inputs by position,
+    // so a lane whose return flattens to another width verifies a proof about different numbers.
     const escrow = readFileSync(`${ROOT}invoiceTree/libs/escrow/src/attachment.nr`, "utf8")
+    const page = readFileSync(`${ROOT}invoiceTree/libs/page/src/lib.nr`, "utf8")
     expect(noirGlobal(escrow, "INFLATE_CLAIM_FIELDS")).toBe(INFLATE_CLAIM_FIELDS)
+    expect(noirGlobal(page, "PAGE_CLAIM_FIELDS")).toBe(PAGE_LEAF_FIELDS)
     const width = (c: Circuit) => flatWidth(archived(c).abi.return_type.abi_type)
     expect(width("inflate")).toBe(noirGlobal(escrow, "INFLATE_CLAIM_FIELDS"))
-    expect(width("pageFigures")).toBe(noirGlobal(escrow, "PAGE_LEAF_FIELDS"))
+    // A leaf and a node publish one shape, which is what lets a node take either as a child and
+    // the escrow take either as a root.
+    expect(width("pageFigures")).toBe(PAGE_LEAF_FIELDS)
+    expect(width("pageNode")).toBe(PAGE_LEAF_FIELDS)
+    const nodeAbi = archived("pageNode").abi as { parameters: { name: string }[] }
+    expect(nodeAbi.parameters.map((p) => p.name)).toEqual([
+      "left",
+      "left_proof",
+      "left_is_node",
+      "right",
+      "right_proof",
+      "right_is_node",
+      "page_vk",
+      "node_vk",
+    ])
   })
 
   it("match what nargo last compiled, where a compiled copy exists", () => {

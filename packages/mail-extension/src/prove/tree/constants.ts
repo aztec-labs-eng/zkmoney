@@ -66,16 +66,13 @@ export const CAND_CHAIN_SEED = 0x63616e64n
 export const INFLATE_BIT_START = 0
 
 /**
- * `PaylinkEmail::INVOICE_BATCH` — leaf slots ONE fold call verifies.
+ * `PaylinkEmail::fold_invoice_leaves_*` — the widths the escrow folds a body in, widest first.
  *
- * Eighteen because the ECCVM holds about nineteen recursive verifications per transaction
- * (6,816 rows fixed plus 1,276 each against 32,768, measured in `circuits/invoiceTree/ECCVM.md`)
- * and a second fold call overflows it. Every slot costs a verification whether the invoice fills
- * it or not, so a short body repeats a leaf that already proved. How many BYTES a batch reaches
- * depends on what its chunks are: `CHUNK_BYTES` where a chunk is swept, and `B64_CHUNK_BYTES`
- * where it is base64.
+ * One call per set bit of the leaf count, so every slot is a leaf: a five-leaf body pays five
+ * verifications and two calls. Every slot costs a verification whether or not it is counted, which
+ * is why there is no one wide call (`circuits/invoiceTree/ECCVM.md`).
  */
-export const INVOICE_BATCH = 18
+export const FOLD_WIDTHS = [16, 8, 4, 2, 1] as const
 
 /** `invoice_claim::recursion::LEAF_PROOF_SIZE` — the `noir-recursive-no-zk` proof length. */
 export const LEAF_PROOF_SIZE = 410
@@ -101,13 +98,13 @@ export const LEAF_TARGET = "noir-recursive-no-zk" as const
  */
 export const SRS_POINTS = 2 ** 21
 
-/** Bytes the escrow can reach when every slot but the last holds a base64 leaf. */
 /**
- * Leaves ONE TRANSACTION can verify: one fold call's worth. The self-recursive chain of fold calls
- * still exists in the contract for an ECCVM that grows, and a body needing a second call is refused
- * at plan time rather than failing at proving — see TOPOLOGY.md.
+ * Leaves ONE TRANSACTION can verify. The ECCVM holds about nineteen recursive verifications
+ * (6,816 rows fixed plus about 500 a fold call plus 1,276 each against 32,768, measured in
+ * `circuits/invoiceTree/ECCVM.md`); eighteen leaves and two fold calls sit inside it with a
+ * margin. A body needing more is refused at plan time rather than failing at proving.
  */
-export const MAX_INVOICE_LEAVES = INVOICE_BATCH
+export const MAX_INVOICE_LEAVES = 18
 
 /** Longest signed body that fits, which is every slot but the last holding base64. */
 export const MAX_BODY_BYTES = (MAX_INVOICE_LEAVES - 1) * B64_CHUNK_BYTES + CHUNK_BYTES

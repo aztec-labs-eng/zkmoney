@@ -12,6 +12,8 @@
 import { replay } from "../tree/candidates"
 import { HALO_BACK, HALO_FWD } from "../tree/constants"
 import { fieldToBigInt, fieldToBool, fieldToU32, toField } from "../tree/field"
+
+export { flattenReturn } from "../tree/field"
 import { type CandidateRecord, couldStart, sweepChunk } from "../tree/sweep"
 import {
   backHaloCommit,
@@ -164,10 +166,22 @@ export function stateInputs(s: ScanState): InputMap {
   }
 }
 
+/** The two key hashes every page claim carries; see `invoice_page`. */
+export interface PageKeyHashes {
+  pageVkHash: bigint
+  nodeVkHash: bigint
+}
+
 /** `page_figures::main`'s parameters for one leaf. */
-export function pageLeafInputs(leaf: PageLeafWitness, table: FontTable): InputMap {
+export function pageLeafInputs(
+  leaf: PageLeafWitness,
+  table: FontTable,
+  keys: PageKeyHashes,
+): InputMap {
   const { scan } = leaf
   return {
+    page_vk_hash: toField(keys.pageVkHash),
+    node_vk_hash: toField(keys.nodeVkHash),
     page_index: leaf.pageIndex,
     leaf_index: scan.index,
     window_offset: scan.offset,
@@ -192,7 +206,7 @@ export function pageLeafInputs(leaf: PageLeafWitness, table: FontTable): InputMa
   }
 }
 
-/** `attachment::PageLeafClaim`, on this side of the ABI. */
+/** `invoice_page::PageClaim`, on this side of the ABI: one leaf's claim, or a node's over a run. */
 export interface PageLeafClaim {
   pageIndex: number
   leafIndex: number
@@ -223,6 +237,8 @@ export interface PageLeafClaim {
   textBackHaloCommit: bigint
   stateIn: ScanState
   stateOut: ScanState
+  pageVkHash: bigint
+  nodeVkHash: bigint
 }
 
 const fieldToU8 = (field: string): number => {
@@ -259,7 +275,7 @@ function stateFromFields(f: readonly string[], at: number): ScanState {
   }
 }
 
-/** `attachment::unpack_page_leaf`: a proof's public inputs read back as a claim. */
+/** `invoice_page::unpack`: a proof's public inputs read back as a claim. */
 export function claimFromPublicInputs(f: readonly string[]): PageLeafClaim {
   if (f.length !== PAGE_LEAF_FIELDS) {
     throw new Error(`page leaf claim has ${f.length} public inputs, expected ${PAGE_LEAF_FIELDS}`)
@@ -293,26 +309,8 @@ export function claimFromPublicInputs(f: readonly string[]): PageLeafClaim {
     textBackHaloCommit: fieldToBigInt(f[32]!),
     stateIn: stateFromFields(f, 33),
     stateOut: stateFromFields(f, 33 + SCAN_STATE_FIELDS),
-  }
-}
-
-/**
- * A value `execute` returns, flattened in the ABI's declaration order: what a proof's public inputs
- * would be. `abiType` is the artifact's `abi.return_type.abi_type`.
- */
-export function flattenReturn(abiType: unknown, value: unknown): string[] {
-  const t = abiType as { kind: string; fields?: { name: string; type: unknown }[]; type?: unknown }
-  switch (t.kind) {
-    case "struct":
-      return (t.fields ?? []).flatMap((f) =>
-        flattenReturn(f.type, (value as Record<string, unknown>)[f.name]),
-      )
-    case "array":
-      return (value as unknown[]).flatMap((v) => flattenReturn(t.type, v))
-    case "boolean":
-      return [toField(value === true || value === "0x01" || value === 1 ? 1 : 0)]
-    default:
-      return [toField(value as string | number)]
+    pageVkHash: fieldToBigInt(f[77]!),
+    nodeVkHash: fieldToBigInt(f[78]!),
   }
 }
 
@@ -320,6 +318,7 @@ export function flattenReturn(abiType: unknown, value: unknown): string[] {
 export function expectedClaim(
   leaf: PageLeafWitness,
   table: FontTable,
+  keys: PageKeyHashes,
 ): Omit<PageLeafClaim, "dest"> {
   const { scan } = leaf
   const own = scan.window.subarray(LEAF_BACK, LEAF_BACK + WINDOW_BYTES)
@@ -354,6 +353,8 @@ export function expectedClaim(
     textBackHaloCommit: backHaloCommit(leaf.textWindow),
     stateIn: scan.stateIn,
     stateOut: scan.stateOut,
+    pageVkHash: keys.pageVkHash,
+    nodeVkHash: keys.nodeVkHash,
   }
 }
 
@@ -365,8 +366,10 @@ export function stateDiff(a: ScanState, b: ScanState): (keyof ScanState)[] {
 }
 
 /**
- * `join_attachment`'s rules over one seam, or for the page's first leaf over its start. Returns the
- * assertion text the escrow would fail with, or null.
+ * `join_attachment`'s rules over one seam, or for the page's first leaf over its start, as
+ * `invoice_page` states them. A claim may be a node's over a run of leaves, so the leaf index only
+ * has to rise across a seam; the windows are what must be adjacent. Returns the assertion text the
+ * escrow would fail with, or null.
  */
 export function joinFailure(prev: PageLeafClaim | null, leaf: PageLeafClaim): string | null {
   if (leaf.unmapped !== 0) return "a glyph the font table could not read"
@@ -385,7 +388,7 @@ export function joinFailure(prev: PageLeafClaim | null, leaf: PageLeafClaim): st
   } else {
     if (prev.fontsCommit !== leaf.fontsCommit) return "leaf read through another font table"
     if (leaf.pageIndex !== prev.pageIndex) return "leaf changes page mid-stream"
-    if (leaf.leafIndex !== prev.leafIndex + 1) return "page leaves are not in order"
+    if (leaf.leafIndex <= prev.leafIndex) return "page leaves are not in order"
     if (leaf.windowOffset !== prev.windowOffset + prev.windowLen)
       return "page windows are not adjacent"
     if (leaf.contentStateIn !== prev.contentStateOut) return "content sponge does not chain"
@@ -400,6 +403,8 @@ export function joinFailure(prev: PageLeafClaim | null, leaf: PageLeafClaim): st
     if (prev.textTailCommit !== leaf.textBackHaloCommit)
       return "text back halo is not the previous tail"
     if (leaf.candChainIn !== prev.candChainOut) return "leaf candidate chain does not join"
+    if (leaf.pageVkHash !== prev.pageVkHash) return "page leaf key does not chain"
+    if (leaf.nodeVkHash !== prev.nodeVkHash) return "page node key does not chain"
     const chain = stateDiff(prev.stateOut, leaf.stateIn)
     if (chain.length > 0) return `scan state does not chain: ${chain.join(", ")}`
   }

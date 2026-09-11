@@ -15,21 +15,30 @@ import { parseDeflate } from "./inflate/parse"
 import { contentStreams, type ContentStream } from "./inflate/span"
 import { inflateInputs } from "./inflate/witness"
 import { scanPage } from "./page/figures"
-import { buildFontTable } from "./page/font"
+import { buildFontTable, type FontTable } from "./page/font"
 import { pageContentBytes, pdfPages } from "./page/pdf"
+import {
+  foldClaims,
+  foldFailure,
+  levelsToFit,
+  mergePackedDest,
+  nodeInputs,
+  type PageRoot,
+} from "./page/fold"
 import {
   claimFromPublicInputs,
   joinFailure,
   pageLeafInputs,
   planPageLeaves,
   type PageLeafClaim,
+  type PageLeafWitness,
 } from "./page/witness"
 import type { DestState, RangeClaim } from "./tree/claim"
 import { CAND_CHAIN_SEED } from "./tree/constants"
 import { locateDecoded, type DecodedWindow } from "./tree/decoded"
 import type { LeafPlan } from "./tree/plan"
 import type { ProvingPort } from "./tree/port"
-import { MAX_PAGE_LEAVES } from "./tree/witness"
+import { MAX_PAGE_ROOTS } from "./tree/witness"
 
 export interface LocatedStream {
   stream: ContentStream
@@ -90,11 +99,14 @@ export function streamOpen(proof: StreamProof): string[] {
   return names.filter(([key]) => !proof.seams[key]).map(([, name]) => name)
 }
 
-/** Proves the first located stream inflated and holds it to the leaf that decoded its window. */
+/**
+ * Proves the first located stream inflated and holds it to the leaf that decoded its window. The
+ * leaf claims may still be proving: the proof needs none of them, only the seams do.
+ */
 export async function proveStream(
   port: ProvingPort,
   streams: StreamPlan,
-  leaves: readonly RangeClaim[],
+  leaves: readonly RangeClaim[] | Promise<readonly RangeClaim[]>,
 ): Promise<StreamOutcome> {
   const found = streams.located.find((l) => "chunk" in l.at)
   if (!found || !("chunk" in found.at)) {
@@ -105,7 +117,6 @@ export async function proveStream(
     return { proved: false, refusal: why || "the PDF has no Flate content stream to prove" }
   }
   const { stream, at } = found
-  const leaf = leaves[at.chunk.index]!
   const trace = parseDeflate(stream.bytes)
   const started = Date.now()
   const proof = await port.prove("inflate", {
@@ -114,6 +125,7 @@ export async function proveStream(
   })
   const verified = await port.verify("inflate", proof)
   const claim = inflateClaim(proof.publicInputs)
+  const leaf = (await leaves)[at.chunk.index]!
   const same = (a: string, b: string) => BigInt(a) === BigInt(b)
   return {
     proved: true,
@@ -151,13 +163,37 @@ export interface PageNote {
   fonts: number
 }
 
+export interface PageNodeNote {
+  page: number
+  level: number
+  /** Leaves the node covers, first and count. */
+  leaf: number
+  leaves: number
+  executeMs: number
+  proveMs: number
+}
+
 export interface PagesOptions {
   onPage?: (note: PageNote) => void
   onLeaf?: (note: PageLeafNote) => void
+  onNode?: (note: PageNodeNote) => void
+  /** Page leaves or nodes the port takes at once. They are independent once planned; the seams are checked in order. */
+  concurrency?: number
+  /**
+   * Page roots the transaction has room for: `MAX_PAGE_ROOTS` at most, fewer when the body's leaves
+   * take more of the ECCVM's nineteen verifications. The leaves are folded pairwise, level by
+   * level, until the roots fit.
+   */
+  rootBudget?: number
 }
 
 export interface PagesProof {
   leafCount: number
+  /** The roots the escrow verifies, in attachment order, and the node proofs it took to reach them. */
+  roots: PageRoot[]
+  nodeCount: number
+  levels: number
+  budget: number
   figures: number
   /** Minor units, decimal. */
   largest: string
@@ -170,24 +206,35 @@ export interface PagesProof {
   ms: number
 }
 
-/** Proves every page's leaves in chain, and holds the first page to the inflate proof's plaintext. */
-export async function provePages(
-  port: ProvingPort,
-  pdf: Uint8Array,
-  stream: InflateClaim | null,
-  options: PagesOptions = {},
-): Promise<PagesProof> {
+export interface PlannedPage {
+  index: number
+  contentBytes: number
+  table: FontTable
+  leaves: PageLeafWitness[]
+  /** The candidate chain this page's first leaf was planned from: the previous page's planned out. */
+  candChainIn: bigint
+}
+
+/** Every page's leaves, with every chain value each needs, before any proof is made. */
+export interface PagePlan {
+  pages: PlannedPage[]
+  leafCount: number
+  /** Pages the reader could not follow. */
+  open: string[]
+}
+
+/**
+ * Plans every page's leaves in chain. Across pages the chain runs on the plan's own replay of the
+ * candidate records; the proved claim is held to it afterwards, as each leaf is held to its plan
+ * within a page.
+ */
+export async function planPages(pdf: Uint8Array): Promise<PagePlan> {
   const document = parsePdfObjects(pdf)
   await expandObjectStreams(document)
   const pages = pdfPages(document)
   let chain = CAND_CHAIN_SEED
   const open: string[] = []
-  let figures = 0
-  let largest = 0n
-  let firstPageContent: bigint | null = null
-  let leafCount = 0
-  let dest: bigint[] = [0n, 0n, 0n, 0n, 0n, 0n]
-  const started = Date.now()
+  const planned: PlannedPage[] = []
   for (const [index, page] of pages.entries()) {
     const content = await pageContentBytes(document, page)
     if (content === null) {
@@ -196,16 +243,67 @@ export async function provePages(
     }
     const table = await buildFontTable(document, page)
     const leaves = planPageLeaves(scanPage(content, table), index, chain)
+    planned.push({ index, contentBytes: content.length, table, leaves, candChainIn: chain })
+    const last = leaves[leaves.length - 1]
+    if (last) chain = last.candChainOut
+  }
+  return { pages: planned, leafCount: planned.reduce((n, p) => n + p.leaves.length, 0), open }
+}
+
+/**
+ * Proves every page's leaves in chain, folds each page's leaves pairwise until the roots fit the
+ * budget, and holds the first page to the inflate proof's plaintext.
+ */
+export async function provePages(
+  port: ProvingPort,
+  source: Uint8Array | PagePlan,
+  stream: InflateClaim | null | Promise<InflateClaim | null>,
+  options: PagesOptions = {},
+): Promise<PagesProof> {
+  const plan = source instanceof Uint8Array ? await planPages(source) : source
+  const open = [...plan.open]
+  let figures = 0
+  let largest = 0n
+  let firstPageContent: bigint | null = null
+  let leafCount = 0
+  let dest: bigint[] = [0n, 0n, 0n, 0n, 0n, 0n]
+  const started = Date.now()
+
+  const [pageKey, nodeKey] = await Promise.all([port.vk("pageFigures"), port.vk("pageNode")])
+  const keys = { pageVkHash: BigInt(pageKey.hash), nodeVkHash: BigInt(nodeKey.hash) }
+
+  const limit = limiter(options.concurrency ?? 1)
+  const launched = plan.pages.map((page) => {
     options.onPage?.({
-      index,
-      contentBytes: content.length,
-      leaves: leaves.length,
-      fonts: table.fonts.length,
+      index: page.index,
+      contentBytes: page.contentBytes,
+      leaves: page.leaves.length,
+      fonts: page.table.fonts.length,
     })
+    return page.leaves.map((leaf) => {
+      const pending = limit(async () => {
+        const proof = await port.prove("pageFigures", pageLeafInputs(leaf, page.table, keys))
+        const verified = await port.verify("pageFigures", proof)
+        return { proof, verified }
+      })
+      // Awaited in leaf order below, which is where a rejection is reported.
+      pending.catch(() => undefined)
+      return pending
+    })
+  })
+
+  // Per page, the roots so far: every leaf, before any fold.
+  const pageRoots: PageRoot[][] = []
+  let chain: bigint | null = null
+  for (const [at, page] of plan.pages.entries()) {
+    const index = page.index
+    if (chain !== null && chain !== page.candChainIn) {
+      open.push(`page ${index} was planned from a candidate chain the previous page did not reach`)
+    }
+    const roots: PageRoot[] = []
     let prev: PageLeafClaim | null = null
-    for (const leaf of leaves) {
-      const proof = await port.prove("pageFigures", pageLeafInputs(leaf, table))
-      const verified = await port.verify("pageFigures", proof)
+    for (const pending of launched[at]!) {
+      const { proof, verified } = await pending
       const claim = claimFromPublicInputs(proof.publicInputs)
       leafCount++
       options.onLeaf?.({
@@ -222,22 +320,110 @@ export async function provePages(
       figures += claim.candCount
       if (claim.maxMinor > largest) largest = claim.maxMinor
       dest = mergePackedDest(dest, claim.dest)
+      roots.push({
+        claim,
+        publicInputs: proof.publicInputs,
+        proofFields: proof.proofFields,
+        isNode: false,
+      })
       prev = claim
     }
     if (prev && !prev.last) open.push(`page ${index}'s leaves do not reach its last`)
     if (index === 0 && prev) firstPageContent = prev.contentStateOut
     if (prev) chain = prev.candChainOut
+    pageRoots.push(roots)
   }
-  if (leafCount > MAX_PAGE_LEAVES) {
-    open.push(`${leafCount} page leaves; the escrow verifies ${MAX_PAGE_LEAVES}`)
+
+  // Fold each page's roots pairwise, one level at a time, until the whole set fits the budget. A
+  // page with more roots than the budget allows at one root a page cannot fit, and is folded to one
+  // root anyway so what is reported is the shape the escrow would see.
+  const budget = Math.min(options.rootBudget ?? MAX_PAGE_ROOTS, MAX_PAGE_ROOTS)
+  const counts = pageRoots.map((r) => r.length)
+  const fit = levelsToFit(counts, budget)
+  const levels = fit ?? Math.ceil(Math.log2(Math.max(1, ...counts)))
+  if (fit === null) open.push(`${counts.length} pages; the escrow verifies ${budget} page roots`)
+  let nodeCount = 0
+  for (let level = 1; level <= levels; level++) {
+    const next = await Promise.all(
+      pageRoots.map(async (roots, at) => {
+        const page = plan.pages[at]!.index
+        const pairs: (PageRoot | Promise<PageRoot>)[] = []
+        for (let i = 0; i + 1 < roots.length; i += 2) {
+          const left = roots[i]!
+          const right = roots[i + 1]!
+          const failure = foldFailure(left.claim, right.claim)
+          if (failure) {
+            open.push(
+              `page ${page} level ${level} join at leaf ${right.claim.leafIndex}: ${failure}`,
+            )
+            pairs.push(left, right)
+            continue
+          }
+          const expected = foldClaims(left.claim, right.claim)
+          pairs.push(
+            limit(async () => {
+              const proof = await port.prove("pageNode", nodeInputs(left, right, pageKey, nodeKey))
+              const verified = await port.verify("pageNode", proof)
+              const claim = claimFromPublicInputs(proof.publicInputs)
+              nodeCount++
+              options.onNode?.({
+                page,
+                level,
+                leaf: expected.leafIndex,
+                leaves: right.claim.leafIndex + 1 - left.claim.leafIndex,
+                executeMs: proof.executeMs,
+                proveMs: proof.proveMs,
+              })
+              if (!verified)
+                open.push(
+                  `page ${page} level ${level} node at leaf ${expected.leafIndex} does not verify`,
+                )
+              if (proof.publicInputs.map(BigInt).join() !== claimToFields(expected).join()) {
+                open.push(
+                  `page ${page} level ${level} node at leaf ${expected.leafIndex} publishes a claim the fold does not`,
+                )
+              }
+              return {
+                claim,
+                publicInputs: proof.publicInputs,
+                proofFields: proof.proofFields,
+                isNode: true,
+              }
+            }),
+          )
+        }
+        if (roots.length % 2 === 1) pairs.push(roots[roots.length - 1]!)
+        return Promise.all(pairs)
+      }),
+    )
+    pageRoots.splice(0, pageRoots.length, ...next)
   }
+  const roots = pageRoots.flat()
+  if (roots.length > budget) {
+    open.push(
+      `${roots.length} page roots after ${levels} fold level(s); the escrow verifies ${budget}`,
+    )
+  }
+  for (const root of roots) {
+    if (root.claim.pageVkHash !== keys.pageVkHash || root.claim.nodeVkHash !== keys.nodeVkHash) {
+      open.push(
+        `page ${root.claim.pageIndex} root at leaf ${root.claim.leafIndex} names another key`,
+      )
+    }
+  }
+
+  const streamClaim = await stream
   const streamSeam =
-    stream !== null &&
+    streamClaim !== null &&
     firstPageContent !== null &&
-    BigInt(stream.contentCommit) === firstPageContent
+    BigInt(streamClaim.contentCommit) === firstPageContent
   if (!streamSeam) open.push("first page did not read the stream")
   return {
     leafCount,
+    roots,
+    nodeCount,
+    levels,
+    budget,
     figures,
     largest: largest.toString(),
     dest: unpackDest(dest),
@@ -247,16 +433,82 @@ export async function provePages(
   }
 }
 
-/** `invoice_destination::merge` over two packed states: a value once, a split where they differ. */
-function mergePackedDest(left: bigint[], right: bigint[]): bigint[] {
-  const out = [...left]
-  for (const at of [0, 2, 4]) {
-    const l = left[at]!
-    const r = right[at]!
-    out[at] = l === 0n ? r : l
-    out[at + 1] = left[at + 1]! | right[at + 1]! | (l !== 0n && r !== 0n && l !== r ? 1n : 0n)
+/** A claim's public inputs as bigints, for holding a node's proof to the fold's expectation. */
+function claimToFields(c: PageLeafClaim): bigint[] {
+  const state = (s: PageLeafClaim["stateIn"]) =>
+    [
+      s.mode,
+      s.ret,
+      s.litDepth,
+      s.esc,
+      s.oct,
+      s.octN,
+      s.hexHi,
+      s.hexHave,
+      s.dictDepth,
+      s.numNeg,
+      s.numInt,
+      s.numDot,
+      s.acc,
+      s.accLen,
+      s.lastName,
+      s.lastTok,
+      s.shown,
+      s.hint,
+      s.drawing,
+      s.sep,
+      s.codeHi,
+      s.codeHave,
+    ].map((v) => (typeof v === "boolean" ? (v ? 1n : 0n) : BigInt(v)))
+  return [
+    c.pageIndex,
+    c.leafIndex,
+    c.windowOffset,
+    c.windowLen,
+    c.contentStateIn,
+    c.contentStateOut,
+    c.fontsCommit,
+    c.fontIn,
+    c.fontOut,
+    c.unmapped,
+    c.candChainIn,
+    c.candChainOut,
+    c.candCount,
+    c.maxMinor,
+    ...c.dest,
+    c.textOffsetIn,
+    c.textOffsetOut,
+    c.last ? 1 : 0,
+    c.haloBack,
+    ...c.haloFwd,
+    ...c.ownHead,
+    c.ownTail,
+    c.textHeadCommit,
+    c.textFwdHaloCommit,
+    c.textTailCommit,
+    c.textBackHaloCommit,
+  ]
+    .map((v) => BigInt(v))
+    .concat(state(c.stateIn), state(c.stateOut), [c.pageVkHash, c.nodeVkHash])
+}
+
+/** At most `width` tasks running; the rest start in the order they were given. */
+export function limiter(width: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let running = 0
+  const waiting: (() => void)[] = []
+  const release = () => {
+    running--
+    waiting.shift()?.()
   }
-  return out
+  return async (task) => {
+    if (running >= width) await new Promise<void>((resolve) => waiting.push(resolve))
+    running++
+    try {
+      return await task()
+    } finally {
+      release()
+    }
+  }
 }
 
 function unpackDest(packed: bigint[]): DestState {

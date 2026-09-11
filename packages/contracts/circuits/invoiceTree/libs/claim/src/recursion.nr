@@ -62,12 +62,16 @@ pub struct AttachmentKeys {
     pub page_hash: Field,
     pub objects: [Field; VKEY_SIZE],
     pub objects_hash: Field,
+    /// The page node, which folds page leaves in the browser; a page root is a leaf's or a node's.
+    pub node: [Field; VKEY_SIZE],
+    pub node_hash: Field,
 }
 
 pub fn assert_attachment_admitted(keys: AttachmentKeys) {
     assert(commit(keys.inflate) == keys.inflate_hash, "the inflate key is not the admitted one");
     assert(commit(keys.page) == keys.page_hash, "the page key is not the admitted one");
     assert(commit(keys.objects) == keys.objects_hash, "the objects key is not the admitted one");
+    assert(commit(keys.node) == keys.node_hash, "the page node key is not the admitted one");
 }
 
 /// Verify one attachment proof against a key the escrow already held to the registry.

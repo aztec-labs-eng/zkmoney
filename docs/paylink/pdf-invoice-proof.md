@@ -41,15 +41,15 @@ A leaf proves in a browser under 1,800,718 gates (one wasm linear memory) and no
 
 Of the 2,371, roughly 925 to 1,000 a byte is the pen: displacements, the gap threshold, the range bound, the text matrix. The pen produces readable text with word separators. A currency figure and an account number do not need layout; they need the glyph-to-byte mapping for digits, separators and currency marks. The file's own ablation measures the slope without the pen at **1,371**. Inflate adds 74 (`circuits/inflate/bin/src/main.nr`).
 
-With the envelope leaves the tree already needs (base64 coverage, at 13,184 bytes a slot), plus one inflate proof and one objects proof each:
+The transaction's budget is spent by the compiled slot count of every function in it, not by the invoice: a slot under `if` pays its rows whether or not it is filled (`ECCVM.md`). So the body fold is one call per set bit of the leaf count (`fold_invoice_leaves_16` down to `_1`), `deposit_with_pdf_invoice` verifies the inflate proof, the objects proof and at most `MAX_PAGE_ROOTS = 4` page roots, and the page leaves are folded pairwise in the browser by `page_node` (1,437,971 gates, two children) until each page is one root. With the envelope leaves the tree already needs (base64 coverage, at 13,184 bytes a slot):
 
-| invoice | envelope | page leaves at 992 B | inflate + objects | total | in 18 |
-| --- | --- | --- | --- | --- | --- |
-| Harbour Freight (4,683 + 3,080 B, 2 pages) | 5 | 5 + 4 | 2 + 1 | 17 | yes |
-| the Lexware invoice (22,536 B) | 8 | 23 | 1 + 1 | 33 | no |
-| the Xero invoice (49,575 B) | 18 | 50 | 1 + 1 | 70 | no |
+| invoice | envelope | page leaves at 992 B | roots after folding | node proofs | verifications | fits 19 |
+| --- | --- | --- | --- | --- | --- | --- |
+| the two-page invoice (4,683 + 3,080 B) | 5 | 5 + 4 | 3 | 6 | 5 + 2 + 4 slots = 11 | yes |
+| the Lexware invoice (22,536 B) | 8 | 23 | 3 | 20 | 8 + 6 = 14 | yes |
+| the Xero invoice (49,575 B) | 18 | 50 | 4 | 46 | 18 + 6 = 24 | no |
 
-Measured at the page leaf's 992 owned bytes (1,711,080 gates, `5347c4b77`): Harbour Freight fits one batch of 18 with one slot spare, and only because each of its two streams is one inflate proof. Every other target needs the hybrid tree to fold page leaves in the browser first.
+The page leaf is 1,778,862 gates at 992 owned bytes with the two key hashes every page claim carries. The Xero invoice's envelope alone fills the budget, so it needs the body folded in the browser as well, which is the body node deleted at `3d37384b1`.
 
 ## The pieces
 
