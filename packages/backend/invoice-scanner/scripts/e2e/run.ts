@@ -351,6 +351,10 @@ export async function runE2E(options: RunOptions): Promise<E2EReport> {
           `transfer pays ${deposit.invoiced.amount} ${deposit.invoiced.currency}`,
         )
         expect(deposit.currency === "usdc", `transfer is funded with ${deposit.currency}`)
+        expect(
+          payment.debit?.quotedDisplay === deposit.amount,
+          `the answer's debit is ${payment.debit?.quotedDisplay}, not the funded ${deposit.amount}`,
+        )
         expect(deposit.payout.account === IBAN, `transfer pays ${deposit.payout.account}`)
         expect(
           deposit.payout.matchLevel === "match",
