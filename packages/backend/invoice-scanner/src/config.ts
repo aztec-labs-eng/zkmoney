@@ -103,6 +103,10 @@ export interface BridgeConfig {
   acceptCloseMatch: boolean
   /** How long a pay request waits for Bridge's holder check to leave `pending`. */
   holderVerificationWaitMs: number
+  /** Pay on a holder check still pending. Off unless deliberately set. */
+  acceptPending: boolean
+  /** Print every Bridge request and answer. Off unless deliberately set. */
+  logRequests: boolean
 }
 
 function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
@@ -122,6 +126,8 @@ function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
     },
     acceptCloseMatch: env.INVOICE_SCANNER_BRIDGE_ACCEPT_CLOSE_MATCH === "true",
     holderVerificationWaitMs: Number(env.INVOICE_SCANNER_BRIDGE_HOLDER_WAIT_MS?.trim() || 20_000),
+    acceptPending: env.INVOICE_SCANNER_BRIDGE_ACCEPT_PENDING === "true",
+    logRequests: env.INVOICE_SCANNER_BRIDGE_LOG_REQUESTS === "true",
   }
 }
 

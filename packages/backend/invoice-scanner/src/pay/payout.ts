@@ -221,6 +221,8 @@ export interface PayoutConfig {
   acceptCloseMatch?: boolean
   /** How long to wait for Bridge's holder check to leave `pending` before refusing. */
   holderVerificationWaitMs?: number
+  /** Pay while the holder check is still `pending`. Off by default: the name is then unchecked. */
+  acceptPending?: boolean
 }
 
 export interface PayoutRequest {
@@ -314,6 +316,10 @@ function assertHolderVerified(
   const level = levelOf(account)
   if (level === "match") return level
   if (level === "close_match" && config.acceptCloseMatch) return level
+  if (level === "pending" && config.acceptPending) {
+    console.warn(`[pay] paying "${filed}" on a holder check still pending`)
+    return level
+  }
   const named = account.account_verification?.validated_account_owner_name
   throw new PayoutRefused(
     level === "close_match" || level === "no_match"

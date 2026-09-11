@@ -131,21 +131,29 @@ export interface PayoutFallback {
  * The hints plus whatever the supplier record fills in. The destination is never taken from the
  * fallback: it comes from the signed invoice or the payout does not happen.
  *
- * The IBAN wins when a body printed both, which is the rail's own preference and the one
- * `invoice_destination::finalize` makes in circuit. A body that named only a UK pair is filed for
- * Faster Payments, and one that named neither is not payable.
+ * When a body prints both, the invoice's currency picks the rail: a GBP invoice pays the UK pair
+ * over Faster Payments, since SEPA carries no pounds, and anything else pays the IBAN. With no
+ * currency the IBAN wins, which is the reduction `invoice_destination::finalize` makes in circuit.
+ * A body that named neither is not payable.
  */
+/** The account the invoice's currency can reach, where a body printed more than one. */
+export function preferredDestination(
+  hints: Pick<PayoutHints, "iban" | "ukAccount">,
+  currency?: string,
+): { iban: Iban } | { ukAccount: UkAccount } | null {
+  const pair = hints.ukAccount ? { ukAccount: hints.ukAccount } : null
+  const iban = hints.iban ? { iban: hints.iban } : null
+  return currency?.toUpperCase() === "GBP" ? pair ?? iban : iban ?? pair
+}
+
 export function completePayout(
   hints: PayoutHints,
   fallback: PayoutFallback = {},
+  currency?: string,
 ): PayoutDetails | null {
   const accountName = hints.accountName ?? fallback.accountName
   const address = { ...fallback.address, ...hints.address }
-  const destination = hints.iban
-    ? { iban: hints.iban }
-    : hints.ukAccount
-    ? { ukAccount: hints.ukAccount }
-    : null
+  const destination = preferredDestination(hints, currency)
   if (!destination || !accountName || !address.streetLine1 || !address.city) {
     return null
   }
@@ -239,7 +247,14 @@ function atLabel(names: string, value: string): RegExp {
   )
 }
 
-const ACCOUNT_LABEL = atLabel("iban|account(?:[ \\t]+number)?", "[A-Z0-9][A-Z0-9 \\t-]{13,48}")
+/**
+ * An IBAN as a PDF may wrap it: the value runs on to a second line when a group of it fell there.
+ * The check digits refuse a line that was not the IBAN's, so the join costs nothing when wrong.
+ */
+const ACCOUNT_LABEL = atLabel(
+  "iban|account(?:[ \\t]+number)?",
+  "[A-Z0-9][A-Z0-9 \\t-]{13,48}(?:\\r?\\n[ \\t]*[A-Z0-9]{2,8}(?=[ \\t]*(?:\\r?\\n|$)))?",
+)
 /**
  * `IBAN` with no punctuation, mid-line or ending its line, then the value: a remittance row a PDF
  * flattens as `BIC DEUTDEMMXXX IBAN DE89 …`, or a label whose cell wrapped. Safe without the colon

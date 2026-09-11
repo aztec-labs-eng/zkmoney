@@ -356,11 +356,13 @@ export async function createApp(
                 source: config.bridge.source,
                 acceptCloseMatch: config.bridge.acceptCloseMatch,
                 holderVerificationWaitMs: config.bridge.holderVerificationWaitMs,
+                acceptPending: config.bridge.acceptPending,
               },
               bridge: new HttpBridgeApi({
                 apiKey: config.bridge.apiKey,
                 customerId: config.bridge.customerId,
                 baseUrl: config.bridge.baseUrl,
+                logRequests: config.bridge.logRequests,
               }),
               // No supplier book yet: only invoices that print a complete remittance block take
               // the bank route, and every other one falls back to the wallet route. `knownIbans`
@@ -404,11 +406,13 @@ export async function createApp(
                 source: config.bridge.source,
                 acceptCloseMatch: config.bridge.acceptCloseMatch,
                 holderVerificationWaitMs: config.bridge.holderVerificationWaitMs,
+                acceptPending: config.bridge.acceptPending,
               },
               bridge: new HttpBridgeApi({
                 apiKey: config.bridge.apiKey,
                 customerId: config.bridge.customerId,
                 baseUrl: config.bridge.baseUrl,
+                logRequests: config.bridge.logRequests,
               }),
             },
           }

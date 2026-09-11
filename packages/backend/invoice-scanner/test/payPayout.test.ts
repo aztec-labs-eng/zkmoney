@@ -363,6 +363,14 @@ describe("Bridge refusing the account's standing", () => {
     )
   })
 
+  it("pays on a pending holder check only when told to", async () => {
+    const stuck = fakeBridge({ matchLevel: "pending" })
+    const deposit = await preparePayout(
+      request({ bridge: stuck.api, config: { ...CONFIG, acceptPending: true } }),
+    )
+    expect(deposit.payout.matchLevel).toBe("pending")
+  })
+
   it("reuses the account Bridge already holds when it refuses to file it twice", async () => {
     const last4 = details().iban!.value.slice(-4)
     const held: ExternalAccount = {

@@ -144,13 +144,17 @@ export function createMailCore(): MailCoreOps {
 function mergePayout(text: PayoutHints | null, page: PayoutHints | null): PayoutHints | null {
   if (!page) return text
   if (!text) return page
-  const account = (h: PayoutHints) =>
-    h.iban?.value ?? (h.ukAccount ? `${h.ukAccount.accountNumber}/${h.ukAccount.sortCode}` : null)
-  if (account(text) && account(page) && account(text) !== account(page)) return null
+  const pair = (h: PayoutHints) =>
+    h.ukAccount ? `${h.ukAccount.accountNumber}/${h.ukAccount.sortCode}` : null
+  if (text.iban && page.iban && text.iban.value !== page.iban.value) return null
+  if (pair(text) && pair(page) && pair(text) !== pair(page)) return null
   const address = { ...text.address, ...page.address }
+  const iban = text.iban ?? page.iban
+  const ukAccount = text.ukAccount ?? page.ukAccount
   return {
     ...text,
-    ...(text.iban || text.ukAccount ? {} : { iban: page.iban, ukAccount: page.ukAccount }),
+    ...(iban ? { iban } : {}),
+    ...(ukAccount ? { ukAccount } : {}),
     ...(page.accountName ? { accountName: page.accountName } : {}),
     ...(Object.keys(address).length ? { address } : {}),
   }

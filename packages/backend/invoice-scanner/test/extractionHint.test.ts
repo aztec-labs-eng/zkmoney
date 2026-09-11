@@ -51,6 +51,13 @@ describe("the account filed for an invoice whose text names a total", () => {
     expect(found?.payout?.accountName).toBe("Harbour Freight Ltd")
   })
 
+  it("keeps the pair the page read beside the IBAN the text names", async () => {
+    const pair = { ...hint, ukAccount: { accountNumber: "55557739", sortCode: "20-00-00" } }
+    const found = await createMailCore().extractInvoice(message(TEXT), HEADERS, pair)
+    expect(found?.payout?.iban?.value).toBe("GB33BUKB20201555555555")
+    expect(found?.payout?.ukAccount).toEqual(pair.ukAccount)
+  })
+
   it("files no account when the page and the text name different ones", async () => {
     const other = { ...hint, iban: "DE89370400440532013000" }
     const found = await createMailCore().extractInvoice(message(TEXT), HEADERS, other)

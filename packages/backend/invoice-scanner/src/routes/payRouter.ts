@@ -410,7 +410,9 @@ export function createPayRouter(deps: PayRouterDeps): Router {
         // The invoice's own remittance block decides the route. It is signed by the same key as
         // the total, so a bank payout asks the supplier for nothing at all.
         const bank =
-          deps.payout && row.payout ? await bankDestination(deps.payout, tenant.id, row) : null
+          deps.payout && row.payout
+            ? await bankDestination(deps.payout, tenant.id, row, amount.currency)
+            : null
         // Said in the answer, because the wallet route needs a chain the bank route does not.
         const bankRefusal = bank
           ? null
@@ -554,11 +556,16 @@ export function createPayRouter(deps: PayRouterDeps): Router {
  * and the only anomalous thing about it is the account number. So a change is surfaced and needs
  * the payer to acknowledge it; nothing here decides to follow it.
  */
-async function bankDestination(deps: PayoutDeps, tenantId: string, row: InvoiceRow) {
+async function bankDestination(
+  deps: PayoutDeps,
+  tenantId: string,
+  row: InvoiceRow,
+  currency: string,
+) {
   const hints = row.payout
   if (!hints) return null
   const { fallback, knownIbans } = await deps.suppliers.supplier(tenantId, row.payee.domain)
-  const details = completePayout(hints, fallback)
+  const details = completePayout(hints, fallback, currency)
   // Not enough on file to open an account: the wallet route still works, so this is not an error.
   if (!details) return null
   // The supplier record keeps IBANs, so only an IBAN can have changed against it.
