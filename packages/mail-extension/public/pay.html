@@ -15,6 +15,24 @@
         <p class="sub" id="sub"></p>
       </header>
 
+      <ol class="steps" id="steps">
+        <li class="step" id="step-scanned" data-state="active">
+          <span class="step-name">Scanned</span><span class="step-line"></span>
+        </li>
+        <li class="step" id="step-extracted" data-state="pending">
+          <span class="step-name">Extracted</span><span class="step-line"></span>
+        </li>
+        <li class="step" id="step-created" data-state="pending">
+          <span class="step-name">Payment created</span><span class="step-line"></span>
+        </li>
+        <li class="step" id="step-proved" data-state="pending">
+          <span class="step-name">Proved</span><span class="step-line"></span>
+        </li>
+        <li class="step" id="step-funded" data-state="pending">
+          <span class="step-name">Funded</span><span class="step-line"></span>
+        </li>
+      </ol>
+
       <dl id="rows" hidden></dl>
       <div class="figures" id="figures" hidden>
         <p class="figures-label" id="figures-label">Figures found</p>

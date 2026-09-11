@@ -5,7 +5,9 @@
  * page that trusted a number handed to it through a URL would be trusting the page it came from.
  * The message id is the only thing that crosses, and it is an identifier, not content.
  *
- * One table holds what was read, and each row carries its own mark: read, verified, or proved. The
+ * The page is the payment's state machine, shown as a stepper: scanned, extracted, payment
+ * created, proved, funded. Each step's line says what has happened and no more. Under it, one
+ * table holds what was read, and each row carries its own mark: read, verified, or proved. The
  * marks move as proofs land. What the proofs published in full is folded under Details.
  *
  * One press does everything: it files, quotes and pays through the service, makes sure the
@@ -68,17 +70,20 @@ const cells: { account: HTMLElement[]; amount: HTMLElement | null; source: HTMLE
 
 async function main(): Promise<void> {
   const id = decodeURIComponent(location.hash.replace(/^#/, ""))
-  if (!id) return fail("No message.", "This page is opened from an invoice in Gmail.")
+  if (!id) return fail("scanned", "No message.", "This page is opened from an invoice in Gmail.")
 
   let verdict: MessageVerdict
   try {
     verdict = await request({ type: "VERIFY_MESSAGE", id })
-    if (!verdict.aligned || !verdict.amount) {
+    if (!verdict.aligned) {
       return fail(
+        "scanned",
         "This invoice cannot be paid.",
         verdict.signed ? "The signature is not the supplier's own." : verdict.reason,
       )
     }
+    step("scanned", "done", `Signed by ${verdict.payeeDomain}, aligned with the sender`)
+    if (!verdict.amount) return fail("extracted", "This invoice cannot be paid.", "No total read.")
     const amount = verdict.amount
 
     el("title").textContent = `Pay ${amount.currency} ${amount.value}`
@@ -145,11 +150,13 @@ async function main(): Promise<void> {
       add(rows, "Notes", verdict.extraction.warnings.join("; "))
     }
     rows.hidden = false
+    step("extracted", "done", extractedLine(verdict, pays))
     showFigures(verdict)
     covers.verdict = verdict
     renderCovers()
+    renderProved(verdict)
   } catch (error) {
-    return fail("Could not read this invoice.", detail(error))
+    return fail("extracted", "Could not read this invoice.", detail(error))
   }
 
   // Its own try: a proving surface that fails to wire is not a message that failed to read.
@@ -166,18 +173,41 @@ async function main(): Promise<void> {
 const run: {
   job: ProofJob | null
   proof: InvoiceProof | null
-  /** Settled: the service paid, or there is no service in this build. */
+  /** Settled: the service created the payment, or there is no service in this build. */
   route: "bank" | "wallet" | "none" | null
-  paid: PayOutcome | null
+  created: PayOutcome | null
   pressed: boolean
   payoutStarted: boolean
-} = { job: null, proof: null, route: null, paid: null, pressed: false, payoutStarted: false }
+  /** Why the payout proof stopped, until the press is taken again. */
+  payoutError: string | null
+} = {
+  job: null,
+  proof: null,
+  route: null,
+  created: null,
+  pressed: false,
+  payoutStarted: false,
+  payoutError: null,
+}
 
 const detail = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 const SOURCE: Record<"text" | "pdf", string> = {
   text: "the message body",
   pdf: "the attached PDF",
+}
+
+/** What the reader took out of the document, and where from. Names only what it read. */
+function extractedLine(verdict: MessageVerdict, pays: PayoutDestination | null): string {
+  const read = ["amount"]
+  if (verdict.payee?.name ?? verdict.accountName) read.push("payee")
+  if (verdict.reference) read.push("reference")
+  if (pays) read.push("account")
+  if (verdict.payee?.address) read.push("address")
+  const sources = new Set([verdict.amount!.source, verdict.payoutSource ?? verdict.amount!.source])
+  const from = [...sources].map((source) => SOURCE[source]).join(" and ")
+  const list = read.join(", ")
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)} read from ${from}`
 }
 
 /** Three of these parse a document; the fourth guesses at one. Naming them apart is the point. */
@@ -249,7 +279,7 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     maybePayout(verdict)
   }
 
-  watchJob(id, (job) => void render(job))
+  watchJob(id, (job) => void render(job).finally(() => renderProved(verdict)))
 }
 
 const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)
@@ -526,6 +556,7 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
   el("pay-service-link").hidden = true
   const say = (line: string) => {
     status.textContent = line
+    step("created", "active", line)
   }
 
   try {
@@ -559,25 +590,28 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
       invoiced: { value: amount.value, currency: amount.currency },
     })
 
-    say(`Paying, up to ${quote.debit.maxDisplay}`)
-    const paid = await payInvoice({
+    say(`Creating the payment, up to ${quote.debit.maxDisplay}`)
+    const created = await payInvoice({
       messageId: id,
       invoiced: { value: amount.value, currency: amount.currency },
       approvedMaxInput: quote.debit.max,
     })
 
-    say(
-      paid.deposit
-        ? `Paid: ${paid.deposit.amount} ${paid.deposit.currency.toUpperCase()} funds ` +
-            `${paid.deposit.invoiced.amount} ${paid.deposit.invoiced.currency}` +
-            (paid.exchangeRate ? ` at ${paid.exchangeRate}` : "")
-        : "Escrow opened.",
-    )
-    showServicePayment(rows, filed.inserted, quote, paid)
-    run.paid = paid
-    run.route = paid.route === "bank" ? "bank" : "wallet"
+    run.created = created
+    run.route = created.route === "bank" ? "bank" : "wallet"
+    if (created.deposit) {
+      status.textContent = "Transfer created, nothing sent yet."
+      step("created", "done", transferLine(created))
+    } else {
+      status.textContent = "Escrow opened."
+      step("created", "done", escrowLine(created))
+      // The service's own deposit funds the escrow in one tx, answered with the link.
+      if (created.txHash) step("funded", "done", `Escrow funded, tx ${created.txHash}`)
+      else step("funded", "active", "Escrow opened, deposit tx not reported")
+    }
+    showServicePayment(rows, filed.inserted, quote, created)
   } catch (error) {
-    if (error instanceof ServiceRefused && error.details) {
+    if (error instanceof ServiceRefused) {
       // The funding leg refused: the transfer exists at Bridge and waits for funds, and nothing
       // moved. What an operator needs to fund it by hand, in its own rows.
       const refused = fundingRefusal(error)
@@ -585,13 +619,27 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
         add(rows, "Transfer", refused.transferId)
         add(rows, "Deposit address", refused.toAddress)
         add(rows, "Fund by hand", refused.amount ?? "the transfer's own amount, at Bridge")
-      } else add(rows, "Details", JSON.stringify(error.details))
-      el("pay-service-label").hidden = false
-      rows.hidden = false
+        step("created", "done", "Transfer created, nothing sent yet")
+        step("funded", "failed", `Not funded: transfer ${refused.transferId} waits at Bridge`)
+      } else {
+        if (error.details) add(rows, "Details", JSON.stringify(error.details))
+        step("created", "failed", `The service refused: ${error.refusal}`)
+      }
+      if (rows.childElementCount > 0) {
+        el("pay-service-label").hidden = false
+        rows.hidden = false
+      }
+      throw error
     }
-    if (!(error instanceof ServiceUnreachable)) throw error
+    if (!(error instanceof ServiceUnreachable)) {
+      step("created", "failed", `Stopped: ${detail(error)}`)
+      throw error
+    }
     // A dev build without the service. The proofs go on; how to start it waits under Details.
-    say(`No invoice service at ${new URL(error.origin).host}.`)
+    const host = new URL(error.origin).host
+    status.textContent = `No invoice service at ${host}.`
+    step("created", "skipped", `No invoice service at ${host}, nothing created`)
+    step("funded", "skipped", "Nothing to fund, no payment was created")
     add(
       rows,
       "Start it",
@@ -604,73 +652,97 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
   if (run.route === "wallet") settle()
 }
 
+/** The provider's figures for a transfer that exists and has moved nothing. */
+function transferLine(created: PayOutcome): string {
+  const deposit = created.deposit!
+  const rate = deposit.exchangeRate ?? created.exchangeRate
+  return (
+    `Transfer created, nothing sent yet. ${deposit.amount} ${deposit.currency.toUpperCase()} to ` +
+    `fund, ${deposit.invoiced.amount} ${deposit.invoiced.currency} to the payee` +
+    (rate ? `, rate ${rate}` : "")
+  )
+}
+
+/** The escrow, and the link the supplier opens. */
+function escrowLine(created: PayOutcome): Node[] {
+  if (!created.claim) return [document.createTextNode("Escrow opened")]
+  const anchor = document.createElement("a")
+  anchor.href = created.claim.walletUrl
+  anchor.target = "_blank"
+  anchor.rel = "noreferrer"
+  anchor.textContent = "claim link"
+  return [document.createTextNode("Escrow opened, "), anchor]
+}
+
 /** What the service did. */
 function showServicePayment(
   list: HTMLElement,
   inserted: boolean,
   quote: PayOutcome,
-  paid: PayOutcome,
+  created: PayOutcome,
 ): void {
   add(list, "Filed", inserted ? "new" : "already on file")
   add(list, "Evidence", quote.evidence === "proven" ? "a proof binds the total" : "total as read")
   add(
     list,
     "Payee",
-    `${paid.payee.domain}, ${
-      paid.payee.firstTime ? "first payment" : `paid ${paid.payee.timesPaid} times`
+    `${created.payee.domain}, ${
+      created.payee.firstTime ? "first payment" : `${created.payee.timesPaid} payments before`
     }`,
   )
   // On the bank route the quote was an estimate; the debit is what the provider answered.
-  if (paid.deposit) {
+  if (created.deposit) {
     add(
       list,
       "Debit",
-      `${paid.debit.quotedDisplay} ${
-        paid.debit.token?.symbol ?? paid.deposit.currency.toUpperCase()
+      `${created.debit.quotedDisplay} ${
+        created.debit.token?.symbol ?? created.deposit.currency.toUpperCase()
       }`,
     )
     add(list, "Quoted", `${quote.debit.quotedDisplay}, up to ${quote.debit.maxDisplay}`)
   } else add(list, "Debit", `${quote.debit.quotedDisplay}, up to ${quote.debit.maxDisplay}`)
-  add(list, "Route", paid.route === "bank" ? "bank" : "wallet, the supplier claims")
-  add(list, "Intent", paid.intentId)
-  add(list, "State", paid.state)
-  if (paid.deposit) {
-    add(list, "Transfer", paid.deposit.transferId)
-    add(list, "Fund", `${paid.deposit.amount} ${paid.deposit.currency} on ${paid.deposit.chain}`)
+  add(list, "Route", created.route === "bank" ? "bank" : "wallet, the supplier claims")
+  add(list, "Intent", created.intentId)
+  add(list, "State", created.state)
+  if (created.deposit) {
+    const { deposit } = created
+    add(list, "Transfer", deposit.transferId)
+    add(list, "Fund", `${deposit.amount} ${deposit.currency} on ${deposit.chain}`)
     add(
       list,
       "Receives",
-      `${paid.deposit.invoiced.amount} ${paid.deposit.invoiced.currency}` +
-        (paid.deposit.exchangeRate ? ` at ${paid.deposit.exchangeRate}` : ""),
+      `${deposit.invoiced.amount} ${deposit.invoiced.currency}` +
+        (deposit.exchangeRate ? ` at ${deposit.exchangeRate}` : ""),
     )
-    add(list, "Deposit address", paid.deposit.toAddress)
-    add(list, "Pays", `${paid.deposit.payout.accountName}, ${paid.deposit.payout.account}`)
+    add(list, "Deposit address", deposit.toAddress)
+    add(list, "Pays", `${deposit.payout.accountName}, ${deposit.payout.account}`)
     add(
       list,
       "Holder check",
-      paid.deposit.payout.matchLevel === "unverified"
+      deposit.payout.matchLevel === "unverified"
         ? "not offered by the provider on this rail"
-        : paid.deposit.payout.matchLevel,
+        : deposit.payout.matchLevel,
     )
   }
-  if (paid.funding) showFunding(list, paid.intentId, paid.funding)
-  if (paid.accountChanged) {
+  if (created.funding) watchFunding(list, created)
+  if (created.accountChanged) {
     add(
       list,
       "Account changed",
-      `was ${paid.accountChanged.from.join(", ")}, now ${paid.accountChanged.to}`,
+      `was ${created.accountChanged.from.join(", ")}, now ${created.accountChanged.to}`,
     )
   }
+  if (created.txHash) add(list, "Escrow deposit tx", created.txHash)
   el("pay-service-label").hidden = false
   list.hidden = false
 
   // The zk.money link is what a supplier opens. On the bank route there is none, by design.
-  if (paid.claim) {
+  if (created.claim) {
     const link = el("pay-service-link")
     const url = el("pay-service-url")
-    url.textContent = paid.claim.walletUrl
+    url.textContent = created.claim.walletUrl
     ;(el("pay-service-copy") as HTMLButtonElement).onclick = () => {
-      void navigator.clipboard.writeText(paid.claim!.walletUrl).then(() => {
+      void navigator.clipboard.writeText(created.claim!.walletUrl).then(() => {
         el("pay-service-copy").textContent = "Copied"
       })
     }
@@ -692,28 +764,38 @@ function provenFigure(proof: InvoiceProof): { minorUnits: bigint; by: FigureSour
 }
 
 /**
- * The funding leg: the L2 burn towards the deposit address, and the L1 delivery it waits on.
+ * The funding leg: the L2 burn towards the deposit address, the withdrawal, and the L1 delivery it
+ * waits on.
  *
- * The burn is answered at once; the release is asynchronous, so the delivery row starts pending
- * and the intent is polled until the service says `funded`. A poll that fails is retried on the
- * next tick rather than reported: the burn has happened either way, and the row says what the
- * service last said.
+ * The burn is answered at once; the release is asynchronous, so the delivery starts pending and
+ * the intent is polled until its state is `funded`. A poll that fails is retried on the next tick
+ * rather than reported: the burn has happened either way, and the page says what the service last
+ * said.
  */
-function showFunding(list: HTMLElement, intentId: string, funding: FundingLeg): void {
+function watchFunding(list: HTMLElement, created: PayOutcome): void {
+  const funding = created.funding!
+  const symbol = funding.token?.symbol ?? created.deposit?.currency.toUpperCase() ?? ""
   add(list, "Funding tx", funding.l2TxHash)
   add(list, "Burned", `${funding.burned}, lands ${funding.baseUnits}`)
   add(list, "Withdrawal", funding.withdrawalId)
-  const delivery = add(list, "Delivery", landed(funding) ?? "pending")
-  if (landed(funding)) return
+  const delivery = add(list, "Delivery", landed(created.state, funding) ?? "pending")
+
+  const settled = (state: string, leg: FundingLeg): boolean => {
+    const line = landed(state, leg)
+    if (!line) return false
+    delivery.textContent = line
+    const funded = `Funded: ${leg.amount} ${symbol} landed on ${leg.toAddress}`
+    el("pay-service-status").textContent = funded
+    step("funded", "done", funded)
+    return true
+  }
+  if (settled(created.state, funding)) return
+  step("funded", "active", `Burned towards ${funding.toAddress}, waiting on L1`)
 
   const poll = async (): Promise<void> => {
     try {
-      const status = await intentStatus(intentId)
-      const line = landed(status.funding)
-      if (line) {
-        delivery.textContent = line
-        return
-      }
+      const status = await intentStatus(created.intentId)
+      if (settled(status.state, status.funding)) return
       delivery.textContent = `pending, ${status.funding.state}`
     } catch (error) {
       delivery.textContent = `pending, last poll failed: ${detail(error)}`
@@ -725,9 +807,9 @@ function showFunding(list: HTMLElement, intentId: string, funding: FundingLeg): 
 
 const FUNDING_POLL_MS = 4_000
 
-/** The delivery row once L1 released, or null while it has not. */
-function landed(funding: FundingLeg): string | null {
-  if (funding.state !== "funded" || !funding.l1) return null
+/** The delivery row once the intent is funded, or null while it is not. */
+function landed(state: string, funding: FundingLeg): string | null {
+  if (state !== "funded" || !funding.l1) return null
   return (
     `landed, address holds ${funding.l1.balance}` +
     (funding.l1.txHash ? `, L1 ${funding.l1.txHash}` : "")
@@ -744,6 +826,7 @@ function landed(funding: FundingLeg): string | null {
  * A wallet payment has no deposit and nothing for Bridge to sign, so there is no payout to prove.
  */
 function maybePayout(verdict: MessageVerdict): void {
+  renderProved(verdict)
   if (run.route === null || run.route === "wallet" || !run.proof || run.payoutStarted) return
   const proof = run.proof
   const status = el("payout-status")
@@ -759,6 +842,8 @@ function maybePayout(verdict: MessageVerdict): void {
   }
   const amount = verdict.amount
   run.payoutStarted = true
+  run.payoutError = null
+  renderProved(verdict)
   settle()
 
   // A bank payment through the service and a sink to read it from make the delivery Bridge's.
@@ -799,17 +884,19 @@ function maybePayout(verdict: MessageVerdict): void {
       showPayout(rows, result)
       covers.payout = result
       renderCovers()
+      renderProved(verdict)
     },
     (error: unknown) => {
       clearInterval(ticking)
       status.textContent = `The payout proof stopped: ${detail(error)}`
       run.payoutStarted = false
+      run.payoutError = detail(error)
+      renderProved(verdict)
       retry()
     },
   )
 }
 
-/** The account as the invoice printed it, in the shape the commitment takes. */
 /**
  * The account the invoice's currency can reach, where it printed both: a GBP invoice pays its UK
  * pair, since SEPA carries no pounds, and anything else pays the IBAN. Mirrors mail-core's
@@ -831,13 +918,13 @@ const SINK_URL = (import.meta.env.VITE_BRIDGE_SINK_URL as string | undefined)?.r
 const BRIDGE_KEY_PEM = import.meta.env.VITE_BRIDGE_WEBHOOK_PUBLIC_KEY as string | undefined
 
 function deliverySource(): DeliverySource {
-  const deposit = run.paid?.deposit
-  if (run.paid && deposit && SINK_URL && BRIDGE_KEY_PEM) {
+  const deposit = run.created?.deposit
+  if (run.created && deposit && SINK_URL && BRIDGE_KEY_PEM) {
     return {
       kind: "sink",
       sinkUrl: SINK_URL,
       transferId: deposit.transferId,
-      intentId: run.paid.intentId,
+      intentId: run.created.intentId,
       publicKeyPem: BRIDGE_KEY_PEM.replace(/\\n/g, "\n"),
     }
   }
@@ -1100,8 +1187,104 @@ function stamp(proved: boolean): void {
   mark.textContent = proved ? "Proved" : "Not proved"
 }
 
-function fail(title: string, detail: string): void {
+type Step = "scanned" | "extracted" | "created" | "proved" | "funded"
+type StepState = "pending" | "active" | "done" | "failed" | "skipped"
+
+/** One step of the stepper: its state, and the line under it. The line says only what happened. */
+function step(name: Step, state: StepState, line: string | Node[] = ""): void {
+  const li = el(`step-${name}`)
+  li.dataset.state = state
+  li.querySelector(".step-line")!.replaceChildren(...(typeof line === "string" ? [line] : line))
+}
+
+type LaneState = "proved" | "running" | "pending" | "stopped" | "off"
+interface Lane {
+  state: LaneState
+  text: string
+  /** Why, where the word alone does not say. Shown on hover. */
+  why?: string
+}
+
+/**
+ * The Proved step: the email, the PDF and the deposit, each from the data the details are drawn
+ * from. Done once every proof on offer has landed; failed the moment one stops.
+ */
+function renderProved(verdict: MessageVerdict): void {
+  const lanes: [string, Lane][] = [
+    ["Email", emailLane()],
+    ["PDF", pdfLane(verdict)],
+    ["Deposit", depositLane(verdict)],
+  ]
+  const states = lanes.map(([, lane]) => lane.state)
+  const has = (state: LaneState) => states.includes(state)
+  const state: StepState = has("stopped")
+    ? "failed"
+    : has("running") || (has("proved") && has("pending"))
+    ? "active"
+    : has("pending")
+    ? "pending"
+    : has("proved")
+    ? "done"
+    : "skipped"
+  step(
+    "proved",
+    state,
+    lanes.map(([name, lane]) => {
+      const span = document.createElement("span")
+      span.className = "lane"
+      span.dataset.lane = lane.state
+      span.textContent = `${name} ${lane.text}`
+      if (lane.why) span.title = lane.why
+      return span
+    }),
+  )
+}
+
+const OFF = (why: string): Lane => ({ state: "off", text: "not offered", why })
+
+/** The queue's word on the invoice proof, for the lanes it carries. */
+function jobLane(): Lane {
+  const job = run.job
+  if (job?.status === "failed") return { state: "stopped", text: "stopped", why: job.error ?? "" }
+  if (job && job.status !== "done") return { state: "running", text: "proving" }
+  return { state: "pending", text: "pending" }
+}
+
+function emailLane(): Lane {
+  if (!run.proof) return jobLane()
+  return run.proof.coversSignedBody
+    ? { state: "proved", text: "proved" }
+    : { state: "stopped", text: "not the signed body" }
+}
+
+function pdfLane(verdict: MessageVerdict): Lane {
+  if (verdict.amount?.source !== "pdf" && verdict.payoutSource !== "pdf") {
+    return OFF("No PDF on this invoice.")
+  }
+  if (!run.proof) return jobLane()
+  if (!run.proof.attachment) return OFF("The proof did not run over the PDF.")
+  return closedPages(run.proof)
+    ? { state: "proved", text: "proved" }
+    : { state: "stopped", text: "did not close", why: "See the details." }
+}
+
+function depositLane(verdict: MessageVerdict): Lane {
+  if (run.route === "wallet") return OFF("A wallet payment has no deposit.")
+  if (!destinationOf(verdict)) return OFF("No bank account on the invoice.")
+  const payout = covers.payout
+  if (payout) {
+    return payout.signedBy === "Bridge"
+      ? { state: "proved", text: "proved" }
+      : { state: "proved", text: "proved, stand-in delivery" }
+  }
+  if (run.payoutError) return { state: "stopped", text: "stopped", why: run.payoutError }
+  if (run.payoutStarted) return { state: "running", text: "proving" }
+  return { state: "pending", text: "pending" }
+}
+
+function fail(at: Step, title: string, detail: string): void {
   document.body.dataset.state = "failed"
+  step(at, "failed", detail)
   el("title").textContent = title
   el("sub").textContent = detail
 }
