@@ -1,11 +1,13 @@
 # Deposit
 
 You can get funds into zk.money by sending USDC, USDT, or DAI on Ethereum to a new deposit
-address.
+address. The one exception is the deposit that claims your tag, which must be DAI. Every deposit
+after that can be any of the three.
 
 ## What you need
 
-- An active tag.
+- An active tag. Your first deposit is the one that claims it — see
+  [Get started](/docs/get-started).
 - USDC, USDT or DAI on Ethereum, in a wallet you control.
 - ETH in that wallet, for L1 gas costs. Gas inside zk.money is covered for you; see
   [Limits and availability](/docs/limits).
@@ -40,8 +42,8 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
   well. Read [Limits and availability](/docs/limits) for more details.
 - **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
   twice: a second payment lowers your privacy.
-- **Send only USDC, USDT or DAI, on Ethereum.** Other tokens, and tokens on other networks, cannot
-  be recovered.
+- **Send only USDC, USDT or DAI, on Ethereum.** Other tokens, and tokens on other networks, may not
+  be recoverable.
 
 ## Troubleshooting failed deposits
 

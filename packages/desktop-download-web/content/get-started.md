@@ -8,9 +8,11 @@ A passkey is a credential that your device or password manager holds. **Your pas
 be given out.** You can unlock your passkey with your face, your fingerprint, a PIN, or a security
 key.
 
-zk.money computes your master secret key from your passkey at each sign-in and holds it in device
-memory only. This key controls your funds. No one in the system ever receives your passkey or your
-master secret key, and no one in the system can reset either.
+zk.money computes your master secret key from your passkey when you sign in, and keeps it in your
+browser's storage for that session; signing out removes it. That key derives your addresses and
+decrypts your notes. It does not authorise a payment: spending needs your passkey. No one in the
+system ever receives your passkey or your master secret key, and no one in the system can reset
+either.
 
 If you lose every device and credential that can produce your passkey, you lose the wallet. There is
 no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into
@@ -29,7 +31,7 @@ transactions that occur on the Aztec Network. See [Privacy](/docs/privacy).
 ## What you need to get started
 
 - A passkey that supports the WebAuthn PRF extension.
-- A first deposit of at least $5, plus a one-time tag fee of $10.
+- A first deposit of at least $5 in DAI, plus a one-time tag fee of $10.
   - Note: the sign-up flow has two ways to avoid the one-time tag fee. (1) Prove that you own a
     wallet from the prior zk.money system that sunset in 2024. (2) Get three people to claim
     zk.money tags through your share link. Either one claims your tag for free. The first deposit of
@@ -40,7 +42,7 @@ transactions that occur on the Aztec Network. See [Privacy](/docs/privacy).
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
 3. You create a passkey. You confirm with your face, your fingerprint, or your key.
-4. You make a first deposit of at least $5, plus the one-time tag fee of $10,
+4. You make a first deposit of at least $5 in DAI, plus the one-time tag fee of $10,
    unless it has been waived by proving ownership of a wallet from the prior zk.money system or by
    three people claiming tags through your share link. You pay the Ethereum gas on that deposit.
    The fee comes out of the deposit, and the rest becomes your balance.
@@ -68,10 +70,6 @@ Do these things today:
 - Make sure your passkey provider syncs your passkey to more than one device.
 - Test the sign-in on a second device before you put in a large amount.
 - Keep your passkey provider account safe. That account is now the root of your wallet.
-- Do not delete site data for zk.money in your browser while a deposit is in progress. The web
-  wallet keeps deposit records in browser storage. If you delete them, you lose the note secret for
-  that deposit.
 
 The same passkey will give you access to the same wallet on a different computer. Your activity list
-does not follow it, because the web wallet keeps it in browser storage. Finish a deposit on the
-browser that started it.
+does not follow it, because the web wallet keeps it in browser storage.

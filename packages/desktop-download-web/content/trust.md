@@ -58,18 +58,18 @@ withdrawal on Ethereum. It can only delay you. Both jobs are open to anyone, and
 has a button for each. You pay the Ethereum gas and collect the fee the relayer would have taken. A
 withdrawal you finish yourself still needs an enclave signature.
 
-**The Oxide resolver.** The resolver derives a deposit address for a person who pays your name from
-outside zk.money. Your wallet does not use it; your wallet derives your address on your device. If
-the name resolver stops, you can still send that person your raw address from your Receive screen.
-It cannot give out a wrong address, because Ethereum checks its proof.
+**The Oxide resolver.** The resolver derives a deposit address for a person who pays your tag from
+outside zk.money. Your wallet does not use it; your wallet derives your address on your device, so a
+resolver that stops reaches only those outside payers. The resolver can never return a wrong
+address: Ethereum verifies the proof behind every resolution. See
+[Receive and send](/docs/receive-and-send).
 
 **The Aztec node.** Your wallet reads the network and sends transactions through an Aztec node
 hosted by zk.money. If that node is unavailable, your wallet cannot read or send until it uses
 another one, and zk.money Desktop lets you enter a different node address.
 
-**The account service and Pimlico.** Two parties can stop a new account but not one you already
-have: the zk.money account
-service signs your name claim, and Pimlico pays the Ethereum gas.
+**The account service.** It can stop a new account but not one you already have: the zk.money
+account service signs your name claim.
 
 Three more can stop funds you already hold. A screening service checks the Ethereum address you
 withdraw to; zk.money runs that check before it submits anything, and stops the withdrawal if the

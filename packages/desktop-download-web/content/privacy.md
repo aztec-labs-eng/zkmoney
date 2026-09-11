@@ -18,6 +18,11 @@ your payments.
 **A payment between two zk.money users is not public.** No amount and no name reaches a public
 chain.
 
+**A payment link carries nothing to a web server.** Everything a link holds sits after the `#` in
+the address, which a browser never sends to a server. An email link names a Google or Apple address,
+and the claimer's browser proves that address with a zero-knowledge proof, so the address itself
+stays offchain.
+
 **Ethereum is public.** Funds enter from an Ethereum address and leave to an Ethereum address.
 Those amounts and addresses are public. The tie between a deposit address and you is not, because
 that address comes from a shared secret.
@@ -53,7 +58,11 @@ tag and address, and the amount. Neither one sees your balance, and neither can 
 
 The account service that signs your tag claim keeps a hash of the name, the account address it was
 issued to, a nonce, the signature it issued, and timestamps. It also keeps rate-limit counters keyed
-by a hashed client identifier, which expire with their window. Pimlico, which pays the Ethereum gas
-for a new account, sees that Ethereum operation, and it is public on Ethereum in any case. The web
-wallet is a static site with no server of its own; it sends usage events to zk.money's analytics,
-and the deposit and screening events never carry an address.
+by a hashed client identifier, which expire with their window.
+
+The web wallet is a static site with no server of its own. It sends usage events to zk.money's
+analytics only if you turn them on, and the deposit and screening events never carry an address.
+
+An error report is different. You choose to send one, and it goes whether or not analytics is on. A
+report can quote your tag or an address in its free text, and it travels under its own identifier,
+so it cannot be joined to your usage events.

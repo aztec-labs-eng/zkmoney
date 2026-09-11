@@ -1,11 +1,7 @@
 # Withdraw
 
 You can get funds out of zk.money by naming an Ethereum address. Your zk.money balance goes down,
-and the same amount arrives at that address on Ethereum.
-
-**What you need:** an Ethereum address for the outgoing funds, and an amount large enough to cover
-the fees below and no larger than $2,500. Read
-[Limits and availability](/docs/limits) for more details.
+and that amount, less the fees below, arrives at that address on Ethereum.
 
 ## How to get funds out of zk.money
 

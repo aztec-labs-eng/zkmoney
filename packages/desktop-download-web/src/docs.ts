@@ -7,7 +7,7 @@ import docsHowItWorksMd from "../content/how-it-works.md?raw"
 import docsIndexMd from "../content/index.md?raw"
 import docsLimitsMd from "../content/limits.md?raw"
 import docsPrivacyMd from "../content/privacy.md?raw"
-import docsSendAndReceiveMd from "../content/send-and-receive.md?raw"
+import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
 import docsTrustMd from "../content/trust.md?raw"
 import docsExitMd from "../content/exit.md?raw"
 import docsWithdrawMd from "../content/withdraw.md?raw"
@@ -66,9 +66,9 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       markdown: docsDepositMd,
       nav: { group: "Using zk.money", label: "Deposit" },
     },
-    "/docs/send-and-receive": {
+    "/docs/receive-and-send": {
       title: "Receive and send — zk.money",
-      markdown: docsSendAndReceiveMd,
+      markdown: docsReceiveAndSendMd,
       nav: { group: "Using zk.money", label: "Receive and send" },
     },
     "/docs/withdraw": {

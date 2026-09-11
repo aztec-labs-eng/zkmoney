@@ -1,58 +1,62 @@
 # How the local app works
 
-zk.money Desktop lets you use your wallet with the same passkey you use on zk.money, even when the
-zk.money website is unavailable.
+**zk.money Desktop** is a locally-running version of zk.money. The **zk.money website** is the
+hosted wallet you reach in a browser at the `zk.money` domain.
 
-The app does not recover or bypass your passkey. It runs a copy of the wallet website on your own
-computer while making Chrome believe it is visiting `https://zk.money`, which is what lets Chrome
-offer the same passkey it would offer on the real website.
+zk.money Desktop runs the same wallet on your own computer, using the passkey you already created
+on the website, so your funds stay reachable while the website is down.
 
-The app changes nothing on your computer permanently. It starts a small local web server and a
-dedicated Chrome profile, and both shut down when you close the wallet window. You do not set any of
-this up yourself.
+Nothing zk.money Desktop sets up is permanent. Launching the app starts a local web server and a
+dedicated Chrome profile, and closing the wallet window shuts both down. There is nothing to
+configure.
 
-## What is actually happening
+## Why zk.money Desktop serves the wallet at `zk.money`
 
-Your browser normally lets your zk.money passkey be used only by the real zk.money website. The app
-temporarily makes Chrome treat your own computer as zk.money. Three things make that possible:
+A passkey belongs to the site that created it. Yours belongs to the zk.money website, at the
+`zk.money` domain, so Chrome offers it only to a page served from `https://zk.money`. That binding
+stops any other site from asking for your passkey.
 
-- the wallet website is bundled inside the app and runs locally,
-- Chrome is told to connect to your own computer whenever it tries to reach `https://zk.money`,
-- Chrome is given a private HTTPS certificate, so it still treats the connection as secure.
+So zk.money Desktop serves the wallet at that same address, from your own computer. Three pieces
+make that work:
 
-Nothing changes on the internet, in your DNS settings, or in your operating system. All of it
-applies to the Chrome window the app opens, and your normal browser carries on as before.
+- the wallet is bundled inside zk.money Desktop and served from your own machine,
+- Chrome resolves `https://zk.money` to that local server,
+- zk.money Desktop issues an HTTPS certificate for the server, and tells Chrome to trust that one
+  certificate.
 
-## What the app does when you launch it
+All of this is scoped to the Chrome profile zk.money Desktop opens. Your DNS, your operating system
+and your everyday browser are untouched, and the zk.money website is unchanged.
 
-1. **Creates a private HTTPS certificate** that identifies itself as `zk.money`. It exists only on
-   your computer, in the app's data folder, and no public certificate authority signs it because it
+## What zk.money Desktop does at launch
+
+1. **Issues an HTTPS certificate** for `zk.money`. The certificate is generated in zk.money
+   Desktop's data folder, and no public certificate authority signs it, because the certificate
    never leaves your computer.
-2. **Calculates that certificate's fingerprint** and tells Chrome to trust that one certificate,
-   rather than turning certificate checking off.
-3. **Starts a small web server** that serves the wallet bundled inside the app. It accepts
-   connections from your own computer only, and uploads nothing.
-4. **Attaches the certificate to that server**, so Chrome sees a secure HTTPS connection even though
-   the site is running on your own machine.
-5. **Points zk.money at your computer**, so Chrome connects locally instead of reaching the real
-   servers. Only the window the app opened is affected.
-6. **Opens a dedicated Chrome profile**, which keeps extensions, cached files, cookies and old
-   service workers out of the way. Your wallet data lives inside this profile, separate from your
-   normal browsing.
+2. **Tells Chrome to trust that one certificate**, by its fingerprint, rather than turning
+   certificate checking off.
+3. **Starts a web server** for the bundled wallet. The server accepts connections from your own
+   computer only.
+4. **Serves the wallet over that certificate**, so the connection is real HTTPS rather than a
+   warning you click through.
+5. **Resolves `zk.money` to that server**, for this Chrome profile alone, so Chrome loads your local
+   wallet instead of the website.
+6. **Opens a dedicated Chrome profile**, keeping extensions, cached files, cookies and old service
+   workers out of the way. Your wallet data lives in this profile, separate from your normal
+   browsing.
 7. **Shuts the server down when you close the window.** Nothing keeps running in the background.
 
 ## What reaches the internet
 
-Every page, script and image comes from the copy bundled inside the app, and no website assets are
-fetched from the internet.
+Every page, script and image comes from the copy bundled inside zk.money Desktop, and no website
+assets are fetched from the internet.
 
 An internet connection is still needed for the wallet to do its actual job of reading your balances
-and sending transactions on the network. It is also needed at startup: the app fetches its
-configuration (which contracts to talk to) from zk.money each time it opens, and does not start
-without it.
+and sending transactions on the network. At launch zk.money Desktop also asks the zk.money website
+for its configuration (which contracts to talk to), but every build ships with a copy of that
+configuration, and falls back to the bundled copy when the website is unreachable.
 
-## Is your passkey copied
+## zk.money Desktop never handles your passkey
 
-No. Your passkey never leaves your authenticator, whether that is Touch ID, Windows Hello, iCloud
-Keychain or a security key. The wallet asks your authenticator to perform the same operation it
-performs for zk.money, and your authenticator still enforces all of its normal checks.
+Your passkey never leaves your authenticator, whether that is Touch ID, Windows Hello, iCloud
+Keychain or a security key. The wallet asks your authenticator for the same operation the zk.money
+website asks for, and your authenticator applies the same checks it always does.

@@ -39,7 +39,7 @@
     "id": "seed-phrase-and-lost-passkey",
     "status": "published",
     "question": "Is there a seed phrase? What if I lose my passkey?",
-    "answer": "No seed phrase, and no separate key to write down. Your account key is derived from your passkey each time you sign in and held in memory only, never on disk, which is why a refresh asks for your passkey again. Backing up your passkey (iCloud Keychain, Google Password Manager or 1Password) is what backs up your account. Lose a device and signing in with the same passkey on a supported setup restores your funds. If the passkey is gone everywhere, no one can reconstruct it."
+    "answer": "No seed phrase, and no separate key to write down. Your account key is derived from your passkey when you sign in, and the wallet then keeps it in your browser's storage for that session, so a refresh or a new tab does not ask for your passkey again. Signing out removes it. Backing up your passkey (iCloud Keychain, Google Password Manager or 1Password) is what backs up your account. Lose a device and signing in with the same passkey on a supported setup restores your funds. If the passkey is gone everywhere, no one can reconstruct it."
   },
   {
     "id": "receive-from-non-users",
@@ -52,6 +52,12 @@
     "status": "published",
     "question": "What is a payment link?",
     "answer": "A payment link holds funds: you lock an amount, share the link, and whoever you send it to claims it with their passkey. They do not need a zk.money account beforehand. An email link can only be claimed by someone who signs in with Google or Apple using the specified email address, verified with a zero-knowledge proof so the email itself never touches the chain.\n\nEach link has a claim window you choose (1, 7 or 30 days) and a refund window that opens the moment you create it. If it is not claimed, you can take the funds back at any time. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded.\n\nA request link is the reverse: it asks someone to pay you and gives them a deposit address, so it holds no funds until they send."
+  },
+  {
+    "id": "refund-a-payment-link",
+    "status": "published",
+    "question": "How do I refund a payment link?",
+    "answer": "Until somebody claims it you can take the funds back, and both kinds of link work the same way. A link is never both claimed and refunded: the first of the two to land is the only one that counts.\n\n**Before the expiry**, cancel the link from your activity list and the funds return to you. The holder can still claim during that time, and the first transaction to land wins, so zk.money stops offering the cancel about half a minute before the expiry, to leave your refund time to land.\n\n**After the expiry**, reclaim the link from your activity list. Nobody can claim it any more, so there is nothing to race and no deadline.\n\nThe expiry is the claim window you chose (1, 7 or 30 days, 30 by default), which opens about two minutes after you create the link. Your refund window opens the moment you create the link and closes at that same expiry; you cannot set it separately. zk.money keeps what a refund needs in your activity list, on the browser that holds it."
   },
   {
     "id": "paid-the-wrong-person",

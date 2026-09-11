@@ -12,7 +12,7 @@ const EXPECTED_ROUTES = [
   ...(FAQ_LIVE ? ["/docs/faq"] : []),
   "/docs/get-started",
   "/docs/deposit",
-  "/docs/send-and-receive",
+  "/docs/receive-and-send",
   "/docs/withdraw",
   "/docs/limits",
   "/docs/trust",

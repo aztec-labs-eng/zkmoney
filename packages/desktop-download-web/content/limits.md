@@ -17,7 +17,8 @@ This is a rule in the terms of use of the zk.money frontend.
 
 The portal holds one token: **DAI** on Ethereum.
 
-You can deposit DAI, USDC or USDT. USDC and USDT are swapped to DAI on the way in.
+You can deposit DAI, USDC or USDT. USDC and USDT are swapped to DAI on the way in. The deposit that
+claims your tag is the exception: it must be DAI.
 
 You cannot deposit any other token.
 
@@ -66,7 +67,7 @@ a job yourself: "Sweep now" on a late deposit, the last transaction of a withdra
 finalises, or sending a failed deposit back to an address you control.
 
 **The tag.** Claiming a tag costs a one-time fee of $10. It comes out of your first deposit,
-which must be at least $5 plus the fee. The sign-up flow can waive the fee: see
+which must be in DAI and at least $5 plus the fee. The sign-up flow can waive the fee: see
 [Get started](/docs/get-started).
 
 There is no charge beyond the amounts above.

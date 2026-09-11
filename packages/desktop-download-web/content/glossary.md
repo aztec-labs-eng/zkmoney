@@ -9,8 +9,8 @@ address, and a public key.
 
 **Curve.** Where the deposit contract swaps USDC or USDT to DAI.
 
-**Deposit address (SIPA).** A fresh Ethereum address for funds coming in. It shows nothing about
-you, and each deposit uses a new one.
+**Deposit address (SIPA).** A Segregated Incoming Payment Address: a fresh Ethereum address for
+funds coming in. It shows nothing about you, and each deposit uses a new one.
 
 **Enclave.** A sealed server that co-signs token operations, so the token contract can trust a
 statement about notes it cannot read. Anyone can run one.
@@ -37,14 +37,12 @@ withdrawal on Ethereum. Both jobs are open to anyone.
 
 **Oxide resolver.** Derives a deposit address for someone who pays your tag from outside zk.money.
 
-**Passkey.** Your passkey produces your master secret key, and every other key comes from it. Your
-notes are read on your own device.
+**Passkey.** Your passkey produces your master secret key, which derives your addresses and
+decrypts your notes on your own device. Spending is authorised by the passkey itself.
 
 **Payment link.** A web link that carries a payment.
 
 **Payment request.** An ask for an amount. It carries no funds and touches no contract.
-
-**Pimlico.** Pays the Ethereum gas for a new account.
 
 **Predicate.** The service that screens Ethereum addresses against a sanctions policy. The check
 runs offchain.
@@ -57,4 +55,4 @@ runs offchain.
 does not carry payments: a transfer's tag and memo travel on the Aztec Network, inside the
 transaction.
 
-**zk.money.** The wallet: the web wallet, zk.money Desktop, and an iOS app that is not yet released.
+**zk.money.** The wallet: the web wallet and zk.money Desktop.
