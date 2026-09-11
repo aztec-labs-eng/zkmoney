@@ -16,6 +16,7 @@ import {
   isSecurityKey,
   offerableTransports,
   requestedAttachment,
+  signInHintsFor,
   slotForAttachment,
 } from "./slotRule.js"
 
@@ -144,7 +145,7 @@ export async function runPasskeyAssertion(
     challenge: options.challenge,
     credentialIds: options.credentialIds,
     transports: offerableTransports(options.posture, options.transports),
-    hints: hintsFor(options.posture, options.laptopHints),
+    hints: signInHintsFor(options.posture, options.laptopHints),
     ...(await prfSalts()),
   })
   await options.observe?.({ phase: "asserted", result: assertion })

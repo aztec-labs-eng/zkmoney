@@ -520,7 +520,8 @@ describe("runPasskeyAssertion", () => {
     })
     const raw = await result
     expect(raw.backupEligible).toBe(false)
-    expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
+    // Both routes named, since a laptop sign-in refuses a local answer either way.
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
     // Another device answered: a security key, or a phone passkey no anchor will match.
     expect(candidatesFrom(raw).first).toBeDefined()
   })
