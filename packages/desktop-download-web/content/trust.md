@@ -79,14 +79,16 @@ portal holds no list of addresses, it accepts a signed withdrawal to any address
 send that last transaction. The service that publishes the contract addresses can point your wallet
 at the wrong contracts, and nothing signs that list today.
 
-The portal owner keeps two powers. The owner can approve a new enclave software version, and the
-list of approved versions is add-only. The owner can also freeze the portal at any time. A freeze is
-permanent. It stops deposits and stops the network from moving. It does not stop funds coming out:
-a withdrawal that left your balance before the freeze still finishes, and a balance still on the
-Aztec Network comes back through three refund routes on the portal: one for your notes, one for a
-deposit that was swept but never claimed, and one for a deposit that never arrived. Each needs a
-proof from your wallet and an enclave signature, and anyone can send the bundle to Ethereum for
-you.
+The portal has no owner. Deployment approves one enclave software version and then renounces
+ownership, so that version is fixed for the life of the portal.
+
+Nobody can freeze the portal on demand: a freeze is open to anyone, but only once the Aztec Network
+has moved to a new rollup. A freeze is permanent. It stops deposits and stops the network from
+moving. It does not stop funds coming out: a withdrawal that left your balance before the freeze
+still finishes, and a balance still on the Aztec Network comes back through three refund routes on
+the portal: one for your notes, one for a deposit that was swept but never claimed, and one for a
+deposit that never arrived. Each needs a proof from your wallet and an enclave signature, and anyone
+can send the bundle to Ethereum for you.
 
 ## What breaks if zk.money is attacked
 

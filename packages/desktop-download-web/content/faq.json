@@ -33,7 +33,7 @@
     "id": "can-zk-money-freeze-my-account",
     "status": "published",
     "question": "Can zk.money freeze my account or block my funds?",
-    "answer": "No. Nobody can spend or take your funds; only you control them. Individual operating roles within zk.money can go down or refuse service, and a portal freeze can stop the Aztec Network, but even then your existing balance can still be withdrawn."
+    "answer": "No. Nobody can spend or take your funds; only you control them. Individual operating roles within zk.money can go down or refuse service, and a portal freeze can stop the Aztec Network, but even then your existing balance can still be withdrawn.\n\nzk.money cannot freeze the portal your funds sit behind. Deploying a portal renounces administrative ownership of the portal, so no one holds the power to freeze it.\n\nNo other Oxide portal exists today, but Oxide is open source, so someone else could run one."
   },
   {
     "id": "seed-phrase-and-lost-passkey",

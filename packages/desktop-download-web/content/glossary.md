@@ -17,9 +17,9 @@ statement about notes it cannot read. Anyone can run one.
 
 **Fee-paying contract.** Pays your network fees, so you never need to hold gas.
 
-**Freeze.** The owner of an Oxide portal can freeze it at any time, and a freeze is permanent. It
-stops deposits and stops the network from moving. Balances come back through the refund routes, each
-of which needs a proof from your wallet and an enclave signature.
+**Freeze.** A permanent stop on an Oxide portal, open to anyone once the Aztec Network has moved to
+a new rollup. It stops deposits and stops the network from moving. Balances come back through the
+refund routes, each of which needs a proof from your wallet and an enclave signature.
 
 **Note.** A private record of value on the Aztec Network.
 
