@@ -55,12 +55,13 @@ function harness(opts: {
   otherRowHashes?: string[]
   /** Throw from the store write, to exercise a poison event. */
   addThrows?: () => boolean
+  onSynced?: (anchor: number) => Promise<void>
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
   const registered: { tag: string; l2Address: string }[] = []
   const listIncoming = vi.fn(async (a: number, b: number) =>
-    opts.list ? opts.list(a, b) : (opts.events ?? []),
+    opts.list ? opts.list(a, b) : opts.events ?? [],
   )
   const source: TransferEventSource = {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
@@ -95,6 +96,7 @@ function harness(opts: {
       registerL2: async (args) => void registered.push(args),
     },
     token: TOKEN,
+    onSynced: opts.onSynced,
     scheduler,
     now: () => 777,
   })
@@ -368,6 +370,38 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
+  it("an explicit tick waits for the in-flight tick, then runs one shared full pass", async () => {
+    let release: () => void = () => {}
+    let gate: Promise<void> | null = new Promise((r) => (release = r))
+    const h = harness({
+      events: [],
+      list: () => [],
+    })
+    h.listIncoming.mockImplementation(async () => {
+      if (gate) await gate
+      return []
+    })
+    const started = h.scanner.start(h.ctx)
+    await new Promise((r) => setTimeout(r, 0))
+    // The start tick is parked inside listIncoming; two explicit ticks queue behind it.
+    const a = h.scanner.tickNow()
+    const b = h.scanner.tickNow()
+    let settled = 0
+    void a.then(() => settled++)
+    void b.then(() => settled++)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(settled).toBe(0)
+    expect(h.listIncoming.mock.calls.length).toBe(1)
+
+    gate = null
+    release()
+    await Promise.all([started, a, b])
+    expect(settled).toBe(2)
+    // One pass for the parked start tick, one shared pass for both explicit callers.
+    expect(h.listIncoming.mock.calls.length).toBe(2)
+    h.scanner.stop()
+  })
+
   it("skips the sync-triggering scan while head is static, but never on an explicit tick", async () => {
     const h = harness({ events: [] })
     await h.scanner.start(h.ctx)
@@ -380,6 +414,58 @@ describe("TransferEventScanner", () => {
     // Pull-to-refresh must still rescan the reorg margin.
     await h.scanner.tickNow()
     expect(h.listIncoming.mock.calls.length).toBe(afterStart + 1)
+    h.scanner.stop()
+  })
+
+  it("runs onSynced with the anchor after a tick that listed events, never on an idle tick", async () => {
+    const settle = () => new Promise((r) => setTimeout(r, 0))
+    const synced: number[] = []
+    const h = harness({ events: [], head: 100, onSynced: async (a) => void synced.push(a) })
+    await h.scanner.start(h.ctx)
+    expect(synced).toEqual([100])
+
+    await h.scheduler.advance(5_000) // static head: no sync, no hook
+    await settle()
+    expect(synced).toEqual([100])
+
+    await h.scanner.tickNow()
+    expect(synced).toEqual([100, 100])
+    h.scanner.stop()
+
+    // The hook gets the PXE anchor the events were read at, not head.
+    const lagging = harness({
+      events: [],
+      head: 100,
+      anchor: () => 90,
+      onSynced: async (a) => void synced.push(a),
+    })
+    await lagging.scanner.start(lagging.ctx)
+    expect(synced.at(-1)).toBe(90)
+    lagging.scanner.stop()
+  })
+
+  it("a throwing onSynced fails the tick and forces a full pass next time", async () => {
+    const settle = () => new Promise((r) => setTimeout(r, 0))
+    let fail = true
+    const synced: number[] = []
+    const h = harness({
+      events: [],
+      head: 100,
+      onSynced: async (a) => {
+        synced.push(a)
+        if (fail) throw new Error("balance read failed")
+      },
+    })
+    await h.scanner.start(h.ctx)
+    await settle()
+    expect(synced).toEqual([100])
+    const listed = h.listIncoming.mock.calls.length
+
+    fail = false
+    await h.scheduler.advance(10_000) // backed-off retry with the same head still rescans
+    await settle()
+    expect(h.listIncoming.mock.calls.length).toBe(listed + 1)
+    expect(synced).toEqual([100, 100])
     h.scanner.stop()
   })
 

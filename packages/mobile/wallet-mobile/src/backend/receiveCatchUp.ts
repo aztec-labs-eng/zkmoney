@@ -1,34 +1,18 @@
 /**
  * Receive catch-up registry.
  *
- * Incoming state is ingested by background loops that only advance while the
- * app is foregrounded (and at bootstrap): the `XmtpInboxReceiverDriver`
- * (payment-request + connect-back messages) and the `TransferEventScanner`
- * (chain-native incoming transfers). Pull-to-refresh historically only re-read the balance
- * (`loadAssets` → `balance_of_private`), which can't surface a note neither
- * loop has ingested yet — so a freshly received transfer stayed invisible until
- * the next foreground/restart.
+ * Off-chain incoming state is ingested by background loops that only advance while the app is
+ * foregrounded (and at bootstrap), such as the `XmtpInboxReceiverDriver` (payment-request +
+ * connect-back messages). Each loop's mount registers its manual trigger here; the
+ * pull-to-refresh handler calls `runReceiveCatchUp()` before `loadAssets` (which ticks the
+ * `WalletSyncCoordinator`: chain-native transfers plus the balance), giving the gesture the same
+ * effect as foregrounding the app.
  *
- * Each loop's mount registers its manual-trigger here; the pull-to-refresh
- * handler calls `runReceiveCatchUp()` before reading balances, giving the
- * gesture the same effect as foregrounding the app.
- *
- * Two ordering properties matter:
- *   - Triggers run **sequentially**, never overlapping each other or the
- *     subsequent `loadAssets`: each drives PXE simulations (`offchain_receive`,
- *     claim verification, `balance_of_private`), and concurrent PXE simulations
- *     corrupt JSON-RPC responses (see the loading-gate note in
- *     `app/(tabs)/index.tsx`). NOTE: this only serializes the *catch-up* work
- *     and the following balance read; it does NOT pause the loops' own interval
- *     timers, which keep firing — that background-vs-foreground PXE race is a
- *     pre-existing condition this registry neither introduces nor solves.
- *   - Triggers run in ascending `order`: the driver at 0, the transfer
- *     scanner at 1. Registration happens from independent async mounts, so
- *     source order can't be relied on; the explicit `order` makes it
- *     deterministic.
- *
- * A throwing trigger is caught and logged so one failing loop never blocks the
- * others or the balance read.
+ * Triggers run **sequentially** in ascending `order`, never overlapping each other or the
+ * subsequent chain tick: each drives PXE simulations, and concurrent PXE simulations corrupt
+ * JSON-RPC responses (see the loading-gate note in `app/(tabs)/index.tsx`). Registration happens
+ * from independent async mounts, so the explicit `order` makes the sequence deterministic. A
+ * throwing trigger is caught and logged so one failing loop never blocks the others.
  */
 
 import { logger } from "@/utils/logger"
