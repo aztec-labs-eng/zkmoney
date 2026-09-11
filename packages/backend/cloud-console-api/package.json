@@ -6,16 +6,30 @@
     "build": "pnpm --filter @obsidion/core build && tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:pg": "vitest run --config vitest.pg.config.ts"
+    "test:pg": "vitest run --config vitest.pg.config.ts",
+    "start": "tsx app.ts",
+    "build:bundle": "pnpm build && node scripts/build.mjs",
+    "test:tls": "vitest run --config vitest.tls.config.ts",
+    "test:bundle": "node --test scripts/bundle.test.mjs"
   },
   "dependencies": {
     "@obsidion/core": "workspace:*",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "jose": "^6.1.0",
+    "openid-client": "^6.8.0",
+    "@aws-sdk/client-ssm": "^3.620.0",
+    "@aws-sdk/client-dynamodb": "^3.620.0",
+    "@aws-sdk/credential-providers": "^3.620.0",
+    "tsx": "^4.7.0"
   },
   "devDependencies": {
     "@types/node": "^22.19.6",
     "@types/pg": "^8.11.11",
     "typescript": "5.7.3",
-    "vitest": "^3.0.0"
+    "vitest": "^3.0.0",
+    "@types/express": "^5.0.0",
+    "esbuild": "^0.25.0"
   }
 }
