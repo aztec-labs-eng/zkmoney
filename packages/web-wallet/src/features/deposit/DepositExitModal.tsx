@@ -37,7 +37,7 @@ import {
   manualRegistrationSweep,
   registrationRecordForSipa,
 } from "../onboarding/registrationSweep"
-import { useL1Wallet } from "./l1Wallet"
+import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
@@ -167,7 +167,7 @@ export function DepositExitModal({
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
-      if (isGateCancelled(e)) return
+      if (isGateCancelled(e) || isWalletRejection(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {

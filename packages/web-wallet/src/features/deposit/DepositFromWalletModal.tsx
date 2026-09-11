@@ -15,7 +15,7 @@ import {
   InsufficientL1BalanceError,
   type L1TokenBalance,
 } from "./l1DepositTokenBalance"
-import type { useL1Wallet } from "./l1Wallet"
+import { isWalletRejection, type useL1Wallet } from "./l1Wallet"
 import type { DepositTokenOption } from "./loadDepositFacts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -138,6 +138,10 @@ export function DepositFromWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
+      if (!submitted && isWalletRejection(e)) {
+        setPhase("confirm")
+        return
+      }
       fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
       if (submitted) {
         onSendFailed()
