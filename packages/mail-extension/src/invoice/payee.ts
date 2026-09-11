@@ -16,7 +16,7 @@
  * only read after a capitalised word, so a heading in capitals is not a Norwegian company.
  */
 const LEGAL_FORM =
-  /\b(?:GmbH|GMBH|Ltd\.?|LTD\.?|Limited|LIMITED|LLP|LLC|Inc\.?|INC\.?|Corp\.?|CORP\.?|Co\.|PLC|plc|SARL|SAS|SpA|S\.?r\.?l\.?|B\.V\.|N\.V\.|ApS|A\/S|Pty\.?|Sp\.? z o\.?o\.?|s\.r\.o\.|d\.o\.o\.|e\.\s?V\.|OHG)(?=[\s,.]|$)|\b[A-Z][\w&'.-]+\s(?:AG|AS|AB|SA|KG|UG|BV|NV|Oy)(?=[\s,.]|$)/
+  /\b(?:GmbH|GMBH|gGmbH|mbH|KGaA|GbR|e\.K\.|e\.Kfm\.|e\.U\.|Ltd\.?|LTD\.?|Limited|LIMITED|Ltda\.?|LLP|LLC|Inc\.?|INC\.?|Corp\.?|CORP\.?|Co\.(?:\s?(?:KGaA|KG|OHG))?|PLC|plc|SARL|SASU?|EURL|SNC|SCI|SpA|S\.p\.A\.|S\.?r\.?l\.?|S\.L\.(?:U\.)?|S\.A\.(?:S\.|U\.)?|B\.V\.|N\.V\.|VOF|ApS|A\/S|Pty\.?|Sp\.? z o\.?o\.?|s\.r\.o\.|d\.o\.o\.|EOOD|OÜ|Kft\.?|Zrt\.?|e\.\s?V\.|OHG)(?=[\s,.]|$)|\b[A-Z][a-z][\w&'.-]*\s(?:AG|AS|AB|SA|KG|UG|BV|NV|Oy)(?=[\s,.]|$)/
 
 /** Two to four capitalised words and nothing else: a person's name as a letterhead prints it. */
 const PERSON = /^[A-Z][a-z'.-]+(?: [A-Z][a-z'.-]+){1,3}$/
@@ -43,9 +43,22 @@ const UK_POSTCODE = /^(.*?)\s*\b([A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b\s*$/
 /** An Eircode ending a line: a routing key and a unique identifier. */
 const IE_POSTCODE = /^(.*?)\s*\b([A-Z]\d{2}\s?[A-Z\d]{4})\s*$/
 /** A US last line: the city, the state's two letters and the ZIP. */
-const US_POSTCODE = /^([A-Za-z][A-Za-z .'-]*?),?\s+([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$/
+const US_POSTCODE =
+  /^([A-Za-z][A-Za-z .'-]*?),?\s+([A-Z]{2})\s+(\d{5}(?:-\d{4})?)(?:,?\s*(?:USA?|United States))?$/
+/** A Dutch last line: four digits, two letters, the town. */
+const NL_POSTCODE = /^(\d{4})\s?([A-Z]{2})\s+([^\d]{2,40})$/
 /** A continental line: an optional country letter, four or five digits, then the town. */
 const EU_POSTCODE = /^(?:[A-Z]{1,2}[- ])?(\d{4,5})\s+([^\d]{2,60})$/
+/** Austrian and Swiss producers put the code and the town first: `A-1030 Wien, Rennweg 12`. */
+const EU_TOWN_FIRST = /^(?:[A-Z]{1,2}-)?(\d{4,5})\s+([^\d,]{2,40}?),\s*(.{4,})$/
+/**
+ * Where a flattened two-column letterhead's second column begins, or a contact field a footer runs
+ * on with. What follows is not part of the address line.
+ */
+const COLUMN_AFTER =
+  /\s+(?:IBAN|BIC|Bic|SWIFT|Bank\b|Tel\.?|Telefon|Fax|Mobil|USt|UID|VAT|GLN|Steuer|HRB|Fil\.|Web|E-?Mail|www\.|@|INVOICE\b|Invoice (?:No|Number|Date)).*$/
+/** A footer that draws the whole address on one line, its parts between dots, stars or bars. */
+const FOOTER_SEP = /\s+[*·•|–—-]\s+|\s*·\s*/
 
 /** What a payout provider files an account under. Each line is held to Bridge's 35 characters. */
 const LINE_MAX = 35
@@ -103,7 +116,11 @@ export function findPayee(text: string): Payee | null {
   let found: { name: string; at: Payee["at"]; rest: string } | null = null
   const bank = lines.findIndex((line) => BANK_LINE.test(line))
   if (bank >= 0) {
-    const value = company(lines[bank]!.replace(/^[^:]*:\s*/, ""))
+    // The value is the holder under a holder's label; under `Bank:` it is the bank.
+    const holder = lines[bank]!.match(
+      /(?:account(?: name| holder)?|konto(?:inhaber|name)|beneficiary|payee|name)\s*[:=]\s*([^:]+?)(?=\s+\w[\w .]*:|$)/i,
+    )
+    const value = holder ? company(holder[1]!) : null
     if (value) found = { ...value, at: "bank" }
     for (let i = bank - 1; found === null && i >= Math.max(0, bank - 2); i--) {
       const over = company(lines[i]!)
@@ -113,12 +130,19 @@ export function findPayee(text: string): Payee | null {
 
   // The letterhead: the first company-shaped line that is not the customer's.
   for (let i = 0; found === null && i < lines.length; i++) {
+    // A bank's own name sits on the account line; the letterhead is never there.
+    if (BANK_LINE.test(lines[i]!) || /\bBank\s*[:=]/i.test(lines[i]!)) continue
     const head = company(lines[i]!)
     if (head && !customer(i)) found = { ...head, at: "letterhead" }
   }
   // A sole trader has no legal form: a person's name heading the document, with a street under it.
   for (let i = 0; found === null && i + 1 < lines.length; i++) {
-    if (PERSON.test(lines[i]!) && STREET.test(lines[i + 1]!) && !customer(i)) {
+    if (
+      PERSON.test(lines[i]!) &&
+      !STREET_WORD.test(lines[i]!) &&
+      STREET.test(lines[i + 1]!) &&
+      !customer(i)
+    ) {
       found = { name: lines[i]!, at: "letterhead", rest: "" }
     }
   }
@@ -131,7 +155,7 @@ export function findPayee(text: string): Payee | null {
     const line =
       company(lines[i]!) ?? (lines[i] === payee.name ? { name: payee.name, rest: "" } : null)
     if (!line || line.name !== payee.name) continue
-    const address = line.rest ? inlineAddress(line.rest) : addressAfter(lines, i)
+    const address = (line.rest ? inlineAddress(line.rest) : null) ?? addressAfter(lines, i)
     if (address) return { ...payee, address }
   }
   if (rest) {
@@ -152,7 +176,33 @@ const EU_INLINE = /^(.+?),?\s+(\d{4,5})\s+([^\d,]{2,40}?)(?:,|$)/
 
 /** A block drawn on one line: `20 Quay Street Bristol BS1 4DJ United Kingdom`. */
 function inlineAddress(text: string): PayeeAddress | null {
-  return postcodeInline(text) ?? commaAddress(text)
+  const clean = text.replace(COLUMN_AFTER, "").replace(/^[\s*·•|–—]+|[\s*·•|–—]+$/g, "")
+  if (FOOTER_SEP.test(clean)) return footerAddress(clean) ?? postcodeInline(clean)
+  return postcodeInline(clean) ?? commaAddress(clean)
+}
+
+/** `Südstr. 12 * 38268 Lengede * Tel …`: the parts between the separators, read as a block. */
+function footerAddress(text: string): PayeeAddress | null {
+  const parts = text
+    .split(FOOTER_SEP)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (parts.length < 2) return null
+  const at = parts.findIndex((p, i) => i > 0 && lastLine(p) !== null)
+  if (at < 1) return null
+  const last = lastLine(parts[at]!)!
+  const line = (s: string) => s.slice(0, LINE_MAX).trim()
+  const streets = parts.slice(0, at)
+  const city = last.city || streets.pop() || ""
+  if (!city || !streets[0]) return null
+  return {
+    streetLine1: line(streets[0]),
+    ...(streets[1] ? { streetLine2: line(streets[1]) } : {}),
+    city: line(city),
+    ...(last.state ? { state: last.state } : {}),
+    postalCode: last.postalCode,
+    ...(last.country ? { country: last.country } : {}),
+  }
 }
 
 /** A one-line address that carries its postal code, which says which country's form it is in. */
@@ -178,6 +228,14 @@ function postcodeInline(text: string): PayeeAddress | null {
   }
   const eu = text.match(EU_INLINE)
   if (eu) return { streetLine1: line(eu[1]!), city: line(eu[3]!), postalCode: eu[2]! }
+  const townFirst = text.match(EU_TOWN_FIRST)
+  if (townFirst) {
+    return {
+      streetLine1: line(townFirst[3]!),
+      city: line(townFirst[2]!),
+      postalCode: townFirst[1]!,
+    }
+  }
   return null
 }
 
@@ -214,6 +272,8 @@ function lastLine(
   if (ie) return { city: ie[1]!.replace(/,\s*$/, ""), postalCode: ie[2]!, country: "IRL" }
   const us = text.match(US_POSTCODE)
   if (us) return { city: us[1]!, state: us[2]!, postalCode: us[3]!, country: "USA" }
+  const nl = text.match(NL_POSTCODE)
+  if (nl) return { city: nl[3]!.trim(), postalCode: `${nl[1]} ${nl[2]}`, country: "NLD" }
   const eu = text.match(EU_POSTCODE)
   if (eu) return { city: eu[2]!.trim(), postalCode: eu[1]! }
   return null
@@ -223,12 +283,15 @@ function lastLine(
 function addressAfter(lines: string[], at: number): PayeeAddress | null {
   const block: string[] = []
   for (let i = at + 1; i < lines.length && block.length < 5; i++) {
-    const line = lines[i]!
+    // A producer may leave a blank line under the name before the address.
+    if (!lines[i] && block.length === 0 && i === at + 1) continue
+    // The second column of a flattened letterhead is not part of the line.
+    const line = lines[i]!.replace(COLUMN_AFTER, "").trim()
     if (!line || NOT_ADDRESS.test(line) || BANK_LINE.test(line)) break
     block.push(line)
   }
   // The whole address on the line under the name.
-  const inline = block[0] ? postcodeInline(block[0]) : null
+  const inline = block[0] ? postcodeInline(block[0]) ?? footerAddress(block[0]) : null
   if (inline) return inline
   for (let i = 1; i < block.length; i++) {
     const last = lastLine(block[i]!)
@@ -236,6 +299,14 @@ function addressAfter(lines: string[], at: number): PayeeAddress | null {
     const streets = block.slice(0, i)
     // A British letterhead often puts the town on its own line above the postcode.
     let city = last.city
+    // A British letterhead often puts the town on its own line above the postcode, and a county
+    // under the town.
+    let state = last.state
+    if (!city && streets.length > 2 && /\d/.test(streets[0]!) && !/\d/.test(streets[1]!)) {
+      city = streets[1]!
+      state = streets.slice(2).join(", ")
+      streets.length = 1
+    }
     if (!city && streets.length > 1) city = streets.pop()!
     if (!city) return null
     const line = (s: string) => s.slice(0, LINE_MAX).trim()
@@ -243,7 +314,7 @@ function addressAfter(lines: string[], at: number): PayeeAddress | null {
       streetLine1: line(streets[0]!),
       ...(streets[1] ? { streetLine2: line(streets[1]) } : {}),
       city: line(city),
-      ...(last.state ? { state: last.state } : {}),
+      ...(state ? { state } : {}),
       postalCode: last.postalCode,
       ...(last.country ? { country: last.country } : {}),
     }
