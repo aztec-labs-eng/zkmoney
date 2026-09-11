@@ -20,9 +20,10 @@ import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { barrettReduction, modulusOf, toLimbs } from "../prove/tree/dkim"
 import { toField } from "../prove/tree/field"
 import { INTENT_ID_MAX_LEN, SIGNED_MAX_LEN, spki, type BridgePayoutWitness } from "./bridgeWebhook"
+import { unpackCurrency } from "./money"
 
 /** `PayoutClaim`'s public inputs, in proof order. The escrow reads them positionally. */
-export const PAYOUT_PUBLIC_INPUTS = 8
+export const PAYOUT_PUBLIC_INPUTS = 10
 
 /** The circuit's public inputs, in proof order. */
 export interface PayoutProof {
@@ -34,6 +35,10 @@ export interface PayoutProof {
   address: string[]
   depositAddressHash: bigint
   commitment: bigint
+  /** What the payee receives, off the destination Bridge signed: minor units at two places. */
+  destinationMinor: bigint
+  /** Its ISO-4217 code, unpacked from the field the circuit publishes. */
+  destinationCurrency: string
   executeMs: number
   proveMs: number
   verifyMs: number
@@ -139,7 +144,10 @@ export async function provePayout(
   }
 }
 
-/** `PayoutClaim` in declaration order: key, account, address length and fields, address hash, commitment. */
+/**
+ * `PayoutClaim` in declaration order: key, account, address length and fields, address hash,
+ * commitment, then the destination's minor units and packed currency.
+ */
 export function readPublicInputs(
   fields: readonly string[],
 ): Omit<PayoutProof, "executeMs" | "proveMs" | "verifyMs"> {
@@ -148,7 +156,9 @@ export function readPublicInputs(
       `payout proof has ${fields.length} public inputs, expected ${PAYOUT_PUBLIC_INPUTS}`,
     )
   }
-  const [key, iban, length, word0, word1, word2, hash, commitment] = fields
+  const [key, iban, length, word0, word1, word2, hash, commitment, minor, currency] = fields
+  const code = unpackCurrency(BigInt(currency!))
+  if (code === null) throw new Error(`payout proof publishes a currency the leaves never write`)
   return {
     bridgeKeyHash: BigInt(key!),
     ibanHash: BigInt(iban!),
@@ -156,5 +166,7 @@ export function readPublicInputs(
     address: [word0!, word1!, word2!],
     depositAddressHash: BigInt(hash!),
     commitment: BigInt(commitment!),
+    destinationMinor: BigInt(minor!),
+    destinationCurrency: code,
   }
 }

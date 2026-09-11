@@ -50,6 +50,8 @@ const asProof = (witness: BridgePayoutWitness): PayoutProof => ({
   address: [],
   depositAddressHash: witness.publicInputs.depositAddressHash,
   commitment: witness.publicInputs.commitment,
+  destinationMinor: witness.publicInputs.destinationMinor,
+  destinationCurrency: witness.publicInputs.destinationCurrency,
   executeMs: 0,
   proveMs: 0,
   verifyMs: 0,
@@ -58,6 +60,8 @@ const asProof = (witness: BridgePayoutWitness): PayoutProof => ({
 const invoice: InvoiceSide = {
   ibanHash: ibanHash(IBAN),
   commitment: payoutCommitment(INTENT, { iban: IBAN }),
+  minorUnits: 10195n,
+  currency: "EUR",
 }
 
 describe("a delivery signed in the page", () => {
@@ -92,6 +96,8 @@ describe("a delivery signed in the page", () => {
     expect(witness.publicInputs.depositAddressHash).toBe(
       depositAddressHash(delivery.depositAddress),
     )
+    expect(witness.publicInputs.destinationMinor).toBe(10195n)
+    expect(witness.publicInputs.destinationCurrency).toBe("EUR")
     expect(witness.signed.preimage).toBe(
       `${delivery.signature.slice(2, delivery.signature.indexOf(","))}.${delivery.rawBody}`,
     )
@@ -113,9 +119,17 @@ describe("a delivery signed in the page", () => {
     expect(first.delivery.publicKeyPem).not.toBe(second.delivery.publicKeyPem)
   })
 
-  it("joins to the invoice on the account and the reference", async () => {
+  it("joins to the invoice on the account, the reference, the amount and the currency", async () => {
     const { witness } = await deliver()
     expect(join(invoice, asProof(witness))).toEqual({ agrees: true })
+  })
+
+  it("is named by the join when it pays another figure", async () => {
+    const { witness } = await deliver()
+    expect(join({ ...invoice, minorUnits: 10000n }, asProof(witness))).toMatchObject({
+      agrees: false,
+      on: "amount",
+    })
   })
 
   it("is named by the join when it was minted for another intent", async () => {

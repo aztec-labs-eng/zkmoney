@@ -109,7 +109,7 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
       `Pay ${INVOICE.currency} ${INVOICE.total}`,
     )
     const card = await rows(page, "rows")
-    expect(card["Payee"]).toBe(INVOICE.domain)
+    expect(card["Payee"]).toBe(INVOICE.payee)
     expect(card["Pays to"]?.replace(/\s/g, "")).toBe(INVOICE.iban)
 
     // ---- the press ----------------------------------------------------------------------------
@@ -170,9 +170,11 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
     expect(payout["Reference"]).toMatch(/^agrees/)
     // The invoice side is the leaves' own published account, not one hashed from the card.
     expect(payout["Invoice account"]).toContain("published by the leaves")
-    // The circuit publishes neither, and the page says so instead of showing agreement.
-    expect(payout["Amount"]).toMatch(/^not proved/)
-    expect(payout["Currency"]).toMatch(/^not proved/)
+    // The payee's side, read out of the signed destination inside the proof, held to the leaves'.
+    expect(payout["Pays amount"]).toMatch(/published by the payout proof$/)
+    expect(payout["Invoice amount"]).toContain("published by the leaves")
+    expect(payout["Amount"]).toBe("agrees")
+    expect(payout["Currency"]).toBe("agrees")
 
     // ---- what the page says it covers ---------------------------------------------------------
     const covers = await page.$$eval("#covers li", (items) =>
@@ -188,7 +190,9 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
     expect(said("That both proofs name one account.")?.proved).toBe(true)
     expect(said("Not the supplier's signature here.")?.proved).toBe(false)
     expect(said("Not that Bridge signed anything.")?.proved).toBe(false)
-    expect(said("Not the amount or the currency.")?.proved).toBe(false)
+    expect(said("What the payee receives.")?.proved).toBe(true)
+    expect(said("That the payout pays the figure the invoice's proof found.")?.proved).toBe(true)
+    expect(said("That the payout pays in the currency the invoice reads.")?.proved).toBe(true)
     expect(said("Not the deposit.")?.proved).toBe(false)
   } finally {
     await ext.close()

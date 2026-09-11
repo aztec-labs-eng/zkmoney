@@ -2,9 +2,10 @@
  * A transfer event, signed here rather than by Bridge.
  *
  * The payout half needs a signed delivery to prove over, and a build with no provider has none.
- * This makes one of the shape Bridge delivers for `transfer.created`, with our commitment as its
- * `client_reference_id` and a fresh deposit address, and signs it under the double digest with an
- * RSA-2048 key generated in the page.
+ * This makes one of the shape Bridge delivers for `transfer.created` under a fixed output, with our
+ * commitment as its `client_reference_id`, the invoice's figure as the destination's amount and a
+ * fresh deposit address, and signs it under the double digest with an RSA-2048 key generated in
+ * the page.
  *
  * IT IS NOT EVIDENCE ABOUT BRIDGE. The key is this browser's, so `bridge_key_hash` is this
  * browser's too, and a registry that admits Bridge's key would refuse the proof. What it shows is
@@ -89,6 +90,7 @@ function body(args: {
         currency: args.currency,
         payment_rail: args.rail,
         external_account_id: uuid(),
+        amount: args.amount,
       },
       on_behalf_of: uuid(),
       developer_fee: "0.0",
@@ -108,7 +110,7 @@ function body(args: {
 export async function signStandInDelivery(args: {
   intentId: string
   destination: PayoutDestination
-  /** The invoice's own total, so the delivery pays what the document says. Not proved. */
+  /** The invoice's own total, written as the destination's: what the proof reads as paid. */
   amount: string
   currency: string
 }): Promise<StandInDelivery> {

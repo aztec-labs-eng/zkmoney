@@ -25,15 +25,24 @@ import {
   ServiceRefused,
   ServiceUnreachable,
   fileInvoice,
+  fundingRefusal,
+  intentStatus,
   payInvoice,
   quotePayment,
   SERVICE_ORIGIN,
+  type FundingLeg,
   type PayOutcome,
 } from "../pay/service"
 import { formatMinorUnits } from "../pay/money"
 import type { Join } from "../pay/join"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
-import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
+import {
+  runPayout,
+  type DeliverySource,
+  type FigureSource,
+  type PayoutOutcome,
+  type PayoutStage,
+} from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
 import { DEFAULT_PROVER_ORIGIN, readProverConfig, useServerProver } from "../prove/index"
 import { proofLine, watchJob } from "../prove/queue/watch"
@@ -569,7 +578,15 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
     run.route = paid.route === "bank" ? "bank" : "wallet"
   } catch (error) {
     if (error instanceof ServiceRefused && error.details) {
-      add(rows, "Details", JSON.stringify(error.details))
+      // The funding leg refused: the transfer exists at Bridge and waits for funds, and nothing
+      // moved. What an operator needs to fund it by hand, in its own rows.
+      const refused = fundingRefusal(error)
+      if (refused) {
+        add(rows, "Transfer", refused.transferId)
+        add(rows, "Deposit address", refused.toAddress)
+        add(rows, "Fund by hand", refused.amount ?? "the transfer's own amount, at Bridge")
+      } else add(rows, "Details", JSON.stringify(error.details))
+      el("pay-service-label").hidden = false
       rows.hidden = false
     }
     if (!(error instanceof ServiceUnreachable)) throw error
@@ -636,6 +653,7 @@ function showServicePayment(
         : paid.deposit.payout.matchLevel,
     )
   }
+  if (paid.funding) showFunding(list, paid.intentId, paid.funding)
   if (paid.accountChanged) {
     add(
       list,
@@ -663,11 +681,65 @@ function showServicePayment(
 }
 
 /**
+ * The largest figure a proof on the invoice side published, and which proof, or null when neither
+ * read one. The leaves' own comes first; the page proof's stands where the leaves swept base64.
+ */
+function provenFigure(proof: InvoiceProof): { minorUnits: bigint; by: FigureSource } | null {
+  if (proof.candidates > 0) return { minorUnits: BigInt(proof.minorUnits), by: "the leaves" }
+  const pages = closedPages(proof)
+  if (pages && pages.figures > 0) return { minorUnits: BigInt(pages.largest), by: "the page proof" }
+  return null
+}
+
+/**
+ * The funding leg: the L2 burn towards the deposit address, and the L1 delivery it waits on.
+ *
+ * The burn is answered at once; the release is asynchronous, so the delivery row starts pending
+ * and the intent is polled until the service says `funded`. A poll that fails is retried on the
+ * next tick rather than reported: the burn has happened either way, and the row says what the
+ * service last said.
+ */
+function showFunding(list: HTMLElement, intentId: string, funding: FundingLeg): void {
+  add(list, "Funding tx", funding.l2TxHash)
+  add(list, "Burned", `${funding.burned}, lands ${funding.baseUnits}`)
+  add(list, "Withdrawal", funding.withdrawalId)
+  const delivery = add(list, "Delivery", landed(funding) ?? "pending")
+  if (landed(funding)) return
+
+  const poll = async (): Promise<void> => {
+    try {
+      const status = await intentStatus(intentId)
+      const line = landed(status.funding)
+      if (line) {
+        delivery.textContent = line
+        return
+      }
+      delivery.textContent = `pending, ${status.funding.state}`
+    } catch (error) {
+      delivery.textContent = `pending, last poll failed: ${detail(error)}`
+    }
+    setTimeout(() => void poll(), FUNDING_POLL_MS)
+  }
+  setTimeout(() => void poll(), FUNDING_POLL_MS)
+}
+
+const FUNDING_POLL_MS = 4_000
+
+/** The delivery row once L1 released, or null while it has not. */
+function landed(funding: FundingLeg): string | null {
+  if (funding.state !== "funded" || !funding.l1) return null
+  return (
+    `landed, address holds ${funding.l1.balance}` +
+    (funding.l1.txHash ? `, L1 ${funding.l1.txHash}` : "")
+  )
+}
+
+/**
  * The payout half, once the service has answered and the leaves have landed.
  *
  * It needs a bank account on the invoice, IBAN or UK pair, because the commitment binds one. The
- * account it joins on is the leaves' own where they published one, and the printed account hashed
- * here where they did not; the rows say which, because the two are not the same claim.
+ * account and the figure it joins on are the proofs' own where they published them, and the
+ * printed ones where they did not; the rows say which, because the two are not the same claim.
  *
  * A wallet payment has no deposit and nothing for Bridge to sign, so there is no payout to prove.
  */
@@ -709,6 +781,7 @@ function maybePayout(verdict: MessageVerdict): void {
       amount: amount.value,
       currency: amount.currency,
       provenIbanHash: proof.destination.named ? proof.destination.hash : null,
+      provenFigure: provenFigure(proof),
       source,
       ...(PINNED_THREADS !== undefined ? { threads: PINNED_THREADS } : {}),
     },
@@ -789,7 +862,7 @@ const paint = (): Promise<void> =>
   new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
 
 /** The order `join` checks in. Past the one that disagreed, nothing was compared. */
-const JOINED = ["account", "reference"] as const
+const JOINED = ["account", "reference", "amount", "currency"] as const
 
 function joined(verdict: Join, field: (typeof JOINED)[number]): string {
   if (verdict.agrees) return "agrees"
@@ -805,7 +878,7 @@ const asHex = (value: bigint): string => `0x${value.toString(16)}`
 
 const secs = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
 
-/** What the payout proof publishes, the two values it is held against, and the two it is not. */
+/** What the payout proof publishes, and the four values it is held against. */
 function showPayout(list: HTMLElement, result: PayoutOutcome): void {
   const { proof, invoice } = result
   list.replaceChildren()
@@ -834,12 +907,35 @@ function showPayout(list: HTMLElement, result: PayoutOutcome): void {
       : `${asHex(invoice.ibanHash)}, hashed here from the printed account`,
   )
   add(list, "Commitment", asHex(proof.commitment))
+  // The payee's side of the transfer, read out of the signed bytes. Under a fixed output it is
+  // what the payee receives whatever funded it.
+  add(
+    list,
+    "Pays amount",
+    `${formatMinorUnits(
+      proof.destinationMinor,
+      proof.destinationCurrency,
+    )}, published by the payout proof`,
+  )
+  add(
+    list,
+    "Invoice amount",
+    `${formatMinorUnits(invoice.minorUnits, invoice.currency)}, ${
+      invoice.figureProvenBy
+        ? `published by ${invoice.figureProvenBy}`
+        : "read here from the invoice"
+    }`,
+  )
+  add(
+    list,
+    "Invoice currency",
+    `${invoice.currency}, read here; the escrow publishes it at deposit`,
+  )
 
   add(list, "Account", joined(result.join, "account"))
   add(list, "Reference", joined(result.join, "reference"))
-  // Said rather than left off: a list of agreements with two rows missing reads as complete.
-  add(list, "Amount", "not proved, the circuit publishes none")
-  add(list, "Currency", "not proved, the circuit publishes none")
+  add(list, "Amount", joined(result.join, "amount"))
+  add(list, "Currency", joined(result.join, "currency"))
   el("payout-label").hidden = false
   add(
     list,
@@ -936,18 +1032,49 @@ function renderCovers(): void {
       )
       not("Not that Bridge signed anything.", "This build signs the delivery with its own key.")
     }
-    not("Not the amount or the currency.", "The payout proof publishes neither.")
-    if (!payout.join.agrees) {
+    yes(
+      "What the payee receives.",
+      `${formatMinorUnits(
+        payout.proof.destinationMinor,
+        payout.proof.destinationCurrency,
+      )}, read out of the signed destination inside the payout proof.`,
+    )
+    const { join: verdict, invoice: side } = payout
+    const disagreed = (on: (typeof JOINED)[number]) =>
+      !verdict.agrees && JOINED.indexOf(verdict.on) <= JOINED.indexOf(on)
+    if (!verdict.agrees) {
       not(
-        `Not agreement on the ${payout.join.on}.`,
-        `The invoice says ${payout.join.invoice}, the payout says ${payout.join.payout}.`,
+        `Not agreement on the ${verdict.on}.`,
+        `The invoice says ${verdict.invoice}, the payout says ${verdict.payout}.`,
       )
-    } else if (payout.invoice.accountProven) {
-      yes("That both proofs name one account.", "The payout's account hash is the leaves' own.")
-    } else {
-      not(
-        "Not that the account matches the invoice's proof.",
-        "The leaves published no account, so the payout was held against the one read here.",
+    }
+    if (!disagreed("account")) {
+      if (side.accountProven) {
+        yes("That both proofs name one account.", "The payout's account hash is the leaves' own.")
+      } else {
+        not(
+          "Not that the account matches the invoice's proof.",
+          "The leaves published no account, so the payout was held against the one read here.",
+        )
+      }
+    }
+    if (!disagreed("amount")) {
+      if (side.figureProvenBy) {
+        yes(
+          "That the payout pays the figure the invoice's proof found.",
+          `The payout's amount is the largest figure ${side.figureProvenBy} published.`,
+        )
+      } else {
+        not(
+          "Not that the amount matches the invoice's proof.",
+          "No proof read a figure, so the payout was held against the total read here.",
+        )
+      }
+    }
+    if (!disagreed("currency")) {
+      yes(
+        "That the payout pays in the currency the invoice reads.",
+        "The payout's currency is proved; the invoice's is read here and published at deposit.",
       )
     }
   } else if (invoice) {

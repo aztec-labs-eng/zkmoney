@@ -13,7 +13,8 @@ for entry in \
   invoiceTree:leaf_final:invoice_leaf_final:invoice_leaf_final \
   invoiceTree:leaf_b64:invoice_leaf_b64:invoice_leaf_b64 \
   inflate:bin:inflate_bin:inflate \
-  pdfText:page_figures:pdf_text_page_figures:page_figures
+  pdfText:page_figures:pdf_text_page_figures:page_figures \
+  payoutAttest:.:payoutAttest:payoutAttest
 do
   root="${entry%%:*}"; rest="${entry#*:}"
   crate="${rest%%:*}"; rest="${rest#*:}"

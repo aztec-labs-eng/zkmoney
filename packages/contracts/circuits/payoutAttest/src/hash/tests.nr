@@ -10,13 +10,13 @@ use crate::hash::{
 };
 use crate::{ADDRESS_MAX_LEN, INTENT_ID_MAX_LEN, REFERENCE_LEN};
 
-/// `ibanHash("IE04MODR99035512826162")`.
-global IBAN_HASH: Field = 0x24ce1d5673ca05cee65aa781726a50878a1bc0d0f74af99a98040075955b498a;
-/// `payoutCommitment("intent-figma", "IE04MODR99035512826162")`.
-global COMMITMENT: Field = 0x11b297c08498017c83aac14eb176057cb9e632f97d40c7410c8737e09ca287ad;
+/// `ibanHash("DE89370400440532013000")`.
+global IBAN_HASH: Field = 0x25e702fbabdc50820331db210dec66c390a1cc68aef59ac9164517b053cb4945;
+/// `payoutCommitment("intent-nordwind", { iban: "DE89370400440532013000" })`.
+global COMMITMENT: Field = 0x1fc858095a00f0fab2f236bd99b654a498da19b4d783020a298bb291c03478b3;
 
 fn intent() -> BoundedVec<u8, INTENT_ID_MAX_LEN> {
-    BoundedVec::from_array("intent-figma".as_bytes())
+    BoundedVec::from_array("intent-nordwind".as_bytes())
 }
 
 /// The lowercase of a checksummed address, which is the form the service hashes.
@@ -35,7 +35,7 @@ fn separators_match_the_service() {
 #[test]
 fn a_bounded_string_packs_into_the_slots_the_service_uses() {
     let packed = pack_le(sealed(intent()));
-    assert_eq(packed[0], 0x616d6769662d746e65746e69);
+    assert_eq(packed[0], 0x646e697764726f6e2d746e65746e69);
     assert_eq(packed[1], 0);
     assert_eq(packed[2], 0);
 }
@@ -69,7 +69,7 @@ fn the_deposit_address_hash_matches_the_service() {
 #[test]
 fn a_reference_names_the_field_the_service_wrote() {
     let text: BoundedVec<u8, REFERENCE_LEN> = BoundedVec::from_array(
-        "0x11b297c08498017c83aac14eb176057cb9e632f97d40c7410c8737e09ca287ad".as_bytes(),
+        "0x1fc858095a00f0fab2f236bd99b654a498da19b4d783020a298bb291c03478b3".as_bytes(),
     );
     assert_eq(field_from_hex(text), COMMITMENT);
 }
@@ -79,7 +79,7 @@ fn a_reference_names_the_field_the_service_wrote() {
 #[test(should_fail_with = "reference is not a field element")]
 fn a_reference_over_the_modulus_is_refused() {
     let text: BoundedVec<u8, REFERENCE_LEN> = BoundedVec::from_array(
-        "0x4216e63365c9a1a63bfb070532f75dd9e21a1b41f6fa37d250692d748ca287ae".as_bytes(),
+        "0x502ca67c3b3291246b427c741b37ad01c10e01fd513c729b6d6da825b03478b4".as_bytes(),
     );
     let _ = field_from_hex(text);
 }
@@ -87,7 +87,7 @@ fn a_reference_over_the_modulus_is_refused() {
 #[test(should_fail_with = "reference holds a byte no lowercase hex digit may hold")]
 fn an_uppercase_reference_is_refused() {
     let text: BoundedVec<u8, REFERENCE_LEN> = BoundedVec::from_array(
-        "0x11B297C08498017C83AAC14EB176057CB9E632F97D40C7410C8737E09CA287AD".as_bytes(),
+        "0x1FC858095A00F0FAB2F236BD99B654A498DA19B4D783020A298BB291C03478B3".as_bytes(),
     );
     let _ = field_from_hex(text);
 }

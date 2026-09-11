@@ -159,6 +159,20 @@ export type AttestationRefusal =
   | "webhook carries no deposit address"
   | "webhook reference does not bind this invoice to this account"
   | "webhook is for another amount"
+  | "webhook destination names no amount"
+  | "webhook currency is not one the leaves read"
+
+/** ISO-4217 codes packed big-endian, as the invoice leaves publish a figure's currency. */
+const CURRENCY_CODES: Record<string, bigint> = { GBP: 0x474250n, USD: 0x555344n, EUR: 0x455552n }
+
+/** `amount::minor_units`: two places; a non-zero digit past the second is not a minor unit. */
+function minorUnits(decimal: string): bigint | null {
+  const found = /^(\d+)(?:\.(\d+))?$/.exec(decimal)
+  if (!found) return null
+  const [, whole, fraction = ""] = found
+  if (/[1-9]/.test(fraction.slice(2))) return null
+  return BigInt(whole! + fraction.padEnd(2, "0").slice(0, 2))
+}
 
 /** `5.0` and `5.00` are one amount. */
 function sameDecimal(a: string | undefined, b: string): boolean {
@@ -191,6 +205,10 @@ export interface PayoutPublicInputs {
   depositAddressHash: FieldHex
   /** Recomputed in circuit from the intent and the IBAN, then found in the signed bytes. */
   commitment: FieldHex
+  /** What the payee receives, off the signed `destination`: minor units at two places. */
+  destinationMinor: FieldHex
+  /** Its ISO-4217 code packed big-endian, the way the invoice leaves publish a figure's. */
+  destinationCurrency: FieldHex
 }
 
 export interface Attestation {
@@ -263,11 +281,21 @@ export function verifyAttestation(input: AttestationInput): Attestation {
 
   const deposit = transfer.source_deposit_instructions ?? {}
   if (!deposit.to_address) throw new AttestationRefused("webhook carries no deposit address")
-  // The invoiced figure is the destination's; a transfer Bridge sized on the source side says it
-  // there, and an older shape says it once at the top.
-  const paid = transfer.destination?.amount ?? transfer.amount ?? deposit.amount
+  // The invoiced figure is the destination's, and the circuit reads it there and nowhere else: a
+  // transfer that names none on the payee's side cannot be proven to pay the invoice.
+  const paid = transfer.destination?.amount
+  if (paid === undefined) throw new AttestationRefused("webhook destination names no amount")
   if (!sameDecimal(paid, input.amount)) {
     throw new AttestationRefused("webhook is for another amount", paid)
+  }
+  const destinationMinor = minorUnits(paid)
+  if (destinationMinor === null) throw new AttestationRefused("webhook is for another amount", paid)
+  const currency = CURRENCY_CODES[(transfer.destination?.currency ?? "").toUpperCase()]
+  if (currency === undefined) {
+    throw new AttestationRefused(
+      "webhook currency is not one the leaves read",
+      transfer.destination?.currency,
+    )
   }
 
   return {
@@ -280,6 +308,8 @@ export function verifyAttestation(input: AttestationInput): Attestation {
       depositAddress: deposit.to_address,
       depositAddressHash: depositAddressHash(deposit.to_address),
       commitment: expected,
+      destinationMinor: toFieldHex(destinationMinor),
+      destinationCurrency: toFieldHex(currency),
     },
   }
 }

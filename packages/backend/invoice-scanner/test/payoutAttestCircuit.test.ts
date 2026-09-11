@@ -42,6 +42,9 @@ const { expected, vectors } = read("test/vectors/out/index.json") as {
     address: string
     transferId: string
     amount: string
+    currency: string
+    destinationMinor: string
+    destinationCurrency: string
     stamp: number
     publicKeyPem: string
     ibanHash: FieldHex
@@ -88,9 +91,9 @@ describe("the payout circuit's fixtures", () => {
   // The escrow reads the proof positionally, so the order is as load-bearing as the values.
   it("prove the layout the escrow reads, in order", () => {
     const [, iban, length, ...rest] = proven.publicInputs
-    const [word0, word1, word2, addressHash, commitment] = rest
+    const [word0, word1, word2, addressHash, commitment, minor, currency] = rest
 
-    expect(proven.publicInputs).toHaveLength(8)
+    expect(proven.publicInputs).toHaveLength(10)
     expect(iban).toBe(ibanHash(expected.iban))
     expect(BigInt(length!)).toBe(BigInt(expected.address.length))
     expect([word0, word1, word2].map((w) => field(w!))).toEqual(
@@ -100,6 +103,10 @@ describe("the payout circuit's fixtures", () => {
     )
     expect(addressHash).toBe(depositAddressHash(expected.address))
     expect(commitment).toBe(payoutCommitment(expected.intentId, { iban: expected.iban }))
+    // The payee's side, as the invoice leaves would write it: two places, the code big-endian.
+    expect(BigInt(minor!)).toBe(BigInt(expected.destinationMinor))
+    expect(BigInt(currency!)).toBe(BigInt(expected.destinationCurrency))
+    expect(BigInt(currency!)).toBe(0x455552n)
   })
 
   /**
@@ -145,6 +152,8 @@ describe("the constraint set, on the circuit's own vectors", () => {
     expect(attestation.publicInputs.ibanHash).toBe(proven.publicInputs[1])
     expect(attestation.publicInputs.depositAddressHash).toBe(proven.publicInputs[6])
     expect(attestation.publicInputs.commitment).toBe(proven.publicInputs[7])
+    expect(attestation.publicInputs.destinationMinor).toBe(proven.publicInputs[8])
+    expect(attestation.publicInputs.destinationCurrency).toBe(proven.publicInputs[9])
     expect(attestation.publicInputs.depositAddress.toLowerCase()).toBe(
       expected.address.toLowerCase(),
     )
@@ -173,5 +182,29 @@ describe("the constraint set, on the circuit's own vectors", () => {
    */
   it("attests an event the circuit refuses for carrying two deposit addresses", () => {
     expect(attest("two_addresses").publicInputs.commitment).toBe(expected.commitment)
+  })
+
+  /** The same parting, one level down: a parser reads the payee's own object, whichever else exists. */
+  it("attests an event the circuit refuses for carrying two destinations", () => {
+    expect(attest("two_destinations").publicInputs.destinationMinor).toBe(proven.publicInputs[8])
+  })
+
+  it("reads a dollar payout at two places, as the circuit does", () => {
+    const { body, signatureHeader } = vector("dollars")
+    const dollars = verifyAttestation({
+      webhook: { rawBody: body, signature: signatureHeader },
+      bridgePublicKey: PEM,
+      intentId: expected.intentId,
+      destination: { iban: expected.iban },
+      transferId: expected.transferId,
+      amount: "10",
+      nowSeconds: expected.stamp,
+    })
+    expect(BigInt(dollars.publicInputs.destinationMinor)).toBe(1000n)
+    expect(BigInt(dollars.publicInputs.destinationCurrency)).toBe(0x555344n)
+  })
+
+  it("refuses a destination without an amount, as the circuit does", () => {
+    expect(() => attest("no_destination_amount")).toThrow(/destination names no amount/)
   })
 })

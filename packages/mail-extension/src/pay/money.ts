@@ -39,3 +39,17 @@ export function formatMinorUnits(amount: bigint, currency: string): string {
   const scale = 10n ** BigInt(exponent)
   return `${amount / scale}.${(amount % scale).toString().padStart(exponent, "0")} ${code}`
 }
+
+/** The three codes the invoice leaves read, packed big-endian: `invoice_leaf::sweep`'s constants. */
+const CODES: Record<string, bigint> = { GBP: 0x474250n, USD: 0x555344n, EUR: 0x455552n }
+
+/** `amount::currency_code`: an ISO-4217 code as the leaves publish one, or null for any other. */
+export function packCurrency(code: string): bigint | null {
+  return CODES[code.trim().toUpperCase()] ?? null
+}
+
+/** The code a packed currency names, or null for a value the leaves never write. */
+export function unpackCurrency(packed: bigint): string | null {
+  for (const [code, value] of Object.entries(CODES)) if (value === packed) return code
+  return null
+}

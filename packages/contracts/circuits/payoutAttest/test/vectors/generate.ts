@@ -40,12 +40,26 @@ const FIXTURES = join(HERE, "../../src/vectors.nr")
 const STAMP = 1_800_000_000
 /** `SIGNED_MAX_LEN` in `src/main.nr`. Prover.toml pads to it. */
 const SIGNED_MAX_LEN = 2048
-const INTENT = "intent-figma"
-const IBAN = "IE04MODR99035512826162"
+const INTENT = "intent-nordwind"
+const IBAN = "DE89370400440532013000"
 const TRANSFER = "tr_1"
+/** What the payee receives, in the invoice's currency: the fixed output. */
 const AMOUNT = "287.85"
+const CURRENCY = "eur"
+/** What funds it, at Bridge's rate. In the body beside the payee's figure, and never published. */
+const FUNDED = "313.76"
 /** Checksummed, as a provider returns it. The service and the circuit both hash the lowercase. */
 const ADDRESS = "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984"
+
+/** `amount::minor_units`: two places, the way the leaves publish a figure. */
+const minorUnits = (decimal: string): string => {
+  const [whole, fraction = ""] = decimal.split(".")
+  return String(BigInt(whole! + fraction.padEnd(2, "0").slice(0, 2)))
+}
+
+/** `amount::currency_code`: the ISO-4217 code packed big-endian, upper case. */
+const packCurrency = (code: string): string =>
+  `0x${Buffer.from(code.toUpperCase(), "ascii").toString("hex")}`
 
 const key = (file: string) => {
   const pem = readFileSync(join(HERE, file), "utf-8")
@@ -56,6 +70,15 @@ const key = (file: string) => {
 const BRIDGE = key("testKey.INSECURE.pem")
 const ROTATED = key("rotatedKey.INSECURE.pem")
 
+/** The payee's side of a fixed-output transfer, as Bridge's `transfer.created` carries it. */
+const destination = (over: Record<string, unknown> = {}) => ({
+  external_account_id: "ext_1",
+  currency: CURRENCY,
+  payment_rail: "sepa",
+  amount: AMOUNT,
+  ...over,
+})
+
 /** The Bridge transfer event, in the shape `pay/payout.ts` creates and `payAttestation` asserts. */
 function event(transfer: Record<string, unknown> = {}, pretty = false) {
   const body = {
@@ -65,10 +88,11 @@ function event(transfer: Record<string, unknown> = {}, pretty = false) {
     event_object: {
       id: TRANSFER,
       state: "awaiting_funds",
-      client_reference_id: payoutCommitment(INTENT, IBAN),
-      amount: AMOUNT,
-      source_deposit_instructions: { to_address: ADDRESS, amount: AMOUNT, currency: "usdc" },
-      destination: { external_account_id: "ext_1", currency: "eur", payment_rail: "sepa" },
+      client_reference_id: payoutCommitment(INTENT, { iban: IBAN }),
+      amount: FUNDED,
+      source: { currency: "usdc", payment_rail: "base", amount: FUNDED },
+      source_deposit_instructions: { to_address: ADDRESS, amount: FUNDED, currency: "usdc" },
+      destination: destination(),
       ...transfer,
     },
   }
@@ -132,12 +156,29 @@ const vectors: Vector[] = [
   vector(
     "other_invoice",
     "A reference minted for another intent. The commitment does not open it.",
-    event({ client_reference_id: payoutCommitment("intent-other", IBAN) }),
+    event({ client_reference_id: payoutCommitment("intent-other", { iban: IBAN }) }),
   ),
   vector(
     "two_addresses",
     "A second deposit address in the same event. Refused rather than chosen between.",
-    event({ destination: { external_account_id: "ext_1", to_address: "0xdecafbad" } }),
+    event({ destination: destination({ to_address: "0xdecafbad" }) }),
+  ),
+  vector(
+    "dollars",
+    "A dollar payout, with the amount as Bridge writes ten: `10.0`.",
+    event({ destination: destination({ currency: "usd", amount: "10.0", payment_rail: "ach" }) }),
+  ),
+  vector(
+    "two_destinations",
+    "A second destination object, under event_object_changes. Refused rather than chosen between.",
+    event({ event_object_changes: { destination: destination({ amount: "1.00" }) } }),
+  ),
+  vector(
+    "no_destination_amount",
+    "A destination without an amount, the shape before fixed outputs. Refused: nothing says what the payee receives.",
+    event({
+      destination: { external_account_id: "ext_1", currency: CURRENCY, payment_rail: "sepa" },
+    }),
   ),
   vector(
     "swapped_address",
@@ -153,11 +194,17 @@ const expected = {
   address: ADDRESS,
   transferId: TRANSFER,
   amount: AMOUNT,
+  currency: CURRENCY,
+  funded: FUNDED,
+  /** The two the circuit publishes for the payee's side, as the invoice leaves would write them. */
+  destinationMinor: minorUnits(AMOUNT),
+  destinationCurrency: packCurrency(CURRENCY),
+  fundedMinor: minorUnits(FUNDED),
   stamp: STAMP,
   /** The key the vectors verify under. Committed so the corpus needs no private key to read. */
   publicKeyPem: createPublicKey(BRIDGE.pem).export({ type: "spki", format: "pem" }).toString(),
   ibanHash: ibanHash(IBAN),
-  commitment: payoutCommitment(INTENT, IBAN),
+  commitment: payoutCommitment(INTENT, { iban: IBAN }),
   depositAddressHash: depositAddressHash(ADDRESS),
   addressLength: ADDRESS.length,
   addressPacked: packStringBound(ADDRESS.toLowerCase(), ADDRESS_MAX_LEN, "address")
@@ -233,12 +280,17 @@ pub global ROTATED_REDC: [Field; 18] = ${limbs(expected.keyLimbs.rotated.redc)};
 
 /// \`ibanHash("${IBAN}")\`.
 pub global IBAN_HASH: Field = ${expected.ibanHash};
-/// \`payoutCommitment("${INTENT}", "${IBAN}")\`.
+/// \`payoutCommitment("${INTENT}", { iban: "${IBAN}" })\`.
 pub global COMMITMENT: Field = ${expected.commitment};
 /// \`depositAddressHash("${ADDRESS}")\`.
 pub global ADDRESS_HASH: Field = ${expected.depositAddressHash};
 pub global ADDRESS_LEN: Field = ${expected.addressLength};
 pub global ADDRESS_PACKED: [Field; 3] = ${limbs(expected.addressPacked)};
+/// \`${AMOUNT}\` ${CURRENCY.toUpperCase()}, the payee's side.
+pub global DESTINATION_MINOR: Field = ${expected.destinationMinor};
+pub global DESTINATION_CURRENCY: Field = ${expected.destinationCurrency};
+/// \`${FUNDED}\` USDC, the funding side. In every honest vector, never published.
+pub global FUNDED_MINOR: Field = ${expected.fundedMinor};
 
 pub fn intent_id() -> BoundedVec<u8, INTENT_ID_MAX_LEN> {
     BoundedVec::from_array("${INTENT}".as_bytes())

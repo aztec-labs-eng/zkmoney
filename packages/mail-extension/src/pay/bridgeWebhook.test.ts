@@ -17,6 +17,7 @@ import { barrettReduction, modulusOf, toLimbs } from "../prove/tree/dkim"
 import { toField } from "../prove/tree/field"
 import { finalizeDestination } from "./destination"
 import { fieldToHex, packStringToFields } from "./fields"
+import { packCurrency } from "./money"
 import {
   BridgeRefused,
   ibanHash,
@@ -48,6 +49,8 @@ const { expected, vectors } = read(`${CIRCUIT}/index.json`) as {
     commitment: string
     depositAddressHash: string
     addressLength: number
+    destinationMinor: string
+    destinationCurrency: string
     keyLimbs: { bridge: { modulus: string[]; redc: string[] } }
   }
   vectors: { name: string; signed: string; signature: string[]; signatureHeader: string }[]
@@ -156,7 +159,8 @@ describe("the hashes on the seam", () => {
 describe("the browser's copy of the payout rule", () => {
   it("agrees with a real proof about every public input it can compute", async () => {
     const { publicInputs } = await witness("compact")
-    const [, iban, length, word0, word1, word2, hash, commitment] = proven.publicInputs
+    const [, iban, length, word0, word1, word2, hash, commitment, minor, currency] =
+      proven.publicInputs
     expect(fieldToHex(publicInputs.ibanHash)).toBe(iban)
     expect(BigInt(length!)).toBe(BigInt(publicInputs.depositAddress.length))
     expect(packStringToFields(publicInputs.depositAddress, 66).map(toField)).toEqual(
@@ -165,6 +169,23 @@ describe("the browser's copy of the payout rule", () => {
     expect(fieldToHex(publicInputs.depositAddressHash)).toBe(hash)
     expect(fieldToHex(publicInputs.commitment)).toBe(commitment)
     expect(publicInputs.depositAddress).toBe(expected.address.toLowerCase())
+    // The payee's side: minor units at two places, and the code the circuit packs big-endian.
+    expect(publicInputs.destinationMinor).toBe(BigInt(minor!))
+    expect(publicInputs.destinationMinor).toBe(BigInt(expected.destinationMinor))
+    expect(publicInputs.destinationCurrency).toBe("EUR")
+    expect(packCurrency(publicInputs.destinationCurrency)).toBe(BigInt(currency!))
+  })
+
+  it("reads the destination's amount and not the funding amount", async () => {
+    const { publicInputs, signed } = await witness("compact")
+    expect(signed.preimage).toContain('"amount":"313.76"')
+    expect(publicInputs.destinationMinor).toBe(28785n)
+  })
+
+  it("reads a dollar payout at two places", async () => {
+    const { publicInputs } = await witness("dollars")
+    expect(publicInputs.destinationMinor).toBe(1000n)
+    expect(publicInputs.destinationCurrency).toBe("USD")
   })
 
   it("reads a pretty-printed body to the same statement", async () => {
@@ -253,16 +274,32 @@ describe("a Bridge signature, in the browser", () => {
 })
 
 describe("what the rule refuses", () => {
-  it("accepts the one real delivery that carries our commitment, and names its address", async () => {
+  /**
+   * The captures predate fixed outputs: Bridge sized those transfers on the source side, so their
+   * destination names no amount, and nothing in them says what the payee receives. The rule refuses
+   * them for that reason and no other, which is checked by reading the same bytes with an amount
+   * spliced into the destination: Bridge's own key order, with the one member a fixed output adds.
+   */
+  it("refuses the real deliveries, which predate fixed outputs, for naming no destination amount", async () => {
     const real = captured.deliveries[0]!
-    const { publicInputs } = await readBridgeWebhook({
-      webhook: { rawBody: real.rawBody, signature: real.signature },
-      publicKeyPem: captured.publicKeyPem,
-      intentId: captured.intentId,
-      destination: { iban: captured.iban },
-    })
-    expect(publicInputs.depositAddress).toBe(real.depositAddress)
-    expect(fieldToHex(publicInputs.commitment)).toBe(real.clientReferenceId)
+    expect(
+      await refusalOf(() =>
+        readBridgeWebhook({
+          webhook: { rawBody: real.rawBody, signature: real.signature },
+          publicKeyPem: captured.publicKeyPem,
+          intentId: captured.intentId,
+          destination: { iban: captured.iban },
+        }),
+      ),
+    ).toBe("webhook destination names no amount")
+
+    const stamp = real.signature.slice(2, real.signature.indexOf(","))
+    const fixed = real.rawBody.replace('"destination":{', '"destination":{"amount":"101.95",')
+    const fields = readBridgeFields(`${stamp}.${fixed}`)
+    expect(fields.address).toBe(real.depositAddress)
+    expect(fieldToHex(fields.reference)).toBe(real.clientReferenceId)
+    expect(fields.destinationMinor).toBe(10195n)
+    expect(fields.destinationCurrency).toBe("USD")
   })
 
   it("refuses a real delivery whose reference is not a field", async () => {
@@ -294,6 +331,18 @@ describe("what the rule refuses", () => {
     )
   })
 
+  it("refuses a body carrying two destinations rather than choosing one", async () => {
+    expect(await refusalOf(() => witness("two_destinations"))).toBe(
+      "webhook carries more than one destination",
+    )
+  })
+
+  it("refuses a destination that names no amount", async () => {
+    expect(await refusalOf(() => witness("no_destination_amount"))).toBe(
+      "webhook destination names no amount",
+    )
+  })
+
   it("refuses an address edited after signing", async () => {
     expect(await refusalOf(() => witness("swapped_address"))).toBe(
       "webhook signature did not verify",
@@ -319,15 +368,55 @@ describe("what the rule refuses", () => {
   })
 
   it("reads values the way string_value does", () => {
+    const ref = `"0x${"00".repeat(31)}ab"`
     const at = (reference: string, address: string) =>
-      readBridgeFields(`1.{"client_reference_id":${reference},"to_address":${address}}`)
-    expect(at('"0xab"', '   "0xAB"')).toEqual({ reference: "0xab", address: "0xab" })
-    expect(() => at('"0xab"', `${" ".repeat(8)}"0xab"`)).toThrow("not a JSON string")
-    expect(() => at('"0xab"', "null")).toThrow("not a JSON string")
-    expect(() => at('"0xab"', '"0x\\"ab"')).toThrow("carries an escape")
-    expect(() => at('"0xab"', '""')).toThrow("empty")
-    expect(() => at('"0xab"', `"${"a".repeat(67)}"`)).toThrow("over 66")
-    expect(() => at('"0xab"', '"0xab')).toThrow("unterminated")
+      readBridgeFields(
+        `1.{"destination":{"amount":"1","currency":"eur"},"client_reference_id":${reference},"to_address":${address}}`,
+      )
+    expect(at(ref, '   "0xAB"')).toEqual({
+      reference: 0xabn,
+      address: "0xab",
+      destinationMinor: 100n,
+      destinationCurrency: "EUR",
+    })
+    expect(() => at('"0xab"', '"0xab"')).toThrow("not a field")
+    expect(() => at(ref, `${" ".repeat(8)}"0xab"`)).toThrow("not a JSON string")
+    expect(() => at(ref, "null")).toThrow("not a JSON string")
+    expect(() => at(ref, '"0x\\"ab"')).toThrow("carries an escape")
+    expect(() => at(ref, '""')).toThrow("empty")
+    expect(() => at(ref, `"${"a".repeat(67)}"`)).toThrow("over 66")
+    expect(() => at(ref, '"0xab')).toThrow("unterminated")
+  })
+
+  it("reads the destination the way flat_object and member do", () => {
+    const at = (destination: string) =>
+      readBridgeFields(
+        `1.{"amount":"9.99","currency":"usd","client_reference_id":"0x${"00".repeat(
+          31,
+        )}ab","to_address":"0xab","destination":${destination}}`,
+      )
+    const paid = (destination: string) => {
+      const { destinationMinor, destinationCurrency } = at(destination)
+      return `${destinationMinor} ${destinationCurrency}`
+    }
+    // The first `"amount":` inside the braces, never the one at the top of the event.
+    expect(paid('{"currency":"eur","amount":"312.40"}')).toBe("31240 EUR")
+    expect(paid(' {\n "amount": "312.4",\n "currency": "gbp"\n}')).toBe("31240 GBP")
+    expect(paid('{"amount":"10.0","currency":"eur"}')).toBe("1000 EUR")
+    expect(paid('{"amount":"10","currency":"eur"}')).toBe("1000 EUR")
+    expect(paid('{"amount":"10.500","currency":"eur"}')).toBe("1050 EUR")
+    expect(() => at('{"currency":"eur"},"amount":"1"')).toThrow("names no amount")
+    expect(() => at('{"amount":"1"}')).toThrow("names no currency")
+    expect(() => at('{"bank":{"amount":"1"},"amount":"2","currency":"eur"}')).toThrow("nested")
+    expect(() => at("null")).toThrow("not a flat object")
+    expect(() => at(`{"pad":"${"x".repeat(520)}","amount":"1","currency":"eur"}`)).toThrow(
+      "over 512",
+    )
+    expect(() => at('{"amount":"10.505","currency":"eur"}')).toThrow("finer than minor units")
+    expect(() => at('{"amount":"-1","currency":"eur"}')).toThrow("not a decimal")
+    expect(() => at('{"amount":"1.","currency":"eur"}')).toThrow("not a decimal")
+    expect(() => at('{"amount":"1","currency":"mxn"}')).toThrow("not one the leaves read")
+    expect(() => at('{"amount":"1","currency":"eu"}')).toThrow("not one the leaves read")
   })
 })
 

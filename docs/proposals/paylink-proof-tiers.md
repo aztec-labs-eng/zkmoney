@@ -100,7 +100,7 @@ The escrow asserts the two `iban_hash` values are equal, and that equality is th
 
 **`bridge_key_hash` is the provider allowlist.** A provider key admitted at `ROLE_PAYOUT` can release any tier-2 escrow whose invoice names an IBAN it issued an address for. Rotation overlap works as it does elsewhere: up to `MAX_VKEYS_PER_ROLE` keys stay admitted while a new one rolls out.
 
-**The currency gap is sharper on this path.** The invoice proof publishes an ISO-4217 code and the payout attestation publishes none, so nothing relates the currency the invoice was denominated in to the currency the transfer settles. Binding it means the attestation publishing a currency too, and the escrow comparing them, which is a circuit change on the provider side rather than a registry write.
+**The currency gap is now on the escrow's side.** The invoice proof publishes an ISO-4217 code, and the payout attestation publishes the destination's amount and currency off the bytes Bridge signed (`payoutAttest`'s `destination_minor` and `destination_currency`, packed as the leaves pack a figure). What is left is the escrow comparing them at release, which is a verification it has no ECC budget for as built; see `docs/paylink/pdf-invoice-proof.md`, "The payout's amount".
 
 ## Measured class-id movement
 

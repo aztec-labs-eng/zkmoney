@@ -3,13 +3,20 @@
  *
  * Three calls, in order: file the message the reader is looking at, quote it, pay it. The service
  * does the work the page cannot: it prices the debit, opens the escrow or the bank transfer, and
- * mints the claim link. The page holds the bytes and the approval, and hands both over.
+ * mints the claim link. The page holds the bytes and the approval, and hands both over. On the
+ * bank route a fourth call reads the intent back until its funding leg has landed on L1.
  *
  * Every refusal the service gives is written to be read by a person, so it is carried verbatim in
  * `ServiceRefused` rather than mapped to a code and lost.
  */
 
-import { INGEST_PREIMAGE, PAY_PREIMAGE, loadCredentialKey, signCredential } from "./credential"
+import {
+  INGEST_PREIMAGE,
+  INTENT_PREIMAGE,
+  PAY_PREIMAGE,
+  loadCredentialKey,
+  signCredential,
+} from "./credential"
 
 /** Where the service answers, written into the manifest at build time beside this default. */
 export const SERVICE_ORIGIN = new URL(
@@ -108,7 +115,54 @@ export interface PayOutcome {
     toAddress: string
     payout: { externalAccountId: string; accountName: string; account: string; matchLevel: string }
   }
+  /** Bank route with a funding chain: the L2 burn towards `deposit.toAddress`. */
+  funding?: FundingLeg
   accountChanged?: { from: string[]; to: string }
+}
+
+/** The service's `FundingRecord`, as much of it as the page renders. */
+export interface FundingLeg {
+  transferId: string
+  toAddress: string
+  /** Bridge's figure, and what the L2 burn carried: the figure plus what L1 deducts on the way. */
+  amount: string
+  baseUnits: string
+  burned: string
+  l2TxHash: string
+  withdrawalId: string
+  /** `escrowed` until L1 releases, then `funded`. */
+  state: string
+  /** Set once L1 released. `balance` is what the address held right after. */
+  l1: { txHash: string | null; balance: string } | null
+}
+
+/** `GET /tenants/:tenantId/intents/:intentId`: one bank-route intent and its funding leg. */
+export interface IntentStatus {
+  intentId: string
+  state: string
+  route: "bank"
+  deposit: { transferId: string; toAddress: string; amount: string; currency: string }
+  funding: FundingLeg
+}
+
+/** What a 502 on pay says when the funding leg refused and the transfer waits at Bridge. */
+export interface FundingRefusal {
+  transferId: string
+  toAddress: string
+  /** `<amount> <currency> on <chain>`, what an operator funds by hand. Absent when the burn failed. */
+  amount?: string
+}
+
+/** The refusal's details as a funding refusal, or null for any other refusal. */
+export function fundingRefusal(error: ServiceRefused): FundingRefusal | null {
+  const details = error.details ?? {}
+  if (error.status !== 502) return null
+  if (typeof details.transferId !== "string" || typeof details.toAddress !== "string") return null
+  return {
+    transferId: details.transferId,
+    toAddress: details.toAddress,
+    ...(typeof details.amount === "string" ? { amount: details.amount } : {}),
+  }
 }
 
 export interface PayInput {
@@ -167,6 +221,16 @@ export function payInvoice(input: PayInput & { approvedMaxInput: string }): Prom
   )
 }
 
+/** The intent's custody state now. Polled until `state` is `funded`. */
+export function intentStatus(intentId: string): Promise<IntentStatus> {
+  return call(
+    "GET",
+    `/tenants/${SERVICE_TENANT}/intents/${encodeURIComponent(intentId)}`,
+    undefined,
+    INTENT_PREIMAGE(SERVICE_TENANT, intentId),
+  )
+}
+
 /** Every call is signed over the endpoint's preimage, so the service's gate can spend it once. */
 async function call<T>(method: string, path: string, body: unknown, preimage: string): Promise<T> {
   const credential = await signCredential({
@@ -179,10 +243,10 @@ async function call<T>(method: string, path: string, body: unknown, preimage: st
     response = await fetch(`${SERVICE_ORIGIN}${path}`, {
       method,
       headers: {
-        "content-type": "application/json",
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
         "x-obsidion-invoice-signature": credential,
       },
-      body: JSON.stringify(body),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     })
   } catch (error) {
     throw new ServiceUnreachable(SERVICE_ORIGIN, error)
