@@ -32,6 +32,8 @@ Rotate one environment's reader secret at a time and verify the affected pool re
 
 Active read retention is 90 days. The backend owner must approve the physical purge policy and record backup retention separately before enabling `ERROR_REPORT_RETENTION_ENABLED=true` in the ingest service's SSM parameters. Each enabled process starts its first maintenance run after one minute, then once every 24 hours after the previous run finishes. An advisory lock prevents concurrent purge runs across replicas. Shutdown waits for an active run.
 
+The purge also deletes unclassified legacy rows older than 90 days. Record legacy preview counts and provenance before enabling `ERROR_REPORT_RETENTION_ENABLED` or executing a manual purge. Complete any evidence-backed classification and record its before/after counts first. Classification does not preserve expired rows: the purge deletes expired reports regardless of classification.
+
 Each run deletes at most ten batches of 500 expired rows, with a 30-second scheduling budget and the ingest pool's five-second statement timeout. Each batch is one short statement and skips rows locked by other work. Monitor remaining backlog and ingestion latency; repeat bounded runs for a large initial backlog. Read expiry continues to apply when purge is disabled, delayed or failing.
 
 Preview and manually execute a bounded purge from the ingest image using its maintenance credentials:
@@ -51,7 +53,7 @@ Execution additionally requires `--execute --evidence /secure/path/provenance.js
 
 Classification updates NULL rows only, in bounded batches. It is safe to rerun within the recorded scope and does not touch delivery state or export anything. Save preview counts, evidence, result counts and remaining counts in the change record. No physical forwarding-column cleanup is included: first introduce a migration ledger with verified baseline and fresh-install coverage, then remove only obsolete state.
 
-Maintenance emits `error_report_retention` or `error_report_classification`, fixed outcome, rows, batches and duration. Failures emit `maintenance_failed` without SQL parameters, credentials or raw report text. Alert on failed runs, missing daily successful runs and a growing expiry backlog. Keep database slow-query/statement logging from recording search parameters or original report content.
+Maintenance emits `error_report_retention` or `error_report_classification`, fixed outcome, rows, batches, duration and `exhausted`. A successful run with `exhausted: true` reached its batch or time budget before observing an empty batch; rows may remain, but this flag is not a remaining-row count. Alert on exhausted runs and inspect the backlog with the purge preview. Manual `purge --execute` also emits `error_report_retention_remaining` with an `expired` count after the run; track these counts to detect a growing backlog. Failures emit `maintenance_failed` and a validated PostgreSQL SQLSTATE in `pgCode` when available, without SQL parameters, credentials or raw report text. CLI usage errors print fixed validation messages. Alert on failed runs and missing daily successful runs. Keep database slow-query/statement logging from recording search parameters or original report content.
 
 ## Cutover, PostHog history and recovery
 

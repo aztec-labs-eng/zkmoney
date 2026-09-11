@@ -9,8 +9,12 @@ export type MaintenanceEvent = {
   rows: number
   batches: number
   durationMs: number
+  exhausted: boolean
+  pgCode?: string
   code?: "maintenance_failed"
 }
+export class MaintenanceUsageError extends Error {}
+
 export type MaintenanceLog = (event: MaintenanceEvent) => void
 const defaultLog: MaintenanceLog = (event) => console.log(JSON.stringify(event))
 
@@ -23,7 +27,7 @@ function budgets(batchSize = 500, maxBatches = 10) {
     maxBatches < 1 ||
     maxBatches > 20
   ) {
-    throw new Error("Invalid maintenance batch budget")
+    throw new MaintenanceUsageError("Invalid maintenance batch budget")
   }
   return { batchSize, maxBatches }
 }
@@ -53,36 +57,49 @@ async function boundedRun(
         rows,
         batches,
         durationMs: Date.now() - started,
+        exhausted: false,
       }
       log(event)
       return event
     }
+    let exhausted = true
     while (batches < maxBatches && Date.now() - started < 30_000) {
       const count = await batch(client)
       rows += count
       batches++
-      if (count === 0) break
+      if (count === 0) {
+        exhausted = false
+        break
+      }
     }
     const event: MaintenanceEvent = {
       action,
       outcome: "complete",
+      exhausted,
       rows,
       batches,
       durationMs: Date.now() - started,
     }
     log(event)
     return event
-  } catch {
+  } catch (error) {
     destroy = true
+    const code = (error as { code?: unknown } | null)?.code
+    const pgCode =
+      typeof code === "string" && code.length === 5 && /^[0-9A-Z]{5}$/.test(code) ? code : undefined
+    const diagnostics = pgCode ? { pgCode } : {}
     log({
       action,
       outcome: "failed",
+      exhausted: false,
+      ...diagnostics,
       rows,
       batches,
       durationMs: Date.now() - started,
       code: "maintenance_failed",
     })
-    throw new Error("maintenance_failed")
+    if (error instanceof MaintenanceUsageError) throw error
+    throw Object.assign(new Error("maintenance_failed"), diagnostics)
   } finally {
     if (client) {
       if (locked && !destroy) {
@@ -129,7 +146,7 @@ export function startErrorReportRetentionJob(
   if (!enabled) return async () => {}
   const intervalMs = options.intervalMs ?? 86_400_000
   if (!Number.isFinite(intervalMs) || intervalMs < 60_000)
-    throw new Error("Invalid retention schedule")
+    throw new MaintenanceUsageError("Invalid retention schedule")
   let stopped = false
   let active: Promise<unknown> | undefined
   let timer: ReturnType<typeof setTimeout>
@@ -178,7 +195,7 @@ export function validateClassificationScope(scope: ClassificationScope) {
     !/^[1-9]\d{0,18}$/.test(scope.maxId) ||
     BigInt(scope.maxId) > 9223372036854775807n
   )
-    throw new Error("Invalid classification scope")
+    throw new MaintenanceUsageError("Invalid classification scope")
   for (const value of [scope.from, scope.to]) {
     if (
       typeof value !== "string" ||
@@ -186,9 +203,11 @@ export function validateClassificationScope(scope: ClassificationScope) {
       !Number.isFinite(Date.parse(value)) ||
       new Date(value).toISOString() !== value
     )
-      throw new Error("Classification dates must be exact UTC timestamps with milliseconds")
+      throw new MaintenanceUsageError(
+        "Classification dates must be exact UTC timestamps with milliseconds",
+      )
   }
-  if (scope.from >= scope.to) throw new Error("Invalid classification range")
+  if (scope.from >= scope.to) throw new MaintenanceUsageError("Invalid classification range")
 }
 
 export function validateClassificationEvidence(
@@ -211,7 +230,7 @@ export function validateClassificationEvidence(
     !Number.isFinite(Date.parse(evidence.workersStoppedAt)) ||
     Date.parse(evidence.workersStoppedAt) > Date.now()
   ) {
-    throw new Error(
+    throw new MaintenanceUsageError(
       "Verified provenance and stopped-worker evidence matching this exact scope are required",
     )
   }
@@ -248,7 +267,7 @@ export async function classifyErrorReports(
         "SELECT report_environment FROM cloud_console_policy WHERE singleton",
       )
       if (policy.rows[0]?.report_environment !== scope.environment)
-        throw new Error("Database environment differs from verified scope")
+        throw new MaintenanceUsageError("Database environment differs from verified scope")
       const result = await client.query(
         `WITH candidates AS (
       SELECT id FROM error_reports WHERE ${classificationPredicate}

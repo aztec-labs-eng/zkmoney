@@ -6,15 +6,19 @@ import {
   purgeErrorReports,
 } from "../../src/maintenance/errorReports.js"
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, statement_timeout: 5000 })
+let pool: pg.Pool
 beforeAll(async () => {
+  if (process.env.DATABASE_URL !== "postgres://postgres:postgres@localhost:5436/zkmoney_api_test") {
+    throw new Error("Only the disposable globalSetup Docker database is allowed")
+  }
+  pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, statement_timeout: 5000 })
   await pool.query("TRUNCATE error_reports RESTART IDENTITY")
   await pool.query(
     "INSERT INTO cloud_console_policy VALUES(true, 'staging') ON CONFLICT(singleton) DO UPDATE SET report_environment='staging'",
   )
 })
 afterAll(async () => {
-  await pool.end()
+  await pool?.end()
 })
 
 describe("Postgres report retention", () => {
@@ -81,6 +85,6 @@ describe("Postgres report retention", () => {
         { ...evidence, environment: "production" },
         { log: () => {} },
       ),
-    ).rejects.toThrow("maintenance_failed")
+    ).rejects.toThrow("Database environment differs from verified scope")
   })
 })
