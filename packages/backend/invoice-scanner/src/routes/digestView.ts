@@ -10,9 +10,14 @@
  * signed, `fail` is a signature that did not verify, and a boolean cannot hold both.
  */
 
-import type { DkimVerdict } from "../mailCore.js"
+import type { DkimVerdict, Provability } from "../mailCore.js"
 import type { ProofJobState } from "../pay/proofJob.js"
-import type { InvoiceRow, ProofJobRecord, SyncState } from "../store/PgInvoiceStore.js"
+import type {
+  DigestCursor,
+  InvoiceRow,
+  ProofJobRecord,
+  SyncState,
+} from "../store/PgInvoiceStore.js"
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null)
 
@@ -46,6 +51,8 @@ export interface InvoiceView {
     ukAccount?: { accountNumber: string; sortCode: string }
   } | null
   dueDate: string | null
+  /** Whether the proofs behind the row can close, and why not. Null on a row nobody triaged. */
+  provability: Provability | null
   payment: { state: string; txReference: string | null; paidAt: string | null }
 }
 
@@ -126,6 +133,7 @@ export function invoiceView(row: InvoiceRow): InvoiceView {
         }
       : null,
     dueDate: row.dueDate,
+    provability: row.provability,
     payment: {
       state: row.paymentState,
       txReference: row.paidTxReference,
@@ -148,17 +156,16 @@ export function syncView(sync: SyncState | null) {
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64url")
 
-export function encodeCursor(c: { receivedAt: Date; gmailMessageId: string }): string {
-  return b64(`${c.receivedAt.toISOString()}|${c.gmailMessageId}`)
+export function encodeCursor(c: DigestCursor): string {
+  return b64(`${c.rank}|${c.receivedAt.toISOString()}|${c.gmailMessageId}`)
 }
 
-/** Returns null for anything that does not decode to a timestamp and a message id. */
-export function decodeCursor(raw: string): { receivedAt: Date; gmailMessageId: string } | null {
+/** Returns null for anything that does not decode to a rank, a timestamp and a message id. */
+export function decodeCursor(raw: string): DigestCursor | null {
   const text = Buffer.from(raw, "base64url").toString("utf8")
-  const at = text.indexOf("|")
-  if (at <= 0) return null
-  const receivedAt = new Date(text.slice(0, at))
-  const gmailMessageId = text.slice(at + 1)
-  if (Number.isNaN(receivedAt.getTime()) || !gmailMessageId) return null
-  return { receivedAt, gmailMessageId }
+  const found = /^(\d+)\|([^|]+)\|(.+)$/.exec(text)
+  if (!found) return null
+  const receivedAt = new Date(found[2]!)
+  if (Number.isNaN(receivedAt.getTime())) return null
+  return { rank: Number(found[1]), receivedAt, gmailMessageId: found[3]! }
 }

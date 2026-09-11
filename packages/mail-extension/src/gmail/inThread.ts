@@ -146,6 +146,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
 
   if (!verdict.amount) {
     card.appendChild(line("No total found", "Nothing here can be paid automatically."))
+    card.appendChild(provabilityRow(verdict))
     // The signature verified, so this failure is in the read, not the message. Say what was read.
     card.appendChild(debugDetails(verdict))
     return
@@ -180,6 +181,7 @@ function render(card: HTMLElement, verdict: MessageVerdict): void {
     add(rows, "Account from", verdict.payoutSource === "pdf" ? "the attached PDF" : "the message")
   }
   card.appendChild(rows)
+  card.appendChild(provabilityRow(verdict))
 
   card.appendChild(payButton(verdict))
   const note = document.createElement("p")
@@ -236,6 +238,20 @@ function proofRow(verdict: MessageVerdict, note: HTMLElement): HTMLElement {
 
 const UNPROVED =
   "Read from the signed bytes. Not proved yet, so check the total against the invoice."
+
+/**
+ * Whether the proofs behind this card can close, decided before any run. A reader waiting on a
+ * proof that can only ever be partial is told so here, and one that would be pointless is not
+ * started at all.
+ */
+function provabilityRow(verdict: MessageVerdict): HTMLElement {
+  const { level, reasons } = verdict.provability
+  const row = document.createElement("p")
+  row.className = `${CARD}-provability`
+  row.dataset.level = level
+  row.textContent = `Proof: ${level}${reasons.length ? `: ${reasons.join("; ")}` : ""}`
+  return row
+}
 
 /**
  * The line under the button, which has to agree with the proof's state: "not proved yet" beside

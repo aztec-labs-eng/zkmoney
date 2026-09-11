@@ -126,6 +126,7 @@ export async function readMessage(
   const headers = await mail.parseHeaders(repaired.raw)
   const extraction = await mail.extractInvoice(repaired.raw, headers, hint)
   if (!extraction) return { invoice: null, dkim, repaired: repaired.outcome.applied !== null }
+  const provability = await mail.triageProvability(repaired, dkim)
   return {
     invoice: {
       gmailMessageId: message.id,
@@ -135,6 +136,7 @@ export async function readMessage(
       fromAddress: headers.fromAddress,
       dkim,
       extraction,
+      provability,
     },
     dkim,
     repaired: repaired.outcome.applied !== null,

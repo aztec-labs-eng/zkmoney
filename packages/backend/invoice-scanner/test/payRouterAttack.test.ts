@@ -47,6 +47,8 @@ const row: InvoiceRow = {
   paymentState: "unpaid",
   paidTxReference: null,
   paidAt: null,
+  provability: null,
+
   firstSeenAt: new Date("2026-02-14T10:05:00.000Z"),
 }
 

@@ -9,7 +9,12 @@ import type {
   GmailProfile,
   RawMessage,
 } from "../../src/gmail/types.js"
-import type { DkimVerdict, InvoiceExtraction, ScannedInvoice } from "../../src/mailCore.js"
+import type {
+  DkimVerdict,
+  InvoiceExtraction,
+  Provability,
+  ScannedInvoice,
+} from "../../src/mailCore.js"
 import type { ScanConfig } from "../../src/scan/config.js"
 import type { ScanEvent, ScanReporter } from "../../src/scan/events.js"
 import type { MailCoreOps, ParsedHeaders, RepairedMessage } from "../../src/scan/mailCoreOps.js"
@@ -103,6 +108,7 @@ export interface FakeMailScript {
   extract?: (raw: Uint8Array) => InvoiceExtraction | null
   repairApplied?: string | null
   throwOn?: (raw: Uint8Array) => boolean
+  provability?: Provability
 }
 
 export function fakeMail(script: FakeMailScript = {}): MailCoreOps {
@@ -128,6 +134,9 @@ export function fakeMail(script: FakeMailScript = {}): MailCoreOps {
     },
     async extractInvoice(raw) {
       return script.extract ? script.extract(raw) : extraction()
+    },
+    async triageProvability() {
+      return script.provability ?? { level: "full", reasons: [] }
     },
   }
 }

@@ -48,6 +48,10 @@
   .meta { color: var(--dim); font-size: 12px }
   .subject { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .first { color: var(--warn) }
+  /* The digest is in sections by what can be proved; a section's head is a row, not a table. */
+  .section td { color: var(--dim); font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+                padding: 18px 10px 6px; border-bottom: none }
+  tr.section:hover td { background: transparent }
   .empty { color: var(--dim); padding: 60px 0; text-align: center }
   .err { background: #24100f; border: 1px solid #4d1f1c; color: #ffb3ae;
          padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; white-space: pre-wrap }
@@ -86,6 +90,7 @@
     <div>Selected total<b id="total">–</b></div>
     <div>Sender verified<b id="verified">–</b></div>
     <div>Amount proven<b id="nproven">–</b></div>
+    <div>Provable<b id="nprovable">–</b></div>
     <button id="paysel" class="primary" disabled>Pay selected</button>
   </div>
   <table>
@@ -195,6 +200,28 @@
 
   const proofOf = (r) => jobs[r.messageId] ?? r.proof ?? null
 
+  /** The triage's level, with a row nobody triaged as its own section. */
+  const levelOf = (r) => r.provability?.level ?? "untriaged"
+  const SECTION = {
+    full: "Provable in full",
+    partial: "Provable in part: the figure or the account stays a reading",
+    untriaged: "Not yet triaged",
+    none: "Not provable: listed, not counted",
+  }
+
+  /**
+   * What the triage said, before any proof runs. A row it refused gets no Prove button: the work
+   * is minutes of a machine and the answer is already known.
+   */
+  function provabilityCell(r) {
+    const p = r.provability
+    if (!p) return ""
+    const why = p.reasons.length ? `<div class="meta">${esc(p.reasons.join("; "))}</div>` : ""
+    if (p.level === "full") return `<span class="tag t-ok">provable</span>`
+    if (p.level === "partial") return `<span class="tag t-warn">partial</span>${why}`
+    return `<span class="tag t-bad">not provable</span>${why}`
+  }
+
   /**
    * The proof, as a control. A total the classifier read and a total a proof binds are different
    * claims, so this column says which one the amount beside it is, and offers the work when it has
@@ -203,12 +230,13 @@
   function proofCell(r) {
     const job = proofOf(r)
     if (r.amount?.proven) return `<span class="tag t-ok">proven</span>`
+    if (levelOf(r) === "none") return provabilityCell(r)
     if (job && (job.state === "queued" || job.state === "proving")) {
       return `<span class="tag t-run">${job.state === "queued" ? "queued" : "proving"}</span>`
     }
     const label = job?.state === "failed" ? "Retry" : "Prove"
     const why = job?.state === "failed" ? `<div class="meta">${esc(job.error ?? "failed")}</div>` : ""
-    return `<button class="prove" data-id="${esc(r.messageId)}">${label}</button>${why}`
+    return `${provabilityCell(r)}<button class="prove" data-id="${esc(r.messageId)}">${label}</button>${why}`
   }
 
   /** Minutes, not seconds: the server proves in the background and this only watches. */
@@ -278,8 +306,17 @@
     $("n").textContent = rows.length
     $("verified").textContent = rows.filter((r) => r.verification?.status === "pass" && r.verification.aligned).length
     $("nproven").textContent = rows.filter((r) => r.amount?.proven).length
+    $("nprovable").textContent = rows.filter((r) => r.provability && r.provability.level !== "none").length
 
+    let section = null
     for (const r of rows) {
+      if (levelOf(r) !== section) {
+        section = levelOf(r)
+        const head = document.createElement("tr")
+        head.className = "section"
+        head.innerHTML = `<td colspan="11">${esc(SECTION[section])}</td>`
+        body.appendChild(head)
+      }
       const [label, cls, dom] = verdict(r.verification)
       const amt = amountOf(r)
       const why = unpayable(r)

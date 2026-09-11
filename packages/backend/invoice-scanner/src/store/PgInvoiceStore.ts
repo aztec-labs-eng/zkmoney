@@ -13,7 +13,13 @@
 
 import type { Pool, PoolClient } from "pg"
 
-import type { DkimVerdict, ParsedAmount, ProvenAmount, ScannedInvoice } from "../mailCore.js"
+import type {
+  DkimVerdict,
+  ParsedAmount,
+  Provability,
+  ProvenAmount,
+  ScannedInvoice,
+} from "../mailCore.js"
 import type { PayoutHints } from "../pay/payoutDetails.js"
 import type { ProofJob, ProofJobState, ProvenInvoice } from "../pay/proofJob.js"
 import { assertCurrency, assertExactDecimal } from "./exactDecimal.js"
@@ -88,6 +94,8 @@ export interface InvoiceRow {
   dueDate: string | null
   /** The remittance block on the invoice. Signed by the payee's domain, like the total beside it. */
   payout: PayoutHints | null
+  /** Whether the proofs behind the row can close. Null on a row nobody triaged. */
+  provability: Provability | null
   /** What a proof binds. Null until the prover service writes it. Never inferred from `parsed`. */
   proven: (ProvenAmount & { provenAt: Date }) | null
   /** The newest background proof attempt for this message. Null when none was ever queued. */
@@ -106,6 +114,8 @@ export interface CurrencyTotal {
 }
 
 export interface DigestCursor {
+  /** The row's place in the provability order, so a page boundary inside a section holds. */
+  rank: number
   receivedAt: Date
   gmailMessageId: string
 }
@@ -162,6 +172,8 @@ type InvoiceDbRow = {
   paid_at: Date | null
   first_seen_at: Date
   parsed_payout: PayoutHints | null
+  provability: Provability | null
+  provability_rank: number
   proof_job_id: string | null
   proof_job_state: ProofJobState | null
   proof_job_error: string | null
@@ -169,6 +181,13 @@ type InvoiceDbRow = {
   payee_first_paid_at: Date | null
   payee_last_paid_at: Date | null
 }
+
+/**
+ * The digest's order: what can be proved in full first, then in part, then what nobody triaged,
+ * then what cannot be proved. One expression, used for the sort and for the cursor's bound.
+ */
+const PROVABILITY_RANK = `CASE i.provability->>'level'
+  WHEN 'full' THEN 0 WHEN 'partial' THEN 1 WHEN 'none' THEN 3 ELSE 2 END`
 
 /** The column list every invoice read shares, with money cast to text at the boundary. */
 const INVOICE_COLUMNS = `
@@ -178,7 +197,7 @@ const INVOICE_COLUMNS = `
   i.parsed_amount::text AS parsed_amount, i.parsed_currency, i.parsed_reference,
   to_char(i.parsed_due_date, 'YYYY-MM-DD') AS parsed_due_date,
   i.classifier_margin, i.classifier_candidates,
-  i.parsed_payout,
+  i.parsed_payout, i.provability, ${PROVABILITY_RANK} AS provability_rank,
   i.proven_amount::text AS proven_amount, i.proven_currency, i.proof_reference, i.proven_at,
   i.payment_state, i.paid_tx_reference, i.paid_at, i.first_seen_at,
   j.id AS proof_job_id, j.state AS proof_job_state, j.error AS proof_job_error,
@@ -290,6 +309,7 @@ function toInvoiceRow(r: InvoiceDbRow): InvoiceRow {
     reference: r.parsed_reference,
     dueDate: r.parsed_due_date,
     payout: r.parsed_payout ?? null,
+    provability: r.provability ?? null,
     proven:
       r.proven_amount !== null && r.proven_currency !== null && r.proven_at !== null
         ? {
@@ -544,9 +564,9 @@ export class PgInvoiceStore {
          dkim_status, dkim_signing_domain, dkim_selector, dkim_aligned, dkim_detail,
          repair_attempted, repair_applied,
          parsed_amount, parsed_currency, parsed_reference, parsed_due_date,
-         classifier_margin, classifier_candidates, parsed_payout)
+         classifier_margin, classifier_candidates, parsed_payout, provability)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-               $15::numeric, $16, $17, $18::date, $19, $20, $21::jsonb)
+               $15::numeric, $16, $17, $18::date, $19, $20, $21::jsonb, $22::jsonb)
        ON CONFLICT (tenant_id, gmail_message_id) DO UPDATE SET
          gmail_thread_id = EXCLUDED.gmail_thread_id,
          payee_domain = EXCLUDED.payee_domain,
@@ -567,6 +587,7 @@ export class PgInvoiceStore {
          classifier_margin = EXCLUDED.classifier_margin,
          classifier_candidates = EXCLUDED.classifier_candidates,
          parsed_payout = EXCLUDED.parsed_payout,
+         provability = EXCLUDED.provability,
          updated_at = now()
        RETURNING (xmax = 0) AS inserted`,
       [
@@ -591,6 +612,7 @@ export class PgInvoiceStore {
         parsed?.margin ?? null,
         parsed?.candidates ?? null,
         msg.extraction.payout ? JSON.stringify(msg.extraction.payout) : null,
+        msg.provability ? JSON.stringify(msg.provability) : null,
       ],
     )
     return { inserted: result.rows[0].inserted === true }
@@ -819,9 +841,10 @@ export class PgInvoiceStore {
   }
 
   /**
-   * One page of the digest, newest first, each row joined to the tenant's standing with its payee.
-   * Keyset paging on (received_at, gmail_message_id) — the pair is total, so a page boundary that
-   * lands inside a group of same-second messages neither repeats nor drops one.
+   * One page of the digest, provable first and newest first within that, each row joined to the
+   * tenant's standing with its payee. Keyset paging on (rank, received_at, gmail_message_id) — the
+   * triple is total, so a page boundary that lands inside a group of same-second messages neither
+   * repeats nor drops one.
    */
   async digest(tenantId: string, q: DigestQuery): Promise<DigestPage> {
     const params: unknown[] = [tenantId, q.limit + 1]
@@ -831,10 +854,11 @@ export class PgInvoiceStore {
       where += ` AND i.payment_state = ANY($${params.length}::text[])`
     }
     if (q.cursor) {
-      params.push(q.cursor.receivedAt, q.cursor.gmailMessageId)
-      where += ` AND (i.received_at, i.gmail_message_id) < ($${params.length - 1}::timestamptz, $${
-        params.length
-      }::text)`
+      params.push(q.cursor.rank, q.cursor.receivedAt, q.cursor.gmailMessageId)
+      const [rank, at, id] = [params.length - 2, params.length - 1, params.length]
+      where +=
+        ` AND (${PROVABILITY_RANK} > $${rank}::int OR (${PROVABILITY_RANK} = $${rank}::int` +
+        ` AND (i.received_at, i.gmail_message_id) < ($${at}::timestamptz, $${id}::text)))`
     }
 
     const rows = await this.pool.query(
@@ -844,18 +868,25 @@ export class PgInvoiceStore {
            ON h.tenant_id = i.tenant_id AND h.payee_domain = i.payee_domain
          ${LATEST_PROOF_JOB}
         WHERE i.tenant_id = $1${where}
-        ORDER BY i.received_at DESC, i.gmail_message_id DESC
+        ORDER BY provability_rank, i.received_at DESC, i.gmail_message_id DESC
         LIMIT $2`,
       params,
     )
 
-    const page = (rows.rows as InvoiceDbRow[]).slice(0, q.limit).map(toInvoiceRow)
+    const taken = (rows.rows as InvoiceDbRow[]).slice(0, q.limit)
+    const page = taken.map(toInvoiceRow)
     const more = rows.rows.length > q.limit
-    const last = page[page.length - 1]
+    const last = taken[taken.length - 1]
     return {
       invoices: page,
       nextCursor:
-        more && last ? { receivedAt: last.receivedAt, gmailMessageId: last.gmailMessageId } : null,
+        more && last
+          ? {
+              rank: last.provability_rank,
+              receivedAt: last.received_at,
+              gmailMessageId: last.gmail_message_id,
+            }
+          : null,
     }
   }
 
@@ -875,7 +906,8 @@ export class PgInvoiceStore {
   /**
    * Per-currency sums over the filtered set, kept apart by reading: the parsed total and the proven
    * total are different claims about the same invoices and adding them together would state a
-   * number that is true of neither.
+   * number that is true of neither. A row the triage refused stays listed and stays out of the sum:
+   * what is owed is counted over what can be proved.
    */
   async totals(
     tenantId: string,
@@ -893,6 +925,7 @@ export class PgInvoiceStore {
         `SELECT ${currency} AS currency, SUM(${amount})::text AS total, count(*)::int AS count
            FROM invoices
           WHERE tenant_id = $1 AND ${amount} IS NOT NULL${where}
+            AND (provability IS NULL OR provability->>'level' <> 'none')
           GROUP BY ${currency}
           ORDER BY ${currency}`,
         params,

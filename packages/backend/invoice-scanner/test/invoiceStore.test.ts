@@ -291,6 +291,69 @@ describe("the digest", () => {
   })
 })
 
+describe("provability", () => {
+  const at = (iso: string) => new Date(iso)
+  const level = (l: "full" | "partial" | "none", reasons: string[] = []) => ({ level: l, reasons })
+  const MARK = "the figure is printed without a currency mark the leaves can read"
+
+  it("round-trips the triage, and leaves a row nobody triaged null", async () => {
+    await store.upsertScanned(TENANT, scanned({ provability: level("partial", [MARK]) }))
+    await store.upsertScanned(TENANT, scanned({ gmailMessageId: "old", provability: undefined }))
+    expect((await store.invoice(TENANT, "msg-1"))!.provability).toEqual(level("partial", [MARK]))
+    expect((await store.invoice(TENANT, "old"))!.provability).toBeNull()
+  })
+
+  it("a re-scan refreshes the triage like any other finding", async () => {
+    await store.upsertScanned(TENANT, scanned({ provability: level("none", ["x"]) }))
+    await store.upsertScanned(TENANT, scanned())
+    expect((await store.invoice(TENANT, "msg-1"))!.provability).toEqual(level("full"))
+  })
+
+  describe("the digest", () => {
+    beforeEach(async () => {
+      const rows: [string, string, ReturnType<typeof level> | undefined][] = [
+        ["none-new", "2026-09-04T09:00:00Z", level("none", ["the message names no payable total"])],
+        ["full-old", "2026-09-01T09:00:00Z", level("full")],
+        ["partial", "2026-09-03T09:00:00Z", level("partial", [MARK])],
+        ["full-new", "2026-09-02T09:00:00Z", level("full")],
+        ["untriaged", "2026-09-05T09:00:00Z", undefined],
+      ]
+      for (const [id, when, provability] of rows) {
+        await store.upsertScanned(
+          TENANT,
+          scanned({ gmailMessageId: id, receivedAt: at(when), provability }),
+        )
+      }
+    })
+
+    it("lists full first, then partial, then untriaged, then none; newest first within each", async () => {
+      const page = await store.digest(TENANT, { limit: 10 })
+      expect(page.invoices.map((i) => i.gmailMessageId)).toEqual([
+        "full-new",
+        "full-old",
+        "partial",
+        "untriaged",
+        "none-new",
+      ])
+    })
+
+    it("pages across a section boundary without repeating or dropping a row", async () => {
+      const first = await store.digest(TENANT, { limit: 2 })
+      expect(first.invoices.map((i) => i.gmailMessageId)).toEqual(["full-new", "full-old"])
+      const second = await store.digest(TENANT, { limit: 2, cursor: first.nextCursor! })
+      expect(second.invoices.map((i) => i.gmailMessageId)).toEqual(["partial", "untriaged"])
+      const third = await store.digest(TENANT, { limit: 2, cursor: second.nextCursor! })
+      expect(third.invoices.map((i) => i.gmailMessageId)).toEqual(["none-new"])
+      expect(third.nextCursor).toBeNull()
+    })
+
+    it("counts full, partial and untriaged toward the total, and never none", async () => {
+      const totals = await store.totals(TENANT)
+      expect(totals.parsed).toEqual([{ currency: "GBP", total: "2976.00", count: 4 }])
+    })
+  })
+})
+
 describe("scan state", () => {
   it("refuses a second scan while the first holds the lease", async () => {
     const first = await store.beginScan(TENANT, 900)

@@ -47,6 +47,7 @@ export function scanned(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
       dueDate: "2026-10-01",
       payout: null,
     },
+    provability: { level: "full", reasons: [] },
     ...over,
   }
 }
