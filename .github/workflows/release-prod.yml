@@ -1,17 +1,23 @@
-# Promotes next to prod in one approved operation: fast-forwards main to the exact next commit the
-# operator dispatched, then creates its immutable vX.Y.Z tag. The GitHub App token is the only
-# identity allowed to move main or create release tags.
+# Promotes next to prod in one approved operation: normally it fast-forwards main to the exact next
+# commit the operator dispatched and creates its immutable vX.Y.Z tag. The promote-only utility
+# path advances main without cutting a release tag. The GitHub App token is the only identity
+# allowed to move main or create release tags.
 
 name: Release Prod
 
-run-name: Release v${{ inputs.version }}
+run-name: ${{ inputs.promote_only && 'Promote next to main' || format('Release v{0}', inputs.version) }}
 
 on:
   workflow_dispatch:
     inputs:
+      promote_only:
+        description: "Promote only — fast-forward main without creating a release tag"
+        required: false
+        type: boolean
+        default: false
       version:
-        description: "Version, no prefix (e.g. 1.2.0) — promotes next and creates v<version>"
-        required: true
+        description: "Version, no prefix (e.g. 1.2.0) — leave blank when promoting only"
+        required: false
         type: string
 
 permissions:
@@ -22,14 +28,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  promote-and-tag:
+  promote:
     runs-on: ubuntu-latest
     environment: release-production
     steps:
-      - name: Validate version
+      - name: Validate inputs
         env:
+          PROMOTE_ONLY: ${{ inputs.promote_only }}
           VERSION: ${{ inputs.version }}
         run: |
+          if [ "$PROMOTE_ONLY" = true ]; then
+            if [ -n "$VERSION" ]; then
+              echo "::error::version must be blank when promote_only is selected"
+              exit 1
+            fi
+            exit 0
+          fi
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::version must be bare semver with no prefix (e.g. 1.2.0)"
             exit 1
@@ -49,8 +63,9 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
-      - name: Promote main and create release tag
+      - name: Run production release
         env:
+          PROMOTE_ONLY: ${{ inputs.promote_only }}
           VERSION: ${{ inputs.version }}
           EXPECTED_NEXT_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh
