@@ -91,7 +91,11 @@ export interface PayOutcome {
     transferId: string
     chain: string
     currency: string
+    /** The source amount to deposit, in the funding stablecoin, as the provider computed it. */
     amount: string
+    /** What the payee receives: the invoiced figure in the invoice's currency. */
+    invoiced: { amount: string; currency: string }
+    exchangeRate?: string
     toAddress: string
     payout: { externalAccountId: string; accountName: string; account: string; matchLevel: string }
   }

@@ -346,7 +346,11 @@ export async function runE2E(options: RunOptions): Promise<E2EReport> {
       async (d) => {
         const deposit = payment.deposit
         expect(!!deposit, "the payment carries no deposit instruction")
-        expect(deposit.amount === TOTAL, `transfer is for ${deposit.amount}`)
+        expect(
+          deposit.invoiced.amount === TOTAL && deposit.invoiced.currency === CURRENCY,
+          `transfer pays ${deposit.invoiced.amount} ${deposit.invoiced.currency}`,
+        )
+        expect(deposit.currency === "usdc", `transfer is funded with ${deposit.currency}`)
         expect(deposit.payout.account === IBAN, `transfer pays ${deposit.payout.account}`)
         expect(
           deposit.payout.matchLevel === "match",
