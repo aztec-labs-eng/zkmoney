@@ -22,10 +22,12 @@ locals {
   # Staging cut over, so its invite host takes the canonical name; the exact record and CloudFront
   # alias win over the wallet previews' *.staging.zk.money in the same account. Dev still runs
   # beside Vercel, so it keeps the -aws suffix.
+  # No prod entry: the invite distribution's function runs in invite mode, which never reads the
+  # basic-auth key, so a default would open invite.zk.money the moment origin-secret exists. Prod's
+  # host is enabled deliberately at launch, with -var invite_domain=invite.zk.money.
   default_invite_domains = {
     dev     = "invite-aws.dev.zk.money"
     staging = "invite.staging.zk.money"
-    prod    = "invite.zk.money"
   }
   default_preview_domains = {
     staging = "*.launch.staging.zk.money"

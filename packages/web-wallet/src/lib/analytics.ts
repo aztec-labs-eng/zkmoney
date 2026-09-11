@@ -44,10 +44,10 @@ export type AnalyticsEvent =
   | "request_opened"
   | "request_paid"
   | "request_declined"
-  // ── Proving outcomes (ULT-734) ── `proving_cancelled` = the user navigated away in-app while a
-  // prove ran; `proving_abandoned` = the tab/page went away mid-prove; `retry_clicked` = a flow
-  // re-submitted after a failed attempt. All carry `flow`; the cancelled/abandoned pair adds the
-  // coarse `stage` label.
+  // ── Proving outcomes ── `proving_cancelled` = an accepted user cancellation or leaving an
+  // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
+  // Normal background handoffs, completion, and failures end tracking without either event.
+  // Both carry `flow` and the coarse `stage`; `retry_clicked` carries `flow`.
   | "proving_cancelled"
   | "proving_abandoned"
   | "retry_clicked"

@@ -7,6 +7,7 @@ import {
   hintsFor,
   isSecurityKey,
   requestedAttachment,
+  signInHintsFor,
   slotForAttachment,
 } from "../src/policy/slotRule.js"
 
@@ -162,5 +163,23 @@ describe("hints", () => {
     expect(creationHintsFor("laptop")).toBeUndefined()
     expect(creationHintsFor("laptop", null)).toBeUndefined()
     expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid"])
+  })
+
+  it("a laptop sign-in names both routes it accepts, since a local answer is refused anyway", () => {
+    expect(signInHintsFor("laptop")).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", undefined)).toEqual(["hybrid", "security-key"])
+    // Both, never hybrid alone: a sheet that honours hybrid may drop the security-key row.
+    expect(signInHintsFor("laptop")).toContain("security-key")
+  })
+
+  it("a laptop sign-in still takes a consumer's own hints, and its suppression", () => {
+    expect(signInHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
+    expect(signInHintsFor("laptop", null)).toBeUndefined()
+  })
+
+  it("a phone sign-in sends none: another phone over QR is an answer it accepts", () => {
+    expect(signInHintsFor("phone")).toBeUndefined()
+    expect(signInHintsFor("phone", ["hybrid"])).toBeUndefined()
+    expect(signInHintsFor("phone", null)).toBeUndefined()
   })
 })

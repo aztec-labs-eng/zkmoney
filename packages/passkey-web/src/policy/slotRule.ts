@@ -130,3 +130,24 @@ export function creationHintsFor(
 ): readonly PasskeyHint[] | undefined {
   return posture === "laptop" ? hintsFor(posture, laptopHints) : PHONE_CREATION_HINTS
 }
+
+/** The only two routes a laptop sign-in can end on; the route rule refuses everything else. */
+const LAPTOP_SIGN_IN_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
+
+/**
+ * Steering for a sign-in. A laptop names both routes it accepts, because `checkAssertionRoute`
+ * refuses a local answer there — so this describes the rule rather than expressing a preference,
+ * and the synced copy the sheet would otherwise list first is one the wallet cannot use. Both are
+ * named: `hybrid` alone risks a sheet that hides the security-key option. A consumer's own hints
+ * still win, and `null` still sends none.
+ *
+ * A phone sends none. Its sign-in legitimately accepts another phone over QR, so steering there
+ * would push those users off the route they need.
+ */
+export function signInHintsFor(
+  posture: DevicePosture,
+  laptopHints?: readonly PasskeyHint[] | null,
+): readonly PasskeyHint[] | undefined {
+  if (posture !== "laptop" || laptopHints === null) return undefined
+  return laptopHints?.length ? laptopHints : LAPTOP_SIGN_IN_HINTS
+}

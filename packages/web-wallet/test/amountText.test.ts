@@ -31,3 +31,9 @@ describe("floorToCents", () => {
     expect(amountError(floorToCents(parseUnits("4.119999999999999999", 18), 18))).toBeUndefined()
   })
 })
+
+it("rejects amounts whose cents cannot survive the UI number conversion", () => {
+  expect(amountError("9007199254740993")).toBe("Amount is too large")
+  expect(amountError("90071992547409.91")).toBe("Amount is too large")
+  expect(parseAmount("1000000000.01")).toBe(1000000000.01)
+})

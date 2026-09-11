@@ -2,6 +2,8 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
+
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ swapEscrowFactory: `0x${"11".repeat(20)}` }),
@@ -14,7 +16,6 @@ vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: vi.fn() }))
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
