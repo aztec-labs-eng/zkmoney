@@ -10,7 +10,7 @@ after that can be any of the three.
   [Get started](/docs/get-started).
 - USDC, USDT or DAI on Ethereum, in a wallet you control.
 - ETH in that wallet, for L1 gas costs. Gas inside zk.money is covered for you; see
-  [Limits and availability](/docs/limits).
+  [Limits](/docs/limits).
 
 ## How to get funds into zk.money
 
@@ -38,8 +38,8 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
 
 ## What to watch for
 
-- **Each deposit must stay below $2,500.** All deposits share a daily system limit as
-  well. Read [Limits and availability](/docs/limits) for more details.
+- **Each deposit must stay below $2,500.** All deposits share a daily system limit as well. Read
+  [Limits](/docs/limits) for more details.
 - **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
   twice: a second payment lowers your privacy.
 - **Send only USDC, USDT or DAI, on Ethereum.** Other tokens, and tokens on other networks, may not

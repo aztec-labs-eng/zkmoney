@@ -77,9 +77,9 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       nav: { group: "Using zk.money", label: "Withdraw" },
     },
     "/docs/limits": {
-      title: "Limits and availability — zk.money",
+      title: "Limits — zk.money",
       markdown: docsLimitsMd,
-      nav: { group: "About the system", label: "Limits and availability" },
+      nav: { group: "About the system", label: "Limits" },
     },
     "/docs/trust": {
       title: "Trust model — zk.money",

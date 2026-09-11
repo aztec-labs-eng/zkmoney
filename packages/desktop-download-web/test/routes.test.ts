@@ -31,7 +31,7 @@ const EXPECTED_NAV = [
   },
   {
     group: "About the system",
-    labels: ["Limits and availability", "Trust model", "Privacy", "Exiting zk.money", "Glossary"],
+    labels: ["Limits", "Trust model", "Privacy", "Exiting zk.money", "Glossary"],
   },
   {
     group: "Run zk.money locally",

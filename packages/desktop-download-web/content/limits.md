@@ -1,4 +1,4 @@
-# Limits and availability
+# Limits
 
 ## Which tokens
 

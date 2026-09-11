@@ -6,8 +6,8 @@ and that amount, less the fees below, arrives at that address on Ethereum.
 ## How to get funds out of zk.money
 
 1. **Enter the Ethereum address and the amount.** Predicate screens the address first, and a
-   blocked address stops the withdrawal here, before anything moves. See
-   [Limits and availability](/docs/limits) for how address screening works.
+   blocked address stops the withdrawal here, before anything moves. See [Limits](/docs/limits) for
+   how address screening works.
 2. **Confirm with your passkey.** The Oxide enclave co-signs, your device computes a zero-knowledge
    proof of the withdrawal, and the amount leaves your balance on the Aztec Network.
 3. **The funds are released to your address on Ethereum.** The Aztec Network proves the block on
