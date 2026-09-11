@@ -51,7 +51,7 @@ jobs:
             run: cd packages/service-runtime && pnpm test && pnpm typecheck
 
           - name: oidc-jwk-cron
-            run: pnpm --filter @obsidion/service-runtime build && cd packages/backend/oidc-jwk-cron && pnpm test
+            run: cd packages/backend/oidc-jwk-cron && pnpm test
 
           - name: zkmoney-api
             run: pnpm --filter @obsidion/service-runtime build && cd packages/backend/zkmoney-api && pnpm test

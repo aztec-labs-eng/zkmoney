@@ -60,7 +60,7 @@ async function main() {
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
   // (CI, local dev) that may shim @aztec/* differently.
-  const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
+  const { getDeployAdminAccount, ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
   const { OidcKeyRegistryServer } = await import("./src/services/OidcKeyRegistryServer.js")
   const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
   const { SyncStateStore } = await import("./src/services/SyncStateStore.js")
@@ -71,7 +71,6 @@ async function main() {
     createNode,
   } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
-  const { getDeployAdminAccount } = await import("../src/adminAccount.js")
   const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
@@ -113,10 +112,10 @@ async function main() {
   )
 
   // Fail closed: the JWK cron pays L2 fees via the PasswordFPC — never the drainable SponsorFPC.
-  // resolvePasswordFpc statically imports @obsidion/sdk, so lazy-import it here (after the other
-  // lazy imports) to keep it off the boot path. It validates the secret, discovers + registers the
+  // Keep PasswordFPC resolution off the boot path until the wallet and contract service exist. It
+  // validates the secret, discovers + registers the
   // PasswordFPC, and throws on any failure → caught by main().catch → process.exit(1).
-  const { resolvePasswordFpc } = await import("../src/fpc/resolvePasswordFpc.js")
+  const { resolvePasswordFpc } = await import("./src/fpc/resolvePasswordFpc.js")
   const fpcPassword = assertFpcPassword()
   const { address: passwordFpcAddress } = await resolvePasswordFpc(
     { contractService, node: wallet.node, pxe: wallet.pxe },
