@@ -98,6 +98,8 @@ export interface ExternalAccountRequest {
   currency: string
   account_type: PayoutRail["accountType"]
   account_owner_name: string
+  /** The bank the invoice names, where it does. */
+  bank_name?: string
   account_owner_type: "business" | "individual"
   /** A company's name, or a person's two names: Bridge takes one shape or the other. */
   business_name?: string
@@ -272,9 +274,16 @@ function externalAccountFor(payout: PayoutDetails, rail: PayoutRail): ExternalAc
     currency: rail.currency,
     account_type: rail.accountType,
     account_owner_name: payout.accountName,
+    ...(payout.bankName ? { bank_name: payout.bankName } : {}),
     ...ownerShape(payout),
     ...(payout.iban
-      ? { iban: { account_number: payout.iban.value, country: payout.iban.countryAlpha3 } }
+      ? {
+          iban: {
+            account_number: payout.iban.value,
+            country: payout.iban.countryAlpha3,
+            ...(payout.bic ? { bic: payout.bic } : {}),
+          },
+        }
       : {
           account: {
             account_number: payout.ukAccount!.accountNumber,

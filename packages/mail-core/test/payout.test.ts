@@ -116,6 +116,19 @@ describe("a remittance block with no colons in it", () => {
    * the words behind one in a line of prose join it whenever they happen to pass mod-97, which is
    * a payment to an account nobody printed.
    */
+  it("reads the bank's name and the BIC, and not a field a bank label goes on to name", () => {
+    const body =
+      "Bank: Harbour Bank plc\nBank account number: 12345678\nSort code: 20-00-00\n" +
+      "BIC/SWIFT: HBUKGB4B\nAccount name: Harbour Freight Ltd\n"
+    const hints = payoutInBody(body)
+    expect(hints?.bankName).toBe("Harbour Bank plc")
+    expect(hints?.bic).toBe("HBUKGB4B")
+    expect(hints?.ukAccount).toEqual({ accountNumber: "12345678", sortCode: "20-00-00" })
+    expect(
+      payoutInBody("Bankverbindung: Nordbank\nIBAN: DE89 3704 0044 0532 0130 00\n")?.bankName,
+    ).toBe("Nordbank")
+  })
+
   it("reads a bare IBAN label mid-line, and one whose value wrapped to the next line", () => {
     expect(
       payoutInBody("Bank BIC BUKBGB22 IBAN GB33 BUKB 2020 1555 5555 55 Ref 42\n")?.iban?.value,

@@ -55,6 +55,8 @@ export interface FileInvoiceInput {
     accountName?: string
     /** How the provider files the holder: a company by name, a person by first and last name. */
     accountOwnerType?: "business" | "individual"
+    bankName?: string
+    bic?: string
     address?: {
       streetLine1: string
       streetLine2?: string
