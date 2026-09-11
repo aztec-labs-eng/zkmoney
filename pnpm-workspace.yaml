@@ -16,6 +16,7 @@ packages:
   - packages/web-bench
   - packages/web-faucet
   - packages/web-wallet
+  - packages/cloud-console
   - packages/paylink-web
   - packages/auth-web
   - packages/launch-campaign-web

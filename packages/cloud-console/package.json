@@ -1,0 +1,29 @@
+{
+  "name": "@obsidion/cloud-console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5440",
+    "build": "pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build && pnpm --filter @obsidion/web-ds build && pnpm build:app",
+    "build:app": "rm -rf dist && tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5440",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@obsidion/core": "workspace:*",
+    "@obsidion/front-core": "workspace:*",
+    "@obsidion/web-ds": "workspace:*",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@types/node": "^18.7.23",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^6.0.1",
+    "typescript": "5.7.3",
+    "vite": "^8.0.10"
+  }
+}
