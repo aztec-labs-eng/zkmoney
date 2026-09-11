@@ -136,7 +136,7 @@ export function bubbleViewOf(role: ChatMessageRole): BubbleView {
   const icon = side === "right" ? "forward" : "reply"
   const verb = side === "right" ? "Sent" : "Received"
   if (role.endsWith("-proving"))
-    return { ...base, side, label: "Proving", icon: "clock-outline", tick: "proving" }
+    return { ...base, side, label: "Pending", icon: "clock-outline", tick: "proving" }
   if (role.endsWith("-pending"))
     return { ...base, side, label: "Pending", icon: "clock-outline", tick: "sent" }
   if (role.endsWith("-failed") || role.endsWith("-cancelled"))
