@@ -11,6 +11,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { Modal } from "../../ui/Modal"
+import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ContactsScreen } from "./ContactsScreen"
 import {
@@ -75,8 +76,10 @@ export function ConnectReceiveScreen() {
 
   const add = async (preview: ConnectPreview) => {
     setAdding(true)
+    const sender = getXmtpSender()
     const result = await confirmConnect(preview, {
       addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
+      sendConnectBack: sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined,
       queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
       connectBackVersion: CONNECT_BACK_VERSION,
       ownTag: loadWalletIdentity()?.handle,
