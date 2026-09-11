@@ -292,6 +292,8 @@ export interface SipaDepositGateway {
     walletName?: string
     /** Symbol of the token the user sent (the record otherwise carries the bridged token's). */
     tokenSymbol?: string
+    /** ERC-20 to transfer instead of the manifest token (mainnet USDC/USDT, swapped by the pool). */
+    token?: { address: Address; decimals: number }
     mint?: boolean
     onStage?: (stage: DepositStage) => void
     /** Fires with the L1 hash once the wallet has broadcast the transfer, before confirmation. */
@@ -913,8 +915,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // the user never saw — and, since each derivation is single-use, burn a second proof.
     const { address, name, published } = params.target
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    const token = requireTupleField(tuple, "token") as Address
-    const amount = parseUnits(params.amountDisplay, meta.decimals)
+    const token = params.token?.address ?? (requireTupleField(tuple, "token") as Address)
+    const decimals = params.token?.decimals ?? meta.decimals
+    const amount = parseUnits(params.amountDisplay, decimals)
 
     // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
     // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
@@ -923,16 +926,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       await readDepositFee(this.publicClient, await this.depositImplementation(tuple)),
       this.config.network,
     )
-    if (amount <= fee) {
-      throw new Error(
-        `Amount must exceed the deposit fee (${formatUnits(fee, meta.decimals)} ${meta.symbol})`,
-      )
+    // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
+    const feeDisplay = formatUnits(fee, meta.decimals)
+    if (amount <= parseUnits(feeDisplay, decimals)) {
+      throw new Error(`Amount must exceed the deposit fee (${feeDisplay} ${meta.symbol})`)
     }
 
     // Form gate should have stopped a known shortfall. Re-check before waiting on publish / mint so
     // an overspend never burns a long prove-and-broadcast wait then a reportable modal.
     if (params.from && !params.mint) {
-      const balance = await readL1DepositTokenBalance(params.from)
+      const balance = await readL1DepositTokenBalance(params.from, token)
       if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
     }
 
@@ -965,7 +968,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         display: {
           title: "Fund your zk.money deposit",
           lines: [
-            ["Amount", `${params.amountDisplay} ${meta.symbol}`],
+            ["Amount", `${params.amountDisplay} ${params.tokenSymbol ?? meta.symbol}`],
             ["Deposit address", address],
             ["Token contract", token],
             ["Network", l1ChainFor(this.config.l1ChainId).name],
@@ -1001,7 +1004,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
 
     // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
-    const balance = await readL1DepositTokenBalance(account)
+    const balance = await readL1DepositTokenBalance(account, token)
     if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
 
     onStage("sending")

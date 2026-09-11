@@ -443,8 +443,7 @@ export function DepositScreen() {
         <DepositFromWalletModal
           l1={l1}
           deposit={deposit}
-          // The gateway only transfers the manifest token; the picker is for the copy/QR path.
-          token={tokens[0]}
+          token={token}
           fee={fee}
           onClose={() => setFundOpen(false)}
           onSent={(next) => {
