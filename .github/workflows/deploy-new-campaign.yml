@@ -4,8 +4,8 @@ name: Deploy Launch Campaign (AWS)
 # dispatchable directly with tick-what-you-ship inputs. Each layer — infra, backend, frontend — is
 # the same reusable workflow the CD path calls, so there is one job body per layer, not two.
 #
-# The CD workflows stay on next; a credential-free guard job refuses prod off main's tip before
-# credentials are requested, and every credentialed job sits behind the target's GitHub
+# Direct dispatch is staging-only; a credential-free guard refuses production unless the caller
+# is running from a release tag, and every credentialed job sits behind the target's GitHub
 # environment.
 #
 # dry_run applies to whichever layers are ticked: infra plans, backend builds both bundles and
@@ -42,10 +42,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "staging | prod"
+        description: "Deployment target (production runs only from release tags)"
         required: true
         type: choice
-        options: [staging, prod]
+        options: [staging]
       infra:
         description: "Infra — terraform apply of iac/launch-campaign"
         required: false
@@ -77,26 +77,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Credential-free, so an invalid production ref is refused before environment access.
+  # Credential-free, so invalid input or an unauthorized production source is refused before
+  # environment access.
   guard:
     name: Guard (${{ inputs.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Same tip-of-main rule as deploy-infra's apply-prod-app: an environment's branch policy can
-      # admit more than main, so the policy alone is not the invariant.
-      - name: Refuse any prod ref but main's tip
-        if: inputs.target == 'prod'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { data: main } = await github.rest.repos.getBranch({
-              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
-            })
-            if (context.sha !== main.commit.sha) {
-              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
-                `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
-            }
+      - name: Validate target and production source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          case "$TARGET" in
+            staging) ;;
+            prod)
+              case "$EVENT_NAME:$REF" in
+                push:refs/tags/v*) ;;
+                *)
+                  echo "::error::prod only runs from a protected v* tag push"
+                  exit 1
+                  ;;
+              esac
+              ;;
+            *)
+              echo "::error::target must be staging or prod, got: $TARGET"
+              exit 1
+              ;;
+          esac
 
       - name: Refuse a layer set that ships nothing
         if: ${{ !inputs.infra && !inputs.backend && !inputs.frontend }}

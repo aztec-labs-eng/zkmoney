@@ -5,7 +5,8 @@
 #
 # A merge to next that touches the wallet's own sources publishes STAGING automatically — the
 # wallet is the one layer whose deploy neither moves money nor rolls a service, so a UI iteration
-# loop costs a bundle build and an invalidation. Prod stays dispatch-only and pinned to main's tip.
+# loop costs a bundle build and an invalidation. Production publishes only through Deploy zkMoney
+# from a protected release tag.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
 # submodule, the Aztec toolchain for the statically-imported Noir artifacts, Foundry for the
@@ -20,12 +21,6 @@ name: CD — Web Wallet
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: Tier to publish
-        type: choice
-        options: [staging, prod]
-        default: staging
   push:
     branches: [next]
     # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
@@ -48,8 +43,6 @@ on:
 env:
   AZTEC_VERSION: 5.2.0
   AWS_REGION: eu-west-2
-  # Merges publish staging; prod only ever arrives by dispatch.
-  TARGET: ${{ github.event_name == 'push' && 'staging' || inputs.target }}
 
 permissions:
   id-token: write
@@ -58,35 +51,14 @@ permissions:
 # Web-layer mutex shared with deploy-new-version's publish job: a wallet publish must never race
 # an `all deploy --web`. Backend rolls hold their own group, so a merge here never queues on one.
 concurrency:
-  group: deploy-web-${{ github.event_name == 'push' && 'staging' || inputs.target }}
+  group: deploy-web-staging
   cancel-in-progress: false
 
 jobs:
-  # Ungated and credential-free, so the refusal lands BEFORE anyone approves the environment.
-  guard:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      # Same tip-of-main rule as deploy-new-version: the production environment's branch policy
-      # admits main AND v*-named refs, so the policy alone is not the invariant.
-      - name: Refuse any prod ref but main's tip
-        if: env.TARGET == 'prod'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { data: main } = await github.rest.repos.getBranch({
-              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
-            })
-            if (context.sha !== main.commit.sha) {
-              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
-                `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
-            }
-
   # Same job as deploy-new-version's `toolchain`: the aztec pool bakes the toolchain, so the Noir
   # compile costs a cache lookup here instead of a toolchain download on a hosted runner.
   toolchain:
     name: Compile contracts
-    needs: guard
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
@@ -155,11 +127,11 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Build + publish (${{ github.event_name == 'push' && 'staging' || inputs.target }})
-    needs: [guard, toolchain]
+    name: Build + publish (staging)
+    needs: toolchain
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: ${{ github.event_name == 'push' && 'staging' || (inputs.target == 'prod' && 'production' || 'staging') }}
+    environment: staging
     steps:
       # An empty var bakes an empty string (loadConfig coalesces only on undefined), so refuse
       # to build until the environment's config is complete. Mainnet-only requirements
@@ -237,7 +209,7 @@ jobs:
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: /svc/usage
-          VITE_METRICS_ENVIRONMENT: ${{ env.TARGET == 'prod' && 'production' || 'staging' }}
+          VITE_METRICS_ENVIRONMENT: staging
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
@@ -274,7 +246,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ env.TARGET == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Publish to CDN

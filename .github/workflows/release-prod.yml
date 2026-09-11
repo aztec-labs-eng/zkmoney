@@ -1,23 +1,17 @@
-# Promotes next to prod in one approved operation: normally it fast-forwards main to the exact next
-# commit the operator dispatched and creates its immutable vX.Y.Z tag. The promote-only utility
-# path advances main without cutting a release tag. The GitHub App token is the only identity
-# allowed to move main or create release tags.
+# Creates an immutable production release tag at the exact next commit the operator approved.
+# The GitHub App token is the only identity allowed to create release tags; the tag push starts
+# the production deployment, and no branch moves as part of a release.
 
 name: Release Prod
 
-run-name: ${{ inputs.promote_only && 'Promote next to main' || format('Release v{0}', inputs.version) }}
+run-name: Release v${{ inputs.version }}
 
 on:
   workflow_dispatch:
     inputs:
-      promote_only:
-        description: "Promote only — fast-forward main without creating a release tag"
-        required: false
-        type: boolean
-        default: false
       version:
-        description: "Version, no prefix (e.g. 1.2.0) — leave blank when promoting only"
-        required: false
+        description: "Version, no prefix (e.g. 1.2.0)"
+        required: true
         type: string
 
 permissions:
@@ -28,27 +22,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  promote:
+  validate:
+    name: Validate release
     runs-on: ubuntu-latest
-    environment: release-production
+    timeout-minutes: 5
     steps:
-      - name: Validate inputs
+      - name: Require next
         env:
-          PROMOTE_ONLY: ${{ inputs.promote_only }}
-          VERSION: ${{ inputs.version }}
+          REF: ${{ github.ref }}
         run: |
-          if [ "$PROMOTE_ONLY" = true ]; then
-            if [ -n "$VERSION" ]; then
-              echo "::error::version must be blank when promote_only is selected"
-              exit 1
-            fi
-            exit 0
-          fi
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::version must be bare semver with no prefix (e.g. 1.2.0)"
+          if [ "$REF" != refs/heads/next ]; then
+            echo "::error::Release Prod must be dispatched from next, not $REF"
             exit 1
           fi
 
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Validate version
+        env:
+          VALIDATE_ONLY: "true"
+          VERSION: ${{ inputs.version }}
+        run: .github/scripts/release-prod.sh
+
+  release:
+    name: Create release tag
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: release-production
+    timeout-minutes: 10
+    steps:
       - name: Generate GitHub App token
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -65,7 +70,6 @@ jobs:
 
       - name: Run production release
         env:
-          PROMOTE_ONLY: ${{ inputs.promote_only }}
           VERSION: ${{ inputs.version }}
           EXPECTED_NEXT_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh

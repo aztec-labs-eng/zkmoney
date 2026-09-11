@@ -7,10 +7,10 @@
 # input, all on by default; unless both profile slices (infra and contracts) are ticked, finalize
 # and the store is untouched. The composed profile document travels between jobs as a workflow
 # artifact, so a failed layer still cannot leave a torn document in the store. Called by the
-# v-tag production release and dispatchable directly for staging or main-head recovery; every
-# credentialed job sits behind the tier's GH environment, and a credential-free guard job refuses
-# prod off main's tip before credentials are requested. `scripts/deployctl all deploy --promote`
-# remains the workstation-parity path; each job here drives the same layer scripts it does.
+# v-tag production release and dispatchable directly for staging. Every credentialed job sits
+# behind the tier's GH environment, and a credential-free guard refuses production unless the
+# caller is running from a release tag. `scripts/deployctl all deploy --promote` remains the
+# workstation-parity path; each job here drives the same layer scripts it does.
 #
 # The web build bakes the tier's config profile (fetched from WEB_WALLET_CONFIG_PROFILE_URL) into
 # the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
@@ -48,10 +48,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "staging | prod"
+        description: "Deployment target (production runs only from release tags)"
         required: true
         type: choice
-        options: [staging, prod]
+        options: [staging]
       infra:
         description: "Infra — terraform apply + infra profile slice"
         required: false
@@ -93,26 +93,35 @@ env:
   MANIFEST_DIR: .deploy-state/profiles
 
 jobs:
-  # Credential-free, so invalid input or a bad production ref is refused before environment access.
+  # Credential-free, so invalid input or an unauthorized production source is refused before
+  # environment access.
   guard:
     name: Guard (${{ inputs.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Same tip-of-main rule as deploy-infra's apply-prod-app: the production environment's
-      # branch policy admits main AND v*-named refs, so the policy alone is not the invariant.
-      - name: Refuse any prod ref but main's tip
-        if: inputs.target == 'prod'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { data: main } = await github.rest.repos.getBranch({
-              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
-            })
-            if (context.sha !== main.commit.sha) {
-              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
-                `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
-            }
+      - name: Validate target and production source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          case "$TARGET" in
+            staging) ;;
+            prod)
+              case "$EVENT_NAME:$REF" in
+                push:refs/tags/v*) ;;
+                *)
+                  echo "::error::prod only runs from a protected v* tag push"
+                  exit 1
+                  ;;
+              esac
+              ;;
+            *)
+              echo "::error::target must be staging or prod, got: $TARGET"
+              exit 1
+              ;;
+          esac
 
   # ── Stage 1a: gates + infra under one credential set ────────────────────────
   # Everything that must precede the fan-out: the input/env/secret gates, the terraform apply

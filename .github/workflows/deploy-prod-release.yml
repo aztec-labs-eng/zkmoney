@@ -1,6 +1,7 @@
 # A protected v-tag is the production release event. Both products deploy independently from the
 # same immutable commit, in parallel, through their existing deployment entry points. Those
-# workflows retain manual dispatch from main for targeted recovery.
+# workflows retain manual staging dispatch; an immutable run can be replayed for production
+# recovery without selecting a different ref or input set.
 
 name: Deploy Production Release
 
