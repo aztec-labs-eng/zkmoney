@@ -13,17 +13,26 @@
     "test:pay": "vitest run --config vitest.pay.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:up": "docker compose up -d --wait",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "start:sandbox": "tsx scripts/sandbox.ts",
+    "sandbox:fund": "tsx scripts/fundSandboxDepositor.ts",
+    "sandbox:inspect": "tsx scripts/inspectEscrow.ts"
   },
   "dependencies": {
+    "@aztec/aztec.js": "v5.2.0",
+    "@aztec/stdlib": "v5.2.0",
+    "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/mail-core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "@oxide/oxide-client": "workspace:*",
     "@zkpassport/poseidon2": "0.6.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "pg": "^8.13.1",
     "tsx": "^4.19.3",
+    "viem": "npm:@aztec/viem@2.38.2",
     "zod": "^4.4.3"
   },
   "devDependencies": {

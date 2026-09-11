@@ -43,6 +43,8 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   obsidionFPC: { instance: true, boot: false },
   oidcKeyRegistry: { instance: true, boot: true },
   claimFpc: { instance: true, boot: true },
+  // Resolved at deposit time, not boot: every email escrow binds it into its note.
+  paylinkProofRegistry: { instance: true, boot: false },
   passwordFPC: { instance: true, boot: false },
   paylinkDirect: { instance: false, boot: true },
   paylinkEmail: { instance: false, boot: true },
@@ -121,11 +123,7 @@ function manifestStack(manifest: unknown): string {
 
 /** claimFpc's config is load-bearing (sponsorship dies without it) — never half-populated. */
 function requireClaimFpcMeta(meta: unknown): Record<string, unknown> {
-  if (
-    !isRecord(meta) ||
-    typeof meta.configHash !== "string" ||
-    meta.policyManifest === undefined
-  ) {
+  if (!isRecord(meta) || typeof meta.configHash !== "string" || meta.policyManifest === undefined) {
     throw new Error(
       "envelope claimFpc entry carries no configHash/policyManifest meta — the deploy that " +
         "wrote this envelope did not bind a ClaimFPC config; re-run the deploy",
@@ -158,7 +156,10 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     throw new Error(`sandbox oxide manifest has no versions["${stack}"].current entry to pin`)
   }
   const expectedEntryTimestamp = currentEntry.timestamp
-  if (typeof expectedEntryTimestamp !== "string" || Number.isNaN(Date.parse(expectedEntryTimestamp))) {
+  if (
+    typeof expectedEntryTimestamp !== "string" ||
+    Number.isNaN(Date.parse(expectedEntryTimestamp))
+  ) {
     throw new Error(
       `sandbox oxide manifest versions["${stack}"].current carries no parseable timestamp to pin ` +
         `(got ${JSON.stringify(expectedEntryTimestamp)})`,

@@ -51,6 +51,7 @@ import { createScanStore } from "./src/store/index.js"
 import { createMailCore } from "./src/mailcore/index.js"
 import { createProofRunner, createProverClient, type ProofRunner } from "./src/prove/index.js"
 import { silentReporter } from "./src/scan/events.js"
+import { createSandboxDepositor } from "./src/chain/sandboxDepositor.js"
 
 // `.env.local` first: dotenv keeps the first value it sees, so a local override beats the shared file.
 dotenv.config({ path: [".env.local", ".env", "../.env.local", "../.env"] })
@@ -227,13 +228,21 @@ export async function createApp(
 
   const { l2NodeUrl, proverAuthToken } = config
 
+  // The one depositor there is: a sandbox account behind the served profile. Boot fails loudly
+  // when it cannot be wired, because a depositor that is half there funds nothing.
+  const depositor = config.sandboxDepositor
+    ? await createSandboxDepositor(config.sandboxDepositor, config.walletOrigin)
+    : null
+
   // Which lanes are live, in the words an operator needs. Every "off" below is a path that answers
   // something other than what a reader of the design would expect, so none of them is silent.
   const lanes = {
     settlement: l2NodeUrl
       ? `withheld — ${l2NodeUrl} is configured and no exact-output router is wired`
       : "fixed-rate stub, 1% over the invoiced total",
-    escrow: "unwired — no depositor, so paying to a wallet answers 503",
+    escrow: depositor
+      ? depositor.describe()
+      : "unwired — no depositor, so paying to a wallet answers 503",
     payouts: config.bridge
       ? `bridge ${config.bridge.baseUrl}, funded from ${config.bridge.source.currency} on ${config.bridge.source.chain}`
       : "off — INVOICE_SCANNER_BRIDGE_API_KEY unset, so every invoice takes the wallet route",
@@ -311,15 +320,21 @@ export async function createApp(
     createPayRouter({
       store: invoices,
       gate,
-      tokens: {
-        funding: { address: "0x0", symbol: "USDC", decimals: 6 },
-        settlement: {
-          USD: { address: "0x0", symbol: "USDC", decimals: 6 },
-          EUR: { address: "0x0", symbol: "EURC", decimals: 6 },
-          GBP: { address: "0x0", symbol: "GBPC", decimals: 6 },
-        },
-      },
-      payer: config.mailbox.tenant,
+      // The sandbox has one token, so every currency settles in it and the payer funds in it.
+      tokens: depositor
+        ? {
+            funding: depositor.token,
+            settlement: { USD: depositor.token, EUR: depositor.token, GBP: depositor.token },
+          }
+        : {
+            funding: { address: "0x0", symbol: "USDC", decimals: 6 },
+            settlement: {
+              USD: { address: "0x0", symbol: "USDC", decimals: 6 },
+              EUR: { address: "0x0", symbol: "EURC", decimals: 6 },
+              GBP: { address: "0x0", symbol: "GBPC", decimals: 6 },
+            },
+          },
+      payer: depositor?.payer ?? config.mailbox.tenant,
       // Withheld once a chain is configured: the stub prices nothing, and payRouter answers 503
       // for a missing route, which is the refusal to make rather than a number to invent.
       ...(l2NodeUrl ? {} : { route: fixedRateQuoter() }),
@@ -346,9 +361,12 @@ export async function createApp(
           }
         : {}),
       escrow: {
-        // Placeholders until the DKIM claim circuit lands. Harmless while no `chain` is wired:
-        // paying answers 503, so no escrow is ever funded against them.
-        binding: { proofRegistry: ZERO_ADDRESS, oidcKeyRegistry: ZERO_ADDRESS },
+        // The served profile's registries when a depositor is wired. Placeholders otherwise, and
+        // harmless: paying answers 503, so no escrow is ever funded against them.
+        binding: depositor?.binding ?? {
+          proofRegistry: ZERO_ADDRESS,
+          oidcKeyRegistry: ZERO_ADDRESS,
+        },
         // The origin this service answers on. The OAuth redirect URI is the one config value
         // already pinned to it byte for byte, so a link cannot point where the service is not.
         claimOrigin: new URL(config.google.redirectUri).origin,
@@ -356,6 +374,7 @@ export async function createApp(
         windowSeconds: 30 * 24 * 60 * 60,
         // No `chain`: the claim window closes on the L2 clock, so paying answers 503 until a node
         // is wired. Quoting needs none and works.
+        ...(depositor ? { chain: depositor.chain } : {}),
       },
     }),
   )
@@ -414,6 +433,7 @@ export async function createApp(
     proofs,
     shutdown: async () => {
       await proofs.stop()
+      await depositor?.stop()
       await pool.end()
     },
   }
@@ -432,7 +452,8 @@ export async function loadTierSecrets(): Promise<void> {
   }
 }
 
-async function main() {
+/** Boot from env and listen. `main` below and the sandbox runner (`scripts/sandbox.ts`) both call it. */
+export async function serve(): Promise<void> {
   console.log("=".repeat(60))
   console.log("Obsidion invoice-scanner")
   console.log("=".repeat(60))
@@ -475,7 +496,7 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
+  serve().catch((error) => {
     console.error(
       "Failed to start invoice-scanner:",
       error instanceof Error ? error.message : error,
