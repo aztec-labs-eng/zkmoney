@@ -15,7 +15,8 @@
     "test:e2e:requests": "vitest run -c vitest.e2e.config.ts test/e2e/requestMetaFulfillment.e2e.ts",
     "test:e2e:transfer-scan": "vitest run -c vitest.e2e.config.ts test/e2e/webWalletTransferScan.e2e.ts",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "test:cloud-console": "vitest run -c vitest.cloud-console.config.ts"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",
@@ -79,5 +80,16 @@
   },
   "engines": {
     "node": ">=20.10.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./cloud-console": {
+      "types": "./dist/cloud-console/index.d.ts",
+      "default": "./dist/cloud-console/index.js"
+    },
+    "./*": "./*"
   }
 }

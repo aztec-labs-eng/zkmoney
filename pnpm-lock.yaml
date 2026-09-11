@@ -493,6 +493,46 @@ importers:
         specifier: ^2.1.5
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@20.19.42)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)
 
+  packages/cloud-console:
+    dependencies:
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
+      '@obsidion/front-core':
+        specifier: workspace:*
+        version: link:../front-core
+      '@obsidion/web-ds':
+        specifier: workspace:*
+        version: link:../design-system
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
+      react-dom:
+        specifier: 19.2.0
+        version: 19.2.0(react@19.2.0)
+    devDependencies:
+      '@playwright/test':
+        specifier: ^1.61.1
+        version: 1.61.1
+      '@types/node':
+        specifier: ^18.7.23
+        version: 18.19.130
+      '@types/react':
+        specifier: ^19.1.0
+        version: 19.1.17
+      '@types/react-dom':
+        specifier: ^19.1.0
+        version: 19.1.11(@types/react@19.1.17)
+      '@vitejs/plugin-react':
+        specifier: ^6.0.1
+        version: 6.0.4(vite@8.1.5(@types/node@18.19.130)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4))
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vite:
+        specifier: ^8.0.10
+        version: 8.1.5(@types/node@18.19.130)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4)
+
   packages/config-client:
     dependencies:
       '@obsidion/core':
