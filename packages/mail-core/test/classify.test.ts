@@ -51,9 +51,19 @@ function globalValue(file: string, name: string): string {
 const numbers = (declared: string): number[] =>
   [...declared.matchAll(/-?\d+/g)].map((m) => Number(m[0]))
 
-/** The circuit matches BYTES, so an accented label is longer there than its JavaScript length. */
-const byteLength = ([label]: readonly [string, number]): number =>
-  new TextEncoder().encode(label).length
+/** The circuit reads one byte per character, so a label's byte length is its JavaScript length. */
+const byteLength = ([label]: readonly [string, number]): number => label.length
+
+/** The labels a Noir table packs, in order: `pack_str` literals and `pack_bytes` Latin-1 arrays. */
+function packedLabels(declared: string): string[] {
+  return [...declared.matchAll(/pack_str\("([^"]*)"\)|pack_bytes\(\[([^\]]*)\]\)/g)].map((m) =>
+    m[1] !== undefined
+      ? m[1]
+      : String.fromCharCode(...m[2]!.split(",").map((byte) => Number(byte.trim()))),
+  )
+}
+
+const LEAF = resolve(HERE, "../../contracts/circuits/invoiceTree/libs/leaf/src")
 
 describe("the constants the circuit mirrors", () => {
   it("pins the weights, which the circuit hashes", () => {
@@ -77,6 +87,15 @@ describe("the constants the circuit mirrors", () => {
   it("keeps the circuit's labels a prefix of the reference's", () => {
     expect(LABELS.length).toBeGreaterThanOrEqual(PENDING_PORT.labels)
     expect(new Set(LABELS.map(([label]) => label)).size).toBe(LABELS.length)
+    for (const [label] of LABELS)
+      expect(Math.max(...[...label].map((c) => c.charCodeAt(0)))).toBeLessThan(256)
+  })
+
+  it("holds the leaf's label table where it stands, so drift in it is caught", () => {
+    const features = readFileSync(resolve(LEAF, "features.nr"), "utf8")
+    const declared = features.match(/global LABEL_PACKED\s*:[^=]+=\s*([\s\S]*?);/)
+    if (!declared) throw new Error("LABEL_PACKED is no longer declared in features.nr")
+    expect(packedLabels(declared[1]!)).toHaveLength(LEAF_PORT.labels)
   })
 
   it("pins the windows the features are read over", () => {
@@ -116,7 +135,7 @@ describe("the constants the circuit mirrors", () => {
  */
 function reachable(): Features[] {
   const out: Features[] = []
-  const labels = [...new Set(LABELS.map(([, weight]) => weight)), 0].sort((a, b) => a - b)
+  const labels = [...new Set([...LABELS.map(([, weight]) => weight), 0])].sort((a, b) => a - b)
   for (let repeats = 1; repeats <= REPEATS_CAP; repeats += 1)
     for (const label of labels)
       for (const isMax of [0, 1])
@@ -325,6 +344,36 @@ describe("the label in front of a figure", () => {
     expect(labelOf("Total HT £10.00")).toBe(-2)
   })
 
+  it("names the payable by the words that name only it", () => {
+    expect(labelOf("Total Payable £10.00")).toBe(8)
+    expect(labelOf("Reste à payer 0,00 EUR")).toBe(8)
+    expect(labelOf("K úhradě 10,00 EUR")).toBe(8)
+  })
+
+  // "Gesamt" and "Summe" head a line-item column as often as they name a row, so the bare word
+  // says nothing and the compounds that name the gross keep the +1.
+  it("gives a word that heads a column no weight and its compounds the total's", () => {
+    expect(labelOf("Einzel/€ Gesamt/€ £10.00")).toBe(0)
+    expect(labelOf("Gesamtpreis in € £10.00")).toBe(0)
+    expect(labelOf("Einzelpreis Summe £10.00")).toBe(0)
+    expect(labelOf("Gesamtsumme £10.00")).toBe(1)
+    expect(labelOf("Bruttosumme £10.00")).toBe(1)
+    expect(labelOf("Endsumme £10.00")).toBe(1)
+    expect(labelOf("Kopumā: £10.00")).toBe(1)
+    expect(labelOf("Overall: £10.00")).toBe(1)
+  })
+
+  it("reads an identifier heading as no label rather than as tax", () => {
+    expect(labelOf("Charges VAT ID £10.00")).toBe(0)
+    expect(labelOf("VAT £10.00")).toBe(-3)
+  })
+
+  // Both sides fold ASCII and nothing else, so an upper-case accent matches no entry.
+  it("folds only ASCII, as the circuit's bytes do", () => {
+    expect(labelOf("NET A PAYER £10.00")).toBe(8)
+    expect(labelOf("NET À PAYER £10.00")).toBe(0)
+  })
+
   // `Total ` ends five bytes in and the figure starts three past the filler, so the gap is the
   // filler plus three.
   it("ignores a label further from the figure than the gap allows", () => {
@@ -427,6 +476,65 @@ describe("vocabulary against arithmetic", () => {
       "Zahlbetrag 502,63",
     ].join("\n")
     expect(decimal(classify(body)!.cents)).toBe("502.63")
+  })
+})
+
+/*
+ * The shapes the corpus refused, in miniature. Each is a page the model got right by too little,
+ * and the label that misfired is the one the table now neutralises or names.
+ */
+describe("what the corpus taught the table", () => {
+  it("does not let a column heading label the first line item", () => {
+    const body = [
+      "Pos. Bezeichnung Menge Einzelpreis Summe",
+      "1 Entwurf 1 1800,00 1800,00",
+      "2 Satz 1 950,00 950,00",
+      "Gesamtbetrag: 2750,00 EUR",
+    ].join("\n")
+    const pick = classify(body)!
+    expect(decimal(pick.cents)).toBe("2750.00")
+    expect(ambiguous(pick)).toBe(false)
+  })
+
+  it("takes the total payable over a line item repeated down a Total Charge column", () => {
+    const body = [
+      "Total Payable £182.00",
+      "Date Service Charge Expenses Total Charge",
+      "02/07 Care £28.00 N/A £28.00",
+      "03/07 Care £28.00 N/A £28.00",
+      "£182.00 £0.00 £182.00",
+    ].join("\n")
+    const pick = classify(body)!
+    expect(decimal(pick.cents)).toBe("182.00")
+    expect(ambiguous(pick)).toBe(false)
+  })
+
+  it("shows a lone figure under a heading that names an identifier", () => {
+    const body = "Invoice Number Invoice Date Charges VAT ID\n34278587 6/18/2017 $56,651.49 PT123"
+    const pick = classify(body)!
+    expect(decimal(pick.cents)).toBe("56651.49")
+    expect(ambiguous(pick)).toBe(false)
+  })
+
+  // A paid invoice prints its gross four times, once under a +1 word. The payable band clears that
+  // until the line items add up to the gross as well, and then no band short of the payable's could
+  // be wider without the gross winning outright: it is refused, never shown.
+  it("never shows the gross of a paid invoice", () => {
+    const paid = [
+      "Total HT 15,00 EUR",
+      "Total TTC 15,00",
+      "Payé 15,00",
+      "Reste à payer 0,00",
+      "08/08/2011 15,00 Paiement",
+    ]
+    const remainder = classify(paid.join("\n"))!
+    expect(decimal(remainder.cents)).toBe("0.00")
+    expect(ambiguous(remainder)).toBe(false)
+
+    const summing = classify(["Article 5,00", "Article 10,00", ...paid].join("\n"))!
+    expect(decimal(summing.cents)).toBe("15.00")
+    expect(summing.margin).toBe(80)
+    expect(ambiguous(summing)).toBe(true)
   })
 })
 
