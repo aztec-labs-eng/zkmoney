@@ -129,7 +129,7 @@ function gateFor(again: (signal: AbortSignal) => Promise<void> = async () => {})
 }
 
 const enter = (gate: ReturnType<typeof gateFor>["gate"]) =>
-  enterWithPasskey(wallet, config, undefined, { gate, tiers: registry, discover: true })
+  enterWithPasskey(wallet, config, undefined, { gate, tiers: registry, chooser: true })
 
 const expectNothingAdopted = () => {
   expect(createObsidionAccount).not.toHaveBeenCalled()
@@ -217,7 +217,7 @@ describe("enterWithPasskey settles the key from the account", () => {
     const result = await enterWithPasskey(wallet, config, undefined, {
       gate,
       tiers: [],
-      discover: true,
+      chooser: true,
     })
     expect(result).toEqual({ entered: false, reason: "unknown" })
     expect(gate).toHaveBeenCalledTimes(1)
