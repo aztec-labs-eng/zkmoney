@@ -7,7 +7,6 @@ import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { getL1Clients, useL1Wallet } from "../../deposit/l1Wallet"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
-import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
 import connectIcon from "../../../assets/deposit/eth-fill.svg"
 
 /** `0x4a88F2...3d6A9f`. The full address rides the copy button's label and title. */
@@ -57,20 +56,6 @@ export function DepositAddressRow({
   )
 }
 
-/** A touch device has a wallet app to hand, not a browser extension to connect. */
-function useCoarsePointer(): boolean {
-  const query = "(pointer: coarse)"
-  const [coarse, setCoarse] = useState(() => window.matchMedia?.(query).matches ?? false)
-  useEffect(() => {
-    const mq = window.matchMedia?.(query)
-    if (!mq) return
-    const onChange = () => setCoarse(mq.matches)
-    mq.addEventListener("change", onChange)
-    return () => mq.removeEventListener("change", onChange)
-  }, [])
-  return coarse
-}
-
 interface PayTarget {
   address: Address
   token: Address
@@ -79,34 +64,18 @@ interface PayTarget {
   total: bigint
 }
 
-/**
- * How to pay. On a touch device the pill hands an EIP-681 URI to a wallet on the same device; on
- * a desktop it connects a wallet over RainbowKit and sends the exact amount in one tap.
- */
+/** The network warning, then the deposit screen's connect row. */
 export function DepositPayBlock({
   note,
   ...target
 }: PayTarget & {
-  /** Sits above the pill, where the design puts the network warning. */
+  /** Sits above the row, where the design puts the network warning. */
   note?: ReactNode
 }) {
-  const onDevice = useCoarsePointer()
-  const { address, token, chainId, total } = target
-  const payUri =
-    total > 0n
-      ? buildErc20TransferUri({ token, chainId, to: address, rawAmount: total })
-      : buildErc20TransferUriWithoutAmount({ token, chainId, to: address })
   return (
     <>
       {note}
-      {onDevice ? (
-        <a className="zkm-pressable ww-qr-toggle" href={payUri}>
-          <span>Open in wallet</span>
-          <Icon name="wallet" size={20} color="#fff" />
-        </a>
-      ) : (
-        <ConnectedWalletPay {...target} />
-      )}
+      <ConnectedWalletPay {...target} />
     </>
   )
 }

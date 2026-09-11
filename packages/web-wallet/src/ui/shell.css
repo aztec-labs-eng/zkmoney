@@ -655,21 +655,6 @@
   color: var(--text-secondary);
   text-decoration: none;
 }
-/* Touch devices: the registration pay URI opens in a wallet on the same device. */
-.ww-qr-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  align-self: center;
-  padding: 8px 24px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-}
 /* Deposit sheet header: brand badge, @tag pill, reservation in mono green. */
 .ww-shell .ww-invite-modal-badge--brand {
   width: 64px;
