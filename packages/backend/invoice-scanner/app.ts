@@ -29,9 +29,11 @@ import { GoogleOAuthClient } from "./src/auth/googleOAuth.js"
 import { GmailTokenService } from "./src/auth/GmailTokenService.js"
 import { PgTokenStore } from "./src/auth/PgTokenStore.js"
 import { createAuthRouter } from "./src/auth/router.js"
+import { TenantKeyVerifier } from "./src/auth/TenantKeyVerifier.js"
 import {
   CREDENTIAL_HEADERS,
   createClaimRouter,
+  createCredentialRouter,
   createInvoiceRouter,
   createSettleRouter,
   createWebhookRouter,
@@ -271,7 +273,14 @@ export async function createApp(
   // A single-mailbox deployment has exactly one tenant, and it is named in config. Without the row
   // every route answers "unknown tenant" and the mailbox can never be connected.
   await invoices.upsertTenant({ id: config.mailbox.tenant, mailbox: config.mailbox.address })
-  const gate = { testMode: config.IS_TEST_MODE, verifiers: [], tenants: invoices }
+  // Every gated request signs under the tenant's registered key. Until one is registered the gate
+  // answers 503, so a deployment with no key refuses rather than opens.
+  const gate = {
+    testMode: config.IS_TEST_MODE,
+    verifiers: [new TenantKeyVerifier(invoices)],
+    tenants: invoices,
+  }
+  app.use("/tenants", createCredentialRouter({ config, store: invoices }))
 
   // One Gmail client for both lanes: the scan loop reads the mailbox, and a proof re-fetches the
   // one message it needs at prove time. Neither keeps a body.
@@ -482,6 +491,7 @@ export async function serve(): Promise<void> {
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/prove`)
     console.log(`  GET  /tenants/${tenant}/proofs/:jobId`)
     console.log(`  POST /tenants/${tenant}/claims/:intentId/reply`)
+    console.log(`  PUT  /tenants/${tenant}/credential   (admin: register the request key)`)
     console.log("  GET  /claim/:intentId")
     console.log("  POST /webhooks/bridge")
     console.log("\nPress Ctrl+C to stop\n")

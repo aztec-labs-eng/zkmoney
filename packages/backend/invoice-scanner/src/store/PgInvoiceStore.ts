@@ -50,6 +50,13 @@ export interface Tenant {
   disabled: boolean
 }
 
+/** The public key a tenant's requests are signed under, as the operator registered it. */
+export interface TenantCredential {
+  /** Ed25519 public key, 32 bytes base64url. */
+  publicKey: string
+  registeredAt: Date
+}
+
 export interface SyncState {
   historyId: string | null
   lastScanStartedAt: Date | null
@@ -393,6 +400,57 @@ export class PgInvoiceStore {
       displayName: r.display_name,
       disabled: r.disabled_at !== null,
     }
+  }
+
+  /** The registered key, or null when none is. A read failure is the store being down, not a bad credential. */
+  async credentialPublicKey(tenantId: string): Promise<string | null> {
+    let rows
+    try {
+      rows = await this.pool.query(`SELECT credential_public_key FROM tenants WHERE id = $1`, [
+        tenantId,
+      ])
+    } catch (err) {
+      throw new CredentialStoreUnavailable("credential lookup", err)
+    }
+    const r = rows.rows[0] as { credential_public_key: string | null } | undefined
+    return r?.credential_public_key ?? null
+  }
+
+  /** Operator-only. Replaces any earlier key; null when the tenant does not exist. */
+  async registerCredential(tenantId: string, publicKey: string): Promise<TenantCredential | null> {
+    const rows = await this.pool.query(
+      `UPDATE tenants SET credential_public_key = $2, credential_registered_at = now()
+        WHERE id = $1
+        RETURNING credential_public_key, credential_registered_at`,
+      [tenantId, publicKey],
+    )
+    const r = rows.rows[0] as
+      | { credential_public_key: string; credential_registered_at: Date }
+      | undefined
+    return r
+      ? { publicKey: r.credential_public_key, registeredAt: r.credential_registered_at }
+      : null
+  }
+
+  /**
+   * Spends one credential nonce. False when it was already spent, which is a replay. Expired rows
+   * are pruned in the same statement, so the table stays the size of one window.
+   */
+  async consumeCredentialNonce(tenantId: string, nonce: string, expiresAt: Date): Promise<boolean> {
+    let rows
+    try {
+      rows = await this.pool.query(
+        `WITH pruned AS (DELETE FROM tenant_credential_nonces WHERE expires_at < now())
+         INSERT INTO tenant_credential_nonces (tenant_id, nonce, expires_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id, nonce) DO NOTHING
+         RETURNING nonce`,
+        [tenantId, nonce, expiresAt],
+      )
+    } catch (err) {
+      throw new CredentialStoreUnavailable("credential nonce", err)
+    }
+    return rows.rows.length === 1
   }
 
   async syncState(tenantId: string): Promise<SyncState | null> {

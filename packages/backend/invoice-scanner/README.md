@@ -160,6 +160,19 @@ apart.
 any deployed tier (`OBSIDION_TIER` set, or a deployed `NODE_ENV`) unless `ALLOW_TEST_MODE=true` says
 otherwise.
 
+## The request credential
+
+Outside test mode every `/tenants/:tenantId/*` route is gated on a signature under the tenant's registered Ed25519 key. A request carries `x-obsidion-invoice-signature: <tenantId> <issuedAt> <nonce> <base64url signature>`, signed over `OBSIDION_INVOICE_CREDENTIAL_V1 <tenantId> <issuedAt> <nonce> <hex sha256(preimage)>`, where the preimage is the endpoint's own (`OBSIDION_INVOICE_AUTH_V1:PAY:pay:<tenant>:<messageId>:<value> <currency>:<approvedMaxInput>`, and so on per router). The hash keeps a credential on the endpoint it was minted for; `issuedAt` must be within 300 seconds of the service's clock and the nonce is spent once per tenant (`tenant_credential_nonces`), so a captured header cannot be replayed. `src/auth/TenantKeyVerifier.ts` is the verifier; the mail extension mints the header in `src/pay/credential.ts`, and both are pinned to `test/fixtures/credentialVectors.json`.
+
+Until a key is registered the gate answers 503 `no credential registered for tenant`. The extension makes its key on first use and shows the public half in its popup, with the command to register it:
+
+```sh
+pnpm db:migrate                                   # adds credential_public_key and the nonce table
+pnpm credential:register <tenant> <publicKey>     # PUT /tenants/<tenant>/credential, admin token from env
+```
+
+The script reads `INVOICE_SCANNER_ADMIN_TOKEN` from `.env.local` / `.env` and calls `INVOICE_SCANNER_URL` (default `http://localhost:$PORT`). Registering again replaces the key. `IS_TEST_MODE=true` skips the signature check entirely, so a local run needs none of this.
+
 ## Run (local)
 
 ```sh

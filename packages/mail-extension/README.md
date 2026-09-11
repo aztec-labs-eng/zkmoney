@@ -402,6 +402,10 @@ const stop = onBackgroundEvent((event) => {
 Requests are `SESSION_STATUS`, `SCAN_START`, `SCAN_STATUS`, `SCAN_CANCEL` and `SCAN_RESULTS`. Events
 are `SCAN_PROGRESS`, `SCAN_RECORD`, `SCAN_DONE` and `SCAN_ERROR`.
 
+### Service credential
+
+Every call the pay page makes to the invoice service is signed (`src/pay/credential.ts`): an Ed25519 key made on first use, kept in `chrome.storage.local`, over the endpoint preimage the service's gate hashes. The service refuses every request until an operator registers the public half, so the popup's Service section shows it with the command to run from `packages/backend/invoice-scanner`: `pnpm credential:register <tenant> <publicKey>`. WebCrypto Ed25519 is what sets `minimum_chrome_version` to 137.
+
 ## Known gaps
 
 - **`view=om` is unverified against live Gmail from this repo.** The URL shape, the `GLOBALS`

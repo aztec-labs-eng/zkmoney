@@ -3,7 +3,7 @@
   "name": "Invoices by zk.money",
   "version": "0.0.1",
   "description": "Finds invoices in Gmail, checks the sender's DKIM signature, and pays the account the invoice names.",
-  "minimum_chrome_version": "116",
+  "minimum_chrome_version": "137",
   "permissions": ["storage", "alarms", "offscreen"],
   "host_permissions": [
     "https://mail.google.com/*",

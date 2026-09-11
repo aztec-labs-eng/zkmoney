@@ -25,6 +25,17 @@ const STORE_UNAVAILABLE_RETRY_SEC = 5
  */
 export const CREDENTIAL_HEADERS = ["x-obsidion-invoice-signature"] as const
 
+/**
+ * A verifier is wired but this tenant has no key on file. The gate answers 503, as it does with no
+ * verifier at all: the operator has to act, and the caller's identity was never judged.
+ */
+export class CredentialNotRegistered extends Error {
+  constructor(tenantId: string) {
+    super(`no credential registered for tenant ${tenantId}`)
+    this.name = "CredentialNotRegistered"
+  }
+}
+
 export interface TenantCredentialVerifier {
   readonly kind: string
   /** Whether this request carries this credential's material at all (cheap, no I/O). */
@@ -95,6 +106,11 @@ export function requireTenant(
         }
         verifierKind = verifier.kind
       } catch (err) {
+        if (err instanceof CredentialNotRegistered) {
+          console.error(`[credential:${verifier.kind}]`, err.message)
+          res.status(503).json({ error: "no credential registered for tenant" })
+          return
+        }
         // A store the gate had to read is down, not a credential that failed. Answering 401 would
         // tell the caller its identity is invalid and merge two rates no operator can then act on.
         if (err instanceof CredentialStoreUnavailable) {
