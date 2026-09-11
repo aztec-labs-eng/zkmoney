@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react"
-import { erc20Abi, type Address } from "viem"
+import { useEffect, useSyncExternalStore, type ReactNode } from "react"
+import { erc20Abi, type Address, type Hex } from "viem"
 import { Icon } from "@obsidion/web-ds"
+import { getConfig } from "../../../config/env"
+import { l1PublicClient } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
 import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
@@ -80,6 +82,21 @@ export function DepositPayBlock({
   )
 }
 
+// Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
+// The target, not the payer or quoted amount, owns the lock across both registration surfaces.
+type Payment = { state: "sending" | "confirming" | "check" | "sent"; hash?: Hex }
+const payments = new Map<string, Payment>()
+const paymentListeners = new Set<() => void>()
+function subscribePayments(listener: () => void) {
+  paymentListeners.add(listener)
+  return () => { paymentListeners.delete(listener) }
+}
+function setPayment(key: string, payment?: Payment) {
+  if (payment) payments.set(key, payment)
+  else payments.delete(key)
+  paymentListeners.forEach((listener) => listener())
+}
+
 /**
  * The deposit screen's connect row: RainbowKit to connect, then one click transfers `total` from
  * the screened account. The sheet's own check spots the deposit landing.
@@ -87,34 +104,61 @@ export function DepositPayBlock({
 function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
   const l1 = useL1Wallet({ expectedChainId: chainId })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
-  const [state, setState] = useState<"idle" | "sending" | "sent">("idle")
+  const key = `${chainId}:${token.toLowerCase()}:${address.toLowerCase()}`
+  const payment = useSyncExternalStore(subscribePayments, () => payments.get(key))
+  const state = payment?.state ?? "idle"
 
   const pay = async () => {
-    setState("sending")
+    const current = payments.get(key)
+    if (current && current.state !== "check") return
+    if (!current && (!l1.account || !cleared || total <= 0n)) return
+    let hash = current?.hash
+    let failed = false
+    setPayment(key, { state: hash ? "confirming" : "sending", hash })
     try {
-      const { walletClient, account, chain } = await getL1Clients(chainId, l1.account ?? undefined)
-      await walletClient.writeContract({
-        address: token,
-        abi: erc20Abi,
-        functionName: "transfer",
-        args: [address, total],
-        account,
-        chain,
+      const config = getConfig()
+      if (config.l1ChainId !== chainId) throw new Error("Switch to the registration network first.")
+      const publicClient = l1PublicClient(config)
+      if (!hash) {
+        const { walletClient, account, chain } = await getL1Clients(chainId, l1.account!)
+        hash = await walletClient.writeContract({
+          address: token,
+          abi: erc20Abi,
+          functionName: "transfer",
+          args: [address, total],
+          account,
+          chain,
+        })
+      }
+      setPayment(key, { state: "confirming", hash })
+      const receipt = await publicClient.waitForTransactionReceipt({
+        hash,
+        onReplaced: ({ reason, transaction }) => {
+          hash = transaction.hash
+          failed = reason !== "repriced"
+        },
       })
-      setState("sent")
+      failed ||= receipt.status !== "success"
+      if (failed) throw new Error("The funding transaction failed or was replaced. Try again.")
+      setPayment(key, { state: "sent", hash })
     } catch (e) {
-      setState("idle")
+      // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
+      setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
       showReportableError(e, "registration:fund")
     }
   }
 
   // ponytail: an open amount has no one-click send; the connected wallet pays the address by hand.
-  const title = !l1.account
-    ? "Connect your wallet"
-    : state === "sent"
+  const title = state === "sent"
     ? "Payment sent"
     : state === "sending"
     ? "Approve in your wallet…"
+    : state === "confirming"
+    ? "Confirming payment…"
+    : state === "check"
+    ? "Check payment status"
+    : !l1.account
+    ? "Connect your wallet"
     : total === 0n
     ? "Wallet connected"
     : `Pay from ${l1.walletName ?? "wallet"}`
@@ -123,7 +167,7 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
     : total === 0n
     ? "Send any amount to the address above"
     : shortAddr(l1.account)
-  const disabled = !!l1.account && (state !== "idle" || !cleared || total === 0n)
+  const disabled = state !== "check" && (state !== "idle" || (!!l1.account && (!cleared || total === 0n)))
   return (
     <>
       <div className="ww-deposit__or">
@@ -144,7 +188,7 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
         disabled={disabled}
-        onClick={() => void (l1.account ? pay() : l1.connect())}
+        onClick={() => void (state === "check" || l1.account ? pay() : l1.connect())}
       >
         <span className="ww-deposit__connect-icon">
           <img src={connectIcon} alt="" width={24} height={24} />
@@ -159,10 +203,7 @@ function ConnectedWalletPay({ address, token, chainId, total }: PayTarget) {
         <button
           type="button"
           className="zkm-btn-reset ww-deposit__disconnect"
-          onClick={() => {
-            setState("idle")
-            l1.disconnect()
-          }}
+          onClick={l1.disconnect}
         >
           Disconnect
         </button>
