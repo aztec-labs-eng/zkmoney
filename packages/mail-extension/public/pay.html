@@ -11,9 +11,25 @@
       <p class="brand">zk.money</p>
 
       <header class="hero">
-        <h1 id="title">Loading…</h1>
-        <p class="sub" id="sub"></p>
+        <div>
+          <h1 id="title">Loading…</h1>
+          <p id="sub"></p>
+        </div>
+        <p class="score" id="score" hidden>
+          <span id="score-value"></span><span class="score-word">confident</span>
+        </p>
       </header>
+      <ul class="missing" id="missing" hidden></ul>
+
+      <button id="pay-service" type="button" hidden>Pay this invoice</button>
+      <div class="secondary">
+        <button id="prove-server" type="button" class="quiet" hidden>Prove on the server</button>
+        <button id="prove-again" type="button" class="quiet" hidden>Prove again</button>
+      </div>
+      <div class="link" id="pay-service-link" hidden>
+        <code id="pay-service-url"></code>
+        <button id="pay-service-copy" type="button">Copy</button>
+      </div>
 
       <ol class="steps" id="steps">
         <li class="step" id="step-scanned" data-state="active">
@@ -23,10 +39,15 @@
           <span class="step-name">Extracted</span><span class="step-line"></span>
         </li>
         <li class="step" id="step-created" data-state="pending">
-          <span class="step-name">Payment created</span><span class="step-line"></span>
+          <span class="step-name">Payment created</span
+          ><span class="step-line" id="pay-service-status"></span>
         </li>
         <li class="step" id="step-proved" data-state="pending">
-          <span class="step-name">Proved</span><span class="step-line"></span>
+          <span class="step-name">Proved</span
+          ><span class="step-line"
+            ><span class="lane" id="prove-status"></span
+            ><span class="lane" id="payout-status" hidden></span
+          ></span>
         </li>
         <li class="step" id="step-funded" data-state="pending">
           <span class="step-name">Funded</span><span class="step-line"></span>
@@ -34,40 +55,10 @@
       </ol>
 
       <dl id="rows" hidden></dl>
-      <div class="figures" id="figures" hidden>
-        <p class="figures-label" id="figures-label">Figures found</p>
-        <div class="chips" id="figure-chips"></div>
-      </div>
 
-      <button id="pay-service" type="button" hidden>Pay this invoice</button>
-      <button id="prove-server" type="button" class="quiet" hidden>Prove on the server</button>
-      <button id="prove-again" type="button" class="quiet" hidden>Prove again</button>
-
-      <section class="run">
-        <p class="status" id="pay-service-status"></p>
-        <p class="status" id="prove-status"></p>
-        <p class="status" id="payout-status"></p>
-        <div class="standin" id="standin" hidden>
-          <h2>Signed here, not by Bridge</h2>
-          <p>No provider in this build, so the page signs the delivery with its own key.</p>
-        </div>
-        <div class="link" id="pay-service-link" hidden>
-          <code id="pay-service-url"></code>
-          <button id="pay-service-copy" type="button">Copy</button>
-        </div>
-      </section>
-
-      <details class="todo">
-        <summary>
-          Details <span class="stamp stamp--read" id="proof-stamp">Not proved</span>
-        </summary>
-        <p class="row-label" id="prove-label" hidden>Invoice proof</p>
-        <dl id="prove-rows" hidden></dl>
-        <p class="row-label" id="payout-label" hidden>Payout proof</p>
-        <dl id="payout-rows" hidden></dl>
-        <p class="row-label" id="pay-service-label" hidden>Payment</p>
-        <dl id="pay-service-rows" hidden></dl>
-        <ul id="covers"></ul>
+      <details class="details" id="details" hidden>
+        <summary>Details</summary>
+        <dl id="details-rows"></dl>
       </details>
     </main>
 

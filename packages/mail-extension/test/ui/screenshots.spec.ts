@@ -74,30 +74,18 @@ async function shoot(page: Page, name: string, viewports: Record<string, Viewpor
 const CONTENT_IDS = [
   "title",
   "sub",
+  "score",
+  "missing",
   "steps",
   "rows",
-  "figures-label",
-  "figure-chips",
-  "prove-status",
-  "prove-rows",
-  "payout-status",
-  "payout-rows",
   "pay-service",
-  "pay-service-status",
-  "pay-service-rows",
+  "prove-server",
+  "prove-again",
   "pay-service-url",
-  "proof-stamp",
-  "covers",
+  "details-rows",
 ]
 /** Containers the script only shows or hides. Their markup is the page's own. */
-const TOGGLE_IDS = [
-  "figures",
-  "prove-label",
-  "standin",
-  "payout-label",
-  "pay-service-label",
-  "pay-service-link",
-]
+const TOGGLE_IDS = ["pay-service-link", "details"]
 
 interface Held {
   hidden: boolean
@@ -495,13 +483,13 @@ test("live: the chain, shot at each stage", async () => {
 
     // One press: no service answers here, so the page proves the payout over its own delivery.
     await page.locator("#pay-service").click()
-    await settle(page, "#prove-status", /entirely in this browser/, 20 * 60_000)
+    await settle(page, "#prove-status", /^Invoice proved/, 20 * 60_000)
     await capturePay(page, "proved")
     await capturePopup(ext, "mid")
 
-    await settle(page, "#payout-status", /entirely in this browser/, 15 * 60_000)
+    await settle(page, "#payout-status", /^Payout proved/, 15 * 60_000)
     await capturePay(page, "joined")
-    await page.locator("details.todo").evaluate((d) => ((d as HTMLDetailsElement).open = true))
+    await page.locator("details").evaluate((d) => ((d as HTMLDetailsElement).open = true))
     await capturePay(page, "joined-open")
     await capturePopup(ext, "end")
   } finally {
@@ -534,7 +522,7 @@ test("static: the pay page, the popup and the card over the current build", asyn
       await page.goto(`${origin}/pay.html`)
       await applyPayState(page, state)
       if (stage.endsWith("-open")) {
-        await page.locator("details.todo").evaluate((d) => ((d as HTMLDetailsElement).open = true))
+        await page.locator("details").evaluate((d) => ((d as HTMLDetailsElement).open = true))
       }
       await shoot(page, `pay-${stage}`, PAGE)
       await page.close()

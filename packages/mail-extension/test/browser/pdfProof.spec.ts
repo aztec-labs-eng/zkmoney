@@ -1,6 +1,6 @@
 /**
- * The pay page over an attached PDF: the amount, the account and the source rise to proved once the
- * stream and page lanes close in the browser.
+ * The pay page over an attached PDF: the amount and the account rise to proved once the stream and
+ * page lanes close in the browser.
  */
 
 import { readFileSync } from "node:fs"
@@ -26,7 +26,7 @@ const marks = (page: Page): Promise<Record<string, { value: string; mark: string
     for (let i = 0; i + 1 < cells.length; i += 2) {
       const dd = cells[i + 1]!
       out[cells[i]!.textContent ?? ""] = {
-        value: dd.textContent ?? "",
+        value: dd.querySelector(".value")?.textContent ?? "",
         mark: dd.querySelector<HTMLElement>(".mark")?.dataset.mark ?? null,
       }
     }
@@ -73,17 +73,12 @@ test("the pay page proves the PDF's amount and account", async () => {
     await expect(page.locator("#rows")).toBeVisible()
     const before = await marks(page)
     console.log(`  before: ${JSON.stringify(before)}`)
-    expect(before["Source"]?.value).toBe("the attached PDF")
+    await expect(page.locator("#step-extracted .step-line")).toHaveText("From the attached PDF")
     expect(before["Amount"]?.mark).toBe("read")
 
     await page.locator("#pay-service").click()
     const started = Date.now()
-    await settle(
-      page,
-      "#prove-status",
-      /entirely in this browser|by the proving service/,
-      30 * 60_000,
-    )
+    await settle(page, "#prove-status", /^Invoice proved/, 30 * 60_000)
     console.log(`  proved in ${((Date.now() - started) / 1000).toFixed(1)}s`)
     // The job records, so a run that reattached or retried says so.
     const jobs = await ext.worker.evaluate(async () => {
@@ -96,12 +91,8 @@ test("the pay page proves the PDF's amount and account", async () => {
 
     const after = await marks(page)
     console.log(`  after: ${JSON.stringify(after)}`)
-    const details = await page.locator("#prove-rows").textContent()
-    console.log(`  details: ${details}`)
-    expect(details).toContain("PDF pages")
     expect(after["Amount"]?.mark).toBe("proved")
     expect(after["Pays to"]?.mark).toBe("proved")
-    expect(after["Source"]?.mark).toBe("proved")
   } finally {
     await ext.close()
   }

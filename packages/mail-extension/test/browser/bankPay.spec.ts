@@ -56,7 +56,10 @@ const rows = (page: Page, id: string): Promise<Record<string, string>> =>
     const cells = Array.from(list.children)
     const out: Record<string, string> = {}
     for (let i = 0; i + 1 < cells.length; i += 2) {
-      out[cells[i]!.textContent ?? ""] = cells[i + 1]!.textContent ?? ""
+      const dd = cells[i + 1]!
+      // A long id shows cut; the whole of it is the copy button's title.
+      out[cells[i]!.textContent ?? ""] =
+        dd.querySelector(".copy")?.getAttribute("title") ?? dd.textContent ?? ""
     }
     return out
   })
@@ -90,14 +93,14 @@ test("the pay page pays a bank account through the service", async () => {
     await page.locator("#pay-service").click()
     await settle(page, "#pay-service-status", /^Transfer created/, 5 * 60_000)
 
-    const service = await rows(page, "pay-service-rows")
-    console.log(`  service: ${JSON.stringify(service, null, 2)}`)
-    expect(service["Route"]).toBe("bank")
-    expect(service["Transfer"]).toMatch(/\S/)
-    expect(service["Fund"]).toMatch(/^\d+(\.\d+)? \w+ on \w+$/)
-    expect(service["Deposit address"]).toMatch(/^0x[0-9a-fA-F]{40}$/)
-    expect(service["Pays"]).toBe(`${INVOICE.payee}, ${INVOICE.iban}`)
-    expect(service["Holder check"]).toMatch(/^(match|close_match)$/)
+    const details = await rows(page, "details-rows")
+    const card = await rows(page, "rows")
+    console.log(`  details: ${JSON.stringify(details, null, 2)}`)
+    expect(details["Transfer"]).toMatch(/\S/)
+    expect(details["Fund"]).toMatch(/^\d+(\.\d+)? \w+ on \w+$/)
+    expect(details["Deposit address"]).toMatch(/^0x[0-9a-fA-F]{40}$/)
+    expect(card["Pays to"]?.replace(/\s/g, "")).toBe(INVOICE.iban)
+    expect(card["Holder"]).toMatch(/^(Match|Close match)$/)
   } finally {
     await ext.close()
   }
