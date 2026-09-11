@@ -54,23 +54,25 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
 
   /**
    * Get constructor arguments for paylinkEmail contract
-   * Includes registry_address for email verification
+   * Includes distinct proof-tier and OIDC registry addresses for email verification.
    */
   getConstructorArgs(args: PaylinkConstructorArgs): FieldLike[] {
-    // Matches PaylinkEmail.deposit(amount, oidc_key_registry, vkey_hash, emailhash,
-    // from_claimable, until_claimable, token_address, sender). registry + vkey are per-paylink
-    // init args; token is per-paylink and read from the note at claim; sender is the funding
-    // account (explicit so the deposit is sponsorable — msg_sender is the FPC on that rail).
+    // Matches PaylinkEmail.deposit(amount, proof_registry, oidc_key_registry, emailhash,
+    // from_claimable, until_claimable, token_address, sender). The proof registry admits
+    // identity keys for TIER_EMAIL; a legacy vkey_hash must never occupy an address slot.
     assert(
-      args.registry_address !== undefined,
-      "email paylink requires an oidc_key_registry address",
+      args.proof_registry_address && !args.proof_registry_address.isZero(),
+      "email paylink requires a nonzero proof_registry_address; configure paylinkProofRegistry or pass it explicitly",
     )
-    assert(args.vkey_hash !== undefined, "email paylink requires a vkey_hash")
+    assert(
+      args.registry_address && !args.registry_address.isZero(),
+      "email paylink requires a nonzero oidc_key_registry address",
+    )
     assert(args.sender !== undefined, "email paylink requires a sender")
     return [
       args.amount,
+      args.proof_registry_address,
       args.registry_address,
-      args.vkey_hash,
       args.hash,
       args.from_claimable,
       args.until_claimable,

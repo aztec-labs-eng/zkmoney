@@ -12,8 +12,10 @@ export interface PaylinkConstructorArgs {
   token: AztecAddress
   from_claimable: bigint
   until_claimable: bigint
-  // OidcKeyRegistry address + zkJWT vkey hash this paylink binds to (email flavor).
+  // Email paylinks bind the proof-tier registry separately from the OIDC key registry.
+  proof_registry_address?: AztecAddress
   registry_address?: AztecAddress
+  /** @deprecated Keys are admitted by the proof-tier registry; this value is ignored. */
   vkey_hash?: FieldLike
   // Funding account (direct flavor): refund rights bind to it; the token authwit-gates the pull
   // when the creation is sponsored (msg_sender != sender). Injected by PaylinkService.

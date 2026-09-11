@@ -18,6 +18,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { VKEY_FIELD_COUNT, PROOF_FIELD_COUNT } from "@obsidion/core/constants"
 import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkDirectClaimService } from "../../src/services/paylink/claimServices/PaylinkDirectClaimService.js"
 import { PaylinkEmailClaimService } from "../../src/services/paylink/claimServices/PaylinkEmailClaimService.js"
@@ -169,8 +171,8 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
     pi[0] = recipient.getAddress().toField().toString()
     return {
       zkProof: {
-        vkey: "0x01",
-        proof: ["0x02"],
+        vkey: Array.from({ length: VKEY_FIELD_COUNT }, (_, i) => new Fr(i + 1)),
+        proof: Array.from({ length: PROOF_FIELD_COUNT }, () => new Fr(2)),
         public_inputs: pi,
       },
     }
@@ -183,10 +185,26 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
     contract = {
       address: AztecAddress.fromBigIntUnsafe(44n),
       methods: {
-        claim: (..._args: unknown[]) => ({}),
+        claim: vi.fn((..._args: unknown[]) => ({})),
       },
     }
     service = new PaylinkEmailClaimService(wallet, sender)
+  })
+
+  it("passes the supplied key's hash in the third slot of the 11-argument claim ABI", async () => {
+    spySendAndWait(service)
+    const proof = makeStubProof()
+    await service.claimPayment(contract, proof, recipient, TEE_CTX_STUB)
+
+    const { vkey, proof: proofFields, public_inputs } = proof.zkProof
+    expect(contract.methods.claim).toHaveBeenCalledWith(
+      vkey,
+      proofFields,
+      new Fr(poseidon2Hash(vkey.map((field: Fr) => field.toBigInt()))),
+      ...public_inputs.slice(1).map((hex: string) => Fr.fromHexString(hex)),
+      recipient.getAddress(),
+      Fr.ZERO,
+    )
   })
 
   it("forwards operationId and kind to sendAndWait when caller passes them", async () => {

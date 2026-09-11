@@ -17,8 +17,9 @@ export type RawPaylinkNote = {
   hash: Fr
   sender_hash: Fr
   data: Fr
+  proof_registry: AztecAddress
   oidc_key_registry: AztecAddress
-  vkey_hash: Fr
+  tier: Fr
   token_address: AztecAddress
 }
 

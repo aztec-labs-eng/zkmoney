@@ -37,6 +37,7 @@ import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { poseidon2Hash as poseidon2HashFields } from "@aztec/foundation/crypto/poseidon"
 import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec/stdlib/hash"
 import { epochDay } from "../utils/helper.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
@@ -89,15 +90,16 @@ export type PaylinkInitParams = {
   hash: FieldLike
   // the token that is being used for the paylink, for alpha this will be constant
   token: AztecAddress
-  // Optional zk proof verifying-key hash. Email paylinks require this and bind
-  // it into the PaylinkNote; other flavours leave the note field as zero.
+  /** @deprecated Email keys are admitted by the proof-tier registry; this value is ignored. */
   vkey_hash?: FieldLike
+  // Email proof-tier registry. Creation falls back to ContractService's configured
+  // paylinkProofRegistry address; if neither is supplied, creation fails before deposit.
+  proof_registry_address?: AztecAddress
   // these are the timestamps that the claimer has the claim the paylink
   // within, this also defines the rules on refunds and cancelling the paylink
   from_claimable: bigint
   until_claimable: bigint
-  // There may be occassions where the is a paylink where there is not an asssoicated registry
-  // contract that is needed to verify some of the data in the proof provided by the claimer.
+  // Email OIDC key registry, distinct from proof_registry_address.
   registry_address?: AztecAddress
   // Bring-your-own key material, bypassing derivation. Wins over `masterSecret`. No production
   // caller sets this; tests use it to exercise claimer-side reconstruction with pre-known keys.
@@ -245,6 +247,22 @@ export class PaylinkService extends ServiceBase {
     // Both flavors assert sender is present (refund rights bind to it); pass it through
     // only when a live account is set so pure arg-shaping fails loudly, not with a crash.
     return processor.getConstructorArgs({ ...args, sender: this.sender?.getAddress() })
+  }
+
+  private async getDepositArgs(
+    paylinkType: ContractName,
+    args: PaylinkInitParams,
+  ): Promise<FieldLike[]> {
+    if (paylinkType !== DEFAULT_CONTRACTS.paylinkEmail) {
+      return this.getConstructorArgs(paylinkType, args)
+    }
+    return this.getConstructorArgs(paylinkType, {
+      ...args,
+      proof_registry_address:
+        args.proof_registry_address ??
+        (await this.contractService.getContractAddress(DEFAULT_CONTRACTS.paylinkProofRegistry)),
+      registry_address: args.registry_address ?? this.registryAddress,
+    })
   }
 
   /**
@@ -478,7 +496,7 @@ export class PaylinkService extends ServiceBase {
   ) {
     // Paylink instances are initializerless, so initHash is always zero and only their key material
     // varies the deterministic address. The deposit values are ordinary private calldata.
-    const depositArgs = this.getConstructorArgs(paylinkType, args)
+    const depositArgs = await this.getDepositArgs(paylinkType, args)
 
     // `args.token` has two consumers that MUST agree
     assert(
@@ -1005,7 +1023,14 @@ export class PaylinkService extends ServiceBase {
       /** Claims open at this timestamp; before it only the grace refund can spend. Default 0 = claimable immediately. */
       from_claimable?: bigint
       /** Lock the claim to this email (zkJWT-gated at claim). Absent = direct flavor. */
-      email?: { address: string; registryAddress: AztecAddress; vkeyHash: FieldLike }
+      email?: {
+        address: string
+        registryAddress: AztecAddress
+        /** Falls back to ContractService's configured paylinkProofRegistry; required if absent there. */
+        proofRegistryAddress?: AztecAddress
+        /** @deprecated Keys are admitted by the proof-tier registry; this value is ignored. */
+        vkeyHash?: FieldLike
+      }
       masterSecret: Fr
     },
     sponsor: PaylinkSponsorContext,
@@ -1028,14 +1053,17 @@ export class PaylinkService extends ServiceBase {
 
     // Counterfactual initializerless escrow — fixed salt/deployer and zero initHash, so the link
     // fragment alone reconstructs the address. Deposit params are private calldata.
-    const depositArgs = this.getConstructorArgs(paylinkType, {
+    const depositArgs = await this.getDepositArgs(paylinkType, {
       amount: args.amount,
       hash: commitment ?? 0n,
       token: args.token,
       from_claimable: args.from_claimable ?? 0n,
       until_claimable: args.until_claimable,
       ...(args.email
-        ? { registry_address: args.email.registryAddress, vkey_hash: args.email.vkeyHash }
+        ? {
+            registry_address: args.email.registryAddress,
+            proof_registry_address: args.email.proofRegistryAddress,
+          }
         : {}),
     })
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
@@ -1222,9 +1250,11 @@ export class PaylinkService extends ServiceBase {
         `zkJWT proof is bound to ${caller!.toString()}, not the claiming account`,
       )
       const toFr = (v: FieldLike | string) => (typeof v === "string" ? Fr.fromHexString(v) : v)
+      const vkey = zkProof.vkey.map(toFr)
       claimInteraction = escrow.methods.claim!(
-        zkProof.vkey.map(toFr),
+        vkey,
         zkProof.proof.map(toFr),
+        await poseidon2HashFields(vkey),
         emailHash,
         preEmailHash,
         audHash,

@@ -39,8 +39,8 @@ import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
-  fixtureVkeyHash,
   registerFixtureRegistryEntries,
+  deployEmailProofRegistry,
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
@@ -72,6 +72,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let tokenArtifact: ContractArtifact
   let registryInstance: ContractInstanceWithAddress
   let registryArtifact: ContractArtifact
+  let proofRegistry: Awaited<ReturnType<typeof deployEmailProofRegistry>>
   let fixture: ZkJwtFixture
   let oidcKeyRegistryService: OidcKeyRegistryService
   let resolveSpendMetadata: SpendMetadataResolver
@@ -139,6 +140,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       deployerAccount,
       fixture,
     })
+    proofRegistry = await deployEmailProofRegistry({ contractService, wallet, deployerAccount, fixture })
 
     oidcKeyRegistryService = new OidcKeyRegistryService(
       // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
@@ -193,6 +195,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     await receiverWallet.pxe.registerContract(tokenInstance)
     await receiverWallet.pxe.registerContractClass(registryArtifact)
     await receiverWallet.pxe.registerContract(registryInstance)
+    await receiverWallet.registerContract(proofRegistry.instance, proofRegistry.artifact)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(
@@ -220,7 +223,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),

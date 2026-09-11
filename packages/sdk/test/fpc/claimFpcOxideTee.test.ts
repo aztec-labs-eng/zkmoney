@@ -51,6 +51,7 @@ import { sendEmptyTxs } from "../../src/utils/helper.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
+  deployEmailProofRegistry,
   toZkProofClaimInput,
 } from "../utils/zkJwtFixtureHelpers.js"
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
@@ -339,6 +340,9 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         deployerAccount: sandbox.accounts[0]!,
         fixture,
       })
+      const proofRegistry = await deployEmailProofRegistry({
+        contractService, wallet, deployerAccount: sandbox.accounts[0]!, fixture,
+      })
 
       // ── Sponsored email CREATE on the oxide token ──────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
@@ -349,8 +353,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       })
       const depositArgs = [
         PAYLINK_AMOUNT,
+        proofRegistry.address,
         registryContract.address,
-        fixtureVkeyHash(fixture),
         preEmailHash,
         0n,
         untilClaimable,
@@ -439,6 +443,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const claimInteraction = escrow.methods.claim!(
         zkProof.vkey,
         zkProof.proof,
+        fixtureVkeyHash(fixture),
         emailHash,
         preEmailHash,
         audHash,
@@ -538,7 +543,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           email: {
             address: "johnny@obsidion.xyz",
             registryAddress: registryContract.address,
-            vkeyHash: fixtureVkeyHash(fixture),
+            proofRegistryAddress: proofRegistry.address,
           },
           masterSecret: Fr.random(),
         },

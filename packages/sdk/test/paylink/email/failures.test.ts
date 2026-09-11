@@ -31,8 +31,8 @@ import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
-  fixtureVkeyHash,
   registerFixtureRegistryEntries,
+  deployEmailProofRegistry,
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
@@ -74,6 +74,7 @@ describe("PaylinkEmail: failure cases", () => {
   let tokenArtifact: ContractArtifact
   let registryInstance: ContractInstanceWithAddress
   let registryArtifact: ContractArtifact
+  let proofRegistry: Awaited<ReturnType<typeof deployEmailProofRegistry>>
   let fixture: ZkJwtFixture
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
@@ -140,6 +141,7 @@ describe("PaylinkEmail: failure cases", () => {
       deployerAccount,
       fixture,
     })
+    proofRegistry = await deployEmailProofRegistry({ contractService, wallet, deployerAccount, fixture })
 
     await wallet.setAccounts([senderAccount])
 
@@ -165,6 +167,7 @@ describe("PaylinkEmail: failure cases", () => {
     await receiverWallet.pxe.registerContract(tokenInstance)
     await receiverWallet.pxe.registerContractClass(registryArtifact)
     await receiverWallet.pxe.registerContract(registryInstance)
+    await receiverWallet.registerContract(proofRegistry.instance, proofRegistry.artifact)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(
@@ -198,7 +201,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: BigInt(await getChainTimestamp(node)),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),
@@ -233,7 +236,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         until_claimable: BigInt((await getChainTimestamp(node)) + 172800),
         masterSecret: Fr.random(),
@@ -268,7 +271,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: 0n,
         until_claimable: 1n,
         masterSecret: Fr.random(),
@@ -317,7 +320,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(staleFixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),
@@ -352,7 +355,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),
@@ -410,7 +413,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         masterSecret: Fr.random(),
@@ -448,7 +451,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),
@@ -482,7 +485,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: BigInt(await getChainTimestamp(node)),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),

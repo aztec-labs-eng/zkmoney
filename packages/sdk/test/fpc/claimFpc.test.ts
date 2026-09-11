@@ -41,6 +41,7 @@ import { GOOGLE_CLIENT_ID, restoreFetch } from "../utils/index.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
+  deployEmailProofRegistry,
   toZkProofClaimInput,
 } from "../utils/zkJwtFixtureHelpers.js"
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
@@ -885,8 +886,11 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         deployerAccount: admin,
         fixture,
       })
+      const proofRegistry = await deployEmailProofRegistry({
+        contractService, wallet, deployerAccount: admin, fixture,
+      })
 
-      // ── Sponsored email deposit (same shape as direct + the registry/vkey binding) ──
+      // ── Sponsored email deposit (binds separate proof-tier and OIDC registries) ──
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
       const paylinkKeys = await derivePaylinkKeys({
         secretKey: Fr.random(),
@@ -894,8 +898,8 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       })
       const depositArgs = [
         PAYLINK_AMOUNT,
+        proofRegistry.address,
         registryContract.address,
-        fixtureVkeyHash(fixture),
         preEmailHash,
         0n,
         untilClaimable,
@@ -962,6 +966,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const claimInteraction = escrow.methods.claim(
         zkProof.vkey,
         zkProof.proof,
+        fixtureVkeyHash(fixture),
         emailHash,
         preEmailHash,
         audHash,

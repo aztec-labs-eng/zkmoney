@@ -28,7 +28,8 @@ function rawNote(data: Fr): RawPaylinkNote {
     sender_hash: Fr.ZERO,
     data,
     oidc_key_registry: AztecAddress.ZERO,
-    vkey_hash: Fr.ZERO,
+    proof_registry: AztecAddress.ZERO,
+    tier: Fr.ZERO,
     token_address: AztecAddress.fromBigIntUnsafe(42n),
   }
 }

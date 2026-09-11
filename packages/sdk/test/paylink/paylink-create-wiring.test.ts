@@ -71,7 +71,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
 const SENDER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 
-function makeService() {
+function makeService(configuredProofRegistry?: AztecAddress) {
   const wallet: any = {
     node: {},
     registerContract: vi.fn().mockResolvedValue(undefined),
@@ -88,7 +88,7 @@ function makeService() {
     wallet,
     sender,
     tokenService,
-    {} as any,
+    { getContractAddress: vi.fn(async () => configuredProofRegistry) } as any,
     undefined,
     teeSignerStub,
   )
@@ -128,6 +128,7 @@ const emailInitParams = {
   from_claimable: 0n,
   until_claimable: 86_400n,
   registry_address: AztecAddress.fromBigIntUnsafe(55n),
+  proof_registry_address: AztecAddress.fromBigIntUnsafe(77n),
   vkey_hash: Fr.fromString("0x66"),
   paylinkKeys: {
     publicKeys: { masterTaggingPublicKey: "fake-tpk" },
@@ -166,8 +167,8 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     // Both flavors take the funding account last — refund rights bind to it.
     expect(depositSpy).toHaveBeenCalledWith(
       emailInitParams.amount,
+      emailInitParams.proof_registry_address,
       emailInitParams.registry_address,
-      emailInitParams.vkey_hash,
       emailInitParams.hash,
       emailInitParams.from_claimable,
       emailInitParams.until_claimable,
@@ -177,6 +178,30 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
 
     // txHash is read off the `sentTx` result, not txPromise.
     expect(params.txHash).toBe("0xabc")
+  })
+
+  it("resolves the configured proof registry without interpreting the legacy vkey hash as an address", async () => {
+    const configured = AztecAddress.fromBigIntUnsafe(88n)
+    const { service } = makeService(configured)
+    await service.createPaylinkContract(
+      { ...emailInitParams, proof_registry_address: undefined },
+      DEFAULT_CONTRACTS.paylinkEmail,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+    expect(depositSpy.mock.calls[0]).toEqual([
+      emailInitParams.amount, configured, emailInitParams.registry_address, emailInitParams.hash,
+      emailInitParams.from_claimable, emailInitParams.until_claimable, emailInitParams.token, SENDER_ADDR,
+    ])
+  })
+
+  it.each([undefined, AztecAddress.ZERO])("rejects a missing or zero proof registry before deposit (%s)", async (address) => {
+    const { service, sendAndWaitSpy } = makeService()
+    await expect(service.createPaylinkContract(
+      { ...emailInitParams, proof_registry_address: address },
+      DEFAULT_CONTRACTS.paylinkEmail,
+    )).rejects.toThrow("configure paylinkProofRegistry or pass it explicitly")
+    expect(depositSpy).not.toHaveBeenCalled()
+    expect(sendAndWaitSpy).not.toHaveBeenCalled()
   })
 
   it("passes direct-paylink deposit values as private calldata in ABI order", async () => {

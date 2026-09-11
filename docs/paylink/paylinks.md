@@ -25,7 +25,7 @@ proves they are allowed to claim.
 | Flavour         | Contract        | Identity bound | Claim proof                        | Registry                |
 | --------------- | --------------- | -------------- | ---------------------------------- | ----------------------- |
 | `paylinkDirect` | `PaylinkDirect` | none (bearer)  | none — anyone with the link claims | no                      |
-| `paylinkEmail`  | `PaylinkEmail`  | email address  | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry` |
+| `paylinkEmail`  | `PaylinkEmail`  | email address  | zkJWT (Google / Apple sign-in)     | `PaylinkProofTierRegistry` + `OidcKeyRegistry` |
 
 Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`).
 `PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,
@@ -56,13 +56,16 @@ struct PaylinkNote {
     hash: Field,                       // recipient commitment; 0 for direct
     sender_hash: Field,                // Poseidon2::hash([sender], 1) — refund binding
     data: Field,                       // packed amount and claim-window timestamps
+    proof_registry: AztecAddress,      // proof-tier registry; zero for direct
     oidc_key_registry: AztecAddress,   // email registry binding; zero for direct
-    vkey_hash: Field,                  // email zkJWT vkey binding; zero for direct
+    tier: Field,                      // bearer = 0; email = 1
     token_address: AztecAddress,       // token selected for this link
 }
 ```
 
 ## 4. Creation
+
+Email creation requires two distinct addresses: `proof_registry_address` for `PaylinkProofTierRegistry` and `registry_address` for `OidcKeyRegistry`. `PaylinkService` resolves an omitted proof registry from the existing `ContractService` configuration entry `paylinkProofRegistry`; if that entry is absent, callers must supply the address explicitly. Missing or zero addresses fail before deposit. Sponsored creation accepts the same proof registry as `email.proofRegistryAddress`. The deprecated deposit `vkey_hash` / `email.vkeyHash` argument is ignored; the registry must admit the actual proof key under `TIER_EMAIL` / `ROLE_IDENTITY`, and claims pass the hash of their supplied verification key.
 
 `PaylinkService.createPaylinkContract(args, flavor)` computes the identity commitment, instantiates
 the escrow, authorizes the funding transfer, and submits the deposit.

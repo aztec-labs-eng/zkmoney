@@ -28,8 +28,8 @@ import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
-  fixtureVkeyHash,
   registerFixtureRegistryEntries,
+  deployEmailProofRegistry,
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
@@ -86,6 +86,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let tokenArtifact: ContractArtifact
   let registryInstance: ContractInstanceWithAddress
   let registryArtifact: ContractArtifact
+  let proofRegistry: Awaited<ReturnType<typeof deployEmailProofRegistry>>
   let fixture: ZkJwtFixture
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -176,6 +177,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       deployerAccount,
       fixture,
     })
+    proofRegistry = await deployEmailProofRegistry({ contractService, wallet, deployerAccount, fixture })
 
     // Load fresh artifact from disk (bypasses vitest's cached static import)
     const artifactJsonPath = resolve(
@@ -222,6 +224,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     await receiverWallet.pxe.registerContract(tokenInstance)
     await receiverWallet.pxe.registerContractClass(registryArtifact)
     await receiverWallet.pxe.registerContract(registryInstance)
+    await receiverWallet.registerContract(proofRegistry.instance, proofRegistry.artifact)
     await receiverWallet.setAccounts([recipientAccount])
 
     receiverPaylinkService = new PaylinkService(
@@ -283,7 +286,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           registry_address: oidcKeyRegistryAddress,
-          vkey_hash: fixtureVkeyHash(fixture),
+          proof_registry_address: proofRegistry.address,
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),
@@ -392,7 +395,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           registry_address: oidcKeyRegistryAddress,
-          vkey_hash: fixtureVkeyHash(fixture),
+          proof_registry_address: proofRegistry.address,
           from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
           until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         masterSecret: Fr.random(),

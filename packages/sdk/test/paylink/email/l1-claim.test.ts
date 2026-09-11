@@ -36,6 +36,7 @@ import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../../utils/oxid
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
+  deployEmailProofRegistry,
   vkBase64ToFields,
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
@@ -79,6 +80,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
   let receiverWallet: ObsidionWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
+  let proofRegistry: Awaited<ReturnType<typeof deployEmailProofRegistry>>
   let fixture: ZkJwtFixture
   let staleFixture: ZkJwtFixture
   let resolveSpendMetadata: SpendMetadataResolver
@@ -141,6 +143,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
       deployerAccount,
       fixture,
     })
+    proofRegistry = await deployEmailProofRegistry({ contractService, wallet, deployerAccount, fixture })
 
     const artifactJsonPath = resolve(
       __dirname,
@@ -174,6 +177,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     await receiverWallet.pxe.registerContract(tokenInstance)
     await receiverWallet.pxe.registerContractClass(registryArtifact)
     await receiverWallet.pxe.registerContract(registryInstance)
+    await receiverWallet.registerContract(proofRegistry.instance, proofRegistry.artifact)
     await receiverWallet.setAccounts([recipientAccount])
     receiverPaylinkService = new PaylinkService(
       receiverWallet,
@@ -200,7 +204,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
         hash: commitment,
         token,
         registry_address: oidcKeyRegistryAddress,
-        vkey_hash: fixtureVkeyHash(fixture),
+        proof_registry_address: proofRegistry.address,
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         masterSecret: Fr.random(),
@@ -240,6 +244,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
       interaction: escrow.methods.claim_to_l1!(
         vkBase64ToFields(proof.vk_base64),
         proof.proof.map((hex) => Fr.fromHexString(hex)),
+        fixtureVkeyHash(proof),
         emailHash,
         preEmailHash,
         audHash,

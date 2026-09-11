@@ -6,8 +6,8 @@
  * reads only public chain data (init nullifiers + block bodies).
  *
  * Claiming is out of scope (direct/happy-path.test.ts, email/happy-path-zk.test.ts cover it), which
- * is what keeps the email leg cheap: `deposit()` only copies `oidc_key_registry` and `vkey_hash`
- * into the note and never calls the registry, so no registry deploy and no zkJWT fixture are needed.
+ * keeps the email leg free of proof generation. It binds separately deployed OIDC and proof-tier
+ * registries, with the checked-in fixture identity key admitted for the email tier.
  *
  * Prerequisites: aztec start --local-network
  */
@@ -15,6 +15,8 @@
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { AztecNode } from "@aztec/aztec.js/node"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { deployEmailProofRegistry, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers"
 import { Fr } from "@aztec/aztec.js/fields"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
@@ -48,6 +50,8 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
+  let proofRegistryAddress: AztecAddress
+  let oidcRegistryAddress: AztecAddress
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
@@ -74,6 +78,17 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
     }
 
     await wallet.setAccounts([senderAccount])
+    const proofRegistry = await deployEmailProofRegistry({
+      contractService, wallet, deployerAccount: senderAccount, fixture: loadZkJwtFixture(),
+    })
+    proofRegistryAddress = proofRegistry.address
+    const { contract: oidcRegistry } = await Contract.deploy(
+      wallet,
+      await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oidcKeyRegistry),
+      [senderAccount.getAddress(), senderAccount.getAddress()],
+      "constructor",
+    ).send(await wallet.getDefaultSendOptions(senderAccount.getAddress()))
+    oidcRegistryAddress = oidcRegistry.address
 
     paylinkService = new PaylinkService(
       wallet,
@@ -112,10 +127,8 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
           email: "johnny@obsidion.xyz",
         }),
         token,
-        // Recorded in the note verbatim at deposit and only read at claim, so any field value
-        // exercises the recovery path.
-        registry_address: AztecAddress.fromBigIntUnsafe(55n),
-        vkey_hash: Fr.random(),
+        registry_address: oidcRegistryAddress,
+        proof_registry_address: proofRegistryAddress,
         ...window,
         masterSecret,
       },

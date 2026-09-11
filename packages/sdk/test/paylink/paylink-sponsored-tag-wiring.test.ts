@@ -23,6 +23,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { VKEY_FIELD_COUNT, PROOF_FIELD_COUNT } from "@obsidion/core/constants"
 
 const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
 const USER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
@@ -126,7 +128,7 @@ function makeAccount() {
   })
 }
 
-function makeService() {
+function makeService(configuredProofRegistry?: AztecAddress) {
   const sendTx = vi.fn(async (_payload: unknown, _opts: unknown) => ({
     receipt: { txHash: { toString: () => "0xabc" } },
   }))
@@ -142,7 +144,11 @@ function makeService() {
     wallet,
     makeAccount(),
     tokenService,
-    { getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })) } as any,
+    {
+      getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })),
+      getConfiguredClassId: vi.fn(() => undefined),
+      getContractAddress: vi.fn(async () => configuredProofRegistry),
+    } as any,
     undefined,
     { __fake: "teeSigner" } as any,
   )
@@ -179,6 +185,29 @@ const linkParams = {
 describe("sponsored paylink dispatch — tag sender", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it.each([false, true])("maps sponsored email deposit registries in ABI order (configured=%s)", async (configured) => {
+    const proofRegistry = AztecAddress.fromBigIntUnsafe(88n)
+    const oidcRegistry = AztecAddress.fromBigIntUnsafe(55n)
+    const { service } = makeService(configured ? proofRegistry : undefined)
+    const hash = await service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, "test@example.com")
+    await service.createSponsoredPaylink({
+      amount: linkParams.amount, token: TOKEN_ADDR, until_claimable: 86_400n, masterSecret: Fr.random(),
+      email: { address: "test@example.com", registryAddress: oidcRegistry,
+        proofRegistryAddress: configured ? undefined : proofRegistry, vkeyHash: new Fr(66n) },
+    }, sponsor)
+    expect(depositSpy).toHaveBeenCalledWith(linkParams.amount, proofRegistry, oidcRegistry, hash, 0n, 86_400n, TOKEN_ADDR, USER_ADDR)
+  })
+
+  it("rejects sponsored email creation without a proof registry before deposit", async () => {
+    const { service, sendTx } = makeService()
+    await expect(service.createSponsoredPaylink({
+      amount: linkParams.amount, token: TOKEN_ADDR, until_claimable: 86_400n, masterSecret: Fr.random(),
+      email: { address: "test@example.com", registryAddress: AztecAddress.fromBigIntUnsafe(55n), vkeyHash: new Fr(66n) },
+    }, sponsor)).rejects.toThrow("configure paylinkProofRegistry or pass it explicitly")
+    expect(depositSpy).not.toHaveBeenCalled()
+    expect(sendTx).not.toHaveBeenCalled()
   })
 
   it("createSponsoredPaylink tags from the creator and hands the escrow tag secret to the link", async () => {
@@ -235,5 +264,28 @@ describe("sponsored paylink dispatch — tag sender", () => {
     await service.claimSponsoredPaylink({ ...linkParams, escrowTagSecret: undefined }, sponsor)
 
     expect(registerEscrowTagSecret).not.toHaveBeenCalled()
+  })
+
+  it("includes the supplied email proof's key hash before the public inputs", async () => {
+    const { service } = makeService()
+    const vkey = Array.from({ length: VKEY_FIELD_COUNT }, (_, i) => new Fr(i + 1))
+    const proof = Array.from({ length: PROOF_FIELD_COUNT }, () => new Fr(2))
+    const public_inputs = [USER_ADDR.toField(), ...Array.from({ length: 6 }, (_, i) => new Fr(i + 3))]
+      .map((field) => field.toString())
+
+    await service.claimSponsoredPaylink(
+      { ...linkParams, paylinkType: DEFAULT_CONTRACTS.paylinkEmail },
+      sponsor,
+      { zkProof: { vkey, proof, public_inputs } },
+    )
+
+    expect(claimSpy).toHaveBeenCalledWith(
+      vkey,
+      proof,
+      new Fr(poseidon2Hash(vkey.map((field) => field.toBigInt()))),
+      ...public_inputs.slice(1).map((hex) => Fr.fromHexString(hex)),
+      USER_ADDR,
+      expect.any(Fr),
+    )
   })
 })

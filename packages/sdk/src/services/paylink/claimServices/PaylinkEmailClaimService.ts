@@ -6,11 +6,12 @@ import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { ContractBase } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
+import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import assert from "assert"
 
 /**
  * Claim service for email paylinks (zkJWT proof verified on-chain). Builds the
- * `claim(vkey, proof, ...emailFields, recipient, authwit_nonce)` interaction
+ * `claim(vkey, proof, vkeyHash, ...emailFields, recipient, authwit_nonce)` interaction
  * with the leaf-specific zkJWT verifier args and routes through the shared
  * `preparePaylinkClaimSubmit` helper for TEE-aware preparation.
  */
@@ -54,6 +55,7 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
     const interaction = contractInstance.methods.claim!(
       vkey,
       proofFields,
+      await poseidon2Hash(vkey),
       emailHash,
       preEmailHash,
       audHash,

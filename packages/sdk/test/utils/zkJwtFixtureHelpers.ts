@@ -12,7 +12,12 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { ContractService } from "../../src/index.js"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  PaylinkProofTierRegistryContract,
+} from "@obsidion/contracts"
+import { ROLE_IDENTITY, TIER_EMAIL, tierVkeyArgs } from "../../src/services/paylink/proofTiers.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import type { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
 
@@ -48,6 +53,34 @@ export function vkeyHash(vkey: Fr[]): bigint {
 
 export function fixtureVkeyHash(fixture: ZkJwtFixture): bigint {
   return vkeyHash(vkBase64ToFields(fixture.vk_base64))
+}
+
+/** Deploy a test-owned proof registry admitting the fixture's actual zkJWT identity key. */
+export async function deployEmailProofRegistry(params: {
+  contractService: ContractService
+  wallet: ObsidionWalletTest
+  deployerAccount: BaseAccount
+  fixture: ZkJwtFixture
+}) {
+  const { contractService, wallet, deployerAccount, fixture } = params
+  const artifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.paylinkProofRegistry,
+  )
+  const operator = deployerAccount.getAddress()
+  const sendOptions = await wallet.getDefaultSendOptions(operator)
+  const { contract } = await PaylinkProofTierRegistryContract.deploy(
+    wallet,
+    artifact,
+    operator,
+    operator,
+  ).send(sendOptions)
+  const { vkeyHashes, counts } = tierVkeyArgs({
+    [Number(ROLE_IDENTITY)]: [fixtureVkeyHash(fixture)],
+  })
+  await contract.methods.set_tier_vkeys(TIER_EMAIL, vkeyHashes, counts).send(sendOptions)
+  const instance = await wallet.node.getContract(contract.address)
+  if (!instance) throw new Error("deployed email proof registry is missing from the node")
+  return { address: contract.address, artifact, instance }
 }
 
 /**

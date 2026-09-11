@@ -189,6 +189,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       from_claimable: BigInt(1718582400),
       until_claimable: BigInt(1718582400) + BigInt(86400),
       registry_address: await AztecAddress.random(),
+      proof_registry_address: await AztecAddress.random(),
       vkey_hash: Fr.fromHexString(ZKJWT_VKEY_HASH),
     }
 
@@ -209,14 +210,27 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, mockEmailInput)
       expect(args).toEqual([
         mockEmailInput.amount,
+        mockEmailInput.proof_registry_address,
         mockEmailInput.registry_address,
-        mockEmailInput.vkey_hash,
         mockEmailInput.hash,
         mockEmailInput.from_claimable,
         mockEmailInput.until_claimable,
         mockEmailInput.token,
         senderAddress,
       ])
+    })
+
+    it("does not require the deprecated deposit vkey hash", () => {
+      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
+        ...mockEmailInput, vkey_hash: undefined,
+      })
+      expect(args.slice(1, 3)).toEqual([mockEmailInput.proof_registry_address, mockEmailInput.registry_address])
+    })
+
+    it.each([undefined, AztecAddress.ZERO])("rejects a missing or zero OIDC registry (%s)", (registry_address) => {
+      expect(() => service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
+        ...mockEmailInput, registry_address,
+      })).toThrow("email paylink requires a nonzero oidc_key_registry address")
     })
 
     it("should reject a missing sender for email paylink", () => {
