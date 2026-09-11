@@ -14,6 +14,7 @@ import { erc20Abi, isAddress, type Address, type Hex, type PublicClient } from "
 import {
   createRegistrationSipaDeriver,
   depositAmounts,
+  depositSipaImplementation,
   deriveStealthKey,
   runSipaRecovery,
   sipaDeployArgCandidates,
@@ -22,10 +23,11 @@ import {
   type SipaRecoverCandidate,
   type SipaRecoveryDeps,
 } from "@obsidion/front-core"
-import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
+import { predictSIPA } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
 import {
+  getOxideGenerations,
   getOxideTuple,
   l1PublicClient,
   oxideEnvFor,
@@ -277,50 +279,54 @@ export async function recoverDeposit(
     chainId: config.l1ChainId,
     token,
     readBalance: (sipa, tok) => readSipaTokenBalance(publicClient, sipa, tok),
-    deployment: await recoveryDeployment(publicClient, record, tuple),
+    // The pinned tuple alone cannot reproduce a pre-roll deposit; fall back to it only if the
+    // manifest re-read fails, since it is already in hand.
+    deployment: await recoveryDeployment(
+      publicClient,
+      record,
+      await getOxideGenerations(config).catch(() => [tuple]),
+    ),
     store: SIPADepositStore.get(new WebStorageAdapter()),
     stealthKey: webStealthKey,
   })
 }
 
 /**
- * Deploy capability for the current manifest tuple: an unswept deposit is counterfactual, so
- * recovery must be able to deploy it. The implementation read is best-effort — an unreadable
- * factory yields no deposit candidates and the recovery fails closed instead of submitting a no-op.
+ * Deploy capability over every generation on the rollup: an unswept deposit is counterfactual, so
+ * recovery must be able to deploy it, and the address commits to the implementation of the
+ * generation it was created under. Reconstructing from the pinned tuple alone strands every deposit
+ * taken before a roll. Reads are best-effort per generation — one that cannot derive (predates
+ * version-scoped implementations, unreadable factory) contributes no candidates, and recovery fails
+ * closed rather than submitting a no-op.
  */
-async function recoveryDeployment(
+export async function recoveryDeployment(
   publicClient: PublicClient,
   record: SIPADepositRecord,
-  tuple: OxideEnvTuple,
+  generations: OxideEnvTuple[],
 ): Promise<SipaRecoveryDeps["deployment"]> {
-  let deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
-  if (
-    tuple.sipaFactory &&
-    tuple.pool &&
-    /^\d+$/.test(tuple.rollupVersion ?? "")
-  ) {
-    const implementation = await readDepositSIPAImplementation(
+  const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
+  for (const tuple of generations) {
+    if (!tuple.sipaFactory || !tuple.pool || !/^\d+$/.test(tuple.rollupVersion ?? "")) continue
+    // The factory keys the pointer on the pool and writes it once, so a retired pool still answers.
+    const implementation = await depositSipaImplementation(
       publicClient,
       tuple.sipaFactory as Address,
       tuple.pool as Address,
     ).catch(() => null)
-    if (implementation) {
-      deployments = [
-        {
-          sipaFactory: tuple.sipaFactory as Address,
-          pool: tuple.pool as Address,
-          rollupVersion: BigInt(tuple.rollupVersion!),
-          implementation,
-        },
-      ]
-    }
+    if (!implementation) continue
+    deployments.push({
+      sipaFactory: tuple.sipaFactory as Address,
+      pool: tuple.pool as Address,
+      rollupVersion: BigInt(tuple.rollupVersion!),
+      implementation,
+    })
   }
-  const registration = await registrationCandidate(record)
+
   return {
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
     candidates: [
       ...sipaDeployArgCandidates(record, deployments),
-      ...(registration ? [registration] : []),
+      ...(await registrationCandidates(record, generations)),
     ],
     predict: (candidate) =>
       predictSIPA(
@@ -336,38 +342,49 @@ async function recoveryDeployment(
 }
 
 /**
- * The CREATE2 args of a registration SIPA, or null for a plain deposit. A registration SIPA
- * commits to the registration intent (registration implementation, non-resweepable), which the
- * pending record does not persist — it is re-derived from the unlocked master secret.
+ * The CREATE2 args of a registration SIPA under each generation, or none for a plain deposit. A
+ * registration SIPA commits to the registration intent (registration implementation,
+ * non-resweepable), which the pending record does not persist — it is re-derived from the unlocked
+ * master secret against each generation, since the intent's implementation and resolver operator
+ * are the generation's own.
  */
-async function registrationCandidate(
+async function registrationCandidates(
   record: SIPADepositRecord,
-): Promise<SipaRecoverCandidate | null> {
+  generations: OxideEnvTuple[],
+): Promise<SipaRecoverCandidate[]> {
   const pending = registrationRecordForSipa(record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
-  if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
+  if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return []
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const config = getConfig()
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
-  const derive = createRegistrationSipaDeriver({
-    publicClient,
-    env,
-    tuple,
-    network: config.network,
-  })
-  const derivation = await derive({
-    owner: pending.account as Address,
-    nameHash: pending.nameHash,
-    l2Address: pending.l2Address,
-    fee: BigInt(pending.fee),
-    beneficiary: pending.beneficiary,
-    masterSecret: msk,
-  })
-  return {
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    args: derivation.sipaArgs,
+  const candidates: SipaRecoverCandidate[] = []
+  for (const generation of generations) {
+    try {
+      const { tuple, env, publicClient } = await oxideEnvFor(config, generation)
+      const derive = createRegistrationSipaDeriver({
+        publicClient,
+        env,
+        tuple,
+        network: config.network,
+      })
+      const derivation = await derive({
+        owner: pending.account as Address,
+        nameHash: pending.nameHash,
+        l2Address: pending.l2Address,
+        fee: BigInt(pending.fee),
+        beneficiary: pending.beneficiary,
+        masterSecret: msk,
+      })
+      candidates.push({
+        sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+        args: derivation.sipaArgs,
+      })
+    } catch (err) {
+      console.warn(`registration SIPA not derivable under generation ${generation.version}`, err)
+    }
   }
+  return candidates
 }
 
 /** The SIPA's current token balance. */

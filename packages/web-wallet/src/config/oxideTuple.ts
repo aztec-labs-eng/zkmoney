@@ -3,6 +3,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   fetchSignupResolverOperator,
+  loadOxideManifestGenerations,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
@@ -10,6 +11,7 @@ import {
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
+let cachedGenerations: { key: string; tuples: Promise<OxideEnvTuple[]> } | undefined
 
 const cacheKey = (config: WebWalletConfig) =>
   `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
@@ -36,6 +38,26 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
     })
   }
   return cached.tuple
+}
+
+/**
+ * Every generation on the pinned rollup, newest first. Recovery needs these: a SIPA address commits
+ * to the pool of the generation it was created under, so a deposit taken before a roll cannot be
+ * reproduced from the pinned tuple alone. Cached beside the pinned tuple and retried the same way.
+ */
+export function getOxideGenerations(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
+  const key = cacheKey(config)
+  if (cachedGenerations?.key !== key) {
+    const tuples = loadOxideManifestGenerations({
+      ...config.oxideProfile,
+      network: config.network,
+    })
+    cachedGenerations = { key, tuples }
+    tuples.catch(() => {
+      if (cachedGenerations?.tuples === tuples) cachedGenerations = undefined
+    })
+  }
+  return cachedGenerations.tuples
 }
 
 // TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
@@ -116,14 +138,18 @@ function namePortalRecipient(config: WebWalletConfig): Hex {
 
 /**
  * The resolved oxide env plus the L1 client it was read through — the preamble
- * every onboarding rail (claim, detection, recovery) builds.
+ * every onboarding rail (claim, detection, recovery) builds. Over the pinned tuple unless a
+ * generation is given: recovery re-derives against each generation a deposit may predate.
  */
-export async function oxideEnvFor(config: WebWalletConfig): Promise<{
+export async function oxideEnvFor(
+  config: WebWalletConfig,
+  generation?: OxideEnvTuple,
+): Promise<{
   tuple: OxideEnvTuple
   env: ReturnType<typeof oxideEnvFromTuple>
   publicClient: PublicClient
 }> {
-  const tuple = await getOxideTuple(config)
+  const tuple = generation ?? (await getOxideTuple(config))
   const publicClient = l1PublicClient(config)
   const resolverOperator = await fetchSignupResolverOperator(publicClient, tuple, config.network)
   const accountFactory = resolveOxideAccountFactory({ tuple })

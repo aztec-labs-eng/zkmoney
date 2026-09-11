@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { Address, Hex } from "viem"
-import type { PendingRegistrationRecord, SIPADepositRecord, SipaRecoveryDeps } from "@obsidion/front-core"
+import type {
+  PendingRegistrationRecord,
+  SIPADepositRecord,
+  SipaRecoveryDeps,
+} from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
   pending: null as PendingRegistrationRecord | null,
@@ -11,21 +15,29 @@ const h = vi.hoisted(() => ({
   readDeployed: vi.fn(async () => true),
   readContract: vi.fn(async () => 10n),
   tuple: { token: `0x${"11".repeat(20)}`, sipaFactory: `0x${"22".repeat(20)}` },
+  generations: [] as unknown[],
 }))
 const secret = new Fr(123n)
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...await importOriginal<object>(),
+  ...(await importOriginal<object>()),
   createRegistrationSipaDeriver: h.makeDeriver,
   deriveStealthKey: () => ({ scalar: 1n, publicKey: { x: 1n, y: 2n } }),
   runSipaRecovery: h.run,
   SIPADepositStore: { get: () => ({ upsert: vi.fn() }) },
 }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 31337, network: "sandbox" }) }))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ l1ChainId: 31337, network: "sandbox" }),
+}))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: h.readContract }),
   getOxideTuple: async () => h.tuple,
+  getOxideGenerations: async () => h.generations,
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  oxideEnvFor: async () => ({ tuple: h.tuple, env: {}, publicClient: { readContract: h.readContract } }),
+  oxideEnvFor: async (_config: unknown, generation?: unknown) => ({
+    tuple: generation ?? h.tuple,
+    env: {},
+    publicClient: { readContract: h.readContract },
+  }),
 }))
 vi.mock("../src/features/onboarding/webRegistration", () => ({
   registrationRecordForSipa: () => h.pending,
@@ -51,18 +63,35 @@ const sipaArgs = {
   resweepable: false,
 }
 const deposit: SIPADepositRecord = {
-  sipaAddress: sipa, recipientL2Address: l2Address, messageSecret: nameHash,
-  recipientHash: nameHash, recoveryAddress: owner, l1ChainId: 31337,
-  amount: "1", tokenSymbol: "DAI", phase: "recoverable", startTime: 1,
+  sipaAddress: sipa,
+  recipientL2Address: l2Address,
+  messageSecret: nameHash,
+  recipientHash: nameHash,
+  recoveryAddress: owner,
+  l1ChainId: 31337,
+  amount: "1",
+  tokenSymbol: "DAI",
+  phase: "recoverable",
+  startTime: 1,
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.generations = [h.tuple]
   h.pending = {
-    account: owner, tag: "demo", nameHash, l2Address, l1ChainId: 31337,
-    sipaAddress: sipa, fee: "12345678901234567890", beneficiary,
-    depositToken: h.tuple.token as Address, broadcast: true,
-    phase: "awaiting_deposit", retries: 0, startTime: 1,
+    account: owner,
+    tag: "demo",
+    nameHash,
+    l2Address,
+    l1ChainId: 31337,
+    sipaAddress: sipa,
+    fee: "12345678901234567890",
+    beneficiary,
+    depositToken: h.tuple.token as Address,
+    broadcast: true,
+    phase: "awaiting_deposit",
+    retries: 0,
+    startTime: 1,
   }
   h.makeDeriver.mockReturnValue(h.derive)
   h.derive.mockResolvedValue({ sipaArgs })
@@ -70,24 +99,53 @@ beforeEach(() => {
 })
 
 describe("registration recovery derivation", () => {
-  it.each(["12345678901234567890", "0"])("uses the stored fee %s and beneficiary for the original address", async (fee) => {
-    h.pending!.fee = fee
+  it.each(["12345678901234567890", "0"])(
+    "uses the stored fee %s and beneficiary for the original address",
+    async (fee) => {
+      h.pending!.fee = fee
+      await expect(recoverDeposit(deposit, { destination: owner })).resolves.toBe(nameHash)
+      expect(h.derive).toHaveBeenCalledTimes(1)
+      expect(h.derive).toHaveBeenCalledWith({
+        owner,
+        nameHash,
+        l2Address,
+        fee: BigInt(fee),
+        beneficiary,
+        masterSecret: secret,
+      })
+      expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([
+        { sipaFactory: h.tuple.sipaFactory, args: sipaArgs },
+      ])
+    },
+  )
+
+  it.each(["fee", "beneficiary"] as const)(
+    "does not invent a registration candidate when the stored %s is absent",
+    async (field) => {
+      delete h.pending![field]
+      await recoverDeposit(deposit, { destination: owner })
+      expect(h.makeDeriver).not.toHaveBeenCalled()
+      expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
+      // A deployed legacy address can still use the existing direct-recovery path.
+      await expect(h.run.mock.calls[0][0].deployment.readDeployed(sipa)).resolves.toBe(true)
+    },
+  )
+
+  it("derives a candidate under every generation, skipping one that cannot derive", async () => {
+    const retired = { ...h.tuple, sipaFactory: `0x${"99".repeat(20)}`, version: "v7" }
+    const legacy = { ...h.tuple, sipaFactory: `0x${"aa".repeat(20)}`, version: "v3" }
+    h.generations = [h.tuple, retired, legacy]
+    const retiredArgs = { ...sipaArgs, implementation: `0x${"98".repeat(20)}` as Address }
+    h.makeDeriver.mockImplementation(({ tuple }) =>
+      tuple === legacy
+        ? () => Promise.reject(new Error("no registration implementation blessed"))
+        : () => Promise.resolve({ sipaArgs: tuple === retired ? retiredArgs : sipaArgs }),
+    )
     await expect(recoverDeposit(deposit, { destination: owner })).resolves.toBe(nameHash)
-    expect(h.derive).toHaveBeenCalledTimes(1)
-    expect(h.derive).toHaveBeenCalledWith({
-      owner, nameHash, l2Address, fee: BigInt(fee), beneficiary, masterSecret: secret,
-    })
+    expect(h.makeDeriver.mock.calls.map((c) => c[0].tuple)).toEqual([h.tuple, retired, legacy])
     expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([
       { sipaFactory: h.tuple.sipaFactory, args: sipaArgs },
+      { sipaFactory: retired.sipaFactory, args: retiredArgs },
     ])
-  })
-
-  it.each(["fee", "beneficiary"] as const)("does not invent a registration candidate when the stored %s is absent", async (field) => {
-    delete h.pending![field]
-    await recoverDeposit(deposit, { destination: owner })
-    expect(h.makeDeriver).not.toHaveBeenCalled()
-    expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
-    // A deployed legacy address can still use the existing direct-recovery path.
-    await expect(h.run.mock.calls[0][0].deployment.readDeployed(sipa)).resolves.toBe(true)
   })
 })
