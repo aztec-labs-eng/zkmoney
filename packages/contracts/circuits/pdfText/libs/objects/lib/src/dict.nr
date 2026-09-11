@@ -31,7 +31,7 @@ use pdf_text::font::{NAME_MAX_LEN, NAME_OVERLONG};
 global DEPTH_MAX: u32 = 6;
 
 // Keys the scan records. The id is the index into `Dict`'s per-key arrays.
-pub global KEY_COUNT: u32 = 18;
+pub global KEY_COUNT: u32 = 22;
 pub global K_OTHER: u32 = 0;
 pub global K_TYPE: u32 = 1;
 pub global K_PAGES: u32 = 2;
@@ -50,6 +50,10 @@ pub global K_FILTER: u32 = 14;
 pub global K_ROOT: u32 = 15;
 pub global K_FIRST: u32 = 16;
 pub global K_N: u32 = 17;
+pub global K_XOBJECT: u32 = 18;
+pub global K_PATTERN: u32 = 19;
+pub global K_ANNOTS: u32 = 20;
+pub global K_AP: u32 = 21;
 
 global KEY_PACKED: [Field; KEY_COUNT] = [
     0,
@@ -70,6 +74,10 @@ global KEY_PACKED: [Field; KEY_COUNT] = [
     comptime { pack("Root") },
     comptime { pack("First") },
     comptime { pack("N") },
+    comptime { pack("XObject") },
+    comptime { pack("Pattern") },
+    comptime { pack("Annots") },
+    comptime { pack("AP") },
 ];
 
 // Value kinds.
@@ -91,6 +99,8 @@ pub global F_ENC: u8 = 3;
 pub global F_DIFF: u8 = 4;
 pub global F_ARR: u8 = 5;
 pub global F_SKIP: u8 = 6;
+pub global F_XOBJMAP: u8 = 7;
+pub global F_ANNOTS: u8 = 8;
 
 /// Which keys are recorded at which focus, so `/Type` inside an inline `/Encoding` is not the
 /// object's own `/Type` written twice.
@@ -98,7 +108,7 @@ fn records(focus: u8, kid: u32) -> bool {
     if focus == F_TOP {
         kid != K_OTHER
     } else if focus == F_RES {
-        kid == K_FONT
+        (kid == K_FONT) | (kid == K_XOBJECT) | (kid == K_PATTERN)
     } else if focus == F_ENC {
         (kid == K_BASE_ENCODING) | (kid == K_DIFFERENCES)
     } else {
@@ -115,6 +125,9 @@ global E_VALUE_NUM: u8 = 2;
 /// Entries one captured array, font map or `/Differences` array may hold.
 pub global ARR_MAX: u32 = 4;
 pub global FONTMAP_MAX: u32 = 4;
+/// `/XObject` entries and annotations one node may carry. Each is one read in a `draws` step.
+pub global XOBJMAP_MAX: u32 = 8;
+pub global ANNOTS_MAX: u32 = 8;
 pub global DIFF_MAX: u32 = 8;
 
 /// Everything a scan pins.
@@ -134,6 +147,12 @@ pub struct Dict {
     pub font_name: [Field; FONTMAP_MAX],
     pub font_obj: [u32; FONTMAP_MAX],
     pub font_count: u32,
+    /// `/XObject` entries and `/Annots` elements, as the objects each names. What they draw is
+    /// read by a `draws` step, not here.
+    pub xobj_obj: [u32; XOBJMAP_MAX],
+    pub xobj_count: u32,
+    pub annot_obj: [u32; ANNOTS_MAX],
+    pub annot_count: u32,
     /// `/Differences` entries: the code each name lands on, the name packed, its byte length.
     pub diff_code: [u32; DIFF_MAX],
     pub diff_name: [Field; DIFF_MAX],
@@ -152,6 +171,10 @@ pub fn empty() -> Dict {
         font_name: [0; FONTMAP_MAX],
         font_obj: [0; FONTMAP_MAX],
         font_count: 0,
+        xobj_obj: [0; XOBJMAP_MAX],
+        xobj_count: 0,
+        annot_obj: [0; ANNOTS_MAX],
+        annot_count: 0,
         diff_code: [0; DIFF_MAX],
         diff_name: [0; DIFF_MAX],
         diff_len: [0; DIFF_MAX],
@@ -191,6 +214,8 @@ struct Walk {
     seen: Field,
     arr_i: u32,
     font_i: u32,
+    xobj_i: u32,
+    annot_i: u32,
     diff_i: u32,
     ok: bool,
 }
@@ -252,6 +277,8 @@ fn walk<let T: u32, let FILL: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32, d:
         seen: 0,
         arr_i: 0,
         font_i: 0,
+        xobj_i: 0,
+        annot_i: 0,
         diff_i: 0,
         ok: true,
     };
@@ -299,11 +326,15 @@ fn walk<let T: u32, let FILL: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32, d:
     if FILL == 1 {
         (*d).arr_len = s.arr_i;
         (*d).font_count = s.font_i;
+        (*d).xobj_count = s.xobj_i;
+        (*d).annot_count = s.annot_i;
         (*d).diff_count = s.diff_i;
     } else {
         s.ok = s.ok & (s.seen == expected_seen(*d));
         s.ok = s.ok & (s.arr_i == (*d).arr_len);
         s.ok = s.ok & (s.font_i == (*d).font_count);
+        s.ok = s.ok & (s.xobj_i == (*d).xobj_count);
+        s.ok = s.ok & (s.annot_i == (*d).annot_count);
         s.ok = s.ok & (s.diff_i == (*d).diff_count);
         assert(!live | s.ok, "dictionary is not what was stated");
     }
@@ -325,7 +356,8 @@ fn expected_seen(d: Dict) -> Field {
 global POW8: [Field; KEY_COUNT] = [
     1, 8, 64, 512, 4096, 32768, 262144, 2097152, 16777216, 134217728, 1073741824, 8589934592,
     68719476736, 549755813888, 4398046511104, 35184372088832, 281474976710656,
-    2251799813685248,
+    2251799813685248, 18014398509481984, 144115188075855872, 1152921504606846976,
+    9223372036854775808,
 ];
 
 fn key_id(packed: Field) -> u32 {
@@ -348,7 +380,7 @@ fn font_name(packed: Field, len: u32) -> Field {
 }
 
 fn is_dict_level(f: u8) -> bool {
-    (f == F_TOP) | (f == F_RES) | (f == F_FONTMAP) | (f == F_ENC)
+    (f == F_TOP) | (f == F_RES) | (f == F_FONTMAP) | (f == F_ENC) | (f == F_XOBJMAP)
 }
 
 /// Settle a level's open value. `l` is the level as it stood when the value ended: before a new
@@ -372,6 +404,18 @@ fn finish_key<let FILL: u32>(mut s: Walk, l: Level, d: &mut Dict) -> Walk {
         s.ok = s.ok & (!fontmap | (((*d).font_name[fi] == want_name) & ((*d).font_obj[fi] == l.v_n2)));
     }
     s.font_i += fontmap as u32;
+
+    let xobj = open & (l.focus == F_XOBJMAP);
+    s.ok = s.ok & (!xobj | ((kind == V_REF) & (s.xobj_i < XOBJMAP_MAX)));
+    let xi = if s.xobj_i < XOBJMAP_MAX { s.xobj_i } else { 0 };
+    if FILL == 1 {
+        if xobj {
+            (*d).xobj_obj[xi] = l.v_n2;
+        }
+    } else {
+        s.ok = s.ok & (!xobj | ((*d).xobj_obj[xi] == l.v_n2));
+    }
+    s.xobj_i += xobj as u32;
 
     let k = l.kid;
     let value = if kind == V_REF {
@@ -459,6 +503,22 @@ fn apply_scalar<let FILL: u32>(mut s: Walk, kind: u8, is_r: bool, val: Field, le
             s.lvl.v_n2 = s.lvl.v_n1;
             s.lvl.v_n1 = n;
         }
+    } else if f == F_ANNOTS {
+        s.ok = s.ok & (is_r | is_num);
+        s.ok = s.ok & (!is_r | (s.annot_i < ANNOTS_MAX));
+        let ai = if s.annot_i < ANNOTS_MAX { s.annot_i } else { 0 };
+        if FILL == 1 {
+            if is_r {
+                (*d).annot_obj[ai] = s.lvl.v_n2;
+            }
+        } else {
+            s.ok = s.ok & (!is_r | ((*d).annot_obj[ai] == s.lvl.v_n2));
+        }
+        s.annot_i += is_r as u32;
+        if is_num {
+            s.lvl.v_n2 = s.lvl.v_n1;
+            s.lvl.v_n1 = n;
+        }
     } else if f == F_DIFF {
         s.ok = s.ok & (is_num | is_name);
         s.ok = s.ok & (!is_name | (s.diff_i < DIFF_MAX));
@@ -493,11 +553,19 @@ fn child_focus(parent: u8, kid: u32, is_array: bool) -> u8 {
             F_ENC
         } else if (kid == K_DIFFERENCES) & is_array {
             F_DIFF
+        } else if (kid == K_ANNOTS) & is_array {
+            F_ANNOTS
         } else {
             F_SKIP
         }
     } else if parent == F_RES {
-        if (kid == K_FONT) & !is_array { F_FONTMAP } else { F_SKIP }
+        if (kid == K_FONT) & !is_array {
+            F_FONTMAP
+        } else if (kid == K_XOBJECT) & !is_array {
+            F_XOBJMAP
+        } else {
+            F_SKIP
+        }
     } else if parent == F_ENC {
         if (kid == K_DIFFERENCES) & is_array { F_DIFF } else { F_SKIP }
     } else {

@@ -23,8 +23,9 @@ import {
 import { pdfParts, payoutOf, readableText, totalOf, type Total } from "../invoice/total"
 import { readPdfText } from "../invoice/pdfText"
 import { planPages, planStreams, type PagePlan } from "./attachment"
+import { planObjects } from "./objects/plan"
 import { levelsToFit, rootsAfter } from "./page/fold"
-import { assertTableFits } from "./page/font"
+import { assertTableFits, tableCommit } from "./page/font"
 import { bodyCandidates } from "./tree/candidates"
 import { MAX_CANDIDATES, MAX_INVOICE_LEAVES } from "./tree/constants"
 import { modulusOf } from "./tree/dkim"
@@ -304,6 +305,19 @@ async function checkPdf(
   if (pages.pages.length === 0) {
     out.say("partial", "the PDF has no page the reader can inflate")
     return pages
+  }
+
+  // The objects walk: its leaves, nodes and root are one verification in the transaction, counted in
+  // `PDF_PROOF_SLOTS`, and the escrow holds every page root to the table it publishes.
+  const objects = await planObjects(pdf).catch((error) => {
+    out.say("partial", `the objects proof cannot walk the PDF: ${text(error)}`)
+    return null
+  })
+  if (objects && pages.pages.some((p) => tableCommit(p.table) !== objects.fontsCommit)) {
+    out.say("partial", "the page proofs read a font table the objects proof does not publish")
+  }
+  if (objects && objects.contents.length !== pages.pages.length) {
+    out.say("partial", "the objects proof and the page proofs count the pages differently")
   }
 
   const counts = pages.pages.map((p) => p.leaves.length)

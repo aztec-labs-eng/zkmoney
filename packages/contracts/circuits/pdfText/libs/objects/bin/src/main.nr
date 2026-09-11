@@ -1,12 +1,9 @@
-//! The objects lane as a proof: one document's page tree and glyph table.
+//! The whole walk as one circuit: the reference the leaves under `pdfText/objects` partition.
 //!
-//! Public inputs, in the order the escrow's `attachment.nr` reads them:
-//!
-//!     0  fonts_commit
-//!     1  pages_commit
-//!
-//! `file_commit` is computed and not published, because `OBJECTS_CLAIM_FIELDS` is two; the
-//! library's README says why that leaves the file unbound and what closes it.
+//! It publishes `fonts_commit` and `pages_commit` over a document it reads end to end, which is one
+//! measurement and several browser leaves in size. What the escrow verifies is the leaves' root,
+//! `pdfText/objects/root`, which publishes the file it walked as well. Kept because every check the
+//! walk makes exists here in one place, and `test/witness.ts` runs it over a real file.
 
 use pdf_objects::document::{ObjectsWitness, prove};
 

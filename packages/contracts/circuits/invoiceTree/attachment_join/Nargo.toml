@@ -1,0 +1,9 @@
+[package]
+name = "attachment_join"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+invoice_escrow = { path = "../libs/escrow" }
+invoice_page = { path = "../libs/page" }

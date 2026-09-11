@@ -19,7 +19,20 @@ export type TreeCircuit = "leaf" | "leafFinal" | "leafB64"
  * Every circuit the extension proves. The payout half, the inflate proof and the page leaf are not
  * leaves of the body tree, and ship the same way.
  */
-export type Circuit = TreeCircuit | "payout" | "inflate" | "pageFigures" | "pageNode"
+export type Circuit =
+  | TreeCircuit
+  | "leafB64Bound"
+  | "payout"
+  | "inflate"
+  | "pageFigures"
+  | "pageNode"
+  | "objectsFile"
+  | "objectsOpen"
+  | "objectsVisit"
+  | "objectsDraws"
+  | "objectsFont"
+  | "objectsNode"
+  | "objects"
 
 interface CircuitPaths {
   /** Directory under `packages/contracts/circuits`, because they do not share one. */
@@ -49,6 +62,12 @@ export const CIRCUITS: Record<Circuit, CircuitPaths> = {
     compiled: "leaf_b64/target/invoice_leaf_b64.json",
     archived: "artifacts/invoice_leaf_b64.json.gz",
   },
+  leafB64Bound: {
+    dir: "invoiceTree",
+    bundled: "circuits/invoice_leaf_b64_bound.json",
+    compiled: "leaf_b64_bound/target/invoice_leaf_b64_bound.json",
+    archived: "artifacts/invoice_leaf_b64_bound.json.gz",
+  },
   payout: {
     dir: "payoutAttest",
     bundled: "circuits/payoutAttest.json",
@@ -72,6 +91,48 @@ export const CIRCUITS: Record<Circuit, CircuitPaths> = {
     bundled: "circuits/page_node.json",
     compiled: "page_node/target/page_node.json",
     archived: "artifacts/page_node.json.gz",
+  },
+  objectsFile: {
+    dir: "pdfText",
+    bundled: "circuits/objects_file.json",
+    compiled: "objects/file/target/objects_file.json",
+    archived: "artifacts/objects_file.json.gz",
+  },
+  objectsOpen: {
+    dir: "pdfText",
+    bundled: "circuits/objects_open.json",
+    compiled: "objects/open/target/objects_open.json",
+    archived: "artifacts/objects_open.json.gz",
+  },
+  objectsVisit: {
+    dir: "pdfText",
+    bundled: "circuits/objects_visit.json",
+    compiled: "objects/visit/target/objects_visit.json",
+    archived: "artifacts/objects_visit.json.gz",
+  },
+  objectsDraws: {
+    dir: "pdfText",
+    bundled: "circuits/objects_draws.json",
+    compiled: "objects/draws/target/objects_draws.json",
+    archived: "artifacts/objects_draws.json.gz",
+  },
+  objectsFont: {
+    dir: "pdfText",
+    bundled: "circuits/objects_font.json",
+    compiled: "objects/font/target/objects_font.json",
+    archived: "artifacts/objects_font.json.gz",
+  },
+  objectsNode: {
+    dir: "pdfText",
+    bundled: "circuits/objects_node.json",
+    compiled: "objects/node/target/objects_node.json",
+    archived: "artifacts/objects_node.json.gz",
+  },
+  objects: {
+    dir: "pdfText",
+    bundled: "circuits/objects.json",
+    compiled: "objects/root/target/objects.json",
+    archived: "artifacts/objects.json.gz",
   },
 }
 

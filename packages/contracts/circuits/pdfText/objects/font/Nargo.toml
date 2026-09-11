@@ -1,0 +1,10 @@
+[package]
+name = "objects_font"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=1.0.0"
+
+[dependencies]
+pdf_objects = { path = "../../libs/objects/lib" }
+pdf_text = { path = "../../libs/text" }
+inflate = { path = "../../../inflate/lib" }

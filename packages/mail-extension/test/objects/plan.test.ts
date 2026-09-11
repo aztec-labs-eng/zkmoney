@@ -1,0 +1,215 @@
+/**
+ * The objects lane's mirrors against the circuits: the same hashes over the same inputs (pinned in
+ * `pdf_objects`'s `tests/fold.nr` too), every bound read off the Noir source, and the walk planned
+ * over the demo PDF.
+ */
+
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { describe, expect, it } from "vitest"
+
+import { INVOICE_LINES } from "../e2e/invoice"
+import { pdfInvoice } from "../e2e/pdf"
+import { BlockTree, blockHash } from "../../src/prove/objects/blocks"
+import {
+  ANNOTS_MAX,
+  ARR_MAX,
+  BLOCK,
+  CMAP_BOUNDS,
+  DIFF_MAX,
+  DRAW_ANNOT,
+  DRAWS,
+  FILE_SEED,
+  FONTMAP_MAX,
+  XOBJMAP_MAX,
+  CMAP_TOKENS,
+  DEPTH,
+  FILE_MAX,
+  FONTS_MAX,
+  PAGES_TAG,
+  PENDING_MAX,
+  REGION_BLOCKS,
+  STM_BOUNDS,
+  STM_HEADER_MAX,
+  VISITS,
+  WINDOW,
+} from "../../src/prove/objects/constants"
+import { ObjectsRefused, planObjects } from "../../src/prove/objects/plan"
+import { objectsNodes } from "../../src/prove/objects/prove"
+import {
+  emptyState,
+  fileSponge,
+  foldPage,
+  pagesFold,
+  pushDraw,
+  stateCommit,
+} from "../../src/prove/objects/state"
+import { OBJECTS_CLAIM_FIELDS } from "../../src/prove/tree/witness"
+
+const CIRCUITS = fileURLToPath(new URL("../../../contracts/circuits/", import.meta.url))
+const source = (path: string) => readFileSync(`${CIRCUITS}${path}`, "utf8")
+const LIB = "pdfText/libs/objects/lib/src/"
+
+function global(text: string, name: string): string {
+  const found = text.match(new RegExp(`global ${name}: [^=]+= ([^;]+);`))
+  if (!found) throw new Error(`${name} is not declared`)
+  return found[1]!.trim()
+}
+
+const hex = (v: bigint) => `0x${v.toString(16)}`
+
+describe("the objects mirrors", () => {
+  it("hash a block, root a file and commit a state as the circuits do", () => {
+    const ramp = new Uint8Array(BLOCK).map((_, i) => i % 251)
+    expect(hex(blockHash(ramp, 0))).toBe("0x2bf60c8262a0a9d397ed1cc9481bffe23296d1b98ab2239c00e8a32e5185d6fd")
+    expect(hex(new BlockTree(new Uint8Array([97, 98, 99])).root)).toBe(
+      "0x1339824d0a3a9539157d3fd4ecf9ffae03e224e255b5e0fbc2d640c321948857",
+    )
+    expect(hex(stateCommit(emptyState()))).toBe("0xd46d7f91211de432c88ecbe343c6154871f4d852bbe4e098c4b60bda2fc60e5")
+    const s = emptyState()
+    s.fileRoot = 5n
+    s.fileLen = 3
+    s.pending = [
+      { num: 2, res: false },
+      { num: 9, res: true },
+    ]
+    s.fonts = [{ name: 70n, num: 4 }]
+    expect(hex(stateCommit(s))).toBe("0x13f77cbd13a7acbf77dea97275389a97bd23e4b74f7e02e28f13e0464e7a941a")
+    expect(hex(fileSponge(new Uint8Array([97, 98, 99]), FILE_SEED))).toBe("0x26f7cf0fc48eb26b7dad7fb07ff387e44969bb9f940b04ecd1cb9d0f2c063fb9")
+    expect(hex(pushDraw(0n, 9, DRAW_ANNOT))).toBe("0xcb9a9a241dc426f9862e96a827bc4dbf694d23e4b628801b66c25a7b257ae21")
+    expect(hex(foldPage(PAGES_TAG, 1n, 2n))).toBe("0x1165b2deadbbec44aa503d6e1b6eadcdeff1f3d2e7530fe8bba4e8121fe9ef4e")
+    expect(pagesFold([1n], [2n])).toBe(foldPage(PAGES_TAG, 1n, 2n))
+  })
+
+  it("hand out regions whose paths climb to the root", () => {
+    const file = new Uint8Array(3 * BLOCK + 17).map((_, i) => (i * 7) % 256)
+    const tree = new BlockTree(file)
+    const region = tree.region(2 * BLOCK + 5, 2)
+    expect(region.first).toBe(2)
+    region.blocks.forEach((row, j) => {
+      let cur = blockHash(new Uint8Array(row), 0)
+      region.paths[j]!.forEach((field, d) => {
+        const sibling = BigInt(field)
+        cur = ((region.first + j) >> d) & 1 ? poseidon2Hash([sibling, cur]) : poseidon2Hash([cur, sibling])
+      })
+      expect(cur).toBe(tree.root)
+    })
+  })
+
+  it("hold every bound the circuits were written with", () => {
+    const steps = source(`${LIB}steps.nr`)
+    const blocks = source(`${LIB}blocks.nr`)
+    const fold = source(`${LIB}fold.nr`)
+    const escrow = source("invoiceTree/libs/escrow/src/attachment.nr")
+    expect(Number(global(blocks, "BLOCK"))).toBe(BLOCK)
+    expect(Number(global(blocks, "DEPTH"))).toBe(DEPTH)
+    expect(Number(global(steps, "FILE_MAX"))).toBe(FILE_MAX)
+    expect(Number(global(steps, "VISITS"))).toBe(VISITS)
+    expect(Number(global(steps, "DRAWS"))).toBe(DRAWS)
+    const commit = source("libs/commit/src/lib.nr")
+    expect(BigInt(global(commit, "FILE_SEED").split("//")[0]!.trim())).toBe(FILE_SEED)
+    expect(Number(global(steps, "STM_HEADER_MAX"))).toBe(STM_HEADER_MAX)
+    expect(Number(global(steps, "CMAP_TOKENS"))).toBe(CMAP_TOKENS)
+    expect(Number(global(fold, "PENDING_MAX"))).toBe(PENDING_MAX)
+    const dict = source(`${LIB}dict.nr`)
+    expect(Number(global(dict, "ARR_MAX"))).toBe(ARR_MAX)
+    expect(Number(global(dict, "FONTMAP_MAX"))).toBe(FONTMAP_MAX)
+    expect(Number(global(dict, "DIFF_MAX"))).toBe(DIFF_MAX)
+    expect(Number(global(dict, "XOBJMAP_MAX"))).toBe(XOBJMAP_MAX)
+    expect(Number(global(dict, "ANNOTS_MAX"))).toBe(ANNOTS_MAX)
+    expect(Number(global(source("pdfText/libs/text/src/font.nr"), "MAX_FONTS"))).toBe(FONTS_MAX)
+    const bounds = (prefix: string) => ({
+      compressed: Number(global(steps, `${prefix}_C`)),
+      plaintext: Number(global(steps, `${prefix}_P`)),
+      tokens: Number(global(steps, `${prefix}_T`)),
+      blocks: Number(global(steps, `${prefix}_B`)),
+    })
+    expect({ ...bounds("STM"), codeLengthTokens: STM_BOUNDS.codeLengthTokens }).toEqual(STM_BOUNDS)
+    expect({ ...bounds("CMAP"), codeLengthTokens: CMAP_BOUNDS.codeLengthTokens }).toEqual(CMAP_BOUNDS)
+    const windows: [keyof typeof WINDOW, string][] = [
+      ["trailer", "TRAILER_W"],
+      ["catalog", "CATALOG_W"],
+      ["node", "NODE_W"],
+      ["font", "FONT_W"],
+      ["enc", "ENC_W"],
+      ["stream", "STREAM_W"],
+      ["stmDict", "STM_DICT_W"],
+      ["draw", "DRAW_W"],
+    ]
+    for (const [key, name] of windows) expect(Number(global(steps, name)), name).toBe(WINDOW[key])
+    const regions: [keyof typeof REGION_BLOCKS, string][] = [
+      ["head", "head"],
+      ["tail", "tail"],
+      ["xref", "xref"],
+      ["trailer", "trailer"],
+      ["catalog", "catalog"],
+      ["stm", "stm"],
+      ["node", "node"],
+      ["font", "font"],
+      ["enc", "enc"],
+      ["cmap", "cmap"],
+      ["object", "object"],
+    ]
+    for (const [key, field] of regions) {
+      const declared = steps.match(new RegExp(`pub ${field}: Region<(\\d+)>`))
+      expect(Number(declared?.[1]), field).toBe(REGION_BLOCKS[key])
+    }
+    // `VisitRegions` names its stream regions `head` and `tail` too.
+    const visit = steps.slice(steps.indexOf("pub struct VisitRegions"))
+    expect(Number(visit.match(/pub head: Region<(\d+)>/)?.[1])).toBe(REGION_BLOCKS.streamHead)
+    expect(Number(visit.match(/pub tail: Region<(\d+)>/)?.[1])).toBe(REGION_BLOCKS.streamTail)
+    expect(BigInt(global(fold, "PAGES_TAG"))).toBe(PAGES_TAG)
+    expect(BigInt(global(escrow, "PAGES_TAG"))).toBe(PAGES_TAG)
+    expect(Number(global(escrow, "OBJECTS_CLAIM_FIELDS"))).toBe(OBJECTS_CLAIM_FIELDS)
+  })
+
+  it("count the nodes a walk folds through", () => {
+    expect([2, 3, 4, 5, 8].map(objectsNodes)).toEqual([0, 1, 2, 3, 6])
+  })
+})
+
+describe("planObjects", () => {
+  it("walks the demo PDF as one open, one visit and one font leaf, each starting where the last left off", async () => {
+    const plan = await planObjects(pdfInvoice(INVOICE_LINES, 3600))
+    expect(plan.leaves.map((l) => l.circuit)).toEqual([
+      "objectsFile",
+      "objectsOpen",
+      "objectsVisit",
+      "objectsFont",
+    ])
+    expect(plan.nodes).toBe(2)
+    expect(plan.fonts).toBe(1)
+    expect(plan.leaves[0]!.stateIn).toBe(0n)
+    for (let i = 1; i < plan.leaves.length; i++) {
+      expect(plan.leaves[i]!.stateIn).toBe(plan.leaves[i - 1]!.stateOut)
+    }
+    expect(plan.leaves[plan.leaves.length - 1]!.stateOut).toBe(stateCommit(plan.last))
+    expect(plan.pagesCommit).toBe(pagesFold(plan.contents, [plan.fontsCommit]))
+  })
+
+  it("refuses a pattern outright and reads what else a page draws through", async () => {
+    // A tiling pattern's content stream draws text no lane reads, and no read tells it from a
+    // shading pattern, so any pattern is refused where an XObject and an annotation are read.
+    const patterned = pdfInvoice(INVOICE_LINES, 0, { resources: "/Pattern<</P0 6 0 R>>" })
+    await expect(planObjects(patterned)).rejects.toThrow(/name a \/Pattern, which no lane reads/)
+
+    // An image XObject and an annotation with no appearance stream: planned, one draw entry each.
+    // What refuses a form subtype or an `/AP` is the `draws` step's own assertion.
+    const drawn = pdfInvoice(INVOICE_LINES, 0, {
+      resources: "/XObject<</X0 6 0 R>>",
+      page: "/Annots[7 0 R]",
+      objects: [
+        "<</Type/XObject/Subtype/Image/Width 1/Height 1/Length 0>>\nstream\n\nendstream",
+        "<</Type/Annot/Subtype/Link/Rect[0 0 1 1]>>",
+      ],
+    })
+    const plan = await planObjects(drawn)
+    expect(plan.draws).toBe(2)
+    expect(plan.leaves.filter((l) => l.circuit === "objectsDraws")).toHaveLength(1)
+  })
+
+  it("refuses a file with no PDF in it", async () => {
+    await expect(planObjects(new TextEncoder().encode("not a document"))).rejects.toBeInstanceOf(ObjectsRefused)
+  })
+})

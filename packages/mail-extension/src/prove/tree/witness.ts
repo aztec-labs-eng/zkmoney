@@ -38,6 +38,8 @@ export interface LeafInputs {
   /** Base64 only: the window of decoded bytes the leaf commits to. Zero length publishes none. */
   decodedOffset?: number
   decodedLen?: number
+  /** The bound base64 leaf only: the attachment's chain as it stands before this chunk. */
+  chain?: { stateIn: string; carryIn: { value: string; len: number } }
   /** Swept leaves only: where `@domain` is printed in the window, or none. */
   sender?: SenderPointer
 }
@@ -58,13 +60,17 @@ export function leafInputMap(input: LeafInputs): InputMap {
     const sender = input.sender ?? NO_SENDER
     return { witness: { ...shared, sender_at: sender.at, sender_len: sender.len } }
   }
+  const witness = {
+    ...shared,
+    head_skip: input.chunk.headSkip ?? 0,
+    decoded_offset: input.decodedOffset ?? 0,
+    decoded_len: input.decodedLen ?? 0,
+  }
+  if (!input.chain) return { witness }
   return {
-    witness: {
-      ...shared,
-      head_skip: input.chunk.headSkip ?? 0,
-      decoded_offset: input.decodedOffset ?? 0,
-      decoded_len: input.decodedLen ?? 0,
-    },
+    witness,
+    state_in: input.chain.stateIn,
+    carry_in: { value: input.chain.carryIn.value, len: input.chain.carryIn.len },
   }
 }
 
@@ -150,6 +156,8 @@ export const MAX_PAGE_ROOTS = 4
 export const INFLATE_CLAIM_FIELDS = 5
 export { PAGE_LEAF_FIELDS }
 export const OBJECTS_CLAIM_FIELDS = 2
+/** `invoice_escrow::attachment::BOUND_OBJECTS_CLAIM_FIELDS`: the objects root also publishes the file it walked, and its length. */
+export const BOUND_OBJECTS_CLAIM_FIELDS = 4
 
 /** The four attachment keys, in `invoice_claim::recursion::AttachmentKeys` order. */
 export interface AttachmentKeys {

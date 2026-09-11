@@ -8,6 +8,9 @@
 //!                       b64.decoded_commit == inflate.compressed_commit
 //!     content_absorb    a page's inflated content, absorbed a pack at a time
 //!                       page chain's final state == inflate.content_commit
+//!     file_absorb       every byte of the decoded attachment, across leaves that decode
+//!                       unequal numbers of them
+//!                       flushed body chain == objects root's file_commit
 //!
 //! The first is one hash over a fixed window: the stream is at most `STREAM_WINDOW` bytes and one
 //! base64 leaf holds it whole. The second is a chain, because one page is many page leaves and no
@@ -117,6 +120,57 @@ fn build_pow2() -> [Field; PACK_BYTES + 1] {
     t
 }
 
+/// Where the file sponge starts. Distinct from `CONTENT_SEED`, so a file's state and a page's are
+/// never the same value over the same bytes.
+pub global FILE_SEED: Field = 0x706466696c65; // "pdfile"
+
+/// A pack the bytes so far did not fill: its value packed high-to-low, and how many bytes it holds.
+///
+/// The carry is what makes the sponge a function of the decoded bytes and not of where the body was
+/// cut: a leaf absorbs whole packs at the attachment's own 31-byte boundaries and hands the
+/// remainder on, so two bodies with the same attachment reach the same state whatever their chunks.
+#[derive(Eq)]
+pub struct Carry {
+    pub value: Field,
+    pub len: u32,
+}
+
+pub global NO_CARRY: Carry = Carry { value: 0, len: 0 };
+
+/// Absorb `bytes[0 .. len)` after whatever the carry holds, and return the state and the new carry.
+///
+/// Bytes arrive as fields because a base64 leaf decodes them into fields; each must be below 256, as
+/// `decoded_commit_fields` also requires.
+pub fn file_absorb<let N: u32>(state: Field, carry: Carry, bytes: [Field; N], len: u32) -> (Field, Carry) {
+    assert(carry.len < PACK_BYTES, "a carry holds less than a pack");
+    let mut s = state;
+    let mut acc = carry.value;
+    let mut held = carry.len;
+    for i in 0..N {
+        let live = i < len;
+        // A byte joins the open pack; the pack closes when it is full.
+        let next_acc = acc * 256 + bytes[i];
+        let next_held = held + 1;
+        let full = next_held == PACK_BYTES;
+        let absorbed = Poseidon2::hash([s, next_acc, PACK_BYTES as Field], 3);
+        s = if live & full { absorbed } else { s };
+        acc = if live { if full { 0 } else { next_acc } } else { acc };
+        held = if live { if full { 0 } else { next_held } } else { held };
+    }
+    (s, Carry { value: acc, len: held })
+}
+
+/// The state a chain reaches once its last partial pack is absorbed. Both sides flush the same way,
+/// so the body's chain and the objects lane's sponge over the same bytes are one value.
+pub fn file_flush(state: Field, carry: Carry) -> Field {
+    let closed = Poseidon2::hash([state, carry.value, carry.len as Field], 3);
+    if carry.len == 0 {
+        state
+    } else {
+        closed
+    }
+}
+
 /// Zero everything past `len`, so a commitment covers the live bytes and nothing the prover chose.
 pub fn seal<let N: u32>(mut bytes: [u8; N], len: u32) -> [u8; N] {
     for i in 0..N {
@@ -129,8 +183,8 @@ pub fn seal<let N: u32>(mut bytes: [u8; N], len: u32) -> [u8; N] {
 
 mod tests {
     use super::{
-        content_absorb, CONTENT_SEED, decoded_commit, decoded_commit_fields, seal, STREAM_WINDOW,
-        window_commit, window_commit_fields,
+        Carry, content_absorb, CONTENT_SEED, decoded_commit, decoded_commit_fields, file_absorb,
+        file_flush, FILE_SEED, NO_CARRY, seal, STREAM_WINDOW, window_commit, window_commit_fields,
     };
 
     global CONTENT_TAG: Field = 0x70646663; // "pdfc", pdf_text's content tag
@@ -183,6 +237,53 @@ mod tests {
     fn seal_zeros_the_tail_only() {
         let sealed = seal([9, 9, 9, 9, 9], 2);
         assert_eq(sealed, [9, 9, 0, 0, 0]);
+    }
+
+    fn fields<let N: u32>(from: u32, len: u32) -> [Field; N] {
+        let mut out: [Field; N] = [0; N];
+        for i in 0..N {
+            let byte = ((from + i) * 7 + 3) % 256;
+            out[i] = if i < len { byte as Field } else { 0 };
+        }
+        out
+    }
+
+    /// What the objects lane's `file` step computes over a whole file, as one absorb and a flush.
+    fn whole<let N: u32>(len: u32) -> Field {
+        let (s, carry) = file_absorb(FILE_SEED, NO_CARRY, fields::<N>(0, len), len);
+        file_flush(s, carry)
+    }
+
+    /// The property the binding rests on: the same bytes reach the same state whatever the cut.
+    #[test]
+    fn a_file_chain_is_the_same_however_the_body_was_cut() {
+        let one = whole::<100>(100);
+        // Cut at 7, 40 and 100: none of them a pack boundary.
+        let (a, ca) = file_absorb(FILE_SEED, NO_CARRY, fields::<7>(0, 7), 7);
+        let (b, cb) = file_absorb(a, ca, fields::<33>(7, 33), 33);
+        let (c, cc) = file_absorb(b, cb, fields::<60>(40, 60), 60);
+        assert_eq(file_flush(c, cc), one);
+        // And a cut that does fall on one.
+        let (d, cd) = file_absorb(FILE_SEED, NO_CARRY, fields::<62>(0, 62), 62);
+        let (e, ce) = file_absorb(d, cd, fields::<38>(62, 38), 38);
+        assert_eq(file_flush(e, ce), one);
+    }
+
+    #[test]
+    fn a_file_chain_binds_every_byte_and_the_length() {
+        let hundred = whole::<100>(100);
+        assert(hundred != whole::<100>(99));
+        let mut changed: [Field; 100] = fields::<100>(0, 100);
+        changed[73] += 1;
+        let (s, carry) = file_absorb(FILE_SEED, NO_CARRY, changed, 100);
+        assert(file_flush(s, carry) != hundred);
+    }
+
+    #[test]
+    fn a_flush_of_nothing_is_the_state_itself() {
+        let (s, carry) = file_absorb(FILE_SEED, NO_CARRY, fields::<62>(0, 62), 62);
+        assert_eq(carry, Carry { value: 0, len: 0 });
+        assert_eq(file_flush(s, carry), s);
     }
 
     /// The chain property the page lane rests on: leaves cut on pack boundaries reach the state one

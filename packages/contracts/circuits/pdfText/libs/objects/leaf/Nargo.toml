@@ -1,9 +1,0 @@
-[package]
-name = "pdf_objects_leaf"
-type = "bin"
-authors = ["Obsidion"]
-compiler_version = ">=1.0.0"
-
-[dependencies]
-pdf_objects = { path = "../lib" }
-pdf_text = { path = "../../text" }

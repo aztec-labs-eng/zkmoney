@@ -28,7 +28,11 @@ const escape = (line: string): string => line.replace(/([\\()])/g, "\\$1")
  * The content stream is Flate-encoded, as every producer's is, so the inflate lane has a stream to
  * prove: one zlib block, which is what a page of text compresses to and what `MAX_BLOCKS` allows.
  */
-export function pdfInvoice(lines: readonly string[], pad = 0): Uint8Array {
+export function pdfInvoice(
+  lines: readonly string[],
+  pad = 0,
+  extra: { page?: string; resources?: string; objects?: readonly string[] } = {},
+): Uint8Array {
   const content = deflateSync(
     Buffer.from(
       [
@@ -48,7 +52,7 @@ export function pdfInvoice(lines: readonly string[], pad = 0): Uint8Array {
     "<</Type/Catalog/Pages 2 0 R>>",
     "<</Type/Pages/Kids[3 0 R]/Count 1>>",
     `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PAGE.width} ${PAGE.height}]` +
-      "/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>",
+      `/Resources<</Font<</F1 4 0 R>>${extra.resources ?? ""}>>${extra.page ?? ""}/Contents 5 0 R>>`,
     "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
   ].map((s) => Buffer.from(s, "latin1"))
   objects.push(
@@ -58,6 +62,7 @@ export function pdfInvoice(lines: readonly string[], pad = 0): Uint8Array {
       Buffer.from("\nendstream", "latin1"),
     ]),
   )
+  for (const body of extra.objects ?? []) objects.push(Buffer.from(body, "latin1"))
   // A comment carries no glyphs and no structure, so padding the file cannot change what the
   // reader finds - only how many bytes the signature covers, which is what sizes the tree.
   if (pad > 0) objects.push(Buffer.from(`<</Type/Filler/Note(${"x".repeat(pad)})>>`, "latin1"))
