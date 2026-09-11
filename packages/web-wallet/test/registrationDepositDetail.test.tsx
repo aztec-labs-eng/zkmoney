@@ -12,6 +12,23 @@ const h = vi.hoisted(() => ({
   copied: [] as string[],
   reusePasskeyAccount: vi.fn(),
   manualRegistrationSweep: vi.fn(),
+  l1: { account: null as string | null, walletName: null as string | null, connect: vi.fn() },
+  writeContract: vi.fn(async () => "0xtx"),
+  getL1Clients: vi.fn(),
+}))
+h.getL1Clients.mockImplementation(async () => ({
+  walletClient: { writeContract: h.writeContract },
+  account: h.l1.account,
+  chain: { id: 11155111 },
+}))
+
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => h.l1,
+  getL1Clients: h.getL1Clients,
+}))
+vi.mock("../src/ui/screening", () => ({
+  ScreeningNotice: () => null,
+  useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
 
 vi.mock("../src/config/env", () => ({
@@ -167,27 +184,39 @@ describe("RegistrationDepositDetailModal", () => {
     onClose: () => {},
   }
 
-  it("renders the pay QR and address inline while the address still needs funds", () => {
-    render(
-      <RegistrationDepositDetailModal
-        record={record()}
-        {...base}
-        pay={{
-          token: TOKEN as never,
-          chainId: 11155111,
-          total: 11n * 10n ** 18n,
-          tokenSymbol: "DAI",
-        }}
-      />,
-    )
-    // The design keeps the code behind its pill; the address row is on screen either way.
-    expect(container.querySelector(".ww-deposit-qr svg")).toBeNull()
+  it("connects a wallet, then pays the exact amount from it, while the address still needs funds", async () => {
+    const pay = {
+      token: TOKEN as never,
+      chainId: 11155111,
+      total: 11n * 10n ** 18n,
+      tokenSymbol: "DAI",
+    }
+    render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
     act(() =>
       buttons()
-        .find((b) => b.textContent?.includes("Show QR"))!
+        .find((b) => b.textContent?.includes("Connect your wallet"))!
         .click(),
     )
-    expect(container.querySelector(".ww-deposit-qr svg")).toBeTruthy()
+    expect(h.l1.connect).toHaveBeenCalledTimes(1)
+    expect(h.writeContract).not.toHaveBeenCalled()
+
+    h.l1.account = "0x00000000000000000000000000000000000000aa"
+    h.l1.walletName = "Rainbow"
+    render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
+    await act(async () =>
+      buttons()
+        .find((b) => b.textContent?.includes("Pay from Rainbow"))!
+        .click(),
+    )
+    expect(h.getL1Clients).toHaveBeenCalledWith(11155111, h.l1.account)
+    expect(h.writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: TOKEN,
+        functionName: "transfer",
+        args: [SIPA, pay.total],
+      }),
+    )
+    expect(buttons().some((b) => b.textContent?.includes("Payment sent"))).toBe(true)
     // Both the inline row and the detail row copy the full address.
     const copies = buttons().filter((b) =>
       b.getAttribute("aria-label")?.startsWith("Copy deposit address"),
@@ -195,6 +224,8 @@ describe("RegistrationDepositDetailModal", () => {
     expect(copies.length).toBe(2)
     act(() => copies.forEach((b) => b.click()))
     expect(h.copied).toEqual([SIPA, SIPA])
+    h.l1.account = null
+    h.l1.walletName = null
   })
 
   it("itemizes gross, registration fee, and skim against the credited headline", () => {
