@@ -30,7 +30,7 @@ const bodies = (body: string) => repairCandidates(body).map((r) => r.body)
 describe("a footer the gateway appended inside a base64 part", () => {
   // Real invoice mail ends the template with a run of blank lines, so the reconstruction has to
   // land on the right side of them.
-  const HTML = `<html><body><p>Total due: &pound;760.80</p></body>\n</html>\n${"\n".repeat(22)}`
+  const HTML = `<html><body><p>Total due: &pound;744.00</p></body>\n</html>\n${"\n".repeat(22)}`
 
   it("reproduces the signed part byte for byte", () => {
     expect(bodies(part(HTML + FOOTER))).toContain(part(HTML))
@@ -58,7 +58,7 @@ describe("a footer the gateway appended inside a base64 part", () => {
 })
 
 describe("a footer that was never base64", () => {
-  const HTML = "<html><body><p>Total due: 760.80</p>\r\n"
+  const HTML = "<html><body><p>Total due: 744.00</p>\r\n"
   const head = "----b\r\nContent-Type: text/html\r\n\r\n"
 
   it("strips it from a part the gateway appended to in the clear", () => {

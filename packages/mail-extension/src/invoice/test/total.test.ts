@@ -37,9 +37,9 @@ const bodyWith = (html: string, attachment: Uint8Array | null): string =>
 
 describe("finding the payable total", () => {
   it("reads it from the HTML when the HTML carries it", async () => {
-    const html = "<p>Total due <b>&pound;760.80</b></p>"
+    const html = "<p>Total due <b>&pound;744.00</b></p>"
     const total = await totalOf(HEADERS, bodyWith(html, pdf("Total due \\2432,231.46")))
-    expect(total).toMatchObject({ cents: 76080n, currency: "GBP", source: "text" })
+    expect(total).toMatchObject({ cents: 74400n, currency: "GBP", source: "text" })
   })
 
   // An entity carries no 0xa3 byte. Handed over raw the body scores nothing at all.
@@ -96,19 +96,19 @@ describe("a forwarded invoice", () => {
   const nested =
     "--b\r\nContent-Type: multipart/alternative; boundary=\"c\"\r\n\r\n" +
     "--c\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
-    "Total due 760.80\r\n" +
+    "Total due 744.00\r\n" +
     "--c\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" +
-    "<p>Total due <b>&pound;760.80</b></p>\r\n" +
+    "<p>Total due <b>&pound;744.00</b></p>\r\n" +
     "--c--\r\n" +
     "--b--\r\n"
 
   it("reaches the total inside the nested alternative", async () => {
-    expect(await totalOf(HEADERS, nested)).toMatchObject({ cents: 76080n, currency: "GBP" })
+    expect(await totalOf(HEADERS, nested)).toMatchObject({ cents: 74400n, currency: "GBP" })
   })
 
   it("reaches a remittance block inside it too", async () => {
     const body = nested.replace(
-      "Total due 760.80",
+      "Total due 744.00",
       "Account name: Streets Steele Limited\r\nAccount number: 12345678\r\nSort code: 20-00-00",
     )
     expect((await payoutOf(HEADERS, body))?.ukAccount).toEqual({

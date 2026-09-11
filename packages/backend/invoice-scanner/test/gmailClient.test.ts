@@ -6,7 +6,7 @@ const b64 = (text: string) => Buffer.from(text, "latin1").toString("base64url")
 
 describe("GmailClient — messages.get", () => {
   it("asks for format=RAW and hands back bytes, not a string", async () => {
-    const raw = "Subject: Invoice\r\n\r\n£760.80\r\n"
+    const raw = "Subject: Invoice\r\n\r\n£744.00\r\n"
     const { client, calls } = gmailHarness(() =>
       json({ id: "m1", threadId: "t1", internalDate: "1700000000000", raw: b64(raw) }),
     )

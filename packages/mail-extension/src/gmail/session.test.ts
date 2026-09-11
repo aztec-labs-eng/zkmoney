@@ -79,11 +79,11 @@ describe("what came back", () => {
 
 describe("unwrapping Gmail's Show Original page", () => {
   const MESSAGE = [
-    "DKIM-Signature: v=1; a=rsa-sha256; d=telcom.example; s=s1; b=abc",
-    "From: billing@telcom.example",
-    "Subject: You have a new invoice",
+    "DKIM-Signature: v=1; a=rsa-sha256; d=harbourfreight.example; s=s1; b=abc",
+    "From: billing@harbourfreight.example",
+    "Subject: Your invoice is ready",
     "",
-    "Total due: £760.80 <not a tag> & an ampersand",
+    "Total due: £744.00 <not a tag> & an ampersand",
     "",
   ].join("\r\n")
 

@@ -185,15 +185,15 @@ describe.skipIf(files.length === 0)("the figures scan over the corpus", () => {
 
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.filter((r) => r.error !== null)).toEqual([])
-    // Telcom is the page the proving test walks: every reading has to agree on it.
-    const telcom = rows.find((r) => r.file.includes("Telcom"))
-    if (telcom) {
-      expect(telcom.glyphs).toBe(true)
-      expect(telcom.figures).toBe(true)
-      expect(telcom.destination).toBe(true)
-      expect(telcom.refused).toBeNull()
-      expect(telcom.unmapped).toBe(0)
-      expect(telcom.nul).toBe(false)
+    // Harbour Freight is the page the proving test walks: every reading has to agree on it.
+    const harbourFreight = rows.find((r) => r.file.includes("supplier-invoice"))
+    if (harbourFreight) {
+      expect(harbourFreight.glyphs).toBe(true)
+      expect(harbourFreight.figures).toBe(true)
+      expect(harbourFreight.destination).toBe(true)
+      expect(harbourFreight.refused).toBeNull()
+      expect(harbourFreight.unmapped).toBe(0)
+      expect(harbourFreight.nul).toBe(false)
     }
   }, 600_000)
 })

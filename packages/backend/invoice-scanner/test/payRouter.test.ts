@@ -1,6 +1,6 @@
 /**
- * The pay route, against the invoice this lane exists to pay: figma.com, DKIM pass with `d=`
- * aligned to the From domain, USD 287.85 parsed and NOT proven.
+ * The pay route, against the invoice this lane exists to pay: nordwind.example, DKIM pass with `d=`
+ * aligned to the From domain, USD 312.40 parsed and NOT proven.
  *
  * Postgres-free: the route reads one row and writes none, so the store is a fake and the settlement
  * route and escrow are the two ports a real deployment fills in.
@@ -27,7 +27,7 @@ import type { BridgeApi } from "../src/pay/index.js"
 import { parseIban } from "../src/pay/payoutDetails.js"
 
 const TENANT = "tenant-spilsbury"
-const MESSAGE = "msg-figma-2025-08-08"
+const MESSAGE = "msg-nordwind-0142"
 const HEADER = CREDENTIAL_HEADERS[0]
 
 const USDC: TokenRef = { address: "0xusdc", symbol: "USDC", decimals: 6 }
@@ -35,28 +35,28 @@ const ETH: TokenRef = { address: "0xeth", symbol: "ETH", decimals: 18 }
 
 const ALIGNED_PASS: DkimVerdict = {
   status: "pass",
-  signingDomain: "figma.com",
+  signingDomain: "nordwind.example",
   selector: "s1",
   aligned: true,
   repair: { attempted: true, applied: null },
 }
 
-function figmaRow(over: Partial<InvoiceRow> = {}): InvoiceRow {
+function nordwindRow(over: Partial<InvoiceRow> = {}): InvoiceRow {
   return {
     gmailMessageId: MESSAGE,
-    gmailThreadId: "thread-figma",
-    receivedAt: new Date("2025-08-08T10:04:00.000Z"),
-    subject: "Receipt for subscription payment Aug 08, 2025",
-    fromAddress: "Figma <billing@figma.com>",
+    gmailThreadId: "thread-nordwind",
+    receivedAt: new Date("2026-02-14T10:04:00.000Z"),
+    subject: "Invoice NW-2026-0142",
+    fromAddress: "Nordwind <billing@nordwind.example>",
     payee: {
-      domain: "figma.com",
+      domain: "nordwind.example",
       timesPaid: 3,
       firstPaidAt: new Date("2025-05-08T10:04:00.000Z"),
       lastPaidAt: new Date("2025-07-08T10:04:00.000Z"),
     },
     verification: ALIGNED_PASS,
-    parsed: { value: "287.85", currency: "USD", margin: 3.1, candidates: 5 },
-    reference: "2025-08-08",
+    parsed: { value: "312.40", currency: "USD", margin: 3.1, candidates: 5 },
+    reference: "NW-2026-0142",
     dueDate: null,
     payout: null,
     proven: null,
@@ -64,7 +64,7 @@ function figmaRow(over: Partial<InvoiceRow> = {}): InvoiceRow {
     paymentState: "unpaid",
     paidTxReference: null,
     paidAt: null,
-    firstSeenAt: new Date("2025-08-08T10:05:00.000Z"),
+    firstSeenAt: new Date("2026-02-14T10:05:00.000Z"),
     ...over,
   }
 }
@@ -162,7 +162,7 @@ interface Approval {
 
 async function post(base: string, a: Approval = {}, messageId = MESSAGE) {
   const mode = a.mode ?? "quote"
-  const value = a.value ?? "287.85"
+  const value = a.value ?? "312.40"
   const currency = a.currency ?? "USD"
   const body = {
     mode,
@@ -189,14 +189,14 @@ async function quoteThenPay(base: string, a: Approval = {}) {
 }
 
 beforeEach(() => {
-  rows = new Map([[MESSAGE, figmaRow()]])
+  rows = new Map([[MESSAGE, nordwindRow()]])
 })
 
 describe("the credential", () => {
   it("refuses one minted to look at a price when it is spent paying", async () => {
     const { route, escrow } = lanes()
     await withServer(appWith({ route, escrow }), async (base) => {
-      const preimage = PAY_PREIMAGE(TENANT, MESSAGE, "quote", "287.85", "USD", "100500000000000000")
+      const preimage = PAY_PREIMAGE(TENANT, MESSAGE, "quote", "312.40", "USD", "100500000000000000")
       const res = await fetch(`${base}/tenants/${TENANT}/invoices/${MESSAGE}/pay`, {
         method: "POST",
         headers: {
@@ -205,7 +205,7 @@ describe("the credential", () => {
         },
         body: JSON.stringify({
           mode: "pay",
-          invoiced: { value: "287.85", currency: "USD" },
+          invoiced: { value: "312.40", currency: "USD" },
           approvedMaxInput: "100500000000000000",
         }),
       })
@@ -223,7 +223,7 @@ describe("the credential", () => {
           "content-type": "application/json",
           [HEADER]: `${TENANT} ${createHash("sha256").update(preimage).digest("hex")}`,
         },
-        body: JSON.stringify({ mode: "quote", invoiced: { value: "287.85", currency: "USD" } }),
+        body: JSON.stringify({ mode: "quote", invoiced: { value: "312.40", currency: "USD" } }),
       })
       expect(res.status).toBe(401)
     })
@@ -238,8 +238,8 @@ describe("quoting", () => {
 
       expect(status).toBe(200)
       expect(body.state).toBe("intended")
-      expect(body.invoiced).toEqual({ value: "287.85", currency: "USD" })
-      expect(body.receives).toMatchObject({ baseUnits: "287850000", display: "287.85" })
+      expect(body.invoiced).toEqual({ value: "312.40", currency: "USD" })
+      expect(body.receives).toMatchObject({ baseUnits: "312400000", display: "312.4" })
       expect(body.receives.token.symbol).toBe("USDC")
       // 0.1 ETH quoted, 50 bps of headroom, and the rest comes back.
       expect(body.debit).toMatchObject({
@@ -251,9 +251,9 @@ describe("quoting", () => {
       })
       expect(body.refundTo).toBe("0xpayer")
       expect(body.payee).toMatchObject({
-        domain: "figma.com",
+        domain: "nordwind.example",
         firstTime: false,
-        replyTo: "billing@figma.com",
+        replyTo: "billing@nordwind.example",
       })
     })
   })
@@ -281,8 +281,8 @@ describe("quoting", () => {
   it("prices a first-time payee without asking for the acknowledgement money needs", async () => {
     rows.set(
       MESSAGE,
-      figmaRow({
-        payee: { domain: "figma.com", timesPaid: 0, firstPaidAt: null, lastPaidAt: null },
+      nordwindRow({
+        payee: { domain: "nordwind.example", timesPaid: 0, firstPaidAt: null, lastPaidAt: null },
       }),
     )
     const { route, escrow } = lanes()
@@ -304,13 +304,13 @@ describe("paying", () => {
       expect(state.deposits).toHaveLength(1)
       expect(body.state).toBe("escrowed")
       expect(body.txHash).toBe("0xtx")
-      expect(body.claim.replyTo).toBe("billing@figma.com")
+      expect(body.claim.replyTo).toBe("billing@nordwind.example")
       expect(body.claim.url.startsWith(`${CLAIM_ORIGIN}/claim/`)).toBe(true)
       expect(body.claim.walletUrl).toBe("https://paylink.zk.money/claim#01ab")
       expect(body.claim.payeeLock).toBe(
-        "0x1183267c783aa937152c5212c4df8d32e7361e816abbedf23e494cac42f8ec04",
+        "0x29269dc3b68bd3509a4990c461065818195fd93d021980de0efee07afb30d8b0",
       )
-      expect(body.claim.amount).toBe("287850000")
+      expect(body.claim.amount).toBe("312400000")
       expect(body.claim.commitment).toBe(body.commitment.commitment)
     })
   })
@@ -322,10 +322,10 @@ describe("paying", () => {
       const { body } = await quoteThenPay(base)
 
       expect(body.commitment.payee).toBe(
-        "0x1183267c783aa937152c5212c4df8d32e7361e816abbedf23e494cac42f8ec04",
+        "0x29269dc3b68bd3509a4990c461065818195fd93d021980de0efee07afb30d8b0",
       )
       expect(body.commitment.invoice).toBe(
-        "0x0b6c22c6618e907afd738bbe8dc9df0f5eccabb0c0b80fcd80ad79bf18962102",
+        "0x185527bc26e60c4554006f0697ccd662fae3a087f59bb4857d3cee874da8d63c",
       )
       expect(body.evidence).toBe("parsed")
     })
@@ -337,7 +337,7 @@ describe("paying", () => {
       const { body } = await quoteThenPay(base)
 
       const [deposit] = state.deposits
-      expect(deposit.amount).toBe("287850000")
+      expect(deposit.amount).toBe("312400000")
       expect(deposit.tokenAddress).toBe(USDC.address)
       expect(deposit.sender).toBe("0xpayer")
       expect(deposit.evidence).toBe("parsed")
@@ -348,15 +348,15 @@ describe("paying", () => {
   it("refuses a first-time payee that was not confirmed on its own", async () => {
     rows.set(
       MESSAGE,
-      figmaRow({
-        payee: { domain: "figma.com", timesPaid: 0, firstPaidAt: null, lastPaidAt: null },
+      nordwindRow({
+        payee: { domain: "nordwind.example", timesPaid: 0, firstPaidAt: null, lastPaidAt: null },
       }),
     )
     const { state, route, escrow } = lanes()
     await withServer(appWith({ route, escrow }), async (base) => {
       const refused = await quoteThenPay(base)
       expect(refused.status).toBe(409)
-      expect(refused.body.payeeDomain).toBe("figma.com")
+      expect(refused.body.payeeDomain).toBe("nordwind.example")
       expect(state.deposits).toHaveLength(0)
 
       const paid = await quoteThenPay(base, { acknowledgeFirstTimePayee: true })
@@ -392,7 +392,7 @@ describe("paying", () => {
 
 describe("what cannot be paid", () => {
   it("refuses a sender whose signature does not align with the From domain", async () => {
-    rows.set(MESSAGE, figmaRow({ verification: { ...ALIGNED_PASS, aligned: false } }))
+    rows.set(MESSAGE, nordwindRow({ verification: { ...ALIGNED_PASS, aligned: false } }))
     const { state, route, escrow } = lanes()
     await withServer(appWith({ route, escrow }), async (base) => {
       const { status, body } = await post(base)
@@ -405,16 +405,16 @@ describe("what cannot be paid", () => {
   it("refuses an unsigned, a failed and a payee-less invoice alike", async () => {
     const { route, escrow } = lanes()
     const unpayable: InvoiceRow[] = [
-      figmaRow({ verification: { status: "absent" } }),
-      figmaRow({
+      nordwindRow({ verification: { status: "absent" } }),
+      nordwindRow({
         verification: {
           status: "fail",
-          signingDomain: "figma.com",
+          signingDomain: "nordwind.example",
           reason: "body hash did not verify",
           repair: { attempted: true, applied: null },
         },
       }),
-      figmaRow({ payee: { domain: "", timesPaid: 2, firstPaidAt: null, lastPaidAt: null } }),
+      nordwindRow({ payee: { domain: "", timesPaid: 2, firstPaidAt: null, lastPaidAt: null } }),
     ]
     await withServer(appWith({ route, escrow }), async (base) => {
       for (const row of unpayable) {
@@ -425,7 +425,7 @@ describe("what cannot be paid", () => {
   })
 
   it("refuses a From address outside the verified payee domain", async () => {
-    rows.set(MESSAGE, figmaRow({ fromAddress: "billing@figma.com.evil.example" }))
+    rows.set(MESSAGE, nordwindRow({ fromAddress: "billing@nordwind.example.evil.example" }))
     const { route, escrow } = lanes()
     await withServer(appWith({ route, escrow }), async (base) => {
       expect((await post(base)).status).toBe(422)
@@ -433,7 +433,7 @@ describe("what cannot be paid", () => {
   })
 
   it("refuses an invoice with no total to pay", async () => {
-    rows.set(MESSAGE, figmaRow({ parsed: null }))
+    rows.set(MESSAGE, nordwindRow({ parsed: null }))
     const { route, escrow } = lanes()
     await withServer(appWith({ route, escrow }), async (base) => {
       expect((await post(base)).status).toBe(422)
@@ -445,14 +445,14 @@ describe("what cannot be paid", () => {
     await withServer(appWith({ route, escrow }), async (base) => {
       const { status, body } = await post(base, { value: "28.78" })
       expect(status).toBe(409)
-      expect(body.value).toBe("287.85")
+      expect(body.value).toBe("312.40")
     })
   })
 
   it("refuses a currency the deployment cannot settle exactly", async () => {
     rows.set(
       MESSAGE,
-      figmaRow({ parsed: { value: "287.85", currency: "GBP", margin: 3.1, candidates: 5 } }),
+      nordwindRow({ parsed: { value: "312.40", currency: "GBP", margin: 3.1, candidates: 5 } }),
     )
     const { route, escrow } = lanes()
     await withServer(appWith({ route, escrow }), async (base) => {
@@ -463,7 +463,7 @@ describe("what cannot be paid", () => {
   })
 
   it("refuses a row already settled", async () => {
-    rows.set(MESSAGE, figmaRow({ paymentState: "paid", paidTxReference: "tx-1" }))
+    rows.set(MESSAGE, nordwindRow({ paymentState: "paid", paidTxReference: "tx-1" }))
     const { route, escrow } = lanes()
     await withServer(appWith({ route, escrow }), async (base) => {
       const { status, body } = await post(base)
@@ -557,7 +557,7 @@ describe("the bank route", () => {
   it("refuses an invoice the provider cannot file rather than routing it to a wallet", async () => {
     const { route, escrow } = lanes()
     // An account with no name and no address behind it: nothing to open a Bridge account under.
-    rows.set(MESSAGE, figmaRow({ payout: { iban: parseIban("DE89370400440532013000")! } }))
+    rows.set(MESSAGE, nordwindRow({ payout: { iban: parseIban("DE89370400440532013000")! } }))
     await withServer(appWith({ route, escrow, payout }), async (base) => {
       const { status, body } = await post(base)
       expect(status).toBe(422)
@@ -567,7 +567,7 @@ describe("the bank route", () => {
 
   it("names the missing provider when an invoice with an account is quoted to a wallet", async () => {
     const { route, escrow } = lanes()
-    rows.set(MESSAGE, figmaRow({ payout: { iban: parseIban("DE89370400440532013000")! } }))
+    rows.set(MESSAGE, nordwindRow({ payout: { iban: parseIban("DE89370400440532013000")! } }))
     await withServer(appWith({ route, escrow }), async (base) => {
       const { status, body } = await post(base)
       expect(status).toBe(200)

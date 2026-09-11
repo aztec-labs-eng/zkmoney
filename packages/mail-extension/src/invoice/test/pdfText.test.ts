@@ -36,13 +36,13 @@ describe("reading the total off a PDF page", () => {
 
   // The pound sign is 0xa3 in WinAnsi, written as an octal escape by most producers.
   it("reads a sterling figure", async () => {
-    expect(await read(pdf("BT /F1 12 Tf (\\243760.80) Tj ET"))).toContain("£760.80")
+    expect(await read(pdf("BT /F1 12 Tf (\\243744.00) Tj ET"))).toContain("£744.00")
   })
 
   // A TJ array is how justified text arrives; a large negative kern is the word gap.
   it("reads a kerned array as spaced words", async () => {
-    const text = await read(pdf("BT /F1 12 Tf [(Total)-400(due)-400(\\243760.80)] TJ ET"))
-    expect(text.replace(/\s+/g, " ")).toContain("Total due £760.80")
+    const text = await read(pdf("BT /F1 12 Tf [(Total)-400(due)-400(\\243744.00)] TJ ET"))
+    expect(text.replace(/\s+/g, " ")).toContain("Total due £744.00")
   })
 
   it("reads a hex string", async () => {
@@ -151,16 +151,16 @@ const deflate = async (text: string): Promise<Uint8Array> => {
 describe("line structure from the text matrix", () => {
   it("keeps two runs at the same baseline on one line", async () => {
     const text = await read(
-      pdf("BT /F1 12 Tf 1 0 0 1 60 700 Tm (Total due) Tj 1 0 0 1 300 700 Tm (\\243760.80) Tj ET"),
+      pdf("BT /F1 12 Tf 1 0 0 1 60 700 Tm (Total due) Tj 1 0 0 1 300 700 Tm (\\243744.00) Tj ET"),
     )
-    expect(text.trim()).toBe("Total due £760.80")
+    expect(text.trim()).toBe("Total due £744.00")
   })
 
   it("opens a line at a new baseline", async () => {
     const text = await read(
-      pdf("BT /F1 12 Tf 1 0 0 1 60 700 Tm (Total due) Tj 1 0 0 1 60 680 Tm (\\243760.80) Tj ET"),
+      pdf("BT /F1 12 Tf 1 0 0 1 60 700 Tm (Total due) Tj 1 0 0 1 60 680 Tm (\\243744.00) Tj ET"),
     )
-    expect(text.trim()).toBe("Total due\n£760.80")
+    expect(text.trim()).toBe("Total due\n£744.00")
   })
 
   it("keeps a horizontal Td on one line and breaks on a vertical one", async () => {
@@ -173,9 +173,9 @@ describe("line structure from the text matrix", () => {
   /* A right-aligned decimal column is drawn as two runs, and a space through a figure loses it. */
   it("does not space a figure drawn as an integer run and a fraction run", async () => {
     const text = await read(
-      pdf("BT /F1 12 Tf 1 0 0 1 60 700 Tm (Total due \\243760) Tj 1 0 0 1 300 700 Tm (.80) Tj ET"),
+      pdf("BT /F1 12 Tf 1 0 0 1 60 700 Tm (Total due \\243744) Tj 1 0 0 1 300 700 Tm (.00) Tj ET"),
     )
-    expect(text.trim()).toBe("Total due £760.80")
+    expect(text.trim()).toBe("Total due £744.00")
   })
 
   // Two runs of bare digits are two numbers, and joining them invents a figure the page never had.
@@ -196,10 +196,10 @@ describe("line structure from the text matrix", () => {
     const text = await read(
       pdf(
         "BT /F1 12 Tf 1 0 0 1 60 700 Tm (Total due) Tj ET " +
-          "BT /F1 12 Tf 1 0 0 1 300 700 Tm (\\243760.80) Tj ET",
+          "BT /F1 12 Tf 1 0 0 1 300 700 Tm (\\243744.00) Tj ET",
       ),
     )
-    expect(text.trim()).toBe("Total due £760.80")
+    expect(text.trim()).toBe("Total due £744.00")
   })
 })
 
@@ -290,11 +290,11 @@ describe("content a tokeniser can trip over", () => {
     const text = await read(
       pdf(
         `BT /F1 12 Tf (Total due) Tj ET q BI /W 2 /H 2 /BPC 8 ID ${samples} EI Q ` +
-          "BT /F1 12 Tf 1 0 0 1 60 680 Tm (\\243760.80) Tj ET",
+          "BT /F1 12 Tf 1 0 0 1 60 680 Tm (\\243744.00) Tj ET",
       ),
     )
     expect(text).toContain("Total due")
-    expect(text).toContain("£760.80")
+    expect(text).toContain("£744.00")
   })
 
   /*
@@ -307,9 +307,9 @@ describe("content a tokeniser can trip over", () => {
     for (let i = 0; i < 12000; i += 1) {
       rows.push(`1 0 0 1 60 ${700 - i} Tm [(Item ${i})-400(1.00)] TJ`)
     }
-    rows.push("1 0 0 1 60 40 Tm (Total due \\243760.80) Tj")
+    rows.push("1 0 0 1 60 40 Tm (Total due \\243744.00) Tj")
     const text = await read(pdf(`BT /F1 12 Tf ${rows.join(" ")} ET`))
-    expect(text).toContain("Total due £760.80")
+    expect(text).toContain("Total due £744.00")
   })
 })
 

@@ -1,7 +1,7 @@
 /**
  * The inflate proof over a real invoice's content streams, proved in Node.
  *
- * Both of the Telcom invoice's pages, through the compiled `inflate` bin: each proof is verified,
+ * Both of the Harbour Freight invoice's pages, through the compiled `inflate` bin: each proof is verified,
  * its `InflateClaim` read back, and the two commitments it publishes held to the mirror's over the
  * same bytes, which is the check the escrow's seam will make against the base64 leaf and the page
  * leaves. Behind `PROVE=1`, because each is a real UltraHonk proof of 1.5M gates.
@@ -21,18 +21,20 @@ import { inflateInputs } from "../../src/prove/inflate/witness"
 import { LEAF_PROOF_SIZE } from "../../src/prove/tree/constants"
 import { toField } from "../../src/prove/tree/field"
 
-const TELCOM = fileURLToPath(
-  new URL("../corpus/invoices/c6e23ad5-Telcom_Invoice_SINTN0080527.pdf", import.meta.url),
+const HARBOUR_FREIGHT = fileURLToPath(
+  new URL("../corpus/invoices/supplier-invoice.pdf", import.meta.url),
 )
 
 const MINUTES = 60_000
 
-describe.skipIf(!process.env.PROVE || !existsSync(TELCOM))("the inflate proof", () => {
+describe.skipIf(!process.env.PROVE || !existsSync(HARBOUR_FREIGHT))("the inflate proof", () => {
   it(
-    "proves both of Telcom's content streams and publishes the mirror's commitments",
+    "proves both of Harbour Freight's content streams and publishes the mirror's commitments",
     async () => {
       const { createNodePort } = await import("../tree/nodePort")
-      const { streams, problems } = await contentStreams(new Uint8Array(readFileSync(TELCOM)))
+      const { streams, problems } = await contentStreams(
+        new Uint8Array(readFileSync(HARBOUR_FREIGHT)),
+      )
       expect(problems).toEqual([])
       expect(streams.map((s) => [s.page, s.part, s.span.len])).toEqual([
         [0, 0, 1380],

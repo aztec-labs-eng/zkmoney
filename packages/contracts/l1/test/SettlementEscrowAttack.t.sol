@@ -20,9 +20,9 @@ contract SettlementEscrowAttackTest is Test {
   address internal payer;
   address internal searcher;
 
-  uint256 internal constant EXACT_OUTPUT = 287_850_000;
-  uint256 internal constant QUOTED_INPUT = 287.85e18;
-  uint256 internal constant MAX_INPUT = 289.28925e18; // +50 bps, the router default
+  uint256 internal constant EXACT_OUTPUT = 312_400_000;
+  uint256 internal constant QUOTED_INPUT = 312.40e18;
+  uint256 internal constant MAX_INPUT = 313.962e18; // +50 bps, the router default
   uint64 internal constant DEADLINE = 1_800_000_000;
   bytes32 internal constant COMMITMENT = bytes32(uint256(0xc0ffee));
 
@@ -33,7 +33,7 @@ contract SettlementEscrowAttackTest is Test {
     dai = new MockERC20("Dai", "DAI", 18);
     usdc = new MockERC20("USD Coin", "USDC", 6);
     router = new MockUniversalRouter();
-    router.setInputPerOutputWad(1e30); // 1 USDC unit costs 1e12 DAI units -> 287.85 DAI
+    router.setInputPerOutputWad(1e30); // 1 USDC unit costs 1e12 DAI units -> 312.40 DAI
     factory = new SettlementEscrowFactory(IERC20(address(dai)), address(usdc), IUniversalRouter(address(router)));
     vm.warp(DEADLINE - 1 hours);
   }

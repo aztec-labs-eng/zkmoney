@@ -10,7 +10,7 @@ import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstan
 
 /// @notice Settles one invoice. Funded with the payer's input token at a counterfactual address, it buys exactly
 ///         `Terms.exactOutput` of `Terms.outputToken` for `Terms.payee` and returns every unspent input unit to
-///         `Terms.refundTo`. The swap is exact-OUTPUT: an invoice for 287.85 settled at 281.10 is an unpaid invoice
+///         `Terms.refundTo`. The swap is exact-OUTPUT: an invoice for 312.40 settled at 281.10 is an unpaid invoice
 ///         with a balance, so the invoiced total is fixed and the price moves on the input side, under `maxInput`.
 ///
 ///         Each escrow is an ERC-1167 clone of a single implementation with `Terms` embedded in the clone's bytecode

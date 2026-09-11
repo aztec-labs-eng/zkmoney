@@ -17,14 +17,14 @@ const store = new PgInvoiceStore(pool)
 const NEEDLE = "ZKMONEY-BODY-NEEDLE-42"
 const PROOF_NEEDLE = "0xdeadbeefcafe"
 
-const BODY = `<p>${NEEDLE}</p>\r\n<p>Total due: £760.80</p>\r\n<p>VAT £126.80</p>`
+const BODY = `<p>${NEEDLE}</p>\r\n<p>Total due: £744.00</p>\r\n<p>VAT £124.00</p>`
 
 function signedMessage(body: string): Uint8Array {
   const bh = createHash("sha256").update(canonicaliseBody(body, "simple")).digest("base64")
   const headers = [
-    "From: billing@elevate.uk",
-    "Subject: You have a new invoice",
-    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=elevate.uk; s=k1; h=from:subject; bh=${bh}; b=AAAA`,
+    "From: billing@harbourfreight.example",
+    "Subject: Your invoice is ready",
+    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=harbourfreight.example; s=k1; h=from:subject; bh=${bh}; b=AAAA`,
   ].join("\r\n")
   return Buffer.from(`${headers}\r\n\r\n${body}`, "latin1")
 }
@@ -38,7 +38,7 @@ const proofResponse = (): ProofResponse => ({
   publicInputs: {
     now: hex(1_760_000_000n),
     payeeDomainHash: "0x0a",
-    amount: hex(76_080n),
+    amount: hex(74_400n),
     currency: hex(0x474250n),
     reference: "0x0b",
     nullifier: "0x0c",
@@ -115,14 +115,14 @@ describe("the state machine", () => {
     expect(job?.finishedAt).not.toBeNull()
     expect(job?.error).toBeNull()
     // Minor units in the job, the decimal a person reads on the invoice. Same total, twice stated.
-    expect(job?.proven).toMatchObject({ amountMinor: "76080", currency: "GBP" })
+    expect(job?.proven).toMatchObject({ amountMinor: "74400", currency: "GBP" })
 
     const row = await store.invoice(TENANT, "msg-1")
-    expect(row?.proven).toMatchObject({ value: "760.80", currency: "GBP" })
+    expect(row?.proven).toMatchObject({ value: "744.00", currency: "GBP" })
     expect(row?.proven?.proofReference).toBe(job?.proven?.proofRef)
     expect(row?.proofJob).toMatchObject({ state: "proven" })
     // The classifier's reading is untouched by proving: two claims, two columns.
-    expect(row?.parsed?.value).toBe("760.80")
+    expect(row?.parsed?.value).toBe("744.00")
 
     expect(events.map((e) => e.event)).toEqual(["proof.queued", "proof.started", "proof.proven"])
     const proven = events.find((e) => e.event === "proof.proven")

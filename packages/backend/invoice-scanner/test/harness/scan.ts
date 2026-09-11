@@ -46,7 +46,7 @@ export const unaligned = (): DkimVerdict => ({
   repair: { attempted: true, applied: null },
 })
 
-export const extraction = (value: string | null = "760.80"): InvoiceExtraction => ({
+export const extraction = (value: string | null = "744.00"): InvoiceExtraction => ({
   payeeDomain: "supplier.example",
   amount: value === null ? null : { value, currency: "GBP", margin: 2.4, candidates: 6 },
   reference: "INV-1042",

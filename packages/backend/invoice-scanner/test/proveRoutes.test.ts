@@ -43,7 +43,7 @@ const proofResponse = (): ProofResponse => ({
   publicInputs: {
     now: hex(1_760_000_000n),
     payeeDomainHash: "0x0a",
-    amount: hex(76_080n),
+    amount: hex(74_400n),
     currency: hex(0x474250n),
     reference: "0x0b",
     nullifier: "0x0c",
@@ -162,7 +162,7 @@ describe("POST /invoices/:messageId/prove", () => {
       expect(done.status).toBe(200)
       expect((await done.json()).job).toMatchObject({
         state: "proven",
-        proven: { amountMinor: "76080", currency: "GBP" },
+        proven: { amountMinor: "74400", currency: "GBP" },
       })
     })
   })
@@ -262,10 +262,10 @@ describe("the digest", () => {
         headers: { [HEADER]: credential(TENANT, DIGEST_PREIMAGE(TENANT)) },
       }).then((r) => r.json())
       expect(after.invoices[0].proof).toMatchObject({ state: "proven", error: null })
-      expect(after.invoices[0].amount.proven).toMatchObject({ value: "760.80", currency: "GBP" })
+      expect(after.invoices[0].amount.proven).toMatchObject({ value: "744.00", currency: "GBP" })
       // Proven is not paid, and the digest keeps the two apart.
       expect(after.invoices[0].payment.state).toBe("unpaid")
-      expect(after.totals.proven).toEqual([{ currency: "GBP", total: "760.80", count: 1 }])
+      expect(after.totals.proven).toEqual([{ currency: "GBP", total: "744.00", count: 1 }])
     })
   })
 })

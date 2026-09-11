@@ -1,6 +1,6 @@
 /**
- * Escrow creation, against the invoice this lane exists to pay: figma.com, DKIM pass with `d=`
- * aligned to the From domain, USD 287.85 PARSED and not proven, settled in a 6-decimal stablecoin.
+ * Escrow creation, against the invoice this lane exists to pay: nordwind.example, DKIM pass with `d=`
+ * aligned to the From domain, USD 312.40 PARSED and not proven, settled in a 6-decimal stablecoin.
  *
  * The pinned values are the shipped ones. `payeeLock` is the sdk's own
  * `poseidon2HashPackedString(email, 64)`, and the commitment is the vector the commitment suite
@@ -35,7 +35,7 @@ import {
 
 const ALIGNED_PASS: DkimVerdict = {
   status: "pass",
-  signingDomain: "figma.com",
+  signingDomain: "nordwind.example",
   selector: "s1",
   aligned: true,
   repair: { attempted: true, applied: null },
@@ -50,29 +50,29 @@ const CLAIM_ORIGIN = "https://invoices.zk.money"
 const PAYLINK_URL = "https://paylink.zk.money/claim#fragment"
 const WALLET_ORIGIN = "https://paylink.zk.money"
 
-/** The commitment vector for this invoice, USD 287.85 parsed, at the salt above. */
-const COMMITMENT = "0x2c98e7d35067c0f6f0c0d6db1a6457ce1488999bcac094897454c0ccf0a779cf"
-/** poseidon2 over "billing@figma.com" packed at 64 bytes — the sdk's hash of the same address. */
-/** The commitment's own payee field: `H("eip/payee", "figma.com")`. What a claim proof reproduces. */
-const PAYEE_LOCK = "0x1183267c783aa937152c5212c4df8d32e7361e816abbedf23e494cac42f8ec04"
+/** The commitment vector for this invoice, USD 312.40 parsed, at the salt above. */
+const COMMITMENT = "0x0e535c604979308b98ec13b029dc5354fc8e2acfeefc9069da1dbaa3d47d9fbe"
+/** poseidon2 over "billing@nordwind.example" packed at 64 bytes — the sdk's hash of the same address. */
+/** The commitment's own payee field: `H("eip/payee", "nordwind.example")`. What a claim proof reproduces. */
+const PAYEE_LOCK = "0x29269dc3b68bd3509a4990c461065818195fd93d021980de0efee07afb30d8b0"
 
 const BINDING: EscrowBinding = {
   proofRegistry: "0xregistry",
   oidcKeyRegistry: "0xoidc",
 }
 
-function figma(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
+function nordwind(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
   return {
-    gmailMessageId: "msg-figma-2025-08-08",
-    gmailThreadId: "thread-figma",
-    receivedAt: new Date("2025-08-08T10:04:00.000Z"),
-    subject: "Receipt for subscription payment Aug 08, 2025",
-    fromAddress: "Figma <billing@figma.com>",
+    gmailMessageId: "msg-nordwind-0142",
+    gmailThreadId: "thread-nordwind",
+    receivedAt: new Date("2026-02-14T10:04:00.000Z"),
+    subject: "Invoice NW-2026-0142",
+    fromAddress: "Nordwind <billing@nordwind.example>",
     dkim: ALIGNED_PASS,
     extraction: {
-      payeeDomain: "figma.com",
-      amount: { value: "287.85", currency: "USD", margin: 3.1, candidates: 5 },
-      reference: "2025-08-08",
+      payeeDomain: "nordwind.example",
+      amount: { value: "312.40", currency: "USD", margin: 3.1, candidates: 5 },
+      reference: "NW-2026-0142",
       dueDate: null,
       payout: null,
     },
@@ -81,14 +81,14 @@ function figma(over: Partial<ScannedInvoice> = {}): ScannedInvoice {
 }
 
 function intent(over: Partial<ScannedInvoice> = {}): PaymentIntent {
-  const invoice = requireAlignedInvoice(figma(over))
+  const invoice = requireAlignedInvoice(nordwind(over))
   return createPaymentIntent({
-    id: "intent-figma",
+    id: "intent-nordwind",
     invoice: { tenantId: "acme", gmailMessageId: invoice.gmailMessageId },
     commitment: buildCommitment(invoice, parsedAmount(invoice.extraction.amount!), SALT),
     fundingToken: ETH,
     settlementToken: USDC,
-    amount: "287.85",
+    amount: "312.40",
     currency: "USD",
     bufferBps: 50,
   })
@@ -97,7 +97,7 @@ function intent(over: Partial<ScannedInvoice> = {}): PaymentIntent {
 function request(over: Partial<EscrowRequest> = {}): EscrowRequest {
   return {
     intent: intent(),
-    invoice: requireAlignedInvoice(figma()),
+    invoice: requireAlignedInvoice(nordwind()),
     binding: BINDING,
     payer: PAYER,
     claimOrigin: CLAIM_ORIGIN,
@@ -140,7 +140,7 @@ describe("escrow deposit", () => {
 
     expect(deposit.contract).toBe("paylinkEmail")
     expect(escrowDepositArgs(deposit)).toEqual([
-      "287850000",
+      "312400000",
       "0xregistry",
       "0xoidc",
       PAYEE_LOCK,
@@ -156,7 +156,7 @@ describe("escrow deposit", () => {
     const chain = fakeChain()
     const { deposit } = await createEscrow(request({ chain }))
 
-    expect(deposit.amount).toBe("287850000")
+    expect(deposit.amount).toBe("312400000")
     expect(deposit.tokenAddress).toBe(USDC.address)
     expect(deposit.tokenAddress).not.toBe(ETH.address)
   })
@@ -177,18 +177,18 @@ describe("escrow deposit", () => {
   })
 
   it("escrows a proven figure under a different commitment than the same digits parsed", async () => {
-    const invoice = requireAlignedInvoice(figma())
+    const invoice = requireAlignedInvoice(nordwind())
     const proven = createPaymentIntent({
-      id: "intent-figma-proven",
+      id: "intent-nordwind-proven",
       invoice: { tenantId: "acme", gmailMessageId: invoice.gmailMessageId },
       commitment: buildCommitment(
         invoice,
-        provenAmount({ value: "287.85", currency: "USD", proofReference: "proof-1" }),
+        provenAmount({ value: "312.40", currency: "USD", proofReference: "proof-1" }),
         SALT,
       ),
       fundingToken: ETH,
       settlementToken: USDC,
-      amount: "287.85",
+      amount: "312.40",
       currency: "USD",
       bufferBps: 50,
     })
@@ -198,7 +198,7 @@ describe("escrow deposit", () => {
 
     expect(deposit.evidence).toBe("proven")
     expect(deposit.commitment).not.toBe(COMMITMENT)
-    expect(deposit.amount).toBe("287850000")
+    expect(deposit.amount).toBe("312400000")
   })
 })
 
@@ -210,18 +210,18 @@ describe("escrow submission", () => {
     expect(chain.calls).toEqual([escrow.deposit])
     expect(escrow.txHash).toBe("0xdeadbeef")
     expect(escrow.link).toMatchObject({
-      intentId: "intent-figma",
+      intentId: "intent-nordwind",
       escrowAddress: "0xescrow",
       partialAddress: "0xpartial",
-      replyTo: "billing@figma.com",
+      replyTo: "billing@nordwind.example",
       payeeLock: PAYEE_LOCK,
       commitment: COMMITMENT,
-      amount: "287850000",
+      amount: "312400000",
       claimableFrom: 0,
       claimableUntil: 1_760_000_000,
       walletUrl: PAYLINK_URL,
     })
-    expect(escrow.link.url).toBe(`${CLAIM_ORIGIN}/claim/intent-figma#${escrow.link.claimToken}`)
+    expect(escrow.link.url).toBe(`${CLAIM_ORIGIN}/claim/intent-nordwind#${escrow.link.claimToken}`)
   })
 
   it("advances the intent to escrowed only after the deposit is in", async () => {
@@ -272,7 +272,7 @@ describe("no chain", () => {
     expect(error).toBeInstanceOf(EscrowChainUnavailableError)
     const { deposit } = error as EscrowChainUnavailableError
     expect(escrowDepositArgs(deposit!)).toEqual([
-      "287850000",
+      "312400000",
       "0xregistry",
       "0xoidc",
       PAYEE_LOCK,
@@ -311,13 +311,13 @@ describe("escrow refusals", () => {
 
   it("refuses a commitment that reopens to a different invoice", async () => {
     const other = requireAlignedInvoice(
-      figma({ extraction: { ...figma().extraction, reference: "2025-09-09" } }),
+      nordwind({ extraction: { ...nordwind().extraction, reference: "2025-09-09" } }),
     )
     const mismatched: PaymentIntent = {
       ...intent(),
       commitment: buildCommitment(
         other,
-        parsedAmount({ value: "287.85", currency: "USD", margin: 3.1, candidates: 5 }),
+        parsedAmount({ value: "312.40", currency: "USD", margin: 3.1, candidates: 5 }),
         SALT,
       ),
     }
@@ -326,7 +326,7 @@ describe("escrow refusals", () => {
   })
 
   it("refuses a commitment that names no figure", async () => {
-    const invoice = requireAlignedInvoice(figma())
+    const invoice = requireAlignedInvoice(nordwind())
     const nameless: PaymentIntent = {
       ...intent(),
       commitment: buildCommitment(invoice, noAmount(), SALT),
@@ -336,7 +336,7 @@ describe("escrow refusals", () => {
   })
 
   it("refuses an intent whose total disagrees with what it committed to", async () => {
-    const invoice = requireAlignedInvoice(figma())
+    const invoice = requireAlignedInvoice(nordwind())
     const drifted: PaymentIntent = {
       ...intent(),
       commitment: buildCommitment(
@@ -351,7 +351,11 @@ describe("escrow refusals", () => {
 
   it("refuses a From address outside the verified payee domain", async () => {
     await refuses(
-      { invoice: requireAlignedInvoice(figma({ fromAddress: "billing@figma.com.evil.test" })) },
+      {
+        invoice: requireAlignedInvoice(
+          nordwind({ fromAddress: "billing@nordwind.example.evil.test" }),
+        ),
+      },
       /outside the payee domain/,
     )
   })
@@ -377,7 +381,7 @@ describe("escrow against a settlement quote", () => {
     const chain = fakeChain()
     const { deposit } = await createEscrow(request({ chain, quote: quoteFor() }))
 
-    expect(deposit.amount).toBe("287850000")
+    expect(deposit.amount).toBe("312400000")
   })
 
   it("refuses a quote for a different intent", async () => {

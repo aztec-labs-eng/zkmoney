@@ -2,7 +2,7 @@
  * Settlement is an exact-OUTPUT swap.
  *
  * An exact-input swap fixes what the payee receives the currency of, not the amount of, and an
- * invoice for 287.85 settled at 281.10 is an unpaid invoice with a balance. So the output is the
+ * invoice for 312.40 settled at 281.10 is an unpaid invoice with a balance. So the output is the
  * invoiced total to the base unit, the input is capped, and whatever the route does not spend goes
  * back to the payer — never to the route, never to the payee.
  */

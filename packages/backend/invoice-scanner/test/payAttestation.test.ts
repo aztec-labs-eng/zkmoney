@@ -24,11 +24,11 @@ import { withServer } from "./harness/withServer.js"
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
 const PEM = publicKey.export({ type: "spki", format: "pem" }).toString()
 
-const IBAN = "IE04MODR99035512826162"
-const INTENT = "intent-figma"
+const IBAN = "DE89370400440532013000"
+const INTENT = "intent-nordwind"
 const TRANSFER = "tr_1"
 const ADDRESS = "0xBRIDGEdeposit"
-const AMOUNT = "287.85"
+const AMOUNT = "312.40"
 const NOW = 1_800_000_000
 
 function event(over: Record<string, unknown> = {}, transfer: Record<string, unknown> = {}) {

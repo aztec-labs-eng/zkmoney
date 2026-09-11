@@ -77,7 +77,7 @@ interface Fixture {
 
 /** A message this repo signed itself, so the preimage under test is one a real RSA check passed. */
 async function signedMessage(fixture: Fixture = {}): Promise<{ raw: Uint8Array; bodyHash: string }> {
-  const from = `From: ${fixture.from ?? "Telcom Billing <billing@telcom.example>"}`
+  const from = `From: ${fixture.from ?? "Harbour Freight Billing <billing@harbourfreight.example>"}`
   const headers = [
     from,
     "To: accounts@buyer.example",
@@ -91,7 +91,7 @@ async function signedMessage(fixture: Fixture = {}): Promise<{ raw: Uint8Array; 
   )
 
   const unsigned =
-    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=${fixture.domain ?? "telcom.example"};` +
+    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=${fixture.domain ?? "harbourfreight.example"};` +
     ` s=s2026; t=1775553262; h=${names.join(":")}; ${fixture.extraTags ?? ""}bh=${bodyHash}; b=`
 
   let block = ""
@@ -155,14 +155,14 @@ describe("the flat DKIM witness", () => {
     const pointers = dkimPointers(header)
 
     expect(header.slice(pointers.sdid.index, pointers.sdid.index + pointers.sdid.length)).toBe(
-      "telcom.example",
+      "harbourfreight.example",
     )
     expect(
       header.slice(
         pointers.fromDomain.index,
         pointers.fromDomain.index + pointers.fromDomain.length,
       ),
-    ).toBe("telcom.example")
+    ).toBe("harbourfreight.example")
     expect(header.slice(pointers.bodyHashIndex, pointers.bodyHashIndex + 44)).toBe(bodyHash)
 
     const fields = await dkimWitnessFields(verification.preimage!)

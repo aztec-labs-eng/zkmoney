@@ -187,7 +187,7 @@ export function parseIban(raw: string): Iban | null {
 
 /**
  * The IBAN at the start of a run that may carry trailing text, which is what a line like
- * `IBAN: IE04 MODR … BIC: MODRIE22` gives up. The country's own length says where it ends, so the
+ * `IBAN: DE89 3704 … BIC: NORDDEHH` gives up. The country's own length says where it ends, so the
  * words after it are never read as part of it.
  */
 function ibanPrefix(raw: string): Iban | null {
