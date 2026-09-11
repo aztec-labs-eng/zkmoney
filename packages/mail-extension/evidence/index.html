@@ -11,9 +11,21 @@
       Select a born-digital English invoice PDF. Processing stays in this browser. This preview
       cannot authorize a payment.
     </p>
+    <label
+      >Optional local classifier <input id="model" type="file" accept="application/json,.json"
+    /></label>
+    <button id="baseline" type="button">Use baseline classifier</button>
+    <p id="model-status">Using the hand-seeded baseline classifier.</p>
     <input id="invoice" type="file" accept="application/pdf" aria-label="Invoice PDF" />
     <p id="status" role="status">Choose a PDF to inspect its evidence.</p>
-    <pre id="evidence"></pre>
+    <details>
+      <summary>Label candidates for local evaluation</summary>
+      <div id="annotations">Choose a PDF first.</div>
+    </details>
+    <details>
+      <summary>Show classification and proof diagnostics</summary>
+      <pre id="evidence"></pre>
+    </details>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

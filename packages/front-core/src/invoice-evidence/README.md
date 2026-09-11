@@ -37,6 +37,39 @@ const classified = await classifyInvoiceEvidence(evidence) // or inject InvoiceE
 
 The shared `extractAndPreflightEvidence`/`preflightEvidence` functions take an `InvoiceProofReader` seam. The extension's `src/invoice/evidenceAdapter.ts` supplies its existing `planPages` reader and circuit constants. Persisted evidence is re-extracted from the PDF and compared in full; a matching caller-supplied hash alone is insufficient. `classifyCandidates`, exported through the compiled `@obsidion/mail-core/invoice-scoring` subpath, shares the existing ranking arithmetic between ordinary text and unchanged PDF proof records.
 
+## Trainable local classifier
+
+`trainLinearInvoiceModel` fits per-type softmax heads from explicitly labelled candidate/context pairs. `createLinearInvoiceClassifier` validates and copies a versioned JSON artifact, then runs it through the same full-batch interface. Features hash bounded nearby word/bigram cues and layout into a fixed numeric vector; candidate values and numeric identifiers are masked. Artifacts contain weights rather than invoice text or a vocabulary, but hashing is not a training-data privacy guarantee. Keep datasets and trained artifacts local and Git-ignored. Untrained candidate types retain the hand-seeded baseline. The initial trained experiment covers monetary labels only; the default classifier remains unchanged.
+
+```ts
+import { createLinearInvoiceClassifier, classifyInvoiceEvidence } from "@obsidion/front-core/invoice-evidence"
+
+const model = createLinearInvoiceClassifier(JSON.parse(localModelFileText))
+const classified = await classifyInvoiceEvidence(evidence, model)
+// At the extension composition root, pass the same model to extractAndPreflightInvoice(pdf, { model, pdf: { worker } }).
+```
+
+Inference currently uses local JavaScript floating-point arithmetic. It needs no model server, WebGPU, WASM or additional runtime dependency. The artifact pins feature/schema versions, complete label sets and bounded parameter dimensions. The softmax probability/margin thresholds are explicit abstention policies, not calibrated guarantees. Quantized inference and matching circuit arithmetic would be separate work.
+
+The browser inspector accepts an optional local JSON model and re-runs the selected invoice through preflight. Invalid artifacts clear the old result and require a valid model or an explicit return to the baseline. Its annotation panel starts labels empty, shows source contexts without prefilled predictions, and exports a complete candidate/context batch plus only the labels the reviewer saved. Exports contain invoice text; save them under an ignored local directory. Keep related supplier/template variants in the same group and assign splits before fitting. Previously examined corpus documents belong in development. The schema records declared review provenance; it does not independently verify that a review occurred or that grouping is correct.
+
+From `packages/mail-extension`, after the evidence build:
+
+```sh
+# Reproducible fictitious training example; choose a fresh ignored output path for each run.
+pnpm train:invoice-model --synthetic --epochs 800 --learning-rate 2 --l2 0.0001 --out .cache-evidence/models/example.json
+# A version-1 dataset, or a directory of local annotation exports. Requires labelled train/validation/test groups.
+pnpm train:invoice-model --dataset .cache-evidence/annotations --out .cache-evidence/models/reviewed.json
+# Paired development comparison; prints aggregates only.
+pnpm compare:invoice-model --corpus /absolute/path/to/corpus --model .cache-evidence/models/example.json
+```
+
+The dataset validator rejects duplicate documents, groups crossing splits, mismatched contexts and weak labels used as validation/test gold. Unlabelled candidates are never inferred to be negatives, and every classifier inference still receives the complete batch. The trainer fits only train annotations, chooses thresholds on validation and evaluates test labels only after the validation gate improves correct coverage over the baseline. Synthetic template splits are development regressions, not independent real-invoice benchmarks. The existing 53 corpus amount labels have already informed development and cannot be relabelled as an untouched test set.
+
+The paired corpus runner reuses one baseline evidence batch for model classification, re-extracts it through the normal provenance checks, and requires unchanged candidates, contexts, circuit records and raw scorer outputs. It retains every attempted document in its denominators, including errors, and quarantines invariant failures. Its semantic known-value diagnostics cannot substitute for independently reviewed occurrence labels. See the [model evaluation report](../../../../docs/paylink/local-invoice-model-evaluation.md).
+
+The learned model is not executed or verified by Noir. It can corroborate or veto the existing scorer's selection in local preflight; it cannot change the winner or supply `labelBiased`, emphasis, values or circuit weights. The inspector, evaluation scripts and integration tests call this adapter; the production `proveInvoice()` function does not automatically invoke it. The `page_figures` circuit proves the deterministic record sequence and the existing escrow's `score::pick` remains the selector. To make learned semantics influence that selection, feature extraction and inference would need to be proved under approved pinned model parameters and integrated through a versioned circuit interface. The current optional classifier does not establish that stronger boundary, and every result still has `settlementAuthorized: false`.
+
 ## Determinism and provenance
 
 Tokens carry a SHA-256 document identity, catalog page reference, PDF.js text-item index, exact UTF-16 character span, and source transform. Coordinates use a top-left origin normalized by page dimensions. Word widths are approximated from text-item widths; font size is retained and boldness stays unknown unless PDF.js exposes it. IDs and geometric line order have stable tie-breaks. Candidate spans refer to those deterministic lines and source tokens. Same-line text and fixed nearby windows, typography, geometry and page number reach the model; context strings quote document text so it cannot forge context keys.

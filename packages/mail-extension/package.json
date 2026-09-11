@@ -18,7 +18,9 @@
     "build:invoice-evidence": "pnpm --filter @obsidion/front-core build:invoice-evidence && tsc -p tsconfig.evidence.json && vite build --config vite.evidence.config.ts",
     "dev:invoice-evidence": "vite --config vite.evidence.config.ts",
     "test:invoice-browser": "playwright test --config playwright.evidence.config.ts",
-    "evaluate:invoice-corpus": "node scripts/evaluate-invoice-corpus.mjs"
+    "evaluate:invoice-corpus": "node scripts/evaluate-invoice-corpus.mjs",
+    "train:invoice-model": "node scripts/train-invoice-model.mjs",
+    "compare:invoice-model": "node scripts/compare-invoice-model.mjs"
   },
   "dependencies": {
     "@obsidion/mail-core": "workspace:*",

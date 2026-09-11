@@ -55,6 +55,8 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Email-paylink zkJWT proof caching, address binding, registry revalidation, freshness, reuse, and invalidation. |
 | `current` | [`paylink/pdf-invoice-proof.md`](paylink/pdf-invoice-proof.md) | Plan for proving a PDF invoice's total and account and paying it through Bridge in one transaction: decisions, the leaf budget, the measured costs, the pieces in order. |
 | `current` | [`paylink/local-invoice-evaluation.md`](paylink/local-invoice-evaluation.md) | Synthetic evaluation of local PDF evidence, semantic labels and existing scorer preflight precision; pipeline instructions live in the [extractor README](../packages/front-core/src/invoice-evidence/README.md). |
+| `current` | [`paylink/local-invoice-corpus-evaluation.md`](paylink/local-invoice-corpus-evaluation.md) | Aggregate local corpus results, cached label limitations, candidate presence, scorer accuracy and refusal coverage. |
+| `current` | [`paylink/local-invoice-model-evaluation.md`](paylink/local-invoice-model-evaluation.md) | Optional trained classifier, synthetic semantic comparison, real-corpus regression, unchanged circuit boundary and remaining integration work. |
 | `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests, and ConnectBack delivery and verification. |
 
 ## Protocol migration

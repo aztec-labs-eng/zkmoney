@@ -197,7 +197,7 @@ export function summarize(rows) {
   }
 }
 
-async function pdfFiles(root) {
+export async function pdfFiles(root) {
   const out = []
   for (const entry of await readdir(root, { withFileTypes: true })) {
     const path = join(root, entry.name)
@@ -218,7 +218,7 @@ async function readJson(path) {
   }
 }
 
-async function loadLabels(root) {
+export async function loadLabels(root) {
   const truth = await readJson(join(root, "truth.json"))
   if (truth && (truth.version !== 1 || !truth.records || typeof truth.records !== "object"))
     throw new Error("Unsupported corpus label format")
@@ -241,7 +241,7 @@ async function loadLabels(root) {
   return records
 }
 
-function errorCode(error) {
+export function errorCode(error) {
   const message = String(error?.message ?? error)
   return /byte limit/i.test(message)
     ? "PDF_BYTE_LIMIT"
