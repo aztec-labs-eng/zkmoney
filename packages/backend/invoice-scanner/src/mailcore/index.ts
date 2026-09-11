@@ -157,6 +157,8 @@ function mergePayout(text: PayoutHints | null, page: PayoutHints | null): Payout
     ...(ukAccount ? { ukAccount } : {}),
     ...(page.accountName ? { accountName: page.accountName } : {}),
     ...(page.accountOwnerType ? { accountOwnerType: page.accountOwnerType } : {}),
+    ...(text.bankName ?? page.bankName ? { bankName: text.bankName ?? page.bankName } : {}),
+    ...(text.bic ?? page.bic ? { bic: text.bic ?? page.bic } : {}),
     ...(Object.keys(address).length ? { address } : {}),
   }
 }
@@ -168,6 +170,8 @@ function payoutFromHint(hint: ExtractionHint): PayoutHints | null {
   if (hint.ukAccount) out.ukAccount = hint.ukAccount
   if (hint.accountName) out.accountName = hint.accountName
   if (hint.accountOwnerType) out.accountOwnerType = hint.accountOwnerType
+  if (hint.bankName) out.bankName = hint.bankName
+  if (hint.bic) out.bic = hint.bic
   if (hint.address) out.address = hint.address
   return out.iban || out.ukAccount ? out : null
 }

@@ -98,6 +98,11 @@ const IngestSchema = z.object({
         .optional(),
       accountName: z.string().min(1).max(140).optional(),
       accountOwnerType: z.enum(["business", "individual"]).optional(),
+      bankName: z.string().min(1).max(60).optional(),
+      bic: z
+        .string()
+        .regex(/^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/)
+        .optional(),
       address: z
         .object({
           streetLine1: z.string().min(1).max(35),

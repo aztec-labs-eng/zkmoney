@@ -75,6 +75,9 @@ export interface MessageVerdict {
   ukAccount: { accountNumber: string; sortCode: string } | null
   /** The account holder. A provider verifies the real owner against this, so a wrong one refuses. */
   accountName: string | null
+  /** The bank the block names, and the account's BIC, where printed. */
+  bankName: string | null
+  bic: string | null
   payoutSource: "text" | "pdf" | null
   /** Who the document names as the payee. Not the signer: that is `payeeDomain`, and it binds. */
   payee: {

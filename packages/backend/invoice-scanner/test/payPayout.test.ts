@@ -350,6 +350,18 @@ describe("Bridge refusing the account's standing", () => {
   })
   const path = "/customers/cust_us/external_accounts"
 
+  it("files the bank's name and the BIC the invoice printed", async () => {
+    const bridge = fakeBridge()
+    await preparePayout(
+      request({
+        bridge: bridge.api,
+        details: { ...details(), bankName: "Nordbank", bic: "NORDDEHH" },
+      }),
+    )
+    expect(bridge.calls.accounts[0]!.body.bank_name).toBe("Nordbank")
+    expect(bridge.calls.accounts[0]!.body.iban?.bic).toBe("NORDDEHH")
+  })
+
   it("files a sole trader by first and last name", async () => {
     const bridge = fakeBridge()
     await preparePayout(

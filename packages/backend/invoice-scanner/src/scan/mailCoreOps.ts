@@ -26,6 +26,8 @@ export interface ExtractionHint {
   ukAccount?: UkAccount
   accountName?: string
   accountOwnerType?: "business" | "individual"
+  bankName?: string
+  bic?: string
   /** The letterhead's address, which the provider files the account under. */
   address?: Partial<PayoutAddress>
 }

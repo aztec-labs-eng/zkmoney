@@ -93,6 +93,14 @@ async function main(): Promise<void> {
     // What a provider files the account under, when the document names it apart from the payee.
     const holder = verdict.accountName ?? verdict.payee?.name ?? null
     if (holder && holder !== payee) add(rows, "Account name", holder, "read")
+    if (verdict.bankName) {
+      add(
+        rows,
+        "Bank",
+        verdict.bic ? `${verdict.bankName}, ${verdict.bic}` : verdict.bankName,
+        "read",
+      )
+    }
     const address = verdict.payee?.address
     if (address) {
       add(
@@ -501,6 +509,8 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
         ...(verdict.payee?.address ? { address: verdict.payee.address } : {}),
         // The holder's kind is known only where the payee's own name is the holder.
         ...(!verdict.accountName && verdict.payee ? { accountOwnerType: verdict.payee.kind } : {}),
+        ...(verdict.bankName ? { bankName: verdict.bankName } : {}),
+        ...(verdict.bic ? { bic: verdict.bic } : {}),
       },
     })
 

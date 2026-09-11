@@ -108,6 +108,8 @@ export interface PayoutDetails {
   accountName: string
   /** A company, or a person a provider files by first and last name. Business unless a reader said. */
   accountOwnerType: "business" | "individual"
+  bankName?: string
+  bic?: string
   address: PayoutAddress
 }
 
@@ -121,6 +123,10 @@ export interface PayoutHints {
   ukAccount?: UkAccount
   accountName?: string
   accountOwnerType?: "business" | "individual"
+  /** The bank the account is held at, as the block names it. */
+  bankName?: string
+  /** The account's BIC, where the block prints one. */
+  bic?: string
   address?: Partial<PayoutAddress>
 }
 
@@ -164,6 +170,8 @@ export function completePayout(
     ...destination,
     accountName,
     accountOwnerType: hints.accountOwnerType ?? "business",
+    ...(hints.bankName ? { bankName: hints.bankName } : {}),
+    ...(hints.bic ? { bic: hints.bic } : {}),
     address: {
       streetLine1: address.streetLine1,
       ...(address.streetLine2 ? { streetLine2: address.streetLine2 } : {}),
@@ -325,6 +333,26 @@ function parseCountry(raw: string): string | null {
 export function payoutInBody(body: string): PayoutHints | null {
   const iban = only(body, [ACCOUNT_LABEL, IBAN_BARE], ibanPrefix)
   const ukAccount = ukAccountIn(body)
+  // `Bank: Harbour Bank plc`, `Bankverbindung: Nordbank`. A label that goes on to name a field
+  // ("Bank account number") names no bank.
+  const bankName = only(
+    body,
+    labelled(
+      "bank(?:[ \t]+name)?|bankverbindung|kreditinstitut|bank[ \t]+details?",
+      TEXT,
+      60,
+      GAP + "(?!(?:account|iban|sort|code|details?|transfer|bic|swift|name)\\b)",
+    ),
+    text(2),
+  )
+  const bic = only(
+    body,
+    atLabel(
+      "bic|swift(?:[ \t]*code)?|bic\\/swift|swift\\/bic",
+      "[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?(?![A-Z0-9])",
+    ),
+    (raw) => raw.trim().toUpperCase(),
+  )
   // The name is verified against the bank, so a misread refuses the payout rather than misdirecting
   // it. That is what lets it take a table cell where the routing fields would want punctuation.
   const accountName = only(
@@ -362,6 +390,8 @@ export function payoutInBody(body: string): PayoutHints | null {
     ...(iban ? { iban } : {}),
     ...(ukAccount ? { ukAccount } : {}),
     ...(accountName ? { accountName } : {}),
+    ...(bankName ? { bankName } : {}),
+    ...(bic ? { bic } : {}),
     ...(Object.keys(address).length ? { address } : {}),
   }
 }

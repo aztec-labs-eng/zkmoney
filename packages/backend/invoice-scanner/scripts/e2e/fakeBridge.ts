@@ -118,6 +118,32 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
     })
   })
 
+  // The service reads a filed account back once, and lists them when Bridge says it holds one.
+  app.get("/customers/:customerId/external_accounts/:id", (req, res) => {
+    const held = accounts.get(String(req.params.id))
+    if (!held) {
+      res.status(404).json({ code: "not_found" })
+      return
+    }
+    res.json({
+      id: req.params.id,
+      currency: "eur",
+      iban: { last_4: held.iban.slice(-4) },
+      account_verification: { match_level: "match", validated_account_owner_name: held.ownerName },
+    })
+  })
+
+  app.get("/customers/:customerId/external_accounts", (_req, res) => {
+    res.json({
+      data: [...accounts].map(([id, held]) => ({
+        id,
+        currency: "eur",
+        iban: { last_4: held.iban.slice(-4) },
+        account_verification: { match_level: "match" },
+      })),
+    })
+  })
+
   app.post("/transfers", (req, res) => {
     if (!req.header("Idempotency-Key")) {
       res.status(400).json({ error: "no idempotency key" })
