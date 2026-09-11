@@ -138,6 +138,23 @@ describe("POST /events", () => {
         },
       })
 
+      // Claim outcomes retain their flow for the Proving health breakdown.
+      capture.mockClear()
+      for (const event of ["proving_cancelled", "proving_abandoned"]) {
+        const res = await post2({
+          event,
+          session_id: sid,
+          platform: "web",
+          props: { flow: "paylink-claim-l1", stage: "building" },
+        })
+        expect(res.status).toBe(204)
+        expect(capture).toHaveBeenLastCalledWith({
+          event,
+          distinctId: sid,
+          properties: { flow: "paylink-claim-l1", stage: "building", platform: "web" },
+        })
+      }
+
       // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
       // A 0x address is not a UUID; "paylink-web/1"-style versions and free-text platforms drop.
       capture.mockClear()

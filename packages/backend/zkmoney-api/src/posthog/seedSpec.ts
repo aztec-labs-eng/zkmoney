@@ -825,7 +825,7 @@ order by week desc`),
       {
         name: "Proving health",
         description:
-          "Filter stage=proving for true mid-prove exits vs building/submitting/sign-in; success baseline from tx_timing status.",
+          "Cancellation or page exit before background handoff; stage is coarse and can include signing. Success baseline from tx_timing status.",
         query: trends([ev("proving_cancelled"), ev("proving_abandoned"), ev("retry_clicked")], {
           breakdown: ["flow", "stage"],
         }),

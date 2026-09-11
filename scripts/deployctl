@@ -107,8 +107,8 @@ case "${layer} ${action}" in
     else
       allowed_args="--target, --root and --pr"
       case "${root}" in deployment | launch-campaign) ;; *) die "unknown root '${root}'" ;; esac
-      # Without --pr a plan falls through to tf-apply.sh's PLAN_ONLY path, which is iac/deployment
-      # only. Refuse rather than silently plan the wrong root.
+      # Without --pr a plan falls through to tf-apply.sh's PLAN_ONLY path, which would run the
+      # campaign root's plan without the built ZIPs this CLI never produces. Refuse instead.
       [ "${root}" = deployment ] || [ -n "${pr}" ] ||
         die "'infra plan --root ${root}' needs --pr; only iac/deployment plans without one"
       [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
@@ -124,9 +124,9 @@ case "${layer} ${action}" in
       exec .github/scripts/tf-plan.sh "${root}" "${target}" "${pr}"
     fi
     if [ "${action}" = plan ] || [ "${dry_run}" = true ]; then
-      PLAN_ONLY=true exec .github/scripts/tf-apply.sh "${target}"
+      PLAN_ONLY=true exec .github/scripts/tf-apply.sh "${root}" "${target}"
     fi
-    exec .github/scripts/tf-apply.sh "${target}"
+    exec .github/scripts/tf-apply.sh "${root}" "${target}"
     ;;
   "backend deploy")
     [ -z "${pr}${slot}" ] && [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalsefalse ] ||

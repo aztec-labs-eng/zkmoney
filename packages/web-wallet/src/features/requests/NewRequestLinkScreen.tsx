@@ -23,7 +23,7 @@ import { useEffect, useState } from "react"
 import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { parseAmount, requestAmountLabel } from "../../ui/format"
+import { decimalInput, parseAmount, requestAmountLabel } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import {
   DEPOSIT_STAGE_LABEL,
@@ -179,7 +179,7 @@ export function NewRequestLinkScreen() {
               inputMode="decimal"
               autoFocus
               value={amount}
-              onChange={setAmount}
+              onChange={(v) => setAmount(decimalInput(v))}
               error={validAmount ? undefined : "Enter a valid amount or leave it blank."}
               onSubmit={() => ready && validAmount && validDays && void create()}
             />

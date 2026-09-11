@@ -6,7 +6,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, parseAmount, shortAddr, usdFigure } from "../../ui/format"
+import { amountError, decimalInput, parseAmount, shortAddr, usdFigure } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useCopy } from "../../ui/hooks"
@@ -15,7 +15,7 @@ import {
   InsufficientL1BalanceError,
   type L1TokenBalance,
 } from "./l1DepositTokenBalance"
-import type { useL1Wallet } from "./l1Wallet"
+import { isWalletRejection, type useL1Wallet } from "./l1Wallet"
 import type { DepositTokenOption } from "./loadDepositFacts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -68,7 +68,7 @@ export function DepositFromWalletModal({
 }: {
   l1: ReturnType<typeof useL1Wallet>
   deposit: DepositAddress
-  /** The manifest token — the only one the gateway transfers. */
+  /** The picked token; unset `address` means the manifest token. */
   token: DepositTokenOption
   /** Protocol fee in display units; the modal cannot submit until it is known. */
   fee?: string
@@ -88,7 +88,11 @@ export function DepositFromWalletModal({
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
-  const balance = useL1TokenBalance({ account: l1.account, wrongChain: l1.wrongChain })
+  const balance = useL1TokenBalance({
+    account: l1.account,
+    wrongChain: l1.wrongChain,
+    token: token.address,
+  })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
 
   const parsed = parseAmount(amount)
@@ -116,6 +120,7 @@ export function DepositFromWalletModal({
         from: l1.account ?? undefined,
         walletName: l1.walletName ?? undefined,
         tokenSymbol: token.symbol,
+        token: token.address ? { address: token.address, decimals: token.decimals } : undefined,
         mint: isSandbox && !bridgeMode,
         onStage: setStage,
         onBrowserSubmit: setSubmitUrl,
@@ -138,6 +143,10 @@ export function DepositFromWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
+      if (!submitted && isWalletRejection(e)) {
+        setPhase("confirm")
+        return
+      }
       fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
       if (submitted) {
         onSendFailed()
@@ -212,7 +221,12 @@ export function DepositFromWalletModal({
     )
 
   return (
-    <Modal variant="bare" label="Deposit from wallet" className="ww-deposit-warning ww-fund" onClose={phase === "depositing" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Deposit from wallet"
+      className="ww-deposit-warning ww-fund"
+      onClose={phase === "depositing" ? undefined : onClose}
+    >
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
       </div>
@@ -237,7 +251,7 @@ export function DepositFromWalletModal({
                   inputMode="decimal"
                   placeholder={`Minimum ${usdFigure(String(minimum))}`}
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
                 <small>
                   {overspent

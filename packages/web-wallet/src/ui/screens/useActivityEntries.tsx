@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { ActivityListRow, GradientInitialAvatar, avatarColors } from "@obsidion/web-ds"
+import {
+  ActivityListRow,
+  GradientInitialAvatar,
+  avatarColors,
+  type StatusLabel,
+} from "@obsidion/web-ds"
 import {
   ActivityFeed,
   SIPADepositStore,
@@ -19,6 +24,7 @@ import {
   useCachedRecords,
   useContactsDirectory,
   withoutPaidLinkReceives,
+  withoutInFlightRequests,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityItem,
   type BridgeActivityItem,
@@ -74,7 +80,7 @@ import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "./WithdrawalDetailModal"
 
 /** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
-export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
+export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], StatusLabel | undefined> = {
   submitting: "Pending",
   l2_mined: "Mined",
   awaiting_proven: "Proving",
@@ -162,19 +168,13 @@ function WithdrawalRow({
   const offer = withdrawalExitOffer(record)
   const delayed = isWithdrawalDelayed(record) || offer?.reason === "stuck"
   const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
-  // The row and the detail sheet read one map. A delayed row substitutes "Pending" only because the
-  // design system styles no badge for "Finalizing" and draws an unstyled label as nothing at all —
-  // the sheet, which styles the badge itself, keeps the phase's own word. A recoverable row keeps
-  // its own: what it asks of the user outranks where it sits.
-  const statusLabel =
-    delayed && record.phase !== "recoverable" ? "Pending" : WITHDRAWAL_PHASE_LABEL[record.phase]
   return (
     <ActivityListRow
       counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
       counterpartyBadge={record.source === "paylink" ? "Paylink → Ethereum" : "Withdrawal"}
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
-      statusLabel={statusLabel}
+      statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}
       avatarIcon="wallet"
       onClick={onOpen}
       ariaLabel="Open withdrawal details"
@@ -538,8 +538,9 @@ export function useActivityEntries(): ActivityEntriesState {
     [items],
   )
   const requestRows = useMemo(
-    () => buildRequestRows(requests, Date.now(), sipaRecords),
-    [requests, sipaRecords],
+    () =>
+      buildRequestRows(withoutInFlightRequests(requests, transactions), Date.now(), sipaRecords),
+    [requests, transactions, sipaRecords],
   )
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),

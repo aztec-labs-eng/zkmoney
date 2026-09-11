@@ -1,12 +1,17 @@
 /**
- * TransferEventScanner — the recipient-side source of incoming L2 transfers.
+ * TransferEventScanner — the chain-native source of the account's L2 transfer history.
  *
  * Polls the wallet's own private `Transfer` events from a persisted block cursor and writes a
- * verified `receive` row per event. Nothing arrives off-chain: the sender's tag (and memo /
- * request id) ride the event's `meta`, and the tag is display attribution only — it is kept when
- * the name registry resolves it to the on-chain `from`, else the row shows the raw address and no
- * contact is auto-added. Every downstream consumer (`incomingTransfer` → notifications, balance
- * refresh, request reconciler, reorg anchoring via `blockNumber`) hangs off the store insert.
+ * verified row per event: a `receive` when the account is `to`, a `send` when it is `from` (the
+ * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too).
+ * Nothing arrives off-chain: the sender's tag (and memo / request id) ride the event's `meta`, and
+ * the tag is display attribution only — it is kept when the name registry resolves it to the
+ * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends keep the
+ * recipient L2 address so contact history can match it and resolve its display name; the recipient
+ * tag the sender wrote into its own event copy is adopted as a contact under the same registry
+ * check, against the on-chain `to`. Every downstream consumer
+ * (`incomingTransfer` → notifications, balance refresh, request reconciler, reorg anchoring via
+ * `blockNumber`) hangs off the receive insert; sends only land in the store.
  *
  * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk,
  * so a failure retries only its own chunk, never the whole history. The cursor never persists past
@@ -213,10 +218,11 @@ export class TransferEventScanner {
     let complete = true
     for (const event of events) {
       if (!this.running || this.context !== ctx) return false
-      if (!this.isIncoming(event, ctx)) continue
+      const action = this.direction(event, ctx)
+      if (!action) continue
       const attempts = this.ingestAttempts.get(event.txHash) ?? 0
       try {
-        await this.ingest(event, ctx, attempts >= MAX_INGEST_ATTEMPTS)
+        await this.ingest(event, ctx, action, attempts >= MAX_INGEST_ATTEMPTS)
         this.ingestAttempts.delete(event.txHash)
       } catch (err) {
         // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
@@ -247,25 +253,39 @@ export class TransferEventScanner {
     })
   }
 
-  private isIncoming(event: ScannedTransferEvent, ctx: TransferScanContext): boolean {
+  /** Self-transfers and events of other accounts are neither. */
+  private direction(
+    event: ScannedTransferEvent,
+    ctx: TransferScanContext,
+  ): "send" | "receive" | undefined {
     const me = ctx.accountAddress.toLowerCase()
-    return event.to.toLowerCase() === me && event.from.toLowerCase() !== me
+    const from = event.from.toLowerCase()
+    const to = event.to.toLowerCase()
+    if (from === to) return undefined
+    if (to === me) return "receive"
+    if (from === me) return "send"
+    return undefined
   }
 
   private async ingest(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
+    action: "send" | "receive",
     degraded: boolean,
   ): Promise<void> {
     // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
     // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
-    // to us. Matching only send/receive would file it a second time as a stranger receive.
+    // to us. Matching only send/receive would file it a second time as a stranger receive. It is
+    // also what keeps a send this client made itself from being filed twice.
     if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
 
-    const displayFrom = await this.bounded(
-      this.attributeSender(event, ctx, degraded),
-      "attributeSender",
-    )
+    const counterparty =
+      action === "receive"
+        ? await this.bounded(this.attributeSender(event, ctx, degraded), "attributeCounterparty")
+        : event.to
+    if (action === "send") {
+      await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
+    }
     const timestamp =
       (await this.bounded(
         Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
@@ -274,10 +294,11 @@ export class TransferEventScanner {
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
     if (!this.running || this.context !== ctx) return
     const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
+      action,
       txHash: event.txHash,
-      from: displayFrom,
+      from: action === "receive" ? counterparty : ctx.accountTag,
       senderL2Address: event.from,
-      to: ctx.accountTag,
+      to: action === "receive" ? ctx.accountTag : counterparty,
       token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
       timestamp,
       memo: event.memo,
@@ -286,7 +307,7 @@ export class TransferEventScanner {
       amountAtomic: event.amount,
       networkId: ctx.networkId,
     })
-    if (inserted) logger.log(`${LOG_PREFIX} receive ${event.txHash} from ${displayFrom}`)
+    if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
   }
 
   /**
@@ -303,18 +324,37 @@ export class TransferEventScanner {
     const contact = await this.opts.contacts.findByL2Address(event.from).catch(() => null)
     if (contact?.tag) return contact.tag
     if (!event.senderTag || degraded) return event.from
+    const adopted = await this.adoptTag(event.senderTag, event.from, ctx)
+    return adopted ? event.senderTag : event.from
+  }
 
-    const resolved = await this.opts.tags.resolveL2(event.senderTag, ctx.networkId)
-    if (!resolved || resolved.l2Address.toLowerCase() !== event.from.toLowerCase()) {
-      logger.warn(
-        `${LOG_PREFIX} tag "${event.senderTag}" does not resolve to sender; using address`,
-      )
-      return event.from
+  /**
+   * The sender's mirror of `attributeSender`: the recipient tag it wrote into its own event copy
+   * becomes a contact once the registry resolves it to the on-chain `to`. The row keeps the raw
+   * address either way; contact history resolves the display name from it.
+   */
+  private async adoptRecipient(
+    event: ScannedTransferEvent,
+    ctx: TransferScanContext,
+    degraded: boolean,
+  ): Promise<void> {
+    if (!event.recipientTag || degraded) return
+    const contact = await this.opts.contacts.findByL2Address(event.to).catch(() => null)
+    if (contact?.tag) return
+    await this.adoptTag(event.recipientTag, event.to, ctx)
+  }
+
+  /** Registers `tag` as a contact when the registry resolves it to `l2Address`; throws on transport failure. */
+  private async adoptTag(tag: string, l2Address: string, ctx: TransferScanContext): Promise<boolean> {
+    const resolved = await this.opts.tags.resolveL2(tag, ctx.networkId)
+    if (!resolved || resolved.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
+      logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
+      return false
     }
     await this.opts.contacts
-      .registerL2?.({ tag: event.senderTag, l2Address: event.from })
+      .registerL2?.({ tag, l2Address })
       .catch((err) => logger.warn(`${LOG_PREFIX} contact auto-add failed:`, err))
-    return event.senderTag
+    return true
   }
 
   private cursorKey(ctx: TransferScanContext): string {

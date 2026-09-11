@@ -1,7 +1,11 @@
 import type { PrfSlot } from "@obsidion/core/types"
 import type { PasskeyAttachment, PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
-import { LocalPasskeyRequiredError, PhoneRequiredError } from "./passkeyErrors.js"
+import {
+  LocalPasskeyRequiredError,
+  PhoneRequiredError,
+  SecurityKeyRequiredError,
+} from "./passkeyErrors.js"
 
 export type { PrfSlot }
 
@@ -30,21 +34,50 @@ export function isSecurityKey(response: {
   return transports.every((transport) => PHYSICAL_TRANSPORTS.has(transport))
 }
 
-/** A laptop must have been answered by a phone; a phone, at creation, by itself. */
-export function checkRoute(
+/**
+ * The class a creation must be answered by. A laptop is always sent to another device. A phone
+ * keeps its own passkey, unless a security key answered — hardware held against the phone is not
+ * the delegation to another phone the rule exists to prevent.
+ */
+const expectedAtCreation = (posture: DevicePosture, securityKey: boolean): PasskeyAttachment =>
+  posture === "laptop" || securityKey ? "cross-platform" : "platform"
+
+/**
+ * The route rule for a creation, applied to the create response and again to the chained assertion
+ * that follows it. Both are held to the same class, so a ceremony cannot start as one thing and
+ * finish as another; the assertion carries no transports of its own, so `securityKey` is the class
+ * the creation established.
+ *
+ * An unreported attachment refuses on either posture. Nothing downstream may pick a slot from a
+ * route the browser declined to name.
+ */
+export function checkCreationRoute(
   posture: DevicePosture,
   attachment: PasskeyAttachment | undefined,
-  creating: boolean,
+  securityKey: boolean,
 ): void {
-  if (posture === "laptop" && attachment !== "cross-platform") throw new PhoneRequiredError()
-  if (creating && posture === "phone" && attachment !== "platform") {
-    throw new LocalPasskeyRequiredError()
-  }
+  if (attachment === expectedAtCreation(posture, securityKey)) return
+  // Each refusal names the device this ceremony was already using: the key it started on, this
+  // phone's own passkey, or the phone a laptop is waiting for.
+  if (securityKey) throw new SecurityKeyRequiredError()
+  throw posture === "phone" ? new LocalPasskeyRequiredError() : new PhoneRequiredError()
 }
 
-/** The authenticator class a posture asks for: a phone its own, everything else a phone over the cross-device route. */
-export const requestedAttachment = (posture: DevicePosture): PasskeyAttachment =>
-  posture === "laptop" ? "cross-platform" : "platform"
+/** The route rule for a sign-in: a laptop still needs another device, a phone takes any answer. */
+export function checkAssertionRoute(
+  posture: DevicePosture,
+  attachment: PasskeyAttachment | undefined,
+): void {
+  if (posture === "laptop" && attachment !== "cross-platform") throw new PhoneRequiredError()
+}
+
+/**
+ * The class a creation asks the browser for. A laptop asks for another device outright. A phone
+ * asks for nothing, so its sheet can offer both its own passkey and a security key; the route
+ * check above is what holds the answer to one of those two.
+ */
+export const requestedAttachment = (posture: DevicePosture): PasskeyAttachment | undefined =>
+  posture === "laptop" ? "cross-platform" : undefined
 
 /** The device's own authenticator, as a transport list names it. */
 const LOCAL_TRANSPORT = "internal"
@@ -69,11 +102,11 @@ export function offerableTransports(
 }
 
 /**
- * Steering for the browser sheet, sent only where a consumer asks for it. A laptop may use a phone
- * over QR or a security key, and a hint leans the sheet towards the route it names — decisively at
- * creation, which also asks for a cross-device authenticator outright, and as a preference the
- * browser may overrule at sign-in. None is sent by default, so the browser offers both. Phones send
- * none either way: their own passkey is the only route the policy accepts there.
+ * Steering for the browser sheet on a sign-in, sent only where a consumer asks for it. A laptop may
+ * use a phone over QR or a security key, and a hint leans the sheet towards the route it names, as
+ * a preference the browser may overrule. None is sent by default, so the browser offers both.
+ * Phones send none: a phone sign-in accepts an answer from anywhere, including another phone over
+ * QR, and steering would push those users away from the route they need.
  */
 export function hintsFor(
   posture: DevicePosture,
@@ -81,4 +114,40 @@ export function hintsFor(
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || !laptopHints?.length) return undefined
   return laptopHints
+}
+
+/** The two classes a phone creation admits, named so its sheet opens on them rather than on QR. */
+const PHONE_CREATION_HINTS: readonly PasskeyHint[] = ["client-device", "security-key"]
+
+/**
+ * Steering for a creation. A laptop takes whatever its consumer configured, as at sign-in. A phone
+ * names its own passkey and a security key — the two classes the route rule admits — and never
+ * `hybrid`, which it would refuse. Steering is advisory: the route rule is what enforces this.
+ */
+export function creationHintsFor(
+  posture: DevicePosture,
+  laptopHints?: readonly PasskeyHint[] | null,
+): readonly PasskeyHint[] | undefined {
+  return posture === "laptop" ? hintsFor(posture, laptopHints) : PHONE_CREATION_HINTS
+}
+
+/** The only two routes a laptop sign-in can end on; the route rule refuses everything else. */
+const LAPTOP_SIGN_IN_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
+
+/**
+ * Steering for a sign-in. A laptop names both routes it accepts, because `checkAssertionRoute`
+ * refuses a local answer there — so this describes the rule rather than expressing a preference,
+ * and the synced copy the sheet would otherwise list first is one the wallet cannot use. Both are
+ * named: `hybrid` alone risks a sheet that hides the security-key option. A consumer's own hints
+ * still win, and `null` still sends none.
+ *
+ * A phone sends none. Its sign-in legitimately accepts another phone over QR, so steering there
+ * would push those users off the route they need.
+ */
+export function signInHintsFor(
+  posture: DevicePosture,
+  laptopHints?: readonly PasskeyHint[] | null,
+): readonly PasskeyHint[] | undefined {
+  if (posture !== "laptop" || laptopHints === null) return undefined
+  return laptopHints?.length ? laptopHints : LAPTOP_SIGN_IN_HINTS
 }

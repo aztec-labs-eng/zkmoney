@@ -16,8 +16,10 @@ async function sha256(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource))
 }
 
-/** The bytes WebAuthn signs: authenticatorData ‖ SHA-256(clientDataJSON). */
-async function signedDigest(assertion: PasskeyAssertResult): Promise<Uint8Array> {
+/** The digest a WebAuthn signature is over: SHA-256(authenticatorData ‖ SHA-256(clientDataJSON)). */
+export async function signedDigest(
+  assertion: Pick<PasskeyAssertResult, "authenticatorData" | "clientDataJSON">,
+): Promise<Uint8Array> {
   const cdjHash = await sha256(assertion.clientDataJSON)
   const payload = new Uint8Array(assertion.authenticatorData.length + cdjHash.length)
   payload.set(assertion.authenticatorData, 0)

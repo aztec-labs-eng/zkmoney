@@ -5,6 +5,7 @@ import {
   formatDateLabel,
   formatTimeLabel,
   isDecimalAmount,
+  isSafeAmountNumber,
 } from "@obsidion/front-core"
 
 /** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
@@ -12,12 +13,15 @@ export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
+export { normalizeAmountInput as decimalInput } from "@obsidion/front-core"
+
 /** Field message for typed amount text the wallet will not accept; nothing while the field is empty. */
 export function amountError(text: string): string | undefined {
   if (!text) return undefined
   if (!isDecimalAmount(text)) return "Enter a number"
   if (decimalPlaces(text) > AMOUNT_MAX_DECIMALS)
     return `Use up to ${AMOUNT_MAX_DECIMALS} decimal places`
+  if (!isSafeAmountNumber(text)) return "Amount is too large"
   return undefined
 }
 

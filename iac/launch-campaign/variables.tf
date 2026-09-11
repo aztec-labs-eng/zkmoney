@@ -85,7 +85,7 @@ variable "preview_domain" {
 }
 
 variable "invite_domain" {
-  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; prod: invite.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel). An empty string skips it. Needs site_domain: the certificate is shared."
+  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel; none for prod, whose host has no basic-auth curtain and is enabled deliberately at launch). An empty string skips it. Needs site_domain: the certificate is shared."
   type        = string
   default     = null
 }
@@ -123,13 +123,13 @@ variable "rds_deletion_protection" {
 }
 
 variable "rds_proxy_enabled" {
-  description = "Creates the staging/prod RDS Proxy after its credential secret is populated. Null enables it only in staging; override during prod rollout or rollback."
+  description = "Creates the staging/prod RDS Proxy after its credential secret is populated. Null enables it wherever the campaign database exists; pass false for a greenfield first apply, whose credential secret is still empty, or for a rollback."
   type        = bool
   default     = null
 }
 
 variable "database_connection_mode" {
-  description = "Selects the Lambda database path. Null uses RDS Proxy IAM in staging and direct connections elsewhere."
+  description = "Selects the Lambda database path. Null follows rds_proxy_enabled: IAM through the proxy where it exists, direct on dev."
   type        = string
   default     = null
 
@@ -138,9 +138,11 @@ variable "database_connection_mode" {
     error_message = "database_connection_mode must be \"direct\" or \"rds-proxy-iam\"."
   }
 
+  # Only an explicit value needs checking: the null default follows rds_proxy_enabled, so it can
+  # never select a path the proxy does not serve.
   validation {
-    condition     = coalesce(var.database_connection_mode, var.environment == "staging" ? "rds-proxy-iam" : "direct") != "rds-proxy-iam" || (coalesce(var.rds_proxy_enabled, var.environment == "staging") && var.environment != "dev")
-    error_message = "rds-proxy-iam requires rds_proxy_enabled=true in staging or prod."
+    condition     = var.database_connection_mode != "rds-proxy-iam" || (coalesce(var.rds_proxy_enabled, true) && var.environment != "dev")
+    error_message = "rds-proxy-iam requires rds_proxy_enabled and a campaign database, so staging or prod."
   }
 }
 

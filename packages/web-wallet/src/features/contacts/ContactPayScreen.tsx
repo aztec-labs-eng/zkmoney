@@ -32,13 +32,14 @@ import { findContactEntry } from "./contactsView"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking, type PayWorkingBeat } from "./PayWorking"
+import { ContactDetailScreen } from "./ContactDetailScreen"
 import { SendScreen } from "./SendScreen"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
- *  link via `/request`); `from` marks entry from the contact detail so the success exit pops
- *  instead of pushing a duplicate. Link requests add: `source:"link"` (no local row — the fulfilled
- *  signal must not require one), the packet's `requesterAddress` pin, and the note. amount 0 =
- *  any-amount link (starts on the amount phase). */
+ *  link via `/request`); `from` marks entry from the contact detail, which stays as the backdrop
+ *  and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
+ *  (no local row — the fulfilled signal must not require one), the packet's `requesterAddress`
+ *  pin, and the note. amount 0 = any-amount link (starts on the amount phase). */
 interface PayScreenState {
   request?: {
     id: string
@@ -53,8 +54,8 @@ interface PayScreenState {
 
 type Phase = "amount" | "confirm" | "working" | "sent"
 
-/** Send to / request from a saved contact as a modal over the Send page: amount → confirm →
- *  progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
+/** Send to / request from a saved contact as a modal over the page it was opened from: amount →
+ *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
  *  incoming request) also works for an unsaved requester tag — the send rail registry-resolves the
  *  tag itself — starts on confirm with the requested amount, and on success fulfills the request
  *  and saves the requester as a contact (mobile parity). */
@@ -101,7 +102,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
   }, [])
 
-  useProvingOutcome(phase === "working" && mode === "send", "send", stage)
+  const outcome = useProvingOutcome("send")
 
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -127,9 +128,10 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const handOff = useCallback(() => {
     if (handedOff.current) return
     handedOff.current = true
+    outcome.finish()
     openNotificationsPanel()
     finish()
-  }, [finish])
+  }, [finish, outcome])
 
   useEffect(() => {
     if (phase !== "working" || !isSend) return
@@ -159,9 +161,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   const submit = async () => {
     if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
+    if (isSend) outcome.start("resolving")
     setPhase("working")
     setStage("resolving")
     setBeat("preparing")
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     const elapsed = lapTimer()
@@ -200,11 +204,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
             },
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
+          outcome.updateStage(s)
           setStage(s)
           progress?.stage(s)
         },
       )
+      outcome.finish()
       // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
       // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
       if (result.txHash) {
@@ -232,11 +238,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       if (isSend) handOff()
       else setPhase("sent")
     } catch (e) {
-      if (cancelled.current) {
+      if (e === cancellation) {
+        outcome.cancel()
         progress?.fail("Cancelled")
         setPhase("confirm")
         return
       }
+      outcome.finish()
       progress?.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
@@ -256,7 +264,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   return (
     <>
-      <SendScreen />
+      {routerState?.from === "detail" ? <ContactDetailScreen /> : <SendScreen />}
       <Modal variant="bare" label={title} className="ww-pay" onClose={phase === "working" || phase === "sent" ? undefined : () => (phase === "confirm" && !request ? setPhase("amount") : back())}>
         {phase === "sent" ? (
           <div className="ww-pay__working">

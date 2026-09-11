@@ -177,7 +177,7 @@ export function ClaimToL1Modal({
     }
   }
 
-  useProvingOutcome(phase === "working", "paylink-claim-l1", stage)
+  const outcome = useProvingOutcome("paylink-claim-l1")
 
   // No amount until the escrow note is read; the burn cannot be priced before then.
   const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
@@ -235,9 +235,10 @@ export function ClaimToL1Modal({
   const handOff = useCallback(() => {
     if (handedOff.current) return
     handedOff.current = true
+    outcome.finish()
     openNotificationsPanel()
     onHandOff()
-  }, [onHandOff])
+  }, [onHandOff, outcome])
 
   useEffect(() => {
     if (phase !== "working") return
@@ -265,9 +266,11 @@ export function ClaimToL1Modal({
     )
       return
     submitting.current = true
+    outcome.start("building")
     setPhase("working")
     setStage("building")
     setBeat("preparing")
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     try {
@@ -282,19 +285,23 @@ export function ClaimToL1Modal({
           swap: swapLeg?.leg,
         },
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
+          outcome.updateStage(s)
           setStage(s)
         },
       )
+      outcome.finish()
       // Mined before it signed (already-authorized session): leave the way a hand-off would.
       if (!handedOff.current) onClose()
     } catch (e) {
       // Past the hand-off the caller's own surface reports the failure.
       if (handedOff.current) return
-      if (cancelled.current) {
+      if (e === cancellation) {
+        outcome.cancel()
         setPhase("confirm")
         return
       }
+      outcome.finish()
       showReportableError(e, "paylink:claim-l1")
       setPhase("confirm")
     } finally {

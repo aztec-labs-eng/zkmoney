@@ -119,15 +119,17 @@ Two consequences for `accounts/staging/oidc.tf`:
 
 ## Infra CI
 
-CI plans two roots and applies one. `deployment/` is the applied root; `launch-campaign/` is
-planned at review time only, and stays operator-applied. Two workflows split on the credential
-boundary — `ci-infra.yml` (review time: `check` and the two `plan` jobs, `pull_request` only) and
-`deploy-infra.yml` (`apply` of `deployment/`, on push/dispatch, never reachable from a PR). Every
-job invokes `scripts/deployctl infra plan|deploy --target staging|prod [--root <root>]`, which
-passes the tier and root to `tf-plan.sh` / `tf-apply.sh`. `tf-apply.sh` hard-codes
-`iac/deployment`; `tf-plan.sh` takes the root and derives its state key the same way
-`iac/scripts/tf.sh` does. Both derive the partial backend config and `-var environment` from the
-tier, so tier and root are the only variables anywhere in the path. Neither `ci-infra.yml` job
+CI plans and applies two roots. `deployment/` applies through `deploy-infra.yml`;
+`launch-campaign/` applies through its own `deploy-launch-campaign-infra.yml`, staging only for
+now. Two workflows per root, split on the credential boundary — `ci-infra.yml` (review time:
+`check` and the two `plan` jobs, `pull_request` only) and `deploy-infra.yml` /
+`deploy-launch-campaign-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Every
+`deployment/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod
+[--root <root>]`, which passes the tier and root to `tf-plan.sh` / `tf-apply.sh`; the campaign
+apply job calls `tf-apply.sh` directly, since `deployctl` is the app tier's front door. Both
+scripts take the root and derive its state key the same way `iac/scripts/tf.sh` does, and both
+derive the partial backend config and `-var environment` from the tier, so tier and root are the
+only variables anywhere in the path. Neither `ci-infra.yml` job
 takes an input: reaching the workflow is the gate.
 `detect-domains.mjs` carries one `iac` flag. `.github/scripts/tf-check.sh` format-checks all of
 `iac/` recursively and validates five roots, including the campaign and all account roots.
@@ -164,11 +166,15 @@ Split on whether a pull request can assume them.
 
 | Role | Account | Policy | Trust | Assumed by |
 | --- | --- | --- | --- | --- |
-| `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud` |
+| `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging`, `environment:launch-campaign-staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud`, and the campaign's canonical deploys |
 | `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
 | `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
 | `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
-| `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
+| `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production`, `environment:launch-campaign-production` | prod infra apply, prod backend deploy, and the campaign's prod deploys |
+
+One admin role per tier covers every canonical deploy, the campaign's included: it runs in its own GitHub environment, because that environment's variables are the campaign front end's build inputs, but under the same identity. The campaign's PR-preview path is the exception, keeping `launch-campaign-ci-deploy-staging` — it publishes unreviewed pull-request bundles, and that role's `s3:DeleteObject` is scoped to `previews/*` so CI cannot touch canonical objects.
+
+The two admin roles and the app tier's plan role live in `accounts/staging` / `accounts/prod`, roots CI never applies, so no CI role can rewrite the identity it runs as. The campaign's two live in the root they serve; the plan role is read-only, and the deploy role is applied by the admin role, not by itself.
 
 The plan roles are the only least-privilege ones, and the only ones a pull request can assume. The
 two admin roles are gated by their GitHub environment: `staging`'s deployment branch policy, and
@@ -205,9 +211,10 @@ code lives once in `modules/`, the per-tier identity in the module call's inline
    and key are injected at `init` — see `iac/deployment/README.md`).
    Chicken-and-egg: the state bucket can't be in TF state. Locking uses S3 conditional writes
    (`use_lockfile = true`); no DynamoDB table required.
-2. **OIDC + IAM** — bootstrap `accounts/<env>` first: it holds every CI OIDC role whose ARN
-   GitHub Actions assumes (staging's two in `staging`, prod's admin role in `prod`; the deployment
-   root defines no IAM of its own).
+2. **OIDC + IAM** — bootstrap `accounts/<env>` first: it holds the CI OIDC roles that must not be
+   applied by CI (staging's three in `staging`, prod's admin role in `prod`; the deployment root
+   defines no IAM of its own). The campaign root defines its own two — a read-only plan role and
+   the narrow code-deploy role — so bring it up before pointing CI at either.
 3. **Secret shells** — `terraform apply -target=module.secrets`. Creates the named entries; values
    are pasted in via the AWS console (one-time) or rotated by an operator.
 4. **Buckets / everything else** — `terraform apply`.

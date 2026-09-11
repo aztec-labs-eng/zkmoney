@@ -30,6 +30,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
     depositFee: async () => "1",
     records: () => real.records(), subscribe: (listener) => real.subscribe(listener),
     sync: (...args) => real.sync(...args),
+    nextSelfNonce: () => { throw new Error("Unmocked SIPA nonce allocation in a UI capture") },
     broadcastResolvedSipa: () => { throw new Error("Unmocked SIPA broadcast in a UI capture") },
   }
   return gateway

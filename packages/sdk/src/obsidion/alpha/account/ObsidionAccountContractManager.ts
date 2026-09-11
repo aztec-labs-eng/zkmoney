@@ -149,7 +149,8 @@ export class ObsidionAccountContractManager {
     return (await deriveKeys(this.secretKey)).masterTaggingPublicKey
   }
 
-  private async registerAccount(): Promise<void> {
+  /** Register the account and its contract in the PXE; a failure is the caller's, not logged away. */
+  public async registerAccount(): Promise<void> {
     const instance = await this.getContractInstance()
     await this.contractService.registerUserAccount(instance, this.secretKey, this.contractName)
   }

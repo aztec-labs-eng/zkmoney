@@ -108,6 +108,12 @@ function projectTransaction(tx: Transaction): Transaction {
   return withKind
 }
 
+/** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
+export const SEND_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
+
+export const INTERRUPTED_SEND_ERROR =
+  "This payment was interrupted before it was sent. The amount is still in your balance."
+
 export class TransactionStorage {
   private static instance: TransactionStorage | null = null
   private storage: IStorageAdapter
@@ -340,6 +346,32 @@ export class TransactionStorage {
   }
 
   /**
+   * Fail pre-submit rows older than `maxAgeMs`: a `pending` row with no hash exists only while the
+   * tab that created it is proving, so one that old was interrupted before anything was sent.
+   * Returns the rows failed.
+   */
+  public async failInterruptedSends(
+    now: number = Date.now(),
+    maxAgeMs: number = SEND_SUBMIT_TIMEOUT_MS,
+  ): Promise<Transaction[]> {
+    const failed: Transaction[] = []
+    for (const row of await this.getTransactions()) {
+      if (row.status !== TRANSACTION_STATUS.PENDING || row.txHash || !row.queueId) continue
+      if (now - row.timestamp < maxAgeMs) continue
+      await this.updateTransaction(
+        (tx) => tx.queueId === row.queueId && !tx.txHash,
+        (tx) => {
+          tx.status = TRANSACTION_STATUS.FAILED as TransactionStatus
+          tx.detailedStatus = QueueStatus.FAILED
+          tx.error = INTERRUPTED_SEND_ERROR
+        },
+      )
+      failed.push(row)
+    }
+    return failed
+  }
+
+  /**
    * Map a terminal `QueueStatus` to its legacy tri-state `TransactionStatus`
    * counterpart. CANCELLED maps to "failed" (no on-chain effect for the
    * original tx); REPLACED maps to "success" (a successor tx took its place).
@@ -448,7 +480,6 @@ export class TransactionStorage {
         const matchedQueueId = existing.queueId
         const updated: Transaction = {
           ...existing,
-          timestamp: completionTime,
           endTime: completionTime,
           status: TransactionStorage.legacyStatusFor(status),
           detailedStatus: status,
@@ -685,21 +716,24 @@ export class TransactionStorage {
   }
 
   /**
-   * Persist a new incoming `TokenTransaction` (`action: "receive"`) from the
-   * chain-native transfer scanner. `from` is the sender's tag or raw L2 address
-   * (display value); `senderL2Address` is the proven on-chain sender; `to`
-   * is the current account. The row carries `status: "success"` because the
-   * scan read the event from an already-included block before this is called.
+   * Persist a `TokenTransaction` scanned from the chain-native transfer scanner.
+   * `action` defaults to `receive`: `from` is the sender's tag or raw L2 address
+   * (display value), `to` is the current account. A `send` is the mirror: `from`
+   * is the current account, `to` the recipient's canonical L2 address.
+   * `senderL2Address` is the proven on-chain sender either way. The row carries
+   * `status: "success"` because the scan read the event from an already-included
+   * block before this is called.
    *
-   * Idempotent by `txHash`. A concurrent or repeat call for the same hash
-   * short-circuits to the existing row and returns `{ tx, inserted: false }`.
+   * Idempotent by `txHash` within the action. A concurrent or repeat call for the
+   * same hash short-circuits to the existing row and returns `{ tx, inserted: false }`.
    * First-writer wins — the second writer's sender / memo data is discarded
    * so a malicious peer cannot overwrite the legitimate sender's attribution.
    *
-   * On a fresh insert, emits `globalEventEmitter.incomingTransfer` *after* the
-   * persistence resolves so listeners can rely on the row being readable.
+   * On a fresh `receive` insert, emits `globalEventEmitter.incomingTransfer` *after*
+   * the persistence resolves so listeners can rely on the row being readable.
    */
   public async addIncomingTokenTransaction(input: {
+    action?: "send" | "receive"
     txHash: string
     from: string
     senderL2Address: string
@@ -714,6 +748,7 @@ export class TransactionStorage {
     /** Verifier-attested raw amount in base units. */
     amountAtomic?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
+    const action = input.action === "send" ? TokenActionEnum.SEND : TokenActionEnum.RECEIVE
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
     const txHash = normalizeTxHash(input.txHash)
     const result = await this.withSerializedTransactions<{
@@ -722,15 +757,14 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) =>
-            tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) => tx.action === action && normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
         }
 
         const transaction: TokenTransaction = {
-          action: TokenActionEnum.RECEIVE,
+          action,
           token: input.token,
           timestamp: input.timestamp,
           status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
@@ -750,7 +784,7 @@ export class TransactionStorage {
       (r) => r.inserted,
     )
 
-    if (result.inserted) {
+    if (result.inserted && action === TokenActionEnum.RECEIVE) {
       try {
         globalEventEmitter.emitIncomingTransfer(result.tx)
       } catch (err) {
@@ -1008,7 +1042,6 @@ export class TransactionStorage {
           tx.status = TransactionStorage.legacyStatusFor(status)
           tx.progress = TRANSACTION_PROGRESS.COMPLETE
           tx.endTime = now
-          tx.timestamp = now
         }
         return { matched: true, save: true }
       },
@@ -1159,7 +1192,6 @@ export class TransactionStorage {
         const legacyStatus: TransactionStatus =
           status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
 
-        transactions[txIndex].timestamp = completionTime
         transactions[txIndex].endTime = completionTime
         transactions[txIndex].status = legacyStatus
         transactions[txIndex].detailedStatus = status

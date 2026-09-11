@@ -30,7 +30,12 @@ import { getPendingStore } from "./webRegistration"
  * anonymous deposit once they take over.
  */
 export function registrationTagForSipa(sipaAddress: string): string | undefined {
-  return registrationRecordForSipa(sipaAddress)?.tag
+  const pending = registrationRecordForSipa(sipaAddress)
+  if (pending) return pending.tag
+  // Discovered from the note on another device: no registration record, but the rail's record
+  // carries the intent, and the name a registration SIPA registered is this wallet's own.
+  const record = SIPADepositStore.get(webStorage).get(sipaAddress as Address)
+  return record?.intent === "registration" ? loadWalletIdentity()?.handle : undefined
 }
 
 /**

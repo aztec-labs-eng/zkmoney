@@ -33,6 +33,7 @@ import {
   ObsidionAccountContractManager,
   AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
+import { alphaKeyId } from "./alpha/account/alphaKeyId.js"
 import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -57,7 +58,11 @@ import {
 } from "@aztec/aztec.js/wallet"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
+import {
+  Contract,
+  SendInteractionOptions,
+  SimulateInteractionOptions,
+} from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall, type EventMetadataDefinition } from "@aztec/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
@@ -80,6 +85,7 @@ import {
   type TxKind,
 } from "@obsidion/proving-progress"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
 import { jsonStringify } from "@aztec/foundation/json-rpc"
 import {
   PerfBucketAccumulator,
@@ -119,6 +125,13 @@ export type CreateObsidionAccountWalletOptions = {
 export type GetObsidionAccountWalletOptions = {
   completeAddress?: CompleteAddress
   register?: boolean
+}
+
+/** What an alpha account says about a set of P-256 keys: whether it is set up, and which of them it has enabled. */
+export type AlphaKeyStatus = {
+  initialized: boolean
+  /** The candidates the account has enabled, in hex as given. Empty when not initialized. */
+  enabled: string[]
 }
 
 export interface FeePaymentOptions {
@@ -528,6 +541,41 @@ export class ObsidionWallet extends BaseWallet {
     )
     const completeAddress = await accountContractManager.getCompleteAddress()
     return completeAddress.address
+  }
+
+  /**
+   * Ask the account a master key derives which of `pubkeyHexes` it has enabled, with no transaction.
+   * Keys are only read on an initialized account: a key can only be enabled by setup, so nothing
+   * else is worth asking. Setup is a private initializer, so the node answers whether it ran from
+   * the instance alone; the account is registered in the PXE (the enabled-key check is keyed on its
+   * own nullifier key) only past that, and never added to this wallet.
+   */
+  public async readAlphaKeyStatus(
+    secretKey: Fr,
+    pubkeyHexes: readonly string[],
+  ): Promise<AlphaKeyStatus> {
+    const manager = await ObsidionAccountContractManager.create(
+      secretKey,
+      await this.getContractManagerOptions(),
+    )
+    const { address, initializationHash } = await manager.getContractInstance()
+    const setupNullifier = await computeSiloedPrivateInitializationNullifier(
+      address,
+      initializationHash,
+    )
+    if (!(await this.aztecNode.getNullifierMembershipWitness("latest", setupNullifier))) {
+      return { initialized: false, enabled: [] }
+    }
+    await manager.registerAccount()
+    const methods = Contract.at(address, manager.getContractArtifact(), this).methods
+    const enabled: string[] = []
+    for (const pubkeyHex of pubkeyHexes) {
+      const sim = await methods.get_key_status!(await alphaKeyId(pubkeyHex)).simulate({
+        from: address,
+      })
+      if (sim.result === true) enabled.push(pubkeyHex)
+    }
+    return { initialized: true, enabled }
   }
 
   private getObsidionAccountPromise: Promise<ObsidionAccount> | null = null
