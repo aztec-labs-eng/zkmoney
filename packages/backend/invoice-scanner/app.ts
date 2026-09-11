@@ -106,22 +106,35 @@ export interface PayoutTrailEntry {
  */
 export interface PayoutTrail extends PayoutLedger {
   remember(entry: {
+    tenantId: string
     transferId: string
     intentId: string
     destination: PayoutDestination
     amount: string
   }): Promise<void>
+  /** Who the transfer is for, and every delivery about it that verified, oldest first. */
+  deliveries(transferId: string): Promise<TransferDeliveries | null>
   /** The last event about this transfer, verified or refused. */
   lastEvent(transferId: string): PayoutTrailEntry | null
   /** The last statement that verified. */
   attestation(transferId: string): Attestation | null
 }
 
+/** A page proves over one of these, so a transfer keeps a few rather than only the last. */
+const MAX_DELIVERIES_PER_TRANSFER = 20
+
+export interface TransferDeliveries {
+  tenantId: string
+  intentId: string
+  signed: SignedWebhook[]
+}
+
 export function createPayoutTrail(): PayoutTrail {
   const payouts = new Map<
     string,
-    { intentId: string; destination: PayoutDestination; amount: string }
+    { tenantId: string; intentId: string; destination: PayoutDestination; amount: string }
   >()
+  const signed = new Map<string, SignedWebhook[]>()
   const delivered = new Set<string>()
   const events = new Map<string, PayoutTrailEntry>()
   const attested = new Map<string, Attestation>()
@@ -136,8 +149,19 @@ export function createPayoutTrail(): PayoutTrail {
     async record(entry) {
       if (delivered.has(entry.eventId)) return
       delivered.add(entry.eventId)
+      const kept = [...(signed.get(entry.transferId) ?? []), entry.webhook]
+      signed.set(entry.transferId, kept.slice(-MAX_DELIVERIES_PER_TRANSFER))
       events.set(entry.transferId, entry)
       if (entry.attestation) attested.set(entry.transferId, entry.attestation)
+    },
+    async deliveries(transferId) {
+      const payout = payouts.get(transferId)
+      if (!payout) return null
+      return {
+        tenantId: payout.tenantId,
+        intentId: payout.intentId,
+        signed: signed.get(transferId) ?? [],
+      }
     },
     lastEvent: (transferId) => events.get(transferId) ?? null,
     attestation: (transferId) => attested.get(transferId) ?? null,
@@ -419,6 +443,7 @@ export async function createApp(
               // is always empty, so an account that changed between invoices reads as unchanged.
               suppliers: { supplier: async () => ({ fallback: {}, knownIbans: [] }) },
               remember: payouts.remember,
+              deliveries: payouts.deliveries,
               ...(depositor && fundingMatches(depositor.funding.source, config.bridge.source)
                 ? { funding: { chain: depositor.funding, ledger: fundings } }
                 : {}),

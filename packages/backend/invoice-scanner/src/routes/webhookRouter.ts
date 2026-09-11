@@ -35,6 +35,7 @@ import {
   WEBHOOK_SIGNATURE_HEADER,
   type Attestation,
   type PayoutDestination,
+  type SignedWebhook,
   type TransferEvent,
 } from "../pay/index.js"
 
@@ -54,6 +55,8 @@ export interface PayoutLedger {
     state: string
     attestation: Attestation | null
     reason: string | null
+    /** The delivery as Bridge signed it, so a page can prove over the same bytes. */
+    webhook: SignedWebhook
   }): Promise<void>
 }
 
@@ -137,7 +140,14 @@ export function createWebhookRouter(deps: WebhookRouterDeps): Router {
         console.error(`[webhook] ${transferId} does not attest its own payout:`, err.message)
       }
 
-      await deps.ledger.record({ eventId, transferId, state, attestation, reason })
+      await deps.ledger.record({
+        eventId,
+        transferId,
+        state,
+        attestation,
+        reason,
+        webhook: { rawBody, signature: signature! },
+      })
       console.info(
         `[webhook] ${what} ${transferId} ${state} recorded, ${
           attestation ? "attested" : `not attested: ${reason}`

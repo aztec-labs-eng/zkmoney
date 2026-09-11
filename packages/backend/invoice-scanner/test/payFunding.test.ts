@@ -37,6 +37,7 @@ import {
   type TokenRef,
 } from "../src/pay/index.js"
 import { withServer } from "./harness/withServer.js"
+import { createPayoutTrail, type PayoutTrail } from "../app.js"
 
 const TENANT = "tenant-spilsbury"
 const MESSAGE = "msg-nordwind-0142"
@@ -354,7 +355,12 @@ function memoryLedger(): FundingLedger & { entries: Map<string, FundedIntent> } 
 let rows = new Map<string, InvoiceRow>()
 
 function appWith(
-  args: { chain?: FundingChain; ledger?: FundingLedger; transfer?: Partial<Transfer> } = {},
+  args: {
+    chain?: FundingChain
+    ledger?: FundingLedger
+    transfer?: Partial<Transfer>
+    trail?: PayoutTrail
+  } = {},
 ) {
   const app = express()
   app.use(express.json())
@@ -394,7 +400,8 @@ function appWith(
       config: { customerId: "cust_us", source: { chain: "ethereum", currency: "usdc" } },
       bridge: fakeBridge(args.transfer),
       suppliers: { supplier: async () => ({ fallback: {}, knownIbans: [] }) },
-      remember: async () => {},
+      remember: args.trail ? args.trail.remember : async () => {},
+      ...(args.trail ? { deliveries: args.trail.deliveries } : {}),
       ...(funding ? { funding } : {}),
     },
   }
@@ -563,5 +570,73 @@ describe("the bank route with a funding chain", () => {
         expect(view.status).toBe(404)
       },
     )
+  })
+})
+
+async function deliveries(base: string, intentId: string, transferId: string, signed = true) {
+  const res = await fetch(
+    `${base}/tenants/${TENANT}/intents/${intentId}/deliveries/${transferId}`,
+    {
+      headers: signed ? { [HEADER]: credential(INTENT_PREIMAGE(TENANT, intentId)) } : {},
+    },
+  )
+  return { status: res.status, body: (await res.json()) as any }
+}
+
+describe("Bridge's deliveries, read back by the intent", () => {
+  beforeEach(() => {
+    rows = new Map([[MESSAGE, nordwindRow()]])
+  })
+
+  const delivery = { rawBody: '{"event_id":"wh_1"}', signature: "t=1,v0=AA==" }
+
+  it("serves nothing until a delivery arrives, then the bytes Bridge signed", async () => {
+    const trail = createPayoutTrail()
+    await withServer(appWith({ trail }), async (base) => {
+      const paid = await pay(base, "pay")
+      const intentId = paid.body.intentId as string
+      const transferId = paid.body.deposit.transferId as string
+      expect(await deliveries(base, intentId, transferId)).toEqual({
+        status: 200,
+        body: { deliveries: [] },
+      })
+
+      await trail.record({
+        eventId: "wh_1",
+        transferId,
+        state: "awaiting_funds",
+        attestation: null,
+        reason: "not under test",
+        webhook: delivery,
+      })
+      expect((await deliveries(base, intentId, transferId)).body).toEqual({
+        deliveries: [delivery],
+      })
+    })
+  })
+
+  it("answers another intent, or a transfer it never created, as unknown", async () => {
+    const trail = createPayoutTrail()
+    await withServer(appWith({ trail }), async (base) => {
+      const paid = await pay(base, "pay")
+      const transferId = paid.body.deposit.transferId as string
+      expect((await deliveries(base, "intent-other", transferId)).status).toBe(404)
+      expect((await deliveries(base, paid.body.intentId, "tr_unknown")).status).toBe(404)
+    })
+  })
+
+  it("refuses a read without the intent's credential", async () => {
+    const trail = createPayoutTrail()
+    await withServer(appWith({ trail }), async (base) => {
+      const paid = await pay(base, "pay")
+      const res = await deliveries(base, paid.body.intentId, paid.body.deposit.transferId, false)
+      expect(res.status).toBe(401)
+    })
+  })
+
+  it("answers 503 where bank payouts keep no trail", async () => {
+    await withServer(appWith(), async (base) => {
+      expect((await deliveries(base, "intent-1", "tr_1")).status).toBe(503)
+    })
   })
 })

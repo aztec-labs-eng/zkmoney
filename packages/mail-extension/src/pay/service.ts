@@ -234,6 +234,24 @@ export function intentStatus(intentId: string): Promise<IntentStatus> {
   )
 }
 
+/**
+ * Where the page reads the deliveries Bridge posted to the service for one intent. Each read is signed
+ * over the intent's preimage, like the status poll, since a delivery names the payee and the account.
+ */
+export function deliveriesSource(intentId: string): { sinkUrl: string; fetch: typeof fetch } {
+  return {
+    sinkUrl: `${SERVICE_ORIGIN}/tenants/${SERVICE_TENANT}/intents/${encodeURIComponent(intentId)}`,
+    fetch: async (input, init) => {
+      const credential = await signCredential({
+        key: await loadCredentialKey(),
+        tenantId: SERVICE_TENANT,
+        preimage: INTENT_PREIMAGE(SERVICE_TENANT, intentId),
+      })
+      return fetch(input, { ...init, headers: { "x-obsidion-invoice-signature": credential } })
+    },
+  }
+}
+
 /** Every call is signed over the endpoint's preimage, so the service's gate can spend it once. */
 async function call<T>(method: string, path: string, body: unknown, preimage: string): Promise<T> {
   const credential = await signCredential({

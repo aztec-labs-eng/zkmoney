@@ -190,11 +190,18 @@ export interface PayoutDeps {
   suppliers: SupplierBook
   /** Tells the webhook endpoint what this transfer is for, so its events can be attested. */
   remember(entry: {
+    tenantId: string
     transferId: string
     intentId: string
     destination: PayoutDestination
     amount: string
   }): Promise<void>
+  /** What Bridge signed about a transfer. Absent means the deliveries route answers 503. */
+  deliveries?(transferId: string): Promise<{
+    tenantId: string
+    intentId: string
+    signed: { rawBody: string; signature: string }[]
+  } | null>
   /** Sends the tenant's funds to the deposit address. Absent means the address is answered unfunded. */
   funding?: FundingDeps
 }
@@ -508,6 +515,7 @@ export function createPayRouter(deps: PayRouterDeps): Router {
           // events cannot be attributed, and the attestation is the point of the whole path.
           await lane("payout record", () =>
             deps.payout!.remember({
+              tenantId: tenant.id,
               transferId: deposit.transferId,
               intentId: intent.id,
               destination: destinationOf(bank.details),
@@ -607,6 +615,35 @@ export function createPayRouter(deps: PayRouterDeps): Router {
           return
         }
         respondHttpError(res, err, "pay")
+      }
+    },
+  )
+
+  /**
+   * The deliveries Bridge signed about this intent's transfer, as Bridge sent them, for the page to
+   * prove over. Only to the intent that created the transfer; an empty list means none yet.
+   */
+  router.get(
+    "/:tenantId/intents/:intentId/deliveries/:transferId",
+    requireTenant(deps.gate, (req) =>
+      INTENT_PREIMAGE(pathParam(req, "tenantId"), pathParam(req, "intentId")),
+    ),
+    async (req, res) => {
+      try {
+        const tenant = tenantOf(req)
+        const read = deps.payout?.deliveries
+        if (!read) throw new HttpError(503, "bank payouts are off")
+        const found = await read.call(deps.payout, pathParam(req, "transferId"))
+        if (
+          !found ||
+          found.tenantId !== tenant.id ||
+          found.intentId !== pathParam(req, "intentId")
+        ) {
+          throw new HttpError(404, "unknown transfer")
+        }
+        res.json({ deliveries: found.signed })
+      } catch (err) {
+        respondHttpError(res, err, "deliveries")
       }
     },
   )

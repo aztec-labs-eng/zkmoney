@@ -31,7 +31,15 @@ export type PayoutStage = ProvingStage | "signing" | "polling" | "reading" | "lo
 
 export type DeliverySource =
   | { kind: "stand-in" }
-  | { kind: "sink"; sinkUrl: string; transferId: string; intentId: string; publicKeyPem: string }
+  | {
+      kind: "sink"
+      sinkUrl: string
+      transferId: string
+      intentId: string
+      publicKeyPem: string
+      /** Signs each read, where the sink is the invoice service. */
+      fetch?: typeof fetch
+    }
 
 export interface PayoutRequest {
   /** The account the invoice printed. The commitment binds it, and the circuit publishes its hash. */
@@ -104,6 +112,7 @@ async function deliver(
       publicKeyPem: request.source.publicKeyPem,
       intentId: request.source.intentId,
       destination: request.destination,
+      ...(request.source.fetch ? { fetch: request.source.fetch } : {}),
     })
   }
 
