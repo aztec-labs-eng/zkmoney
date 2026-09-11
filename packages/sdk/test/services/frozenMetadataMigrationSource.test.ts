@@ -82,6 +82,19 @@ describe("frozen migration batch selection and restart", () => {
     await expect(f.make().restore(first.id, f.recipient)).rejects.toThrow("already been refunded")
   })
 
+  it("rejects a partially refunded selection even when its proof is cached", async () => {
+    const f = fixture()
+    const source = f.make()
+    const first = await source.prepare(f.recipient, 24n)
+    expect(f.runtime.build).toHaveBeenCalledWith(["large", "medium"], f.recipient, 3n)
+    vi.mocked(f.runtime.candidates).mockResolvedValue({
+      maxBatchSize: 2,
+      notes: [{ id: "medium", amount: "8" }],
+    })
+    await expect(source.restore(first.id, f.recipient)).rejects.toThrow("no longer refundable")
+    expect(f.runtime.build).toHaveBeenCalledTimes(1)
+  })
+
   it("does not declare completion while a published remainder lacks a destination receipt", async () => {
     const f = fixture()
     vi.mocked(f.runtime.candidates).mockResolvedValue({ maxBatchSize: 2, notes: [] })

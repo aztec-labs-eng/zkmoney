@@ -25,7 +25,12 @@ import {
   type MetadataMigrationRecord,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { IntraRollupMigrationError, PaylinkService } from "@obsidion/sdk"
+import {
+  IntraRollupMigrationError,
+  PaylinkService,
+  type MetadataMigrationService,
+} from "@obsidion/sdk"
+import { formatUnits } from "viem"
 import { fetchLiveProfilePortal, getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { shortAddr } from "../../ui/format"
@@ -75,7 +80,7 @@ export function MigrationDetectionMount() {
   const [repointDismissed, setRepointDismissed] = useState(false)
   const [resumeSource, setResumeSource] = useState<OxideEnvTuple | null>(null)
   const [metadataRecord, setMetadataRecord] = useState<MetadataMigrationRecord | null>(null)
-  const [fundingAddress, setFundingAddress] = useState<string>()
+  const [funding, setFunding] = useState<Awaited<ReturnType<MetadataMigrationService["funding"]>>>()
   const migrationRun = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
 
@@ -220,7 +225,7 @@ export function MigrationDetectionMount() {
                 const plan = session.controller.getSnapshot()?.plan
                 if (plan && plan !== shownPlan) {
                   const funding = await session.service.funding(plan)
-                  if (!run.signal.aborted) setFundingAddress(funding.address)
+                  if (!run.signal.aborted) setFunding(funding)
                   shownPlan = plan
                 }
               },
@@ -316,11 +321,21 @@ export function MigrationDetectionMount() {
         ) : null}
         {phase ? <p className="ww-text-muted">{phase}</p> : null}
         {metadataRecord?.error ? <p role="alert">{metadataRecord.error}</p> : null}
-        {fundingAddress && metadataRecord?.phase !== "done" ? (
+        {funding && metadataRecord?.phase !== "done" ? (
           <p>
-            Your prepared migration address is <code>{fundingAddress}</code>. A funded update
-            deducts its deposit fee and deposits the remainder. The metadata update and deposit are
-            visible together on L1.
+            {funding.external ? "Fund" : "Your source funds will arrive at"} your prepared migration
+            address <code>{funding.address}</code>.
+            {funding.external ? (
+              <>
+                {" "}
+                Send at least {formatUnits(funding.minimumAmount, funding.decimals)}{" "}
+                {funding.symbol} (token <code>{funding.token}</code>) on L1 to cover the fee and a
+                positive deposit.
+              </>
+            ) : null}{" "}
+            The settlement fee is {formatUnits(funding.fee, funding.decimals)} {funding.symbol}; the
+            remainder is deposited into your wallet. The metadata update and deposit are visible
+            together on L1.
           </p>
         ) : null}
         <button

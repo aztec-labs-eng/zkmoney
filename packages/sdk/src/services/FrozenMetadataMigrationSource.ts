@@ -144,6 +144,23 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     await this.o.runtime.validate(this.o.destinationAsset)
     if (await this.o.runtime.refunded(batch.sourceSelection!))
       throw new Error("The selected frozen batch has already been refunded")
+    // A cached proof must not bypass fresh spentness checks when only part of a selection was
+    // refunded elsewhere. The aggregate refunded() check above proves only that ALL were spent.
+    const candidates = await this.o.runtime.candidates()
+    const available = new Map(candidates.notes.map((note) => [note.id, BigInt(note.amount)]))
+    if (
+      batch.sourceSelection!.length > candidates.maxBatchSize ||
+      new Set(batch.sourceSelection).size !== batch.sourceSelection!.length ||
+      batch.sourceSelection!.some((id) => !available.has(id))
+    ) {
+      throw new Error("A selected source note is no longer refundable")
+    }
+    if (
+      batch.sourceSelection!.reduce((sum, id) => sum + available.get(id)!, 0n) !==
+      BigInt(batch.amount)
+    ) {
+      throw new Error("Restored source selection amount changed")
+    }
     if ((await this.o.quoteProcessorTip()) > BigInt(batch.processorTip))
       throw new Error("The frozen refund execution quote increased")
     const built =
@@ -162,6 +179,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     for (let index = 0; ; index++) {
       const id = `remaining-${index}`
       const batch = await this.o.batches.get(id)
+      if (batch) await this.read(id)
       if (!batch?.received) return { id, batch }
     }
   }

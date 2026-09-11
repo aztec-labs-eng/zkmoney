@@ -238,10 +238,20 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
     })
   }
 
+  private async nextRemaining() {
+    for (let index = 0; ; index++) {
+      // Retain the original key so an already published batch survives this upgrade.
+      const id = index === 0 ? "remaining" : `remaining-${index}`
+      const batch = await this.options.batches.get(id)
+      if (batch) await this.read(id)
+      if (!batch?.received) return { id, batch }
+    }
+  }
+
   async recoverRemaining(): Promise<void> {
     const o = this.options
-    const id = "remaining"
-    let batch = await o.batches.get(id)
+    const { id, batch: saved } = await this.nextRemaining()
+    let batch = saved
     if (!batch) {
       if ((await this.state()) === "empty") return
       const [amount, tip, fee] = await Promise.all([
@@ -324,8 +334,7 @@ export class LiveMetadataMigrationSource implements MetadataMigrationSource {
   }
 
   async remainingComplete(): Promise<boolean> {
-    const batch = await this.options.batches.get("remaining")
-    if (batch && !batch.received) return false
-    return (await this.options.source.tokenService.getBalance(this.options.account)) === 0n
+    if ((await this.nextRemaining()).batch) return false
+    return (await this.state()) === "empty"
   }
 }

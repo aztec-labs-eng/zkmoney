@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   probe: vi.fn(),
   reconcile: vi.fn(),
   live: vi.fn(),
+  metadataSession: vi.fn(),
+  runMetadata: vi.fn(),
   aztec: { obsidionWallet: {} },
   account: { obsidionAccount: {} },
   asset: { current: { tokenService: undefined as unknown, loadAssets: async () => {} } },
@@ -22,6 +24,8 @@ vi.mock("@obsidion/front-core", () => ({
   useAssetContext: () => h.asset.current,
   useContractServiceContext: () => h.contracts,
   checkSpentViaPaylinkService: () => async () => new Map(),
+  runMetadataMigration: h.runMetadata,
+  metadataMigrationPhaseLabel: { awaitingMessages: "Waiting for your deposit and sponsorship" },
 }))
 vi.mock("@obsidion/sdk", () => ({
   PaylinkService: class {},
@@ -37,9 +41,10 @@ vi.mock("../src/features/migration/probeAccountResiduals", () => ({
   reconcilePendingPaylinks: h.reconcile,
 }))
 vi.mock("../src/features/migration/createWebMetadataMigration", () => ({
-  createWebMetadataMigration: vi.fn(),
+  createWebMetadataMigration: h.metadataSession,
   webMetadataMigrationKey: () => "migration-test",
 }))
+vi.mock("../src/features/provingGate", () => ({ runUserFlow: (run: () => unknown) => run() }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({
   webStorage: { getItem: async () => null },
 }))
@@ -112,6 +117,60 @@ const withTokenService = () => {
 
 const retryButton = () =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === "Retry")
+
+describe("MigrationDetectionMount — metadata external funding", () => {
+  it("shows the prepared address, exact fee and positive-deposit minimum after publication", async () => {
+    withTokenService()
+    const record = { plan: "signed-plan", phase: "awaitingMessages" }
+    let publish = () => {}
+    const controller = {
+      load: async () => {},
+      getSnapshot: () => record,
+      subscribe: (listener: () => void) => {
+        publish = listener
+        return () => {}
+      },
+    }
+    h.metadataSession.mockResolvedValue({
+      controller,
+      service: {
+        needsMigration: async () => true,
+        funding: async () => ({
+          address: "0x" + "12".repeat(20),
+          token: "0x" + "34".repeat(20),
+          fee: 500_000_000_000_000_000n,
+          minimumAmount: 500_000_000_000_000_001n,
+          symbol: "DAI",
+          decimals: 18,
+          external: true,
+        }),
+      },
+    })
+    h.runMetadata.mockImplementation(async (_controller, { onProgress }) => {
+      publish()
+      await onProgress()
+      return record
+    })
+    h.probe.mockResolvedValue({
+      current: { ...incomplete.tuple, updateMetadataSIPAImplementation: "0x" + "56".repeat(20) },
+      historic: [],
+      residuals: [],
+      pendingWithdrawals: 0,
+    })
+    await render()
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    await act(async () => {
+      ;[...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Migrate")!
+        .click()
+    })
+    expect(container.textContent).toContain("0.500000000000000001 DAI")
+    expect(container.textContent).toContain("settlement fee is 0.5 DAI")
+    expect(container.textContent).toContain("0x" + "12".repeat(20))
+    expect(container.textContent).toContain("0x" + "34".repeat(20))
+    expect(h.runMetadata).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe("MigrationDetectionMount — incomplete probe", () => {
   it("shows Retry and runs one probe for two immediate clicks", async () => {

@@ -13,7 +13,10 @@ function fixture() {
   const account = { getAddress: () => AztecAddress.ZERO }
   let stored: MigrationFundingBatch
   const batches = {
-    get: vi.fn(async () => JSON.parse(JSON.stringify(stored)) as MigrationFundingBatch),
+    get: vi.fn(
+      async (_id?: string): Promise<MigrationFundingBatch | undefined> =>
+        JSON.parse(JSON.stringify(stored)),
+    ),
     set: vi.fn(async (_id: string, next: MigrationFundingBatch) => {
       stored = JSON.parse(JSON.stringify(next))
     }),
@@ -83,5 +86,21 @@ describe("live migration withdrawal durability", () => {
     f.tip.mockResolvedValue(6n)
     await expect(f.source.fund("first", f.recipient)).rejects.toThrow("quote increased")
     expect(f.withdraw).not.toHaveBeenCalled()
+  })
+
+  it("resumes a later batch without repeating a completed withdrawal", async () => {
+    const f = fixture()
+    const first = { ...(await f.batches.get())!, received: true }
+    const later = { ...first, received: false, burnTx: f.txHash }
+    f.batches.get.mockImplementation(async (id?: string) =>
+      id === "remaining" ? first : id === "remaining-1" ? later : undefined,
+    )
+    expect(await f.source.remainingComplete()).toBe(false)
+    f.receipt.mockResolvedValue({ executionResult: TxExecutionResult.SUCCESS })
+    await f.source.fund("remaining-1", f.recipient)
+    expect(f.withdraw).not.toHaveBeenCalled()
+    later.received = true
+    vi.mocked(f.source.state).mockResolvedValue("empty")
+    expect(await f.source.remainingComplete()).toBe(true)
   })
 })

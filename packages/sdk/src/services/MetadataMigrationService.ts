@@ -11,10 +11,11 @@ import {
   readMetadataStateHash,
   readNameOf,
   userRecordStateHash,
+  OxidePortalContract,
   type L1Operation,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
-import { keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
+import { erc20Abi, keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
 import {
   prepareMetadataUpdate,
   assertMetadataUpdateFresh,
@@ -155,12 +156,26 @@ export class MetadataMigrationService {
     )
   }
 
-  async funding(raw: string): Promise<{ address: Address; fee: bigint }> {
-    const { sipa } = await this.restore(raw)
+  async funding(raw: string) {
+    const { sipa, plan } = await this.restore(raw)
     const { readDepositFee } = await import("./sipaClaim.js")
+    const o = this.options
+    const token = (
+      await new OxidePortalContract(o.client as never, o.portal).getUnderlying()
+    ).toString() as Address
+    const [fee, decimals, symbol] = await Promise.all([
+      readDepositFee(o.client, o.destination.implementation),
+      o.client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+      o.client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
+    ])
     return {
       address: sipa,
-      fee: await readDepositFee(this.options.client, this.options.destination.implementation),
+      fee,
+      minimumAmount: fee + 1n,
+      token,
+      decimals,
+      symbol,
+      external: plan.sourceState === "empty",
     }
   }
 
