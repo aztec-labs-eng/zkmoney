@@ -127,7 +127,7 @@ async function render(path: string | Entry = "/enter") {
   await flush()
 }
 
-type EnterOptions = { gate: () => Promise<void>; chooser?: boolean }
+type EnterOptions = { gate: () => Promise<AbortSignal | undefined>; chooser?: boolean }
 /** An entry that waits at the gate the way the real one does, then answers `result`. */
 const gatedEntry = (result: unknown) =>
   h.enterWithPasskey.mockImplementationOnce(
@@ -380,6 +380,24 @@ describe("EnterAppScreen refusals", () => {
     // React hands the click event to a bare handler; an exit that took it as a search string
     // would navigate to "/claim[object Object]".
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
+  })
+
+  it("Cancel sign-in past the prompt ends the attempt as well as the screen", async () => {
+    let attempt: AbortSignal | undefined
+    h.enterWithPasskey.mockImplementationOnce(
+      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+        attempt = await options.gate()
+        await new Promise(() => {})
+      },
+    )
+    await render()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(attempt?.aborted).toBe(false)
+    await act(async () => byTestId("spinner-cancel")!.click())
+    await flush()
+    expect(attempt?.aborted).toBe(true)
+    expect(navigatedToClaim()).toBe(true)
   })
 })
 

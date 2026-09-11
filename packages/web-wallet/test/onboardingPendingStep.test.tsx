@@ -26,7 +26,12 @@ const h = vi.hoisted(() => ({
   createAccount: vi.fn(),
   setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
-  gateHook: () => ({ gate: async () => {}, state: { kind: "idle" }, cancel: () => {} }),
+  gateHook: () => ({
+    gate: async () => {},
+    state: { kind: "idle" },
+    cancel: () => {},
+    dismiss: () => {},
+  }),
   realNavigation: false,
   useRealLandingStep: false,
   asked: true,
@@ -424,7 +429,12 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.realNavigation = false
   h.useRealLandingStep = false
-  h.gateHook = () => ({ gate: async () => {}, state: { kind: "idle" }, cancel: () => {} })
+  h.gateHook = () => ({
+    gate: async () => {},
+    state: { kind: "idle" },
+    cancel: () => {},
+    dismiss: () => {},
+  })
   h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.balance = 0n
@@ -494,20 +504,24 @@ describe("pending step — a refusal another attempt cannot fix", () => {
     expect(container.querySelector('[data-testid="pending-log-out"]')).not.toBeNull()
   })
 
-  it("a record that closes while the retry waits at the phone steps releases the gate", async () => {
+  it("a record that closes while the retry waits at the phone steps takes the sheet down, and nothing more", async () => {
     const cancel = vi.fn()
+    const dismiss = vi.fn()
     h.gateHook = () => ({
       gate: () => new Promise<void>(() => {}),
       state: { kind: "awaiting-action", proceed: () => {} },
       cancel,
+      dismiss,
     })
     await seedRecord({ broadcast: false, fundedAt: Date.now() })
     await render("/claim/taga")
     cancel.mockClear()
+    dismiss.mockClear()
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { phase: "confirmed" })
     })
-    expect(cancel).toHaveBeenCalled()
+    expect(dismiss).toHaveBeenCalled()
+    expect(cancel).not.toHaveBeenCalled()
   })
 })
 
@@ -1147,6 +1161,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       },
       state: opened ? { kind: "awaiting-action", proceed: () => {} } : { kind: "idle" },
       cancel,
+      dismiss: () => {},
     })
     await render("/claim/taga")
     await click("landing-signin")
@@ -1300,7 +1315,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     const commitSecret = vi.fn()
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
-      recoverPasskey: async () => recovered(),
+      beginRecovery: async () => recovered(),
       recoverFromCache: async () => undefined,
       commitSecret,
       recordRecoveryMetadata,
@@ -1314,7 +1329,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
         { deriveAccountAddress, createObsidionAccount } as never,
         L2_ADDRESS,
         undefined,
-        async () => {},
+        async () => undefined,
       ),
     ).rejects.toBeInstanceOf(PasskeyMismatchError)
     expect(deriveAccountAddress).toHaveBeenCalledTimes(1)
@@ -1329,7 +1344,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     const commitSecret = vi.fn()
     const recordRecoveryMetadata = vi.fn()
     h.getAuthService.mockReturnValue({
-      recoverPasskey: async () => recovered(),
+      beginRecovery: async () => recovered(),
       recoverFromCache: async () => undefined,
       commitSecret,
       recordRecoveryMetadata,
@@ -1347,7 +1362,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       wallet as never,
       L2_ADDRESS,
       undefined,
-      async () => {},
+      async () => undefined,
     )
     expect(keys.account).toBe(fakeAccount)
     expect(commitSecret).toHaveBeenCalledTimes(1)

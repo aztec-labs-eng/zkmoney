@@ -11,13 +11,14 @@ import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
   adoptKnownPasskey: vi.fn(),
-  recoverPasskey: vi.fn(),
+  beginRecovery: vi.fn(),
   recoverFromHandoffMaterial: vi.fn(),
   recoverFromCache: vi.fn(),
   awaitHandoffMaterial: vi.fn(),
   commitSecret: vi.fn(),
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
+  readAlphaKeyStatus: vi.fn(),
   tiers: [] as AnchorTier[],
 }))
 
@@ -25,7 +26,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({
     rpId: "localhost",
     adoptKnownPasskey: h.adoptKnownPasskey,
-    recoverPasskey: h.recoverPasskey,
+    beginRecovery: h.beginRecovery,
     recoverFromHandoffMaterial: h.recoverFromHandoffMaterial,
     recoverFromCache: h.recoverFromCache,
     commitSecret: h.commitSecret,
@@ -58,7 +59,7 @@ const wallet = {
   deriveAccountAddress: async (msk: Fr) => ({ toString: () => ADDRESS[msk.toString()]! }),
 } as never
 const config = {} as never
-const gate = async () => {}
+const gate = async () => undefined
 const hints = { credentialId: "cred", pubkeyHex: "ab" }
 const current = (expectedL2Address: string) => ({
   ...hints,
@@ -192,7 +193,7 @@ describe("resolveHandoff", () => {
     expect(h.awaitHandoffMaterial).toHaveBeenCalledWith("cred", "localhost", 2_000)
     expect(h.recoverFromHandoffMaterial).toHaveBeenCalledWith(material)
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
-    expect(h.recoverPasskey).not.toHaveBeenCalled()
+    expect(h.beginRecovery).not.toHaveBeenCalled()
   })
 
   it("material no anchor names is spent once, then the ceremony decides", async () => {
@@ -214,7 +215,7 @@ describe("resolveHandoff", () => {
   it("a discoverable hand-off falls back to a discoverable ceremony, not a pinned one", async () => {
     h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
     h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
-    h.recoverPasskey.mockResolvedValue(recovered())
+    h.beginRecovery.mockResolvedValue(recovered())
     let probes = 0
     h.tiers = [
       tier("registry", async (_msk, address) =>
@@ -224,7 +225,7 @@ describe("resolveHandoff", () => {
     const resolved = await resolveHandoff(wallet, config, { ...hints, discover: true }, gate)
     expect(resolved.slot).toBe("first")
     // The fallback carries `discover` through, so it asks openly instead of pinning the credential.
-    expect(h.recoverPasskey).toHaveBeenCalledWith({ discover: true })
+    expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
   })
 
@@ -259,11 +260,67 @@ describe("resolveHandoff", () => {
   })
 
   it("without a public key the credential is recovered instead of adopted", async () => {
-    h.recoverPasskey.mockResolvedValue(recovered())
+    h.beginRecovery.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     await resolveHandoff(wallet, config, { credentialId: "cred" }, gate)
-    expect(h.recoverPasskey).toHaveBeenCalledWith({ credentialId: "cred" })
+    expect(h.beginRecovery).toHaveBeenCalledWith({ credentialId: "cred" })
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+  })
+
+  /** A fresh-browser recovery: the key is one of two until the account names it. */
+  function unsettled() {
+    const settle = vi.fn(async (pubkey?: string) => recovered({ pubkey: pubkey ?? "ab" }))
+    return {
+      credentialId: "cred",
+      candidates: { first, second },
+      preferredSlot: "first" as const,
+      expectedAddress: undefined,
+      candidateSource: "webauthn" as const,
+      authenticatorType: "platform" as const,
+      pubkeyCandidates: ["ab", "cd"],
+      settle,
+    }
+  }
+  const reading = { ...(wallet as object), readAlphaKeyStatus: h.readAlphaKeyStatus } as never
+
+  it("a fresh browser's recovery is settled from the account before it is returned", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    h.readAlphaKeyStatus.mockResolvedValue({ initialized: true, enabled: ["cd"] })
+    h.tiers = [tier("registry", anchoring(SECOND_ADDR))]
+    const resolved = await resolveHandoff(reading, config, { credentialId: "cred" }, gate)
+    expect(h.readAlphaKeyStatus).toHaveBeenCalledWith(second, ["ab", "cd"])
+    expect(begun.settle).toHaveBeenCalledWith("cd")
+    expect(resolved.recovered.pubkey).toBe("cd")
+    expect(resolved.slot).toBe("second")
+  })
+
+  it("spent material, then a fallback recovery on a fresh browser, is settled the same way", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    h.readAlphaKeyStatus.mockResolvedValue({ initialized: true, enabled: ["ab"] })
+    let probes = 0
+    h.tiers = [
+      tier("registry", async (_msk, address) =>
+        ++probes > 2 && address === FIRST_ADDR ? "anchored" : "absent",
+      ),
+    ]
+    const resolved = await resolveHandoff(reading, config, { credentialId: "cred" }, gate)
+    expect(h.beginRecovery).toHaveBeenCalledTimes(1)
+    expect(begun.settle).toHaveBeenCalledWith("ab")
+    expect(resolved.recovered.pubkey).toBe("ab")
+  })
+
+  it("a hint, material or the session's key settles nothing and reads nothing", async () => {
+    h.recoverFromCache.mockResolvedValue(recovered())
+    h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
+    await resolveHandoff(reading, config, hints, gate)
+    h.recoverFromCache.mockResolvedValue(undefined)
+    await resolveHandoff(reading, config, hints, gate)
+    expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
+    expect(h.readAlphaKeyStatus).not.toHaveBeenCalled()
   })
 })
 

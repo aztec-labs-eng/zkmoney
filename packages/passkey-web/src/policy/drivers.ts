@@ -179,6 +179,8 @@ export type PasskeyAssertionOptions = {
   transports?: readonly string[]
   laptopHints?: readonly PasskeyHint[] | null
   observe?: CeremonyObserver
+  /** Ends the assertion wherever it is; see `PasskeyAssertRequest.signal`. */
+  signal?: AbortSignal
 }
 
 /**
@@ -195,6 +197,7 @@ export async function runPasskeyAssertion(
     credentialIds: options.credentialIds,
     transports: offerableTransports(options.posture, options.transports),
     hints: signInHintsFor(options.posture, options.laptopHints),
+    ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })
   await options.observe?.({ phase: "asserted", result: assertion })

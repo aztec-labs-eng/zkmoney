@@ -1,4 +1,10 @@
-import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test"
+import {
+  expect,
+  type BrowserContext,
+  type CDPSession,
+  type Locator,
+  type Page,
+} from "@playwright/test"
 
 /**
  * Per-test budget. Nothing is expected to use this — it is the ceiling that turns a hang into a
@@ -17,6 +23,17 @@ export const bodyText = async (page: Page) =>
  */
 export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Promise<void> {
   await page.getByTestId("phone-steps-continue").click({ timeout })
+}
+
+/**
+ * Where a sign-in lands after its one passkey prompt. The "approve again" sheet instead means the
+ * account did not name its key and the passkey is being asked again — reported as that, not sat
+ * out.
+ */
+export async function afterOnePrompt(page: Page, landed: Locator, timeout: number): Promise<void> {
+  const again = page.getByTestId("approve-again")
+  await expect(landed.or(again).first()).toBeVisible({ timeout })
+  expect(await again.isVisible(), "the sign-in asked for the passkey a second time").toBe(false)
 }
 
 /**
@@ -40,6 +57,9 @@ export async function unlockIfLocked(
 /** Which side of the passkey policy a virtual authenticator plays. */
 export type AuthenticatorPosture = "laptop" | "phone"
 
+/** The CDP handle on a virtual authenticator, for reading what it has signed. */
+export type VirtualAuthenticator = { cdp: CDPSession; authenticatorId: string }
+
 /**
  * PRF-capable virtual authenticator over CDP (Chromium's `hasPrf` works headless) — passkeys with
  * real key derivation, no prompts. A laptop asks another device for its passkey, so the suite's
@@ -51,10 +71,10 @@ export async function addVirtualAuthenticator(
   context: BrowserContext,
   page: Page,
   posture: AuthenticatorPosture = "laptop",
-): Promise<void> {
+): Promise<VirtualAuthenticator> {
   const cdp = await context.newCDPSession(page)
   await cdp.send("WebAuthn.enable")
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       ctap2Version: "ctap2_1",
@@ -68,6 +88,16 @@ export async function addVirtualAuthenticator(
       automaticPresenceSimulation: true,
     },
   })
+  return { cdp, authenticatorId }
+}
+
+/** How many assertions the authenticator has signed so far: its credentials' sign counts, summed. */
+export async function assertionCount({
+  cdp,
+  authenticatorId,
+}: VirtualAuthenticator): Promise<number> {
+  const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId })
+  return credentials.reduce((total, credential) => total + credential.signCount, 0)
 }
 
 /**

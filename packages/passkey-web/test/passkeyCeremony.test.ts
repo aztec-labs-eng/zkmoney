@@ -4,6 +4,7 @@ import { hexToBytes } from "../src/ceremony/bytes.js"
 import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
+  DEFAULT_CEREMONY_TIMING,
   decodePrfSlot,
   passkeysSupported,
 } from "../src/ceremony/passkeyCeremony.js"
@@ -137,6 +138,95 @@ describe("BrowserPasskeyCeremony tab slot", () => {
 
     await expect(new BrowserPasskeyCeremony(timing).assert(request)).rejects.toThrow(/reload/i)
     expect(get).toHaveBeenCalledTimes(timing.pendingRetryDelaysMs.length + 1)
+  })
+
+  it("keeps retrying long enough for a phone session to be released", () => {
+    // A sign-in's second assertion can follow the first by seconds while Chromium still holds the
+    // first (hybrid) request; the backoff has to outlast that teardown.
+    const total = DEFAULT_CEREMONY_TIMING.pendingRetryDelaysMs.reduce((a, b) => a + b, 0)
+    expect(total).toBeGreaterThanOrEqual(9_000)
+    expect(total).toBeLessThanOrEqual(12_000)
+  })
+
+  it("the caller's signal ends the retries between attempts", async () => {
+    const controller = new AbortController()
+    get.mockImplementation(() => {
+      if (get.mock.calls.length === 2) controller.abort()
+      return Promise.reject(pendingError())
+    })
+
+    await expect(
+      new BrowserPasskeyCeremony(timing).assert({ ...request, signal: controller.signal }),
+    ).rejects.toThrow(/abort/i)
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it("the caller's signal closes an issued sheet", async () => {
+    const controller = new AbortController()
+    get.mockImplementation(wedged())
+
+    const asserting = new BrowserPasskeyCeremony(timing).assert({
+      ...request,
+      signal: controller.signal,
+    })
+    await new Promise((r) => setTimeout(r, 5))
+    controller.abort(new DOMException("the user cancelled", "AbortError"))
+    await expect(asserting).rejects.toThrow(/the user cancelled/)
+  })
+
+  it("a cancelled waiter evicts nobody and keeps its place for the ceremonies behind it", async () => {
+    let abortedFirst = false
+    get.mockImplementationOnce(
+      (options: CredentialRequestOptions) =>
+        new Promise((_, reject) => {
+          options.signal!.addEventListener("abort", () => {
+            abortedFirst = true
+            reject(options.signal!.reason)
+          })
+        }),
+    )
+    get.mockResolvedValue(fakeAssertionCredential())
+
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    const first = ceremony.assert(request).catch(() => {})
+    const cancel = new AbortController()
+    const second = ceremony.assert({ ...request, signal: cancel.signal })
+    await new Promise((r) => setTimeout(r, 5))
+    cancel.abort(new DOMException("the user cancelled", "AbortError"))
+    await expect(second).rejects.toThrow(/the user cancelled/)
+
+    // Past the cancelled waiter's would-be deadline, the holder is untouched.
+    await new Promise((r) => setTimeout(r, timing.handoffWaitMs + timing.teardownWaitMs + 10))
+    expect(abortedFirst).toBe(false)
+    expect(get).toHaveBeenCalledTimes(1)
+
+    // The next ceremony still queues behind the holder and evicts it on its own deadline.
+    expect((await ceremony.assert(request)).credentialId).toBe("cred-1")
+    expect(abortedFirst).toBe(true)
+    expect(get).toHaveBeenCalledTimes(2)
+    await first
+  })
+
+  it("a cancel during the focus wait ends the ceremony without issuing", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    const cancel = new AbortController()
+    const pending = new BrowserPasskeyCeremony(timing).assert({
+      ...request,
+      signal: cancel.signal,
+    })
+    await new Promise((r) => setTimeout(r, 2))
+    cancel.abort(new DOMException("the user cancelled", "AbortError"))
+    await expect(pending).rejects.toThrow(/the user cancelled/)
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it("a signal already aborted issues nothing", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      new BrowserPasskeyCeremony(timing).assert({ ...request, signal: controller.signal }),
+    ).rejects.toThrow(/abort/i)
+    expect(get).not.toHaveBeenCalled()
   })
 
   it("does not retry other errors", async () => {

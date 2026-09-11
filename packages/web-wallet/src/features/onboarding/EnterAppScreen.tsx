@@ -17,7 +17,7 @@ import {
   QUEUED_REGISTRATION,
   type RefusalState,
 } from "../identity/PasskeyRefusal"
-import { PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
@@ -249,19 +249,17 @@ export function EnterAppScreen() {
       </InvitationChrome>
     )
   }
+  // The user's cancel ends the attempt wherever it is — at the steps, or past its prompt.
+  const cancelSignIn = () => {
+    cancelGate()
+    toClaim()
+  }
+
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
       <InvitationChrome>
         <div className="ww-passkey-sheet">
-          <PhoneSteps
-            onContinue={() => gateState.proceed()}
-            onCancel={() => {
-              cancelGate()
-              toClaim()
-            }}
-            cancelLabel="Cancel sign-in"
-            reach={gateState.reach}
-          />
+          <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel="Cancel sign-in" />
         </div>
       </InvitationChrome>
     )
@@ -278,7 +276,7 @@ export function EnterAppScreen() {
             <OnboardingSpinnerBody
               label="Signing in with passkey..."
               cancelLabel="Cancel sign-in"
-              onCancel={toClaim}
+              onCancel={cancelSignIn}
             />
           </div>
         </div>

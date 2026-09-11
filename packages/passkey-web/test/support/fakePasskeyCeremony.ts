@@ -83,6 +83,11 @@ export type FakeCeremonyOptions = {
   extensionBytes?: number
   /** Append them to every assertion, salts or not — an authenticator no witness format can carry. */
   extensionsAlways?: boolean
+  /**
+   * Fixed authenticator data with a zero counter. With deterministic ECDSA, signing the same message
+   * twice then yields the identical signature — what a zero-counter authenticator can do.
+   */
+  stableAuthenticator?: boolean
 }
 
 /** Deterministic authenticator: real P-256 signatures, PRF from a per-credential secret. */
@@ -148,7 +153,9 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     const be = this.backupEligible()
     if (be === undefined) return new Uint8Array(20)
     const extra = prfRequested || this.opts.extensionsAlways ? this.opts.extensionBytes ?? 0 : 0
-    const buf = crypto.getRandomValues(new Uint8Array(37 + extra))
+    const buf = this.opts.stableAuthenticator
+      ? new Uint8Array(37 + extra)
+      : crypto.getRandomValues(new Uint8Array(37 + extra))
     // Flags: bit 7 marks extension data present, which is what makes the trailing bytes signed
     // content rather than padding.
     buf[32] = (be ? 0x1d : 0x05) | (extra > 0 ? 0x80 : 0)
@@ -172,6 +179,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
   }
 
   async assert(request: PasskeyAssertRequest): Promise<PasskeyAssertResult> {
+    request.signal?.throwIfAborted()
     this.asserts.push(request.credentialIds)
     this.assertRequests.push(request)
     const credentialId = request.credentialIds?.[0] ?? [...this.creds.keys()][0]!

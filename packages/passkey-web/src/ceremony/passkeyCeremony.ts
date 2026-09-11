@@ -70,6 +70,8 @@ export type PasskeyAssertRequest = {
   hints?: readonly PasskeyHint[]
   prfFirstSalt?: Uint8Array
   prfSecondSalt?: Uint8Array
+  /** Ends the ceremony: the browser's sheet closes, and no queued or retried request follows. */
+  signal?: AbortSignal
 }
 
 export type PasskeyAssertResult = {
@@ -154,7 +156,9 @@ export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
   handoffWaitMs: 90_000,
   teardownWaitMs: 1_500,
   focusWaitMs: 10_000,
-  pendingRetryDelaysMs: [200, 500, 1_000, 2_000],
+  // Long enough for Chromium to release a phone (hybrid) session before the next request: a
+  // sign-in's second assertion can follow the first by seconds.
+  pendingRetryDelaysMs: [200, 500, 1_000, 2_000, 3_000, 3_000],
   // The steps that precede a creation send the user for their phone or key first, so the sheet
   // opens with the device already to hand. Past this the browser gives up and the screen offers
   // another attempt, which beats a prompt that waits for something that cannot arrive.
@@ -163,24 +167,41 @@ export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/** Awaits `settled`; past `ms` runs `onDeadline` and hands back after `graceMs` rather than hanging. */
+/** Rejects with `signal`'s reason the moment it aborts; `detach` drops the listener once the race is over. */
+function untilAborted(signal: AbortSignal): { aborted: Promise<never>; detach: () => void } {
+  let onAbort = () => {}
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener("abort", onAbort, { once: true })
+  })
+  return { aborted, detach: () => signal.removeEventListener("abort", onAbort) }
+}
+
+/**
+ * Awaits `settled`; past `ms` runs `onDeadline` and hands back after `graceMs` rather than hanging.
+ * An abort ends the wait at once, and a waiter that leaves this way never reaches its deadline.
+ */
 async function awaitWithDeadline(
   settled: Promise<void>,
   ms: number,
   onDeadline: () => void,
   graceMs: number,
+  signal: AbortSignal,
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const reached = new Promise<"deadline">((resolve) => {
     timer = setTimeout(() => resolve("deadline"), ms)
   })
+  const { aborted, detach } = untilAborted(signal)
   try {
-    const winner = await Promise.race([settled.then(() => "settled" as const), reached])
+    const winner = await Promise.race([settled.then(() => "settled" as const), reached, aborted])
     if (winner === "settled") return
     onDeadline()
-    await Promise.race([settled, sleep(graceMs)])
+    await Promise.race([settled, sleep(graceMs), aborted])
   } finally {
     clearTimeout(timer)
+    detach()
   }
 }
 
@@ -189,25 +210,33 @@ async function awaitWithDeadline(
  * back, occupying the tab slot the whole time — so a ceremony started behind the user's back (a
  * background publish, a poll) waits for the page instead of parking a request nobody can answer.
  */
-async function awaitDocumentReady(waitMs: number): Promise<void> {
+async function awaitDocumentReady(waitMs: number, signal: AbortSignal): Promise<void> {
   if (typeof document === "undefined" || typeof window === "undefined") return
   const ready = () => document.visibilityState !== "hidden" && document.hasFocus()
   if (ready()) return
-  await new Promise<void>((resolve) => {
-    const done = () => {
-      if (!ready()) return
+  await new Promise<void>((resolve, reject) => {
+    function stop() {
       clearTimeout(timer)
       document.removeEventListener("visibilitychange", done)
       window.removeEventListener("focus", done)
+      signal.removeEventListener("abort", abort)
+    }
+    function done() {
+      if (!ready()) return
+      stop()
       resolve()
     }
+    function abort() {
+      stop()
+      reject(signal.reason)
+    }
     const timer = setTimeout(() => {
-      document.removeEventListener("visibilitychange", done)
-      window.removeEventListener("focus", done)
+      stop()
       resolve()
     }, waitMs)
     document.addEventListener("visibilitychange", done)
     window.addEventListener("focus", done)
+    signal.addEventListener("abort", abort, { once: true })
   })
 }
 
@@ -233,13 +262,20 @@ async function issueWithRetries<T>(
 async function withTabSlot<T>(
   request: (signal: AbortSignal) => Promise<T>,
   timing: CeremonyTiming,
+  signal?: AbortSignal,
 ): Promise<T> {
+  signal?.throwIfAborted()
   const slot = tabSlot()
   const turn = slot.turn
   let release!: () => void
   slot.turn = new Promise<void>((resolve) => (release = resolve))
 
+  // The caller's signal ends this ceremony wherever it is: queued, waiting for focus, issued, or
+  // between retries.
   const controller = new AbortController()
+  const forward = () => controller.abort(signal!.reason)
+  signal?.addEventListener("abort", forward, { once: true })
+  let held = false
   try {
     await awaitWithDeadline(
       turn,
@@ -249,13 +285,22 @@ async function withTabSlot<T>(
           new DOMException("evicted a wedged passkey request", "AbortError"),
         ),
       timing.teardownWaitMs,
+      controller.signal,
     )
-    await awaitDocumentReady(timing.focusWaitMs)
+    await awaitDocumentReady(timing.focusWaitMs, controller.signal)
     slot.active = { controller }
+    held = true
     return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs)
   } finally {
-    if (slot.active?.controller === controller) slot.active = undefined
-    release()
+    signal?.removeEventListener("abort", forward)
+    if (held) {
+      if (slot.active?.controller === controller) slot.active = undefined
+      release()
+    } else {
+      // A waiter that left before its turn hands its place on only when that turn comes, so the
+      // ceremonies behind it still queue behind the holder.
+      void turn.then(release)
+    }
   }
 }
 
@@ -434,6 +479,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     const credential = (await withTabSlot(
       (signal) => navigator.credentials.get({ signal, publicKey }),
       this.timing,
+      request.signal,
     )) as PublicKeyCredential | null
     if (!credential) throw new Error("Passkey assertion returned no credential")
 

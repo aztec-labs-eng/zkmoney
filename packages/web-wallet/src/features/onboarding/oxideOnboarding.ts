@@ -33,6 +33,7 @@ import {
   type NameClaimResponse,
   type NameTakenReason,
   type OxideRegistrationSessionDeps,
+  type RecoveredCandidates,
   type ResolvedMsk,
   type OxideRegistrationStage,
   type OxideSignDeps,
@@ -61,8 +62,9 @@ import {
 } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { NoPrfError, PasskeyPolicyError, currentDevicePosture } from "@obsidion/passkey-web"
-import type { CeremonyGate } from "../identity/ceremonyGate"
+import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { type BeginRecoveryResult, isUnsettled } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
 import { anchorTiers, requireResolved } from "./recoveryProbes"
@@ -304,30 +306,146 @@ export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySour
   return { kind: "ceremony-required", request }
 }
 
-async function ceremonyFor(request: CeremonyRequest): Promise<RecoverPasskeyResult> {
-  if (request.discover) return getAuthService().recoverPasskey({ discover: true })
+/**
+ * The recovery `request` describes; unsettled when this browser holds no record for the passkey.
+ * `signal`, when the gate handed one out, ends the prompt on the attempt's cancel.
+ */
+async function ceremonyFor(
+  request: CeremonyRequest,
+  signal: AbortSignal | undefined,
+): Promise<BeginRecoveryResult> {
+  const cancel = signal ? { signal } : {}
+  if (request.discover) return getAuthService().beginRecovery({ discover: true, ...cancel })
   return request.credentialId && request.pubkeyHex
     ? await getAuthService().adoptKnownPasskey({
         credentialId: request.credentialId,
         pubkeyHex: request.pubkeyHex,
+        ...cancel,
       })
-    : await getAuthService().recoverPasskey({ credentialId: request.credentialId })
+    : await getAuthService().beginRecovery({ credentialId: request.credentialId, ...cancel })
 }
 
-/** The ceremony `request` describes, after the screen's gate. */
+/** A gate that hands out no attempt signal (the tests' stand-ins) gets one that never cancels. */
+const attemptFrom = (signal: AbortSignal | undefined): AbortSignal =>
+  signal ?? new AbortController().signal
+
+/** The ceremony `request` describes, after the screen's gate, with the attempt the gate started. */
 async function ceremonyPath(request: CeremonyRequest, gate: CeremonyGate) {
-  await gate()
-  return ceremonyFor(request)
+  const signal = await gate()
+  const attempt = attemptFrom(signal)
+  try {
+    return { recovered: await ceremonyFor(request, signal), attempt }
+  } catch (err) {
+    // A cancel mid-prompt comes back as the browser's abort; it is reported as the cancel.
+    throwIfCancelled(attempt)
+    throw err
+  }
 }
 
 /** Key material for `hints`: a ceremony-free source when one answers, else the gate and a ceremony. */
 async function keyMaterial(
   hints: CeremonyRequest | undefined,
   gate: CeremonyGate,
-): Promise<{ recovered: RecoverPasskeyResult; source: KeySource["kind"] }> {
+): Promise<{ recovered: BeginRecoveryResult; source: KeySource["kind"]; attempt?: AbortSignal }> {
   const source = await resolveKeySource(hints)
   if (source.kind !== "ceremony-required") return { recovered: source.result, source: source.kind }
-  return { recovered: await ceremonyPath(source.request, gate), source: "ceremony-required" }
+  return { ...(await ceremonyPath(source.request, gate)), source: "ceremony-required" }
+}
+
+/** How long the account may take to say which key it enabled before the passkey is asked instead. */
+const KEY_STATUS_BUDGET_MS = 10_000
+
+/**
+ * `work`'s value, or undefined once `ms` has passed or `attempt` is cancelled; a late value is
+ * dropped, a late error too.
+ */
+function withinBudget<T>(
+  work: Promise<T>,
+  ms: number,
+  attempt: AbortSignal,
+): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const giveUp = () => resolve(undefined)
+    const timer = setTimeout(giveUp, ms)
+    attempt.addEventListener("abort", giveUp, { once: true })
+    work.then(resolve, reject).finally(() => {
+      clearTimeout(timer)
+      attempt.removeEventListener("abort", giveUp)
+    })
+  })
+}
+
+/**
+ * The candidate the account has enabled, when the account reads as set up and names exactly one.
+ * Anything else — not set up, none or both named, a read that fails or outruns its budget — is
+ * undefined, and the passkey is asked instead. A key can only be enabled by setup, so a named key
+ * on an account that is not set up is a contradiction, not an answer.
+ */
+async function keyTheAccountEnabled(
+  wallet: ObsidionWallet,
+  msk: Fr,
+  candidates: readonly string[],
+  attempt: AbortSignal,
+): Promise<string | undefined> {
+  try {
+    const status = await withinBudget(
+      wallet.readAlphaKeyStatus(msk, candidates),
+      KEY_STATUS_BUDGET_MS,
+      attempt,
+    )
+    if (status === undefined) {
+      if (!attempt.aborted) {
+        console.warn(
+          `[oxideOnboarding] the account did not name its key within ${KEY_STATUS_BUDGET_MS}ms; asking the passkey again`,
+        )
+      }
+      return undefined
+    }
+    if (!status.initialized || status.enabled.length !== 1) return undefined
+    return status.enabled[0]
+  } catch (err) {
+    console.warn(
+      "[oxideOnboarding] the account could not name its key; asking the passkey again",
+      err,
+    )
+    return undefined
+  }
+}
+
+const throwIfCancelled = (attempt: AbortSignal) => {
+  if (attempt.aborted) throw new GateCancelledError()
+}
+
+/**
+ * Settle a recovery's public key once an anchor has named the master key: the account says which
+ * candidate it enabled, or the passkey is asked a second time, behind the gate so the user taps
+ * before a prompt that would otherwise open seconds after the last one. The attempt's cancel is
+ * checked before every step this adds; nothing here writes.
+ */
+async function settleRecovery(
+  wallet: ObsidionWallet,
+  recovered: BeginRecoveryResult,
+  msk: Fr,
+  gate: CeremonyGate,
+  attempt: AbortSignal = attemptFrom(undefined),
+): Promise<RecoverPasskeyResult> {
+  if (!isUnsettled(recovered)) return recovered
+  throwIfCancelled(attempt)
+  const enabled = await keyTheAccountEnabled(wallet, msk, recovered.pubkeyCandidates, attempt)
+  throwIfCancelled(attempt)
+  if (enabled) return recovered.settle(enabled)
+  await gate({ again: attempt })
+  throwIfCancelled(attempt)
+  let settled: RecoverPasskeyResult
+  try {
+    settled = await recovered.settle(undefined, attempt)
+  } catch (err) {
+    // A cancel mid-prompt comes back as the browser's abort; it is reported as the cancel.
+    throwIfCancelled(attempt)
+    throw err
+  }
+  throwIfCancelled(attempt)
+  return settled
 }
 
 async function keysFor(
@@ -346,7 +464,7 @@ async function keysFor(
 
 /** The candidate that derives `address`, if either does. A failed derivation propagates. */
 async function candidateDeriving(
-  recovered: RecoverPasskeyResult,
+  recovered: RecoveredCandidates,
   address: string,
   deriveAddress: (msk: Fr) => Promise<string>,
 ): Promise<{ msk: Fr; slot: PrfSlot } | undefined> {
@@ -370,11 +488,12 @@ export async function reusePasskeyAccount(
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
 ): Promise<OnboardingKeys> {
-  const { recovered } = await keyMaterial(hints, gate)
+  const { recovered, attempt } = await keyMaterial(hints, gate)
   const picked = await candidateDeriving(recovered, expectedL2Address, deriveAddressWith(wallet))
   if (!picked) throw new PasskeyMismatchError()
-  const account = await adoptRecoveredAccount(wallet, recovered, picked.msk, picked.slot)
-  return keysFor(account, recovered, picked.msk)
+  const settled = await settleRecovery(wallet, recovered, picked.msk, gate, attempt)
+  const account = await adoptRecoveredAccount(wallet, settled, picked.msk, picked.slot)
+  return keysFor(account, settled, picked.msk)
 }
 
 /** A hand-off's key material and the candidate an anchor named. Nothing has been written yet. */
@@ -400,7 +519,7 @@ export async function resolveHandoff(
 ): Promise<ResolvedHandoff> {
   const deriveAddress = deriveAddressWith(wallet)
   const tiers = await anchorTiers(config)
-  const decide = async (recovered: RecoverPasskeyResult) => {
+  const decide = async (recovered: BeginRecoveryResult) => {
     const narrowed = await narrowToHint(recovered, hints, deriveAddress)
     let result = await resolveRecoveredMsk(narrowed, deriveAddress, tiers)
     // A hint naming the wrong sibling costs one more pass over both candidates, not the account.
@@ -409,7 +528,7 @@ export async function resolveHandoff(
     }
     return result
   }
-  let { recovered, source } = await keyMaterial({ ...hints, handoff: true }, gate)
+  let { recovered, source, attempt } = await keyMaterial({ ...hints, handoff: true }, gate)
   // Bridge material that does not derive this browser's own record for its passkey (the campaign
   // evaluates one slot) is no candidate for that record: it is spent, and the ceremony decides.
   const usable =
@@ -419,14 +538,15 @@ export async function resolveHandoff(
   let result: ResolvedMsk = usable ? await decide(recovered) : { kind: "unknown" }
   // Bridge material no anchor names was taken once and is gone; the ceremony decides as before.
   if (result.kind === "unknown" && source === "handoff") {
-    recovered = await ceremonyPath(
+    ;({ recovered, attempt } = await ceremonyPath(
       { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover },
       gate,
-    )
+    ))
     result = await decide(recovered)
   }
   const resolved = requireResolved(result)
-  return { recovered, msk: resolved.msk, slot: resolved.slot }
+  const settled = await settleRecovery(wallet, recovered, resolved.msk, gate, attempt)
+  return { recovered: settled, msk: resolved.msk, slot: resolved.slot }
 }
 
 /**
@@ -452,11 +572,11 @@ const addressHint = (value: string | undefined) =>
  * for the passkey leaves the set whole. It never anchors, because both candidates come from the
  * user's own passkey and a stale or altered link could name the sibling.
  */
-async function narrowToHint(
-  recovered: RecoverPasskeyResult,
+async function narrowToHint<R extends BeginRecoveryResult>(
+  recovered: R,
   hints: PasskeyHints | undefined,
   deriveAddress: (msk: Fr) => Promise<string>,
-): Promise<RecoverPasskeyResult> {
+): Promise<R> {
   const hint = addressHint(hints?.expectedL2Address)
   if (!hint || hints?.policyVersion !== HANDOFF_POLICY_VERSION || recovered.expectedAddress) {
     return recovered
@@ -731,17 +851,18 @@ export async function enterWithPasskey(
   // able to reach; a phone answers with its own authenticator, so it keeps the pin and goes straight
   // to the biometric. The chooser is discoverable on either device.
   const discover = options.chooser || currentDevicePosture() === "laptop"
-  const { recovered } = await keyMaterial(
+  const { recovered: begun, attempt } = await keyMaterial(
     discover ? { discover: true, ...(options.chooser ? { chooser: true } : {}) } : undefined,
     options.gate,
   )
   const resolved = await resolveRecoveredMsk(
-    recovered,
+    begun,
     deriveAddressWith(wallet),
     options.tiers ?? (await anchorTiers(config)),
   )
   if (resolved.kind === "unknown") return { entered: false, reason: "unknown" }
   const { msk, slot } = requireResolved(resolved)
+  const recovered = await settleRecovery(wallet, begun, msk, options.gate, attempt)
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = usertagFor(config.rpId, recovered.credentialId)
 

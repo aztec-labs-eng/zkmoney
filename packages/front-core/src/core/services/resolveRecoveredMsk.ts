@@ -22,6 +22,12 @@ export type ResolvedMsk =
 
 type Candidate = { slot: PrfSlot; msk: Fr; address: string }
 
+/** The fields the resolvers read; a recovery whose public key is not settled yet still carries them. */
+export type RecoveredCandidates = Pick<
+  RecoverPasskeyResult,
+  "candidates" | "preferredSlot" | "expectedAddress" | "candidateSource" | "authenticatorType"
+>
+
 /**
  * Decide which of a dual-salt recovery's candidates is the account, without writing anything.
  *
@@ -32,7 +38,7 @@ type Candidate = { slot: PrfSlot; msk: Fr; address: string }
  * consulted, so an outage never reads as "not found".
  */
 export async function resolveRecoveredMsk(
-  recovered: RecoverPasskeyResult,
+  recovered: RecoveredCandidates,
   deriveAddress: (msk: Fr) => Promise<string>,
   tiers: readonly AnchorTier[],
 ): Promise<ResolvedMsk> {
