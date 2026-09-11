@@ -10,8 +10,7 @@
  * (`tokenService`, `obsidionAccount`, `rollupAddress`, XMTP `ready`) are
  * present, starts it, and pauses / resumes on `AppState` transitions.
  *
- * Unmount cleanup stops the driver and resets its singleton so a
- * fast-refresh re-mount gets a fresh instance.
+ * Each effect owns its driver so unmount cleanup cannot stop a newer mount's instance.
  */
 
 import { useEffect, useRef } from "react"
@@ -29,6 +28,7 @@ import {
   flushPendingConnectBacks,
   importHistory,
   startArchivePublisher,
+  startHistoryImporter,
   startRequestFulfillmentReconciler,
   useAccountContext,
   useAssetContext,
@@ -134,9 +134,11 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     const manager = XmtpClientManager.getInstance()
     let active = true
     let driverStarted = false
+    let ownedDriver: XmtpInboxReceiverDriver | null = null
     let appStateSub: { remove: () => void } | null = null
     let unregisterCatchUp: (() => void) | null = null
     let stopPublisher: (() => void) | null = null
+    let stopImporter: (() => void) | null = null
 
     // Flip pending request rows when a verified receive carries their id in
     // `Transfer.meta`. Independent of XMTP readiness. The store reader enables the
@@ -239,7 +241,9 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           await importHistory(manager, logger)
         }
 
-        const driver = XmtpInboxReceiverDriver.getOrCreate({
+        if (!active) return
+
+        const driver = new XmtpInboxReceiverDriver({
           xmtp: manager,
           connectBackReceiver,
           requestReceiver,
@@ -257,13 +261,20 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           debug: false,
         })
 
+        ownedDriver = driver
         await driver.start()
+        if (!active) {
+          driver.stop()
+          return
+        }
         void driver.startStream()
         logger.log("[XmtpDriverMount] driver started")
 
-        // Keep an archive on the history server so a device installed while this app is closed
-        // can still import what landed here.
-        if (manager.deviceSyncAvailable) stopPublisher = startArchivePublisher(manager, logger)
+        // Publish accessible history and replay late imports on the receiver's next sweep.
+        if (manager.deviceSyncAvailable) {
+          stopImporter = startHistoryImporter(manager, logger, () => driver.requestHistoryReplay())
+          stopPublisher = startArchivePublisher(manager, logger)
+        }
 
         // Drain the connect-back retry outbox now that XMTP is ready — an
         // offline scan may have queued a connect-back whose send failed — and
@@ -277,12 +288,6 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           ).catch((err) => logger.warn("[XmtpDriverMount] connect-back flush failed", err))
         }
         flushOutbox()
-
-        // The effect may have torn down while we awaited `driver.start()`;
-        // bail before registering so a stopped driver's closure never leaks
-        // into the module-level registry (cleanup already ran / will run, and
-        // resetInstance() stops this instance).
-        if (!active) return
 
         // Let pull-to-refresh force a fresh receiver cycle on demand (same
         // effect as a foreground transition), so a just-received transfer is
@@ -326,8 +331,9 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       appStateSub?.remove()
       unregisterCatchUp?.()
       stopPublisher?.()
+      stopImporter?.()
       stopReconciler()
-      XmtpInboxReceiverDriver.resetInstance()
+      ownedDriver?.stop()
     }
   }, [tokenService, obsidionAccount, rollupAddress, asyncStorage])
 

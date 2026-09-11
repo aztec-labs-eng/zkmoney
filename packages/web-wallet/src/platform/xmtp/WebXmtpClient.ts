@@ -32,7 +32,7 @@ import {
   deriveBootstrapKey,
   type FieldLike,
   type IStorageAdapter,
-  type DeviceSyncPort,
+  type HistorySyncPort,
   type IXmtpSender,
   type InboxConversation,
   type InboxMessage,
@@ -111,7 +111,7 @@ async function warmStart(
   return undefined
 }
 
-export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, DeviceSyncPort {
+export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, HistorySyncPort {
   private constructor(
     private readonly client: NativeClient,
     /** This wallet's messaging address: the bootstrap EOA, the inbox's only identity. */
@@ -289,8 +289,12 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     await this.client.sendSyncArchive(pin)
   }
 
-  async processSyncArchive(): Promise<void> {
-    await this.client.processSyncArchive()
+  async processSyncArchive(pin?: string): Promise<void> {
+    await this.client.processSyncArchive(pin)
+  }
+
+  async listSyncArchivePins(): Promise<string[]> {
+    return (await this.client.listAvailableArchives(7)).map((archive) => archive.pin)
   }
 
   async syncAllDeviceSyncGroups(): Promise<unknown> {

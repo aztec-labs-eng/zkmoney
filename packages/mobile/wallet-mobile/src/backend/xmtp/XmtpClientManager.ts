@@ -50,7 +50,7 @@ import {
 import {
   deriveBootstrapKey,
   deriveKeyFromSecret,
-  type DeviceSyncPort,
+  type HistorySyncPort,
   type KnownDerivedKeyDomain,
 } from "@obsidion/front-core"
 
@@ -115,7 +115,7 @@ export type SendConnectBackResult =
 // Manager
 // ────────────────────────────────────────────────────────────────────────────
 
-export class XmtpClientManager implements DeviceSyncPort {
+export class XmtpClientManager implements HistorySyncPort {
   private static instance: XmtpClientManager | null = null
 
   static getInstance(env: XmtpEnv = "dev"): XmtpClientManager {
@@ -163,8 +163,12 @@ export class XmtpClientManager implements DeviceSyncPort {
     await this.requireClient().sendSyncArchive(pin)
   }
 
-  async processSyncArchive(): Promise<void> {
-    await this.requireClient().processSyncArchive()
+  async processSyncArchive(pin?: string): Promise<void> {
+    await this.requireClient().processSyncArchive(pin)
+  }
+
+  async listSyncArchivePins(): Promise<string[]> {
+    return (await this.requireClient().listAvailableArchives(7)).map((archive) => archive.pin)
   }
 
   async syncAllDeviceSyncGroups(): Promise<unknown> {

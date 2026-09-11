@@ -25,6 +25,7 @@ import {
   getActiveNetworkId,
   importHistory,
   startArchivePublisher,
+  startHistoryImporter,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
@@ -142,6 +143,9 @@ async function mountReceivePipeline(
   let stopPublisher: (() => void) | null = null
   setXmtpInboxState("catching-up")
   await driver.start()
+  const stopImporter = deviceSyncAvailable
+    ? startHistoryImporter(client, console, () => driver.requestHistoryReplay())
+    : null
   void driver.startStream()
   const drain = driver
     .pollNow()
@@ -151,8 +155,7 @@ async function mountReceivePipeline(
     .then(() => {
       if (disposed) return
       setXmtpInboxState("ready")
-      // Keep an archive on the history server so a device installed while this tab is closed
-      // can still import what landed here.
+      // Publish history for other installations that can access the sync group.
       if (deviceSyncAvailable) stopPublisher = startArchivePublisher(client, console)
     })
 
@@ -167,6 +170,7 @@ async function mountReceivePipeline(
     close: () => {
       disposed = true
       stopPublisher?.()
+      stopImporter?.()
       setXmtpSender(null)
       setXmtpInboxState("idle")
       XmtpInboxReceiverDriver.resetInstance()
