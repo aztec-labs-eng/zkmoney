@@ -10,6 +10,7 @@ packages:
   - packages/backend/account-service
   - packages/backend/config-service
   - packages/backend/oidc-jwk-cron
+  - packages/backend/cloud-console-api
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
   - packages/web-bench

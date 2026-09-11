@@ -508,3 +508,5 @@ export type SIPADepositPhase =
   | "failed" // Terminal.
   | "recoverable" // sweep cannot proceed (e.g. sub-fee funding) — recoverERC20 is the exit
   | "recovered" // recoverERC20 completed. Terminal.
+
+export type * from "./cloudConsole.js"

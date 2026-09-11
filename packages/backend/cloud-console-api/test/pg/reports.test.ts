@@ -1,0 +1,141 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import pg from "pg"
+import { readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { ErrorReportsSource } from "../../src/sources/errorReports.js"
+
+const admin = new pg.Pool({
+  connectionString: "postgres://postgres:postgres@localhost:5438/staging",
+})
+const prodAdmin = new pg.Pool({
+  connectionString: "postgres://postgres:postgres@localhost:5438/production",
+})
+const reader = new pg.Pool({
+  connectionString: "postgres://cloud-console-error-report-reader:reader@localhost:5438/staging",
+  statement_timeout: 3000,
+  max: 3,
+})
+const prodReader = new pg.Pool({
+  connectionString: "postgres://cloud-console-error-report-reader:reader@localhost:5438/production",
+  statement_timeout: 3000,
+  max: 3,
+})
+const source = new ErrorReportsSource("staging", reader, Buffer.alloc(32, 1))
+const prod = new ErrorReportsSource("production", prodReader, Buffer.alloc(32, 1))
+let time: string
+beforeAll(async () => {
+  time = (
+    await admin.query(
+      "SELECT to_char(date_trunc('second', now()) - interval '1 minute', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS t",
+    )
+  ).rows[0].t
+  for (const [pool, environment] of [
+    [admin, "staging"],
+    [prodAdmin, "production"],
+  ] as const) {
+    for (let n = 0; n < 5; n++)
+      await pool.query(
+        `INSERT INTO error_reports (id, title, message, detail, report_environment, created_at, app_version, context) OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          (9007199254740993n + BigInt(n)).toString(),
+          `${environment} 猫 %_`,
+          "<script>alert(1)</script>",
+          "x".repeat(10000),
+          environment,
+          time + (n === 0 ? ".123457Z" : ".123456Z"),
+          "a".repeat(40),
+          n % 2 ? null : "send",
+        ],
+      )
+    await pool.query(
+      `INSERT INTO error_reports (title,message,report_environment,created_at) VALUES ('expired','x',$1,now()-interval '91 days'),('unclassified','x',NULL,now()),('wrong','x',$2,now())`,
+      [environment, environment === "staging" ? "production" : "staging"],
+    )
+  }
+})
+afterAll(async () => {
+  await Promise.all([admin.end(), prodAdmin.end(), reader.end(), prodReader.end()])
+})
+
+describe("real read-only Postgres", () => {
+  it("paginates exact tuples without rounding or duplicates", async () => {
+    const first = await source.list({ limit: 2 })
+    expect(first.items[0].timestamp).toBe(time + ".123457Z")
+    const second = await source.list({ limit: 2, cursor: first.nextCursor })
+    const third = await source.list({ limit: 2, cursor: second.nextCursor })
+    expect(new Set([...first.items, ...second.items, ...third.items].map((r) => r.id)).size).toBe(5)
+    expect(third.nextCursor).toBeUndefined()
+    expect(second.asOf).toBe(first.asOf)
+    await expect(prod.list({ cursor: first.nextCursor })).rejects.toThrow("invalid_cursor")
+  })
+  it("keeps filters and summary equivalent, and renders original details", async () => {
+    const filters = { search: "猫 %_", appVersion: "a".repeat(40), context: "send" }
+    const list = await source.list(filters)
+    const summary = await source.summarize({ ...filters, asOf: list.asOf })
+    expect(list.items).toHaveLength(3)
+    expect(summary.submissions).toBe("3")
+    expect(summary.daily[0].submissions).toBe("3")
+    const detail = await source.get(list.items[0].id)
+    expect(detail?.detail).toHaveLength(10000)
+    expect(detail?.message).toBe("<script>alert(1)</script>")
+    expect((await prod.get(list.items[0].id))?.title).toContain("production")
+    expect((await source.summarize({})).contexts).toContainEqual({
+      context: null,
+      submissions: "2",
+    })
+  })
+  it("applies retention and provenance to direct details and excludes future commits at the cutoff", async () => {
+    const excluded = await admin.query(
+      "SELECT id::text FROM error_reports WHERE title IN ('expired','unclassified','wrong')",
+    )
+    for (const row of excluded.rows) expect(await source.get(row.id)).toBeNull()
+    expect(await source.get("42")).toBeNull()
+    const first = await source.list({ limit: 2 })
+    await admin.query(
+      "INSERT INTO error_reports(title,message,report_environment) VALUES ('new','x','staging')",
+    )
+    expect((await source.summarize({ asOf: first.asOf })).submissions).toBe("5")
+    expect((await source.list({})).items[0].title).toBe("new")
+  })
+  it.each([
+    "INSERT INTO error_reports(title,message) VALUES('x','x')",
+    "UPDATE error_reports SET title='x'",
+    "DELETE FROM error_reports",
+    "CREATE TABLE public.forbidden(id int)",
+    "SELECT * FROM events",
+    "SELECT * FROM paylink_events",
+    "SELECT * FROM cloud_console_policy",
+    "SELECT * FROM error_reports",
+    "UPDATE cloud_console_error_reports SET title='x'",
+  ])("denies reader privilege: %s", async (sql) => {
+    await expect(reader.query(sql)).rejects.toMatchObject({
+      code: expect.stringMatching(/^(42501|55000)$/),
+    })
+  })
+  it("replays migrations over existing reports and records a representative plan", async () => {
+    const count = (await source.summarize({})).submissions
+    const dir = new URL("../../../zkmoney-api/src/db/migrations/", import.meta.url)
+    for (let i = 0; i < 2; i++)
+      for (const f of readdirSync(dir)
+        .filter((f) => f.endsWith(".sql"))
+        .sort())
+        await admin.query(readFileSync(new URL(f, dir), "utf8"))
+    expect((await source.summarize({})).submissions).toBe(count)
+    expect(
+      (
+        await reader.query(
+          "SELECT has_table_privilege(current_user, 'cloud_console_error_reports', 'UPDATE') AS allowed",
+        )
+      ).rows[0].allowed,
+    ).toBe(false)
+    const plan = await reader.query(
+      "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT id FROM cloud_console_error_reports WHERE report_environment='staging' AND created_at >= now()-interval '7 days' ORDER BY created_at DESC,id DESC LIMIT 51",
+    )
+    expect(plan.rows[0]["QUERY PLAN"][0]["Execution Time"]).toBeLessThan(3000)
+    if (process.env.CLOUD_CONSOLE_PLAN_PATH)
+      writeFileSync(process.env.CLOUD_CONSOLE_PLAN_PATH, JSON.stringify(plan.rows, null, 2))
+  })
+})
+
+// The same public contract also runs against a non-SQL source.
+import { sourceContract } from "../sourceContract.js"
+sourceContract("Postgres", source, "staging")
