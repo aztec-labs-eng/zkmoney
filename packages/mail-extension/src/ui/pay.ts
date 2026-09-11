@@ -35,7 +35,7 @@ import type { Join } from "../pay/join"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
 import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
-import { DEFAULT_PROVER_ORIGIN, readProverConfig, writeProverConfig } from "../prove/index"
+import { DEFAULT_PROVER_ORIGIN, readProverConfig, useServerProver } from "../prove/index"
 import { proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
 import type { InvoiceMethod } from "../invoice/types"
@@ -443,12 +443,7 @@ function wireServerProving(id: string): void {
   button.onclick = () => {
     button.disabled = true
     void (async () => {
-      const config = (await readProverConfig()) ?? { where: "local" as const }
-      await writeProverConfig({
-        ...config,
-        where: "remote",
-        baseUrl: config.baseUrl ?? DEFAULT_PROVER_ORIGIN,
-      })
+      await useServerProver((question) => window.prompt(question, ""))
       await request({ type: "PROVE_START", id, again: true })
       el("prove-status").textContent = `Proving at ${new URL(DEFAULT_PROVER_ORIGIN).host}`
       button.textContent = "Prove on the server again"
