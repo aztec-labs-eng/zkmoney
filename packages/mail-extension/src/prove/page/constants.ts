@@ -10,7 +10,7 @@
 import { HALO_BACK, HALO_FWD } from "../tree/constants"
 
 /** `figures::WINDOW_BYTES`: content bytes one leaf owns. Whole 31-byte packs. */
-export const WINDOW_BYTES = 992
+export const WINDOW_BYTES = 1240
 
 /** `figures::LEAF_BACK` / `LEAF_FWD`: content bytes read around the window. */
 export const LEAF_BACK = 1
