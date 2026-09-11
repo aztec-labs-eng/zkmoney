@@ -2,7 +2,7 @@
   "name": "absent-header-in-h",
   "pins": "a name in h= with no instance in the message contributes nothing, not an empty field",
   "fromDomain": "telcom.example",
-  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOnJlcGx5LXRvOnJlcGx5LXRvOyBiaD1NdG15amgwUnNRZzlSUzM1UlFSQTF2azF0N1JGR2JmKzZVQy93Mk0rNlFBPTsgYj1DSkVkNi9iSnhLVk92UnhlcEkyM3Qvc2U1VnRZVDBTTVlTbFZsV1hpL0xZYnVYcWxITUJYdzBzekZPbzFxQWJYWDIrL2pwRXBpdnBxbzRLQjQwQ1hZYzB1aFdxaGFWbmFueWJNbzBkOHhPdnFjQ0FyOTE0QTZkd0NxVHFFSjhTd2REeG9pcm5MRWk1THowR2ZKWndHTkFoZm04RXNrWm9JSXVyN3lQMzZwRVV4cFRZclMrYXhhMCtDUHBpWkEwaVcrK21sUE9IMFY3aWsxSTZtOTdOSTVMMXBuVWRGN0ZlNkZYNDdJZ1A5UXlIZzJmQnc5dEdVcXdFMGNyUFl4eXFXdUJmSi9oaEg1MFJvNlVyOVQxR1ZYWGZkN1pObkpEeC8rYXRRa2Z1MHFhN2dZOU9mZlR2UytyWkdDWjduUmlmb0ZmSm1ETVBrQlBEUE81bTRwdXZrSmc9PQ0KRnJvbTogVGVsY29tIEJpbGxpbmcgPGJpbGxpbmdAdGVsY29tLmV4YW1wbGU+DQpUbzogYWNjb3VudHNAYnV5ZXIuZXhhbXBsZQ0KU3ViamVjdDogTWFyY2ggc3RhdGVtZW50DQpEYXRlOiBUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQoNCllvdXIgTWFyY2ggc3RhdGVtZW50IGlzIGF0dGFjaGVkLg0KVGVsY29tIEx0ZA0K",
+  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOnJlcGx5LXRvOnJlcGx5LXRvOyBiaD1NZEJLMjJOcGNNUCtXNjhMQWN3a0lOM0FLajlUcUQzV2hFTEU0c1VCNWxJPTsgYj1tdldUVXJHTENpTzFwVEdOZnJYKzVmd2xxWHk1MnNmT3hIeDIvTGJwUGd6Yi92d0ZiZWsxa3dXYk8vcE8vWkpzR3FuWmdwTk8vckJFSG9TNWNDZkJRVzZvRWhIaWpwNTEwaHJjNEpReFQ2YzU4MGNZVXBUZTdIblgzR0dnRi9qUU5sNlIrRVZTbU01S1BkMGRVWmg3MGpJNlowSUFrbWpXZVZGbjU1czljY0FCdFpScVF1RU5zN0NMZXJvQlJUaDJ2Y3gyblFrS3JJQVBxNEdtbURoS040Si9ZRkpjWnJCdDRkR21kNUpGUys5dXlnZ3dMVVlhRHZ3TU5nRnFhVjhCTlExQ1lWdFpjMGJScGJXTmhYeERZR2dBaXRKVVZOV2FKSE1zUjhEK1Vwb3pVVVJqWnpQL3dNTHUweGgxZldZQ04wNjAvc3RVVndGMTFyOHEzYTFZa2c9PQ0KRnJvbTogSGFyYm91ciBGcmVpZ2h0IEJpbGxpbmcgPGJpbGxpbmdAdGVsY29tLmV4YW1wbGU+DQpUbzogYWNjb3VudHNAYnV5ZXIuZXhhbXBsZQ0KU3ViamVjdDogTWFyY2ggc3RhdGVtZW50DQpEYXRlOiBUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQoNCllvdXIgTWFyY2ggc3RhdGVtZW50IGlzIGF0dGFjaGVkLg0KSGFyYm91ciBGcmVpZ2h0IEx0ZA0K",
   "signatures": [
     {
       "index": 0,
@@ -10,30 +10,30 @@
       "selector": "s2026",
       "headerCanon": "relaxed",
       "bodyCanon": "relaxed",
-      "signedHeaders": "ZnJvbTpUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOnJlcGx5LXRvOnJlcGx5LXRvOyBiaD1NdG15amgwUnNRZzlSUzM1UlFSQTF2azF0N1JGR2JmKzZVQy93Mk0rNlFBPTsgYj0=",
-      "signature": "CJEd6/bJxKVOvRxepI23t/se5VtYT0SMYSlVlWXi/LYbuXqlHMBXw0szFOo1qAbXX2+/jpEpivpqo4KB40CXYc0uhWqhaVnanybMo0d8xOvqcCAr914A6dwCqTqEJ8SwdDxoirnLEi5Lz0GfJZwGNAhfm8EskZoIIur7yP36pEUxpTYrS+axa0+CPpiZA0iW++mlPOH0V7ik1I6m97NI5L1pnUdF7Fe6FX47IgP9QyHg2fBw9tGUqwE0crPYxyqWuBfJ/hhH50Ro6Ur9T1GVXXfd7ZNnJDx/+atQkfu0qa7gY9OffTvS+rZGCZ7nRifoFfJmDMPkBPDPO5m4puvkJg==",
+      "signedHeaders": "ZnJvbTpIYXJib3VyIEZyZWlnaHQgQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6TWFyY2ggc3RhdGVtZW50DQpkYXRlOlR1ZSwgMDcgQXByIDIwMjYgMDk6MTQ6MjIgKzAwMDANCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOnJlcGx5LXRvOnJlcGx5LXRvOyBiaD1NZEJLMjJOcGNNUCtXNjhMQWN3a0lOM0FLajlUcUQzV2hFTEU0c1VCNWxJPTsgYj0=",
+      "signature": "mvWTUrGLCiO1pTGNfrX+5fwlqXy52sfOxHx2/LbpPgzb/vwFbek1kwWbO/pO/ZJsGqnZgpNO/rBEHoS5cCfBQW6oEhHijp510hrc4JQxT6c580cYUpTe7HnX3GGgF/jQNl6R+EVSmM5KPd0dUZh70jI6Z0IAkmjWeVFn55s9ccABtZRqQuENs7CLeroBRTh2vcx2nQkKrIAPq4GmmDhKN4J/YFJcZrBt4dGmd5JFS+9uyggwLUYaDvwMNgFqaV8BNQ1CYVtZc0bRpbWNhXxDYGgAitJUVNWaJHMsR8D+UpozUURjZzP/wMLu0xh1fWYCN060/stUVwF11r8q3a1Ykg==",
       "signatureLimbs": [
-        "0xf2660cc3e404f0cf3b99b8a6ebe426",
-        "0xd39f7d3bd2fab646099ee74627e815",
-        "0x9367243c7ff9ab5091fbb4a9aee063",
-        "0x1847e74468e94afd4f51955d77dded",
-        "0xd194ab013472b3d8c72a96b817c9fe",
-        "0x57ba157e3b2203fd4321e0d9f070f6",
-        "0xb8a4d48ea6f7b348e4bd699d4745ec",
-        "0x4f823e9899034896fbe9a53ce1f457",
-        "0xeafbc8fdfaa44531a5362b4be6b16b",
-        "0x419f259c0634085f9bc12c919a0822",
-        "0x3a8427c4b0743c688ab9cb122e4bcf",
-        "0x477cc4ebea70202bf75e00e9dc02a9",
-        "0x409761cd2e856aa16959da9f26cca3",
-        "0x6d75f6fbf8e91298afa6aa38281e3",
-        "0xb61bb97aa51cc057c34b3314ea35a8",
-        "0xfb1ee55b584f448c6129559565e2fc",
-        "0x911debf6c9c4a54ebd1c5ea48db7b7",
-        "0x8"
+        "0x4eb4fecb54570175d6bf2addad5892",
+        "0x44636733ffc0c2eed318757d660237",
+        "0xd25454d59a24732c47c0fe529a3351",
+        "0x5b597346d1a5b58d857c436068008a",
+        "0x461a0efc0c36016a695f01350d4261",
+        "0xb06de1d1a67792454bef6eca08302d",
+        "0x800fab81a698384a37827f60525c66",
+        "0xb08b7aba01453876bdcc769d090aac",
+        "0x5167e79b3d71c001b5946a42e10db3",
+        "0xdd1d51987bd2323a6742009268d679",
+        "0x61a017f8d0365e91f8455298ce4a3d",
+        "0x94314fa739f347185294deec79d7dc",
+        "0x27c1416ea81211e28e9e75d21adce0",
+        "0x926c1aa9d982934efeb0441e84b970",
+        "0xcdbfefc056de93593059b3bfa4efd",
+        "0xfc25a97cb9dac7cec47c76fcb6e93e",
+        "0xf59352b18b0a23b5a5318d7eb5fee5",
+        "0x9a"
       ],
-      "bodyHash": "Mtmyjh0RsQg9RS35RQRA1vk1t7RFGbf+6UC/w2M+6QA=",
-      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpUZWxjb20gTHRkDQo="
+      "bodyHash": "MdBK22NpcMP+W68LAcwkIN3AKj9TqD3WhELE4sUB5lI=",
+      "canonicalBody": "WW91ciBNYXJjaCBzdGF0ZW1lbnQgaXMgYXR0YWNoZWQuDQpIYXJib3VyIEZyZWlnaHQgTHRkDQo="
     }
   ],
   "publicKey": {
@@ -87,7 +87,7 @@
     "aligned": true,
     "signingDomain": "telcom.example",
     "selector": "s2026",
-    "body": "Your March statement is attached.\r\nTelcom Ltd\r\n"
+    "body": "Your March statement is attached.\r\nHarbour Freight Ltd\r\n"
   },
   "classify": null
 }

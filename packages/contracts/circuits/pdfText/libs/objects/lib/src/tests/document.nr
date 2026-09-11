@@ -10,9 +10,9 @@ global CONTENT: [u8; 24] = [
     66, 84, 32, 47, 70, 49, 32, 49, 50, 32, 84, 102, 32, 40, 84, 111, 116, 97, 108, 41, 32, 84, 106, 0,
 ];
 
-/// The Telcom shape: two pages under one node whose inline `/Resources` both inherit, two Type1
-/// fonts with `/WinAnsiEncoding` and no `/ToUnicode`, a classic cross-reference table.
-fn telcom_shape() -> Builder {
+/// The Harbour Freight shape: two pages under one node whose inline `/Resources` both inherit, two
+/// Type1 fonts with `/WinAnsiEncoding` and no `/ToUnicode`, a classic cross-reference table.
+fn harbour_freight_shape() -> Builder {
     let mut b = builder();
     b.text("%PDF-1.7\n");
     b.obj(1);
@@ -41,7 +41,7 @@ fn telcom_shape() -> Builder {
 
 #[test]
 fn two_pages_inherit_one_font_map_and_fold_in_order() {
-    let mut w = witness(telcom_shape());
+    let mut w = witness(harbour_freight_shape());
     w.content_commit = [11, 22];
     let claim = prove(w);
     assert_eq(claim.page_count, 2);
@@ -132,7 +132,7 @@ unconstrained fn find<let N: u32>(b: Builder, needle: str<N>) -> u32 {
 /// A `/Kids` entry naming an object the file does not define is a walk that stops at its header.
 #[test(should_fail_with = "object header names another object")]
 fn a_kid_the_file_does_not_define_has_no_proof() {
-    let b = telcom_shape();
+    let b = harbour_freight_shape();
     let mut w = witness(b);
     // Safety: a test locating the bytes it corrupts.
     let at = unsafe { find(b, "19 0 R") };
@@ -143,7 +143,7 @@ fn a_kid_the_file_does_not_define_has_no_proof() {
 /// A font the page names that is not in the file is refused at its header, not read as WinAnsi.
 #[test(should_fail_with = "object header names another object")]
 fn a_font_the_file_does_not_define_has_no_proof() {
-    let b = telcom_shape();
+    let b = harbour_freight_shape();
     let mut w = witness(b);
     // Safety: a test locating the bytes it corrupts.
     let at = unsafe { find(b, "/F2 9 0 R") };

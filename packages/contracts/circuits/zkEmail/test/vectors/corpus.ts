@@ -24,7 +24,7 @@ export interface Case {
 
 const DOMAIN = "telcom.example"
 const SELECTOR = "s2026"
-const FROM = "Telcom Billing <billing@telcom.example>"
+const FROM = "Harbour Freight Billing <billing@telcom.example>"
 const TO = "accounts@buyer.example"
 const DATE = "Tue, 07 Apr 2026 09:14:22 +0000"
 
@@ -37,15 +37,15 @@ const base = (headerCanon: Canon, bodyCanon: Canon): SignOptions => ({
   t: 1775553262,
 })
 
-const PLAIN = "Your March statement is attached.\r\nTelcom Ltd\r\n"
+const PLAIN = "Your March statement is attached.\r\nHarbour Freight Ltd\r\n"
 
 /** RFC 2046 needs one, and `zkEmail::part` scopes its scan to a part cut on the signed one. */
 const BOUNDARY = "=_Part_9f2a1c7b4e8d"
 
-/** Nine currency figures, one payable total. Mirrors the shape of a real Telcom invoice. */
+/** Nine currency figures, one payable total. Mirrors the shape of a real supplier's invoice. */
 export const INVOICE_HTML = [
   '<html><body style="font-family:Arial,sans-serif">',
-  "<h1>Telcom Ltd</h1>",
+  "<h1>Harbour Freight Ltd</h1>",
   "<p>Invoice #TC-2026-04417</p>",
   "<p>Billing period 1 to 31 March 2026</p>",
   '<table cellpadding="6">',
@@ -53,20 +53,20 @@ export const INVOICE_HTML = [
   "<tr><td>Managed router rental</td><td>£165.00</td></tr>",
   "<tr><td>Static IP block</td><td>£16.00</td></tr>",
   "<tr><td>Out of hours support</td><td>£24.00</td></tr>",
-  "<tr><td>Subtotal</td><td>£634.00</td></tr>",
-  "<tr><td>VAT at 20%</td><td>£126.80</td></tr>",
-  "<tr><td><strong>Total due</strong></td><td><strong>£760.80</strong></td></tr>",
+  "<tr><td>Subtotal</td><td>£620.00</td></tr>",
+  "<tr><td>VAT at 20%</td><td>£124.00</td></tr>",
+  "<tr><td><strong>Total due</strong></td><td><strong>£744.00</strong></td></tr>",
   "</table>",
   '<div style="margin-top:18px;padding:12px;border:1px solid #cccccc;background:#f6f6f6">',
-  "Amount due by 14 April 2026: £760.80",
+  "Amount due by 14 April 2026: £744.00",
   "</div>",
   "<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the",
   "statutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>",
   // The destination the circuit's own scan has to find. A UK invoice prints the pair and no IBAN,
   // and `invoice_destination::finalize` refuses a body that names neither, so a fixture without
   // one cannot be proved at all.
-  "<p>Sort code: 60-16-13<br>Account number: 31926819<br>Account name: Telcom Ltd</p>",
-  "<p>Balance due £760.80. Thank you for your business.</p>",
+  "<p>Sort code: 60-16-13<br>Account number: 31926819<br>Account name: Harbour Freight Ltd</p>",
+  "<p>Balance due £744.00. Thank you for your business.</p>",
   "</body></html>",
   "",
 ].join("\r\n")
@@ -113,7 +113,7 @@ export const CASES: Case[] = [
       { name: "Subject", value: " March statement" },
       { name: "Date", value: ` ${DATE}` },
     ],
-    body: "Your March statement is attached.  \r\nTelcom Ltd\t\r\n",
+    body: "Your March statement is attached.  \r\nHarbour Freight Ltd\t\r\n",
     signatures: [base("relaxed", "simple")],
     expect: { ok: true, reason: "verified" },
     fromDomain: "telcom.example",
@@ -230,11 +230,11 @@ export const CASES: Case[] = [
   },
   {
     name: "invoice-nine-figures",
-    pins: "nine currency figures, one payable total: 760.80 by label, repetition and subtotal + tax",
+    pins: "nine currency figures, one payable total: 744.00 by label, repetition and subtotal + tax",
     fields: [
       { name: "From", value: ` ${FROM}` },
       { name: "To", value: ` ${TO}` },
-      { name: "Subject", value: " Invoice: TC-2026-04417 from Telcom" },
+      { name: "Subject", value: " Invoice: TC-2026-04417 from Harbour Freight" },
       { name: "Date", value: ` ${DATE}` },
       { name: "MIME-Version", value: " 1.0" },
       { name: "Content-Type", value: ` multipart/mixed; boundary="${BOUNDARY}"` },

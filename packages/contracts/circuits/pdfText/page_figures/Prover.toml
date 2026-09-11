@@ -1,0 +1,2291 @@
+cand_chain_in = 0
+content_state_in = 0
+font_in = 0
+last = false
+leaf_index = 0
+page_index = 0
+text_offset_in = 0
+window_len = 0
+window_offset = 0
+
+[return]
+cand_chain_in = 0
+cand_chain_out = 0
+cand_count = 0
+content_state_in = 0
+content_state_out = 0
+dest = [0, 0, 0, 0, 0, 0]
+font_in = 0
+font_out = 0
+fonts_commit = 0
+halo_back = 0
+halo_fwd = [0, 0]
+last = false
+leaf_index = 0
+max_minor = 0
+own_head = [0, 0]
+own_tail = 0
+page_index = 0
+text_back_halo_commit = 0
+text_fwd_halo_commit = 0
+text_head_commit = 0
+text_offset_in = 0
+text_offset_out = 0
+text_tail_commit = 0
+unmapped = 0
+window_len = 0
+window_offset = 0
+
+[return.state_in]
+acc = 0
+acc_len = 0
+code_have = false
+code_hi = 0
+dict_depth = 0
+drawing = false
+esc = 0
+hex_have = false
+hex_hi = 0
+hint = 0
+last_name = 0
+last_tok = 0
+lit_depth = 0
+mode = 0
+num_dot = false
+num_int = 0
+num_neg = false
+oct = 0
+oct_n = 0
+ret = 0
+sep = false
+shown = 0
+
+[return.state_out]
+acc = 0
+acc_len = 0
+code_have = false
+code_hi = 0
+dict_depth = 0
+drawing = false
+esc = 0
+hex_have = false
+hex_hi = 0
+hint = 0
+last_name = 0
+last_tok = 0
+lit_depth = 0
+mode = 0
+num_dot = false
+num_int = 0
+num_neg = false
+oct = 0
+oct_n = 0
+ret = 0
+sep = false
+shown = 0
+
+[state_in]
+acc = 0
+acc_len = 0
+code_have = false
+code_hi = 0
+dict_depth = 0
+drawing = false
+esc = 0
+hex_have = false
+hex_hi = 0
+hint = 0
+last_name = 0
+last_tok = 0
+lit_depth = 0
+mode = 0
+num_dot = false
+num_int = 0
+num_neg = false
+oct = 0
+oct_n = 0
+ret = 0
+sep = false
+shown = 0
+
+[table]
+font_count = 0
+row_count = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.fonts]]
+name = 0
+next_name = 0
+width = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[[table.rows]]
+adv = 0
+has_out = false
+key = 0
+next_key = 0
+out = [0, 0]
+out_len = 0
+
+[witness]
+text = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+text_len = 0
+window = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[witness.hints]
+font_hints = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+glyph_hints = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+run_hints = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]

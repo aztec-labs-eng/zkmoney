@@ -132,10 +132,10 @@ fn a_literal_string_is_drawn() {
 #[test]
 fn an_octal_escape_is_the_byte_the_classifier_matches() {
     let _ = show_text(
-        content("BT /F1 12 Tf (\\243760.80) Tj ET"),
+        content("BT /F1 12 Tf (\\243744.00) Tj ET"),
         plain(),
         witness(
-            [0xa3, 55, 54, 48, 46, 56, 48],
+            [0xa3, 55, 52, 52, 46, 48, 48],
             [H_NONE, H_NONE, H_TJ, H_NONE],
             [0],
         ),
@@ -157,10 +157,10 @@ fn a_hex_string_is_drawn() {
 #[test]
 fn a_large_kern_reads_as_a_word_gap() {
     let _ = show_text(
-        content("BT /F1 12 Tf [(Total)-400(due)-400(\\243760.80)] TJ ET"),
+        content("BT /F1 12 Tf [(Total)-400(due)-400(\\243744.00)] TJ ET"),
         plain(),
         witness(
-            [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 54, 48, 46, 56, 48],
+            [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 52, 52, 46, 48, 48],
             [H_NONE, H_NONE, H_TJ, H_NONE],
             [0],
         ),
@@ -373,9 +373,9 @@ mod figures {
     #[test]
     fn an_octal_escape_is_the_byte_the_classifier_matches() {
         let _ = show_figures(
-            content("BT /F1 12 Tf (\\243760.80) Tj ET"),
+            content("BT /F1 12 Tf (\\243744.00) Tj ET"),
             plain(),
-            witness([0xa3, 55, 54, 48, 46, 56, 48], [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
+            witness([0xa3, 55, 52, 52, 46, 48, 48], [H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -392,10 +392,10 @@ mod figures {
     #[test]
     fn a_large_kern_reads_as_a_word_gap() {
         let _ = show_figures(
-            content("BT /F1 12 Tf [(Total)-400(due)-400(\\243760.80)] TJ ET"),
+            content("BT /F1 12 Tf [(Total)-400(due)-400(\\243744.00)] TJ ET"),
             plain(),
             witness(
-                [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 54, 48, 46, 56, 48],
+                [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 52, 52, 46, 48, 48],
                 [H_NONE, H_NONE, H_TJ, H_NONE],
                 [0],
             ),
@@ -555,10 +555,10 @@ mod figures {
     #[test]
     fn a_large_kern_parts_a_label_from_its_value() {
         let _ = show_figures(
-            content("BT /F1 12 Tf [(Total due)-500(\\243760.80)] TJ ET"),
+            content("BT /F1 12 Tf [(Total due)-500(\\243744.00)] TJ ET"),
             plain(),
             witness(
-                [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 54, 48, 46, 56, 48],
+                [84, 111, 116, 97, 108, 32, 100, 117, 101, 32, 0xa3, 55, 52, 52, 46, 48, 48],
                 [H_NONE, H_NONE, H_TJ, H_NONE],
                 [0],
             ),
@@ -746,16 +746,17 @@ mod figures {
         );
     }
 
-    /// A UK account under its label, each cell its own operator, as Telcom's invoice draws it.
+    /// A UK account under its label, each cell its own operator, as Harbour Freight's invoice draws
+    /// it.
     #[test]
     fn an_account_label_stays_beside_its_value() {
         let _ = show_figures(
             content(
-                "BT 68 625 Td /F1 10 Tf [(Account number)] TJ ET BT 177 625 Td /F1 10 Tf [(93950476)] TJ ET BT 68 601 Td /F1 10 Tf [(Sort code)] TJ ET BT 177 601 Td /F1 10 Tf [(20-55-41)] TJ ET",
+                "BT 68 625 Td /F1 10 Tf [(Account number)] TJ ET BT 177 625 Td /F1 10 Tf [(12345678)] TJ ET BT 68 601 Td /F1 10 Tf [(Sort code)] TJ ET BT 177 601 Td /F1 10 Tf [(20-00-00)] TJ ET",
             ),
             plain(),
             witness(
-                "Account number 93950476 Sort code 20-55-41".as_bytes(),
+                "Account number 12345678 Sort code 20-00-00".as_bytes(),
                 [
                     H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_NONE, H_NONE, H_NONE, H_TJ, H_NONE,
                     H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_NONE, H_NONE, H_NONE, H_TJ, H_NONE,

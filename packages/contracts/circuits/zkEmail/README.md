@@ -16,7 +16,7 @@ generated vector fixtures live there with it.
 ## The reference is the specification
 
 `packages/backend/invoice-scanner/src/mailcore/dkim.ts` is a working DKIM verifier that verifies
-real invoices from figma.com, product.miro.com, github.com, gandi.net and godaddy.com.
+real invoices from five SaaS vendors' billing mailboxes.
 `.../mailcore/classify.ts` is a working payable-total classifier scoring correctly on the same mail.
 The circuit must agree with both on every input. Where they disagree, one is wrong, and finding out
 which is part of the work — do not adjust the circuit until they agree by construction.
@@ -83,7 +83,7 @@ both were confirmed to discriminate:
 
 The rest: `relaxed-relaxed`, `relaxed-simple`, `absent-header-in-h` (a name in `h=` with no instance
 contributes nothing, not an empty field), `folded-header`, `subdomain-alignment`, `l-tag` (rejected),
-`expired-x` (rejected), and `invoice-nine-figures` — nine currency figures where only 760.80 is the
+`expired-x` (rejected), and `invoice-nine-figures` — nine currency figures where only 744.00 is the
 payable total, which the reference picks with a margin of 2010 over 9 candidates.
 
 `invoice-nine-figures` is a `multipart/mixed` carrying the invoice as a `text/html` part, and it is

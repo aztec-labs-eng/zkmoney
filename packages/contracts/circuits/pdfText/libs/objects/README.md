@@ -8,11 +8,11 @@ Five real invoices under `packages/mail-extension/test/corpus/invoices/` (gitign
 
 | invoice | bytes | xref | ObjStm | page tree | pages | fonts on a page | font types | `/ToUnicode` | `/Differences` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Telcom | 30,666 | classic (behind a 223-byte HTTP prefix, so `startxref` is off by 223 and `lib/xref.ts` falls back to scanning) | no | root with 2 kids, `/Resources` inline on the root and inherited | 2 | 2 | Type1 `/WinAnsiEncoding` | none | none |
-| RE0512 (Lexware) | 57,060 | stream (`/W [1 2 1]`, 87 B) | yes: one, 12 objects, holding the page, both fonts, the descendants, the pages root | root, 1 kid, all in the ObjStm | 1 | 2 | Type0 `/Identity-H`, CIDFontType2, `/CIDToGIDMap /Identity` | both, Flate, 2-byte codes, 1 bfchar + 6 bfrange, 67 and 32 rows | none |
-| I018591 | 62,621 | classic, `/Prev` chain of 2 (objects 1 and 4 defined twice) | no | depth 3: root, node, node, page | 1 | 1 | Type0 `/Identity-H` | Flate, 71 bfchar, one destination with no 1252 form | none |
-| INV0028 | 84,429 | classic, `/Prev` | no | depth 3 | 1 | 1 | Type0 | Flate, 66 bfchar | none |
-| INV20021 (Xero) | 148,370 | classic, `/Prev` | no | depth 2 | 1 | 13 | Type3, all | Flate, 1 to 48 rows each, 1-byte codes, bfchar and bfrange | inline `/Encoding` dict, 109 to 249 names each, all `gNN` subset names |
+| Harbour Freight | 30,666 | classic (behind a 223-byte HTTP prefix, so `startxref` is off by 223 and `lib/xref.ts` falls back to scanning) | no | root with 2 kids, `/Resources` inline on the root and inherited | 2 | 2 | Type1 `/WinAnsiEncoding` | none | none |
+| the Lexware invoice | 57,060 | stream (`/W [1 2 1]`, 87 B) | yes: one, 12 objects, holding the page, both fonts, the descendants, the pages root | root, 1 kid, all in the ObjStm | 1 | 2 | Type0 `/Identity-H`, CIDFontType2, `/CIDToGIDMap /Identity` | both, Flate, 2-byte codes, 1 bfchar + 6 bfrange, 67 and 32 rows | none |
+| invoice C | 62,621 | classic, `/Prev` chain of 2 (objects 1 and 4 defined twice) | no | depth 3: root, node, node, page | 1 | 1 | Type0 `/Identity-H` | Flate, 71 bfchar, one destination with no 1252 form | none |
+| invoice D | 84,429 | classic, `/Prev` | no | depth 3 | 1 | 1 | Type0 | Flate, 66 bfchar | none |
+| the Xero invoice | 148,370 | classic, `/Prev` | no | depth 2 | 1 | 13 | Type3, all | Flate, 1 to 48 rows each, 1-byte codes, bfchar and bfrange | inline `/Encoding` dict, 109 to 249 names each, all `gNN` subset names |
 
 Every stream is one dynamic DEFLATE block, zlib-wrapped, `/Length` direct. Every CMap has one codespace range, at most two-byte codes, at most one UTF-16 unit per destination, no surrogates, and no array-form `bfrange`. No font uses an `/Encoding` object through a reference. The 70 `/Differences` names in the corpus are all `gNN`, so every one resolves to nothing and every Xero glyph draws through its CMap. `/Resources` is inline on every page or page-tree node; none is a reference. Content is one stream per page, 931 to 11,959 compressed bytes.
 
@@ -47,19 +47,19 @@ The whole-document circuit at the bounds below is measured in the table at the e
 
 ## Bounds
 
-The committed bounds are the **Telcom profile**: what the demo invoice needs, so that the whole document is one browser leaf. The "corpus" column is what the five invoices need together; the table after the next shows what those cost. All in `lib/src/document.nr` unless named otherwise.
+The committed bounds are the **Harbour Freight profile**: what the demo invoice needs, so that the whole document is one browser leaf. The "corpus" column is what the five invoices need together; the table after the next shows what those cost. All in `lib/src/document.nr` unless named otherwise.
 
 | global | value | corpus | why |
 | --- | --- | --- | --- |
-| `FILE_MAX_LEN` (`bin/`, `leaf/`) | 32,768 | 30,666 Telcom; 57,060 RE0512; 148,370 Xero | one ROM holds the file |
+| `FILE_MAX_LEN` (`bin/`, `leaf/`) | 32,768 | 30,666 Harbour Freight; 57,060 Lexware; 148,370 Xero | one ROM holds the file |
 | `MAX_PAGES` | 2 | 2 | `MAX_ATTACHMENT_PAGES` in the escrow |
-| `NODES_MAX` | 3 | 4 (I018591: root, two nodes, page) | page-tree nodes walked, pages included |
+| `NODES_MAX` | 3 | 4 (invoice C: root, two nodes, page) | page-tree nodes walked, pages included |
 | `TREE_DEPTH_MAX` | 2 | 3 | |
 | `CONTENTS_MAX` | 1 | 1 | streams one page may list |
 | `FONTS_MAX` | 2 | 2, except Xero's 13 | fonts resolved; each is a font dictionary, a CMap inflate and a CMap scan |
 | `RES_SLOTS` | 1 | 0 | `/Resources` read through a reference |
-| `CMAP_C / P / T / B` | 64 / 64 / 64 / 1 | 525 / 1,399 / 455 / 1 | `/ToUnicode` inflate; Telcom has none |
-| `OBJSTM_C / P / T / B` | 64 / 128 / 32 / 1 | 1,074 / 2,778 / 969 / 1 | object-stream inflate; Telcom has none |
+| `CMAP_C / P / T / B` | 64 / 64 / 64 / 1 | 525 / 1,399 / 455 / 1 | `/ToUnicode` inflate; Harbour Freight has none |
+| `OBJSTM_C / P / T / B` | 64 / 128 / 32 / 1 | 1,074 / 2,778 / 969 / 1 | object-stream inflate; Harbour Freight has none |
 | `OBJSTM_HEADER_MAX` | 32 | 82 | bytes of `num offset` pairs aligned |
 | `TRAILER_W / T` | 128 / 32 | 130 B | |
 | `CATALOG_W / T` | 128 / 32 | 129 B | |
@@ -67,7 +67,7 @@ The committed bounds are the **Telcom profile**: what the demo invoice needs, so
 | `RES_W / T` | 128 / 32 | | also an `/Encoding` object |
 | `FONT_W / T` | 128 / 32 | 131 B, except Xero's 947 to 2,250 (inline `/Widths` and `/Differences`) | |
 | `STREAM_W / T` | 64 / 16 | 41 B | |
-| `CMAP_TOKENS` | 32 | 4 + 2 per row: 293 for I018591 | |
+| `CMAP_TOKENS` | 32 | 4 + 2 per row: 293 for invoice C | |
 | `dict::ARR_MAX` | 4 | 2 | `/Kids`, `/Contents`, `/DescendantFonts` |
 | `dict::FONTMAP_MAX` | 4 | 13 | at most `pdf_text::font::MAX_FONTS` |
 | `dict::DIFF_MAX` | 8 | 249 | |
@@ -82,7 +82,7 @@ The corpus profile measured below is `FILE_MAX_LEN` 65,536, `NODES_MAX` 6, `TREE
 
 ## Tests
 
-`aztec-nargo test` in `lib/`: the token tiling and the three lies it refuses (a name split in two, a token hidden between tokens, a string ended early); the dictionary walk on the corpus's own shapes (a Telcom page and pages node, the Lexware inline resources, an Adobe Type0 font, a Xero inline encoding, a stream dictionary with a comment and a string holding `>>`); the glyph list (names that carry money, a subset name provably absent, `uniXXXX`); the CMap walk (the Xero preamble, two-byte codes, the array form); and whole documents built by `tests/fixture.nr` from parts (the Telcom shape folding two pages in order, a Type0 CMap beside a Type3 `/Differences` producing the rows code by code, a kid or a font the file does not define, a CMap witness that lies about its plaintext).
+`aztec-nargo test` in `lib/`: the token tiling and the three lies it refuses (a name split in two, a token hidden between tokens, a string ended early); the dictionary walk on the corpus's own shapes (a Harbour Freight page and pages node, the Lexware inline resources, an Adobe Type0 font, a Xero inline encoding, a stream dictionary with a comment and a string holding `>>`); the glyph list (names that carry money, a subset name provably absent, `uniXXXX`); the CMap walk (the Xero preamble, two-byte codes, the array form); and whole documents built by `tests/fixture.nr` from parts (the Harbour Freight shape folding two pages in order, a Type0 CMap beside a Type3 `/Differences` producing the rows code by code, a kid or a font the file does not define, a CMap witness that lies about its plaintext).
 
 `test/witness.ts` writes `bin/Prover.toml` (gitignored) for one real invoice so `nargo execute` runs the circuit over it; the witness is the file's bytes and the inflate traces of the streams it reads, and everything else the circuit derives. `test/glyphlist.ts` regenerates `lib/src/glyphlist.nr`.
 
@@ -92,11 +92,11 @@ Measured with `bb gates` at nargo 1.0.0-beta.25 / bb 5.2.0-nightly.20260807. `bi
 
 | circuit | gates | leaves at 1,800,718 |
 | --- | --- | --- |
-| whole document, corpus profile (`bin/` at the bounds named above) | still compiling: two hours of CPU without finishing, where the Telcom profile compiles in 28 minutes; the pieces above put it near 10 million | about 6 |
-| whole document, Telcom profile (the committed bounds) | 1,736,991 | 1 |
+| whole document, corpus profile (`bin/` at the bounds named above) | still compiling: two hours of CPU without finishing, where the Harbour Freight profile compiles in 28 minutes; the pieces above put it near 10 million | about 6 |
+| whole document, Harbour Freight profile (the committed bounds) | 1,736,991 | 1 |
 | `leaf/`: one page-tree node, its content stream if a page, the state in and out | 374,259 | 1 |
 
-`nargo execute` of `bin/` over the real Telcom invoice, with `bin/Prover.toml` from `test/witness.ts`, solves: the circuit accepts the file as it was mailed, HTTP prefix included, and publishes its two commitments. Executing takes ten seconds; compiling the circuit twenty-eight minutes.
+`nargo execute` of `bin/` over the Harbour Freight invoice, with `bin/Prover.toml` from `test/witness.ts`, solves: the circuit accepts the file as it was mailed, HTTP prefix included, and publishes its two commitments. Executing takes ten seconds; compiling the circuit twenty-eight minutes.
 
 ## The fold
 
@@ -104,11 +104,11 @@ One circuit per document is one measurement, and the corpus profile is the many 
 
 **State.** `fold::State`: the file commitment, the stack of kids still to visit (each with whether a node above it carried `/Resources`), the pages seen and their witnessed `content_commit`, and the fonts named so far sorted by name. `fold::commit` is one Poseidon2 over all of it. A leaf publishes `(file_commit, state_in, state_out)`.
 
-**Steps, each its own circuit.** `open`: the trailer and the catalog, leaving the page-tree root pending. `node` (built, `leaf/`): pop the next node, read it, push its kids or record its page and content stream. `font`: one font from the sorted list, its dictionary, its `/ToUnicode` inflated and read, its `/Encoding` if a reference, the table's rows for it justified against the table whose commit the state carries, the rows' end advanced. `close`: the table's fonts are the state's, `rows_end` is the table's row count, and the escrow's `ObjectsClaim { fonts_commit, pages_commit }` is published from the state's pages and the table. Telcom is `open`, three `node`, two `font`, `close`: seven leaves, the largest the `node` at 374,259 gates, the `font` about 143,000 for the file plus a 128-byte dictionary at 100,000 plus a CMap inflate at 190,704 and a CMap scan (295 a byte, so 450,000 at 1,536 bytes) when the font has one.
+**Steps, each its own circuit.** `open`: the trailer and the catalog, leaving the page-tree root pending. `node` (built, `leaf/`): pop the next node, read it, push its kids or record its page and content stream. `font`: one font from the sorted list, its dictionary, its `/ToUnicode` inflated and read, its `/Encoding` if a reference, the table's rows for it justified against the table whose commit the state carries, the rows' end advanced. `close`: the table's fonts are the state's, `rows_end` is the table's row count, and the escrow's `ObjectsClaim { fonts_commit, pages_commit }` is published from the state's pages and the table. Harbour Freight is `open`, three `node`, two `font`, `close`: seven leaves, the largest the `node` at 374,259 gates, the `font` about 143,000 for the file plus a 128-byte dictionary at 100,000 plus a CMap inflate at 190,704 and a CMap scan (295 a byte, so 450,000 at 1,536 bytes) when the font has one.
 
 **Who checks the chain.** Two ways, and the choice is piece 2's ECCVM measurement, not this lane's:
 
-- *The escrow verifies every leaf.* `attachment.nr` grows an `objects: [[Field; 3]; MAX_OBJECT_LEAVES]` slot, checks `state_out[i] == state_in[i + 1]` and one `file_commit` across them, and reads `fonts_commit`, `pages_commit` off the last. Each leaf spends one recursive verification of the transaction's 33: Telcom's seven bring its 12 to 19. Nothing in the leaves changes; they are the circuits above.
+- *The escrow verifies every leaf.* `attachment.nr` grows an `objects: [[Field; 3]; MAX_OBJECT_LEAVES]` slot, checks `state_out[i] == state_in[i + 1]` and one `file_commit` across them, and reads `fonts_commit`, `pages_commit` off the last. Each leaf spends one recursive verification of the transaction's 33: Harbour Freight's seven bring its 12 to 19. Nothing in the leaves changes; they are the circuits above.
 - *The last leaf folds its predecessors.* Each leaf verifies the proof of the leaf before it, so the escrow's objects slot stays one proof. `invoiceTree/node` at `dbefcd73f` measured 1,430,157 gates for two child verifications, so one is about 715,000: a `node` leaf becomes about 1.1 million, a `font` leaf with a CMap about 1.6 million, both under the wall. Nothing is spent from the transaction's budget, at the price of a sequential proving chain and a verification key per step kind pinned in every step that can follow it.
 
 The `node` leaf is what a step costs either way: 143,000 for the file, 164,000 for the node dictionary at 256 bytes and 64 tokens, 100,000 for the stream dictionary, two headers at 663, and about 3,000 for the two state commitments.

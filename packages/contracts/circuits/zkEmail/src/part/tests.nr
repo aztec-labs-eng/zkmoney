@@ -65,7 +65,7 @@ unconstrained fn a_nested_multipart_reaches_its_text_part() {
     let mut body: BoundedVec<u8, SIGNED_MAX_LEN> = BoundedVec::new();
     body.extend_from_array(DELIMITER);
     body.extend_from_array(
-        "\r\nContent-Type: multipart/alternative; boundary=\"=_Alt_5c8e2d0a1b\"\r\n\r\n--=_Alt_5c8e2d0a1b\r\nContent-Type: text/plain\r\n\r\nTotal due 760.80 GBP\r\n--=_Alt_5c8e2d0a1b--\r\n"
+        "\r\nContent-Type: multipart/alternative; boundary=\"=_Alt_5c8e2d0a1b\"\r\n\r\n--=_Alt_5c8e2d0a1b\r\nContent-Type: text/plain\r\n\r\nTotal due 744.00 GBP\r\n--=_Alt_5c8e2d0a1b--\r\n"
             .as_bytes(),
     );
     body.extend_from_array(DELIMITER);
@@ -85,7 +85,7 @@ unconstrained fn a_nested_multipart_reaches_its_text_part() {
 #[test]
 unconstrained fn the_encoding_comes_from_the_part_headers() {
     let part = part_of(
-        "Content-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: Quoted-Printable\r\n\r\nTotal due =A3760.80\r\n",
+        "Content-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: Quoted-Printable\r\n\r\nTotal due =A3744.00\r\n",
     );
     assert_eq(part.encoding, ENC_QUOTED_PRINTABLE);
     assert(!part.html, "text/plain is not html");
@@ -95,7 +95,7 @@ unconstrained fn the_encoding_comes_from_the_part_headers() {
 /// A part with no headers at all is text/plain and 7bit, and its content opens at the blank line.
 #[test]
 unconstrained fn a_headerless_part_is_plain_text() {
-    let part = part_of("\r\nTotal due 760.80 GBP\r\n");
+    let part = part_of("\r\nTotal due 744.00 GBP\r\n");
     assert_eq(part.encoding, ENC_IDENTITY);
     assert_eq(part.bytes.len(), 20);
     assert(!part.html, "a part with no Content-Type is text/plain");
@@ -106,7 +106,7 @@ unconstrained fn a_headerless_part_is_plain_text() {
 unconstrained fn an_unsigned_boundary_has_no_proof() {
     let _ = text_part(
         header_of("from:billing@telcom.example\r\ncontent-type:text/html\r\n"),
-        body_with("\r\nTotal due 760.80 GBP\r\n"),
+        body_with("\r\nTotal due 744.00 GBP\r\n"),
     );
 }
 
@@ -115,7 +115,7 @@ unconstrained fn an_unsigned_boundary_has_no_proof() {
 unconstrained fn a_short_boundary_has_no_proof() {
     let _ = text_part(
         header_of("content-type:multipart/mixed; boundary=\"ab\"\r\n"),
-        body_with("\r\nTotal due 760.80 GBP\r\n"),
+        body_with("\r\nTotal due 744.00 GBP\r\n"),
     );
 }
 
@@ -126,7 +126,7 @@ unconstrained fn a_boundary_the_body_does_not_carry_has_no_proof() {
         header_of(
             "content-type:multipart/mixed; boundary=\"NotTheOneThatWasSigned\"\r\n",
         ),
-        body_with("\r\nTotal due 760.80 GBP\r\n"),
+        body_with("\r\nTotal due 744.00 GBP\r\n"),
     );
 }
 
@@ -135,7 +135,7 @@ unconstrained fn a_boundary_the_body_does_not_carry_has_no_proof() {
 unconstrained fn an_unclosed_part_has_no_proof() {
     let mut body: BoundedVec<u8, SIGNED_MAX_LEN> = BoundedVec::new();
     body.extend_from_array(DELIMITER);
-    body.extend_from_array("\r\nContent-Type: text/plain\r\n\r\nTotal due 760.80 GBP\r\n".as_bytes());
+    body.extend_from_array("\r\nContent-Type: text/plain\r\n\r\nTotal due 744.00 GBP\r\n".as_bytes());
     let _ = text_part(signed_header(), body);
 }
 
@@ -143,7 +143,7 @@ unconstrained fn an_unclosed_part_has_no_proof() {
 #[test(should_fail_with = "part carries a transfer encoding the decoder does not implement")]
 unconstrained fn an_unknown_transfer_encoding_has_no_proof() {
     let _ = part_of(
-        "Content-Type: text/plain\r\nContent-Transfer-Encoding: x-uuencode\r\n\r\nTotal due 760.80 GBP\r\n",
+        "Content-Type: text/plain\r\nContent-Transfer-Encoding: x-uuencode\r\n\r\nTotal due 744.00 GBP\r\n",
     );
 }
 

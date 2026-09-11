@@ -1,8 +1,8 @@
 {
   "name": "invoice-nine-figures",
-  "pins": "nine currency figures, one payable total: 760.80 by label, repetition and subtotal + tax",
+  "pins": "nine currency figures, one payable total: 744.00 by label, repetition and subtotal + tax",
   "fromDomain": "telcom.example",
-  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOm1pbWUtdmVyc2lvbjpjb250ZW50LXR5cGU7IGJoPU9hWTljTkZpM0tpOFVHbWNOOGUwd0xNZ0VlOXROdit0QWRhYkY0c1graVE9OyBiPUVENXhtbXhLRG9LcWNOOTkwUVVXenYyb0Q2cU8xbEdodVNXdDhUNXF1Qkd0QVFQNXY3TVFYdWJWelBiY054ZzAvUmlRRzBTNXF1c2JpNnNUbkFlWEd6SnlKekxaLzhxQXAzTW1oQkUwV1JtbHBYckVTdzFPd3BhUkNqWmkxQ0RWZEFEUzgzekxERFovT3hCenZVUDh3RTYvVzZTd2gzTCt6a2d4N3ZvYXVUVC9WeUhseTdlck5xZXh1ZDZ5WlVpZmRST3Z2SHg0c09EV3dMUHVPM0o4ZXZpcktHdDIwTUNPQzRwSGNWMnpSTUNjMVlkaXJlSUhqT211WStzSEk2SUlOcXhNT1J5dkxtY1pLK0FqSUVzVVNGbXJWV2V0VXBYcXAzRWxOMFdyVkVObURmcVBsdTQ4QUpFeHBHOFovaHRNMG02dTREVWh3b1BnZ0x0ZmQ1dVFadz09DQpGcm9tOiBUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NClRvOiBhY2NvdW50c0BidXllci5leGFtcGxlDQpTdWJqZWN0OiBJbnZvaWNlOiBUQy0yMDI2LTA0NDE3IGZyb20gVGVsY29tDQpEYXRlOiBUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQpNSU1FLVZlcnNpb246IDEuMA0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvbWl4ZWQ7IGJvdW5kYXJ5PSI9X1BhcnRfOWYyYTFjN2I0ZThkIg0KDQotLT1fUGFydF85ZjJhMWM3YjRlOGQNCkNvbnRlbnQtVHlwZTogdGV4dC9odG1sOyBjaGFyc2V0PSJpc28tODg1OS0xIg0KQ29udGVudC1UcmFuc2Zlci1FbmNvZGluZzogOGJpdA0KDQo8aHRtbD48Ym9keSBzdHlsZT0iZm9udC1mYW1pbHk6QXJpYWwsc2Fucy1zZXJpZiI+DQo8aDE+VGVsY29tIEx0ZDwvaDE+DQo8cD5JbnZvaWNlICNUQy0yMDI2LTA0NDE3PC9wPg0KPHA+QmlsbGluZyBwZXJpb2QgMSB0byAzMSBNYXJjaCAyMDI2PC9wPg0KPHRhYmxlIGNlbGxwYWRkaW5nPSI2Ij4NCjx0cj48dGQ+QnVzaW5lc3MgYnJvYWRiYW5kLCAxMiBtb250aCB0ZXJtPC90ZD48dGQ+ozQyOS4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+TWFuYWdlZCByb3V0ZXIgcmVudGFsPC90ZD48dGQ+ozE2NS4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+U3RhdGljIElQIGJsb2NrPC90ZD48dGQ+ozE2LjAwPC90ZD48L3RyPg0KPHRyPjx0ZD5PdXQgb2YgaG91cnMgc3VwcG9ydDwvdGQ+PHRkPqMyNC4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+U3VidG90YWw8L3RkPjx0ZD6jNjM0LjAwPC90ZD48L3RyPg0KPHRyPjx0ZD5WQVQgYXQgMjAlPC90ZD48dGQ+ozEyNi44MDwvdGQ+PC90cj4NCjx0cj48dGQ+PHN0cm9uZz5Ub3RhbCBkdWU8L3N0cm9uZz48L3RkPjx0ZD48c3Ryb25nPqM3NjAuODA8L3N0cm9uZz48L3RkPjwvdHI+DQo8L3RhYmxlPg0KPGRpdiBzdHlsZT0ibWFyZ2luLXRvcDoxOHB4O3BhZGRpbmc6MTJweDtib3JkZXI6MXB4IHNvbGlkICNjY2NjY2M7YmFja2dyb3VuZDojZjZmNmY2Ij4NCkFtb3VudCBkdWUgYnkgMTQgQXByaWwgMjAyNjogozc2MC44MA0KPC9kaXY+DQo8cD5QYXkgYnkgYmFuayB0cmFuc2ZlciBxdW90aW5nIHRoZSBpbnZvaWNlIG51bWJlci4gTGF0ZSBwYXltZW50IGNhcnJpZXMgaW50ZXJlc3QgYXQgdGhlDQpzdGF0dXRvcnkgcmF0ZS4gT3VyIHJlZ2lzdGVyZWQgb2ZmaWNlIGlzIDQgV2hhcmYgUm9hZCwgQnJpc3RvbC4gQ29tcGFueSBudW1iZXIgMDk5MTI4NDcuPC9wPg0KPHA+U29ydCBjb2RlOiA2MC0xNi0xMzxicj5BY2NvdW50IG51bWJlcjogMzE5MjY4MTk8YnI+QWNjb3VudCBuYW1lOiBUZWxjb20gTHRkPC9wPg0KPHA+QmFsYW5jZSBkdWUgozc2MC44MC4gVGhhbmsgeW91IGZvciB5b3VyIGJ1c2luZXNzLjwvcD4NCjwvYm9keT48L2h0bWw+DQoNCi0tPV9QYXJ0XzlmMmExYzdiNGU4ZC0tDQo=",
+  "message": "REtJTS1TaWduYXR1cmU6IHY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOm1pbWUtdmVyc2lvbjpjb250ZW50LXR5cGU7IGJoPU8yWE5qSXlFVW5TWVRDVHNLV2RhZU41dkJSQm9neHZzMUVPOUpxMnZsSkE9OyBiPUp6Ty83blh6bXpCb1Z2ZHI2Z1p1TUpzbWsyclZHaXpGWXM3RDVaYy9TZHpvbHFNYk5SZG9rRlRxRUZRL0lFcnBBOWw2YUxmZnppUTdKS0J0cXZzWDBEeGVjVVRsS0lwUEVuekhOK1Jjcm8zZTk0cnVxMzRmdkdCUUtETWljclY4RW9wVCt0djdYcHNmY2pqY1ZhNkFNZW1EWkZyaTJpcFQ2aHE3b21mVWdRbVkwazQveVM2NE9hZ2Q2cGJ2OFhhUk9uOWFFK1lPR1pjalNJS1dYVXluRDNvc3pwWGlrazd0WjBxdGlENHBRUTJpcVovd3o1alJGWStNeEkxNHFCMzdXU2NvYldKcHFOYWNsd2I5QlkyY3BVOFNwZXZ3Z2pZVWZRcEZNYlBOKzhUOTk4d29EaHlnVkN4bWlmMCsyNXZSUnRxQjFzMm1IVkJEUTc5N3Nab1NDdz09DQpGcm9tOiBIYXJib3VyIEZyZWlnaHQgQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NClRvOiBhY2NvdW50c0BidXllci5leGFtcGxlDQpTdWJqZWN0OiBJbnZvaWNlOiBUQy0yMDI2LTA0NDE3IGZyb20gSGFyYm91ciBGcmVpZ2h0DQpEYXRlOiBUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQpNSU1FLVZlcnNpb246IDEuMA0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvbWl4ZWQ7IGJvdW5kYXJ5PSI9X1BhcnRfOWYyYTFjN2I0ZThkIg0KDQotLT1fUGFydF85ZjJhMWM3YjRlOGQNCkNvbnRlbnQtVHlwZTogdGV4dC9odG1sOyBjaGFyc2V0PSJpc28tODg1OS0xIg0KQ29udGVudC1UcmFuc2Zlci1FbmNvZGluZzogOGJpdA0KDQo8aHRtbD48Ym9keSBzdHlsZT0iZm9udC1mYW1pbHk6QXJpYWwsc2Fucy1zZXJpZiI+DQo8aDE+SGFyYm91ciBGcmVpZ2h0IEx0ZDwvaDE+DQo8cD5JbnZvaWNlICNUQy0yMDI2LTA0NDE3PC9wPg0KPHA+QmlsbGluZyBwZXJpb2QgMSB0byAzMSBNYXJjaCAyMDI2PC9wPg0KPHRhYmxlIGNlbGxwYWRkaW5nPSI2Ij4NCjx0cj48dGQ+QnVzaW5lc3MgYnJvYWRiYW5kLCAxMiBtb250aCB0ZXJtPC90ZD48dGQ+ozQyOS4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+TWFuYWdlZCByb3V0ZXIgcmVudGFsPC90ZD48dGQ+ozE2NS4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+U3RhdGljIElQIGJsb2NrPC90ZD48dGQ+ozE2LjAwPC90ZD48L3RyPg0KPHRyPjx0ZD5PdXQgb2YgaG91cnMgc3VwcG9ydDwvdGQ+PHRkPqMyNC4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+U3VidG90YWw8L3RkPjx0ZD6jNjIwLjAwPC90ZD48L3RyPg0KPHRyPjx0ZD5WQVQgYXQgMjAlPC90ZD48dGQ+ozEyNC4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+PHN0cm9uZz5Ub3RhbCBkdWU8L3N0cm9uZz48L3RkPjx0ZD48c3Ryb25nPqM3NDQuMDA8L3N0cm9uZz48L3RkPjwvdHI+DQo8L3RhYmxlPg0KPGRpdiBzdHlsZT0ibWFyZ2luLXRvcDoxOHB4O3BhZGRpbmc6MTJweDtib3JkZXI6MXB4IHNvbGlkICNjY2NjY2M7YmFja2dyb3VuZDojZjZmNmY2Ij4NCkFtb3VudCBkdWUgYnkgMTQgQXByaWwgMjAyNjogozc0NC4wMA0KPC9kaXY+DQo8cD5QYXkgYnkgYmFuayB0cmFuc2ZlciBxdW90aW5nIHRoZSBpbnZvaWNlIG51bWJlci4gTGF0ZSBwYXltZW50IGNhcnJpZXMgaW50ZXJlc3QgYXQgdGhlDQpzdGF0dXRvcnkgcmF0ZS4gT3VyIHJlZ2lzdGVyZWQgb2ZmaWNlIGlzIDQgV2hhcmYgUm9hZCwgQnJpc3RvbC4gQ29tcGFueSBudW1iZXIgMDk5MTI4NDcuPC9wPg0KPHA+U29ydCBjb2RlOiA2MC0xNi0xMzxicj5BY2NvdW50IG51bWJlcjogMzE5MjY4MTk8YnI+QWNjb3VudCBuYW1lOiBIYXJib3VyIEZyZWlnaHQgTHRkPC9wPg0KPHA+QmFsYW5jZSBkdWUgozc0NC4wMC4gVGhhbmsgeW91IGZvciB5b3VyIGJ1c2luZXNzLjwvcD4NCjwvYm9keT48L2h0bWw+DQoNCi0tPV9QYXJ0XzlmMmExYzdiNGU4ZC0tDQo=",
   "signatures": [
     {
       "index": 0,
@@ -10,30 +10,30 @@
       "selector": "s2026",
       "headerCanon": "relaxed",
       "bodyCanon": "relaxed",
-      "signedHeaders": "ZnJvbTpUZWxjb20gQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6SW52b2ljZTogVEMtMjAyNi0wNDQxNyBmcm9tIFRlbGNvbQ0KZGF0ZTpUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQptaW1lLXZlcnNpb246MS4wDQpjb250ZW50LXR5cGU6bXVsdGlwYXJ0L21peGVkOyBib3VuZGFyeT0iPV9QYXJ0XzlmMmExYzdiNGU4ZCINCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOm1pbWUtdmVyc2lvbjpjb250ZW50LXR5cGU7IGJoPU9hWTljTkZpM0tpOFVHbWNOOGUwd0xNZ0VlOXROdit0QWRhYkY0c1graVE9OyBiPQ==",
-      "signature": "ED5xmmxKDoKqcN990QUWzv2oD6qO1lGhuSWt8T5quBGtAQP5v7MQXubVzPbcNxg0/RiQG0S5qusbi6sTnAeXGzJyJzLZ/8qAp3MmhBE0WRmlpXrESw1OwpaRCjZi1CDVdADS83zLDDZ/OxBzvUP8wE6/W6Swh3L+zkgx7voauTT/VyHly7erNqexud6yZUifdROvvHx4sODWwLPuO3J8evirKGt20MCOC4pHcV2zRMCc1YdireIHjOmuY+sHI6IINqxMORyvLmcZK+AjIEsUSFmrVWetUpXqp3ElN0WrVENmDfqPlu48AJExpG8Z/htM0m6u4DUhwoPggLtfd5uQZw==",
+      "signedHeaders": "ZnJvbTpIYXJib3VyIEZyZWlnaHQgQmlsbGluZyA8YmlsbGluZ0B0ZWxjb20uZXhhbXBsZT4NCnRvOmFjY291bnRzQGJ1eWVyLmV4YW1wbGUNCnN1YmplY3Q6SW52b2ljZTogVEMtMjAyNi0wNDQxNyBmcm9tIEhhcmJvdXIgRnJlaWdodA0KZGF0ZTpUdWUsIDA3IEFwciAyMDI2IDA5OjE0OjIyICswMDAwDQptaW1lLXZlcnNpb246MS4wDQpjb250ZW50LXR5cGU6bXVsdGlwYXJ0L21peGVkOyBib3VuZGFyeT0iPV9QYXJ0XzlmMmExYzdiNGU4ZCINCmRraW0tc2lnbmF0dXJlOnY9MTsgYT1yc2Etc2hhMjU2OyBjPXJlbGF4ZWQvcmVsYXhlZDsgZD10ZWxjb20uZXhhbXBsZTsgcz1zMjAyNjsgdD0xNzc1NTUzMjYyOyBoPWZyb206dG86c3ViamVjdDpkYXRlOm1pbWUtdmVyc2lvbjpjb250ZW50LXR5cGU7IGJoPU8yWE5qSXlFVW5TWVRDVHNLV2RhZU41dkJSQm9neHZzMUVPOUpxMnZsSkE9OyBiPQ==",
+      "signature": "JzO/7nXzmzBoVvdr6gZuMJsmk2rVGizFYs7D5Zc/SdzolqMbNRdokFTqEFQ/IErpA9l6aLffziQ7JKBtqvsX0DxecUTlKIpPEnzHN+Rcro3e94ruq34fvGBQKDMicrV8EopT+tv7XpsfcjjcVa6AMemDZFri2ipT6hq7omfUgQmY0k4/yS64Oagd6pbv8XaROn9aE+YOGZcjSIKWXUynD3oszpXikk7tZ0qtiD4pQQ2iqZ/wz5jRFY+MxI14qB37WScobWJpqNaclwb9BY2cpU8SpevwgjYUfQpFMbPN+8T998woDhygVCxmif0+25vRRtqB1s2mHVBDQ797sZoSCw==",
       "signatureLimbs": [
-        "0x6eaee03521c283e080bb5f779b9067",
-        "0xfa8f96ee3c009131a46f19fe1b4cd2",
-        "0x67ad5295eaa771253745ab5443660d",
-        "0x1caf2e67192be023204b144859ab55",
-        "0xe2078ce9ae63eb0723a20836ac4c39",
-        "0xc08e0b8a47715db344c09cd58762ad",
-        "0xe0d6c0b3ee3b727c7af8ab286b76d0",
-        "0xa7b1b9deb265489f7513afbc7c78b0",
-        "0x4831eefa1ab934ff5721e5cbb7ab36",
-        "0x1073bd43fcc04ebf5ba4b08772fece",
-        "0x3662d420d57400d2f37ccb0c367f3b",
-        "0x11345919a5a57ac44b0d4ec296910a",
-        "0x7971b32722732d9ffca80a7732684",
-        "0x1834fd18901b44b9aaeb1b8bab139c",
-        "0x11ad0103f9bfb3105ee6d5ccf6dc37",
-        "0xfda80faa8ed651a1b925adf13e6ab8",
-        "0x3e719a6c4a0e82aa70df7dd10516ce",
-        "0x10"
+        "0xda81d6cda61d504343bf7bb19a120b",
+        "0xcc280e1ca0542c6689fd3edb9bd146",
+        "0xebf08236147d0a4531b3cdfbc4fdf7",
+        "0x6269a8d69c9706fd058d9ca54f12a5",
+        "0x98d1158f8cc48d78a81dfb5927286d",
+        "0x4eed674aad883e29410da2a99ff0cf",
+        "0x97234882965d4ca70f7a2cce95e292",
+        "0xa81dea96eff176913a7f5a13e60e19",
+        "0x1abba267d4810998d24e3fc92eb839",
+        "0x38dc55ae8031e983645ae2da2a53ea",
+        "0x332272b57c128a53fadbfb5e9b1f72",
+        "0xe45cae8ddef78aeeab7e1fbc605028",
+        "0xfb17d03c5e7144e5288a4f127cc737",
+        "0x4ae903d97a68b7dfce243b24a06daa",
+        "0xdce896a31b3517689054ea10543f20",
+        "0x9b26936ad51a2cc562cec3e5973f49",
+        "0x33bfee75f39b306856f76bea066e30",
+        "0x27"
       ],
-      "bodyHash": "OaY9cNFi3Ki8UGmcN8e0wLMgEe9tNv+tAdabF4sX+iQ=",
-      "canonicalBody": "LS09X1BhcnRfOWYyYTFjN2I0ZThkDQpDb250ZW50LVR5cGU6IHRleHQvaHRtbDsgY2hhcnNldD0iaXNvLTg4NTktMSINCkNvbnRlbnQtVHJhbnNmZXItRW5jb2Rpbmc6IDhiaXQNCg0KPGh0bWw+PGJvZHkgc3R5bGU9ImZvbnQtZmFtaWx5OkFyaWFsLHNhbnMtc2VyaWYiPg0KPGgxPlRlbGNvbSBMdGQ8L2gxPg0KPHA+SW52b2ljZSAjVEMtMjAyNi0wNDQxNzwvcD4NCjxwPkJpbGxpbmcgcGVyaW9kIDEgdG8gMzEgTWFyY2ggMjAyNjwvcD4NCjx0YWJsZSBjZWxscGFkZGluZz0iNiI+DQo8dHI+PHRkPkJ1c2luZXNzIGJyb2FkYmFuZCwgMTIgbW9udGggdGVybTwvdGQ+PHRkPqM0MjkuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPk1hbmFnZWQgcm91dGVyIHJlbnRhbDwvdGQ+PHRkPqMxNjUuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPlN0YXRpYyBJUCBibG9jazwvdGQ+PHRkPqMxNi4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+T3V0IG9mIGhvdXJzIHN1cHBvcnQ8L3RkPjx0ZD6jMjQuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPlN1YnRvdGFsPC90ZD48dGQ+ozYzNC4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+VkFUIGF0IDIwJTwvdGQ+PHRkPqMxMjYuODA8L3RkPjwvdHI+DQo8dHI+PHRkPjxzdHJvbmc+VG90YWwgZHVlPC9zdHJvbmc+PC90ZD48dGQ+PHN0cm9uZz6jNzYwLjgwPC9zdHJvbmc+PC90ZD48L3RyPg0KPC90YWJsZT4NCjxkaXYgc3R5bGU9Im1hcmdpbi10b3A6MThweDtwYWRkaW5nOjEycHg7Ym9yZGVyOjFweCBzb2xpZCAjY2NjY2NjO2JhY2tncm91bmQ6I2Y2ZjZmNiI+DQpBbW91bnQgZHVlIGJ5IDE0IEFwcmlsIDIwMjY6IKM3NjAuODANCjwvZGl2Pg0KPHA+UGF5IGJ5IGJhbmsgdHJhbnNmZXIgcXVvdGluZyB0aGUgaW52b2ljZSBudW1iZXIuIExhdGUgcGF5bWVudCBjYXJyaWVzIGludGVyZXN0IGF0IHRoZQ0Kc3RhdHV0b3J5IHJhdGUuIE91ciByZWdpc3RlcmVkIG9mZmljZSBpcyA0IFdoYXJmIFJvYWQsIEJyaXN0b2wuIENvbXBhbnkgbnVtYmVyIDA5OTEyODQ3LjwvcD4NCjxwPlNvcnQgY29kZTogNjAtMTYtMTM8YnI+QWNjb3VudCBudW1iZXI6IDMxOTI2ODE5PGJyPkFjY291bnQgbmFtZTogVGVsY29tIEx0ZDwvcD4NCjxwPkJhbGFuY2UgZHVlIKM3NjAuODAuIFRoYW5rIHlvdSBmb3IgeW91ciBidXNpbmVzcy48L3A+DQo8L2JvZHk+PC9odG1sPg0KDQotLT1fUGFydF85ZjJhMWM3YjRlOGQtLQ0K"
+      "bodyHash": "O2XNjIyEUnSYTCTsKWdaeN5vBRBogxvs1EO9Jq2vlJA=",
+      "canonicalBody": "LS09X1BhcnRfOWYyYTFjN2I0ZThkDQpDb250ZW50LVR5cGU6IHRleHQvaHRtbDsgY2hhcnNldD0iaXNvLTg4NTktMSINCkNvbnRlbnQtVHJhbnNmZXItRW5jb2Rpbmc6IDhiaXQNCg0KPGh0bWw+PGJvZHkgc3R5bGU9ImZvbnQtZmFtaWx5OkFyaWFsLHNhbnMtc2VyaWYiPg0KPGgxPkhhcmJvdXIgRnJlaWdodCBMdGQ8L2gxPg0KPHA+SW52b2ljZSAjVEMtMjAyNi0wNDQxNzwvcD4NCjxwPkJpbGxpbmcgcGVyaW9kIDEgdG8gMzEgTWFyY2ggMjAyNjwvcD4NCjx0YWJsZSBjZWxscGFkZGluZz0iNiI+DQo8dHI+PHRkPkJ1c2luZXNzIGJyb2FkYmFuZCwgMTIgbW9udGggdGVybTwvdGQ+PHRkPqM0MjkuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPk1hbmFnZWQgcm91dGVyIHJlbnRhbDwvdGQ+PHRkPqMxNjUuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPlN0YXRpYyBJUCBibG9jazwvdGQ+PHRkPqMxNi4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+T3V0IG9mIGhvdXJzIHN1cHBvcnQ8L3RkPjx0ZD6jMjQuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPlN1YnRvdGFsPC90ZD48dGQ+ozYyMC4wMDwvdGQ+PC90cj4NCjx0cj48dGQ+VkFUIGF0IDIwJTwvdGQ+PHRkPqMxMjQuMDA8L3RkPjwvdHI+DQo8dHI+PHRkPjxzdHJvbmc+VG90YWwgZHVlPC9zdHJvbmc+PC90ZD48dGQ+PHN0cm9uZz6jNzQ0LjAwPC9zdHJvbmc+PC90ZD48L3RyPg0KPC90YWJsZT4NCjxkaXYgc3R5bGU9Im1hcmdpbi10b3A6MThweDtwYWRkaW5nOjEycHg7Ym9yZGVyOjFweCBzb2xpZCAjY2NjY2NjO2JhY2tncm91bmQ6I2Y2ZjZmNiI+DQpBbW91bnQgZHVlIGJ5IDE0IEFwcmlsIDIwMjY6IKM3NDQuMDANCjwvZGl2Pg0KPHA+UGF5IGJ5IGJhbmsgdHJhbnNmZXIgcXVvdGluZyB0aGUgaW52b2ljZSBudW1iZXIuIExhdGUgcGF5bWVudCBjYXJyaWVzIGludGVyZXN0IGF0IHRoZQ0Kc3RhdHV0b3J5IHJhdGUuIE91ciByZWdpc3RlcmVkIG9mZmljZSBpcyA0IFdoYXJmIFJvYWQsIEJyaXN0b2wuIENvbXBhbnkgbnVtYmVyIDA5OTEyODQ3LjwvcD4NCjxwPlNvcnQgY29kZTogNjAtMTYtMTM8YnI+QWNjb3VudCBudW1iZXI6IDMxOTI2ODE5PGJyPkFjY291bnQgbmFtZTogSGFyYm91ciBGcmVpZ2h0IEx0ZDwvcD4NCjxwPkJhbGFuY2UgZHVlIKM3NDQuMDAuIFRoYW5rIHlvdSBmb3IgeW91ciBidXNpbmVzcy48L3A+DQo8L2JvZHk+PC9odG1sPg0KDQotLT1fUGFydF85ZjJhMWM3YjRlOGQtLQ0K"
     }
   ],
   "publicKey": {
@@ -87,11 +87,11 @@
     "aligned": true,
     "signingDomain": "telcom.example",
     "selector": "s2026",
-    "body": "--=_Part_9f2a1c7b4e8d\r\nContent-Type: text/html; charset=\"iso-8859-1\"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n<html><body style=\"font-family:Arial,sans-serif\">\r\n<h1>Telcom Ltd</h1>\r\n<p>Invoice #TC-2026-04417</p>\r\n<p>Billing period 1 to 31 March 2026</p>\r\n<table cellpadding=\"6\">\r\n<tr><td>Business broadband, 12 month term</td><td>£429.00</td></tr>\r\n<tr><td>Managed router rental</td><td>£165.00</td></tr>\r\n<tr><td>Static IP block</td><td>£16.00</td></tr>\r\n<tr><td>Out of hours support</td><td>£24.00</td></tr>\r\n<tr><td>Subtotal</td><td>£634.00</td></tr>\r\n<tr><td>VAT at 20%</td><td>£126.80</td></tr>\r\n<tr><td><strong>Total due</strong></td><td><strong>£760.80</strong></td></tr>\r\n</table>\r\n<div style=\"margin-top:18px;padding:12px;border:1px solid #cccccc;background:#f6f6f6\">\r\nAmount due by 14 April 2026: £760.80\r\n</div>\r\n<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the\r\nstatutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>\r\n<p>Sort code: 60-16-13<br>Account number: 31926819<br>Account name: Telcom Ltd</p>\r\n<p>Balance due £760.80. Thank you for your business.</p>\r\n</body></html>\r\n\r\n--=_Part_9f2a1c7b4e8d--\r\n"
+    "body": "--=_Part_9f2a1c7b4e8d\r\nContent-Type: text/html; charset=\"iso-8859-1\"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n<html><body style=\"font-family:Arial,sans-serif\">\r\n<h1>Harbour Freight Ltd</h1>\r\n<p>Invoice #TC-2026-04417</p>\r\n<p>Billing period 1 to 31 March 2026</p>\r\n<table cellpadding=\"6\">\r\n<tr><td>Business broadband, 12 month term</td><td>£429.00</td></tr>\r\n<tr><td>Managed router rental</td><td>£165.00</td></tr>\r\n<tr><td>Static IP block</td><td>£16.00</td></tr>\r\n<tr><td>Out of hours support</td><td>£24.00</td></tr>\r\n<tr><td>Subtotal</td><td>£620.00</td></tr>\r\n<tr><td>VAT at 20%</td><td>£124.00</td></tr>\r\n<tr><td><strong>Total due</strong></td><td><strong>£744.00</strong></td></tr>\r\n</table>\r\n<div style=\"margin-top:18px;padding:12px;border:1px solid #cccccc;background:#f6f6f6\">\r\nAmount due by 14 April 2026: £744.00\r\n</div>\r\n<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the\r\nstatutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>\r\n<p>Sort code: 60-16-13<br>Account number: 31926819<br>Account name: Harbour Freight Ltd</p>\r\n<p>Balance due £744.00. Thank you for your business.</p>\r\n</body></html>\r\n\r\n--=_Part_9f2a1c7b4e8d--\r\n"
   },
   "classify": {
-    "amount": "760.80",
-    "minorUnits": "76080",
+    "amount": "744.00",
+    "minorUnits": "74400",
     "currency": "GBP",
     "margin": 2010,
     "candidates": 9,

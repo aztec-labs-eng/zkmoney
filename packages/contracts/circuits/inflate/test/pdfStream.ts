@@ -421,7 +421,7 @@ function toml(map: Record<string, unknown>, path: string[] = []): string {
 }
 
 function main(): void {
-  const [file = "c6e23ad5-Telcom_Invoice_SINTN0080527.pdf", objectArg] = process.argv.slice(2)
+  const [file = "supplier-invoice.pdf", objectArg] = process.argv.slice(2)
   const pdf = readFileSync(file.includes("/") ? file : join(CORPUS, file))
   const streams = contentStreams(pdf)
   if (streams.length === 0) throw new Error("no FlateDecode content stream draws text")

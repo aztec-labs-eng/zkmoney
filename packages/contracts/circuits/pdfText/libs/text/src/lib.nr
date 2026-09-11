@@ -137,9 +137,9 @@ mod tests;
 /// Sized to the text instead - `sweep_window` and `scan_upto` over the leaf's own text window, with
 /// eight figures, twenty-four probes and eight labels - the leaf at 992 owned bytes measures
 /// 1,711,080, which is 1,725 a byte all in and 89,000 under the wall; at 1,116 it is 1,878,214 and
-/// over. So a page leaf owns 992 bytes, and Telcom's 7,763 is eight leaves. The three body leaves
-/// measure the same to the gate through the generics as before them: 1,622,265, 1,685,671 and
-/// 1,637,843.
+/// over. So a page leaf owns 992 bytes, and Harbour Freight's 7,763 is eight leaves. The three
+/// body leaves measure the same to the gate through the generics as before them: 1,622,265,
+/// 1,685,671 and 1,637,843.
 ///
 /// Three readings the corpus then showed to be wrong, and what their fixes cost, measured at the
 /// same 992 bytes: 1,711,080 before, 1,770,508 after, 30,000 under the wall. A NUL inside a

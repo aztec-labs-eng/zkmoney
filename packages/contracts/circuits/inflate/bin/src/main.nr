@@ -14,9 +14,9 @@
 //!
 //! The bounds are this lane's measurement point, not a limit of the library: `verify` takes them as
 //! generics, so a composing circuit picks its own. `C_MAX` is the seam's `STREAM_WINDOW`, which is
-//! what makes the two commitments one type; `P_MAX` covers RE0512's 22,536-byte stream, the widest
-//! of the plan's targets. A stream past either bound is refused, not split: INV20021's, at 11,959
-//! bytes and 49,575 inflated, is one. Measured at bb 5.2.0, UltraHonk:
+//! what makes the two commitments one type; `P_MAX` covers the Lexware invoice's 22,536-byte
+//! stream, the widest of the plan's targets. A stream past either bound is refused, not split: the
+//! Xero invoice's, at 11,959 bytes and 49,575 inflated, is one. Measured at bb 5.2.0, UltraHonk:
 //!
 //!     1,212,644 gates with `verify` alone at `P_MAX` 16,384, 74 per byte of plaintext
 //!     1,437,931 `verify` alone at 24,576

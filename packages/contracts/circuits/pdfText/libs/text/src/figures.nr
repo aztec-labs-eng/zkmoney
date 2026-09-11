@@ -15,7 +15,7 @@
 //! A space goes before the first glyph drawn after the pen was moved: after a positioning operator
 //! (`Td`, `TD`, `Tm`, `T*`, `BT`, and `'` and `"`, which move before they draw), and after a kern
 //! wider than `KERN_SPACE` inside a `TJ` array. That keeps a label beside its value,
-//! `(Account number) Tj ... (93950476) Tj`, and keeps the cells of a table row apart when each is
+//! `(Account number) Tj ... (12345678) Tj`, and keeps the cells of a table row apart when each is
 //! placed by its own move. A show operator that follows another with no move between continues the
 //! word, as the pen would read it: `(Total) Tj (due) Tj` is "Totaldue". Two spaces never run
 //! together, none goes before the first glyph on the page, and none goes inside a figure a

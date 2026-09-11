@@ -1156,7 +1156,7 @@ mod tests {
     fn invoice() -> BoundedVec<u8, BODY_MAX_LEN> {
         let mut b: BoundedVec<u8, BODY_MAX_LEN> = BoundedVec::new();
         b.extend_from_array(
-            "<html><body style=\"font-family:Arial,sans-serif\">\r\n<h1>Telcom Ltd</h1>\r\n<p>Invoice #TC-2026-04417</p>\r\n<p>Billing period 1 to 31 March 2026</p>\r\n<table cellpadding=\"6\">\r\n<tr><td>Business broadband, 12 month term</td><td>"
+            "<html><body style=\"font-family:Arial,sans-serif\">\r\n<h1>Harbour Freight Ltd</h1>\r\n<p>Invoice #TC-2026-04417</p>\r\n<p>Billing period 1 to 31 March 2026</p>\r\n<table cellpadding=\"6\">\r\n<tr><td>Business broadband, 12 month term</td><td>"
                 .as_bytes(),
         );
         b.push(POUND);
@@ -1168,48 +1168,48 @@ mod tests {
         b.push(POUND);
         b.extend_from_array("24.00</td></tr>\r\n<tr><td>Subtotal</td><td>".as_bytes());
         b.push(POUND);
-        b.extend_from_array("634.00</td></tr>\r\n<tr><td>VAT at 20%</td><td>".as_bytes());
+        b.extend_from_array("620.00</td></tr>\r\n<tr><td>VAT at 20%</td><td>".as_bytes());
         b.push(POUND);
         b.extend_from_array(
-            "126.80</td></tr>\r\n<tr><td><strong>Total due</strong></td><td><strong>".as_bytes(),
+            "124.00</td></tr>\r\n<tr><td><strong>Total due</strong></td><td><strong>".as_bytes(),
         );
         b.push(POUND);
         b.extend_from_array(
-            "760.80</strong></td></tr>\r\n</table>\r\n<div style=\"margin-top:18px;padding:12px;border:1px solid #cccccc;background:#f6f6f6\">\r\nAmount due by 14 April 2026: "
+            "744.00</strong></td></tr>\r\n</table>\r\n<div style=\"margin-top:18px;padding:12px;border:1px solid #cccccc;background:#f6f6f6\">\r\nAmount due by 14 April 2026: "
                 .as_bytes(),
         );
         b.push(POUND);
         b.extend_from_array(
-            "760.80\r\n</div>\r\n<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the\r\nstatutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>\r\n<p>Balance due "
+            "744.00\r\n</div>\r\n<p>Pay by bank transfer quoting the invoice number. Late payment carries interest at the\r\nstatutory rate. Our registered office is 4 Wharf Road, Bristol. Company number 09912847.</p>\r\n<p>Balance due "
                 .as_bytes(),
         );
         b.push(POUND);
-        b.extend_from_array("760.80. Thank you for your business.</p>\r\n</body></html>\r\n"
+        b.extend_from_array("744.00. Thank you for your business.</p>\r\n</body></html>\r\n"
             .as_bytes());
         b
     }
 
-    global INVOICE_OFFSETS: [u32; 9] = [221, 278, 329, 384, 427, 473, 543, 698, 914];
+    global INVOICE_OFFSETS: [u32; 9] = [230, 287, 338, 393, 436, 482, 552, 707, 923];
 
     #[test]
     fn invoice_body_is_the_vector() {
         let b = invoice();
-        assert_eq(b.len(), 972);
-        assert_eq(b.get(220), POUND);
-        assert_eq(b.get(913), POUND);
+        assert_eq(b.len(), 981);
+        assert_eq(b.get(229), POUND);
+        assert_eq(b.get(922), POUND);
     }
 
     // Brillig. `classify` sweeps every byte offset, and the constrained backend unrolls that
     // sweep; `nargo compile` is what proves the sweep holds as constraints.
     //
-    /// The nine-figure invoice: 760.80 by label, repetition and subtotal + tax, never 634.00 or
-    /// 126.80. Every value here is the reference's own output for this body.
+    /// The nine-figure invoice: 744.00 by label, repetition and subtotal + tax, never 620.00 or
+    /// 124.00. Every value here is the reference's own output for this body.
     #[test]
     unconstrained fn invoice_picks_the_payable_total() {
         let p = picked(invoice(), INVOICE_OFFSETS);
-        assert_eq(p.amount, 76080);
-        assert(p.amount != 63400, "picked the subtotal");
-        assert(p.amount != 12680, "picked the tax");
+        assert_eq(p.amount, 74400);
+        assert(p.amount != 62000, "picked the subtotal");
+        assert(p.amount != 12400, "picked the tax");
         assert_eq(p.currency, GBP);
         // 14.70 for the emphasised "Total due" row against 1.60 for a bare line item.
         assert_eq(p.margin, 1310);
@@ -1243,7 +1243,7 @@ mod tests {
     fn invoice_features_match_the_reference() {
         let body = invoice();
         let (list, scores) = scored(body, INVOICE_OFFSETS, GBP);
-        let minors: [Field; 9] = [42900, 16500, 1600, 2400, 63400, 12680, 76080, 76080, 76080];
+        let minors: [Field; 9] = [42900, 16500, 1600, 2400, 62000, 12400, 74400, 74400, 74400];
         let expect: [i32; 9] = [160, 160, 160, 160, -120, -260, 1470, 1420, 1420];
         for j in 0..9 {
             assert_eq(list[j].minor, minors[j]);
@@ -1267,7 +1267,7 @@ mod tests {
     /// Dropping a figure from the witness is not a shorter scan, it is an invalid one.
     #[test(should_fail_with = "candidate offsets are not every currency figure")]
     unconstrained fn a_hidden_figure_has_no_witness() {
-        let _ = picked(invoice(), [221, 278, 329, 384, 427, 473, 543, 698]);
+        let _ = picked(invoice(), [230, 287, 338, 393, 436, 482, 552, 707]);
     }
 
     /// More figures than `MAX_CANDIDATES` is unprovable, not scored over a truncated set, and it
