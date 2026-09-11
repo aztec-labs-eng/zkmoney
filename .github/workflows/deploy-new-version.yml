@@ -5,8 +5,8 @@
 # mutex, and a single finalize job performs the deploy's one config-service store write with
 # `current` promoted. Each layer — infra, contracts, backend, web wallet — is a tick-what-you-ship
 # input, all on by default; unless both profile slices (infra and contracts) are ticked, finalize
-# and the store is untouched. The composed profile document travels between jobs as a workflow
-# artifact, so a failed layer still cannot leave a torn document in the store. Called by the
+# is skipped and the store is untouched. The composed profile document travels between jobs as a
+# workflow artifact, so a failed layer still cannot leave a torn document in the store. Called by the
 # v-tag production release and dispatchable directly for staging. Every credentialed job sits
 # behind the tier's GH environment, and a credential-free guard refuses production unless the
 # caller is running from a release tag. `scripts/deployctl all deploy --promote` remains the

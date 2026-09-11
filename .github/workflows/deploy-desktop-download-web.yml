@@ -4,10 +4,10 @@ name: Deploy Desktop Download Web (Vercel)
 # --prebuilt` uploads the result, so Vercel's build container never runs. The Vercel project has
 # no connected Git repository: this workflow is the only deploy path.
 #
-#   - push to `main`        -> production slot
-#   - push to `next`        -> `staging` custom environment
-#   - PR preview            -> from a completed `CI — Vercel Pages` run (drafts and fork PRs
-#                              deploy nothing; the `vercel-deploy` label opts a draft in)
+#   - push a protected `v*` tag -> production slot
+#   - push to `next`             -> `staging` custom environment
+#   - PR preview                 -> from a completed `CI — Vercel Pages` run (drafts and fork PRs
+#                                   deploy nothing; the `vercel-deploy` label opts a draft in)
 #
 # ── Why the split ────────────────────────────────────────────────────────────
 # Previews are keyed on `workflow_run`, not `pull_request`, and that is load-bearing. A
@@ -22,7 +22,8 @@ name: Deploy Desktop Download Web (Vercel)
 # vercel.json's `buildCommand` is replaced with a no-op before `vercel build`, both because the
 # bundle is already built and because a buildCommand is itself executable code.
 #
-# Branch deploys have no separate build run and build in-job; that code is already merged.
+# Branch and tag deploys have no separate build run and build in-job; that code is already
+# reviewed and immutable.
 #
 # PR deploys get a stable <project>-pr-<N>-<team> alias. Reporting is toggleable in the env
 # block below: a GitHub Deployment record (the PR's "This branch was successfully deployed"
@@ -42,7 +43,10 @@ on:
     workflows: ["CI — Vercel Pages"]
     types: [completed]
   push:
-    branches: [main, next]
+    branches: [next]
+    # Path filters are not evaluated for tag pushes, so every production release republishes the
+    # page from the same immutable commit even when its own sources did not change.
+    tags: ["v*"]
     paths:
       - "packages/desktop-download-web/**"
       # src/main.tsx bundles the design-system CSS + Sen font via relative imports.
@@ -55,13 +59,6 @@ on:
       - "package.json"
       - ".github/workflows/deploy-desktop-download-web.yml"
   workflow_dispatch:
-    inputs:
-      production:
-        description:
-          "Deploy to the branch's slot (main -> production, next -> staging); false -> preview"
-        required: false
-        default: true
-        type: boolean
 
 env:
   # Template knobs (the paths above and the project-id secret below can't use env).
@@ -109,7 +106,7 @@ jobs:
     steps:
       # The Vercel project and its id secret are one-time setup (README "One-time setup") that
       # may postdate this workflow. Until they exist, PR previews skip with a notice instead of
-      # failing every page PR; branch and dispatch deploys still fail loudly so a missing
+      # failing every page PR; branch, tag and dispatch deploys still fail loudly so a missing
       # staging/production deploy can't go unnoticed.
       - name: Check the Vercel project id secret exists
         id: check
@@ -150,20 +147,22 @@ jobs:
             const touchesPage = (files) => files.some((f) => RELEVANT.some((p) => f.startsWith(p)));
 
             if (context.eventName === 'workflow_dispatch') {
-              const branch = context.ref.replace('refs/heads/', '');
-              const prod = context.payload.inputs.production !== 'false';
+              if (context.ref !== 'refs/heads/next') {
+                core.setFailed(`Manual deploys are staging-only and must run from next, not ${context.ref}`);
+                return;
+              }
               out('head_sha', context.sha);
               out('trusted_ref', context.sha);
-              out('slot', (prod && (branch === 'main' ? 'production' : branch === 'next' && 'staging')) || 'preview');
+              out('slot', 'staging');
               out('deploy', 'true');
               return;
             }
 
             if (context.eventName === 'push') {
-              // The `on.push` filter already restricted branch and paths.
+              // The `on.push` filter already restricted the source to next or a v* tag.
               out('head_sha', context.sha);
               out('trusted_ref', context.sha);
-              out('slot', context.ref === 'refs/heads/main' ? 'production' : 'staging');
+              out('slot', context.ref.startsWith('refs/tags/v') ? 'production' : 'staging');
               out('deploy', 'true');
               return;
             }
@@ -242,7 +241,8 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          # Always a reviewed commit: the PR's base for previews, the pushed commit otherwise.
+          # Always reviewed code: the PR's base for previews, next for staging, or an immutable
+          # release-tag commit for production.
           ref: ${{ needs.gate.outputs.trusted_ref }}
           persist-credentials: false
 

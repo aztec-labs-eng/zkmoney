@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       # No `ref` input and no `target`: the build checks out the ref the workflow was triggered on
-      # (gh workflow run --ref X / the UI branch picker) and the guard derives the tier from it.
+      # (gh workflow run --ref next / the UI branch picker), and the guard requires next.
       services:
         description: "Comma-separated services to roll (empty = all)"
         required: false
