@@ -29,7 +29,7 @@ export const TEXT_BYTES = WINDOW_BYTES
 export const TEXT_WINDOW = HALO_BACK + TEXT_BYTES + HALO_FWD
 
 /** `page_figures::MAX_LEAF_CANDIDATES` / `MAX_LEAF_PROBES` / `MAX_LEAF_LABELS`. */
-export const MAX_LEAF_CANDIDATES = 8
+export const MAX_LEAF_CANDIDATES = 9
 export const MAX_LEAF_PROBES = 24
 export const MAX_LEAF_LABELS = 8
 
