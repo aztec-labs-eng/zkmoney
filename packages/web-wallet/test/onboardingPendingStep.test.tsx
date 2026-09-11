@@ -1089,7 +1089,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
       L2_ADDRESS,
-      { discover: true },
+      { discover: true, chooser: true },
       expect.any(Function),
     )
   })

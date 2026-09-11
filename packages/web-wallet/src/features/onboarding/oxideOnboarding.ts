@@ -60,7 +60,7 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
-import { NoPrfError, PasskeyPolicyError } from "@obsidion/passkey-web"
+import { NoPrfError, PasskeyPolicyError, currentDevicePosture } from "@obsidion/passkey-web"
 import type { CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -235,7 +235,8 @@ export class PasskeyMismatchError extends PasskeyPolicyError {
  * hint that does not match throws rather than selecting a key. `expectedL2Address` and
  * `policyVersion` come from a campaign that already follows this wallet's slot rule; the address
  * only orders and narrows the candidates, it never anchors one on its own. `discover` leaves the
- * browser's list open instead of naming a credential.
+ * browser's list open instead of naming a credential; `chooser` bypasses the cache and hand-off so
+ * the user picking a different passkey is never answered by a saved key.
  */
 export interface PasskeyHints {
   credentialId?: string
@@ -243,6 +244,7 @@ export interface PasskeyHints {
   expectedL2Address?: string
   policyVersion?: string
   discover?: boolean
+  chooser?: boolean
 }
 
 /** The hand-off contract version whose `expectedL2Address` was derived under this wallet's slot rule. */
@@ -251,11 +253,14 @@ export const HANDOFF_POLICY_VERSION = "phone-v1"
 /**
  * Which passkey a ceremony asks for: a hinted hand-off, a known credential, or the open chooser.
  * `handoff` marks the hand-off navigation itself, the one place bridge material may be taken.
+ * `discover` runs a discoverable ceremony (no credential pinned); `chooser` bypasses the
+ * ceremony-free sources (cache and hand-off) so no saved key answers.
  */
 export type CeremonyRequest = {
   credentialId?: string
   pubkeyHex?: string
   discover?: boolean
+  chooser?: boolean
   handoff?: boolean
 }
 
@@ -273,8 +278,8 @@ const HANDOFF_MATERIAL_WAIT_MS = 2_000
 
 export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySource> {
   const request: CeremonyRequest = { ...hints }
-  // The chooser is the user asking for a different passkey: no source may answer for them.
-  if (request.discover) return { kind: "ceremony-required", request }
+  // The chooser is the user asking for a different passkey: no cached source may answer for them.
+  if (request.chooser) return { kind: "ceremony-required", request }
   const service = getAuthService()
   if (request.handoff && request.credentialId) {
     const material = await awaitHandoffMaterial(
@@ -415,7 +420,7 @@ export async function resolveHandoff(
   // Bridge material no anchor names was taken once and is gone; the ceremony decides as before.
   if (result.kind === "unknown" && source === "handoff") {
     recovered = await ceremonyPath(
-      { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex },
+      { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover },
       gate,
     )
     result = await decide(recovered)
@@ -714,7 +719,7 @@ export async function enterWithPasskey(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
   handle: string | undefined,
-  options: { tiers?: AnchorTier[]; gate: CeremonyGate; discover?: boolean },
+  options: { tiers?: AnchorTier[]; gate: CeremonyGate; chooser?: boolean },
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
   const accountFactory = resolveOxideAccountFactory({ tuple })
@@ -722,8 +727,12 @@ export async function enterWithPasskey(
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
 
+  // A laptop must answer over the cross-device route, so it never names a credential it may not be
+  // able to reach; a phone answers with its own authenticator, so it keeps the pin and goes straight
+  // to the biometric. The chooser is discoverable on either device.
+  const discover = options.chooser || currentDevicePosture() === "laptop"
   const { recovered } = await keyMaterial(
-    options.discover ? { discover: true } : undefined,
+    discover ? { discover: true, ...(options.chooser ? { chooser: true } : {}) } : undefined,
     options.gate,
   )
   const resolved = await resolveRecoveredMsk(

@@ -211,6 +211,23 @@ describe("resolveHandoff", () => {
     expect(h.adoptKnownPasskey).toHaveBeenCalledWith(hints)
   })
 
+  it("a discoverable hand-off falls back to a discoverable ceremony, not a pinned one", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
+    h.recoverPasskey.mockResolvedValue(recovered())
+    let probes = 0
+    h.tiers = [
+      tier("registry", async (_msk, address) =>
+        ++probes > 2 && address === FIRST_ADDR ? "anchored" : "absent",
+      ),
+    ]
+    const resolved = await resolveHandoff(wallet, config, { ...hints, discover: true }, gate)
+    expect(resolved.slot).toBe("first")
+    // The fallback carries `discover` through, so it asks openly instead of pinning the credential.
+    expect(h.recoverPasskey).toHaveBeenCalledWith({ discover: true })
+    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+  })
+
   it("material that does not derive this browser's own record is spent, then the ceremony decides", async () => {
     h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
     // The campaign evaluated one slot; this browser recorded the account under the other.
