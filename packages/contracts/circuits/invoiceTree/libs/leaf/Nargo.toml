@@ -10,3 +10,4 @@ invoice_commit = { path = "../../../libs/commit" }
 invoice_destination = { path = "../../../libs/destination" }
 invoice_dkim = { path = "../../../libs/dkim" }
 zkemail = { path = "../../../../contracts/libs/zkemail" }
+poseidon = { tag = "v0.3.0", git = "https://github.com/noir-lang/poseidon" }

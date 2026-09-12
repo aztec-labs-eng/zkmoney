@@ -101,7 +101,8 @@ use invoice_claim::{
     RangeClaim,
     refscan::REF_STATE_FIELDS,
 };
-use invoice_commit::{Carry, decoded_commit_fields, file_absorb, STREAM_WINDOW};
+use crate::absorb::file_absorb_carried;
+use invoice_commit::{Carry, decoded_commit_fields, STREAM_WINDOW};
 use invoice_destination::DEST_NONE;
 use zkemail::partial_hash::partial_sha256_var_interstitial;
 
@@ -274,6 +275,13 @@ pub(crate) fn stream_window<let N: u32>(
 
 /// A base64 chunk, hashed, proven and decoded, claiming no figure and no destination.
 pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
+    let (claim, _) = base64_claim(witness);
+    claim
+}
+
+/// The claim, and the decode it rests on, so a bound leaf absorbs the bytes this decoded rather
+/// than decoding the chunk a second time.
+fn base64_claim(witness: B64LeafWitness) -> (RangeClaim, Decoded<DECODED_MAX>) {
     assert(witness.byte_len != 0, "a base64 chunk covers no byte");
     assert(witness.byte_len <= B64_CHUNK_BYTES, "chunk longer than B64_CHUNK_BYTES");
     // Whole blocks, so the alphabet's span and the hash's agree. `partial_sha256_var_interstitial`
@@ -306,7 +314,7 @@ pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
     // every reduced one as the empty reduction. All of them are written here rather than taken from
     // the witness, so a base64 leaf cannot contribute a figure, a destination or a scanner
     // advance it has not earned — and `boundary.nr` is where each zero is argued.
-    RangeClaim {
+    let claim = RangeClaim {
         first_index: witness.first_index,
         chunk_count: 1,
         start_offset: witness.start_offset,
@@ -332,7 +340,8 @@ pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
         decoded_commit: if publishes { decoded_commit } else { 0 },
         decoded_offset: witness.decoded_offset,
         decoded_len: witness.decoded_len,
-    }
+    };
+    (claim, decoded)
 }
 
 /// Bytes the characters in a back halo decode to.
@@ -356,28 +365,43 @@ fn back_bytes(window: [u8; B64_LEAF_WINDOW], span: u32, head_skip: u32) -> ([Fie
     assert(head_skip <= HEAD_SKIP_MAX, "head skip is longer than a partial quartet");
     let mut out: [Field; BACK_DECODED_MAX] = [0; BACK_DECODED_MAX];
     let mut o: u32 = 0;
-    let mut phase: u32 = 0;
-    let mut prev: u32 = 0;
+    let mut e0 = true;
+    let mut e1 = false;
+    let mut e2 = false;
+    let mut e3 = false;
+    let mut prev: Field = 0;
+    let mut prev_lo4: Field = 0;
+    let mut prev_lo2: Field = 0;
     let mut chars: u32 = 0;
     for i in 0..HALO_BACK + HEAD_SKIP_MAX {
         let live = (i >= HALO_BACK - span) & (i < HALO_BACK + head_skip);
         let c = window[i] as u32;
-        let v = SEXTET[c] as u32;
-        let take = live & (SEXTET[c] != BREAK);
-        assert(!take | (SEXTET[c] != REFUSED), "a back halo holds a byte outside the alphabet");
-        // Three bytes a quartet, each from the tail of one sextet and the head of the next.
-        let byte = if phase == 1 {
-            prev * 4 + v / 16
-        } else if phase == 2 {
-            (prev % 16) * 16 + v / 4
+        let v = SEXTET[c];
+        let take = live & (v != BREAK);
+        assert(!take | (v != REFUSED), "a back halo holds a byte outside the alphabet");
+        // Three bytes a quartet, each from the tail of one sextet and the head of the next. The
+        // split comes off the same tables `decode` reads, so neither walk divides.
+        let vf = v as Field;
+        let hi4 = HI4[c] as Field;
+        let hi2 = HI2[c] as Field;
+        let byte = if e1 {
+            prev * 4 + hi4
+        } else if e2 {
+            prev_lo4 * 16 + hi2
         } else {
-            (prev % 4) * 64 + v
+            prev_lo2 * 64 + vf
         };
-        let emit = take & (phase != 0);
-        out[o] = if emit { byte as Field } else { out[o] };
+        let emit = take & !e0;
+        out[o] = if emit { byte } else { out[o] };
         o += emit as u32;
-        prev = if take { v } else { prev };
-        phase = if take { (phase + 1) % 4 } else { phase };
+        prev = if take { vf } else { prev };
+        prev_lo4 = if take { vf - hi4 * 16 } else { prev_lo4 };
+        prev_lo2 = if take { vf - hi2 * 4 } else { prev_lo2 };
+        let (n0, n1, n2, n3) = (e3, e0, e1, e2);
+        e0 = if take { n0 } else { e0 };
+        e1 = if take { n1 } else { e1 };
+        e2 = if take { n2 } else { e2 };
+        e3 = if take { n3 } else { e3 };
         chars += take as u32;
     }
     assert(chars % 4 == 0, "a stranded run is not whole quartets");
@@ -413,12 +437,12 @@ pub fn prove_base64_bound(
     carry_in: Carry,
     count_in: u32,
 ) -> (RangeClaim, DecodedChain) {
-    let claim = prove_base64(witness);
+    let (claim, decoded) = base64_claim(witness);
     // The bytes before this chunk that no earlier leaf absorbed, then its own whole quartets.
     let (back, back_len) = back_bytes(witness.window, back_span, witness.head_skip);
-    let (state_back, carry_back) = file_absorb(state_in, carry_in, back, back_len);
-    let decoded = decode(chunk_of(witness.window), witness.byte_len, witness.head_skip);
-    let (state_out, carry_out) = file_absorb(state_back, carry_back, decoded.bytes, decoded.count);
+    let (state_back, carry_back) = file_absorb_carried(state_in, carry_in, back, back_len);
+    let (state_out, carry_out) =
+        file_absorb_carried(state_back, carry_back, decoded.bytes, decoded.count);
     let chain = DecodedChain {
         state_in,
         carry_in,
