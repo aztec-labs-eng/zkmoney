@@ -1,6 +1,6 @@
-# S3 + CloudFront static store for public wallet config profiles (profiles/<profileId>.json),
-# populated by the config-service publish CLI, NOT by Terraform. Standalone — no container, DB, or
-# module.core dependency.
+# S3 + CloudFront static store for public wallet config profiles (profiles/<generation>/<version>.json
+# and current.json), populated by the deploy's publisher, NOT by Terraform. Standalone — no container,
+# DB, or module.core dependency.
 
 module "config_service" {
   count  = var.enable_config_service ? 1 : 0

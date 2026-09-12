@@ -62,7 +62,7 @@ npm run build:web
 # e.g. testnet — the same values deploy-web-wallet.yml bakes (account-service is optional); the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
-  VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/staging-v5.json \
+  VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v5/current.json \
   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
   VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
   VITE_PASSKEY_RP_ID=zkmoney-web-wallet.vercel.app \

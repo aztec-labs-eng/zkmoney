@@ -6,7 +6,7 @@
  * one-line diagnosis.
  */
 
-import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
+import { fetchConfigProfile, pinnedProfileUrl, resolveVersion } from "@obsidion/config-client"
 import type { ConfigProfile } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
@@ -112,7 +112,11 @@ export async function resolveProfileConfig(
   const network = required(env, "NETWORK") as Network
 
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  // A pin is the version's own document beside current.json; resolveVersion below still checks
+  // the served document carries it.
+  const profile = await fetchConfigProfile(pinnedProfileUrl(profileUrl, env.CONFIG_VERSION), {
+    fetchImpl,
+  })
   assertIdentity(profile, env, profileUrl)
 
   const { versionId, version } = resolveVersion(profile, env.CONFIG_VERSION)

@@ -50,7 +50,7 @@ iac/
                               # referenced only by backend-tier:
         core/                 #   shared foundation: VPC, ALB, RDS, ECS cluster, bastion-adjacent SGs
         address-registry/     #   S3 + CloudFront for addresses/<version>.json
-        config-service/       #   S3 + CloudFront for profiles/<profileId>.json
+        config-service/       #   S3 + CloudFront for profiles/<generation>/{<version>,current}.json
     lib/                      # generic single-concern primitives — the reusable vocabulary;
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,

@@ -3,7 +3,7 @@ import { resolveProfileConfig } from "../src/profileBoot.js"
 import { configProfile, routedFetch } from "./fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "./fixtures/oxideManifest.js"
 
-const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
+const PROFILE_URL = "https://config.example/profiles/v5/current.json"
 
 const env = (overrides: Record<string, string | undefined> = {}) => ({
   CONFIG_PROFILE_URL: PROFILE_URL,
@@ -130,10 +130,10 @@ describe("resolveProfileConfig", () => {
       l1RpcUrl: "https://pinned.staging.example/rpc",
     } as (typeof profile.versions)["0.0.2"]
 
-    const config = await resolveProfileConfig(env({ CONFIG_VERSION: "0.0.1" }), {
-      fetchImpl: bothDocuments(profile),
-    })
+    const fetchImpl = vi.fn(bothDocuments(profile))
+    const config = await resolveProfileConfig(env({ CONFIG_VERSION: "0.0.1" }), { fetchImpl })
 
+    expect(fetchImpl.mock.calls[0][0]).toBe("https://config.example/profiles/v5/0.0.1.json")
     expect(config.provenance.versionId).toBe("0.0.1")
     expect(config.l1RpcUrl).toBe("https://pinned.staging.example/rpc")
   })

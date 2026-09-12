@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Compose and publish one target's deployment manifest (the config-service profile,
-# <target>-$MANIFEST_AZTEC_VERSION.json — filename = profile id). Layer actions compose into the
-# LOCAL file only; `finalize` is the single store write per deploy, so a failed layer can never
-# leave a torn document in the store and there is no read-after-invalidate race. The base is read
-# from S3 directly (the store, not the CDN cache): a local file already carrying this sha
-# continues in place; else the S3 object; else a fresh skeleton — a skeleton is only possible
-# while the store is empty or disabled, so history is never overwritten from scratch. An entry
-# whose gitSha matches updates in place; a new sha minor-bumps past the HIGHEST existing version.
-# `current` moves only in finalize with PROMOTE=true, and only onto an entry carrying every
-# layer's slice — a half-published version is unpromotable, not just unpromoted.
+# Compose and publish one target's deployment manifest — the config-service profile for <target>
+# on rollup generation $MANIFEST_AZTEC_VERSION. The store holds one IMMUTABLE document per
+# published version, profiles/<generation>/<x.y.z>.json (a complete profile whose only entry is
+# that version, naming itself as `current`), and profiles/<generation>/current.json beside them —
+# a byte copy of the promoted one, the document every follower fetches. profiles/<target>-
+# <generation>.json is the legacy alias of current.json, still written because shipped desktop and
+# mobile builds bake that URL. Layer actions compose into the LOCAL file only; `finalize` is the
+# single store write per deploy, so a failed layer can never leave a torn document in the store.
+# The base is the store's document for this sha when one exists (a re-run of one commit updates
+# its version in place); else a fresh skeleton under a version minor-bumped past the HIGHEST one
+# in the store. `current` moves only in finalize with PROMOTE=true, and only onto an entry carrying
+# every layer's slice — a half-published version is unpromotable, not just unpromoted.
 #
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
@@ -18,11 +20,11 @@
 #       $OXIDE_PORTAL, asserted against the envelope's own provenance so the recorded portal can
 #       only come from the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
-#       Without PROMOTE this is safe to run before the roll: it writes the version the roll
-#       pins while `current` keeps serving the tasks already up. The published version id goes
-#       to stdout and to $GITHUB_OUTPUT when set.
-#   publish-manifest.sh seed-envelope <target>               the published profile's live contracts
-#       into $MANIFEST_SLICE_PATH so the deploy's ClaimFPC carry sees the previous generation;
+#       Without PROMOTE this is safe to run before the roll: it writes the version document the
+#       roll pins while current.json keeps serving the tasks already up. The published version id
+#       goes to stdout and to $GITHUB_OUTPUT when set.
+#   publish-manifest.sh seed-envelope <target>               current.json's live contracts into
+#       $MANIFEST_SLICE_PATH so the deploy's ClaimFPC carry sees the previous generation;
 #       refuses a portal repoint unless both portals sit in the v4 document on one rollup.
 #       Without it a redeploy publishes `retired=[]`.
 
@@ -39,10 +41,16 @@ TARGET_FILE="targets/${TARGET}.json"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
-PROFILE_ID="${TARGET}-${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — cannot publish}"
+GENERATION="${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — cannot publish}"
+PROFILE_ID="${TARGET}-${GENERATION}"
 SHARED="$(jq -ec .shared "${TARGET_FILE}")" ||
   { echo "no shared block in ${TARGET_FILE}" >&2; exit 1; }
 export AWS_REGION
+
+STORE_PREFIX="profiles/${GENERATION}"
+CURRENT_KEY="${STORE_PREFIX}/current.json"
+LEGACY_KEY="profiles/${PROFILE_ID}.json"
+version_key() { echo "${STORE_PREFIX}/$1.json"; }
 
 OUT_DIR="${MANIFEST_DIR:-packages/backend/config-service/profiles}"
 OUT_FILE="${OUT_DIR}/${PROFILE_ID}.json"
@@ -78,23 +86,86 @@ READ_SSM_FACTS="${READ_SSM_FACTS_BIN:-${HERE}/read-ssm-facts.sh}"
   "${READ_SSM_FACTS}" -o "${TARGET}" config-service/bucket config-service/distribution-id
 )
 
-# Fetch the store's copy into $1 and record its ETag in STORE_ETAG. 0 = fetched, 1 = store has no
-# object; anything else is fatal — basing on a skeleton because of a transient read error would
-# overwrite history at finalize.
-STORE_ETAG=""
-fetch_store() {
-  local err meta; err="$(mktemp)"; meta="$(mktemp)"
-  if aws s3api get-object --bucket "${CS_BUCKET}" \
-    --key "profiles/${PROFILE_ID}.json" "$1" >"${meta}" 2>"${err}"; then
-    STORE_ETAG="$(jq -r '.ETag // empty' "${meta}")"
-    rm -f "${err}" "${meta}"; return 0
+# Fetch one key into $2. 0 = fetched, 1 = no such object; anything else is fatal — basing on a
+# skeleton because of a transient read error would publish a second version for a commit that
+# already has one.
+fetch_key() {
+  local key="$1" err; err="$(mktemp)"
+  if aws s3api get-object --bucket "${CS_BUCKET}" --key "${key}" "$2" >/dev/null 2>"${err}"; then
+    rm -f "${err}"; return 0
   fi
-  rm -f "${meta}"
   grep -q NoSuchKey "${err}" || {
-    echo "cannot read s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json: $(cat "${err}")" >&2
+    echo "cannot read s3://${CS_BUCKET}/${key}: $(cat "${err}")" >&2
     rm -f "${err}"; exit 1
   }
   rm -f "${err}"; return 1
+}
+
+# HEAD one key and print its JSON (ETag, Metadata). 0 = present, 1 = absent, 2 = failed (reason on
+# stderr). Callers run inside $(...) too often for exit to be the failure path.
+head_key() {
+  local err; err="$(mktemp)"
+  if aws s3api head-object --bucket "${CS_BUCKET}" --key "$1" --output json 2>"${err}"; then
+    rm -f "${err}"; return 0
+  fi
+  if grep -qE 'Not Found|NoSuchKey|404' "${err}"; then rm -f "${err}"; return 1; fi
+  echo "cannot stat s3://${CS_BUCKET}/$1: $(cat "${err}")" >&2
+  rm -f "${err}"; return 2
+}
+
+# Version ids published under this generation, one per line. Only well-formed x.y.z keys count;
+# current.json and anything hand-placed under the prefix are not versions. Capture it as a plain
+# assignment so a listing failure aborts the script (set -e) instead of reading as "no versions".
+list_versions() {
+  local out
+  out="$(aws s3api list-objects-v2 --bucket "${CS_BUCKET}" --prefix "${STORE_PREFIX}/" --output json)" ||
+    { echo "cannot list s3://${CS_BUCKET}/${STORE_PREFIX}/" >&2; exit 2; }
+  jq -r --arg p "${STORE_PREFIX}/" '(.Contents // [])[].Key | ltrimstr($p)
+    | select(test("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.json$")) | rtrimstr(".json")' <<< "${out}"
+}
+
+# Of the versions on stdin, the one whose object records $SHA as its commit; empty when none does.
+store_version_for_sha() {
+  local ver meta rc
+  while read -r ver; do
+    [ -n "${ver}" ] || continue
+    rc=0; meta="$(head_key "$(version_key "${ver}")")" || rc=$?
+    case "${rc}" in
+      0) [ "$(jq -r '.Metadata.gitsha // empty' <<< "${meta}")" = "${SHA}" ] && { echo "${ver}"; return 0; } ;;
+      1) ;;
+      *) exit 2 ;;
+    esac
+  done
+  return 0
+}
+
+# One minor past the highest of the versions on stdin; 0.1.0 when there are none.
+next_version() {
+  local last
+  last="$(jq -R 'select(length > 0)' | jq -rs 'if length == 0 then empty else max_by(split(".") | map(tonumber)) end')"
+  if [ -n "${last}" ]; then
+    IFS=. read -r major minor _ <<< "${last}"
+    echo "${major}.$((minor + 1)).0"
+  else
+    echo "0.1.0"
+  fi
+}
+
+# Called when the generation prefix is empty. A legacy single-document store means this tier was
+# never exploded into the layout: publishing beside it would orphan the history there and hand out
+# version ids that document already uses.
+assert_migrated() {
+  local rc=0
+  head_key "${LEGACY_KEY}" >/dev/null || rc=$?
+  [ "${rc}" -ne 1 ] || return 0
+  [ "${rc}" -eq 0 ] || exit 1
+  cat >&2 <<MSG
+s3://${CS_BUCKET} holds the legacy ${LEGACY_KEY} but nothing under ${STORE_PREFIX}/ — migrate the store first:
+  aws s3 cp "s3://${CS_BUCKET}/${LEGACY_KEY}" "/tmp/${PROFILE_ID}.json"
+  pnpm --dir packages/backend/config-service publish:profile -- --profile "/tmp/${PROFILE_ID}.json" \\
+    --generation "${GENERATION}" --bucket "${CS_BUCKET}" --distribution "${CS_DISTRIBUTION}" --no-stamp
+MSG
+  exit 1
 }
 
 sha_ver() { # version key carrying $SHA in the doc on stdin, or empty
@@ -122,12 +193,14 @@ if [ "${ACTION}" = seed-envelope ]; then
   fi
   prev="$(mktemp)"
   trap 'rm -f "${prev}"' EXIT
-  if ! fetch_store "${prev}"; then
-    echo "seed-envelope: no published profile ${PROFILE_ID} — nothing to carry"
+  if ! fetch_key "${CURRENT_KEY}" "${prev}"; then
+    versions="$(list_versions)"
+    [ -n "${versions}" ] || assert_migrated
+    echo "seed-envelope: no promoted profile at ${CURRENT_KEY} — nothing to carry"
     exit 0
   fi
   entry="$(jq -c '.versions[.current] // empty' "${prev}")"
-  [ -n "${entry}" ] || { echo "seed-envelope: ${PROFILE_ID} promotes nothing yet — nothing to carry"; exit 0; }
+  [ -n "${entry}" ] || { echo "seed-envelope: ${CURRENT_KEY} promotes nothing yet — nothing to carry"; exit 0; }
 
   prior_portal="$(jq -r '.oxide.portal // empty' <<< "${entry}")"
   [ -n "${prior_portal}" ] ||
@@ -174,32 +247,15 @@ if [ "${ACTION}" = finalize ]; then
   doc="$(cat "${OUT_FILE}")"
   ver="$(echo "${doc}" | sha_ver)"
   [ -n "${ver}" ] || { echo "no entry for ${SHA:0:8} in ${OUT_FILE} — nothing to finalize" >&2; exit 1; }
-
-  # Union with the store so a concurrent publish's versions survive; this run's entries win
-  # per key. Without PROMOTE, `current` is whatever the store says (we are not moving it).
-  if [ "${CS_BUCKET}" != NONE ]; then
-    remote_tmp="$(mktemp)"
-    if fetch_store "${remote_tmp}"; then
-      # The local key was allocated against an older read: a store entry under the same key for
-      # another commit belongs to a concurrent publish, and a union would replace it.
-      taken="$(jq -r --arg ver "${ver}" --arg sha "${SHA}" \
-        '.versions[$ver].gitSha // empty | select(. != $sha)' "${remote_tmp}")"
-      [ -z "${taken}" ] ||
-        { echo "finalize: the store already holds ${ver} for gitSha ${taken:0:8}, not ${SHA:0:8} — another publish took the key; delete ${OUT_FILE} and recompose from the store" >&2; exit 1; }
-      doc="$(jq -n --slurpfile r "${remote_tmp}" --argjson l "${doc}" '
-        $l | .versions = ($r[0].versions + $l.versions)
-           | .current = (if ($r[0].current // "") != "" then $r[0].current else (.current // "") end)')"
-    fi
-    rm -f "${remote_tmp}"
-  fi
+  # The document IS the version: one entry, naming itself.
+  [ "$(echo "${doc}" | jq -r '.versions | length')" = 1 ] && [ "$(echo "${doc}" | jq -r .current)" = "${ver}" ] ||
+    { echo "finalize: ${OUT_FILE} must carry ${ver} as its only entry and its current — recompose from a clean scratch dir" >&2; exit 1; }
 
   if [ "${PROMOTE:-false}" = true ]; then
     echo "${doc}" | jq -e --arg ver "${ver}" '.versions[$ver]
       | (.nodeUrl and .l1RpcUrl and .accountServiceUrl and .zkmoneyApiUrl and .paylinkDomain
          and .contracts and .oxide)' >/dev/null ||
       { echo "entry ${ver} is missing a layer's slice — refusing to promote (did a --skip-* omit its publish?)" >&2; exit 1; }
-    doc="$(echo "${doc}" | jq --arg ver "${ver}" '.current = $ver')"
-    echo "promoted: current → ${ver}"
   fi
 
   doc="$(echo "${doc}" | jq --arg now "${NOW}" '.publishedAt = $now')"
@@ -216,66 +272,90 @@ if [ "${ACTION}" = finalize ]; then
     echo "::warning::config-service infra disabled for ${TARGET} — profile composed at ${OUT_FILE} but NOT persisted"
     exit 0
   fi
-  # Compare-and-swap on the object read above: another publisher's write between the read and
-  # this write fails the precondition instead of being overwritten.
-  put_args=(--bucket "${CS_BUCKET}" --key "profiles/${PROFILE_ID}.json" --body "${OUT_FILE}"
-    --content-type application/json --cache-control "max-age=60, must-revalidate")
-  if [ -n "${STORE_ETAG}" ]; then put_args+=(--if-match "${STORE_ETAG}"); else put_args+=(--if-none-match '*'); fi
+
+  # The version object is create-only: a key another publish allocated fails the precondition
+  # instead of being overwritten. A re-run of this same commit finds its own object (the commit is
+  # recorded as metadata) and corrects it in place, compare-and-swapped on the ETag it read.
+  vkey="$(version_key "${ver}")"
+  put_args=(--bucket "${CS_BUCKET}" --key "${vkey}" --body "${OUT_FILE}"
+    --content-type application/json --cache-control "public, max-age=31536000, immutable"
+    --metadata "gitsha=${SHA}")
+  invalidate=()
+  rc=0; meta="$(head_key "${vkey}")" || rc=$?
+  case "${rc}" in
+    0)
+      owner="$(jq -r '.Metadata.gitsha // empty' <<< "${meta}")"
+      [ "${owner}" = "${SHA}" ] ||
+        { echo "finalize: ${vkey} already belongs to gitSha ${owner:0:8}, not ${SHA:0:8} — another publish took the key; delete ${OUT_FILE} and recompose" >&2; exit 1; }
+      put_args+=(--if-match "$(jq -r .ETag <<< "${meta}")")
+      invalidate+=("/${vkey}") # an in-place correction must reach the edge despite the long TTL
+      ;;
+    1) put_args+=(--if-none-match '*') ;;
+    *) exit 1 ;;
+  esac
   put_err="$(mktemp)"
   if ! aws s3api put-object "${put_args[@]}" >/dev/null 2>"${put_err}"; then
     if grep -q 'PreconditionFailed\|412' "${put_err}"; then
-      echo "s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json changed since it was read; re-run" >&2
+      echo "s3://${CS_BUCKET}/${vkey} changed since it was read (another publish?); re-run" >&2
     else
       cat "${put_err}" >&2
     fi
     rm -f "${put_err}"; exit 1
   fi
   rm -f "${put_err}"
-  aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
-    --paths "/profiles/${PROFILE_ID}.json" >/dev/null
-  echo "published s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json (${ver}, current=$(echo "${doc}" | jq -r .current))"
+  echo "published s3://${CS_BUCKET}/${vkey}"
   [ -z "${GITHUB_OUTPUT:-}" ] || echo "version=${ver}" >> "${GITHUB_OUTPUT}"
+
+  # Promotion copies the version object to the two mutable keys. Last writer wins there by design;
+  # the history lives in the version objects, which the copy cannot touch.
+  if [ "${PROMOTE:-false}" = true ]; then
+    for key in "${CURRENT_KEY}" "${LEGACY_KEY}"; do
+      aws s3api put-object --bucket "${CS_BUCKET}" --key "${key}" --body "${OUT_FILE}" \
+        --content-type application/json --cache-control "max-age=60, must-revalidate" >/dev/null
+      invalidate+=("/${key}")
+    done
+    echo "promoted: current → ${ver} (s3://${CS_BUCKET}/${CURRENT_KEY}, alias ${LEGACY_KEY})"
+  fi
+  [ "${#invalidate[@]}" -eq 0 ] ||
+    aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
+      --paths "${invalidate[@]}" >/dev/null
   exit 0
 fi
 
 # ── compose (infra | contracts) ──────────────────────────────────────────────
 
 doc=""
+ver=""
 base_tmp="$(mktemp)"
 trap 'rm -f "${base_tmp}"' EXIT
-if [ -f "${OUT_FILE}" ] && [ -n "$(sha_ver < "${OUT_FILE}")" ]; then
-  doc="$(cat "${OUT_FILE}")"
-  echo "base: local ${OUT_FILE} (continuing ${SHA:0:8})"
-elif [ "${CS_BUCKET}" != NONE ] && fetch_store "${base_tmp}"; then
-  doc="$(cat "${base_tmp}")"
-  echo "base: s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json"
-elif [ -f "${OUT_FILE}" ] && jq -e 'has("current")' "${OUT_FILE}" >/dev/null 2>&1; then
-  doc="$(cat "${OUT_FILE}")"
-  echo "base: local ${OUT_FILE} (store empty or disabled)"
-else
-  doc="$(jq -n \
-    --arg profileId "${PROFILE_ID}" --arg network "${NETWORK}" \
-    --arg now "${NOW}" --argjson shared "${SHARED}" \
-    '{profileId: $profileId, network: $network,
-      publishedAt: $now, shared: $shared, current: "", versions: {}}')"
-  echo "base: fresh skeleton (store empty or disabled, no local file)"
-fi
-
-ver="$(echo "${doc}" | sha_ver)"
+if [ -f "${OUT_FILE}" ]; then ver="$(sha_ver < "${OUT_FILE}")"; fi
 if [ -n "${ver}" ]; then
-  echo "entry: ${ver} already carries ${SHA:0:8} — updating in place"
-else
-  last="$(echo "${doc}" | jq -r \
-    '.versions | keys | if length == 0 then empty else max_by(split(".") | map(tonumber)) end')"
-  if [ -n "${last}" ]; then
-    IFS=. read -r major minor _ <<< "${last}"
-    ver="${major}.$((minor + 1)).0"
+  doc="$(cat "${OUT_FILE}")"
+  echo "base: local ${OUT_FILE} (continuing ${SHA:0:8} as ${ver})"
+elif [ "${CS_BUCKET}" != NONE ]; then
+  # Plain assignments: a listing or stat failure aborts here rather than allocating a second
+  # version for a commit that already has one.
+  versions="$(list_versions)"
+  ver="$(store_version_for_sha <<< "${versions}")"
+  if [ -n "${ver}" ]; then
+    fetch_key "$(version_key "${ver}")" "${base_tmp}" ||
+      { echo "$(version_key "${ver}") vanished between listing and reading it" >&2; exit 1; }
+    doc="$(cat "${base_tmp}")"
+    echo "base: s3://${CS_BUCKET}/$(version_key "${ver}") — ${ver} already carries ${SHA:0:8}, updating in place"
   else
-    ver="0.1.0"
+    [ -n "${versions}" ] || assert_migrated
+    ver="$(next_version <<< "${versions}")"
   fi
+else
+  ver="0.1.0"
+fi
+if [ -z "${doc}" ]; then
+  doc="$(jq -n \
+    --arg profileId "${PROFILE_ID}" --arg network "${NETWORK}" --arg ver "${ver}" \
+    --arg sha "${SHA}" --arg now "${NOW}" --argjson shared "${SHARED}" \
+    '{profileId: $profileId, network: $network, publishedAt: $now, shared: $shared, current: $ver,
+      versions: {($ver): {schemaVersion: "1", gitSha: $sha, deployedAt: $now}}}')"
   echo "entry: new version ${ver} for ${SHA:0:8}"
-  doc="$(echo "${doc}" | jq --arg ver "${ver}" --arg sha "${SHA}" --arg now "${NOW}" \
-    '.versions[$ver] = {schemaVersion: "1", gitSha: $sha, deployedAt: $now}')"
 fi
 
 case "${ACTION}" in
@@ -357,4 +437,3 @@ esac
 doc="$(echo "${doc}" | jq --arg now "${NOW}" '.publishedAt = $now')"
 mkdir -p "${OUT_DIR}"
 echo "${doc}" | jq . > "${OUT_FILE}"
-echo "composed ${OUT_FILE} (${ACTION} → ${ver}) — finalize publishes it"

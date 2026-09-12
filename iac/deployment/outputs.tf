@@ -93,7 +93,7 @@ output "domain_owner_alias" {
 }
 
 output "config_service_bucket" {
-  description = "Config-service S3 bucket — the publish CLI uploads profiles/*.json here."
+  description = "Config-service S3 bucket — the deploy publishes profiles/<generation>/<version>.json + current.json here."
   value       = module.backend_tier.config_service_bucket
 }
 

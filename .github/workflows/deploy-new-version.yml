@@ -21,10 +21,10 @@
 # the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
 # publishes the document. Two consequences. A run that also ships a slice layer bakes the version
 # being moved off — the fallback is one deploy behind until build-web bakes the run's composed
-# document instead of the store. And for a profile id the store does not have yet — a
+# document instead of the store. And for a generation with no current.json yet — a
 # MANIFEST_AZTEC_VERSION bump, or a tier's first stand-up — dispatch once with web_wallet unticked
-# (publishes the document), then once with only web_wallet ticked; a run that forgets fails at
-# build-web and publishes nothing.
+# (publishes and promotes the document), then once with only web_wallet ticked; a run that forgets
+# fails at build-web and publishes nothing.
 
 name: Deploy zkMoney
 

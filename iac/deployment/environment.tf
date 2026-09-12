@@ -126,10 +126,11 @@ module "backend_tier" {
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
   # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
-  # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
-  # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
-  # The deploy publishes <target>-<MANIFEST_AZTEC_VERSION>.json, so both ids follow the target name.
-  config_profile_id          = var.environment == "prod" ? "prod-v5" : "staging-v5"
+  # able to catch a tier pointed at the wrong profile. The generation is the deploy's
+  # MANIFEST_AZTEC_VERSION (services fetch profiles/<generation>/current.json); the expected id is
+  # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
+  # here — which is the deliberate redeploy.
+  config_profile_generation  = "v5"
   config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
 }
 

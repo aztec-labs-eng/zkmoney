@@ -33,6 +33,7 @@ function harness({
   manifestDoc = v4([[V1_PORTAL], [V2_PORTAL]]),
   s3 = "ok",
   bucket = "test-bucket",
+  legacy = false,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "seed-envelope-"))
   const bin = join(dir, "bin")
@@ -44,11 +45,21 @@ function harness({
   writeFileSync(manifestPath, JSON.stringify(manifestDoc))
   writeFileSync(
     join(bin, "aws"),
+    // The store: current.json answers per ${s3}; the version prefix is empty; the legacy document is
+    // present only when the case says so.
     `#!/usr/bin/env bash
-case "${s3}" in
-  ok) cp "${profilePath}" "\${@: -1}" ;;
-  missing) echo "An error occurred (NoSuchKey) when calling the GetObject operation" >&2; exit 254 ;;
-  *) echo "An error occurred (AccessDenied) when calling the GetObject operation" >&2; exit 254 ;;
+case "$2" in
+  list-objects-v2) echo '{"Contents": []}' ;;
+  head-object)
+    if [ "${legacy}" = true ]; then echo '{"ETag": "\\"e\\"", "Metadata": {}}'
+    else echo "An error occurred (404) when calling the HeadObject operation: Not Found" >&2; exit 254; fi ;;
+  get-object)
+    case "${s3}" in
+      ok) cp "${profilePath}" "\${@: -1}" ;;
+      missing) echo "An error occurred (NoSuchKey) when calling the GetObject operation" >&2; exit 254 ;;
+      *) echo "An error occurred (AccessDenied) when calling the GetObject operation" >&2; exit 254 ;;
+    esac ;;
+  *) echo "unexpected aws call: $*" >&2; exit 99 ;;
 esac
 `,
   )
@@ -99,7 +110,10 @@ test("same portal: refuses a profile on another rollup than the pinned deploymen
   assert.equal(r.status, 1, r.stderr)
   assert.match(r.stderr, /rollup 999 .* rollup 1821665230/)
   assert.equal(existsSync(h.slicePath), false)
-  const gone = harness({ profile: (h) => live(v4Oxide(h, V1_PORTAL)), manifestDoc: v4([[V2_PORTAL]]) })
+  const gone = harness({
+    profile: (h) => live(v4Oxide(h, V1_PORTAL)),
+    manifestDoc: v4([[V2_PORTAL]]),
+  })
   const g = run(gone, { portal: V1_PORTAL })
   assert.equal(g.status, 1, g.stderr)
   assert.match(g.stderr, /no entry for the pinned portal/)
@@ -163,6 +177,19 @@ test("nothing to carry: no object, promoted nothing, infra disabled — with no 
   assert.equal(run(disabled, noPointer).status, 0, "infra disabled")
   const broken = harness({ s3: "error" })
   assert.equal(run(broken, { portal: V1_PORTAL }).status, 1, "read error")
+})
+
+test("refuses to seed from a store that still holds only the legacy document", () => {
+  const h = harness({ s3: "missing", legacy: true })
+  const r = run(h, { portal: V1_PORTAL })
+  assert.equal(r.status, 1, r.stderr)
+  assert.match(r.stderr, /migrate the store first/)
+  assert.match(r.stderr, /publish:profile -- --profile "\/tmp\/staging-v5.json"/)
+  assert.match(
+    r.stderr,
+    /--generation "v5" --bucket "test-bucket" --distribution "EDIST" --no-stamp/,
+  )
+  assert.equal(existsSync(h.slicePath), false)
 })
 
 test("the usage line names seed-envelope", () => {

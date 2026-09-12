@@ -9,7 +9,7 @@ import { profileBootEnv, resolveProfileBoot, type ProfileBootEnv } from "../src/
 
 const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 
-const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
+const PROFILE_URL = "https://config.example/profiles/v5/current.json"
 const NODE_URL = "https://node.example"
 const FACTORY = "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
 
@@ -103,9 +103,11 @@ describe("resolveProfileBoot", () => {
     }
     doc.current = "0.0.2"
 
-    const boot = await resolveProfileBoot(
-      { ...ENV, CONFIG_VERSION: "0.0.1" },
-      serving(doc) as never,
+    const fetchImpl = serving(doc)
+    const boot = await resolveProfileBoot({ ...ENV, CONFIG_VERSION: "0.0.1" }, fetchImpl as never)
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://config.example/profiles/v5/0.0.1.json",
+      expect.anything(),
     )
     expect(boot.nodeUrl).toBe(NODE_URL)
     expect(boot.snapshot.contracts.oidcKeyRegistry?.address).toBe(F32(3))
@@ -128,7 +130,10 @@ describe("resolveProfileBoot", () => {
   })
 
   it("names both networks when the profile is for another chain", async () => {
-    const doc = profileDoc({ network: "mainnet", shared: { ...(profileDoc().shared as object), l1ChainId: 1 } })
+    const doc = profileDoc({
+      network: "mainnet",
+      shared: { ...(profileDoc().shared as object), l1ChainId: 1 },
+    })
     // A mainnet document must carry the oxide pin to parse at all; this test is about identity.
     const versions = doc.versions as Record<string, { oxide: Record<string, unknown> }>
     versions["0.0.1"].oxide.expectedGitSha = "c".repeat(40)
@@ -157,7 +162,9 @@ describe("resolveProfileBoot", () => {
   it("rejects a version whose oidcKeyRegistry is an L1 entry, not this chain's registry", async () => {
     const doc = profileDoc()
     const versions = doc.versions as Record<string, { contracts: Record<string, unknown> }>
-    versions["0.0.1"].contracts.oidcKeyRegistry = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
+    versions["0.0.1"].contracts.oidcKeyRegistry = {
+      address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9",
+    }
 
     await expect(resolveProfileBoot(ENV, serving(doc) as never)).rejects.toThrow(
       /no deployed oidcKeyRegistry address/,

@@ -96,7 +96,10 @@ export function parseServedProfile(
     profile = parseWireProfile(data)
   } catch (e) {
     if (e instanceof z.ZodError) {
-      throw new ConfigProfileError("INVALID_PROFILE", `schema violations:\n${formatProfileIssues(e)}`)
+      throw new ConfigProfileError(
+        "INVALID_PROFILE",
+        `schema violations:\n${formatProfileIssues(e)}`,
+      )
     }
     throw e
   }
@@ -202,4 +205,15 @@ export function resolveVersion(
     )
   }
   return { versionId, version }
+}
+
+/**
+ * The store lays every version out beside `current.json` — `profiles/<generation>/<x.y.z>.json` — so a
+ * pin is the sibling document, not a key inside the one `profileUrl` names. No pin, no change.
+ */
+export function pinnedProfileUrl(profileUrl: string, versionId?: string): string {
+  if (!versionId) return profileUrl
+  const url = new URL(profileUrl)
+  url.pathname = url.pathname.replace(/[^/]*$/, `${versionId}.json`)
+  return url.toString()
 }
