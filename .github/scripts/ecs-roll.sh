@@ -9,6 +9,12 @@
 # has it applied against the newly registered revision before the service is updated onto it,
 # unless its migrations directory is unchanged since the revision the service is running.
 #
+# CONFIG_VERSION (env, optional) pins the config-profile version the new tasks resolve, covering
+# the window before the promote moves `current` onto it. A profile follower's pin is rewritten on
+# every roll — set from CONFIG_VERSION, dropped when it is unset — so a roll carrying no version
+# cannot inherit a stale pin from the revision it copies. A changed pin is a changed definition,
+# so it defeats the no-op skip below on its own.
+#
 # Usage: [FORCE_ROLL=1] ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry] [migrations-dir]
 
 set -euo pipefail
@@ -46,6 +52,28 @@ fi
 
 echo "Rolling ${SERVICE} (${KIND}) → ${NEW_IMAGE}"
 
+# The family, not a revision: this resolves to whatever terraform last registered, so an env,
+# secret, cpu or log change made outside this script is already folded into what we deploy.
+TD_JSON=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --query taskDefinition)
+
+has_env() {
+  jq -e --arg n "$1" '.containerDefinitions[0].environment // [] | any(.name == $n)' \
+    <<<"${TD_JSON}" >/dev/null
+}
+
+# CONFIG_PROFILE_URL is what marks a profile follower; nothing else reads the pin, so touching
+# another service's environment would only churn its task definitions.
+PIN="" FOLLOWS_PROFILE=""
+if has_env CONFIG_PROFILE_URL; then
+  FOLLOWS_PROFILE=1
+  PIN="${CONFIG_VERSION:-}"
+  if [ -n "${PIN}" ]; then
+    echo "Pinning ${SERVICE} to config profile version ${PIN}"
+  elif has_env CONFIG_VERSION; then
+    echo "Dropping ${SERVICE}'s config profile pin — it follows current again"
+  fi
+fi
+
 # The server-managed fields register-task-definition rejects.
 STRIP='del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
            .compatibilities, .registeredAt, .registeredBy, .enableFaultInjection)'
@@ -60,10 +88,14 @@ NORMALISE="${STRIP} | .containerDefinitions |= map(
   | (if .secrets then .secrets |= sort_by(.name) else . end)
 )"
 
-# The family, not a revision: this resolves to whatever terraform last registered, so an env,
-# secret, cpu or log change made outside this script is already folded into what we deploy.
-NEW_DEF=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --query taskDefinition \
-  | jq --arg image "${NEW_IMAGE}" ".containerDefinitions[0].image = \$image | ${STRIP}")
+NEW_DEF=$(jq --arg image "${NEW_IMAGE}" --arg pin "${PIN}" --arg follows "${FOLLOWS_PROFILE}" '
+      .containerDefinitions[0].image = $image
+      | (if $follows == "" then . else
+          .containerDefinitions[0].environment =
+            ((.containerDefinitions[0].environment // [] | map(select(.name != "CONFIG_VERSION")))
+             + (if $pin == "" then [] else [{name: "CONFIG_VERSION", value: $pin}] end))
+        end)
+      | '"${STRIP}" <<<"${TD_JSON}")
 
 # Nothing to deploy when the revision we would register is byte-identical to the one already
 # running and the service is settled on it. Comparing whole definitions rather than the image alone
