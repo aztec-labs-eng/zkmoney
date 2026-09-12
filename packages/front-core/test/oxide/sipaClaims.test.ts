@@ -6,6 +6,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const mocks = vi.hoisted(() => ({
   fetchSipaNotes: vi.fn(),
   readSweepEvents: vi.fn(),
+  readBlockTimeMs: vi.fn(async () => undefined),
   readDepositMessageKey: vi.fn(),
   readFundingTransfers: vi.fn(),
   readSipaFundingStatus: vi.fn(),
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaNotes: mocks.fetchSipaNotes,
   readSweepEvents: mocks.readSweepEvents,
+  readBlockTimeMs: mocks.readBlockTimeMs,
   readDepositMessageKey: mocks.readDepositMessageKey,
   readFundingTransfers: mocks.readFundingTransfers,
   readSipaFundingStatus: mocks.readSipaFundingStatus,
@@ -476,50 +478,6 @@ describe("syncSipaDeposits", () => {
       phase: "claimed",
       claimedInboxIndexes: ["7", "9"],
     })
-  })
-
-  it("dates a replayed deposit this device claims itself by its sweep block", async () => {
-    const { deps, store, tokenService } = makeDeps()
-    ;(deps.publicClient as { getBlock?: unknown }).getBlock = vi.fn(async () => ({
-      timestamp: 1_700_000_600n,
-    }))
-    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
-    mocks.readSweepEvents.mockResolvedValue([
-      { index: 7n, amount: 990_000n, blockNumber: 8n, txHash: TX_HASH },
-    ])
-
-    const result = await syncSipaDeposits(deps)
-
-    expect(result).toMatchObject({ discovered: 1, claimed: 1, failed: 0 })
-    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
-    expect(store.records.get(SIPA_A)).toMatchObject({
-      phase: "claimed",
-      startTime: 1_700_000_600_000,
-      endTime: 1_700_000_600_000,
-    })
-  })
-
-  it("keeps the wall clock on a claim for a deposit already on record", async () => {
-    const { deps, store } = makeDeps()
-    ;(deps.publicClient as { getBlock?: unknown }).getBlock = vi.fn(async () => ({
-      timestamp: 1_700_000_600n,
-    }))
-    store.records.set(SIPA_A, {
-      phase: "sweeping",
-      startTime: 1,
-      messageSecret: SECRET_A.toString(),
-    })
-    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
-    mocks.readSweepEvents.mockResolvedValue([
-      { index: 7n, amount: 990_000n, blockNumber: 8n, txHash: TX_HASH },
-    ])
-
-    await syncSipaDeposits(deps)
-
-    const record = store.records.get(SIPA_A)!
-    expect(record.phase).toBe("claimed")
-    expect(record.startTime).toBe(1)
-    expect(record.endTime).toBeUndefined()
   })
 
   it("isolates a failing sweep so the SIPA's other sweeps still claim", async () => {

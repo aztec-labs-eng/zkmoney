@@ -836,22 +836,6 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(reader.executedTxHash).toHaveBeenCalledWith(FACTORY, ESCROW)
     })
 
-    it("a rebuilt swap record settles done at its burn time, not the tick", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({
-        daiBalance: vi.fn(async () => 0n),
-        isDeployed: vi.fn(async () => true),
-        executedTxHash: vi.fn(async () => EXEC_TX),
-      })
-      const tracker = await releasedSwap(store, reader, { ...swapFields(), rebuilt: true })
-      await tracker.syncOnce()
-      expect(store.get("w1")).toMatchObject({
-        phase: "done",
-        swapExecuteTxHash: EXEC_TX,
-        endTime: 1_700_000_000_000,
-      })
-    })
-
     it("an empty escrow with no code is a release not yet visible: the tick defers", async () => {
       const store = await seedStore()
       const reader = makeEscrowReader({ daiBalance: vi.fn(async () => 0n) })

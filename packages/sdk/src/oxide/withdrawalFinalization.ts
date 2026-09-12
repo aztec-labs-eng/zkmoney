@@ -13,6 +13,7 @@
 //                         link is not.
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { type Hex, type PublicClient, decodeFunctionData } from "viem"
+import { readBlockTimeMs } from "../services/sipaClaim.js"
 
 /**
  * Minimal mirror of the Atlatl `Pool` withdrawal-settlement functions the relayer
@@ -411,8 +412,7 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   async l1TxTimestampMs(txHash: Hex): Promise<number | undefined> {
     try {
       const { blockNumber } = await this.client.getTransactionReceipt({ hash: txHash })
-      const block = await this.client.getBlock({ blockNumber })
-      return Number(block.timestamp) * 1000
+      return await readBlockTimeMs(this.client, blockNumber)
     } catch {
       return undefined
     }

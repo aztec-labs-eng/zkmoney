@@ -44,6 +44,7 @@ import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   fetchSipaNotes,
+  readBlockTimeMs,
   readDepositFee,
   readDepositMessageKey,
   readFundingTransfers,
@@ -191,15 +192,6 @@ function isAlreadyClaimedError(err: unknown): boolean {
     message.includes("deposit already spent") ||
     message.includes("deposit already claimed")
   )
-}
-
-/** L1 block time in ms; undefined when the read fails so a wall-clock stamp stands in. */
-async function blockTimeMs(client: PublicClient, blockNumber: bigint): Promise<number | undefined> {
-  try {
-    return Number((await client.getBlock({ blockNumber })).timestamp) * 1000
-  } catch {
-    return undefined
-  }
 }
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
@@ -490,7 +482,8 @@ async function syncOneNote(
 
   if (discovered) {
     const block = fundingBlock ?? sweeps[0]?.blockNumber
-    const startTime = block === undefined ? undefined : await blockTimeMs(deps.publicClient, block)
+    const startTime =
+      block === undefined ? undefined : await readBlockTimeMs(deps.publicClient, block)
     if (startTime !== undefined) {
       const current = deps.store.get(sipaAddress)
       await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
@@ -573,7 +566,7 @@ async function syncOneNote(
     // A replayed deposit settles at its sweep block whether this device claims it or an earlier one
     // did; a deposit already on record settles when its claim lands.
     const settledAt = discovered
-      ? await blockTimeMs(deps.publicClient, sweep.blockNumber)
+      ? await readBlockTimeMs(deps.publicClient, sweep.blockNumber)
       : undefined
     const markClaimed = async () => {
       claimedIndexes.add(indexKey)
