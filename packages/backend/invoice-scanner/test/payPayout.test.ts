@@ -280,14 +280,18 @@ describe("preparing a payout", () => {
     expect(bridge.calls.reads).toEqual([TRANSFER_ID])
   })
 
-  it("keys both writes off the payout's own inputs, so a retry cannot pay twice", async () => {
+  // The account key is the payout's own inputs, so a re-file hands back the account Bridge holds.
+  // The transfer key is fresh every time: Bridge refuses a key older than 24h outright, which would
+  // leave an intent that stalled overnight unpayable, and a repeat only opens a deposit address
+  // nobody funds. Paying one invoice twice is what `InvoiceNullifiers` refuses, not this key.
+  it("files an account under a stable key and every transfer under a fresh one", async () => {
     const first = fakeBridge()
     const second = fakeBridge()
     await preparePayout(request({ bridge: first.api }))
     await preparePayout(request({ bridge: second.api }))
 
     expect(first.calls.accounts[0]?.key).toBe(second.calls.accounts[0]?.key)
-    expect(first.calls.transfers[0]?.key).toBe(second.calls.transfers[0]?.key)
+    expect(first.calls.transfers[0]?.key).not.toBe(second.calls.transfers[0]?.key)
     expect(first.calls.accounts[0]?.key).not.toBe(first.calls.transfers[0]?.key)
   })
 

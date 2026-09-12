@@ -5,9 +5,10 @@
  * never signs up: `POST /v0/customers/{id}/external_accounts`. Transfers are top level.
  *
  * Every mutating call carries an `Idempotency-Key` chosen by the caller from the payout's own
- * inputs, so a retry after a timeout joins the first attempt rather than paying twice. That is the
- * one property worth more than anything else here, since the failure it prevents is a duplicate
- * transfer that has already left.
+ * inputs, so a retry after a timeout joins the first attempt rather than opening a second set of
+ * instructions. A transfer here is a deposit address awaiting funds, not money leaving: nothing is
+ * paid until the escrow funds it, and paying an invoice twice is what `InvoiceNullifiers` refuses,
+ * not this key.
  */
 
 import type {

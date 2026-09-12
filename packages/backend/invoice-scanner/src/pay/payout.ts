@@ -28,7 +28,7 @@
  * one network hop; a confirmed read is two that agree.
  */
 
-import { createHash, createVerify } from "node:crypto"
+import { createHash, createVerify, randomUUID } from "node:crypto"
 
 import { assertCurrency, assertExactDecimal } from "../store/exactDecimal.js"
 import { BridgeError } from "./bridgeApi.js"
@@ -297,6 +297,20 @@ function idempotencyKey(...parts: string[]): string {
 }
 
 /**
+ * A fresh key for every create. Bridge keeps an idempotency key for 24h and then refuses it
+ * outright — "Idempotency Key Retry Deadline Exceeded" — so a key derived from the payout's own
+ * inputs is permanently unusable the day after and an intent that stalled overnight can never be
+ * paid at all.
+ *
+ * What a repeat costs is a second deposit address nobody funds: a transfer is instructions
+ * awaiting funds, not money leaving, and paying one invoice twice is what `InvoiceNullifiers`
+ * refuses. So a dead key is the expensive failure here and a duplicate is the cheap one.
+ */
+function transferKey(): string {
+  return randomUUID()
+}
+
+/**
  * How old Bridge says a transfer is, or null when it stamped no creation time.
  *
  * Null is not "fresh": a caller that cannot read the age has to fall back to when this service first
@@ -561,18 +575,10 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
         : {}),
     },
   })
-  const transferKey = idempotencyKey(
-    "transfer",
-    intentId,
-    account.id,
-    amount,
-    // A replacement is the same payment at a fresh rate. Without this the key is the stale
-    // transfer's own and Bridge idempotently answers with it.
-    ...(request.replaces ? ["replaces", request.replaces] : []),
-  )
+  const key = transferKey()
   let created: Transfer
   try {
-    created = await onRail(rail, () => bridge.createTransfer(transferBody(), transferKey))
+    created = await onRail(rail, () => bridge.createTransfer(transferBody(), key))
   } catch (err) {
     // The read-back said active, the transfer says otherwise: revive it and ask once more.
     if (!(err instanceof BridgeError) || err.code !== "deactivated_external_account") throw err
@@ -580,7 +586,7 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
     created = await onRail(rail, () =>
       bridge.createTransfer(
         transferBody(),
-        idempotencyKey("transfer", intentId, account.id, amount, "revived"),
+        transferKey(),
       ),
     )
   }
