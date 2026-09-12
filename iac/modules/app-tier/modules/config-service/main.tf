@@ -1,7 +1,7 @@
-# S3 + CloudFront static store for public wallet config profiles: one immutable document per version at
+# S3 + CloudFront static store for public wallet config profiles: one document per version at
 # profiles/<generation>/<version>.json and a mutable current.json beside them, populated by the deploy's
-# publisher, NOT by Terraform. The cache policy holds TTLs short for current.json's sake (a cutover
-# rewrites it) and the publisher invalidates the exact paths it touched.
+# publisher, NOT by Terraform. The cache policy holds TTLs short because current is rewritten on a
+# cutover and a same-commit deploy retry may correct its allocated version in place.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
