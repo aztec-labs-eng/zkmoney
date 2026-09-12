@@ -1,17 +1,21 @@
 # One-button tier deploy, fanned out the way deploy-backend is: one prepare job runs the
 # gates and the terraform apply that feeds the facts bus, the Noir toolchain compiles once on the
 # aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
-# the wallet bundle, a roll job and a publish job each mutate their layer under that layer's
-# mutex, and a single finalize job performs the deploy's one config-service store write with
-# `current` promoted. Each layer — infra, contracts, backend, web wallet — is a tick-what-you-ship
-# input, all on by default; unless both profile slices (infra and contracts) are ticked, finalize
-# is skipped and the store is untouched. The composed profile document travels between jobs as a workflow
-# artifact, so a failed layer still cannot leave a torn document in the store. Dispatch-only; every
-# credentialed job sits behind the tier's GH environment (prod additionally behind required
-# reviewers — expect up to four approval waves: prepare, the build/contracts fan-out, roll/publish,
-# finalize), and a credential-free guard job refuses prod off main's tip
-# before any approval is asked. `scripts/deployctl all deploy --promote` remains the
-# workstation-parity path; each job here drives the same layer scripts it does.
+# the wallet bundle, a publish-profile job writes this deploy's profile version while `current`
+# keeps serving the tasks already up, a roll job and a publish job each mutate their layer under
+# that layer's mutex, and a finalize job promotes `current` onto that version. Splitting the store
+# write in two is what lets a roll boot onto a pointer the running image predates: the new tasks
+# resolve the version this run published, everything already up stays on `current` until the
+# promote. Each layer — infra, contracts, backend, web wallet — is a tick-what-you-ship input, all
+# on by default; unless both profile slices (infra and contracts) are ticked, publish-profile and
+# finalize are skipped and the store is untouched.
+# The composed profile document travels between jobs as a workflow artifact, so a failed layer still
+# cannot leave a torn document in the store. Dispatch-only; every credentialed job sits behind the
+# tier's GH environment (prod additionally behind required reviewers — expect up to five approval
+# waves: prepare, the build/contracts fan-out, publish-profile, roll/publish, finalize), and a
+# credential-free guard job refuses prod off main's tip before any approval is asked.
+# `scripts/deployctl all deploy --promote` remains the workstation-parity path; each job here drives
+# the same layer scripts it does.
 #
 # The web build bakes the tier's config profile (fetched from WEB_WALLET_CONFIG_PROFILE_URL) into
 # the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
@@ -465,16 +469,61 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # ── Stage 3: roll, publish the wallet, promote ──────────────────────────────
-  # Contracts before the roll, so a freshly rolled service never reads an unwritten slot; the
-  # finalize at the end is the deploy's single store write.
+  # ── Stage 3: publish the profile, roll, publish the wallet, promote ─────────
+  # Contracts before the publish, so the version it writes carries the oxide pointer the deploy
+  # bound to; the publish before the roll, so the new tasks have a valid version to resolve. Two
+  # store writes, one document: this adds the version, finalize moves `current` onto it.
+  #
+  # It cannot move `current`: an image already up resolves it on every restart, and a pointer
+  # newer than that image is exactly what strands it.
+  publish-profile:
+    name: Publish profile (${{ inputs.target }})
+    needs: [prepare, toolchain, build-images, contracts, build-web]
+    # Only a contracts run authors the oxide pointer, so only it can hand the roll a version whose
+    # expectedGitSha matches the manifest this deploy read. Other runs keep following `current`.
+    # Infra too: this writes the same document finalize promotes, and an entry missing a slice is
+    # the incomplete one the publisher rejects. Otherwise the roll's own gate, so a run that cannot
+    # reach the roll never writes the store.
+    if: ${{ !cancelled() && inputs.backend && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.build-images.result == 'success' && needs.contracts.result == 'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: profile-contracts
+          path: .deploy-state/profiles
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-pnpm
+      - name: Build @obsidion/config-client
+        run: pnpm --filter @obsidion/config-client build
+
+      - name: Publish this deploy's version, leaving current alone
+        id: publish
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+        run: .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
+
   # One job per layer mutation: a job holds exactly one concurrency group, and each must hold the
   # group its standalone workflow takes. Never cancel-in-progress — the group holds other workflows' runs.
   roll:
     name: Roll services (${{ inputs.target }})
-    needs: [prepare, toolchain, build-images, contracts, build-web]
+    needs: [prepare, toolchain, build-images, contracts, build-web, publish-profile]
     # Every selected layer must have SUCCEEDED; a skipped layer job passes only when its input is off.
-    if: ${{ !cancelled() && inputs.backend && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    # publish-profile is demanded only on the runs that reach it — the both-slices gate it carries.
+    if: ${{ !cancelled() && inputs.backend && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!(inputs.infra && inputs.contracts) || needs['publish-profile'].result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     concurrency:
@@ -490,6 +539,8 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll services
+        env:
+          CONFIG_VERSION: ${{ needs['publish-profile'].outputs.version }}
         run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --roll-only
 
   publish-web:
