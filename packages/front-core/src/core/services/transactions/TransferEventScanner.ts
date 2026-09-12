@@ -47,6 +47,7 @@ import type {
   ITagForwardResolver,
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
+import { globalEventEmitter } from "../GlobalEventEmitter"
 import { logger } from "src/utils/logger"
 
 export type { ScannedTransferEvent, TransferEventSource }
@@ -105,6 +106,8 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
+  /** True from a cursorless scan (fresh device) until that pass ends, complete or not. */
+  private catchingUp = false
 
   constructor(options: TransferEventScannerOptions) {
     this.opts = options
@@ -128,6 +131,13 @@ export class TransferEventScanner {
     this.running = false
     this.context = undefined
     this.clearTimer()
+    this.setCatchingUp(false)
+  }
+
+  private setCatchingUp(value: boolean): void {
+    if (this.catchingUp === value) return
+    this.catchingUp = value
+    globalEventEmitter.emitSyncCatchUpChanged(value)
   }
 
   /**
@@ -164,6 +174,8 @@ export class TransferEventScanner {
     } catch (err) {
       logger.warn(`${LOG_PREFIX} scan failed:`, err)
     } finally {
+      // ponytail: one pass, complete or not, ends the catch-up; a partial history then lands live.
+      this.setCatchingUp(false)
       this.consecutiveFailures = ok ? 0 : this.consecutiveFailures + 1
       // Reschedule off CURRENT state, not the captured ctx: a restart mid-tick (new context
       // object) must still get its next tick, else the scanner silently stops.
@@ -182,6 +194,7 @@ export class TransferEventScanner {
   private async scan(ctx: TransferScanContext): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
     let cursor = await this.loadCursor(ctx)
+    if (cursor === undefined) this.setCatchingUp(true)
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and

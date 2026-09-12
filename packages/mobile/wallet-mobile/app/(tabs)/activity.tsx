@@ -5,6 +5,7 @@ import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import {
   useAccountContext,
   useTransactions,
+  useSyncCatchingUp,
   usePendingTxList,
   Transaction,
   TokenTransaction,
@@ -1197,6 +1198,7 @@ function mapTerminalForNative(
 export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
   const { transactions, refresh } = useTransactions(obsidionAccount)
+  const syncing = useSyncCatchingUp()
   const { obsidionWallet } = useAztecContext()
   const router = useRouter()
   const { setTabBarHidden } = useBottomSheet()
@@ -1721,6 +1723,7 @@ export default function ActivityTab() {
         activeFilter={activeFilter}
         showsBackButton={false}
         isRefreshing={pullInFlight}
+        isSyncing={syncing}
         onBack={handleBack}
         onFilterChange={handleFilterChange}
         onTransactionTap={handleTransactionTap}

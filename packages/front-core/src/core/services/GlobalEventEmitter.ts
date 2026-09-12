@@ -6,6 +6,8 @@ export interface GlobalEvents {
   accountUpdated: (detail?: { accountId: string }) => void
   incomingTransfer: (tx: TokenTransaction) => void
   transactionsUpdated: () => void
+  /** Fired when the transfer scanner starts or finishes its first pass on a device with no cursor. */
+  syncCatchUpChanged: (catchingUp: boolean) => void
   /**
    * Fired once it is detected that a paylink has been claimed.
    */
@@ -16,6 +18,7 @@ export interface GlobalEvents {
 
 class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
   private static instance: GlobalEventEmitter
+  private syncCatchingUp = false
 
   constructor() {
     super()
@@ -50,6 +53,24 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
 
   public offTransactionsUpdated(listener: () => void): void {
     this.off("transactionsUpdated", listener)
+  }
+
+  public emitSyncCatchUpChanged(catchingUp: boolean): void {
+    this.syncCatchingUp = catchingUp
+    this.emit("syncCatchUpChanged", catchingUp)
+  }
+
+  /** Current value for subscribers that mount mid-pass. */
+  public isSyncCatchingUp(): boolean {
+    return this.syncCatchingUp
+  }
+
+  public onSyncCatchUpChanged(listener: (catchingUp: boolean) => void): void {
+    this.on("syncCatchUpChanged", listener)
+  }
+
+  public offSyncCatchUpChanged(listener: (catchingUp: boolean) => void): void {
+    this.off("syncCatchUpChanged", listener)
   }
 
   public emitIncomingTransfer(tx: TokenTransaction): void {

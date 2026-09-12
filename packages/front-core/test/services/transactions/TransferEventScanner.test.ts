@@ -10,6 +10,7 @@ import {
   type TransferEventSource,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
+import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
 
 vi.mock("@obsidion/sdk", () => ({
   QueueStatus: { CANCELLED: "cancelled", FAILED: "failed", PENDING: "pending" },
@@ -105,6 +106,20 @@ function harness(opts: {
 }
 
 describe("TransferEventScanner", () => {
+  it("flags catch-up for the cursorless first pass only, and clears it when that pass ends", async () => {
+    const seen: boolean[] = []
+    const listener = (v: boolean) => void seen.push(v)
+    globalEventEmitter.onSyncCatchUpChanged(listener)
+    const h = harness({ events: [event()] })
+    await h.scanner.start(h.ctx)
+    expect(seen).toEqual([true, false])
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
+    await h.scanner.tickNow()
+    expect(seen).toEqual([true, false]) // cursor present: a normal reopen never flags
+    h.scanner.stop()
+    globalEventEmitter.offSyncCatchUpChanged(listener)
+  })
+
   it("writes a verified receive attributed to the sender's tag and auto-adds the contact", async () => {
     const h = harness({ events: [event({ requestId: "0x" + "0c".repeat(32), memo: "hi" })] })
     await h.scanner.start(h.ctx)

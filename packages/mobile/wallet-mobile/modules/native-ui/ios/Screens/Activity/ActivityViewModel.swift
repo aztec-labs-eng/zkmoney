@@ -8,4 +8,6 @@ final class ActivityViewModel: ObservableObject {
     /// Driven by the RN side via the `isRefreshing` prop; keeps the
     /// pull-to-refresh spinner visible while the JS reload runs.
     @Published var isRefreshing: Bool = false
+    /// First chain scan on a fresh device still running; the list shows skeleton rows.
+    @Published var isSyncing: Bool = false
 }
