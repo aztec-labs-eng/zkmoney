@@ -39,6 +39,7 @@ import {
   PayoutRefused,
   createEscrow,
   createPaymentIntent,
+  EscrowBindingUnavailableError,
   EscrowChainUnavailableError,
   EscrowLinkError,
   EscrowMismatchError,
@@ -1294,6 +1295,7 @@ async function escrowFor(args: {
       ...(args.witness ? { invoiceWitness: args.witness } : {}),
     })
   } catch (err) {
+    if (err instanceof EscrowBindingUnavailableError) throw new HttpError(503, err.message)
     if (err instanceof EscrowChainUnavailableError) {
       throw new HttpError(503, `paying to a wallet needs an L2 node: ${err.message}`)
     }

@@ -50,8 +50,12 @@ export const ESCROW_DEPOSIT_ARGS = [
 
 /** The identity binding the escrow note carries. Read from the served profile, never guessed here. */
 export interface EscrowBinding {
-  /** `PaylinkProofTierRegistry`: which vkey each tier admits at each role, and token scales. */
-  proofRegistry: string
+  /**
+   * `PaylinkProofTierRegistry`: which vkey each tier admits at each role, and token scales. Absent
+   * when the manifest publishes no registry: an invoice escrow commits to what it admits in its own
+   * terms, so only the email route below needs one.
+   */
+  proofRegistry?: string
   /** The key archive the identity proof resolves a signing key against. */
   oidcKeyRegistry: string
 }
@@ -193,6 +197,14 @@ export class EscrowChainUnavailableError extends Error {
   }
 }
 
+/** The email route needs a published proof registry and the manifest states none. */
+export class EscrowBindingUnavailableError extends Error {
+  constructor(reason: string) {
+    super(reason)
+    this.name = "EscrowBindingUnavailableError"
+  }
+}
+
 function assertSeconds(value: number, label: string): number {
   if (!Number.isInteger(value) || value < 0) {
     throw new RangeError(`${label} must be whole non-negative unix seconds (got ${value})`)
@@ -302,10 +314,17 @@ export async function createEscrow(request: EscrowRequest): Promise<Escrow> {
   replyToAddress(invoice)
   const window = await resolveWindow(request)
 
+  const { proofRegistry } = binding
+  if (!proofRegistry) {
+    throw new EscrowBindingUnavailableError(
+      "the manifest publishes no paylinkProofRegistry, so an email escrow cannot be funded",
+    )
+  }
+
   const deposit: EscrowDeposit = {
     contract: ESCROW_CONTRACT,
     amount: exactOutput(request),
-    proofRegistry: binding.proofRegistry,
+    proofRegistry,
     oidcKeyRegistry: binding.oidcKeyRegistry,
     emailHash: intent.commitment.payee,
     fromClaimable: window.fromClaimable,

@@ -44,7 +44,6 @@ export interface EscrowInspection {
     claimableUntil: number
     status: string
     hash: string
-    proofRegistry: string
     oidcKeyRegistry: string
   } | null
   noteError: string | null
@@ -142,7 +141,6 @@ async function main(): Promise<void> {
         claimableUntil: view.claimableUntil,
         status: view.status,
         hash: view.hash.toString(),
-        proofRegistry: view.proof_registry.toString(),
         oidcKeyRegistry: view.oidc_key_registry.toString(),
       }
     } catch (err) {

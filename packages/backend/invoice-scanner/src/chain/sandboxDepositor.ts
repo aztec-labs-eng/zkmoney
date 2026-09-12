@@ -180,8 +180,15 @@ export async function createSandboxDepositor(
     }
     return entry.address
   }
+  const optionalL2Address = (name: string): string | undefined => {
+    const entry = version.contracts[name]
+    return entry && isL2ContractEntry(entry) && entry.address ? entry.address : undefined
+  }
+  // An invoice escrow states what it admits in the terms its address derives from, so a manifest
+  // that publishes no proof registry still boots. The email route refuses when it is asked to fund.
+  const proofRegistry = optionalL2Address("paylinkProofRegistry")
   const binding: EscrowBinding = {
-    proofRegistry: l2Address("paylinkProofRegistry"),
+    ...(proofRegistry ? { proofRegistry } : {}),
     oidcKeyRegistry: l2Address(DEFAULT_CONTRACTS.oidcKeyRegistry),
   }
   const sponsorFpc = l2Address(DEFAULT_CONTRACTS.sponsorFPC)
