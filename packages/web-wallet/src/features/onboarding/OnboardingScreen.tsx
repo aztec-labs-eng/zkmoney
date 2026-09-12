@@ -25,7 +25,7 @@ import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../ident
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
-import { PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import {
@@ -219,7 +219,7 @@ export function OnboardingScreen({
   // A policy refusal renders as its own state with a retry; anything else is `modalError` text.
   const [modalRefusal, setModalRefusal] = useState<RefusalState>()
   const retryRef = useRef<(() => void) | undefined>(undefined)
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
@@ -451,7 +451,7 @@ export function OnboardingScreen({
         const hints: PasskeyHints = getActiveStorageId()
           ? credentialId
             ? { credentialId }
-            : { discover: true }
+            : { discover: true, chooser: true }
           : { credentialId: await getAuthService()?.rootCredentialId?.() }
         const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate)
         if (gen === opGen.current) setObsidionAccount(keys.account)
@@ -1019,8 +1019,9 @@ export function OnboardingScreen({
         record.sweptAt - (record.fundedAt ?? record.startTime),
       )
     }
-    // A record that closed while the retry waited at the phone steps needs no ceremony any more.
-    if (record.phase !== "awaiting_deposit") cancelGate()
+    // A record that closed while the retry waited at the phone steps needs no ceremony any more; a
+    // retry past its prompt finishes, and its keys reach the wallet the record now enters.
+    if (record.phase !== "awaiting_deposit") dismissGate()
     if (record.phase === "failed_taken") {
       restartAfterLoss(record.tag)
       return
@@ -1340,19 +1341,7 @@ export function OnboardingScreen({
           }
           actions={
             termsBusy && gateState.kind === "awaiting-action" ? (
-              passkeyEntry ? (
-                <PhoneSteps
-                  onContinue={() => gateState.proceed()}
-                  onCancel={cancelModalOp}
-                  reach={gateState.reach}
-                />
-              ) : (
-                <PhoneSteps
-                  onChoose={gateState.proceed}
-                  onCancel={cancelModalOp}
-                  reach={gateState.reach}
-                />
-              )
+              <GateStep state={gateState} onCancel={cancelModalOp} choose={!passkeyEntry} />
             ) : termsBusy ? (
               <OnboardingSpinnerBody
                 label={
@@ -1434,11 +1423,7 @@ export function OnboardingScreen({
           notices={
             <>
               {gateState.kind === "awaiting-action" && (
-                <PhoneSteps
-                  onContinue={() => gateState.proceed()}
-                  onCancel={cancelGate}
-                  reach={gateState.reach}
-                />
+                <GateStep state={gateState} onCancel={cancelGate} />
               )}
               {pendingRefusal && (
                 <PasskeyRefusal

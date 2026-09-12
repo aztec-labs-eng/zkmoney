@@ -7,11 +7,13 @@ import type {
 } from "../ceremony/passkeyCeremony.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./devicePosture.js"
-import { evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
-import { UnsupportedProviderError } from "./passkeyErrors.js"
+import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
+import { NoPrfError, SecurityKeyNoPrfError, UnsupportedProviderError } from "./passkeyErrors.js"
 import { providerAllowed, providerNameFor, refusalKindFor } from "./passkeyProviders.js"
 import {
-  checkRoute,
+  checkAssertionRoute,
+  checkCreationRoute,
+  creationHintsFor,
   hintsFor,
   isSecurityKey,
   offerableTransports,
@@ -23,8 +25,8 @@ import {
 /**
  * The two ceremony sequences both web fronts run, written once. Every raw result reaches the
  * consumer's `observe` before any check, so a refused ceremony is still recorded; the checks then
- * run in one order: route, authenticator class, provider, slot, the chained assertion when the
- * evidence is incomplete, and the gates.
+ * run in one order: authenticator class, route, provider, slot, the chained assertion when the
+ * evidence is incomplete, and the gates. The class is read first because the route rule takes it.
  */
 
 export type ObservedCeremony =
@@ -67,7 +69,7 @@ export async function runPasskeyCreation(
   options: PasskeyCreationOptions,
 ): Promise<PasskeyCreation> {
   const { posture, rpId } = options
-  const hints = hintsFor(posture, options.laptopHints)
+  const hints = creationHintsFor(posture, options.laptopHints)
   const salts = await prfSalts()
   const created = await ceremony.create({
     rpId,
@@ -78,19 +80,18 @@ export async function runPasskeyCreation(
     ...salts,
   })
   await options.observe?.({ phase: "created", result: created })
-  checkRoute(posture, created.authenticatorAttachment, true)
   // Only the creation response carries the transports and the provider id; the chained assertion
   // below carries neither, so both are read here and the class is reused for its evidence.
   const securityKey = isSecurityKey(created)
+  checkCreationRoute(posture, created.authenticatorAttachment, securityKey)
   if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
     throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
       providerName: providerNameFor(created.aaguid),
-      // Only a laptop's sheet can offer a key; a phone's asks for its own passkey.
-      keyOfferable: posture === "laptop",
+      keyOfferable: true,
     })
   }
-  // The route check leaves exactly the attachment the posture asked for.
-  const slot = slotForAttachment(created.authenticatorAttachment ?? requestedAttachment(posture))
+  // The route check refused an unreported attachment, so this is the class that answered.
+  const slot = slotForAttachment(created.authenticatorAttachment!)
 
   let evidence = evidenceOf(created)
   let chained: PasskeyAssertResult | undefined
@@ -103,11 +104,11 @@ export async function runPasskeyCreation(
       rpId,
       challenge,
       credentialIds: [created.credentialId],
-      hints,
+      hints: hintsFor(posture, options.laptopHints),
       ...salts,
     })
     await options.observe?.({ phase: "chained", result: chained })
-    checkRoute(posture, chained.authenticatorAttachment, true)
+    checkCreationRoute(posture, chained.authenticatorAttachment, securityKey)
     evidence = evidenceOf(chained)
   }
 
@@ -116,7 +117,55 @@ export async function runPasskeyCreation(
     chained,
     slot,
     securityKey,
-    prfOutput: prfOutputFor(evidence, slot, securityKey),
+    prfOutput: readPrfOrRefuseKey(evidence, slot, securityKey, rpId, created.credentialId),
+  }
+}
+
+/**
+ * The key material, or a refusal a key holder can act on. Only a total absence is translated: an
+ * unreadable backup flag and a value in the wrong slot keep their own refusals, and a platform
+ * passkey keeps `NoPrfError`.
+ *
+ * A key that answered with nothing has still written a credential, so this is also the one place
+ * that asks the authenticator to take it back. Deletion cannot be undone and the browser asks the
+ * user nothing, so the id comes from the creation in hand and from nowhere else.
+ */
+function readPrfOrRefuseKey(
+  evidence: Evidence,
+  slot: PrfSlot,
+  securityKey: boolean,
+  rpId: string,
+  credentialId: string,
+): Uint8Array {
+  try {
+    return prfOutputFor(evidence, slot, securityKey)
+  } catch (err) {
+    if (!securityKey || !(err instanceof NoPrfError)) throw err
+    forgetCredential(rpId, credentialId)
+    throw new SecurityKeyNoPrfError()
+  }
+}
+
+/**
+ * Tell the authenticator this credential is not one of ours, which it is expected to answer by
+ * deleting it. Best effort in both directions: browsers without the call do nothing, and whether a
+ * key acts on it is unverified — the refusal always says how to remove it by hand.
+ */
+function forgetCredential(rpId: string, credentialId: string): void {
+  // The lookup is inside the guard too: an accessor-shaped API could throw on the read itself,
+  // and nothing here may replace the refusal the caller is about to see.
+  try {
+    const api = (
+      globalThis as {
+        PublicKeyCredential?: {
+          signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void>
+        }
+      }
+    ).PublicKeyCredential
+    if (typeof api?.signalUnknownCredential !== "function") return
+    void Promise.resolve(api.signalUnknownCredential({ rpId, credentialId })).catch(() => {})
+  } catch {
+    // Nothing to do: the refusal and its written cleanup advice stand on their own.
   }
 }
 
@@ -130,6 +179,8 @@ export type PasskeyAssertionOptions = {
   transports?: readonly string[]
   laptopHints?: readonly PasskeyHint[] | null
   observe?: CeremonyObserver
+  /** Ends the assertion wherever it is; see `PasskeyAssertRequest.signal`. */
+  signal?: AbortSignal
 }
 
 /**
@@ -146,9 +197,10 @@ export async function runPasskeyAssertion(
     credentialIds: options.credentialIds,
     transports: offerableTransports(options.posture, options.transports),
     hints: signInHintsFor(options.posture, options.laptopHints),
+    ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })
   await options.observe?.({ phase: "asserted", result: assertion })
-  checkRoute(options.posture, assertion.authenticatorAttachment, false)
+  checkAssertionRoute(options.posture, assertion.authenticatorAttachment)
   return assertion
 }

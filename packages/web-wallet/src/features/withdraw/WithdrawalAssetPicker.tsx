@@ -39,9 +39,11 @@ function useReceiveAssetOptions(): readonly WithdrawalReceiveAssetOption[] {
 export function WithdrawalAssetPicker({
   value,
   onChange,
+  label = "Receive as",
 }: {
   value: WithdrawalReceiveAsset
   onChange: (asset: WithdrawalReceiveAsset) => void
+  label?: string
 }) {
   const [open, setOpen] = useState(false)
   const options = useReceiveAssetOptions()
@@ -71,7 +73,7 @@ export function WithdrawalAssetPicker({
 
   return (
     <div className="ww-deposit__fact" ref={anchorRef}>
-      <span id={labelId}>Receive as</span>
+      <span id={labelId}>{label}</span>
       <button
         ref={triggerRef}
         type="button"

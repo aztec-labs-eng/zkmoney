@@ -17,7 +17,7 @@ import {
   QUEUED_REGISTRATION,
   type RefusalState,
 } from "../identity/PasskeyRefusal"
-import { PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
@@ -64,8 +64,9 @@ export function EnterAppScreen() {
   }
   const { busy, run } = useAsyncAction()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
-  // `?choose=1`: the user asked for a different passkey, so the browser lists all of them.
-  const discover = params.get("choose") === "1"
+  // `?choose=1`: the user asked for a different passkey, so no cached key answers and the browser
+  // lists all of them.
+  const chooser = params.get("choose") === "1"
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
@@ -111,13 +112,13 @@ export function EnterAppScreen() {
   }
 
   /**
-   * Whether this attempt asks the browser to list every passkey. `?choose=1` sets it for the whole
+   * Whether this attempt forces a fresh ceremony past the cache. `?choose=1` sets it for the whole
    * visit; asking for the chooser sets it from then on, so a retry after a refusal still asks
    * rather than resolving the cache and returning the user to the account they are leaving. A ref,
    * not state: the action reads it in the same tick the chooser sets it, and every caller — the
    * arrival effect, the chooser, and the refusal card's retry — shares the one value.
    */
-  const chooserRef = useRef(discover)
+  const chooserRef = useRef(chooser)
 
   const enter = () => {
     let settled = false
@@ -127,7 +128,7 @@ export function EnterAppScreen() {
       try {
         result = await enterWithPasskey(obsidionWallet!, config, handle || undefined, {
           gate,
-          discover: chooserRef.current,
+          chooser: chooserRef.current,
         })
       } catch (e) {
         // Backed out before the prompt: the Cancel button navigates itself, and an unmount must not
@@ -248,19 +249,17 @@ export function EnterAppScreen() {
       </InvitationChrome>
     )
   }
+  // The user's cancel ends the attempt wherever it is — at the steps, or past its prompt.
+  const cancelSignIn = () => {
+    cancelGate()
+    toClaim()
+  }
+
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
       <InvitationChrome>
         <div className="ww-passkey-sheet">
-          <PhoneSteps
-            onContinue={() => gateState.proceed()}
-            onCancel={() => {
-              cancelGate()
-              toClaim()
-            }}
-            cancelLabel="Cancel sign-in"
-            reach={gateState.reach}
-          />
+          <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel="Cancel sign-in" />
         </div>
       </InvitationChrome>
     )
@@ -277,7 +276,7 @@ export function EnterAppScreen() {
             <OnboardingSpinnerBody
               label="Signing in with passkey..."
               cancelLabel="Cancel sign-in"
-              onCancel={toClaim}
+              onCancel={cancelSignIn}
             />
           </div>
         </div>

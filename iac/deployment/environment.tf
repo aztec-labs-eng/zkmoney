@@ -59,7 +59,9 @@ module "backend_tier" {
   backend_waf_count_mode          = var.backend_waf_count_mode
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
-  backend_geo_enforce             = var.environment == "prod"
+  # Temporarily off on prod: the shared ACL sees the /svc proxy's egress, not the viewer's, so
+  # enforcing geo here 403s every proxied request. Revert when #1632 lands.
+  backend_geo_enforce = false
 
   # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.

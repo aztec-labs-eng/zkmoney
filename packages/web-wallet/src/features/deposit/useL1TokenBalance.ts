@@ -5,14 +5,15 @@ import { readL1DepositTokenBalance, type L1TokenBalance } from "./l1DepositToken
 export type { L1TokenBalance }
 
 /**
- * Fetches the connected wallet's L1 deposit-token balance once per account/chain.
- * The receive form uses that value as the amount ceiling while typing.
+ * Fetches the connected wallet's L1 balance of `token` (default: the manifest token) once per
+ * account/chain/token. The receive form uses that value as the amount ceiling while typing.
  */
 export function useL1TokenBalance(opts: {
   account: Address | null
   wrongChain: boolean
+  token?: Address
 }): L1TokenBalance | undefined {
-  const { account, wrongChain } = opts
+  const { account, wrongChain, token } = opts
   const [balance, setBalance] = useState<L1TokenBalance>()
 
   useEffect(() => {
@@ -22,7 +23,7 @@ export function useL1TokenBalance(opts: {
     }
     let live = true
     setBalance(undefined)
-    readL1DepositTokenBalance(account)
+    readL1DepositTokenBalance(account, token)
       .then((next) => {
         if (live) setBalance(next)
       })
@@ -32,7 +33,7 @@ export function useL1TokenBalance(opts: {
     return () => {
       live = false
     }
-  }, [account, wrongChain])
+  }, [account, wrongChain, token])
 
   return balance
 }

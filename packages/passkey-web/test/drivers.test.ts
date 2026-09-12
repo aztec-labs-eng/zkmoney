@@ -1,6 +1,6 @@
 /** The creation and assertion sequences at the driver level, over the fake ceremony. */
 import { GPM_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import type { DevicePosture } from "../src/policy/devicePosture.js"
 import {
@@ -59,15 +59,16 @@ describe("runPasskeyCreation", () => {
     expect(ceremony.creates[0]!.prfSecondSalt).toHaveLength(32)
   })
 
-  it("phone: its own answer with both slots binds second, with no hints", async () => {
+  it("phone: its own answer with both slots binds second, asking for no class and hinting both", async () => {
     const { ceremony, run } = create("phone", { route: "local" })
     const result = await run
     expect(result.slot).toBe("second")
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
     )
-    expect(ceremony.creates[0]).toMatchObject({ authenticatorAttachment: "platform" })
-    expect(ceremony.creates[0]!.hints).toBeUndefined()
+    // No class demanded, so the sheet can offer a key; the hints name the two it may answer with.
+    expect(ceremony.creates[0]!.authenticatorAttachment).toBeUndefined()
+    expect(ceremony.creates[0]!.hints).toEqual(["client-device", "security-key"])
   })
 
   it("phone: a provider answering first only is a single-salt refusal", async () => {
@@ -201,10 +202,10 @@ describe("runPasskeyCreation", () => {
       )
     const onLaptop = await failed("laptop", { route: "cross-device", aaguid: BITWARDEN })
     expect(onLaptop.message).toMatch(/security key/)
-    // A phone's sheet only ever offers its own passkey, so naming a key there is a dead end.
+    // A phone's sheet can offer a key too, so it is a real alternative there as well.
     const onPhone = await failed("phone", { route: "local", aaguid: BITWARDEN })
     expect(onPhone.name).toBe("UnsupportedProviderError")
-    expect(onPhone.message).not.toMatch(/security key/)
+    expect(onPhone.message).toMatch(/security key/)
   })
 
   it("admits a measured manager, an absent id, and one the caller lists", async () => {
@@ -344,15 +345,131 @@ describe("security keys at creation", () => {
     await expect(run).rejects.toThrow(named("DeviceBoundPasskeyError"))
   })
 
-  it("refuses a key that returned no PRF on either ceremony", async () => {
-    const { run } = create("laptop", key({ prfAtCreate: false, prfAtAssert: false }))
-    await expect(run).rejects.toThrow(named("NoPrfError"))
+  it("refuses a key that returned no PRF on either ceremony, in words a key holder can use", async () => {
+    for (const posture of ["laptop", "phone"] as const) {
+      const { run } = create(posture, key({ prfAtCreate: false, prfAtAssert: false }))
+      await expect(run).rejects.toThrow(named("SecurityKeyNoPrfError"))
+    }
   })
 
-  it("is refused on a phone by the route rule, before its class is even asked", async () => {
+  it("keeps the other key-material refusals as they were", async () => {
+    // Only a total absence becomes the key's own refusal. A platform passkey with no output, and
+    // an unreadable backup flag, each keep their own.
+    const platform = create("phone", { route: "local", prfAtCreate: false, prfAtAssert: false })
+    await expect(platform.run).rejects.toThrow(named("NoPrfError"))
+    const unreadable = create("laptop", key({ backupEligible: "unknown", createAuthData: false }))
+    await expect(unreadable.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+  })
+
+  describe("asking the authenticator to take back a credential it cannot use", () => {
+    let signalled: { rpId: string; credentialId: string }[]
+    let original: unknown
+
+    beforeEach(() => {
+      signalled = []
+      original = (globalThis as Record<string, unknown>).PublicKeyCredential
+      ;(globalThis as Record<string, unknown>).PublicKeyCredential = {
+        signalUnknownCredential: (options: { rpId: string; credentialId: string }) => {
+          signalled.push(options)
+          return Promise.resolve()
+        },
+      }
+    })
+
+    afterEach(() => {
+      ;(globalThis as Record<string, unknown>).PublicKeyCredential = original
+    })
+
+    it("asks once, with exactly the id of the credential that creation just wrote", async () => {
+      const { ceremony, run } = create("phone", key({ prfAtCreate: false, prfAtAssert: false }))
+      await expect(run).rejects.toThrow(named("SecurityKeyNoPrfError"))
+      // The id the ceremony actually minted, not merely some string.
+      const minted = ceremony.assertRequests[0]!.credentialIds![0]!
+      expect(signalled).toEqual([{ rpId: "localhost", credentialId: minted }])
+    })
+
+    it("asks for nothing on any other outcome, including the key-shaped ones", async () => {
+      // Deleting is irreversible, so every path but the one above must stay silent. Each refusal
+      // is named, so a case that starts failing for a new reason cannot pass by accident.
+      await create("phone", key()).run
+      await create("phone", { route: "local" }).run
+      await create("laptop", key({ prfAtCreate: false })).run
+      const refused: [FakeCeremonyOptions, DevicePosture, string][] = [
+        [{ route: "local", prfAtCreate: false, prfAtAssert: false }, "phone", "NoPrfError"],
+        [{ route: "local", secondSlot: false }, "phone", "SingleSaltProviderError"],
+        [key({ backupEligible: "unknown", createAuthData: false }), "laptop", "DeviceBoundPasskeyError"],
+        [{ route: "local", aaguid: BITWARDEN }, "phone", "UnsupportedProviderError"],
+        // An unsupported security key, not just an unsupported manager.
+        [key({ aaguid: BITWARDEN }), "phone", "UnsupportedProviderError"],
+        [{ route: "cross-device" }, "phone", "LocalPasskeyRequiredError"],
+        [key({ assertAttachment: "platform", prfAtCreate: false }), "phone", "SecurityKeyRequiredError"],
+      ]
+      // Built and awaited one at a time: a batch started up front leaves rejections unhandled.
+      for (const [fake, posture, name] of refused) {
+        await expect(create(posture, fake).run).rejects.toThrow(named(name))
+      }
+      // And a sign-in that fails its own route check never reaches this code at all.
+      const signIn = create("laptop", { route: "cross-device" })
+      const made = await signIn.run
+      signIn.ceremony.opts.route = "local"
+      await expect(
+        runPasskeyAssertion(signIn.ceremony, {
+          posture: "laptop",
+          rpId: "localhost",
+          challenge: CHALLENGE,
+          credentialIds: [made.created.credentialId],
+        }),
+      ).rejects.toThrow(named("PhoneRequiredError"))
+      expect(signalled).toHaveLength(0)
+    })
+
+    it("still refuses when the browser has no way to ask", async () => {
+      ;(globalThis as Record<string, unknown>).PublicKeyCredential = {}
+      const { run } = create("phone", key({ prfAtCreate: false, prfAtAssert: false }))
+      await expect(run).rejects.toThrow(named("SecurityKeyNoPrfError"))
+    })
+
+    it("still refuses when the ask is rejected", async () => {
+      ;(globalThis as Record<string, unknown>).PublicKeyCredential = {
+        signalUnknownCredential: () => Promise.reject(new Error("nope")),
+      }
+      const { run } = create("phone", key({ prfAtCreate: false, prfAtAssert: false }))
+      await expect(run).rejects.toThrow(named("SecurityKeyNoPrfError"))
+    })
+  })
+
+  it("a phone accepts a key, binding first through the chained assertion a key needs", async () => {
+    const { ceremony, run } = create("phone", key({ prfAtCreate: false }))
+    const result = await run
+    expect(result.securityKey).toBe(true)
+    expect(result.slot).toBe("first")
+    expect(ceremony.assertRequests).toHaveLength(1)
+  })
+
+  it("a phone accepts a key that answered completely, with no chained assertion at all", async () => {
+    // Firmware that evaluates key material at creation skips the chain: the driver branches on
+    // the evidence being complete, never on the class.
     const { ceremony, run } = create("phone", key())
-    await expect(run).rejects.toThrow(named("LocalPasskeyRequiredError"))
+    const result = await run
+    expect(result.slot).toBe("first")
     expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("a phone refuses a key whose chained assertion comes back local, naming the key", async () => {
+    const { run } = create("phone", key({ prfAtCreate: false, assertAttachment: "platform" }))
+    await expect(run).rejects.toThrow(named("SecurityKeyRequiredError"))
+  })
+
+  it("refuses a creation whose attachment the browser never reported, on either posture", async () => {
+    for (const posture of ["phone", "laptop"] as const) {
+      const { run } = create(posture, key({ attachment: null }))
+      await expect(run).rejects.toThrow(
+        expect.objectContaining({ name: expect.stringMatching(/RequiredError$/) }),
+      )
+    }
+    // And the same on the chained half, where the class is already known to be a key.
+    const chained = create("phone", key({ prfAtCreate: false, assertAttachment: null }))
+    await expect(chained.run).rejects.toThrow(named("SecurityKeyRequiredError"))
   })
 
   it("admits a key whose own id surfaced", async () => {
@@ -424,6 +541,25 @@ describe("runPasskeyAssertion", () => {
     })
     expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toHaveLength(32)
+  })
+
+  it("the caller's signal reaches the ceremony", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device" })
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const controller = new AbortController()
+    await runPasskeyAssertion(ceremony, {
+      posture: "phone",
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      credentialIds: [created.credentialId],
+      signal: controller.signal,
+    })
+    expect(ceremony.assertRequests[0]!.signal).toBe(controller.signal)
   })
 
   it("laptop: the record's transports reach the ceremony, minus the device's own", async () => {

@@ -126,8 +126,9 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 
 ```
 packages/
-  core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; @aztec/* via peerDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
+  core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; type-only @aztec/* imports backed by devDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
   config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
+  service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
   passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet; launch-campaign-web may take it; NEVER sdk/front-core/mobile. See "Where the passkey-web leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
@@ -175,7 +176,7 @@ dependency arrows only point downward.
 
 **1. `@obsidion/core`** — The leaf. Shared types and constants (`./types` and `./constants`
 subpaths, no root export). Zero workspace dependencies; pulls `@aztec/*` only via
-`peerDependencies`. Imported by every other package in the monorepo. This is the lever that lets the
+`devDependencies` used only to typecheck the package. Imported by every other package in the monorepo. This is the lever that lets the
 backend typecheck without first building the contract artifacts. Anything tangibly free of runtime
 logic — pure type aliases, enums, numeric constants, default config values — belongs here. If it
 imports anything besides `@aztec/*` types, it does not belong in core.
@@ -265,7 +266,7 @@ never the reverse.
 - DTO type aliases that don't carry behavior (e.g. shared shape types that contracts, sdk,
   front-core, and wallet-mobile all need to agree on).
 - Anything that, if it landed here by mistake, would force core to pull a workspace dependency
-  (`@obsidion/contracts`, anything @aztec/\* via dependencies instead of peerDependencies, viem,
+  (`@obsidion/contracts`, anything @aztec/\* via runtime dependencies instead of type-only devDependencies, viem,
   lodash, etc.) — that's the signal it doesn't belong in core, it belongs one layer up.
 
 **Belongs in `contracts`:**

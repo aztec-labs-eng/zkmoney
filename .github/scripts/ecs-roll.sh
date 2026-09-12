@@ -4,10 +4,12 @@
 # service — the Scheduler resolves the family to LATEST on each fire, so registering
 # the revision is the whole deploy.
 #
-# A service that declares a migration entry (packages/backend/images.json) has it applied against
-# the newly registered revision before the service is updated onto it.
+# The whole roll is skipped when the revision it would register is identical to the one the service
+# already runs. Otherwise a service that declares a migration entry (packages/backend/images.json)
+# has it applied against the newly registered revision before the service is updated onto it,
+# unless its migrations directory is unchanged since the revision the service is running.
 #
-# Usage: ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry]
+# Usage: [FORCE_ROLL=1] ecs-roll.sh <cluster> <service> <new-image> <service|scheduled> [migrate-entry] [migrations-dir]
 
 set -euo pipefail
 
@@ -16,6 +18,7 @@ SERVICE="${2:?service argument required}"
 NEW_IMAGE="${3:?new-image argument required}"
 KIND="${4:?kind argument required (service|scheduled)}"
 MIGRATE_ENTRY="${5:-}"
+MIGRATIONS_DIR="${6:-}"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
@@ -43,15 +46,61 @@ fi
 
 echo "Rolling ${SERVICE} (${KIND}) → ${NEW_IMAGE}"
 
-# The del() list is the server-managed fields register-task-definition rejects.
+# The server-managed fields register-task-definition rejects.
+STRIP='del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+           .compatibilities, .registeredAt, .registeredBy, .enableFaultInjection)'
+
+# What the no-op comparison below compares: the stripped definition with `environment` and
+# `secrets` ordered by name. jq -S sorts object keys but never arrays, and terraform can reorder
+# those two lists without changing their meaning — which would otherwise read as a change and cost
+# a redundant roll. Every other array (command, entryPoint, portMappings) keeps its order, where
+# order carries meaning.
+NORMALISE="${STRIP} | .containerDefinitions |= map(
+    (if .environment then .environment |= sort_by(.name) else . end)
+  | (if .secrets then .secrets |= sort_by(.name) else . end)
+)"
+
+# The family, not a revision: this resolves to whatever terraform last registered, so an env,
+# secret, cpu or log change made outside this script is already folded into what we deploy.
 NEW_DEF=$(aws ecs describe-task-definition --task-definition "${SERVICE}" --query taskDefinition \
-  | jq --arg image "${NEW_IMAGE}" '
-      .containerDefinitions[0].image = $image
-      | del(
-          .taskDefinitionArn, .revision, .status, .requiresAttributes,
-          .compatibilities, .registeredAt, .registeredBy, .enableFaultInjection
-        )
-    ')
+  | jq --arg image "${NEW_IMAGE}" ".containerDefinitions[0].image = \$image | ${STRIP}")
+
+# Nothing to deploy when the revision we would register is byte-identical to the one already
+# running and the service is settled on it. Comparing whole definitions rather than the image alone
+# is what makes terraform drift a roll; comparing image TAGS is enough because the ECR repo is
+# immutable, so an equal tag is an equal digest. Migrations need no separate thought here — they
+# ship inside the image, so an identical definition cannot carry a new one.
+#
+# FORCE_ROLL=1 rolls anyway, for restarting tasks without a code change.
+if [ "${FORCE_ROLL:-}" != "1" ]; then
+  if [ "${KIND}" = "service" ]; then
+    SVC=$(aws ecs describe-services --cluster "${CLUSTER}" --services "${SERVICE}" \
+      --query 'services[0]' --output json 2>/dev/null || echo null)
+    CURRENT_TD=$(jq -r '.taskDefinition // ""' <<<"${SVC}")
+    # The PRIMARY deployment by status, never deployments[0]: ECS documents no ordering, and an
+    # ACTIVE deployment left over from a rollout in flight still reports its own COMPLETED. Reading
+    # that one — while the service counts happen to line up mid-rollout — would call a live rollout
+    # settled. A service with no PRIMARY yields empty and rolls.
+    SETTLED=$(jq -r '
+      if (.deployments // [] | map(select(.status == "PRIMARY")) | first | .rolloutState) == "COMPLETED"
+         and .desiredCount != null and .desiredCount == .runningCount
+      then "yes" else "no" end' <<<"${SVC}")
+  else
+    # A scheduled family has no service to settle; the Scheduler reads LATEST on each fire.
+    CURRENT_TD="${SERVICE}"
+    SETTLED=yes
+  fi
+
+  if [ -n "${CURRENT_TD:-}" ] && [ "${CURRENT_TD}" != None ] && [ "${SETTLED}" = yes ]; then
+    CURRENT_DEF=$(aws ecs describe-task-definition --task-definition "${CURRENT_TD}" \
+      --query taskDefinition 2>/dev/null | jq -Sc "${NORMALISE}" 2>/dev/null || true)
+    if [ -n "${CURRENT_DEF}" ] &&
+       [ "${CURRENT_DEF}" = "$(jq -Sc "${NORMALISE}" <<<"${NEW_DEF}")" ]; then
+      echo "::notice::${SERVICE} already runs this exact task definition (${CURRENT_TD##*/}) — nothing to roll"
+      exit 0
+    fi
+  fi
+fi
 
 # A real temp file, not file:///dev/stdin — AWS CLI v2 rejects piped stdin through
 # the file:// URI with "Invalid JSON received" even for valid JSON.
@@ -69,9 +118,14 @@ if [ "${KIND}" = "scheduled" ]; then
 fi
 
 # Between the register and the update, so the migration runs on exactly the image about to be
-# deployed and the schema is already there when the first new task boots.
+# deployed and the schema is already there when the first new task boots. The task is a full
+# Fargate cold start — image pull included — for a `SELECT` on a tier whose migrations have not
+# moved, so it is gated on the directory actually having changed. The gate fails open.
 if [ -n "${MIGRATE_ENTRY}" ]; then
-  "${HERE}/db-migrate.sh" "${CLUSTER}" "${SERVICE}" "${NEW_ARN}" "${MIGRATE_ENTRY}"
+  if [ -z "${MIGRATIONS_DIR}" ] ||
+     "${HERE}/migrations-pending.sh" "${CLUSTER}" "${SERVICE}" "${NEW_IMAGE}" "${MIGRATIONS_DIR}"; then
+    "${HERE}/db-migrate.sh" "${CLUSTER}" "${SERVICE}" "${NEW_ARN}" "${MIGRATE_ENTRY}"
+  fi
 fi
 
 aws ecs update-service \

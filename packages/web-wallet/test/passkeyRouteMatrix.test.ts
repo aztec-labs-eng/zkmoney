@@ -89,6 +89,55 @@ describe("route × manager: an account created on one route opens on the other",
   }
 })
 
+describe("a security key: created on one device kind, recovered on the other", () => {
+  // A key is another device's answer on either posture, so the posture is chosen independently of
+  // the route rather than derived from it. It holds the only copy, hence no backup.
+  const POSTURES: DevicePosture[] = ["phone", "laptop"]
+  const keyCeremony = (over = {}) =>
+    new FakePasskeyCeremony({
+      manager: "security-key",
+      route: "cross-device",
+      transports: ["usb"],
+      backupEligible: false,
+      ...over,
+    })
+
+  for (const createOn of POSTURES) {
+    for (const readOn of POSTURES) {
+      for (const [label, over] of [
+        ["answering at creation", {}],
+        ["answering on the chained assertion", { prfAtCreate: false }],
+      ] as const) {
+        it(`created on a ${createOn}, recovered on a ${readOn}, ${label}`, async () => {
+          const ceremony = keyCeremony(over)
+          const created = await service(ceremony, createOn).createPasskey("@alice")
+          expect(created.prfSlot).toBe("first")
+          // Pin the bytes, not just the label: recovery tries both candidates, so a run that
+          // bound the second output while calling it "first" would still round-trip.
+          expect(created.secretKey.toString()).toBe(
+            Fr.fromBufferReduce(
+              Buffer.from(ceremony.prfFor(created.credentialId, "first")),
+            ).toString(),
+          )
+          const address = await deriveAddress(created.secretKey)
+
+          const reader = service(ceremony, readOn)
+          await reader.recordRecoveryMetadata({
+            credentialId: created.credentialId,
+            l2Address: address,
+            pubkey: created.pubkey,
+            prfSlot: created.prfSlot,
+            isMskRoot: true,
+          })
+          const recovered = await reader.recoverPasskey(created.credentialId)
+          const picked = await selectRecoveredMsk(recovered, deriveAddress)
+          expect(picked.toString()).toBe(created.secretKey.toString())
+        })
+      }
+    }
+  }
+})
+
 describe("route × manager: refusals", () => {
   it("laptop posture answered locally refuses", async () => {
     const ceremony = new FakePasskeyCeremony({ manager: "icloud", route: "local" })
@@ -97,7 +146,8 @@ describe("route × manager: refusals", () => {
     })
   })
 
-  it("phone posture answered by another device refuses", async () => {
+  it("phone posture answered by another phone over QR refuses", async () => {
+    // Cross-device, but no physical transports, so it is another phone rather than a key.
     const ceremony = new FakePasskeyCeremony({ manager: "gpm", route: "cross-device" })
     await expect(service(ceremony, "phone").createPasskey("@a")).rejects.toMatchObject({
       name: "LocalPasskeyRequiredError",

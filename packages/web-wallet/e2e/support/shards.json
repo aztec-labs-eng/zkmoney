@@ -13,7 +13,11 @@
     "",
     "`specs` are Playwright path filters; a folder name claims everything under it, and a file name",
     "claims just that file. verify-shards.mjs fails the run if a spec under e2e/ is missing from",
-    "every group or claimed by two, so a new spec cannot silently never run."
+    "every group or claimed by two, so a new spec cannot silently never run.",
+    "",
+    "`sdk` names the SDK relayer suite (a vitest filename filter) the shard runs against its sandbox",
+    "before Playwright. A shard may carry `sdk` alone, with no specs: the email suite's zkJWT",
+    "prove is kept off the swap shard's clock."
   ],
   "shards": [
     {
@@ -34,7 +38,7 @@
     },
     {
       "name": "bridge deposit",
-      "specs": "bridge/deposit"
+      "specs": "bridge/deposit bridge/fresh-device-nonce"
     },
     {
       "name": "bridge withdraw",
@@ -46,7 +50,13 @@
     },
     {
       "name": "paylink swap",
-      "specs": "paylink-swap/"
+      "specs": "paylink-swap/",
+      "sdk": "paylinkSwap.relayer"
+    },
+    {
+      "name": "paylink swap email",
+      "specs": "",
+      "sdk": "paylinkEmailSwap.relayer"
     }
   ]
 }

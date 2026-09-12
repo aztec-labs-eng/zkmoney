@@ -275,7 +275,7 @@ describe("TransactionStorage", () => {
   })
 
   describe("updateTransactionCompletion", () => {
-    it("strips queueId on the persisted record", async () => {
+    it("strips queueId and keeps the creation timestamp", async () => {
       const { transactions } = setup()
       await transactions.addTokenTransaction(
         "send",
@@ -285,6 +285,7 @@ describe("TransactionStorage", () => {
         undefined,
         "queue123",
       )
+      const [{ timestamp: createdAt }] = await transactions.getTransactions()
 
       await transactions.updateTransactionCompletion("queue123", QueueStatus.SUCCESS, 999)
 
@@ -292,7 +293,7 @@ describe("TransactionStorage", () => {
       expect(txs[0]).toMatchObject({
         status: "success",
         endTime: 999,
-        timestamp: 999,
+        timestamp: createdAt,
       })
       expect(txs[0].queueId).toBeUndefined()
     })

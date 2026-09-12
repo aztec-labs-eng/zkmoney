@@ -1,4 +1,5 @@
 import {
+  APPROVE_AGAIN_COPY,
   PHONE_STEPS_COPY,
   type PasskeyHint,
   type PhoneReach,
@@ -6,6 +7,7 @@ import {
   stepsCopyFor,
 } from "@obsidion/passkey-web"
 import { NumberedStepRow, PrimaryGradientButton } from "@obsidion/web-ds"
+import type { GateState } from "./ceremonyGate"
 
 /** The device the steps ask for, drawn so the sheet reads at a glance for people who skip the words. */
 function DeviceGlyph({ glyph }: { glyph: StepsHero["glyph"] }) {
@@ -86,6 +88,7 @@ export function PhoneSteps({
   reach: PhoneReach
 }) {
   const copy = stepsCopyFor(reach)
+  const steps = onChoose ? copy.createSteps : copy.signInSteps
   return (
     <div className="ww-invite-spinner ww-phone-steps" data-testid="phone-steps">
       <div className="ww-phone-steps__hero">
@@ -95,8 +98,8 @@ export function PhoneSteps({
           {copy.hero.title}
         </p>
       </div>
-      <NumberedStepRow index={1}>{copy.steps[0]}</NumberedStepRow>
-      <NumberedStepRow index={2}>{onChoose ? copy.routeStep : copy.steps[1]}</NumberedStepRow>
+      <NumberedStepRow index={1}>{steps[0]}</NumberedStepRow>
+      <NumberedStepRow index={2}>{steps[1]}</NumberedStepRow>
       <p className="ww-phone-steps__caption">{copy.caption}</p>
       {onChoose &&
         copy.routes.map((route, i) =>
@@ -137,5 +140,90 @@ export function PhoneSteps({
         </button>
       )}
     </div>
+  )
+}
+
+/**
+ * The one tap before a sign-in's second passkey prompt, on every device. The prompt would
+ * otherwise open seconds after the last tap, which a browser may refuse; the sheet also says why
+ * the passkey is asked twice.
+ */
+export function ApproveAgainStep({
+  onContinue,
+  onCancel,
+  cancelLabel = APPROVE_AGAIN_COPY.cancelLabel,
+}: {
+  onContinue: () => void
+  onCancel?: () => void
+  cancelLabel?: string
+}) {
+  return (
+    <div className="ww-invite-spinner ww-phone-steps" data-testid="approve-again">
+      <div className="ww-phone-steps__hero">
+        <DeviceGlyph glyph="phone" />
+        <p className="ww-phone-steps__hero-title">
+          <WarningMark />
+          {APPROVE_AGAIN_COPY.title}
+        </p>
+      </div>
+      <p className="ww-phone-steps__caption">{APPROVE_AGAIN_COPY.body}</p>
+      <PrimaryGradientButton
+        title={APPROVE_AGAIN_COPY.continueLabel}
+        testId="approve-again-continue"
+        onClick={onContinue}
+      />
+      {onCancel && (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-invite-pill"
+          data-testid="approve-again-cancel"
+          onClick={onCancel}
+        >
+          {cancelLabel}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/**
+ * What a screen shows while its gate holds: the phone steps before a ceremony, or the one tap
+ * before a sign-in's second prompt. `choose` offers the routes, for a creation the browser can
+ * open on the device the user names.
+ */
+export function GateStep({
+  state,
+  onCancel,
+  cancelLabel,
+  choose = false,
+}: {
+  state: Extract<GateState, { kind: "awaiting-action" }>
+  onCancel?: () => void
+  cancelLabel?: string
+  choose?: boolean
+}) {
+  if (state.prompt === "approve-again") {
+    return (
+      <ApproveAgainStep
+        onContinue={() => state.proceed()}
+        onCancel={onCancel}
+        cancelLabel={cancelLabel}
+      />
+    )
+  }
+  return choose ? (
+    <PhoneSteps
+      onChoose={state.proceed}
+      onCancel={onCancel}
+      cancelLabel={cancelLabel}
+      reach={state.reach}
+    />
+  ) : (
+    <PhoneSteps
+      onContinue={() => state.proceed()}
+      onCancel={onCancel}
+      cancelLabel={cancelLabel}
+      reach={state.reach}
+    />
   )
 }

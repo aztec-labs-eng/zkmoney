@@ -86,8 +86,8 @@ export function PhoneSteps({
           {copy.hero.title}
         </p>
       </div>
-      {/* The campaign only ever creates, so the second step is always the one that names a route. */}
-      {[copy.steps[0], copy.routeStep].map((text, i) => (
+      {/* The campaign only ever creates. */}
+      {copy.createSteps.map((text, i) => (
         <div className="zkm-step-row" key={i}>
           <span className="zkm-step-row__bullet">{i + 1}</span>
           <span className="zkm-step-row__text">{text}</span>

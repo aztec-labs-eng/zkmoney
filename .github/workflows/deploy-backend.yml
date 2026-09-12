@@ -76,18 +76,13 @@ jobs:
     environment: staging
     timeout-minutes: 10
     outputs:
-      sha: ${{ steps.short.outputs.sha }}
-      commit: ${{ steps.short.outputs.commit }}
+      commit: ${{ steps.source.outputs.commit }}
       services: ${{ steps.services.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
 
-      - id: short
-        run: |
-          {
-            echo "sha=$(git rev-parse --short=8 HEAD)"
-            echo "commit=$(git rev-parse HEAD)"
-          } >> "$GITHUB_OUTPUT"
+      - id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -192,21 +187,16 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # ── Stage 3: one image per runner, in parallel ──────────────────────────────
-  # Each image gets its own gantry spot runner (8 vCPU / 100 GB gp3). The
-  # registry cache is what keeps the cost flat: the deps and build stages are
-  # identical across images, and without a cross-run cache each parallel job
-  # would rebuild both from scratch.
+  # ── Stage 3: requested images on one runner ──────────────────────────────────
+  # One gantry spot runner (8 vCPU / 100 GB gp3) and one buildx instance. Requested images share
+  # the manifests, fetch, deps and compile stages byte for byte, so sequential builds hit the
+  # builder's local cache; the registry cache carries those same stages across runs.
   build-images:
-    name: Build ${{ matrix.service.name }}
+    name: Build images
     needs: [guard, preflight, contracts]
     runs-on: gantry-x64-8cpu
     environment: staging
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        service: ${{ fromJson(needs.preflight.outputs.services) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -238,9 +228,17 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       # The same script a workstation runs: it resolves the ECR repo and the buildcache from the
-      # facts bus, logs in, and builds one image per service.
+      # facts bus, logs in, and builds one image per service. deployctl reads `--services` as
+      # `${2:?}`, so a blank input must omit the flag rather than pass an empty value — omitted is
+      # already how it spells "every service staging runs".
       - name: Build + push
-        run: scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}" --build-only
+        env:
+          REQUESTED_SERVICES: ${{ inputs.services }}
+        run: |
+          scripts/deployctl backend deploy \
+            --target staging \
+            ${REQUESTED_SERVICES:+--services "${REQUESTED_SERVICES}"} \
+            --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
@@ -280,6 +278,6 @@ jobs:
         run: |
           {
             echo "## ${{ matrix.service.name }}"
-            echo "- image: \`${{ matrix.service.name }}-${{ needs.preflight.outputs.sha }}\`"
+            echo "- image: \`${{ matrix.service.name }}-${{ needs.preflight.outputs.commit }}\`"
             echo "- service: \`obsidion-staging-${{ matrix.service.name }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

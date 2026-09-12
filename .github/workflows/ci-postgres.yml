@@ -67,6 +67,9 @@ jobs:
       - name: Build @obsidion/config-client
         run: pnpm --filter @obsidion/config-client build
 
+      - name: Build @obsidion/service-runtime
+        run: pnpm --filter @obsidion/service-runtime build
+
       - name: Typecheck
         run: pnpm --filter @obsidion/account-service typecheck
 
@@ -104,6 +107,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build @obsidion/service-runtime
+        run: pnpm --filter @obsidion/service-runtime build
 
       - name: Run zkmoney-api view tests
         run: pnpm --filter @obsidion/zkmoney-api test:pg

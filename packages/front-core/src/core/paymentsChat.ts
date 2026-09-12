@@ -4,6 +4,7 @@ import { depositAmounts } from "./services/deposits/depositAmounts"
 import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
+import { withoutInFlightRequests } from "../utils/requestRows"
 
 export interface SelectedContact {
   id: string
@@ -110,7 +111,7 @@ export function buildChatMessages(
 
   const contactAddress = selectedContact.address
   const transactions = sources.transactions ?? []
-  const requests = sources.requests ?? []
+  const requests = withoutInFlightRequests(sources.requests ?? [], transactions)
   const bridgeHistory = sources.bridge ?? {}
   const paylinks = sources.paylinks ?? []
   const messages: Array<ChatMessage & { _ts: number }> = []
@@ -322,7 +323,8 @@ function transferRole(direction: "sent" | "received", status: ChatTransferStatus
 }
 
 function transferTimeLabel(status: ChatTransferStatus, timestamp: number): string {
-  if (status === "proving" || status === "pending") return "Pending"
+  if (status === "proving") return "Proving"
+  if (status === "pending") return "Pending"
   if (status === "failed") return "Failed"
   if (status === "cancelled") return "Cancelled"
   return formatTimeLabel(timestamp)
