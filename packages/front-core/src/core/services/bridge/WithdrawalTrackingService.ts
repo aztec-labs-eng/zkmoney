@@ -510,11 +510,16 @@ export class WithdrawalTrackingService {
           this.recipientAmount(record),
         )
         .catch(() => undefined)
+      const phase =
+        withdrawalRecipients(record).viaEscrow && this.swapEscrowReader ? "swapping" : "done"
+      // The release block dates `done`; without it the store stamps the wall clock.
+      const endTime =
+        phase === "done" && l1TxHash ? await reader.l1TxTimestampMs?.(l1TxHash) : undefined
       const released = await this.store.patch(l2TxHash, {
-        phase:
-          withdrawalRecipients(record).viaEscrow && this.swapEscrowReader ? "swapping" : "done",
+        phase,
         phaseEnteredAt: this.now(),
         l1TxHash,
+        ...(endTime === undefined ? {} : { endTime }),
         error: undefined,
         reorgEpoch: record.reorgEpoch,
       })

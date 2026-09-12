@@ -478,6 +478,33 @@ describe("syncSipaDeposits", () => {
     })
   })
 
+  it("dates a deposit rediscovered on a new device by its L1 blocks, not the sync clock", async () => {
+    const { deps, store, tokenService } = makeDeps()
+    const times: Record<string, bigint> = { "5": 1_700_000_000n, "8": 1_700_000_600n }
+    ;(deps.publicClient as { getBlock?: unknown }).getBlock = vi.fn(
+      async ({ blockNumber }: { blockNumber: bigint }) => ({
+        timestamp: times[blockNumber.toString()],
+      }),
+    )
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readFundingTransfers.mockResolvedValue([
+      { from: `0x${"aa".repeat(20)}`, amount: 1_000_000n, blockNumber: 5n, txHash: TX_HASH },
+    ])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 8n, txHash: TX_HASH },
+    ])
+    tokenService.claimSweptDeposit.mockRejectedValueOnce(new Error("deposit already claimed"))
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ discovered: 1, reconciled: 1, failed: 0 })
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      startTime: 1_700_000_000_000,
+      endTime: 1_700_000_600_000,
+    })
+  })
+
   it("isolates a failing sweep so the SIPA's other sweeps still claim", async () => {
     const { deps, store, tokenService } = makeDeps()
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])

@@ -304,6 +304,9 @@ export interface WithdrawalFinalizationReader {
     amount: bigint,
     options?: ResolveL1TxHashOptions,
   ): Promise<Hex | undefined>
+  /** Block time (ms) of a resolved release tx, so a record rebuilt on a new device settles at the
+   *  release rather than at discovery. Undefined when unreadable. Never throws. */
+  l1TxTimestampMs?(txHash: Hex): Promise<number | undefined>
 }
 
 export interface WithdrawalFinalizationReaderConfig {
@@ -401,6 +404,16 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
       return matches.length === 1 ? matches[0] : undefined
     } catch {
       // Cosmetic link only — never block `done` on an RPC hiccup.
+      return undefined
+    }
+  }
+
+  async l1TxTimestampMs(txHash: Hex): Promise<number | undefined> {
+    try {
+      const { blockNumber } = await this.client.getTransactionReceipt({ hash: txHash })
+      const block = await this.client.getBlock({ blockNumber })
+      return Number(block.timestamp) * 1000
+    } catch {
       return undefined
     }
   }

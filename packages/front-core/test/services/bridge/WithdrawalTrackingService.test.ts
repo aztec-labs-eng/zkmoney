@@ -290,6 +290,29 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, RECIPIENT, 1000000n)
     })
 
+    it("dates done by the release block when the reader can read it", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+        l1TxTimestampMs: vi.fn(async () => 1_700_000_000_000),
+      })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+      expect(store.get("w1")).toMatchObject({ phase: "done", endTime: 1_700_000_000_000 })
+      expect(reader.l1TxTimestampMs).toHaveBeenCalledWith(L1TX)
+    })
+
     it("keys the release-tx lookup on the swap escrow when the burn paid one", async () => {
       const escrow = `0x${"e5".repeat(20)}` as const
       const store = await seedStore()

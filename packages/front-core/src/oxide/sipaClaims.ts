@@ -193,6 +193,15 @@ function isAlreadyClaimedError(err: unknown): boolean {
   )
 }
 
+/** L1 block time in ms; undefined when the read fails so a wall-clock stamp stands in. */
+async function blockTimeMs(client: PublicClient, blockNumber: bigint): Promise<number | undefined> {
+  try {
+    return Number((await client.getBlock({ blockNumber })).timestamp) * 1000
+  } catch {
+    return undefined
+  }
+}
+
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
   if (!tuple.sipaFactory || !tuple.pool || !tuple.portal) {
@@ -315,7 +324,7 @@ async function attributeFunding(
   fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
   fromBlock: bigint | undefined,
   toBlock: bigint,
-): Promise<void> {
+): Promise<bigint | undefined> {
   const transfers = await readFundingTransfers(
     deps.publicClient as never,
     deps.token.address as never,
@@ -323,7 +332,7 @@ async function attributeFunding(
     fromBlock,
     toBlock,
   )
-  if (transfers.length === 0) return
+  if (transfers.length === 0) return undefined
   const first = transfers[0]
 
   const current = deps.store.get(sipaAddress)
@@ -346,6 +355,7 @@ async function attributeFunding(
       lastUsedAt: Date.now(),
     })
   }
+  return first.blockNumber
 }
 
 /** The intentHash of a record's synthesized note: no note was discovered, so it carries no intent. */
@@ -420,7 +430,10 @@ async function syncOneNote(
     ...(intent ? { intent } : {}),
   }
   const existing = deps.store.get(sipaAddress)
-  if (!existing) {
+  // A record first seen this run (a fresh device replaying history) carries no real start time
+  // until its funding or sweep block is read below.
+  const discovered = !existing
+  if (discovered) {
     await deps.store.upsert(sipaAddress, { phase: "broadcast" }, fallback)
   } else {
     // Self-initiated records are created pre-discovery with empty derived
@@ -459,9 +472,10 @@ async function syncOneNote(
   // the sweep scan's window and stops reading once stamped, so it costs one
   // extra getLogs per unattributed SIPA and nothing at steady state. Isolated:
   // attribution is auxiliary and must not fail the claim path.
+  let fundingBlock: bigint | undefined
   if (!record?.fundingFromAddress) {
     try {
-      await attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head)
+      fundingBlock = await attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head)
     } catch (err) {
       logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
     }
@@ -473,6 +487,15 @@ async function syncOneNote(
     fromBlock,
     run.head,
   )
+
+  if (discovered) {
+    const block = fundingBlock ?? sweeps[0]?.blockNumber
+    const startTime = block === undefined ? undefined : await blockTimeMs(deps.publicClient, block)
+    if (startTime !== undefined) {
+      const current = deps.store.get(sipaAddress)
+      await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
+    }
+  }
 
   if (sweeps.length === 0) {
     // A note means the resolver broadcast, so a sweep should follow within
@@ -547,10 +570,11 @@ async function syncOneNote(
     const indexKey = sweep.index.toString()
     if (claimedIndexes.has(indexKey)) continue
 
-    const markClaimed = async () => {
+    const markClaimed = async (endTime?: number) => {
       claimedIndexes.add(indexKey)
       await deps.store.upsert(sipaAddress, {
         phase: "claimed",
+        ...(endTime === undefined ? {} : { endTime }),
         inboxIndex: indexKey,
         claimedInboxIndexes: Array.from(claimedIndexes),
         netAmount: sweep.amount.toString(),
@@ -610,7 +634,8 @@ async function syncOneNote(
       )
     } catch (err) {
       if (isAlreadyClaimedError(err)) {
-        await markClaimed()
+        // Claimed by an earlier device: the sweep's block is the closest chain time to that claim.
+        await markClaimed(await blockTimeMs(deps.publicClient, sweep.blockNumber))
         result.reconciled += 1
         continue
       }
