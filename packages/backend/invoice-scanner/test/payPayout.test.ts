@@ -280,17 +280,18 @@ describe("preparing a payout", () => {
     expect(bridge.calls.reads).toEqual([TRANSFER_ID])
   })
 
-  // The account key is the payout's own inputs, so a re-file hands back the account Bridge holds.
-  // The transfer key is fresh every time: Bridge refuses a key older than 24h outright, which would
-  // leave an intent that stalled overnight unpayable, and a repeat only opens a deposit address
-  // nobody funds. Paying one invoice twice is what `InvoiceNullifiers` refuses, not this key.
-  it("files an account under a stable key and every transfer under a fresh one", async () => {
+  // Every create is keyed fresh. Bridge refuses a key older than 24h with a 422 carrying no code,
+  // which nothing downstream reads, so a payout whose supplier was filed yesterday dies there.
+  // Repeating costs nothing: Bridge dedupes an account by its own data and `heldAccount` adopts
+  // the one it holds, and a second transfer is only a deposit address nobody funds. Paying one
+  // invoice twice is what `InvoiceNullifiers` refuses, not either key.
+  it("keys every create freshly, so a key is never reused past the provider's window", async () => {
     const first = fakeBridge()
     const second = fakeBridge()
     await preparePayout(request({ bridge: first.api }))
     await preparePayout(request({ bridge: second.api }))
 
-    expect(first.calls.accounts[0]?.key).toBe(second.calls.accounts[0]?.key)
+    expect(first.calls.accounts[0]?.key).not.toBe(second.calls.accounts[0]?.key)
     expect(first.calls.transfers[0]?.key).not.toBe(second.calls.transfers[0]?.key)
     expect(first.calls.accounts[0]?.key).not.toBe(first.calls.transfers[0]?.key)
   })
@@ -543,12 +544,35 @@ describe("Bridge refusing the account's standing", () => {
     expect(deposit.payout.externalAccountId).toBe("ext_acct_ghost")
   })
 
-  it("files under a key that survives intents, so a second press replays", async () => {
+  // A second press files again under its own key. Bridge dedupes on the account's own details, so
+  // it answers `duplicate_external_account` and the payout adopts the account Bridge already holds.
+  it("lands a second press on the account Bridge holds, under a key of its own", async () => {
     const one = fakeBridge()
     await preparePayout(request({ bridge: one.api, intentId: "intent-one" }))
-    const two = fakeBridge()
-    await preparePayout(request({ bridge: two.api, intentId: "intent-two" }))
-    expect(one.calls.accounts[0]!.key).toBe(two.calls.accounts[0]!.key)
+
+    const held: ExternalAccount = {
+      id: "ext_acct_held",
+      currency: "eur",
+      iban: { last_4: details().iban!.value.slice(-4) },
+      account_verification: { match_level: "match" },
+    }
+    const two = fakeBridge({
+      held: [held],
+      confirmed: transfer({
+        destination: { payment_rail: "sepa", currency: "eur", external_account_id: held.id },
+      }),
+    })
+    const api: BridgeApi = {
+      ...two.api,
+      async createExternalAccount(body, key) {
+        two.calls.accounts.push({ body, key })
+        throw new BridgeError(400, path, JSON.stringify({ code: "duplicate_external_account" }))
+      },
+    }
+    const deposit = await preparePayout(request({ bridge: api, intentId: "intent-two" }))
+
+    expect(two.calls.accounts[0]!.key).not.toBe(one.calls.accounts[0]!.key)
+    expect(deposit.payout.externalAccountId).toBe("ext_acct_held")
   })
 
   it("waits for a pending holder check, and names what it filed when it stays pending", async () => {

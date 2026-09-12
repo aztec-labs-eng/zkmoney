@@ -298,15 +298,17 @@ function idempotencyKey(...parts: string[]): string {
 
 /**
  * A fresh key for every create. Bridge keeps an idempotency key for 24h and then refuses it
- * outright — "Idempotency Key Retry Deadline Exceeded" — so a key derived from the payout's own
- * inputs is permanently unusable the day after and an intent that stalled overnight can never be
- * paid at all.
+ * outright — "Idempotency Key Retry Deadline Exceeded", a 422 carrying no code — so a key derived
+ * from the payout's own inputs is permanently unusable the day after. Nothing downstream reads
+ * that error: `onRail` translates `duplicate_external_account` and an unenabled rail, so a dead
+ * key is rethrown and the payout ends there.
  *
- * What a repeat costs is a second deposit address nobody funds: a transfer is instructions
- * awaiting funds, not money leaving, and paying one invoice twice is what `InvoiceNullifiers`
- * refuses. So a dead key is the expensive failure here and a duplicate is the cheap one.
+ * A repeat costs nothing that matters. A transfer is instructions awaiting funds, not money
+ * leaving, and paying one invoice twice is what `InvoiceNullifiers` refuses. Bridge dedupes an
+ * account by its own data, so a second filing answers `duplicate_external_account` and
+ * `heldAccount` adopts the one it holds.
  */
-function transferKey(): string {
+function freshKey(): string {
   return randomUUID()
 }
 
@@ -451,10 +453,10 @@ function assertHolderVerified(
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
- * The account on file for this payee, verified. Filed once per account and body under a key that
- * survives intents, so a second press replays; an account Bridge already held under another key
- * is found in the list. The holder check runs after filing, so a fresh account is read again
- * until it leaves `pending` or the wait is up.
+ * The account on file for this payee, verified. Each attempt files under a fresh key, so Bridge
+ * answers a repeat with `duplicate_external_account` and the account it already holds is found in
+ * the list. The holder check runs after filing, so a fresh account is read again until it leaves
+ * `pending` or the wait is up.
  */
 async function verifiedAccount(
   request: PayoutRequest,
@@ -463,21 +465,11 @@ async function verifiedAccount(
 ): Promise<ExternalAccount> {
   const { bridge, config, details: payout } = request
   let account: ExternalAccount
-  // A replay under the key hands back an account the dashboard may since have deleted, so what
-  // the create answered is read back once; an id Bridge no longer knows is filed again, fresh.
+  // The account the create names may be one Bridge has held since an earlier filing and the
+  // dashboard has since deleted, so it is read back once; an id Bridge cannot read is filed again.
   for (let refiled = 0; ; refiled++) {
     try {
-      account = await onRail(rail, () =>
-        bridge.createExternalAccount(
-          filing,
-          idempotencyKey(
-            "external-account",
-            config.customerId,
-            JSON.stringify(filing),
-            `${refiled}`,
-          ),
-        ),
-      )
+      account = await onRail(rail, () => bridge.createExternalAccount(filing, freshKey()))
     } catch (err) {
       if (!(err instanceof PayoutRefused) || err.refusal !== HELD_ALREADY) throw err
       const held = await heldAccount(bridge, rail, payout)
@@ -575,7 +567,7 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
         : {}),
     },
   })
-  const key = transferKey()
+  const key = freshKey()
   let created: Transfer
   try {
     created = await onRail(rail, () => bridge.createTransfer(transferBody(), key))
@@ -583,12 +575,7 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
     // The read-back said active, the transfer says otherwise: revive it and ask once more.
     if (!(err instanceof BridgeError) || err.code !== "deactivated_external_account") throw err
     await reactivated(bridge, account.id)
-    created = await onRail(rail, () =>
-      bridge.createTransfer(
-        transferBody(),
-        transferKey(),
-      ),
-    )
+    created = await onRail(rail, () => bridge.createTransfer(transferBody(), freshKey()))
   }
   // The address the escrow will pay, read back from Bridge rather than believed from the response.
   const confirmed = await bridge.transfer(created.id)
