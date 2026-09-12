@@ -215,7 +215,7 @@ function DepositRow({
     <ActivityListRow
       counterparty={registration ? `@${registration.name}` : "Deposit"}
       counterpartyBadge={registration ? "Registration" : undefined}
-      timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
+      timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.startTime)}
       amount={depositRowAmount(record, !!offer)}
       statusLabel={depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
@@ -228,7 +228,10 @@ function DepositRow({
   )
 }
 
+/** A deposit is dated by when the person funded it; the sweep and claim that settle it are plumbing.
+ *  A withdrawal is dated by its release, the moment that matters to the person. */
 function bridgeItemTime(item: BridgeActivityItem): number {
+  if (item.kind === "bridge.sipaDeposit") return item.record.startTime
   return item.record.endTime ?? item.record.startTime
 }
 
