@@ -58,9 +58,9 @@ module "backend_tier" {
   # sha, so the cache trades nothing for the ~40min a cold prod build costs per deploy.
   create_buildcache_repo = true
 
-  # The non-prod tiers trust the CloudFront prefix list alone; prod additionally locks the ALB to
-  # its own distributions.
-  origin_verify_enabled = var.environment == "prod" ? true : false
+  # Dev exercises the production origin boundary from its first bring-up. Staging retains its
+  # current prefix-list-only behavior until a separate rollout proves that live change there.
+  origin_verify_enabled = var.environment != "staging"
   # The live tiers carry different strings; WAFv2 updates in place on description change.
   waf_description                 = "CloudFront WAF - covers ${var.environment} account-service and zkmoney-api"
   backend_waf_count_mode          = var.backend_waf_count_mode
@@ -100,8 +100,9 @@ module "backend_tier" {
     staging = true
     prod    = true
   }[var.environment]
-  # Preview hosts serve unreviewed PR bundles — never on prod.
-  enable_web_wallet_previews         = var.environment != "prod"
+  # Preview migration is a later change with its own RP-ID boundary. Preserve the live staging
+  # distribution for now; a greenfield dev bring-up creates only the canonical wallet.
+  enable_web_wallet_previews         = var.environment == "staging"
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce             = var.environment == "prod"

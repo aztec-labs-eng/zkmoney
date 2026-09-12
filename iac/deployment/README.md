@@ -6,8 +6,10 @@ flag, `-var environment=dev|staging|prod`; every per-tier value (account, zone, 
 services are enabled, secret posture, key mode) is an inline `environment` ternary on the
 module call in `environment.tf`. Staging is a faithful replica of prod on testnet, and dev a
 faithful replica of staging: the meaningful differences are those ternary branches, and nothing
-else. dev and staging take the same branch everywhere except the values the tier name derives —
-zone, account, registry bucket, profile id, campaign origin.
+else. Dev starts from the staging shape, with two deliberate security/migration differences:
+origin verification is enabled from its first bring-up, and wallet previews remain staging-only
+until they move behind a separate dev preview RP-ID boundary. The remaining differences are values
+the tier name derives — zone, account, registry bucket, profile id and campaign origin.
 
 State stays split: one S3 backend per tier, injected at init (partial backend config — the
 keys keep their pre-consolidation `iac/envs/<env>/app` paths on purpose, and dev's bucket keeps
