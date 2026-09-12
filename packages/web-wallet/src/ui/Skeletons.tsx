@@ -25,7 +25,8 @@ function SkeletonBlock({
 /** Placeholder mirroring an ActivityListRow while the feed hydrates. */
 function ActivityRowSkeleton() {
   return (
-    <Shimmer>
+    // The shimmer band fills the wrapper, so it needs the row's radius or it sweeps a square.
+    <Shimmer style={{ borderRadius: "var(--radius-12)", overflow: "hidden" }}>
       <div className="zkm-activity-row">
         <div className="zkm-activity-row__top">
           <SkeletonBlock width={44} height={44} radius={22} />
