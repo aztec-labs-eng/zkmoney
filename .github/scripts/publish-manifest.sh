@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Compose and publish one target's deployment manifest — the config-service profile for <target>
-# on rollup generation $MANIFEST_AZTEC_VERSION. The store holds one IMMUTABLE document per
+# on rollup generation $MANIFEST_AZTEC_VERSION. The store holds one document per
 # published version, profiles/<generation>/<x.y.z>.json (a complete profile whose only entry is
 # that version, naming itself as `current`), and profiles/<generation>/current.json beside them —
 # a byte copy of the promoted one, the document every follower fetches. Layer actions compose into
 # the LOCAL file only; `finalize` is the single store write per deploy, so a failed layer can never
 # leave a torn document in the store.
 # The base is the store's document for this sha when one exists (a re-run of one commit updates
-# its version in place); else a fresh skeleton under a version minor-bumped past the HIGHEST one
-# in the store. `current` moves only in finalize with PROMOTE=true, and only onto an entry carrying
-# every layer's slice — a half-published version is unpromotable, not just unpromoted.
+# its version in place and waits for that correction to reach the CDN); else a fresh skeleton under
+# a version minor-bumped past the HIGHEST one in the store. `current` moves only in finalize with
+# PROMOTE=true, and only onto an entry carrying every layer's slice — a half-published version is
+# unpromotable, not just unpromoted.
 #
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
@@ -257,7 +258,8 @@ if [ "${ACTION}" = finalize ]; then
       { echo "entry ${ver} is missing a layer's slice — refusing to promote (did a --skip-* omit its publish?)" >&2; exit 1; }
   fi
 
-  doc="$(echo "${doc}" | jq --arg now "${NOW}" '.publishedAt = $now')"
+  # Compose stamped publishedAt before this document became a workflow artifact. Do not stamp it
+  # again here: publish-profile and promote must agree on the exact bytes the new tasks rolled on.
   echo "${doc}" | jq . > "${OUT_FILE}"
 
   # The store accepts only what the profile validator accepts — the same rulebook CI runs over
@@ -272,50 +274,82 @@ if [ "${ACTION}" = finalize ]; then
     exit 0
   fi
 
-  # The version object is create-only: a key another publish allocated fails the precondition
-  # instead of being overwritten. A re-run of this same commit finds its own object (the commit is
-  # recorded as metadata) and corrects it in place, compare-and-swapped on the ETag it read.
+  # A key another publish allocated is never overwritten. A re-run of this same commit may correct
+  # its own version in place, compare-and-swapped on the ETag it read; that exceptional mutable path
+  # waits for its invalidation before the version is handed to the roll. Promotion must see the
+  # exact bytes publish-profile stored and copies them without rewriting the version.
   vkey="$(version_key "${ver}")"
   put_args=(--bucket "${CS_BUCKET}" --key "${vkey}" --body "${OUT_FILE}"
-    --content-type application/json --cache-control "public, max-age=31536000, immutable"
+    --content-type application/json --cache-control "public, max-age=60, must-revalidate"
     --metadata "gitsha=${SHA}")
-  invalidate=()
+  write_version=false
+  corrected_version=false
   rc=0; meta="$(head_key "${vkey}")" || rc=$?
   case "${rc}" in
     0)
       owner="$(jq -r '.Metadata.gitsha // empty' <<< "${meta}")"
       [ "${owner}" = "${SHA}" ] ||
         { echo "finalize: ${vkey} already belongs to gitSha ${owner:0:8}, not ${SHA:0:8} — another publish took the key; delete ${OUT_FILE} and recompose" >&2; exit 1; }
-      put_args+=(--if-match "$(jq -r .ETag <<< "${meta}")")
-      invalidate+=("/${vkey}") # an in-place correction must reach the edge despite the long TTL
+      stored_tmp="$(mktemp)"
+      fetch_key "${vkey}" "${stored_tmp}" ||
+        { rm -f "${stored_tmp}"; echo "finalize: ${vkey} vanished after it was read; re-run" >&2; exit 1; }
+      if ! cmp -s "${stored_tmp}" "${OUT_FILE}"; then
+        rm -f "${stored_tmp}"
+        [ "${PROMOTE:-false}" != true ] ||
+          { echo "finalize: ${vkey} differs from the version the services rolled on — run the full publish and roll again" >&2; exit 1; }
+        put_args+=(--if-match "$(jq -r .ETag <<< "${meta}")")
+        write_version=true
+        corrected_version=true
+      else
+        rm -f "${stored_tmp}"
+      fi
       ;;
-    1) put_args+=(--if-none-match '*') ;;
+    1)
+      put_args+=(--if-none-match '*')
+      write_version=true
+      ;;
     *) exit 1 ;;
   esac
-  put_err="$(mktemp)"
-  if ! aws s3api put-object "${put_args[@]}" >/dev/null 2>"${put_err}"; then
-    if grep -q 'PreconditionFailed\|412' "${put_err}"; then
-      echo "s3://${CS_BUCKET}/${vkey} changed since it was read (another publish?); re-run" >&2
-    else
-      cat "${put_err}" >&2
+  if [ "${write_version}" = true ]; then
+    put_err="$(mktemp)"
+    if ! aws s3api put-object "${put_args[@]}" >/dev/null 2>"${put_err}"; then
+      if grep -q 'PreconditionFailed\|412' "${put_err}"; then
+        echo "s3://${CS_BUCKET}/${vkey} changed since it was read (another publish?); re-run" >&2
+      else
+        cat "${put_err}" >&2
+      fi
+      rm -f "${put_err}"; exit 1
     fi
-    rm -f "${put_err}"; exit 1
+    rm -f "${put_err}"
+    echo "published s3://${CS_BUCKET}/${vkey}"
+  else
+    echo "unchanged s3://${CS_BUCKET}/${vkey}"
   fi
-  rm -f "${put_err}"
-  echo "published s3://${CS_BUCKET}/${vkey}"
+
+  if [ "${corrected_version}" = true ]; then
+    invalidation_id="$(aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
+      --paths "/${vkey}" --query 'Invalidation.Id' --output text)"
+    [ -n "${invalidation_id}" ] && [ "${invalidation_id}" != None ] ||
+      { echo "finalize: CloudFront returned no invalidation id for /${vkey}" >&2; exit 1; }
+    aws cloudfront wait invalidation-completed --distribution-id "${CS_DISTRIBUTION}" \
+      --id "${invalidation_id}"
+    echo "corrected /${vkey}; invalidation ${invalidation_id} completed"
+  fi
   [ -z "${GITHUB_OUTPUT:-}" ] || echo "version=${ver}" >> "${GITHUB_OUTPUT}"
 
-  # Promotion copies the version object to current.json. Last writer wins there by design; the
-  # history lives in the version objects, which the copy cannot touch.
+  # Promotion copies the stored bytes to current.json. Last writer wins there by design; the
+  # version object is not rewritten after the services have rolled on it.
   if [ "${PROMOTE:-false}" = true ]; then
-    aws s3api put-object --bucket "${CS_BUCKET}" --key "${CURRENT_KEY}" --body "${OUT_FILE}" \
-      --content-type application/json --cache-control "max-age=60, must-revalidate" >/dev/null
-    invalidate+=("/${CURRENT_KEY}")
+    meta="$(head_key "${vkey}")" ||
+      { echo "finalize: cannot read ${vkey} for promotion" >&2; exit 1; }
+    aws s3api copy-object --bucket "${CS_BUCKET}" --key "${CURRENT_KEY}" \
+      --copy-source "${CS_BUCKET}/${vkey}" --copy-source-if-match "$(jq -r .ETag <<< "${meta}")" \
+      --metadata-directive REPLACE --content-type application/json \
+      --cache-control "max-age=60, must-revalidate" >/dev/null
     echo "promoted: current → ${ver} (s3://${CS_BUCKET}/${CURRENT_KEY})"
-  fi
-  [ "${#invalidate[@]}" -eq 0 ] ||
     aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
-      --paths "${invalidate[@]}" >/dev/null
+      --paths "/${CURRENT_KEY}" >/dev/null
+  fi
   exit 0
 fi
 
