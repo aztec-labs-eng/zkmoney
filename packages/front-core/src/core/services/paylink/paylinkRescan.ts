@@ -47,22 +47,12 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     const params = await deps.paylinkService.recoverPaylinkFromTransfer(event)
     if (deps.signal?.aborted) break
     if (!params) continue
-    const spent = await deps.paylinkService.isPaylinkClaimed(
-      params.paylinkType,
-      params.initHash,
-      params.secret,
-      params.taggingPublicKey,
-    )
+    const spent = await deps.paylinkService.isPaylinkClaimed(params)
     if (deps.signal?.aborted) break
     if (spent) continue
     let note
     try {
-      note = await deps.paylinkService.sync_note(
-        params.paylinkType,
-        params.secret,
-        params.initHash,
-        params.taggingPublicKey,
-      )
+      note = await deps.paylinkService.sync_note(params)
     } catch (err) {
       logger.warn(`[paylinkRescan] note read deferred for ${event.txHash}:`, err)
       continue
@@ -83,7 +73,6 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       blockNumber: event.blockNumber,
       to: params.email,
       payToEmailSecret: params.secret.toString(),
-      partialAddress: params.initHash.toString(),
       obsidionAccountAddress: deps.accountAddress,
       tokenAddress: deps.token.address,
       paylink,

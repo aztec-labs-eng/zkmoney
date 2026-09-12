@@ -1,37 +1,23 @@
 import { PaylinkService, type PaylinkParams, type PaylinkWindow } from "@obsidion/sdk"
-import { Fr } from "@aztec/aztec.js/fields"
 import type { PaylinkTransaction, Transaction } from "src/types"
 import { isRefundInFlight } from "./refundInFlight"
 
 /**
- * Reconstruct the params a creator-side refund needs from the
- * stored paylink row. The link-borne fields (`secret`, `initHash`,
- * `paylinkType`, `txHash`) are decoded from the row's persisted `paylink`; the
- * `taggingSecret` is read off the row (never in the link). Decoding the row's
- * OWN encrypted-at-rest link is creator-side and distinct from parsing an
- * external share URL, which stays recipient-only.
+ * The link a creator-side refund reconstructs the escrow from, decoded from the row's persisted
+ * `paylink`. Decoding the row's OWN encrypted-at-rest link is creator-side and distinct from
+ * parsing an external share URL, which stays recipient-only.
  *
- * Returns `null` (never throws) when the row can't yield a complete refund
- * input: missing/scrubbed `paylink`, missing `taggingSecret` (legacy rows), or
- * a malformed link/tagging secret. A `null` result drives a disabled refund CTA.
+ * Returns `null` (never throws) when the row can't yield a refund input: missing/scrubbed
+ * `paylink`, missing `taggingSecret` (a row that never finished creating), or a malformed link. A
+ * `null` result drives a disabled refund CTA.
  */
 export async function refundParamsFromRow(row: PaylinkTransaction): Promise<PaylinkParams | null> {
   if (!row.paylink || !row.taggingSecret) return null
-
-  let params: PaylinkParams
   try {
-    params = await PaylinkService.parsePaylinkUrl(row.paylink)
+    return await PaylinkService.parsePaylinkUrl(row.paylink)
   } catch {
     return null
   }
-
-  try {
-    params.taggingSecret = Fr.fromString(row.taggingSecret)
-  } catch {
-    return null
-  }
-
-  return params
 }
 
 /**

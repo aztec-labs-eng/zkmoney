@@ -809,7 +809,6 @@ export class TransactionStorage {
     blockNumber: number
     to?: string
     payToEmailSecret: string
-    partialAddress: string
     obsidionAccountAddress: string
     tokenAddress: string
     paylink: string

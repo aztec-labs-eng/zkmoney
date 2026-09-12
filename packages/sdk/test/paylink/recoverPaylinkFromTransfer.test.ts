@@ -34,13 +34,10 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     const creator = (await CompleteAddress.fromSecretKeyAndPartialAddress(Fr.random(), Fr.random()))
       .address
     const service = new PaylinkService(
-      null as any,
+      { node: { getNodeInfo: async () => ({ l1ChainId: 31337, rollupVersion: 1 }) } } as any,
       { getAddress: () => creator } as any,
       null as any,
-      {
-        getArtifactForContract: async () => ARTIFACT,
-        getConfigVersion: () => "0.5.0",
-      } as any,
+      { getArtifactForContract: async () => ARTIFACT } as any,
     )
     const keys = await deriveDeterministicPaylinkKeys(Fr.random(), 20_000, 3, DEFAULT_CONTRACTS.paylinkDirect)
     const escrow = await getContractInstanceFromInstantiationParams(ARTIFACT, {
@@ -62,29 +59,27 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
       paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
       txHash: "0xabc",
       amount: 1_000_000n,
-      configVersion: "0.5.0",
+      chainId: 31337,
       email: undefined,
     })
     expect(params!.secret.equals(keys.secretKey)).toBe(true)
     expect(params!.taggingSecret.equals(keys.taggingSecret)).toBe(true)
-    expect(params!.taggingPublicKey.equals(keys.taggingPublicKey)).toBe(true)
-    expect(params!.initHash.equals(escrow.initializationHash)).toBe(true)
+    expect(params!.classId.equals(escrow.currentContractClassId)).toBe(true)
     expect(params!.escrowTagSecret).toBeDefined()
 
     // The same lane on a transfer to any other address is not this creator's escrow.
     const stray = { ...event, to: AztecAddress.fromBigIntUnsafe(99n).toString() }
     expect(await service.recoverPaylinkFromTransfer(stray)).toBeNull()
 
-    // Keys without a tagging secret announce no link.
-    const { taggingSecret: _dropped, ...bare } = keys
-    expect(service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, { paylinkKeys: bare })).toEqual(
+    // No lane, no link.
+    expect(service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, {})).toEqual(
       buildTransferMetaForSend({}),
     )
     expect(await service.recoverPaylinkFromTransfer({ ...event, paylinkCreated: undefined })).toBeNull()
 
     // An email lane carries the plaintext email through to the link's display hint.
     const emailMeta = buildTransferMeta({
-      paylinkCreated: { flavor: "direct", secret: keys.secretKey, taggingSecret: keys.taggingSecret, email: "a@b.c" },
+      paylinkCreated: { flavor: "direct", secret: keys.secretKey, email: "a@b.c" },
     })
     const withEmail = await service.recoverPaylinkFromTransfer({ ...event, ...decodeTransferMeta(emailMeta) })
     expect(withEmail?.email).toBe("a@b.c")

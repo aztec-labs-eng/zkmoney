@@ -5,7 +5,8 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
+import { EmailMismatchError } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
@@ -68,10 +69,9 @@ async function runClaim(
   try {
     let zkProof
     if (link.flavor === "email") {
-      const params = decodePaylinkInline(fragment)
       zkProof = await obtainEmailClaimProof(
         deps.account.getAddress(),
-        { ...params, email: params.email ?? link.email },
+        { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, email: link.email, commitment: link.commitment },
         onStage,
       )
     }

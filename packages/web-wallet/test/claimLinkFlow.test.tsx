@@ -66,7 +66,6 @@ vi.mock("../src/features/paylink/claimStash", () => ({
   clearClaimStash: (fragment?: string) => clearClaimStash(fragment),
 }))
 vi.mock("@obsidion/sdk", () => ({
-  decodePaylinkInline: () => ({ email: "satoshi@gmail.com" }),
   EmailMismatchError: class EmailMismatchError extends Error {},
 }))
 vi.mock("../src/config/env", () => ({

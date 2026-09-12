@@ -58,7 +58,6 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", async (importOriginal) => {
       taggingSecret: Fr.fromString("0x4"),
       taggingPublicKey: {} as any,
     })),
-    reconstructPaylinkPublicKeys: vi.fn(async () => ({} as any)),
   }
 })
 
@@ -126,6 +125,8 @@ function makeService(): {
   const reconstructSpy = vi.fn(async () => ({
     contract: contractInstance,
     instance: {} as any,
+    keys: { secretKey: Fr.fromString("0x1"), publicKeys: {} } as any,
+    depositTxHash: new TxHash(Fr.fromString("0x3")),
   }))
   ;(service as any).reconstructPaylinkContract = reconstructSpy
   const prepareSpy = vi.fn(async (_t: unknown, _p: unknown) => ({}))
@@ -135,12 +136,9 @@ function makeService(): {
 
 const sampleClaimParams = {
   secret: Fr.fromString("0x1"),
-  initHash: Fr.fromString("0x2"),
-  txHash: Fr.fromString("0x3").toString(),
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
-  amount: 1000n,
-  ciphertext: [Fr.fromString("0xaa")],
-  taggingPublicKey: {} as any,
+  classId: Fr.fromString("0x2"),
+  chainId: 31337,
 }
 
 describe("PaylinkService.claimPaylink — isCancelled gate", () => {
@@ -228,14 +226,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
     return calls
   }
 
-  const refundArgs = () =>
-    [
-      DEFAULT_CONTRACTS.paylinkDirect,
-      Fr.fromString("0x1"),
-      Fr.fromString("0x2"),
-      Fr.fromString("0x4"), // taggingSecret
-      new TxHash(Fr.fromString("0x3")),
-    ] as const
+  const refundArgs = () => [sampleClaimParams] as const
 
   it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER reconstruct", async () => {
     const { service, reconstructSpy } = makeService()

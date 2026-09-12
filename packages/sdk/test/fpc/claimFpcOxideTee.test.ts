@@ -190,10 +190,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
       // ── Sponsored CREATE on the oxide token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys(Fr.random())
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,
@@ -382,10 +379,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       // ── Sponsored email CREATE on the oxide token ──────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys(Fr.random())
       const depositArgs = [
         PAYLINK_AMOUNT,
         registryContract.address,
@@ -928,12 +922,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcaster.address)),
       ).toBe(true)
       expect(
-        await paylinkService.isPaylinkClaimed(
-          DEFAULT_CONTRACTS.paylinkDirect,
-          params.initHash,
-          params.secret,
-          params.taggingPublicKey,
-        ),
+        await paylinkService.isPaylinkClaimed(params),
       ).toBe(true)
     },
     TIMEOUT,

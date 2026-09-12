@@ -1,4 +1,4 @@
-import type { ContractName, PaylinkNoteView, PaylinkParams, PaylinkService } from "@obsidion/sdk"
+import type { PaylinkNoteView, PaylinkParams, PaylinkService } from "@obsidion/sdk"
 import { TxLifecycleService } from "../core/services/transactions/TxLifecycleService"
 
 /**
@@ -12,16 +12,10 @@ import { TxLifecycleService } from "../core/services/transactions/TxLifecycleSer
  */
 export async function readPaylinkNote(
   service: PaylinkService,
-  paylinkType: ContractName,
   params: PaylinkParams,
 ): Promise<PaylinkNoteView | undefined> {
   try {
-    return await service.sync_note(
-      paylinkType,
-      params.secret,
-      params.initHash,
-      params.taggingPublicKey,
-    )
+    return await service.sync_note(params)
   } catch {
     return undefined
   }
@@ -43,11 +37,10 @@ export function claimRowAmount(
  */
 export async function readPaylinkMemo(
   service: PaylinkService,
-  paylinkType: ContractName,
   params: PaylinkParams,
 ): Promise<string | undefined> {
   try {
-    return (await service.readDepositMeta(paylinkType, params))?.memo
+    return (await service.readDepositMeta(params))?.memo
   } catch {
     return undefined
   }
@@ -60,11 +53,10 @@ export async function readPaylinkMemo(
  */
 export function patchClaimRowMemo(
   service: PaylinkService,
-  paylinkType: ContractName,
   params: PaylinkParams,
   queueId: string,
 ): void {
-  void readPaylinkMemo(service, paylinkType, params).then((memo) => {
+  void readPaylinkMemo(service, params).then((memo) => {
     if (memo) void TxLifecycleService.getInstance().patchPaylinkSynthRow(queueId, { memo })
   })
 }

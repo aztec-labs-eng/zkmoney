@@ -13,8 +13,6 @@ import {
   useAztecContext,
   useOidcKeyRegistryContext,
   selectWalletAsset,
-  readPaylinkMemo,
-  readPaylinkNote,
 } from "@obsidion/front-core"
 import {
   assertJwtEmailMatchesCommitment,
@@ -23,7 +21,7 @@ import {
   PaylinkService,
   QueueStatus,
 } from "@obsidion/sdk"
-import type { ContractName, PaylinkParams } from "@obsidion/sdk"
+import type { PaylinkParams, ResolvedPaylink } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { TOKEN_DECIMALS } from "@/wallet/config"
@@ -77,6 +75,8 @@ export function ClaimPaylinkNative({
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const parsedParamsRef = useRef<PaylinkParams | null>(null)
+  // What chain says about the parsed link: the email lock and commitment the zk claim proves against.
+  const resolvedRef = useRef<ResolvedPaylink | null>(null)
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
   const cachedZkProofRef = useRef<CachedZkProof | null>(null)
   // the {queueId, operationId} for the in-flight claim
@@ -478,45 +478,43 @@ export function ClaimPaylinkNative({
       try {
         const params = await PaylinkService.parsePaylinkUrl(url)
         parsedParamsRef.current = params
+        resolvedRef.current = null
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)
-        setParsedEmail(params.email ?? "")
-        // The amount comes from the escrow note, never the link: the link's figure is unsigned
-        // text the sender can edit. The sheet stays on its loading body until the note lands; a
-        // read that misses surfaces as a parse error. The memo rides the funding transfer's meta
-        // and lands when its read settles. Only the parse still on screen may land.
+        // The link names the escrow and nothing else: amount and commitment come from the escrow
+        // note, the lock email and memo from the funding transfer's meta. The sheet stays on its
+        // loading body until the read lands; a read that misses surfaces as a parse error. Only the
+        // parse still on screen may land.
         if (!paylinkService) throw new Error("Payment service not initialized")
-        void readPaylinkNote(paylinkService, params.paylinkType as ContractName, params).then(
-          (note) => {
+        void paylinkService.resolveLink(params).then(
+          async (resolved) => {
             if (parsedParamsRef.current !== params) return
-            if (!note) {
-              setErrorMessage("Couldn't read this link's balance — try again")
-              return
+            resolvedRef.current = resolved
+            setParsedAmount(formatAmount(resolved.note.amount))
+            setParsedMemo(resolved.memo ?? "")
+            setParsedEmail(resolved.email ?? "")
+            if (obsidionAccount) {
+              const callerAddress = obsidionAccount.getAddress().toString()
+              const cached = await zkJwtService.matchProofForPaylink(
+                callerAddress,
+                params.paylinkType,
+                resolved.commitment.toString(),
+              )
+              if (cached && parsedParamsRef.current === params) {
+                cachedZkProofRef.current = cached
+                setCachedEmail(cached.email || "")
+                logger.log(
+                  "[ClaimPaylink] Found valid cached zkJWT proof for target email:",
+                  cached.email,
+                )
+              }
             }
-            setParsedAmount(formatAmount(note.amount))
+          },
+          () => {
+            if (parsedParamsRef.current === params) {
+              setErrorMessage("Couldn't read this link's balance — try again")
+            }
           },
         )
-        void readPaylinkMemo(paylinkService, params.paylinkType as ContractName, params).then(
-          (memo) => {
-            if (parsedParamsRef.current === params) setParsedMemo(memo ?? "")
-          },
-        )
-
-        if (obsidionAccount) {
-          const callerAddress = obsidionAccount.getAddress().toString()
-          const cached = await zkJwtService.matchProofForPaylink(
-            callerAddress,
-            params.paylinkType,
-            params.commitment?.toString(),
-          )
-          if (cached) {
-            cachedZkProofRef.current = cached
-            setCachedEmail(cached.email || "")
-            logger.log(
-              "[ClaimPaylink] Found valid cached zkJWT proof for target email:",
-              cached.email,
-            )
-          }
-        }
 
         setStep("confirm")
       } catch (error) {
@@ -701,13 +699,15 @@ export function ClaimPaylinkNative({
       provider: "google" | "apple",
     ) => {
       const params = parsedParamsRef.current
+      const resolved = resolvedRef.current
       const nonce = nonceRef.current
       let zkProof = cachedZkProofRef.current
-      if (!params || !obsidionAccount) {
+      if (!params || !resolved || !obsidionAccount) {
         setErrorMessage("Missing claim data")
         setStep("error")
         return
       }
+      const commitmentHex = resolved.commitment.toString()
 
       // Proving starts: release refs so stale data can't leak into a later session
       parsedParamsRef.current = null
@@ -723,8 +723,7 @@ export function ClaimPaylinkNative({
             throw new Error("Nonce not computed — OAuth required for fresh proof")
           }
           // Wrong-account guard: catches a commitment mismatch before the expensive prove.
-          if (params.commitment)
-            assertJwtEmailMatchesCommitment(jwt, provider, params.commitment, params.email)
+          assertJwtEmailMatchesCommitment(jwt, provider, commitmentHex, resolved.email)
 
           logger.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
           // Generate proof on-device and cache it
@@ -750,10 +749,6 @@ export function ClaimPaylinkNative({
           if (inFlightAttemptRef.current !== capturedSymbol) return
 
           logger.log("[ClaimPaylink] Loading cached proof after generation...")
-          const commitmentHex = params.commitment?.toString()
-          if (!commitmentHex) {
-            throw new Error("paylinkEmail link is missing commitmentHash")
-          }
           zkProof = await zkJwtService.getCachedZkProof(callerAddress, commitmentHex)
           if (!zkProof) {
             throw new Error("Failed to generate zkJWT proof")
@@ -976,7 +971,7 @@ export function ClaimPaylinkNative({
     if (inFlightAttemptRef.current !== null) return
     if (!parsedParamsRef.current) return
     const isZk = parsedParamsRef.current.paylinkType === "paylinkEmail"
-    const emailHint = parsedParamsRef.current.email
+    const emailHint = resolvedRef.current?.email
 
     const attemptId = Symbol("paylink-claim-google")
     inFlightAttemptRef.current = attemptId

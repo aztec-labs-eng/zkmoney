@@ -96,8 +96,6 @@ vi.mock("@obsidion/proving-progress", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
-  readPaylinkNote: async () => undefined,
-  readPaylinkMemo: async () => undefined,
   TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: mocks.startTrackingTxImpl,
@@ -108,7 +106,8 @@ vi.mock("@obsidion/front-core", () => ({
   usePaylinkEmail: () => ({
     claimPayment: mocks.claimPayment,
     claimZkPayment: mocks.claimZkPayment,
-    paylinkService: { _stub: "paylinkService" },
+    // The link resolves from chain; a read that never lands keeps the sheet on its loading body.
+    paylinkService: { _stub: "paylinkService", resolveLink: () => new Promise(() => {}) },
   }),
   usePaylink: () => ({
     claimDirectPaylink: mocks.claimDirectPaylink,
@@ -142,9 +141,9 @@ vi.mock("@obsidion/sdk", () => ({
     computeNonce: () => "0xnonce",
     parsePaylinkUrl: async () => ({
       paylinkType: "paylinkDirect",
-      amount: 1000000n,
-      commitment: { toString: () => "0xcommit" },
       secret: undefined,
+      classId: { toString: () => "0xclass" },
+      chainId: 31337,
     }),
   },
   PaylinkActionEnum: { CLAIM: "Claim With Email", CLAIM_BACK: "Claim Back" },

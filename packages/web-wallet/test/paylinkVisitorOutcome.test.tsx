@@ -41,7 +41,7 @@ vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({
   cashOutLink: m.cashOut,
-  linkWithdrawalIdentity: () => ({ id: "paylink-id", initHash: "1" }),
+  linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent }))

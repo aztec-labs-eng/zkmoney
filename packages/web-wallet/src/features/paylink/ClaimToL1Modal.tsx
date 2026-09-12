@@ -1,9 +1,13 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import {
+  DEFAULT_CONTRACTS,
+  DEFAULT_DECIMALS,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
 import type { AddressScreener } from "@obsidion/front-core"
-import { decodePaylinkInline, type PaylinkL1Proof } from "@obsidion/sdk"
+import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -126,10 +130,9 @@ export function ClaimToL1Modal({
     verifying.current = true
     setEmailError(undefined)
     try {
-      const params = decodePaylinkInline(link.fragment)
       const proof = await obtainEmailL1Proof(
         getAddress(recipient),
-        { ...params, email: params.email ?? link.email },
+        { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, email: link.email, commitment: link.commitment },
         (s) => {
           if (isActive()) setEmailStage(s)
         },

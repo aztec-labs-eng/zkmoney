@@ -308,12 +308,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       })
 
       // Verify not claimed
-      const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.initHash,
-        paylinkParams.secret,
-        paylinkParams.taggingPublicKey,
-      )
+      const isClaimed = await receiverPaylinkService.isPaylinkClaimed(paylinkParams)
       expect(isClaimed).toBe(false)
 
       // Claim via L2 with sponsor_zk FPC (using receiver's tpkMHash)
@@ -356,12 +351,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
       // Verify claimed after claim
-      const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.initHash,
-        paylinkParams.secret,
-        paylinkParams.taggingPublicKey,
-      )
+      const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(paylinkParams)
       expect(isClaimedAfter).toBe(true)
     })
 
@@ -428,13 +418,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         await getChainDateInt(node),
         txIndexRef.value++,
       )
-      const refundResult = await paylinkService.refundPaylink(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.secret,
-        paylinkParams.initHash,
-        paylinkParams.taggingSecret!,
-        new TxHash(Fr.fromString(paylinkParams.txHash)),
-        {
+      const refundResult = await paylinkService.refundPaylink(paylinkParams, {
           sendOptions: {
             from: senderAccount.getAddress(),
             fee: { paymentMethod: refundPaymentMethod },

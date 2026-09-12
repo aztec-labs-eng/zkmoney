@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
-import { deriveDeterministicPaylinkKeys } from "./paylinkKeys.js"
+import { deriveDeterministicPaylinkKeys, derivePaylinkKeys } from "./paylinkKeys.js"
 
 // pnpm test src/services/paylink/paylinkKeys.test.ts
 
@@ -46,9 +46,19 @@ describe("deriveDeterministicPaylinkKeys", () => {
     )
   })
 
-  // A shared separator would hand the tagging secret to anyone holding the link.
   it("separates the secret from the tagging secret", async () => {
     const { secretKey, taggingSecret } = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
     expect(secretKey.toString()).not.toBe(taggingSecret.toString())
+  })
+})
+
+describe("derivePaylinkKeys", () => {
+  // The link carries only the secret, so a claimer must land on the creator's escrow from it alone.
+  it("is a pure function of the secret, matching the creator's derivation", async () => {
+    const created = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
+    const fromLink = await derivePaylinkKeys(created.secretKey)
+    expect(fromLink.publicKeys.equals(created.publicKeys)).toBe(true)
+    expect(fromLink.taggingSecret.toString()).toBe(created.taggingSecret.toString())
+    expect(fromLink.taggingPublicKey.equals(created.taggingPublicKey)).toBe(true)
   })
 })

@@ -38,10 +38,6 @@ vi.mock("@obsidion/web-ds", () => ({
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  decodePaylinkInline: () => ({ email: "a@example.com" }),
-}))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: m.verify }))
 vi.mock("../src/config/env", () => ({ getConfig: () => m.config }))
 vi.mock("../src/ui/screening", () => ({

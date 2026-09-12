@@ -103,14 +103,14 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   (`sender → escrow`). `deposit` performs the private-to-private transfer internally
   (`OxideToken::at(token_address).transfer(sender, paylink, amount, meta, 0)`), and nullifies the
   sender's notes as part of the deposit.
-- The funding transfer's `meta` carries the paylink-created lane: flavor, the escrow's `secret` and
-  `taggingSecret`, and the lock email. The token delivers the transfer to both parties, so the
-  creator's own copy carries everything a fresh device needs. `rebuildPaylinks` (front-core) reads
-  those copies on the creator-side upkeep mounts and rebuilds each unspent link's row, refund
-  material included, after `PaylinkService.recoverPaylinkFromTransfer` has checked that the lane's
-  secrets derive the escrow the transfer funded. A link holder learns nothing new from the escrow's
-  copy: the link already lets them spend the escrow. The creator tags the funding transaction, so
-  the link carries `escrowTagSecret` for the claimer, on both the direct and the sponsored path.
+- The funding transfer's `meta` carries the paylink-created lane: flavor, the escrow's `secret`
+  and the lock email. The token delivers the transfer to both parties, so the creator's own copy
+  carries everything a fresh device needs. `rebuildPaylinks` (front-core) reads those copies on the
+  creator-side upkeep mounts and rebuilds each unspent link's row, refund material included, after
+  `PaylinkService.recoverPaylinkFromTransfer` has checked that the lane's secret derives the escrow
+  the transfer funded. A link holder learns nothing new from the escrow's copy: the link already
+  lets them spend the escrow. The creator tags the funding transaction, so the link carries
+  `escrowTagSecret` for the claimer, on both the direct and the sponsored path.
 - Both deposit entrypoints take the funding `sender` explicitly, so the same call works when the
   account submits it directly or a ClaimFPC sponsors it. They also take `token_address` as a
   per-link argument and persist it in the note; there is no compile-time paylink token constant.
@@ -120,36 +120,40 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 
 ## 5. Link & encoding
 
-The URL fragment contains the reconstruction payload; there is no backend.
+The URL fragment names the escrow; everything else is read from chain. There is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, initHash, txHash?, paylinkType, amount, commitment?, taggingPublicKey, email?, configVersion?}`,
-  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). `txHash` is
-  omitted on a link minted before its deposit was submitted — the web wallet shows the link before
-  the passkey prompt — and the claim then anchors on the escrow note's own creation tx; the memo
-  read is keyed by that tx, so the creator's stored row upgrades to the tx-bearing link once it lands. The link is a
-  bearer secret, so an encryption layer added no protection. `taggingPublicKey` is written
-  unconditionally and carries just the master tagging public key, since the other master public keys
-  are reconstructed from `secret`. For an email link, `email` is also plaintext in the fragment
-  (integer key `9`) so the claim UI can show which account to use. Anyone with the link can read
-  that email. The on-chain commitment, not this display value, enforces who can claim.
-  `configVersion` (integer key `11`) names the config profile version whose contracts the escrow
-  was derived against — the escrow address depends on the paylink contract class, so a link is only
-  reconstructible against the contracts it was made with. It is written as opaque bounded text and
-  absent outside profile mode. Nothing reads it back yet; it exists so a wallet can later resolve
-  the artifact and interface for a link's own contract rather than assuming its own.
+  `{secret, paylinkType, classId, chainId, escrowTagSecret?}`, base64url-encoded
+  (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`), about 150 bytes. The link is a
+  bearer secret, so an encryption layer added no protection.
+  - `secret` is the escrow's whole identity: every master key, the tagging secret included, is a
+    separated hash of it (`derivePaylinkKeys`), so a claimer derives the escrow address from the
+    secret alone and registers the escrow in its PXE with a full key set.
+  - `classId` pins the paylink contract class the escrow was derived against. A build carrying
+    another class would derive another address, so it refuses the link instead (`assertLinkClass`).
+  - `chainId` is the L1 chain id of the rollup the escrow was funded on: a testnet link opened on
+    mainnet is refused (`assertLinkChain`) rather than resolving to an escrow that exists nowhere.
+  - `escrowTagSecret` is the ECDH point behind the `(creator -> escrow)` tag on the escrow's token
+    note. The pinned oxide token tags the creator's own Transfer copy with the tx's tag sender, so
+    the creator must tag the funding tx and a claimer needs this point to find the note. Once the
+    token pins the sender's copy to `from`, the escrow can tag its own note again and the key
+    drops out with no format change.
+- **Read from chain** (`PaylinkService.resolveLink`) — the funding tx is located from the escrow's
+  initialization nullifier (`findEscrowDepositTx`); the escrow note gives the amount, the claim
+  window and, for an email link, the commitment; the funding transfer's created lane gives the lock
+  email, its memo lane the creator's memo. The link's own figures are never shown because it
+  carries none.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
-- **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,
+- **Fail-closed decode** — a hard ≤256-byte cap is enforced before CBOR decode; malformed,
   oversized, or out-of-range input throws a single opaque error.
 
 ```
 https://paylink.zk.money/claim#<base64url-cbor>
-                               └ decode → reconstruct ┘
+                               └ decode → derive keys → read escrow ┘
 ```
 
 `parsePaylinkUrl` reads the fragment and calls `decodePaylinkInline` — no network, no decryption.
-Balance, token, and claim window are read from the on-chain note at claim time.
 
 ## 6. Claiming
 

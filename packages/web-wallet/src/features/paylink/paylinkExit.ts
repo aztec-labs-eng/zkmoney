@@ -17,6 +17,7 @@ import {
   exitPaylinkWithVoucher,
   nextOperationId,
   paylinkVoucherUses,
+  readPaylinkEscrowNote,
   type ContractService,
   type ObsidionWallet,
   type TeeSigner,
@@ -90,10 +91,9 @@ export async function linkVoucherUses(
   return withTimeout(paylinkVoucherUses(rest, params), VOUCHER_READ_TIMEOUT_MS)
 }
 
-/** Stable recovery identity plus the legacy field for older nonzero-initializer records. */
+/** Stable recovery identity of a link's withdrawal record. */
 export function linkWithdrawalIdentity(fragment: string) {
-  const params = decodePaylinkInline(fragment)
-  return { id: paylinkIdentity(params), initHash: params.initHash.toString() }
+  return { id: paylinkIdentity(decodePaylinkInline(fragment)) }
 }
 
 /** What the recipient is left with after the tip the portal pays whoever finalizes on L1. */
@@ -152,22 +152,15 @@ async function cashOutLinkFlow(
   }
 
   const { params, ...voucher } = await voucherDeps(deps, fragment)
-  if (params.amount <= WITHDRAW_PROCESSOR_TIP) {
+  const { amount } = await readPaylinkEscrowNote(voucher, params)
+  if (amount <= WITHDRAW_PROCESSOR_TIP) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   const tokenAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
   if (!tokenAddress) throw new Error("The token isn't available on this network")
-  // The escrow is sized off the link's advertised amount; the burn refuses to sign if the note
-  // holds anything else, so a tampered link can never strand DAI in an escrow that never executes.
+  // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
-  const swap = await planSwapLeg(
-    deps.wallet,
-    receiveAsset,
-    recipient,
-    params.amount,
-    quote,
-    recipient,
-  )
+  const swap = await planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient)
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")
@@ -179,9 +172,8 @@ async function cashOutLinkFlow(
     // Whoever held the link typed this address; no contact in this browser stands behind it.
     recipientProvenance: "saved-recipient",
     source: "paylink",
-    paylinkInitHash: params.initHash.toString(),
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(cashOutNet(params.amount), decimals),
+    amount: formatUnits(cashOutNet(amount), decimals),
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     phase: "submitting",
     startTime: Date.now(),
