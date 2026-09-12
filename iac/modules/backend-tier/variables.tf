@@ -226,6 +226,13 @@ variable "web_wallet_campaign_origin" {
   default     = null
 }
 
+variable "web_wallet_basic_auth_required" {
+  description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "web_wallet_waf_count_mode" {
   description = "Count the wallet ACL's managed and rate rules instead of blocking."
   type        = bool
