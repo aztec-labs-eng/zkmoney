@@ -336,6 +336,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     DEFAULT_CONTRACTS.oidcKeyRegistry,
     DEFAULT_CONTRACTS.paylinkDirect,
     DEFAULT_CONTRACTS.paylinkEmail,
+    // Never deployed, but their classes are stated: an invoice escrow's address derives from the
+    // payment's terms, and the payer checks the class it derives against the one the deployment
+    // publishes before funding anything.
+    DEFAULT_CONTRACTS.paylinkInvoice,
+    DEFAULT_CONTRACTS.invoiceNullifiers,
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
   ] as const
   const artifactByContract = Object.fromEntries(

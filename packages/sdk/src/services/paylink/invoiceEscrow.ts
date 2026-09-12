@@ -2,13 +2,13 @@
  * The invoice escrow, whose address commits to the payment: `PaylinkInvoice`.
  *
  * The salt is `InvoiceTerms::hash` over who pays, the payee's domain, the account, the invoiced
- * total and currency, the Bridge intent and the funded amount, so the escrow cannot be talked into
- * paying anything else — `fund` and `claim` both re-derive it from the terms they are handed and
- * hold the instance to it.
+ * total and currency, the Bridge intent, the funded amount and the two signing keys the proofs must
+ * carry, so the escrow cannot be talked into paying anything else — `fund` and `claim` both
+ * re-derive it from the terms they are handed and hold the instance to it.
  *
- * `fund` pulls the funded amount. `claim` carries the invoice's leaves, the operator's admissions
- * and Bridge's payout proof, and withdraws to the deposit address the proof publishes. Both are
- * built here; a caller batches them into one transaction or sends them apart.
+ * `fund` pulls the funded amount. `claim` carries the invoice's leaves and Bridge's payout proof,
+ * and withdraws to the deposit address the proof publishes. Both are built here; a caller batches
+ * them into one transaction or sends them apart.
  */
 
 import type { ContractArtifact } from "@aztec/aztec.js/abi"
@@ -22,7 +22,7 @@ import {
 import { Capsule } from "@aztec/stdlib/tx"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { invoiceTermsArg, invoiceTermsHash, type DkimAdmission, type InvoiceTerms } from "./invoiceDeposit.js"
+import { invoiceTermsArg, invoiceTermsHash, type InvoiceTerms } from "./invoiceDeposit.js"
 import { registerPaylinkContractWithKeys, type PaylinkKeyMaterial } from "./paylinkKeys.js"
 
 /** `payout::PAYOUT_CAPSULE_SLOT`: the payout key, then its proof. */
@@ -34,8 +34,6 @@ export interface PayoutProofArgs {
   publicInputs: string[]
   proofFields: string[]
   vk: { fields: string[] }
-  /** The operator's admission of the key the webhook verified under. */
-  admission: DkimAdmission
 }
 
 /** The invoice's own arguments and capsules, as `prove/tree/witness` builds them. */
@@ -47,8 +45,6 @@ export interface InvoiceClaimWitness {
   dkim: string[]
   candidates: string[]
   capsules: { slot: number; fields: string[] }[]
-  /** The operator's admission of the DKIM key the invoice was signed under. */
-  admission: DkimAdmission
 }
 
 const fields = (values: readonly string[]) => values.map((v) => Fr.fromHexString(v))
@@ -88,8 +84,8 @@ export function fundInvoiceEscrow(escrow: Contract, terms: InvoiceTerms): Contra
 }
 
 /**
- * `claim` (or `claim_pdf`): the invoice, both admissions and Bridge's proof, with the leaves and the
- * payout proof riding as capsules.
+ * `claim` (or `claim_pdf`): the invoice and Bridge's proof, with the leaves and the payout proof
+ * riding as capsules.
  */
 export function claimInvoiceEscrow(args: {
   escrow: Contract
@@ -99,15 +95,7 @@ export function claimInvoiceEscrow(args: {
 }): ContractFunctionInteraction {
   const { escrow, terms, invoice, payout } = args
   const head = [invoiceTermsArg(terms), invoice.now, invoice.leafCount]
-  const tail = [
-    fields(invoice.dkim),
-    fields(invoice.candidates),
-    invoice.admission.expiry,
-    invoice.admission.signature,
-    fields(payout.publicInputs),
-    payout.admission.expiry,
-    payout.admission.signature,
-  ]
+  const tail = [fields(invoice.dkim), fields(invoice.candidates), fields(payout.publicInputs)]
   const call =
     invoice.pageRootCount === undefined
       ? escrow.methods.claim!(...head, ...tail)

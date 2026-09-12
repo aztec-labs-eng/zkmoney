@@ -159,6 +159,39 @@ export interface FundingRefusal {
   amount?: string
 }
 
+/**
+ * What a 409 on settle says when the transfer was too old to fund. The service has already created
+ * the replacement; what it needs back is a payout proof over the new transfer's own delivery.
+ */
+export interface StaleTransfer {
+  /** The transfer that aged out. */
+  transferId: string
+  replacedBy: string
+  toAddress: string
+  amount: string
+  currency: string
+  chain: string
+  ageSeconds: string
+  windowSeconds: string
+}
+
+/** The refusal's details as a stale transfer, or null for any other refusal. */
+export function staleTransfer(error: ServiceRefused): StaleTransfer | null {
+  const d = error.details ?? {}
+  if (error.status !== 409 || typeof d.replacedBy !== "string") return null
+  const text = (key: string) => (typeof d[key] === "string" ? (d[key] as string) : "")
+  return {
+    transferId: text("transferId"),
+    replacedBy: d.replacedBy,
+    toAddress: text("toAddress"),
+    amount: text("amount"),
+    currency: text("currency"),
+    chain: text("chain"),
+    ageSeconds: text("ageSeconds"),
+    windowSeconds: text("windowSeconds"),
+  }
+}
+
 /** The refusal's details as a funding refusal, or null for any other refusal. */
 export function fundingRefusal(error: ServiceRefused): FundingRefusal | null {
   const details = error.details ?? {}
@@ -205,6 +238,10 @@ export interface SettleOutcome {
   funded: string
   deposit: { toAddress: string; amount: string; currency: string }
   sendMs?: number
+  /** Calls the ClaimFPC dispatched, when the service paid through it. */
+  sponsored?: number
+  /** What the fee payer was charged, in fee-juice base units. */
+  feePaid?: string
 }
 
 /**
@@ -285,6 +322,30 @@ export function payInvoice(
   )
 }
 
+/**
+ * What Bridge says about one transfer now.
+ *
+ * `underfunded` is the state worth watching after a claim is sent: the deposit landed short of what
+ * the payee's side needs, so Bridge holds the transfer and names what is still owed.
+ */
+export interface TransferStatus {
+  transferId: string
+  state: string
+  awaitingFunds: boolean
+  shortfall?: { amount: string; currency: string; chain: string; toAddress?: string }
+}
+
+export function transferStatus(intentId: string, transferId: string): Promise<TransferStatus> {
+  return call(
+    "GET",
+    `/tenants/${SERVICE_TENANT}/intents/${encodeURIComponent(intentId)}/transfer/${encodeURIComponent(
+      transferId,
+    )}`,
+    undefined,
+    INTENT_PREIMAGE(SERVICE_TENANT, intentId),
+  )
+}
+
 /** The intent's custody state now. Polled until `state` is `funded`. */
 export function intentStatus(intentId: string): Promise<IntentStatus> {
   return call(
@@ -341,11 +402,16 @@ async function call<T>(method: string, path: string, body: unknown, preimage: st
     parsed = null
   }
   if (!response.ok) {
-    const answer = (parsed ?? {}) as { error?: string; details?: Record<string, unknown> }
+    // The service spreads a refusal's machine-readable fields beside `error` rather than nesting
+    // them, so everything but the sentence is the detail.
+    const { error: refusal, details, ...rest } = (parsed ?? {}) as {
+      error?: string
+      details?: Record<string, unknown>
+    }
     throw new ServiceRefused(
       response.status,
-      answer.error ?? `${response.status} from the service`,
-      answer.details,
+      refusal ?? `${response.status} from the service`,
+      details ?? (rest as Record<string, unknown>),
     )
   }
   return parsed as T

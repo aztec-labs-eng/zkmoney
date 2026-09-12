@@ -2,10 +2,9 @@
  * The escrow depositor on a local Aztec sandbox.
  *
  * One Schnorr account funds every escrow this service opens, and this module is the chain the pay
- * router sends `PaylinkInvoice.deposit_with_invoice` to, with the invoice's proof and an operator's
- * admission of its DKIM key. Composition-root code: it reads the served sandbox config profile for
- * the node, the contracts and the oxide manifest, boots a backend wallet, and runs the deposit
- * through the shipped `PaylinkService`.
+ * router sends an invoice payment to. Composition-root code: it reads the served sandbox config
+ * profile for the node, the contracts and the oxide manifest, boots a backend wallet, and runs the
+ * payment through the shipped `PaylinkService`.
  *
  * Funding arrives through the bridge's stored-unclaimed-deposit rail: `scripts/fundSandboxDepositor.ts`
  * lands an L1 deposit and parks its STORE PARAMS under the data directory; boot stores them into
@@ -30,6 +29,7 @@ import {
   computePartialAddress,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
+import { TxHash as TxHashType } from "@aztec/stdlib/tx"
 import { deriveKeys, deriveMasterMessageSigningSecretKey } from "@aztec/stdlib/keys"
 import { TxHash } from "@aztec/stdlib/tx"
 import {
@@ -40,17 +40,18 @@ import {
 } from "@obsidion/config-client"
 import { Network, WITHDRAW_PROCESSOR_TIP, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
+  ClaimSponsorContext,
   ContractService,
   DEFAULT_CONTRACTS,
   L1WithdrawalFinalizationReader,
   NodeContractServiceStorage,
-  operatorSecret,
   PaylinkService,
+  hasClaimFpcSubscription,
+  loadClaimFpcPolicy,
   packIntent,
-  SANDBOX_DKIM_OPERATOR_SECRET,
-  signBridgeAdmission,
-  signDkimAdmission,
+  registerSponsorFpc,
   TokenService,
+  WebAuthnAlphaAuthProvider,
   createNode,
   fetchWithdrawalsWithIds,
   isWithdrawalSpent,
@@ -63,6 +64,8 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import { createPublicClient, erc20Abi, fallback, http, parseAbi, type Hex } from "viem"
 import { foundry } from "viem/chains"
 
+import { mintSandboxNameClaim } from "./sponsorClaim.js"
+import { serviceWebAuthnKey } from "./webauthnSigner.js"
 import type { SandboxDepositorConfig } from "../config.js"
 import type {
   EscrowBinding,
@@ -75,8 +78,8 @@ import type { InvoicePayChain } from "../pay/invoiceEscrowPay.js"
 import type { InvoiceWitness } from "../pay/invoiceDeposit.js"
 import type { TokenRef } from "../pay/token.js"
 
-/** How long an operator's admission of a DKIM key is good for, from the invoice's clock. */
-const ADMISSION_SECONDS = 3600
+/** `MAX_SPONSORED_CALLS`: the account's authorization, `fund`, `claim`, and the token's `publish_da`. */
+const SPONSORED_CALLS = 4
 
 /** The two portal reads that size a burn: what L1 skims per withdrawal, and whether it still does. */
 const PORTAL_CUT_ABI = parseAbi([
@@ -182,14 +185,9 @@ export async function createSandboxDepositor(
     oidcKeyRegistry: l2Address(DEFAULT_CONTRACTS.oidcKeyRegistry),
   }
   const sponsorFpc = l2Address(DEFAULT_CONTRACTS.sponsorFPC)
-  const operator = operatorSecret(config.dkimOperatorSecret ?? SANDBOX_DKIM_OPERATOR_SECRET)
 
   const node = createNode(version.nodeUrl)
   const nodeInfo = await node.getNodeInfo()
-  const admissionChain = {
-    chainId: BigInt(nodeInfo.l1ChainId),
-    version: BigInt(nodeInfo.rollupVersion),
-  }
   const wallet = await ObsidionWalletBackend.create(node, {
     proverEnabled: config.proveDeposits || Boolean(nodeInfo.realProofs),
     dataDirectory: config.dataDirectory,
@@ -206,15 +204,18 @@ export async function createSandboxDepositor(
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
   wallet.setOwnSponsorFPCAddress(AztecAddress.fromStringUnsafe(sponsorFpc))
 
-  // Initializerless, like the deploy admin: no deploy tx, the address derives from the key.
+  // An ObsidionAccount, because that is what a ClaimFPC batch is dispatched on behalf of: the FPC
+  // authorizes this account's intents, and its own setup entrypoint initializes it in the same
+  // transaction. The account verifies a WebAuthn assertion, so the service holds a P-256 key beside
+  // its PXE store and signs one itself, where a person would hold a passkey.
   const secret = Fr.fromString(config.secretKey)
-  const { account } = await wallet.createAdminAccount(
-    secret,
-    Fr.ZERO,
-    deriveMasterMessageSigningSecretKey(secret),
-    undefined,
-    true,
+  const webauthn = serviceWebAuthnKey(config.dataDirectory)
+  const authProvider = new WebAuthnAlphaAuthProvider(
+    webauthn.pubkeyX,
+    webauthn.pubkeyY,
+    webauthn.sign,
   )
+  const account = await wallet.createSponsoredAccount(secret, authProvider)
   const payer = account.getAddress()
 
   // The enclave and the portal come from one manifest read, so a rolled portal never meets a
@@ -229,6 +230,9 @@ export async function createSandboxDepositor(
     transport: fallback([http(version.l1RpcUrl, { timeout: 10_000 })]),
   })
   const l1Client = l1 as unknown as Parameters<typeof loadTeeSigner>[2]
+  // The L1 pair a subscription claim is minted against, read once under the tuple's own guard.
+  const oxideRegistry = tuple.registry as Hex
+  const oxideAccountFactory = tuple.accountFactory as Hex
   const teeSigner = await loadTeeSigner(tuple.enclaveUrl, tuple.portal as Hex, l1Client)
 
   const tokenService = await TokenService.create(wallet, account, undefined, teeSigner)
@@ -247,6 +251,56 @@ export async function createSandboxDepositor(
     AztecAddress.fromStringUnsafe(binding.oidcKeyRegistry),
     teeSigner,
   )
+
+  // The ClaimFPC this deployment sponsors through, and the policy it committed. Absent means the
+  // profile carries no FPC, and every payment falls back to the service's own fee juice.
+  const sponsorship = await (async () => {
+    if (!config.sponsored) return null
+    const { policy, fpcAddress } = await loadClaimFpcPolicy(contractService)
+    if (!fpcAddress) return null
+    const fpcArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.claimFpc,
+      fpcAddress,
+    )
+    await registerSponsorFpc(wallet, { fpcAddress, fpcArtifact, policy })
+    return { fpcAddress, fpcArtifact, policy }
+  })().catch((err) => {
+    console.error(`[depositor] no ClaimFPC to sponsor through: ${String(err)}`)
+    return null
+  })
+
+  /**
+   * What the FPC needs this time: a subscription claim on the first payment from this account, and
+   * the account's setup pubkey while it is uninitialized. Both are answered by the chain rather than
+   * by a local flag, so a redeployed FPC or a fresh account is handled without state here.
+   */
+  async function sponsorContext(): Promise<ClaimSponsorContext | null> {
+    if (!sponsorship) return null
+    const { fpcAddress, fpcArtifact, policy } = sponsorship
+    const subscribed = await hasClaimFpcSubscription(wallet, fpcAddress, fpcArtifact, payer)
+    const initialized = await account.getIsInitialized()
+    if (subscribed && initialized) return { fpcAddress, fpcArtifact, policy }
+
+    const [pubKeyX, pubKeyY] = await authProvider.getPubkeys()
+    const setup = initialized
+      ? {}
+      : { setupPubkey: { x: Array.from(pubKeyX), y: Array.from(pubKeyY) } }
+    if (subscribed) {
+      // Initialized-in-batch without a subscribe is not a shape the FPC offers, so the claim rides
+      // either way; a second claim for the same account collides on its own nullifier.
+      return { fpcAddress, fpcArtifact, policy }
+    }
+    const claim = await mintSandboxNameClaim({
+      l1RpcUrl: version.l1RpcUrl,
+      chainId: nodeInfo.l1ChainId,
+      registry: oxideRegistry,
+      factory: oxideAccountFactory,
+      l2Address: payer.toString(),
+      handle: `invoice-scanner-${payer.toString().slice(2, 10)}`,
+    })
+    console.info(`[depositor] claiming a ClaimFPC subscription against ${claim.oxideAccount}`)
+    return { fpcAddress, fpcArtifact, policy, subscribe: { claim, ...setup } }
+  }
 
   // The TEE keys each spent note and each claimed deposit off this account's own key material.
   const completeAddress = account.getCompleteAddress()
@@ -361,7 +415,7 @@ export async function createSandboxDepositor(
 
   /**
    * The invoice leg: one transaction funds the escrow the terms name and claims it to the deposit
-   * address Bridge signed. Both admissions are signed here, by the operator key this service holds.
+   * address Bridge signed. The terms carry both signing keys, so the address is the admission.
    */
   const invoicePay: InvoicePayChain = {
     headTimestamp: () => headTimestamp(node),
@@ -375,12 +429,10 @@ export async function createSandboxDepositor(
       return { tip: WITHDRAW_PROCESSOR_TIP, cut: frozen ? 0n : cut }
     },
     async payInvoice({ terms, invoice, payout }) {
-      // Whole hours: each expiry caps the transaction's public include-by timestamp.
-      const expiry = BigInt(Math.ceil((invoice.now + ADMISSION_SECONDS) / 3600) * 3600)
       const started = Date.now()
-      const sent = await paylinkService.payInvoiceEscrow(
-        {
-          terms: {
+      const sponsor = await sponsorContext()
+      const request = {
+        terms: {
             payer: BigInt(terms.payer),
             token: BigInt(terms.token),
             payeeDomainHash: BigInt(terms.payeeDomainHash),
@@ -389,34 +441,43 @@ export async function createSandboxDepositor(
             currency: terms.currency,
             ...packIntent(terms.intentId),
             funded: terms.funded,
-          },
-          masterSecret: Fr.random(),
-          invoice: {
-            now: BigInt(invoice.now),
-            leafCount: invoice.leafCount,
-            dkim: invoice.dkim,
-            candidates: invoice.candidates,
-            capsules: invoice.capsules,
-            admission: await signDkimAdmission(operator, invoice.dkimKeyHash, expiry, admissionChain),
-          },
-          payout: {
-            publicInputs: payout.publicInputs,
-            proofFields: payout.proofFields,
-            vk: payout.vk,
-            admission: await signBridgeAdmission(
-              operator,
-              BigInt(payout.publicInputs[0]!),
-              expiry,
-              admissionChain,
-            ),
-          },
+            dkimKeyHash: terms.dkimKeyHash,
+            bridgeKeyHash: terms.bridgeKeyHash,
         },
-        { resolveSpendMetadata, resolveDepositSpendMetadata },
-      )
+        masterSecret: Fr.random(),
+        invoice: {
+          now: BigInt(invoice.now),
+          leafCount: invoice.leafCount,
+          dkim: invoice.dkim,
+          candidates: invoice.candidates,
+          capsules: invoice.capsules,
+        },
+        payout: {
+          publicInputs: payout.publicInputs,
+          proofFields: payout.proofFields,
+          vk: payout.vk,
+        },
+      }
+
+      // Sponsored or self-paid, the batch is the same two calls; the FPC adds the account's
+      // authorization and the token's `publish_da`, which is `MAX_SPONSORED_CALLS`.
+      const sent = sponsor
+        ? await paylinkService.payInvoiceEscrowSponsored(request, sponsor)
+        : await paylinkService.payInvoiceEscrow(request, {
+            resolveSpendMetadata,
+            resolveDepositSpendMetadata,
+          })
+
+      // What the sponsor actually paid, off the mined receipt rather than the declared limits.
+      const receipt = await node.getTxReceipt(TxHashType.fromString(sent.txHash)).catch(() => null)
       return {
         escrowAddress: sent.escrowAddress.toString(),
         txHash: sent.txHash,
         sendMs: Date.now() - started,
+        ...(sponsor ? { sponsored: SPONSORED_CALLS } : {}),
+        ...(receipt?.transactionFee !== undefined
+          ? { feePaid: receipt.transactionFee.toString() }
+          : {}),
       }
     },
   }
@@ -431,7 +492,11 @@ export async function createSandboxDepositor(
     describe: () =>
       `sandbox depositor ${payer.toString()} on ${version.nodeUrl}, ${token.symbol} ${
         token.address
-      }, ` + `enclave ${tuple.enclaveUrl}`,
+      }, ` +
+      `enclave ${tuple.enclaveUrl}, ` +
+      (sponsorship
+        ? `sponsored by ClaimFPC ${sponsorship.fpcAddress.toString()}`
+        : "paying its own fees"),
     balance: () => tokenService.getBalance(account),
     stop: () => wallet.pxe.stop(),
   }

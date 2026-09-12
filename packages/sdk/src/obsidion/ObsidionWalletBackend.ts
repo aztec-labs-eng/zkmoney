@@ -12,6 +12,7 @@ import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
+import type { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/obsidion_feepayment_method.js"
 import {
@@ -265,6 +266,22 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     this.addAccount(account.getAddress(), account, "schnorr")
 
     return account
+  }
+
+  /**
+   * The account a backend service pays ClaimFPC-SPONSORED transactions from.
+   *
+   * `createObsidionAccount` is refused below because a backend has no business minting user-facing
+   * accounts. Sponsorship leaves no such choice: the FPC dispatches a batch on behalf of an
+   * ObsidionAccount and authorizes that account's intents, so a service paying this way holds one of
+   * its own — with a signing key it keeps, where a person would hold a passkey. A Schnorr admin
+   * account cannot stand in: it has no `authorize_intents` and the FPC's policy does not know it.
+   */
+  async createSponsoredAccount(
+    secretKey: Fr,
+    authProvider: AlphaAuthProvider,
+  ): Promise<ObsidionAccount> {
+    return super.createObsidionAccount(secretKey, authProvider)
   }
 
   /**

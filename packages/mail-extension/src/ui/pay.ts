@@ -27,6 +27,8 @@ import {
   fileInvoice,
   fundingRefusal,
   intentStatus,
+  staleTransfer,
+  transferStatus,
   payInvoice,
   quotePayment,
   settleInvoice,
@@ -36,6 +38,7 @@ import {
   type SettleOutcome,
 } from "../pay/service"
 import { toMinorUnits } from "../pay/money"
+import { describeNetwork, readNetwork } from "../pay/network"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
 import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
@@ -493,6 +496,11 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
   el("pay-service-link").hidden = true
   const say = (line: string) => step("created", "active", line)
 
+  // Which chain this payment is made on. The escrow's terms are minted against it, so it is shown
+  // before anything is signed rather than discovered when a claim will not verify.
+  const network = await readNetwork()
+  detailRow("Network", describeNetwork(network))
+
   try {
     say("Reading the message")
     const raw = await request({ type: "RAW_MESSAGE", id })
@@ -734,7 +742,15 @@ function maybePayout(id: string, verdict: MessageVerdict): void {
       payoutLane("proved", `Payout proved in ${elapsed(result.totalMs)}`)
       timings()
       render(verdict)
-      void settlePayment(id, result).finally(() => render(verdict))
+      void settlePayment(id, result)
+        .then((outcome) => {
+          if (outcome !== "stale") return
+          // A fresh transfer is a fresh delivery to prove over, so the payout lane runs again.
+          run.payoutStarted = false
+          run.payout = null
+          maybePayout(id, verdict)
+        })
+        .finally(() => render(verdict))
     },
     (error: unknown) => {
       clearInterval(ticking)
@@ -755,15 +771,18 @@ function maybePayout(id: string, verdict: MessageVerdict): void {
  * The proofs are held to each other here first. `join` compares what the supplier's own domain
  * signed — the account, the total, the currency — against what Bridge signed for this intent, and a
  * disagreement stops the payment rather than funding one the escrow would refuse anyway.
+ *
+ * `stale` means the transfer aged out of the service's freshness window while this page was proving:
+ * the service made a replacement, and the caller proves the payout again over its delivery.
  */
-async function settlePayment(id: string, payout: PayoutOutcome): Promise<void> {
+async function settlePayment(id: string, payout: PayoutOutcome): Promise<"sent" | "stale" | "failed"> {
   const created = run.created
   const deposit = created?.deposit
-  if (!created || !deposit || !run.raw) return
+  if (!created || !deposit || !run.raw) return "failed"
   if (!payout.join.agrees) {
     const on = payout.join.agrees ? "" : ` on the ${payout.join.on}`
     step("funded", "failed", `Not sent: the invoice and the transfer disagree${on}`)
-    return
+    return "failed"
   }
 
   try {
@@ -783,9 +802,61 @@ async function settlePayment(id: string, payout: PayoutOutcome): Promise<void> {
     run.settled = settled
     detailRow("Escrow", settled.escrowAddress)
     detailRow("Escrow tx", settled.txHash)
+    if (settled.sponsored !== undefined) {
+      detailRow("Sponsored calls", String(settled.sponsored))
+    }
+    if (settled.feePaid !== undefined) detailRow("Fee paid", settled.feePaid)
     step("funded", "done", `Sent, tx ${settled.txHash}`)
+    // Sent is not paid. Bridge decides that, and the one answer a payer has to act on is a deposit
+    // that landed short.
+    void watchTransfer(created.intentId, deposit.transferId)
+    return "sent"
   } catch (error) {
+    // The rate the old transfer quoted has expired. The service already made the replacement, so
+    // the page proves the payout again rather than asking anyone to start over.
+    const stale = error instanceof ServiceRefused ? staleTransfer(error) : null
+    if (stale && deposit) {
+      deposit.transferId = stale.replacedBy
+      deposit.toAddress = stale.toAddress
+      deposit.amount = stale.amount
+      deposit.currency = stale.currency
+      deposit.chain = stale.chain
+      detailRow("Transfer", stale.replacedBy)
+      detailRow("Deposit address", stale.toAddress)
+      detailRow("Fund", `${stale.amount} ${stale.currency.toUpperCase()} on ${stale.chain}`)
+      step("funded", "active", "Transfer refreshed, proving it again")
+      return "stale"
+    }
     step("funded", "failed", `Not sent: ${why(error)}`)
+    return "failed"
+  }
+}
+
+/**
+ * Watch the transfer the claim funded, for the one state a person has to do something about.
+ *
+ * `underfunded` means Bridge took the deposit and still needs more before it pays the supplier:
+ * the rate moved further than the padding Bridge built into the source amount. Paying the rest is a
+ * second transfer under the same customer, which this page cannot mint, so it says what is owed and
+ * stops rather than looking like it is still working.
+ */
+async function watchTransfer(intentId: string, transferId: string): Promise<void> {
+  const deadline = Date.now() + 10 * 60_000
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 15_000))
+    let status
+    try {
+      status = await transferStatus(intentId, transferId)
+    } catch {
+      return
+    }
+    if (status.shortfall) {
+      const { amount, currency, chain } = status.shortfall
+      detailRow("Short by", `${amount} ${currency.toUpperCase()} on ${chain}`)
+      step("funded", "failed", `Bridge is short ${amount} ${currency.toUpperCase()}, so it has not paid yet`)
+      return
+    }
+    if (!status.awaitingFunds) return
   }
 }
 

@@ -26,6 +26,8 @@ const CATALOG_ENTRIES = [
   "claimFpc",
   "paylinkDirect",
   "paylinkEmail",
+  "paylinkInvoice",
+  "invoiceNullifiers",
   "obsidionAccountAlpha",
 ] as const satisfies readonly ContractName[]
 
@@ -36,7 +38,16 @@ const CATALOG_ENTRIES = [
 export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
 
 /** Entries pinned by class alone — no canonical instance is ever deployed for them. */
-const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"] as const
+const CLASS_ONLY = [
+  "paylinkDirect",
+  "paylinkEmail",
+  // An invoice escrow's address derives from the payment's own terms, and the nullifier contract is
+  // initializerless: neither is ever deployed, and the payer checks the class it derives against
+  // the class the deployment publishes.
+  "paylinkInvoice",
+  "invoiceNullifiers",
+  "obsidionAccountAlpha",
+] as const
 
 /**
  * Entries the deploy can publish an instance of. An address for anything else is refused rather

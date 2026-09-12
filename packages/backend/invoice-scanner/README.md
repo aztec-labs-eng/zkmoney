@@ -168,6 +168,7 @@ account-service loads its own; locally they come from `.env`. See `.env.example`
 | `INVOICE_SCANNER_SETTLEMENT_ESCROW_FACTORY` | no      | the L1 exact-output escrow factory; unset refuses a funding token that is not the source token |
 | `INVOICE_SCANNER_L1_RPC_URL`               | with it  | the L1 RPC the factory is read on                              |
 | `INVOICE_SCANNER_BRIDGE_*`                 | no       | bank payouts; unset means every invoice takes the wallet route |
+| `INVOICE_SCANNER_BRIDGE_TRANSFER_FRESHNESS_SECONDS` | no | how old a transfer may be when a claim is built against it (900) |
 | `SCAN_QUERY`, `SCAN_INTERVAL_MS`, `SCAN_*` | no       | the scan lane's own knobs (`src/scan/config.ts`)               |
 | `IS_TEST_MODE`, `FREEZE`, `PORT`           | no       | local pass-through gate, kill switch, port 8065                |
 

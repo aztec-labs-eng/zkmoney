@@ -188,7 +188,7 @@ Page leaves are folded in the browser by `page_node` (1,437,971 Ultra gates, two
 
 ## One invoice paid, end to end on the sandbox
 
-Measured 2026-09-11 through `test/browser/escrowPay.spec.ts`. The pay page proved the demo invoice (one leaf) in Chromium at 4 threads in 2 m 6 s and Bridge's signed delivery in 32 s, and the invoice service sent ONE transaction carrying both proofs: `PaylinkInvoice::fund` pulls what the terms bind, `claim` verifies the leaves, the payout proof, both operator admissions and every equality, spends the invoice at `InvoiceNullifiers`, and withdraws to the deposit address Bridge named. The account is a Schnorr initializerless one, the fee payer SponsorFPC, the token OxideToken with its TEE capsules.
+Measured 2026-09-11 through `test/browser/escrowPay.spec.ts`. The pay page proved the demo invoice (one leaf) in Chromium at 4 threads in 2 m 6 s and Bridge's signed delivery in 32 s, and the invoice service sent ONE transaction carrying both proofs: `PaylinkInvoice::fund` pulls what the terms bind, `claim` verifies the leaves, the payout proof and every equality — including the two signing keys the terms commit to — spends the invoice at `InvoiceNullifiers`, and withdraws to the deposit address Bridge named. The account is a Schnorr initializerless one, the fee payer SponsorFPC, the token OxideToken with its TEE capsules.
 
 ```
 [bb] Chonk: accumulating SchnorrInitializerlessAccount:entrypoint
@@ -214,6 +214,8 @@ Measured 2026-09-11 through `test/browser/escrowPay.spec.ts`. The pay page prove
 
 11,501 rows of 32,768 at TWO recursive verifications: one leaf inside `fold_invoice_leaves_1`, and the payout proof inside `claim`. The fixed cost is what the rest of the transaction spends, so the headroom is `(32,768 - 11,501) / 1,276`, about sixteen more verifications — a body of seventeen leaves, or fewer leaves beside the attachment lanes. The kernel set ends in `private_kernel_reset_tail`, so the transaction has no public phase.
 
-Per function with `bb gates -s chonk`, against 2^19 = 524,288: `claim` 348,573, `claim_pdf` 430,378, `fold_invoice_leaves_1` 22,401, `fund` 7,577, `refund` 8,354. The text claim is smaller than the deposit-time design it replaces (371,260) because the payout proof is one verification where the escrow used to carry none, and nothing else moved.
+Per function with `bb gates -s chonk`, against 2^19 = 524,288: `claim` 345,784, `claim_pdf` 427,615, `fold_invoice_leaves_1` 22,401, `fund` 7,636, `refund` 8,413. The text claim is smaller than the deposit-time design it replaces (371,260) because the payout proof is one verification where the escrow used to carry none, and nothing else moved.
+
+Measured again on 2026-09-11 after the two signing keys became terms: `claim` fell 2,789 gates and `claim_pdf` 2,763, which is the two Schnorr admission checks leaving the circuit, while `fund` and `refund` each rose about 59 for the two extra fields in the terms hash. The escrow verifies no operator signature at all now — the address commits to the DKIM key and to Bridge's webhook key, and the claim asserts each proof against the terms.
 
 What L1 saw: the escrow burned the funded amount, the portal took the flat processor tip, and the deposit address held exactly `112240000000000000000` base units — the source amount Bridge asked for, to the unit.
