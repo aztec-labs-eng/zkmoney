@@ -42,6 +42,14 @@ if ! git merge-base --is-ancestor "${TARGET_SHA}" refs/remotes/origin/next; then
   exit 1
 fi
 
+# A tag push runs the workflows in the TAGGED commit's tree. Tag a commit from before that file
+# landed and Release Prod goes green, the tag is immutable, and nothing deploys.
+git cat-file -e "${TARGET_SHA}:.github/workflows/deploy-prod-release.yml" 2>/dev/null || {
+  echo "::error::${TARGET_SHA} has no .github/workflows/deploy-prod-release.yml"
+  echo "Tagging it would create the tag and start no deployment. Choose a later commit."
+  exit 1
+}
+
 echo "Releasing ${V_TAG} at ${TARGET_SHA} (next tip: $(git rev-parse refs/remotes/origin/next))"
 
 if git ls-remote --exit-code --tags origin "refs/tags/${V_TAG}" >/dev/null; then

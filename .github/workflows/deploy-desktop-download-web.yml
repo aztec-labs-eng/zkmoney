@@ -87,9 +87,10 @@ permissions:
   actions: read
 
 # workflow_run always reports the default branch as github.ref, so keying on that alone would
-# make every PR preview cancel every other one.
+# make every PR preview cancel every other one. Release tags share ONE group because they all
+# deploy to the same slot: per-ref, v1.2.0 and v1.2.1 raced and the slower one won the alias.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_branch || github.ref }}
+  group: ${{ github.workflow }}-${{ startsWith(github.ref, 'refs/tags/v') && 'production' || github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: true
 
 jobs:
