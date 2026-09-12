@@ -170,6 +170,8 @@ export async function authorizeSponsoredBatch(
   user: AztecAddress,
   authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
   ownIntents: Fr[],
+  /** Initialize the account in this batch; defaults to the subscribe leg's answer. */
+  setupPubkey = sponsor.subscribe?.setupPubkey,
 ): Promise<{
   accountCall: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes: Fr[]
@@ -185,7 +187,7 @@ export async function authorizeSponsoredBatch(
     contractService,
     user,
     ownIntents,
-    sponsor.subscribe?.setupPubkey,
+    setupPubkey,
   )
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
 }

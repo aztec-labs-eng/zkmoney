@@ -24,6 +24,8 @@ import {
   QueueStatus,
   claimFpcSubscriptionUses,
   hasClaimFpcSubscription,
+  paylinkVoucherUses,
+  type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
   type TeeSigner,
@@ -59,7 +61,12 @@ import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "..
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
-import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/accountSetup"
+import {
+  accountSetupPubkey,
+  claimSponsorContext,
+  claimSponsorRail,
+  noteSubscribed,
+} from "../onboarding/accountSetup"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
@@ -367,6 +374,27 @@ async function voucherSponsor(deps: SponsoredPaylinkDeps) {
 }
 
 /**
+ * The link's own voucher, when its escrow still holds one: the sponsor context a claim pays itself
+ * with, so a claimer fresh from signup needs no subscription. Undefined for an unvouchered or
+ * spent link, and on any failed read — the registered rail is the fallback either way.
+ */
+async function linkVoucher(
+  deps: SponsoredPaylinkDeps,
+  params: ReturnType<typeof decodePaylinkInline>,
+): Promise<ClaimSponsorContext | undefined> {
+  const sponsor = await voucherSponsor(deps)
+  if (!sponsor) return undefined
+  const uses = await withTimeout(
+    paylinkVoucherUses(
+      { wallet: deps.wallet, contractService: deps.contractService, sponsor },
+      params,
+    ),
+    VOUCHER_CHECK_TIMEOUT_MS,
+  ).catch(() => 0)
+  return uses > 0 ? sponsor : undefined
+}
+
+/**
  * Whether a link created now can carry a voucher: the deployment offers the voucher rail and
  * the creator's allowance covers both the create and the gift it pops. A creator not yet subscribed
  * on the open rail subscribes in the create batch and holds the whole allowance. Never throws — a
@@ -569,8 +597,11 @@ async function claimSponsoredLinkFlow(
 ): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   const params = decodePaylinkInline(fragment)
+  // The voucher the creator gifted the link pays first: it is the claimer's whether or not they
+  // hold an allowance of their own, and an account fresh from signup holds none.
+  const voucherRail = await linkVoucher(deps, params)
+  const sponsor = voucherRail ?? (await claimSponsorContext(deps, RAIL_REGISTERED))
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
@@ -595,6 +626,7 @@ async function claimSponsoredLinkFlow(
     txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
+      ...(voucherRail ? { voucher: { setupPubkey: await accountSetupPubkey(deps.account) } } : {}),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })

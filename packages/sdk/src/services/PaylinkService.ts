@@ -163,6 +163,12 @@ function depositTxHashOf(params: PaylinkParams): TxHash | undefined {
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
 export type PaylinkSponsorContext = ClaimSponsorContext
 
+/** Pay a claim with the link's own voucher (see `claimSponsoredPaylink`). */
+export type VoucherClaimOptions = {
+  /** Initialize the claiming account in the same batch (`entrypoint_setup_intents_only`). */
+  setupPubkey?: { x: number[]; y: number[] }
+}
+
 /**
  * Where a `claim_to_l1` burns to and what it pays. `l1Recipient` is opaque to the escrow, so a
  * swap-on-withdraw passes the counterfactual `SwapEscrow` from `planSwapOnWithdraw` here; see
@@ -1327,6 +1333,11 @@ export class PaylinkService extends ServiceBase {
    * authorized BY the recipient (msg_sender is the FPC), so the escrow consumes
    * the recipient's authwit over the fresh-nonce'd claim intent. Returns the
    * claim tx hash.
+   *
+   * With `options.voucher` the link pays for itself: `sponsor` is the voucher rail, the escrow is
+   * the batch's user and its gifted note pays, so the recipient needs no subscription — an account
+   * fresh from signup claims for free, initializing itself in the same batch when `setupPubkey`
+   * is given.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
@@ -1339,6 +1350,7 @@ export class PaylinkService extends ServiceBase {
         proof: (FieldLike | string)[]
         public_inputs: string[]
       }
+      voucher?: VoucherClaimOptions
     },
   ): Promise<string> {
     const isEmail = claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
@@ -1464,7 +1476,7 @@ export class PaylinkService extends ServiceBase {
     prepared: Awaited<ReturnType<PaylinkService["prepareSponsoredEscrow"]>>,
     interaction: ContractFunctionInteraction,
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
+    options?: { operationId?: string; voucher?: VoucherClaimOptions },
     extra?: Pick<SponsoredTeeOperationArgs, "teeUnsignedInteractions" | "expectedWithdrawalAmount">,
   ): Promise<{ txHash: string; blockNumber: number }> {
     const { account, user, instance, fpcArtifact, claimParams } = prepared
@@ -1481,7 +1493,10 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [intentHash],
+      options?.voucher?.setupPubkey,
     )
+    // The voucher is the escrow's note, so the escrow pays; the account still authorizes.
+    const payer = options?.voucher ? instance.address : user
     const op = await buildSponsoredTeeOperation(
       {
         wallet: this.wallet,
@@ -1494,7 +1509,8 @@ export class PaylinkService extends ServiceBase {
         fpcArtifact,
         railId: sponsor.railId,
         policy: sponsor.policy,
-        user,
+        user: payer,
+        intentsAccount: user,
         tokenContract: token,
         signer: this.getTeeSigner(),
         operations: [

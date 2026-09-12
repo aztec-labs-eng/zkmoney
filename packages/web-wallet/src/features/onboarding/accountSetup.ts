@@ -273,6 +273,14 @@ export async function subscribeContext(
   }
 }
 
+/** The setup call's pubkey halves while the account is uninitialized, else undefined. */
+export async function accountSetupPubkey(
+  account: ObsidionAccount,
+): Promise<{ x: number[]; y: number[] } | undefined> {
+  if (!(await accountNeedsInit(account))) return undefined
+  return setupPubkeyHalves((await collectOnboardingKeys(account)).pubkeyHex)
+}
+
 /**
  * The witness this rail's gate consumes, or undefined when this device holds none. A registration
  * gate whose message has not reached the rollup throws: the batch cannot be built yet, and riding

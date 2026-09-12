@@ -24,7 +24,8 @@ export const RAIL_VOUCHER = "voucher"
  * Whether a batch on this rail may carry the account's own setup call. Both gated rails hold a
  * `BY_ANY` policy leaf, so either may carry it and `accountNeedsInit` decides where it lands: the
  * registration broadcast is the account's first sponsored batch, so that is where it initializes.
- * The voucher rail never carries one: it is entered by gift, by a holder with no account at all.
+ * The voucher rail is entered by gift and never subscribed, so it is outside this decision: a
+ * voucher-paid claim into a fresh account supplies its own setup leg (`accountSetupPubkey`).
  *
  * The registered rail keeps the capability because the background address-pool refill rides it and
  * cannot supply a setup call of its own — the call needs the account's passkey, and a background

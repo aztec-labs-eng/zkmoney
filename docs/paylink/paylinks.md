@@ -167,6 +167,13 @@ builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to
 else: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
 still carries one. Email exits use the same sponsorship with a destination-bound zkJWT proof.
 
+The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set rides the voucher rail
+with the escrow as the FPC's `user`; the recipient account only authorizes the claim intent and, when
+`setupPubkey` is given, initializes itself in the same batch. That is how a recipient who signs up
+from the link claims for free: no registration, no allowance of their own. The web wallet's claim
+takes the voucher first whenever the escrow still holds a use and falls back to the claimer's
+registered rail otherwise, so a vouchered link never orphans its gift on an L2 claim.
+
 In the web wallet direct and email links are vouchered when the creator's allowance covers the gift
 (`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
 account "Claim to an external wallet" beside signup whenever the escrow still holds a use
@@ -197,8 +204,9 @@ Per-flavour claim orchestration lives in
   tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
   `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
   landed have random secrets and are refundable only from the local paylink row or link.
-- **An L2 claim or a refund orphans the voucher.** The gift costs the creator one use whether or not
-  the recipient exits to Ethereum; a link claimed on L2 or refunded leaves its voucher unspent.
+- **A refund orphans the voucher.** The gift costs the creator one use whether or not the link is
+  ever claimed; a refunded link leaves its voucher unspent. An unvouchered link still needs a
+  claimer with a registered allowance.
 
 ## 8. Key files
 

@@ -441,7 +441,10 @@ escrow tags its own note, so whoever holds the recipient's keys finds it without
 The gifting PXE therefore holds the recipient's keys at gift time and names the recipient among the
 send's scopes, which is the case for a paylink escrow its creator just built. That is the first
 consumer: the creator's batch gifts a use to the escrow, and a link holder with no account, passkey
-or registration later spends it on `claim_to_l1` with the escrow as `user`. See
+or registration later spends it on `claim_to_l1` with the escrow as `user`. The same note pays an L2
+`claim` into a fresh account: the escrow stays the `user`, and the batch carries the recipient's own
+`entrypoint_setup_intents_only` beside the claim, since `user` only names whose note pays and the
+account call is bound to nothing else. See
 [`gift_voucher`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr),
 [the rail spec](../../packages/backend/src/claimFpcConfig.ts#L115), and the voucher cases in
 [`claimFpc.test.ts`](../../packages/sdk/test/fpc/claimFpc.test.ts).
