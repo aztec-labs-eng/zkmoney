@@ -570,11 +570,16 @@ async function syncOneNote(
     const indexKey = sweep.index.toString()
     if (claimedIndexes.has(indexKey)) continue
 
-    const markClaimed = async (endTime?: number) => {
+    // A replayed deposit settles at its sweep block whether this device claims it or an earlier one
+    // did; a deposit already on record settles when its claim lands.
+    const settledAt = discovered
+      ? await blockTimeMs(deps.publicClient, sweep.blockNumber)
+      : undefined
+    const markClaimed = async () => {
       claimedIndexes.add(indexKey)
       await deps.store.upsert(sipaAddress, {
         phase: "claimed",
-        ...(endTime === undefined ? {} : { endTime }),
+        ...(settledAt === undefined ? {} : { endTime: settledAt }),
         inboxIndex: indexKey,
         claimedInboxIndexes: Array.from(claimedIndexes),
         netAmount: sweep.amount.toString(),
@@ -634,8 +639,7 @@ async function syncOneNote(
       )
     } catch (err) {
       if (isAlreadyClaimedError(err)) {
-        // Claimed by an earlier device: the sweep's block is the closest chain time to that claim.
-        await markClaimed(await blockTimeMs(deps.publicClient, sweep.blockNumber))
+        await markClaimed()
         result.reconciled += 1
         continue
       }
