@@ -1117,18 +1117,22 @@ export class ObsidionWallet extends BaseWallet {
     // below is bypassed.
     const timingBench = readTimingBenchFlag()
 
+    // Sends are single-flight from entry sync to submit. A second send simulating while the first
+    // is still in flight re-selects the notes the first is spending and dies on-chain with
+    // "Existing nullifier"; the proving-scope guard alone only catches it while the first is
+    // still proving.
+    if (this.anchorPinDepth > 0) {
+      const err = new Error("Another transaction is still in progress")
+      err.name = "LocalProvingInFlight"
+      throw err
+    }
+
     // Anchor pin (see the manual-sync section): acquired BEFORE the entry
     // sync so there is no unpinned await window anywhere in the send — a
     // read entering during the entry sync is already gated. Released exactly
     // once per acquisition via `releaseAnchorPin` (idempotent closure) on
     // every exit path: entry-sync failure, NO_FROM delegate, the main
     // try's finally (success, park, throw, abort).
-    //
-    // If another send already holds the pin (SDK-level re-entry — this call
-    // will die with LocalProvingInFlight at the proving scope below), skip
-    // this call's own entry sync and ride the first send's anchor instead of
-    // adopting a newer one out from under it.
-    const anchorAlreadyPinned = this.anchorPinDepth > 0
     this.anchorPinDepth++
     let pinReleased = false
     const releaseAnchorPin = (): void => {
@@ -1152,9 +1156,7 @@ export class ObsidionWallet extends BaseWallet {
     let entrySyncMs = 0
     try {
       const t_entrySync = timingBench ? benchNow() : 0
-      if (!anchorAlreadyPinned) {
-        await this.pxe.sync()
-      }
+      await this.pxe.sync()
       entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
     } catch (err) {
       releaseAnchorPin()
