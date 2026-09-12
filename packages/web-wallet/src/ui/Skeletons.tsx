@@ -56,8 +56,10 @@ export function ActivityListSkeleton({ rows = 3 }: { rows?: number }) {
 /** Placeholder for the home hero balance (zkm-type-hero is 50px/1.15). */
 export function BalanceSkeleton() {
   return (
-    <Shimmer>
-      <SkeletonBlock width={190} height={46} radius={12} style={{ margin: "6px 0" }} />
+    <Shimmer
+      style={{ width: "fit-content", borderRadius: 12, overflow: "hidden", margin: "6px 0" }}
+    >
+      <SkeletonBlock width={190} height={46} radius={12} />
     </Shimmer>
   )
 }
