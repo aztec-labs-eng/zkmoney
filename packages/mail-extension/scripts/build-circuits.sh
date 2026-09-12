@@ -23,6 +23,7 @@ for entry in \
   invoiceTree:leaf:invoice_leaf:invoice_leaf \
   invoiceTree:leaf_final:invoice_leaf_final:invoice_leaf_final \
   invoiceTree:leaf_b64:invoice_leaf_b64:invoice_leaf_b64 \
+  invoiceTree:leaf_b64_bound:invoice_leaf_b64_bound:invoice_leaf_b64_bound \
   inflate:bin:inflate_bin:inflate \
   pdfText:page_figures:pdf_text_page_figures:page_figures \
   invoiceTree:page_node:page_node:page_node \

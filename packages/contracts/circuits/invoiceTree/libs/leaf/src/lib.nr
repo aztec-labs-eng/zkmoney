@@ -61,6 +61,7 @@
 //! every owned offset is tested for a currency figure and for a payout label, and `label` and
 //! `emph` are extracted from the leaf's own window.
 
+pub mod absorb;
 pub mod base64;
 pub mod features;
 pub mod sender;

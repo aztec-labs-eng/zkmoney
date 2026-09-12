@@ -124,7 +124,7 @@ fn a_finished_walk_publishes_its_table_its_pages_and_its_file() {
     s.fonts_commit = 11;
     s.pages_acc = 12;
     s.file_sponge = 13;
-    assert_eq(close(s), (11, 12, 13));
+    assert_eq(close(s), (11, 12, 13, 3));
 }
 
 #[test(should_fail_with = "a page draws through an object no step read")]
