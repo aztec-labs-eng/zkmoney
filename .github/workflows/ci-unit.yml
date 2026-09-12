@@ -112,6 +112,9 @@ jobs:
           - name: seed-envelope
             run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
 
+          - name: publish-manifest-finalize
+            run: node --test .github/scripts/publish-manifest.finalize.test.mjs
+
           # ── Web wallet edge function ─────────────────────────────────────
           # The page gate, bridge exemption, and public metrics POST routes run at the edge;
           # the rendered function is exercised here with the cloudfront module stubbed.
