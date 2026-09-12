@@ -96,7 +96,7 @@ export function RegistrationDepositDetailModal({
   /** The bridge's sweep skim, once the deposit covers the total. */
   skimLabel?: string
   /** Set while the address still needs funds: renders the pay QR + address inline. */
-  pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
+  pay?: { token: Address; chainId: number; total: bigint }
   onClose: () => void
 }) {
   const status = registrationDepositStatus(record)

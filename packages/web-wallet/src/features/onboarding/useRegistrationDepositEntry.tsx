@@ -149,7 +149,6 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
           token: record.depositToken as Address,
           chainId: record.l1ChainId,
           total: amounts.minimum + (terms?.feeWaived ? 0n : amounts.fee),
-          tokenSymbol: WALLET_TOKEN_SYMBOL,
         }
       : undefined
   return {

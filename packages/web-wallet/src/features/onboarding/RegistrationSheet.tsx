@@ -4,7 +4,12 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { OnboardingCard } from "./OnboardingCard"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
-import { DepositTermsRows, depositTotal, formatTokenAmount } from "./steps/DepositTermsRows"
+import {
+  DepositTermsRows,
+  depositTotal,
+  formatDepositAmount,
+  tokenListLabel,
+} from "./steps/DepositTermsRows"
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -21,7 +26,8 @@ export interface RegistrationSheetProps {
     minimum: bigint
     fee: bigint
     free: boolean
-    tokenSymbol: string
+    /** Symbols the deposit may be sent in. */
+    tokens: string[]
     tokenDecimals: number
     /** The reserved address, once the claim has published one. */
     address?: Address
@@ -99,8 +105,9 @@ function RegistrationSheetPayment({
   checkNote,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { tokenSymbol, tokenDecimals } = terms
-  const fmt = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
+  const { tokens, tokenDecimals } = terms
+  const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals, tokens)
+  const tokenList = tokenListLabel(tokens)
   const total = depositTotal(terms)
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining = seen !== undefined && total > seen ? total - seen : undefined
@@ -119,7 +126,7 @@ function RegistrationSheetPayment({
     <p className="ww-reg-sheet__warn">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
       <span>
-        Send only {tokenSymbol} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
+        Send only {tokenList} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
       </span>
     </p>
   )
@@ -131,19 +138,19 @@ function RegistrationSheetPayment({
         <span>
           {remaining ? (
             <>
-              {fmt(seen!).replace(` ${tokenSymbol}`, "")} of {fmt(total)} received. Send at least{" "}
-              <strong>{fmt(remaining)}</strong> more to the address below.
+              {fmt(seen!)} of {fmt(total)} received. Send at least <strong>{fmt(remaining)}</strong>{" "}
+              more to the address below.
             </>
           ) : terms.free ? (
             <>
               The tag is free.{" "}
-              {total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenSymbol}`} and
-              it all lands in your wallet.
+              {total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenList}`} and it
+              all lands in your wallet.
             </>
           ) : total > 0n ? (
             <>Send {fmt(total)} or more. Anything above the tag price lands in your wallet.</>
           ) : (
-            <>Send any amount of {tokenSymbol}. It all lands in your wallet.</>
+            <>Send any amount of {tokenList}. It all lands in your wallet.</>
           )}
         </span>
       </p>

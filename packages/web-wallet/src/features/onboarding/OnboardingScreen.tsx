@@ -14,7 +14,7 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
@@ -66,7 +66,7 @@ import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
 import { passkeysSupported } from "@obsidion/passkey-web"
-import { formatTokenAmount } from "./steps/DepositTermsRows"
+import { formatDepositAmount, registrationDepositTokens } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
@@ -1272,10 +1272,11 @@ export function OnboardingScreen({
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   const termsTotal = amounts.minimum + (termsFree ? 0n : amounts.fee)
-  const termsTotalLabel = formatTokenAmount(
+  const depositTokens = registrationDepositTokens(config.network)
+  const termsTotalLabel = formatDepositAmount(
     termsTotal,
     tokenDecimalsForNetwork(config.network),
-    WALLET_TOKEN_SYMBOL,
+    depositTokens,
   )
 
   const modals = step !== "invite" && (
@@ -1299,7 +1300,7 @@ export function OnboardingScreen({
                   minimum: amounts.minimum,
                   fee: amounts.fee,
                   free: termsFree,
-                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  tokens: depositTokens,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                 }
           }
@@ -1412,7 +1413,7 @@ export function OnboardingScreen({
                   minimum: amounts.minimum,
                   fee: amounts.fee,
                   free: feeWaived,
-                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  tokens: depositTokens,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                   received: depositSeenAny ? depositSeen : undefined,
                   funded: record.phase === "funded",

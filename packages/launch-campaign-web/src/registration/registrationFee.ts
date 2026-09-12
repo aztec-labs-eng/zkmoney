@@ -35,11 +35,32 @@ export const REGISTRATION_FEE = bigintEnv(
   CORE_REGISTRATION_FEE,
 )
 
-/** Fee token the deposit is quoted in — DAI on mainnet (registration-fee.md §Registry). */
-export const REGISTRATION_TOKEN_SYMBOL = import.meta.env.VITE_REGISTRATION_TOKEN_SYMBOL || "DAI"
+/**
+ * Tokens the deposit may be sent in, comma-separated. The registration SIPA settles USDC and USDT to
+ * DAI on mainnet, so the default quotes all three; a single-token deployment names just that one.
+ */
+export const REGISTRATION_TOKENS = (
+  import.meta.env.VITE_REGISTRATION_TOKEN_SYMBOL || "DAI,USDC,USDT"
+)
+  .split(",")
+  .map((s: string) => s.trim())
+  .filter(Boolean)
 export const REGISTRATION_TOKEN_DECIMALS = Number(
   import.meta.env.VITE_REGISTRATION_TOKEN_DECIMALS || 18,
 )
+
+/** "$15" when several dollar stables are accepted, "15 TEST" when one token is. */
+function amountLabel(total: bigint): string {
+  const value = formatUnits(total, REGISTRATION_TOKEN_DECIMALS)
+  return REGISTRATION_TOKENS.length > 1 ? `$${value}` : `${value} ${REGISTRATION_TOKENS[0]}`
+}
+
+/** "Deposit $15 in DAI, USDC or USDT" / "Deposit 15 TEST". */
+function depositLabel(total: bigint): string {
+  if (REGISTRATION_TOKENS.length < 2) return `Deposit ${amountLabel(total)}`
+  const list = `${REGISTRATION_TOKENS.slice(0, -1).join(", ")} or ${REGISTRATION_TOKENS.at(-1)}`
+  return `Deposit ${amountLabel(total)} in ${list}`
+}
 
 /** What a deposit must cover to register instantly: floor + fee, in the token's base units. */
 export const REGISTRATION_DEPOSIT_TOTAL = REGISTRATION_MIN + REGISTRATION_FEE
@@ -48,20 +69,20 @@ export const REGISTRATION_DEPOSIT_TOTAL = REGISTRATION_MIN + REGISTRATION_FEE
 export function signedTermsLabel(terms: { fee: string; minDeposit: string }): string | null {
   const total = BigInt(terms.minDeposit) + BigInt(terms.fee)
   if (total <= 0n) return null
-  return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+  return depositLabel(total)
 }
 
-/** "Deposit 25 DAI" once amounts are configured; null while the total is still 0 (nothing to quote).
+/** "Deposit $15 in DAI, USDC or USDT" once amounts are configured; null while the total is still 0.
  * An earned tag waives the fee, so only the activation minimum is quoted. */
 export function depositAmountLabel(tagEarned = false): string | null {
   const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
   if (total <= 0n) return null
-  return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+  return depositLabel(total)
 }
 
-/** Just the amount ("25 DAI"), for copy that supplies its own verb; null while nothing is quoted. */
+/** Just the amount ("$15"), for copy that supplies its own verb; null while nothing is quoted. */
 export function depositAmountOnly(tagEarned = false): string | null {
   const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
   if (total <= 0n) return null
-  return `${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+  return amountLabel(total)
 }

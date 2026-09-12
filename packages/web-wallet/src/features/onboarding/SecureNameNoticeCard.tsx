@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { formatDateLabel, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
@@ -17,7 +17,11 @@ import {
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
-import { formatTokenAmount } from "./steps/DepositTermsRows"
+import {
+  formatDepositAmount,
+  registrationDepositTokens,
+  tokenListLabel,
+} from "./steps/DepositTermsRows"
 
 const CLOCK_MS = 60_000
 
@@ -103,8 +107,9 @@ export function SecureNameNoticeCard() {
   const minimum = signed?.minimum ?? amounts.minimum
   const total = minimum + (feeWaived ? 0n : fee)
   const decimals = tokenDecimalsForNetwork(config.network)
-  const label = (v: bigint) => formatTokenAmount(v, decimals, WALLET_TOKEN_SYMBOL)
-  const amount = total > 0n ? `at least ${label(total)}` : `some ${WALLET_TOKEN_SYMBOL}`
+  const tokens = registrationDepositTokens(config.network)
+  const label = (v: bigint) => formatDepositAmount(v, decimals, tokens)
+  const amount = total > 0n ? `at least ${label(total)}` : `some ${tokenListLabel(tokens)}`
   const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
   const reservedUntil = terms?.deadline ? formatDateLabel(terms.deadline * 1000) : ""
 
