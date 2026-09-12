@@ -28,7 +28,6 @@
     "src/deploy.ts",
     "src/accountFactory.ts",
     "src/manifestSlice.ts",
-    "src/adminAccount.ts",
     "src/paylinkCodegen.ts",
     "scripts/deploy.ts",
     "scripts/recompile-paylinks.ts"

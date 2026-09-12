@@ -353,6 +353,10 @@ jobs:
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/config-client build
 
+      - name: Build @obsidion/service-runtime
+        if: matrix.group.name == 'helpers + bench'
+        run: pnpm --filter @obsidion/service-runtime build
+
       - name: Run backend unit tests
         if: matrix.group.name == 'helpers + bench'
         env:
