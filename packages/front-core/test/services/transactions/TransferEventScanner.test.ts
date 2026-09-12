@@ -5,6 +5,7 @@ import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
 import {
   TransferEventScanner,
+  isFreshDevice,
   TRANSFER_SCAN_REORG_MARGIN,
   type ScannedTransferEvent,
   type TransferEventSource,
@@ -117,7 +118,26 @@ describe("TransferEventScanner", () => {
     await h.scanner.tickNow()
     expect(seen).toEqual([true, false]) // cursor present: a normal reopen never flags
     h.scanner.stop()
+
+    // Nested holders (withdrawal rescan, deposit sync) collapse into one true/false pair.
+    const endA = globalEventEmitter.beginSyncCatchUp()
+    const endB = globalEventEmitter.beginSyncCatchUp()
+    endA()
+    endA()
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(true)
+    endB()
+    expect(seen).toEqual([true, false, true, false])
     globalEventEmitter.offSyncCatchUpChanged(listener)
+  })
+
+  it("isFreshDevice memoises the pre-scan answer per account", async () => {
+    const h = harness({ events: [event()] })
+    const storage = memStorage()
+    const other = { ...h.ctx, accountAddress: ALICE }
+    expect(await isFreshDevice(storage, h.ctx)).toBe(true)
+    await storage.setItem(`@obsidion/transfer-scan/cursor/v1/net/${ME}`, "5")
+    expect(await isFreshDevice(storage, h.ctx)).toBe(true) // memoised
+    expect(await isFreshDevice(storage, other)).toBe(true)
   })
 
   it("writes a verified receive attributed to the sender's tag and auto-adds the contact", async () => {

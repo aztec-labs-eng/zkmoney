@@ -6,7 +6,7 @@ export interface GlobalEvents {
   accountUpdated: (detail?: { accountId: string }) => void
   incomingTransfer: (tx: TokenTransaction) => void
   transactionsUpdated: () => void
-  /** Fired when the transfer scanner starts or finishes its first pass on a device with no cursor. */
+  /** Fired when a fresh device's first chain-sync pass begins (true) and when the last one ends (false). */
   syncCatchUpChanged: (catchingUp: boolean) => void
   /**
    * Fired once it is detected that a paylink has been claimed.
@@ -18,7 +18,7 @@ export interface GlobalEvents {
 
 class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
   private static instance: GlobalEventEmitter
-  private syncCatchingUp = false
+  private syncCatchUps = 0
 
   constructor() {
     super()
@@ -55,14 +55,20 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
     this.off("transactionsUpdated", listener)
   }
 
-  public emitSyncCatchUpChanged(catchingUp: boolean): void {
-    this.syncCatchingUp = catchingUp
-    this.emit("syncCatchUpChanged", catchingUp)
+  /** Holds the catch-up flag for one sync pass; the returned `end` is idempotent. */
+  public beginSyncCatchUp(): () => void {
+    if (++this.syncCatchUps === 1) this.emit("syncCatchUpChanged", true)
+    let ended = false
+    return () => {
+      if (ended) return
+      ended = true
+      if (--this.syncCatchUps === 0) this.emit("syncCatchUpChanged", false)
+    }
   }
 
   /** Current value for subscribers that mount mid-pass. */
   public isSyncCatchingUp(): boolean {
-    return this.syncCatchingUp
+    return this.syncCatchUps > 0
   }
 
   public onSyncCatchUpChanged(listener: (catchingUp: boolean) => void): void {
