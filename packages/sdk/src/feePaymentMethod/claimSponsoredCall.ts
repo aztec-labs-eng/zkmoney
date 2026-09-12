@@ -520,6 +520,9 @@ interface CommonOpts {
   /** That rail's policy, already checked against its declared root. */
   policy: ClaimFpcPolicy
   user: AztecAddress
+  /** The account whose call authorizes `intentHashes`, when it is not `user` (a paylink's escrow
+   *  paying for a claim into the recipient's account). Owns the intent capsule. */
+  intentsAccount?: AztecAddress
   innerCalls: FunctionCall[]
   classWitnesses?: (ClassWitnessInput | undefined)[]
   /**
@@ -650,7 +653,9 @@ async function buildPayload(
     [entrypointCall],
     opts.combinedAuthWitness ? [opts.combinedAuthWitness] : [],
     [
-      ...(intentHashes.length > 0 ? [buildIntentCapsule(opts.user, intentHashes)] : []),
+      ...(intentHashes.length > 0
+        ? [buildIntentCapsule(opts.intentsAccount ?? opts.user, intentHashes)]
+        : []),
       ...(opts.extraCapsules ?? []),
     ],
     [...extraHashedArgs, ...extraArgsPreimages],
