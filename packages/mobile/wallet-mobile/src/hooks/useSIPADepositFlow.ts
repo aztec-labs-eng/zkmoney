@@ -56,8 +56,6 @@ import {
   SIPADepositStore,
   setupSipaDiscovery,
   syncSipaDeposits,
-  globalEventEmitter,
-  isFreshDevice,
   type SIPADepositRecord,
   type SipaRecoverCandidate,
 } from "@obsidion/front-core"
@@ -107,7 +105,7 @@ export function useSIPADepositFlow({
 
   const walletConnect = useWalletConnect()
   const { getSecretKey, obsidionAccount } = useAccountContext()
-  const { obsidionWallet, rollupAddress } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { tokenService } = useAssetContext()
   const { setTabBarHidden, setDepositFlowStartHandler, setDepositFlowStartWithWalletHandler } =
     useBottomSheet()
@@ -249,21 +247,12 @@ export function useSIPADepositFlow({
   useEffect(() => {
     if (!enabled || !tuple || !obsidionWallet || !obsidionAccount || !tokenService) return
     let cancelled = false
-    // On a fresh device the first pass holds the activity skeleton while it writes deposit history.
-    let firstPassPending = rollupAddress
-      ? isFreshDevice(asyncStorageAdapter, {
-          accountAddress: obsidionAccount.getAddress().toString(),
-          networkId: rollupAddress,
-        })
-      : Promise.resolve(false)
 
     // The whole tick runs under the canonical lease: claim proving here binds the ambient
     // native fork, and a v4 exit flipping it mid-tick yields a wrong-fork proof silently.
     const runSync = () => withCanonicalToolchainLease(runSyncLeased)
 
     const runSyncLeased = async () => {
-      const end = (await firstPassPending) ? globalEventEmitter.beginSyncCatchUp() : undefined
-      firstPassPending = Promise.resolve(false)
       try {
         if (!discoveryDoneRef.current) {
           const setup = await setupSipaDiscovery({
@@ -323,8 +312,6 @@ export function useSIPADepositFlow({
         }
       } catch (err) {
         logger.warn("[SIPADepositFlow] sync failed (will retry):", err)
-      } finally {
-        end?.()
       }
     }
 

@@ -6,13 +6,9 @@ import {
   useAssetContext,
   useAztecContext,
   useCachedRecords,
-  getActiveNetworkId,
-  globalEventEmitter,
-  isFreshDevice,
 } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { loadWalletIdentity } from "../identity/walletIdentity"
 import { fireEvent } from "../../lib/analytics"
 import { getSipaDepositGateway } from "./sipaGateway"
 
@@ -98,23 +94,13 @@ export function useSipaDeposits(): void {
     if (!obsidionWallet || !tokenService) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
-    // On a fresh device the first pass that actually runs (unlocked) holds the activity skeleton
-    // while it writes the account's deposit history.
-    const identity = loadWalletIdentity()
-    const networkId = getActiveNetworkId()
-    let firstPassPending =
-      identity && networkId
-        ? isFreshDevice(webStorage, { accountAddress: identity.address, networkId })
-        : Promise.resolve(false)
 
     const runOnce = async () => {
       // Fast unless a pass reports nothing in flight. A locked or failed pass reports
       // nothing at all, so it stays fast.
       let nextDelay = SYNC_INTERVAL_MS
-      const end = (await firstPassPending) ? globalEventEmitter.beginSyncCatchUp() : undefined
       try {
         const result = await gateway.sync(obsidionWallet, tokenService)
-        if (result) firstPassPending = Promise.resolve(false)
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".
         if (result) console.debug("[sipaDeposits] sync:", result)
@@ -125,7 +111,6 @@ export function useSipaDeposits(): void {
         console.warn("[sipaDeposits] sync failed (will retry):", e)
         nextDelay = SYNC_INTERVAL_MS
       } finally {
-        end?.()
         if (!cancelled) {
           timer = setTimeout(runOnce, nextDelay)
         }

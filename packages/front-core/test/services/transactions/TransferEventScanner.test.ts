@@ -5,7 +5,6 @@ import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
 import {
   TransferEventScanner,
-  isFreshDevice,
   TRANSFER_SCAN_REORG_MARGIN,
   type ScannedTransferEvent,
   type TransferEventSource,
@@ -107,7 +106,7 @@ function harness(opts: {
 }
 
 describe("TransferEventScanner", () => {
-  it("flags catch-up for the cursorless first pass only, and clears it when that pass ends", async () => {
+  it("flags catch-up for the cursorless first pass, and clears it when that pass ends", async () => {
     const seen: boolean[] = []
     const listener = (v: boolean) => void seen.push(v)
     globalEventEmitter.onSyncCatchUpChanged(listener)
@@ -130,14 +129,21 @@ describe("TransferEventScanner", () => {
     globalEventEmitter.offSyncCatchUpChanged(listener)
   })
 
-  it("isFreshDevice memoises the pre-scan answer per account", async () => {
-    const h = harness({ events: [event()] })
-    const storage = memStorage()
-    const other = { ...h.ctx, accountAddress: ALICE }
-    expect(await isFreshDevice(storage, h.ctx)).toBe(true)
-    await storage.setItem(`@obsidion/transfer-scan/cursor/v1/net/${ME}`, "5")
-    expect(await isFreshDevice(storage, h.ctx)).toBe(true) // memoised
-    expect(await isFreshDevice(storage, other)).toBe(true)
+  it("holds catch-up when the cursor lags head by more than the margin, not on a routine tick", async () => {
+    const seen: boolean[] = []
+    const listener = (v: boolean) => void seen.push(v)
+    globalEventEmitter.onSyncCatchUpChanged(listener)
+    let head = 100
+    const h = harness({ events: [event()], head: () => head })
+    await h.scanner.start(h.ctx) // cursorless first pass
+    head = 100 + TRANSFER_SCAN_REORG_MARGIN
+    await h.scanner.tickNow() // routine: within the margin
+    expect(seen).toEqual([true, false])
+    head += TRANSFER_SCAN_REORG_MARGIN + 1
+    await h.scanner.tickNow() // behind head: rows land behind the skeleton
+    expect(seen).toEqual([true, false, true, false])
+    h.scanner.stop()
+    globalEventEmitter.offSyncCatchUpChanged(listener)
   })
 
   it("writes a verified receive attributed to the sender's tag and auto-adds the contact", async () => {

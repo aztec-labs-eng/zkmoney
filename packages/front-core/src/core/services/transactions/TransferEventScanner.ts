@@ -68,27 +68,6 @@ function cursorKey(ctx: Pick<TransferScanContext, "accountAddress" | "networkId"
   return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
 }
 
-const freshByKey = new Map<string, Promise<boolean>>()
-
-/**
- * True when this device has never persisted a transfer-scan cursor for the account: a fresh
- * login whose first sync passes (transfers, withdrawals, SIPA deposits) should sit behind the
- * activity skeleton. Memoised per process so a caller that asks after the scanner's first chunk
- * has landed still gets the pre-scan answer.
- */
-export function isFreshDevice(
-  storage: IStorageAdapter,
-  ctx: Pick<TransferScanContext, "accountAddress" | "networkId">,
-): Promise<boolean> {
-  const key = cursorKey(ctx)
-  let fresh = freshByKey.get(key)
-  if (!fresh) {
-    fresh = storage.getItem(key).then((raw) => raw === null)
-    freshByKey.set(key, fresh)
-  }
-  return fresh
-}
-
 export interface TransferScanContext {
   accountAddress: string
   /** Display identity written to the row's `to`. */
@@ -131,7 +110,7 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
-  /** Held from a cursorless scan (fresh device) until that pass ends, complete or not. */
+  /** Held while a pass is larger than a routine tick (no cursor, or cursor behind head by more than the margin). */
   private endCatchUp: (() => void) | null = null
 
   constructor(options: TransferEventScannerOptions) {
@@ -149,7 +128,6 @@ export class TransferEventScanner {
     if (this.running) this.stop()
     this.context = context
     this.running = true
-    void isFreshDevice(this.opts.storage, context) // memoise before the first cursor write
     await this.tickNow()
   }
 
@@ -216,7 +194,6 @@ export class TransferEventScanner {
   private async scan(ctx: TransferScanContext): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
     let cursor = await this.loadCursor(ctx)
-    if (cursor === undefined) this.endCatchUp ??= globalEventEmitter.beginSyncCatchUp()
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and
@@ -245,6 +222,11 @@ export class TransferEventScanner {
       return true
     }
     this.idleTicks = 0
+
+    // Catching up: rows from this pass land behind the activity skeleton, released when the pass ends.
+    if (cursor === undefined || head - cursor > TRANSFER_SCAN_REORG_MARGIN) {
+      this.endCatchUp ??= globalEventEmitter.beginSyncCatchUp()
+    }
 
     while (from <= head) {
       // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.

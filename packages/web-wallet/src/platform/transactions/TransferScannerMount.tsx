@@ -26,8 +26,6 @@ import {
   createTagForwardResolver,
   createWalletSyncSource,
   getActiveNetworkId,
-  globalEventEmitter,
-  isFreshDevice,
   startRequestFulfillmentReconciler,
   useAssetContext,
   useAztecContext,
@@ -56,21 +54,9 @@ export function TransferScannerMount(): null {
     let building = false
     let built: { acquire: () => void; release: () => void } | undefined
 
-    // On a fresh device the rebuilt withdrawal rows land behind the activity skeleton.
-    void isFreshDevice(webStorage, { accountAddress: identity.address, networkId }).then(
-      (fresh) => {
-        if (disposed) return
-        const end = fresh ? globalEventEmitter.beginSyncCatchUp() : undefined
-        rescanWithdrawals(obsidionWallet, tokenService)
-          .catch((err) => {
-            console.warn(
-              "[TransferScannerMount] withdrawal rescan failed (retried on next mount)",
-              err,
-            )
-          })
-          .finally(() => end?.())
-      },
-    )
+    rescanWithdrawals(obsidionWallet, tokenService).catch((err) => {
+      console.warn("[TransferScannerMount] withdrawal rescan failed (retried on next mount)", err)
+    })
 
     const build = async (): Promise<void> => {
       if (disposed || built || building) return
