@@ -7,7 +7,7 @@ import { loadProfileFile } from "./profiles.ts"
 import { type ConfigProfile, isSupportedVersion, parseConfigProfile } from "@obsidion/config-client"
 
 /**
- * Explode one profile document into the store's layout: every version as its own immutable document at
+ * Explode one profile document into the store's layout: every version as its own document at
  * profiles/<generation>/<x.y.z>.json (a complete profile whose only entry is that version), and current.json beside
  * them as a byte copy of the one `current` names. Bucket, distribution and generation arrive as flags or env;
  * deliberately no environment-name switch anywhere, so one invocation shape serves every tier.
@@ -51,7 +51,9 @@ export interface PublishPlan {
 // Short but shared TTL: a moved `current` must reach consumers within a minute; must-revalidate
 // stops stale-if-error extensions from resurrecting a torn-down profile.
 const CURRENT_CACHE_CONTROL = "public, max-age=60, must-revalidate"
-const VERSION_CACHE_CONTROL = "public, max-age=31536000, immutable"
+// A deploy retry may correct the version allocated to that same commit before rolling services.
+// Keep version responses revalidating so a downstream cache cannot retain the pre-correction body.
+const VERSION_CACHE_CONTROL = "public, max-age=60, must-revalidate"
 const GENERATION = /^[a-z0-9][a-z0-9-]*$/
 
 function resolveGitSha(explicit?: string): string {
