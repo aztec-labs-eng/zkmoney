@@ -629,6 +629,52 @@ describe("Bridge refusing the account's standing", () => {
     expect(inner.calls.transfers[0]!.body.destination.external_account_id).toBe("ext_acct_held")
   })
 
+  it("takes the live account when a deactivated one shares its last four digits", async () => {
+    const last_4 = details().iban!.value.slice(-4)
+    const dead: ExternalAccount = {
+      id: "ext_acct_dead",
+      currency: "eur",
+      iban: { last_4 },
+      active: false,
+    }
+    const live: ExternalAccount = {
+      id: "ext_acct_live",
+      currency: "eur",
+      iban: { last_4 },
+      active: true,
+    }
+    const inner = fakeBridge({
+      held: [dead, live],
+      confirmed: transfer({
+        destination: { payment_rail: "sepa", currency: "eur", external_account_id: live.id },
+      }),
+    })
+    const deposit = await preparePayout(request({ bridge: refusingDuplicate(inner.api) }))
+    expect(deposit.payout.externalAccountId).toBe("ext_acct_live")
+  })
+
+  it("says how far it searched when the account Bridge holds is not in the list", async () => {
+    const inner = fakeBridge({
+      held: [{ id: "ext_acct_other", currency: "eur", iban: { last_4: "9999" } }],
+    })
+    await expect(
+      preparePayout(request({ bridge: refusingDuplicate(inner.api) })),
+    ).rejects.toMatchObject({
+      refusal: "payout provider already holds this account and will not file it twice",
+      detail: "eur on sepa; searched 1, matched 0",
+    })
+  })
+
+  /** Bridge refusing to file the account twice, as it does once it already holds one. */
+  function refusingDuplicate(api: BridgeApi): BridgeApi {
+    return {
+      ...api,
+      async createExternalAccount() {
+        throw new BridgeError(400, path, JSON.stringify({ code: "duplicate_external_account" }))
+      },
+    }
+  }
+
   /** Bridge answering the account create with `body`, and never reaching the transfer. */
   function refusing(status: number, body: string, on: "account" | "transfer" = "account") {
     const inner = fakeBridge()
@@ -723,7 +769,7 @@ describe("Bridge refusing the account's standing", () => {
       preparePayout(request({ bridge: refusing(400, duplicate).api })),
     ).rejects.toMatchObject({
       refusal: "payout provider already holds this account and will not file it twice",
-      detail: "eur on sepa",
+      detail: "eur on sepa; searched 0, matched 0",
     })
   })
 

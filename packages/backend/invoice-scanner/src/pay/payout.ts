@@ -472,8 +472,15 @@ async function verifiedAccount(
       account = await onRail(rail, () => bridge.createExternalAccount(filing, freshKey()))
     } catch (err) {
       if (!(err instanceof PayoutRefused) || err.refusal !== HELD_ALREADY) throw err
-      const held = await heldAccount(bridge, rail, payout)
-      if (!held) throw err
+      const { account: held, listed, matched } = await heldAccount(bridge, rail, payout)
+      // The refusal names what the search saw, never whose account it was: a filing Bridge holds
+      // but the list does not reach is the one failure this path cannot tell apart on its own.
+      if (!held) {
+        throw new PayoutRefused(
+          HELD_ALREADY,
+          `${err.detail ?? rail.currency}; searched ${listed}, matched ${matched}`,
+        )
+      }
       account = held
     }
     try {
@@ -515,14 +522,23 @@ async function heldAccount(
   bridge: BridgeApi,
   rail: PayoutRail,
   payout: PayoutDetails,
-): Promise<ExternalAccount | null> {
+): Promise<{ account: ExternalAccount | null; listed: number; matched: number }> {
   const last4 = (payout.iban?.value ?? payout.ukAccount?.accountNumber ?? "").slice(-4)
-  const held = (await bridge.externalAccounts()).filter(
+  const all = await bridge.externalAccounts()
+  const held = all.filter(
     (a) =>
       (a.currency ?? rail.currency).toLowerCase() === rail.currency &&
       (payout.iban ? a.iban?.last_4 === last4 : a.account?.last_4 === last4),
   )
-  return held.length === 1 ? held[0]! : null
+  // Two payees can share four digits on one rail. A deactivated account is not payable, so one
+  // live match settles it; anything else is a tie this cannot resolve from the invoice alone.
+  const live = held.filter((a) => a.active !== false)
+  const candidates = live.length === 1 ? live : held
+  return {
+    account: candidates.length === 1 ? candidates[0]! : null,
+    listed: all.length,
+    matched: held.length,
+  }
 }
 
 /**

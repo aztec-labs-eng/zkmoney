@@ -4,11 +4,10 @@
  * External accounts are created under our own customer, because the supplier is a third party who
  * never signs up: `POST /v0/customers/{id}/external_accounts`. Transfers are top level.
  *
- * Every mutating call carries an `Idempotency-Key` chosen by the caller from the payout's own
- * inputs, so a retry after a timeout joins the first attempt rather than opening a second set of
- * instructions. A transfer here is a deposit address awaiting funds, not money leaving: nothing is
- * paid until the escrow funds it, and paying an invoice twice is what `InvoiceNullifiers` refuses,
- * not this key.
+ * Every mutating call carries an `Idempotency-Key` the caller picks fresh, because Bridge refuses
+ * a key it has held for 24h. A transfer here is a deposit address awaiting funds, not money
+ * leaving: nothing is paid until the escrow funds it, and paying an invoice twice is what
+ * `InvoiceNullifiers` refuses, not this key.
  */
 
 import type {
@@ -26,6 +25,10 @@ export const BRIDGE_BASE_URL = "https://api.bridge.xyz/v0"
  * `not_allowed`.
  */
 export const BRIDGE_SANDBOX_BASE_URL = "https://api.sandbox.bridge.xyz/v0"
+
+/** Bridge's own maximum page, and enough pages for more suppliers than a tenant will ever file. */
+const ACCOUNT_PAGE_SIZE = 100
+const MAX_ACCOUNT_PAGES = 20
 
 export interface BridgeApiOptions {
   apiKey: string
@@ -184,11 +187,27 @@ export class HttpBridgeApi implements BridgeApi {
     )
   }
 
+  /**
+   * Every account Bridge holds for the customer. The list is paged, and an account beyond the
+   * first page is indistinguishable from one that does not exist to a caller matching over it,
+   * so every page is read.
+   */
   async externalAccounts(): Promise<ExternalAccount[]> {
-    const page = await this.request<ExternalAccount[] | { data?: ExternalAccount[] }>(
-      `/customers/${encodeURIComponent(this.options.customerId)}/external_accounts`,
-      { method: "GET" },
-    )
-    return Array.isArray(page) ? page : page.data ?? []
+    const path = `/customers/${encodeURIComponent(this.options.customerId)}/external_accounts`
+    const all: ExternalAccount[] = []
+    let after: string | undefined
+    for (let read = 0; read < MAX_ACCOUNT_PAGES; read++) {
+      const query = new URLSearchParams({ limit: `${ACCOUNT_PAGE_SIZE}` })
+      if (after) query.set("starting_after", after)
+      const answer = await this.request<ExternalAccount[] | { data?: ExternalAccount[] }>(
+        `${path}?${query}`,
+        { method: "GET" },
+      )
+      const page = Array.isArray(answer) ? answer : answer.data ?? []
+      all.push(...page)
+      after = page.length === ACCOUNT_PAGE_SIZE ? page[page.length - 1]?.id : undefined
+      if (!after) break
+    }
+    return all
   }
 }
