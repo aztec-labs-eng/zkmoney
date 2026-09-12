@@ -300,10 +300,8 @@ export function buildActivityRows(
               : "Receiving…"
             : `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
         timestampMs: tx.timestamp,
-        // Receive rows don't always carry a price; the wallet's assets are USD-pegged, so 1:1.
-        amount: outgoing
-          ? formatFiat(tx.token?.amount ?? 0, tx.token?.price ?? 0, "-")
-          : formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, "+"),
+        // Scanned rows carry no price; the wallet's assets are USD-pegged, so 1:1.
+        amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
         statusLabel: activityStatusLabel(tx.status, paylinkStatus),
         status: tx.status,
         error: tx.status === "failed" && tx.error === INTERRUPTED_SEND_ERROR ? tx.error : undefined,

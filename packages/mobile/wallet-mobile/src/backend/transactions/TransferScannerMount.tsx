@@ -1,18 +1,22 @@
 /**
- * Side-effect-only mount for the chain-native incoming-transfer ingest (`TransferEventScanner`).
- * Lifecycle mirrors `XmtpInboxReceiverDriverMount` (start when context ready, stop on background,
- * tick on active / pull-to-refresh, restart on account/network change). Independent of XMTP.
+ * Side-effect-only mount for the wallet's chain sync (`WalletSyncCoordinator`: incoming-transfer
+ * ingest plus the balance read on each synced tick). Lifecycle mirrors
+ * `XmtpInboxReceiverDriverMount` (start when context ready, stop on background, restart on
+ * account/network change); pull-to-refresh reaches it through `loadAssets`. Independent of XMTP.
  */
 
 import { useEffect, useRef } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 
 import {
+  BalanceStorage,
   ContactStorage,
   TransactionStorage,
-  TransferEventScanner,
+  WalletSyncCoordinator,
+  WithdrawalStorage,
+  balanceScope,
   createTagForwardResolver,
-  createTransferEventSource,
+  createWalletSyncSource,
   type IStorageAdapter,
   type TransferScanContext,
   useAccountContext,
@@ -23,7 +27,6 @@ import {
 import { createContactsByL2FromStorage } from "./contactsByL2"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
 import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
-import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { logger } from "@/utils/logger"
 
 interface Props {
@@ -33,16 +36,16 @@ interface Props {
 export function TransferScannerMount({ asyncStorage }: Props): null {
   const { tokenService } = useAssetContext()
   const { obsidionAccount } = useAccountContext()
-  const { rollupAddress, obsidionWallet } = useAztecContext()
+  const { rollupAddress, obsidionWallet, currentNetwork } = useAztecContext()
 
-  const scannerRef = useRef<TransferEventScanner | null>(null)
+  const coordinatorRef = useRef<WalletSyncCoordinator | null>(null)
 
   useEffect(() => {
-    if (!tokenService || !obsidionAccount || !rollupAddress || !obsidionWallet) return
+    if (!tokenService || !obsidionAccount || !rollupAddress || !obsidionWallet || !currentNetwork)
+      return
 
     let cancelled = false
-    let unregisterCatchUp: (() => void) | null = null
-    let started: { scanner: TransferEventScanner; context: TransferScanContext } | null = null
+    let started: { coordinator: WalletSyncCoordinator; context: TransferScanContext } | null = null
     let building = false
 
     const accountAddress = obsidionAccount.getAddress()?.toString()
@@ -60,33 +63,47 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
           tokenService.fetchTokenInformation(),
           hydrateCurrentWalletIdentity({ l2Address: accountAddress }),
         ])
-        if (cancelled || !identity.tag) return
+        if (cancelled) return
 
         const contacts = createContactsByL2FromStorage(ContactStorage.get(asyncStorage))
 
-        const scanner = new TransferEventScanner({
-          source: createTransferEventSource({
+        const transactionStore = TransactionStorage.get(asyncStorage)
+        const coordinator = new WalletSyncCoordinator({
+          source: createWalletSyncSource({
+            readBalance: () => tokenService.readBalanceAssumingSynced(),
             wallet: obsidionWallet,
             tokenAddress: token.address,
             accountAddress,
           }),
           storage: asyncStorage,
-          transactionStore: TransactionStorage.get(asyncStorage),
+          transactionStore,
           // Always the Registry with a fresh manifest — the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagViaRegistry),
           contacts,
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+          balance: {
+            store: BalanceStorage.get(asyncStorage),
+            scope: balanceScope(
+              currentNetwork.type,
+              tokenService.account.getCompleteAddress().toString(),
+            ),
+            tokenAddress: token.address,
+          },
+          transactions: transactionStore,
+          withdrawals: WithdrawalStorage.get(asyncStorage),
         })
-        const context = { accountAddress, accountTag: identity.tag, networkId: rollupAddress }
-        started = { scanner, context }
-        scannerRef.current = scanner
-
-        // Pull-to-refresh: one scan pass. order 1 runs after the driver's order-0 catch-up.
-        unregisterCatchUp = registerReceiveCatchUp(() => scanner.tickNow(), 1)
+        // Nameless accounts still receive; the tag is display-only, so fall back to the address.
+        const context = {
+          accountAddress,
+          accountTag: identity.tag || accountAddress,
+          networkId: rollupAddress,
+        }
+        started = { coordinator, context }
+        coordinatorRef.current = coordinator
 
         if (cancelled || appState === "background") return
-        await scanner.start(context)
-        if (cancelled) scanner.stop()
+        await coordinator.start(context)
+        if (cancelled) coordinator.stop()
       } catch (err) {
         // Leave `started` null so the next foreground retries instead of going quiet for the session.
         logger.warn("[TransferScannerMount] start failed:", err)
@@ -96,16 +113,16 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
     }
 
     // Subscribed before the build's awaits: a flip during that window would otherwise be invisible,
-    // leaving the scanner polling in the background or never started at all.
+    // leaving the coordinator polling in the background or never started at all.
     // Ignore `inactive` (Control Center, call banners — transient).
     const appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
       if (cancelled) return
       appState = status
       if (status === "background") {
-        started?.scanner.stop()
+        started?.coordinator.stop()
       } else if (status === "active") {
         if (started) {
-          void started.scanner
+          void started.coordinator
             .start(started.context)
             .catch((err) => logger.warn("[TransferScannerMount] resume failed:", err))
         } else {
@@ -119,11 +136,10 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
     return () => {
       cancelled = true
       appStateSub.remove()
-      unregisterCatchUp?.()
-      scannerRef.current?.stop()
-      scannerRef.current = null
+      coordinatorRef.current?.stop()
+      coordinatorRef.current = null
     }
-  }, [tokenService, obsidionAccount, rollupAddress, obsidionWallet, asyncStorage])
+  }, [tokenService, obsidionAccount, rollupAddress, obsidionWallet, currentNetwork, asyncStorage])
 
   return null
 }

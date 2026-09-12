@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build + push a tier's backend service images under the same contract as the deploy workflows:
-# <ecr-url>:<service>-<sha8>, linux/amd64, registry buildcache unless the tier publishes the NONE
+# <ecr-url>:<service>-<full-sha>, linux/amd64, registry buildcache unless the tier publishes the NONE
 # sentinel. Build recipes live in packages/backend/images.json. The images COPY
 # packages/contracts/src/artifacts, so contracts must be compiled first.
 #
@@ -13,7 +13,7 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 SOURCE_COMMIT="${2:?full source commit required}"
-SHA="${SOURCE_COMMIT:0:8}"
+SHA="${SOURCE_COMMIT}"
 REQUESTED="${3:-}"
 
 TARGET_FILE="targets/${TARGET}.json"
@@ -37,7 +37,8 @@ logged_in=false
 for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
   dir="$(jq -r --arg s "${svc}" '.[$s].dir // empty' packages/backend/images.json)"
   entry="$(jq -r --arg s "${svc}" '.[$s].entry // empty' packages/backend/images.json)"
-  [ -n "${dir}" ] && [ -n "${entry}" ] ||
+  max_bytes="$(jq -r --arg s "${svc}" '.[$s].maxBytes // empty' packages/backend/images.json)"
+  [ -n "${dir}" ] && [ -n "${entry}" ] && [ -n "${max_bytes}" ] ||
     { echo "no build recipe for '${svc}' in packages/backend/images.json" >&2; exit 1; }
 
   # The source-derived tag is immutable, so a retry should reuse it instead of pushing it again.
@@ -63,7 +64,7 @@ for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
   if [ "${BUILDCACHE}" != NONE ]; then
     cache_args=(
       --cache-from "type=registry,ref=${BUILDCACHE}:${svc}"
-      --cache-to "type=registry,ref=${BUILDCACHE}:${svc},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true"
+      --cache-to "type=registry,ref=${BUILDCACHE}:${svc},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3"
     )
   fi
 
@@ -73,6 +74,7 @@ for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
     --provenance=false \
     --build-arg "SERVICE_DIR=${dir}" \
     --build-arg "ENTRY=${entry}" \
+    --build-arg "MAX_BYTES=${max_bytes}" \
     --tag "${ECR_URL}:${tag}" \
     --push \
     ${cache_args[@]+"${cache_args[@]}"} # empty-array guard: macOS bash 3.2 + set -u

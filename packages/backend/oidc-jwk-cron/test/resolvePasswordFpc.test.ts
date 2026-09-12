@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { resolvePasswordFpc, type PasswordFpcResolverDeps } from "./resolvePasswordFpc.js"
+import { resolvePasswordFpc, type PasswordFpcResolverDeps } from "../src/fpc/resolvePasswordFpc.js"
 
 const FPC_ADDRESS = AztecAddress.fromBigIntUnsafe(0xabcn)
 const VALID_PASSWORD = "s3cr3t-Passw0rd-never-leak-x12y" // 31 printable-ASCII chars
@@ -15,8 +15,7 @@ function makeDeps(overrides?: {
   instance?: { address: AztecAddress } | undefined
 }): { deps: PasswordFpcResolverDeps; register: ReturnType<typeof vi.fn> } {
   const address = "address" in (overrides ?? {}) ? overrides!.address : FPC_ADDRESS
-  const instance =
-    "instance" in (overrides ?? {}) ? overrides!.instance : { address: FPC_ADDRESS }
+  const instance = "instance" in (overrides ?? {}) ? overrides!.instance : { address: FPC_ADDRESS }
   const register = vi.fn().mockResolvedValue(undefined)
   // Cast the structural mock — the helper only needs these few methods, not full PXE/Node/CS.
   const deps = {
@@ -25,7 +24,10 @@ function makeDeps(overrides?: {
       getArtifactForContract: vi.fn().mockResolvedValue({}),
     },
     node: { getContract: vi.fn().mockResolvedValue(instance) },
-    pxe: { registerContractClass: vi.fn().mockResolvedValue(undefined), registerContract: register },
+    pxe: {
+      registerContractClass: vi.fn().mockResolvedValue(undefined),
+      registerContract: register,
+    },
   } as unknown as PasswordFpcResolverDeps
   return { deps, register }
 }
@@ -67,7 +69,9 @@ describe("resolvePasswordFpc — fail-closed PasswordFPC resolution", () => {
 
   it("throws when the PasswordFPC address is absent from the registry", async () => {
     const { deps, register } = makeDeps({ address: undefined })
-    await expect(resolvePasswordFpc(deps, VALID_PASSWORD)).rejects.toThrow(/not found in the registry/)
+    await expect(resolvePasswordFpc(deps, VALID_PASSWORD)).rejects.toThrow(
+      /not found in the registry/,
+    )
     expect(register).not.toHaveBeenCalled()
   })
 

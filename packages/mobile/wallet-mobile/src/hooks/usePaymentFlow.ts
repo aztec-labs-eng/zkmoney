@@ -168,6 +168,7 @@ interface UsePaymentFlowArgs {
       silent?: boolean
       requestId?: string
       senderTag?: string
+      recipientTag?: string
     },
   ) => Promise<
     | {
@@ -183,7 +184,7 @@ interface UsePaymentFlowArgs {
   >
   rollupAddress: string | null | undefined
   refreshTransactions: () => void
-  loadAssets: (args: any) => unknown
+  loadAssets: () => Promise<void>
   addOutgoingRequest: (args: AddOutgoingArgs) => Promise<PaymentRequest>
   onSendComplete: () => void
   onRequestComplete: () => void
@@ -987,6 +988,7 @@ export function usePaymentFlow({
           // send fulfils; the recipient's chain scan attributes and joins from it.
           requestId: flowRequestIdRef.current ?? undefined,
           senderTag: senderTagRef.current,
+          recipientTag: flowContact.tag,
         })
 
         if (!result) {
@@ -1347,21 +1349,7 @@ export function usePaymentFlow({
       // Refresh balance + transactions before firing the page callback so the
       // page returns to a fresh state.
       refreshTransactions()
-      const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
-      const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
-      if (tokenAddr) {
-        loadAssets({
-          bypassLoadingCheck: true,
-          tokensToUpdateBalance: [
-            {
-              address: tokenAddr.toString(),
-              symbol: walletAsset.symbol,
-              decimals: walletAsset.decimals,
-              name: walletAsset.name,
-            },
-          ],
-        })
-      }
+      void loadAssets()
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowContact(null)

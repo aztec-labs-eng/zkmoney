@@ -8,7 +8,7 @@ import type { Account } from "@aztec/aztec.js/account"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { BlockNumber } from "@aztec/foundation/branded-types"
-import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -18,9 +18,8 @@ import {
 } from "@obsidion/sdk"
 import { NETWORK } from "../utils/constants.js"
 import { profileBootEnv, resolveProfileBoot } from "../profileBoot.js"
-import { resolvePasswordFpc } from "../../../src/fpc/resolvePasswordFpc.js"
-import { assertFpcPassword } from "../../../src/secrets/assertFpcPassword.js"
-import { getDeployAdminAccount } from "../../../src/adminAccount.js"
+import { resolvePasswordFpc } from "../fpc/resolvePasswordFpc.js"
+import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 
 interface Placeholder {
   wallet: ObsidionWalletBackend

@@ -15,7 +15,7 @@ import { retryUntil } from "@aztec/foundation/retry"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { createAztecNodeDebugClient } from "@aztec/stdlib/interfaces/client"
-import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { createNode } from "@obsidion/sdk"
 import { fileBootstrapClaimStore, type ChainIdentity } from "./bootstrapClaimStore.js"
@@ -24,7 +24,6 @@ import {
   graphGasSettings,
   passwordFpcFeePolicy,
 } from "./bootstrapPasswordFpc.js"
-import { getDeployAdminAccount } from "../adminAccount.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
 
 const log = createLogger("backend:passwordfpc-bootstrap")

@@ -46,8 +46,12 @@ const {
     },
     mockAccountState: { obsidionAccount: undefined as any },
     mockStorageState: {
+      completeAddress: "0xcomplete",
       tokens: [] as any[],
+      /** Seeded rows read as cache-hydrated (no `updatedAt`); `updateBalance` writes stamp one. */
       balances: {} as Record<string, bigint>,
+      liveKeys: new Set<string>(),
+      listeners: new Set<(records: unknown[]) => void>(),
       contractAddress: undefined as { toString(): string } | undefined,
     },
   }
@@ -64,7 +68,6 @@ const tokenServiceStub = {
   setAccount: setAccountMock,
   setTeeSigner: setTeeSignerMock,
   tokenAddress: undefined as { toString(): string } | undefined,
-  getBalance: vi.fn(async () => 0n),
 }
 
 vi.mock("@obsidion/sdk", async () => {
@@ -104,12 +107,20 @@ vi.mock("src/core", async () => {
           scope: key.slice(0, sep),
           tokenAddress: key.slice(sep + 1),
           balance: balance.toString(),
+          updatedAt: mockStorageState.liveKeys.has(key) ? Date.now() : undefined,
         }
       }),
     ),
-    onListChanged: vi.fn(() => () => {}),
+    onListChanged: vi.fn((listener: (records: unknown[]) => void) => {
+      mockStorageState.listeners.add(listener)
+      return () => mockStorageState.listeners.delete(listener)
+    }),
     updateBalance: vi.fn(async (scope: string, addr: string, balance: bigint) => {
-      mockStorageState.balances[`${scope}:${addr}`] = balance
+      const key = `${scope}:${addr}`
+      mockStorageState.balances[key] = balance
+      mockStorageState.liveKeys.add(key)
+      const records = balanceStorageStub.list()
+      mockStorageState.listeners.forEach((l) => l(records))
     }),
   }
   return {
@@ -133,7 +144,9 @@ vi.mock("src/core", async () => {
       get: () => ({ list: vi.fn(() => []), onListChanged: vi.fn(() => () => {}) }),
     },
     AccountStorage: {
-      get: () => ({ getAccount: vi.fn(async () => ({ completeAddress: "0xcomplete" })) }),
+      get: () => ({
+        getAccount: vi.fn(async () => ({ completeAddress: mockStorageState.completeAddress })),
+      }),
     },
     globalEventEmitter: {
       onTransactionsUpdated: vi.fn(),
@@ -156,6 +169,7 @@ vi.mock("src/utils", async () => {
 })
 
 import { useAsset, type UseAssetOptions } from "../../src/hooks/useAsset"
+import { BalanceStorage } from "src/core"
 import type { TeeSignerSource } from "../../src/tee/teeSignerSource"
 
 function renderHook(options?: UseAssetOptions) {
@@ -206,8 +220,11 @@ describe("useAsset background-connect", () => {
     mockAztecState.obsidionWallet = mockObsidionWallet
     mockAztecState.currentNetwork = { type: "sandbox" }
     mockAccountState.obsidionAccount = mockObsidionAccount
+    mockStorageState.completeAddress = "0xcomplete"
     mockStorageState.tokens = []
     mockStorageState.balances = {}
+    mockStorageState.liveKeys.clear()
+    mockStorageState.listeners.clear()
     mockStorageState.contractAddress = undefined
     tokenServiceStub.tokenAddress = undefined
   })
@@ -448,6 +465,59 @@ describe("useAsset background-connect", () => {
     unmount()
   })
 
+  it("clears the previous scope's balance when the network switches to one with no record", async () => {
+    mockAztecState.obsidionWallet = null
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
+    mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
+    mockStorageState.liveKeys.add("sandbox:0xcomplete:0xtok")
+
+    const { result, rerender, unmount } = renderHook()
+    await waitFor(() => expect(result.current.assets).not.toBeNull())
+    await waitFor(() => expect(result.current.liveAssetsLoaded).toBe(true))
+
+    mockAztecState.currentNetwork = { type: "testnet" } as any
+    rerender()
+
+    await waitFor(() => expect(result.current.assets).toBeNull())
+    expect(result.current.liveAssetsLoaded).toBe(false)
+    unmount()
+  })
+
+  it.each(["empty", "cached", "live"])(
+    "projects the new account's %s balance on an account-only switch",
+    async (balanceState) => {
+      mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
+      mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
+      mockStorageState.liveKeys.add("sandbox:0xcomplete:0xtok")
+      if (balanceState !== "empty") {
+        mockStorageState.balances["sandbox:0xother-account:0xtok"] = 999n
+      }
+      if (balanceState === "live") {
+        mockStorageState.liveKeys.add("sandbox:0xother-account:0xtok")
+      }
+
+      const { result, rerender, unmount } = renderHook()
+      await waitFor(() => expect(result.current.tokenService).toBeTruthy())
+      await waitFor(() => expect(result.current.assets?.[0]?.balance).toBe(123.45))
+      await waitFor(() => expect(result.current.liveAssetsLoaded).toBe(true))
+
+      // Keep the network and balance records unchanged: only the active account changes.
+      mockStorageState.completeAddress = "0xother-account"
+      mockAccountState.obsidionAccount = {
+        getAddress: () => ({ toString: () => "0xother-account" }),
+        getCompleteAddress: () => ({ toString: () => "0xother-account" }),
+      }
+      rerender()
+
+      await waitFor(() => {
+        if (balanceState === "empty") expect(result.current.assets).toBeNull()
+        else expect(result.current.assets?.[0]?.balance).toBe(9.99)
+        expect(result.current.liveAssetsLoaded).toBe(balanceState === "live")
+      })
+      unmount()
+    },
+  )
+
   it("ignores cached balances from another network or account scope", async () => {
     mockAztecState.obsidionWallet = null
     mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
@@ -478,19 +548,52 @@ describe("useAsset background-connect", () => {
     unmount()
   })
 
-  it("persists the token row + balance on an on-chain fetch so the next launch can hydrate", async () => {
+  it("persists the token row on init and projects a live store write as a confirmed balance", async () => {
     // First launch: nothing stored, wallet up, DAI resolvable on-chain.
     mockStorageState.contractAddress = { toString: () => "0xtok" }
     tokenServiceStub.tokenAddress = { toString: () => "0xtok" }
-    tokenServiceStub.getBalance.mockResolvedValueOnce(777n)
 
     const { result, unmount } = renderHook({ initialTokensToLoad: ["DAI"] })
 
-    await waitFor(() => expect(mockStorageState.balances["sandbox:0xcomplete:0xtok"]).toBe(777n))
-    expect(mockStorageState.tokens.some((t) => t.address === "0xtok")).toBe(true)
-    expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0)
-    // A real on-chain fetch marks the balance live-confirmed.
-    await waitFor(() => expect(result.current.liveAssetsLoaded).toBe(true))
+    await waitFor(() =>
+      expect(mockStorageState.tokens.some((t) => t.address === "0xtok")).toBe(true),
+    )
+    expect(result.current.assets).toBeNull()
+    expect(result.current.liveAssetsLoaded).toBe(false)
+
+    // The coordinator's synced tick writes the store; the hook only projects it.
+    await act(async () => {
+      await BalanceStorage.get().updateBalance("sandbox:0xcomplete", "0xtok", 777n, 12)
+    })
+
+    await waitFor(() => expect(result.current.assets?.[0]?.balance).toBeGreaterThan(0))
+    expect(result.current.liveAssetsLoaded).toBe(true)
+    unmount()
+  })
+
+  it("loadAssets waits for a coordinator and gives up after the cap when none starts", async () => {
+    const { result, unmount } = renderHook()
+    vi.useFakeTimers()
+    try {
+      let settled = false
+      let pending!: Promise<void>
+      await act(async () => {
+        pending = result.current.loadAssets().then(() => {
+          settled = true
+        })
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+      expect(settled).toBe(false)
+      expect(result.current.assetsLoading).toBe(true)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+        await pending
+      })
+      expect(settled).toBe(true)
+      expect(result.current.assetsLoading).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
     unmount()
   })
 

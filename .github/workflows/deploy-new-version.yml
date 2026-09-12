@@ -100,16 +100,13 @@ jobs:
 
   # ── Stage 1a: gates + infra under one credential set ────────────────────────
   # Everything that must precede the fan-out: the input/env/secret gates, the terraform apply
-  # that publishes the facts bus the other layers resolve names from, the infra profile slice,
-  # and the service matrix (from the tier's own facts, not a list kept here).
+  # that publishes the facts bus the other layers resolve names from, and the infra profile slice.
   prepare:
     name: Gates + infra (${{ inputs.target }})
     needs: guard
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
-    outputs:
-      services: ${{ steps.services.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -118,7 +115,9 @@ jobs:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - id: services
+      # Refuses a tier that runs no backend services, and a service with no build recipe in
+      # packages/backend/images.json, before any credentialed work starts.
+      - name: Check the tier's service set
         env:
           TARGET: ${{ inputs.target }}
         run: .github/scripts/resolve-backend-matrix.sh
@@ -239,17 +238,16 @@ jobs:
   # ── Stage 2a: one image per runner, in parallel ─────────────────────────────
   # The registry buildcache keeps the fan-out flat: the deps and build stages are identical
   # across images, so parallel jobs share them through the cache repo instead of each rebuilding.
+  # One runner, one buildx instance, every service image. The images share the manifests, fetch,
+  # deps and compile stages byte for byte, so a matrix paid for three identical computations of all
+  # four; sequential builds on one builder hit its local cache instead. The roll below stays a matrix.
   build-images:
-    name: Build ${{ matrix.service.name }} (${{ inputs.target }})
+    name: Build images (${{ inputs.target }})
     needs: [prepare, toolchain]
     if: inputs.backend
     runs-on: gantry-x64-8cpu
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        service: ${{ fromJson(needs.prepare.outputs.services) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -272,7 +270,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Build + push
-        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --services "${{ matrix.service.name }}" --build-only
+        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
