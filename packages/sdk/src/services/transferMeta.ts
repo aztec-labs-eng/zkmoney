@@ -7,7 +7,7 @@
  *   then        [type: u8][len: u8][value: len bytes] entries —
  *               0x01 memo (UTF-8, ≤ TRANSFER_MEMO_MAX_BYTES), 0x02 reference (the payment-request
  *               id as its 32-byte Fr value), 0x03 sender tag, 0x04 recipient tag (ASCII, ≤ 32 bytes),
- *               0x10 paylink created: [flavor: u8][secret: 32][email: rest]
+ *               0x10 paylink created: [flavor: u8][secret: 32][fallbackSecret: 32][email: rest]
  *   then        0x00 terminator, zero fill
  *
  * The paylink lane rides the escrow's funding transfer, never a plain send. The token delivers
@@ -56,15 +56,17 @@ export const TRANSFER_MEMO_MAX_BYTES =
 /** A funding transfer's announcement of the paylink it escrows. */
 export interface PaylinkCreatedMeta {
   flavor: keyof typeof PAYLINK_FLAVOR_BYTES
-  /** The escrow secret; every escrow key derives from it. */
+  /** The escrow secret; every escrow key but fallback derives from it. */
   secret: Fr
+  /** The creator's fallback secret: the migration factor a link holder never gets. */
+  fallbackSecret: Fr
   /** Plaintext lock email (email flavor); the claimer's display hint. */
   email?: string
 }
 
-/** The lock email's packed width (`EMAIL_LEN`), the most a created lane carries after its secret. */
+/** The lock email's packed width (`EMAIL_LEN`), the most a created lane carries after its secrets. */
 const PAYLINK_EMAIL_MAX_BYTES = 64
-const PAYLINK_CREATED_MAX_LEN = 1 + SECRET_LEN + PAYLINK_EMAIL_MAX_BYTES
+const PAYLINK_CREATED_MAX_LEN = 1 + 2 * SECRET_LEN + PAYLINK_EMAIL_MAX_BYTES
 
 /** Memo bytes that fit a funding transfer beside a full sender-tag lane and a full created lane. */
 export const PAYLINK_MEMO_MAX_BYTES =
@@ -112,12 +114,13 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
     if (memo.length > 0) put(TYPE_MEMO, memo)
   }
   if (input.paylinkCreated) {
-    const { flavor, secret, email } = input.paylinkCreated
+    const { flavor, secret, fallbackSecret, email } = input.paylinkCreated
     put(
       TYPE_PAYLINK_CREATED,
       Buffer.concat([
         Buffer.from([PAYLINK_FLAVOR_BYTES[flavor]]),
         secret.toBuffer(),
+        fallbackSecret.toBuffer(),
         Buffer.from(email ?? "", "utf8"),
       ]),
     )
@@ -214,22 +217,24 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
 
 /** The lane's value, or undefined for an unknown flavor, a non-field secret, or an invalid email. */
 function decodePaylinkCreated(value: Buffer): PaylinkCreatedMeta | undefined {
-  if (value.length < 1 + SECRET_LEN) return undefined
+  if (value.length < 1 + 2 * SECRET_LEN) return undefined
   const flavor = (Object.keys(PAYLINK_FLAVOR_BYTES) as PaylinkCreatedMeta["flavor"][]).find(
     (name) => PAYLINK_FLAVOR_BYTES[name] === value[0],
   )
   if (!flavor) return undefined
   let secret: Fr
+  let fallbackSecret: Fr
   try {
     secret = Fr.fromBuffer(value.subarray(1, 1 + SECRET_LEN))
+    fallbackSecret = Fr.fromBuffer(value.subarray(1 + SECRET_LEN, 1 + 2 * SECRET_LEN))
   } catch {
     return undefined
   }
-  if (secret.isZero()) return undefined
-  const emailBytes = value.subarray(1 + SECRET_LEN)
-  if (emailBytes.length === 0) return { flavor, secret }
+  if (secret.isZero() || fallbackSecret.isZero()) return undefined
+  const emailBytes = value.subarray(1 + 2 * SECRET_LEN)
+  if (emailBytes.length === 0) return { flavor, secret, fallbackSecret }
   const email = decodeText(emailBytes)
-  return email === undefined ? undefined : { flavor, secret, email }
+  return email === undefined ? undefined : { flavor, secret, fallbackSecret, email }
 }
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true })

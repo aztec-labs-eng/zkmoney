@@ -13,7 +13,10 @@ import { CompleteAddress, getContractInstanceFromInstantiationParams } from "@az
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { deriveDeterministicPaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
+import {
+  deriveDeterministicPaylinkKeys,
+  derivePaylinkKeys,
+} from "../../src/services/paylink/paylinkKeys.js"
 import { buildTransferMeta, buildTransferMetaForSend, decodeTransferMeta } from "../../src/services/transferMeta.js"
 import type { ScannedTransferEvent } from "../../src/services/transferEventSource.js"
 
@@ -63,23 +66,42 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
       email: undefined,
     })
     expect(params!.secret.equals(keys.secretKey)).toBe(true)
-    expect(params!.taggingSecret.equals(keys.taggingSecret)).toBe(true)
+    expect(params!.fallbackSecret.equals(keys.fallbackSecret!)).toBe(true)
+    expect(params!.fallbackKeyHash.equals(keys.fallbackKeyHash)).toBe(true)
     expect(params!.classId.equals(escrow.currentContractClassId)).toBe(true)
+
+    // A link holder rebuilds the funded escrow's address from the secret and the fallback hash.
+    const claimer = await derivePaylinkKeys({
+      secretKey: params!.secret,
+      fallbackKeyHash: params!.fallbackKeyHash,
+    })
+    const rebuilt = await getContractInstanceFromInstantiationParams(ARTIFACT, {
+      salt: new Fr(0n),
+      publicKeys: claimer.publicKeys,
+    })
+    expect(rebuilt.address.equals(escrow.address)).toBe(true)
+    expect(claimer.fallbackSecret).toBeUndefined()
     expect(params!.escrowTagSecret).toBeDefined()
 
     // The same lane on a transfer to any other address is not this creator's escrow.
     const stray = { ...event, to: AztecAddress.fromBigIntUnsafe(99n).toString() }
     expect(await service.recoverPaylinkFromTransfer(stray)).toBeNull()
 
-    // No lane, no link.
-    expect(service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, {})).toEqual(
+    // Keys without a fallback secret announce no link.
+    const { fallbackSecret: _dropped, ...bare } = keys
+    expect(service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, { paylinkKeys: bare })).toEqual(
       buildTransferMetaForSend({}),
     )
     expect(await service.recoverPaylinkFromTransfer({ ...event, paylinkCreated: undefined })).toBeNull()
 
     // An email lane carries the plaintext email through to the link's display hint.
     const emailMeta = buildTransferMeta({
-      paylinkCreated: { flavor: "direct", secret: keys.secretKey, email: "a@b.c" },
+      paylinkCreated: {
+        flavor: "direct",
+        secret: keys.secretKey,
+        fallbackSecret: keys.fallbackSecret!,
+        email: "a@b.c",
+      },
     })
     const withEmail = await service.recoverPaylinkFromTransfer({ ...event, ...decodeTransferMeta(emailMeta) })
     expect(withEmail?.email).toBe("a@b.c")

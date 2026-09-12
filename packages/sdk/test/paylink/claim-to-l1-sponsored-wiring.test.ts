@@ -146,6 +146,7 @@ const linkParams = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   classId: Fr.fromString("0xc1a55"),
   chainId: 31337,
+  fallbackKeyHash: Fr.fromString("0x5"),
 }
 
 const ESCROW = EthAddress.fromString(`0x${"5a".repeat(20)}`)

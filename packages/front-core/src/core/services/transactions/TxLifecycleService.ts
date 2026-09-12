@@ -917,7 +917,7 @@ export class TxLifecycleService {
       paylink?: string
       partialAddress?: string
       tokenAddress?: string
-      taggingSecret?: string
+      fallbackSecret?: string
       fromClaimable?: number
       untilClaimable?: number
       memo?: string

@@ -1,8 +1,8 @@
-// Self-contained inline codec for paylink URLs. The link carries the escrow secret, the class it
-// was derived against and the chain it lives on, as plaintext CBOR in the URL fragment — there is
-// no server and no encryption (the link is a bearer secret regardless). Every escrow key follows
-// from the secret; the funding tx, amount, lock email and commitment are read from chain once the
-// escrow is in a PXE. Mirrors the connect-packet serverless codec: integer-keyed CBOR map,
+// Self-contained inline codec for paylink URLs. The link carries the escrow secret, the hash of
+// the creator's fallback key, the class it was derived against and the chain it lives on, as
+// plaintext CBOR in the URL fragment — there is no server and no encryption (the link is a bearer secret
+// regardless). Every other escrow key follows from the secret; the funding tx, amount, lock email
+// and commitment are read from chain once the escrow is in a PXE. Mirrors the connect-packet serverless codec: integer-keyed CBOR map,
 // raw-byte field encoding, base64url output, fail-closed decode behind a hard size cap.
 
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
@@ -27,6 +27,9 @@ const KEY_CHAIN_ID = 5
 // a claimer needs this point to find the escrow's note. Goes away once the token pins the
 // sender's copy to `from` and the escrow can tag its own note again.
 const KEY_ESCROW_TAG_SECRET = 6
+// `fbpkMHash`: the one slot of the escrow's `PublicKeys` the secret does not yield, since the
+// fallback secret is the creator-only migration factor. The hash is all the address needs.
+const KEY_FALLBACK_KEY_HASH = 7
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -36,7 +39,7 @@ const TYPE_TO_INT: Record<string, number> = {
 }
 const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail"]
 
-const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~150 bytes.
+const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~185 bytes.
 const FIELD_BYTES = 32
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
@@ -69,6 +72,7 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   m.set(KEY_SECRET, params.secret.toBuffer())
   m.set(KEY_CLASS_ID, params.classId.toBuffer())
   m.set(KEY_CHAIN_ID, params.chainId)
+  m.set(KEY_FALLBACK_KEY_HASH, params.fallbackKeyHash.toBuffer())
   if (params.escrowTagSecret) m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
 
   const cbor = cborEncode(m)
@@ -96,23 +100,16 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
     const chainId = m.get(KEY_CHAIN_ID)
     if (!isChainId(chainId)) throw new Error("chainId")
 
-    let escrowTagSecret: Point | undefined
-    const escrowTagSecretBytes = m.get(KEY_ESCROW_TAG_SECRET)
-    if (escrowTagSecretBytes !== undefined) {
-      if (
-        !(escrowTagSecretBytes instanceof Uint8Array) ||
-        escrowTagSecretBytes.length !== POINT_BYTES
-      ) {
-        throw new Error("escrowTagSecret")
-      }
-      escrowTagSecret = Point.fromBuffer(Buffer.from(escrowTagSecretBytes))
-    }
+    const escrowTagSecret = m.has(KEY_ESCROW_TAG_SECRET)
+      ? readPoint(m, KEY_ESCROW_TAG_SECRET)
+      : undefined
 
     return {
       secret: readField(m, KEY_SECRET),
       paylinkType,
       classId: readField(m, KEY_CLASS_ID),
       chainId,
+      fallbackKeyHash: readField(m, KEY_FALLBACK_KEY_HASH),
       escrowTagSecret,
     }
   } catch {
@@ -124,6 +121,12 @@ function readField(m: Map<number, unknown>, key: number): Fr {
   const v = m.get(key)
   if (!(v instanceof Uint8Array) || v.length !== FIELD_BYTES) throw new Error("field")
   return Fr.fromBuffer(Buffer.from(v))
+}
+
+function readPoint(m: Map<number, unknown>, key: number): Point {
+  const v = m.get(key)
+  if (!(v instanceof Uint8Array) || v.length !== POINT_BYTES) throw new Error("point")
+  return Point.fromBuffer(Buffer.from(v))
 }
 
 /** Refuse a link whose escrow was derived against a class this build does not carry. */

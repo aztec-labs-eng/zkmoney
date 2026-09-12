@@ -812,7 +812,7 @@ export class TransactionStorage {
     obsidionAccountAddress: string
     tokenAddress: string
     paylink: string
-    taggingSecret: string
+    fallbackSecret: string
     fromClaimable: number
     untilClaimable: number
     refundableUntil: number
@@ -959,7 +959,7 @@ export class TransactionStorage {
       paylink?: string
       partialAddress?: string
       tokenAddress?: string
-      taggingSecret?: string
+      fallbackSecret?: string
       fromClaimable?: number
       untilClaimable?: number
       memo?: string
@@ -974,7 +974,7 @@ export class TransactionStorage {
         if (fields.paylink !== undefined) ptx.paylink = fields.paylink
         if (fields.partialAddress !== undefined) ptx.partialAddress = fields.partialAddress
         if (fields.tokenAddress !== undefined) ptx.tokenAddress = fields.tokenAddress
-        if (fields.taggingSecret !== undefined) ptx.taggingSecret = fields.taggingSecret
+        if (fields.fallbackSecret !== undefined) ptx.fallbackSecret = fields.fallbackSecret
         if (fields.fromClaimable !== undefined) ptx.fromClaimable = fields.fromClaimable
         if (fields.untilClaimable !== undefined) ptx.untilClaimable = fields.untilClaimable
         if (fields.memo !== undefined) ptx.memo = fields.memo
@@ -1149,7 +1149,7 @@ export class TransactionStorage {
     tokenAddress?: string,
     paylink?: string,
     refundFields?: {
-      taggingSecret?: string
+      fallbackSecret?: string
       fromClaimable?: number
       untilClaimable?: number
       refundableUntil?: number
@@ -1180,7 +1180,7 @@ export class TransactionStorage {
       partialAddress,
       tokenAddress,
       paylink,
-      taggingSecret: refundFields?.taggingSecret,
+      fallbackSecret: refundFields?.fallbackSecret,
       fromClaimable: refundFields?.fromClaimable,
       untilClaimable: refundFields?.untilClaimable,
       refundableUntil: refundFields?.refundableUntil,

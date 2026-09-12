@@ -4,6 +4,7 @@ import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkSer
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
+import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Buffer } from "buffer"
 import { readFileSync } from "fs"
@@ -63,6 +64,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
         classId: Fr.ZERO,
         chainId: 31337,
+        fallbackKeyHash: Fr.ZERO,
       })
       expect(note.amount).toBe(20n)
       expect(simulate).toHaveBeenCalledWith({
@@ -74,12 +76,14 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
   describe("serverless link (generate + parse)", () => {
     it("generates an inline link and parses it back to the original params", async () => {
+      const keys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
       const params = {
         secret: Fr.random(),
         paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
         classId: Fr.random(),
         chainId: 11155111,
-        escrowTagSecret: (await derivePaylinkKeys(Fr.random())).taggingPublicKey,
+        fallbackKeyHash: keys.fallbackKeyHash,
+        escrowTagSecret: Grumpkin.generator,
       }
 
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
@@ -93,6 +97,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(parsed.paylinkType).toBe(params.paylinkType)
       expect(parsed.classId.toString()).toBe(params.classId.toString())
       expect(parsed.chainId).toBe(params.chainId)
+      expect(parsed.fallbackKeyHash.equals(params.fallbackKeyHash)).toBe(true)
       expect(parsed.escrowTagSecret?.equals(params.escrowTagSecret)).toBe(true)
     })
 
@@ -451,7 +456,7 @@ describe("escrow class assertion", () => {
     type: ContractName = DEFAULT_CONTRACTS.paylinkDirect,
   ) => {
     const service = new PaylinkService(null as any, null as any, null as any, contractService)
-    const paylinkKeys = await derivePaylinkKeys(Fr.random())
+    const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
     return service.getContractInstance(type, [], undefined, paylinkKeys)
   }
 

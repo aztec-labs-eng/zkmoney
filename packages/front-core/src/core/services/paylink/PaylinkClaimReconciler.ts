@@ -64,7 +64,7 @@ function isCandidate(row: PaylinkTransaction): boolean {
     !row.isRefunded &&
     !row.isMigrated &&
     !!row.paylink &&
-    !!row.taggingSecret &&
+    !!row.fallbackSecret &&
     !!row.payToEmailSecret &&
     !!row.txHash &&
     !isRefundInFlight(row.payToEmailSecret)
@@ -84,7 +84,7 @@ function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
     !row.isRefunded &&
     !row.isMigrated &&
     !!row.paylink &&
-    !!row.taggingSecret &&
+    !!row.fallbackSecret &&
     !!row.txHash &&
     (activeNetworkId === undefined || row.networkId === activeNetworkId)
   )

@@ -103,8 +103,8 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   (`sender → escrow`). `deposit` performs the private-to-private transfer internally
   (`OxideToken::at(token_address).transfer(sender, paylink, amount, meta, 0)`), and nullifies the
   sender's notes as part of the deposit.
-- The funding transfer's `meta` carries the paylink-created lane: flavor, the escrow's `secret`
-  and the lock email. The token delivers the transfer to both parties, so the creator's own copy
+- The funding transfer's `meta` carries the paylink-created lane: flavor, the escrow's `secret`,
+  the creator's `fallbackSecret` and the lock email. The token delivers the transfer to both parties, so the creator's own copy
   carries everything a fresh device needs. `rebuildPaylinks` (front-core) reads those copies on the
   creator-side upkeep mounts and rebuilds each unspent link's row, refund material included, after
   `PaylinkService.recoverPaylinkFromTransfer` has checked that the lane's secret derives the escrow
@@ -123,12 +123,16 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 The URL fragment names the escrow; everything else is read from chain. There is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, paylinkType, classId, chainId, escrowTagSecret?}`, base64url-encoded
-  (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`), about 150 bytes. The link is a
+  `{secret, paylinkType, classId, chainId, fallbackKeyHash, escrowTagSecret?}`, base64url-encoded
+  (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`), about 185 bytes. The link is a
   bearer secret, so an encryption layer added no protection.
-  - `secret` is the escrow's whole identity: every master key, the tagging secret included, is a
-    separated hash of it (`derivePaylinkKeys`), so a claimer derives the escrow address from the
-    secret alone and registers the escrow in its PXE with a full key set.
+  - `secret` yields every escrow master key but one (`derivePaylinkKeys`): nullifier, viewing,
+    tagging and message-signing keys all follow from it.
+  - `fallbackKeyHash` (`fbpkMHash`) is the one slot the secret does not yield. Its secret is the
+    creator's migration factor (the escape-door refund signs with it), derived from the master
+    secret beside the escrow secret and stored on the creator's row, never in the link. A claimer
+    gets the hash, which is all the escrow address needs: `PublicKeys` stores the fallback key as
+    its hash, and nothing on the claim side ever needs the point.
   - `classId` pins the paylink contract class the escrow was derived against. A build carrying
     another class would derive another address, so it refuses the link instead (`assertLinkClass`).
   - `chainId` is the L1 chain id of the rollup the escrow was funded on: a testnet link opened on

@@ -142,12 +142,15 @@ export type PaylinkInitParams = {
 // These should match the contract name type
 
 /**
- * What a share link carries. Every escrow key derives from `secret`; the funding tx, amount, lock
- * email and commitment are read from chain once the escrow is in a PXE (`resolveLink`).
+ * What a share link carries. Every escrow key but fallback derives from `secret`; the funding tx,
+ * amount, lock email and commitment are read from chain once the escrow is in a PXE
+ * (`resolveLink`).
  */
 export type PaylinkParams = {
   secret: Fr
   paylinkType: string
+  /** `fbpkMHash` of the creator's fallback key: the escrow address depends on it, its secret stays creator-only. */
+  fallbackKeyHash: Fr
   /** The escrow's contract class. A build that carries another class derives another address. */
   classId: Fr
   /** L1 chain id of the rollup the escrow was funded on; testnet and mainnet links never mix. */
@@ -161,7 +164,8 @@ export type PaylinkParams = {
 
 /** What a create hands back: the link plus the creator-side material its row stores. */
 export type CreatedPaylinkParams = PaylinkParams & {
-  taggingSecret: Fr
+  /** The migration factor behind `fallbackKeyHash`; never in the link. */
+  fallbackSecret: Fr
   /** The funding tx. Absent on a link minted before its deposit was submitted. */
   txHash?: string
 }
@@ -332,7 +336,7 @@ export class PaylinkService extends ServiceBase {
    * The funding transfer's `Transfer.meta`: the creator's memo and tag for the link holder, and the
    * link itself (created lane) for the creator's own resync, which `recoverPaylinkFromTransfer`
    * reads back. The deposit calldata and the sender's pull authwit must hash the same fields, so
-   * both derive it from here.
+   * both derive it from here. Bring-your-own keys without a fallback secret announce no link.
    */
   public depositMeta(
     paylinkType: ContractName,
@@ -342,11 +346,12 @@ export class PaylinkService extends ServiceBase {
     return buildTransferMetaForSend({
       memo: args.memo,
       senderTag: args.senderTag,
-      ...(keys
+      ...(keys?.fallbackSecret
         ? {
             paylinkCreated: {
               flavor: paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
               secret: keys.secretKey,
+              fallbackSecret: keys.fallbackSecret,
               email: args.email,
             },
           }
@@ -367,7 +372,10 @@ export class PaylinkService extends ServiceBase {
     if (!lane) return null
     const paylinkType =
       lane.flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
-    const keys = await derivePaylinkKeys(lane.secret)
+    const keys = await derivePaylinkKeys({
+      secretKey: lane.secret,
+      fallbackSecret: lane.fallbackSecret,
+    })
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       salt: new Fr(0n),
@@ -586,7 +594,10 @@ export class PaylinkService extends ServiceBase {
   }> {
     const paylinkType = params.paylinkType as ContractName
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const keys = await derivePaylinkKeys(params.secret)
+    const keys = await derivePaylinkKeys({
+      secretKey: params.secret,
+      fallbackKeyHash: params.fallbackKeyHash,
+    })
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       salt: new Fr(0n),
       publicKeys: keys.publicKeys,
@@ -622,9 +633,11 @@ export class PaylinkService extends ServiceBase {
     instance: ContractInstanceWithAddress,
     keys: PaylinkKeyMaterial,
   ): Promise<CreatedPaylinkParams> {
+    assert(keys.fallbackSecret, "paylink key material lacks the creator's fallback secret")
     return {
       secret: keys.secretKey,
       paylinkType,
+      fallbackKeyHash: keys.fallbackKeyHash,
       classId: instance.currentContractClassId,
       chainId: await this.l1ChainId(),
       escrowTagSecret: await computeEscrowTagSecret({
@@ -632,7 +645,7 @@ export class PaylinkService extends ServiceBase {
         keyMaterial: keys,
         creator: this.sender.getAddress(),
       }),
-      taggingSecret: keys.taggingSecret,
+      fallbackSecret: keys.fallbackSecret,
     }
   }
 
@@ -957,7 +970,10 @@ export class PaylinkService extends ServiceBase {
     const artifact = await this.contractService.getArtifactForContract(
       params.paylinkType as ContractName,
     )
-    const keys = await derivePaylinkKeys(params.secret)
+    const keys = await derivePaylinkKeys({
+      secretKey: params.secret,
+      fallbackKeyHash: params.fallbackKeyHash,
+    })
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       salt: new Fr(0n),
       publicKeys: keys.publicKeys,

@@ -28,6 +28,7 @@ function makeParams(overrides: Partial<PaylinkParams> = {}): PaylinkParams {
     paylinkType: "paylinkDirect",
     classId: Fr.random(),
     chainId: 11155111,
+    fallbackKeyHash: Fr.random(),
     escrowTagSecret: Grumpkin.generator,
     ...overrides,
   }
@@ -39,6 +40,7 @@ function expectRoundTrip(params: PaylinkParams) {
   expect(decoded.paylinkType).toBe(params.paylinkType)
   expect(decoded.classId.toString()).toBe(params.classId.toString())
   expect(decoded.chainId).toBe(params.chainId)
+  expect(decoded.fallbackKeyHash.toString()).toBe(params.fallbackKeyHash.toString())
   expect(decoded.escrowTagSecret?.toString()).toBe(params.escrowTagSecret?.toString())
   return decoded
 }
@@ -49,12 +51,12 @@ describe("paylinkInlineCodec", () => {
     expectRoundTrip(makeParams({ paylinkType: "paylinkEmail" }))
   })
 
-  it("carries nothing but the secret, the class, the chain and the escrow tag point", () => {
+  it("carries nothing but the secret, the fallback hash, the class, the chain and the tag point", () => {
     const fragment = encodePaylinkInline(makeParams())
     expect(fragment).not.toMatch(/[+/=]/) // base64url, no padding
-    // secret + class id + point + small ints + map overhead
-    expect(Buffer.from(fromBase64Url(fragment), "base64").length).toBeLessThan(160)
-    expect(fragment.length).toBeLessThan(210)
+    // three fields + one point + small ints + map overhead
+    expect(Buffer.from(fromBase64Url(fragment), "base64").length).toBeLessThan(200)
+    expect(fragment.length).toBeLessThan(260)
   })
 
   it("omits the escrow tag point when absent", () => {
@@ -80,6 +82,7 @@ describe("paylinkInlineCodec", () => {
       [3, secret],
       [4, classId],
       [5, 31337],
+      [7, Fr.random().toBuffer()],
     ])
     expect(() => decodePaylinkInline(encMap(good))).not.toThrow()
     const bad: Array<[string, Map<number, unknown>]> = [
@@ -89,6 +92,8 @@ describe("paylinkInlineCodec", () => {
       ["missing class", new Map([...good].filter(([k]) => k !== 4))],
       ["string chain", new Map([...good, [5, "1"]])],
       ["short point", new Map([...good, [6, new Uint8Array(63)]])],
+      ["missing fallback hash", new Map([...good].filter(([k]) => k !== 7))],
+      ["short fallback hash", new Map([...good, [7, secret.subarray(1)]])],
     ]
     for (const [label, m] of bad) {
       expect(() => decodePaylinkInline(encMap(m)), label).toThrow("Invalid paylink link")

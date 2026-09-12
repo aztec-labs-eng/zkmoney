@@ -10,7 +10,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
 
 const ME = "0x00aa"
 const secret = Fr.random()
-const taggingSecret = Fr.random()
+const fallbackSecret = Fr.random()
 const lane = { flavor: "direct" as const, secret }
 const TOKEN = { address: "0xtoken", symbol: "DAI", decimals: 18 }
 
@@ -29,7 +29,7 @@ function event(over: Partial<ScannedTransferEvent>): ScannedTransferEvent {
 
 const params = (txHash: string) => ({
   secret,
-  taggingSecret,
+  fallbackSecret,
   classId: Fr.ZERO,
   chainId: 31337,
   txHash,
@@ -102,7 +102,7 @@ describe("rebuildPaylinks", () => {
       blockNumber: 10,
       timestamp: 1_000,
       payToEmailSecret: secret.toString(),
-      taggingSecret: taggingSecret.toString(),
+      fallbackSecret: fallbackSecret.toString(),
       obsidionAccountAddress: ME.toUpperCase(),
       tokenAddress: "0xtoken",
       paylink: "https://link/0x1",
