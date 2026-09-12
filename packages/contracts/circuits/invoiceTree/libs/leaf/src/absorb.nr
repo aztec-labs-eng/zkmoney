@@ -33,30 +33,12 @@ fn build_byte_pow() -> [Field; PACK_BYTES + 1] {
     t
 }
 
-/// Absorb `bytes[0 .. len)` after whatever the carry holds, and return the state and the new carry.
-///
-/// Bytes arrive as fields because a base64 leaf decodes them into fields; each must be below 256.
-pub fn file_absorb_carried<let N: u32>(
-    state: Field,
-    carry: Carry,
-    bytes: [Field; N],
-    len: u32,
-) -> (Field, Carry) {
-    assert(carry.len < PACK_BYTES, "a carry holds less than a pack");
+/// The pack starting at each byte: `bytes[i .. i + PACK_BYTES)` packed high to low, zero past the
+/// end. One multiply and one add a byte, which is what lets the absorb permute a pack at a time
+/// rather than a byte at a time. A leaf that also commits to a window of these bytes reads that
+/// window's packs out of the same roll.
+pub fn roll_of<let N: u32>(bytes: [Field; N]) -> [Field; N + PACK_BYTES] {
     let top = BYTE_POW[PACK_BYTES - 1];
-    // What the carry leaves of its open pack.
-    let off = PACK_BYTES - carry.len;
-
-    let mut head = carry.value;
-    let mut head_len = carry.len;
-    for j in 0..PACK_BYTES {
-        let take = (j < off) & (j < len) & (j < N);
-        let b = if j < N { bytes[j] } else { 0 };
-        head = if take { head * 256 + b } else { head };
-        head_len += take as u32;
-    }
-    let head_full = head_len == PACK_BYTES;
-
     let mut roll: [Field; N + PACK_BYTES] = [0; N + PACK_BYTES];
     let mut p: Field = 0;
     for j in 0..PACK_BYTES {
@@ -69,6 +51,43 @@ pub fn file_absorb_carried<let N: u32>(
         p = (p - out * top) * 256 + into;
         roll[i + 1] = p;
     }
+    roll
+}
+
+/// Absorb `bytes[0 .. len)` after whatever the carry holds, and return the state and the new carry.
+///
+/// Bytes arrive as fields because a base64 leaf decodes them into fields; each must be below 256.
+pub fn file_absorb_carried<let N: u32>(
+    state: Field,
+    carry: Carry,
+    bytes: [Field; N],
+    len: u32,
+) -> (Field, Carry) {
+    file_absorb_rolled(state, carry, bytes, len, roll_of(bytes))
+}
+
+/// The same, over a roll the caller already holds, so a leaf that both absorbs and commits to these
+/// bytes builds one roll and pays for it once.
+pub fn file_absorb_rolled<let N: u32>(
+    state: Field,
+    carry: Carry,
+    bytes: [Field; N],
+    len: u32,
+    roll: [Field; N + PACK_BYTES],
+) -> (Field, Carry) {
+    assert(carry.len < PACK_BYTES, "a carry holds less than a pack");
+    // What the carry leaves of its open pack.
+    let off = PACK_BYTES - carry.len;
+
+    let mut head = carry.value;
+    let mut head_len = carry.len;
+    for j in 0..PACK_BYTES {
+        let take = (j < off) & (j < len) & (j < N);
+        let b = if j < N { bytes[j] } else { 0 };
+        head = if take { head * 256 + b } else { head };
+        head_len += take as u32;
+    }
+    let head_full = head_len == PACK_BYTES;
 
     let rest = if len > off { len - off } else { 0 };
     let whole = rest / PACK_BYTES;

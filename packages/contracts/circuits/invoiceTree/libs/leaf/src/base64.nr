@@ -78,6 +78,11 @@
 //! chunk decoded; a chunk that holds no stream states a zero length and publishes zeros. A stream
 //! straddling two chunks has no window, and the planner keeps a stream whole by where it cuts.
 //!
+//! Extracting that window a byte at a time costs 84,159 gates, nearly all of it `STREAM_WINDOW`
+//! reads at a witnessed offset. A leaf that also absorbs its decode has already rolled every pack of
+//! those bytes, and `window_from_roll` reads the window's packs straight out of that roll for 5,876.
+//! The bound leaf takes it; the plain leaf, which rolls nothing, does not.
+//!
 //! # What the planner owes, and what it cannot get wrong
 //!
 //! The alphabet is PROVEN, not witnessed, so which range is base64 is as free a choice as where a
@@ -101,9 +106,10 @@ use invoice_claim::{
     RangeClaim,
     refscan::REF_STATE_FIELDS,
 };
-use crate::absorb::file_absorb_carried;
-use invoice_commit::{Carry, decoded_commit_fields, STREAM_WINDOW};
+use crate::absorb::{file_absorb_carried, file_absorb_rolled, roll_of};
+use invoice_commit::{Carry, DECODED_TAG, decoded_commit_fields, PACK_BYTES, STREAM_WINDOW};
 use invoice_destination::DEST_NONE;
+use poseidon::poseidon2::Poseidon2;
 use zkemail::partial_hash::partial_sha256_var_interstitial;
 
 /// Bytes a chunk decodes to at most: three for every four characters.
@@ -273,15 +279,65 @@ pub(crate) fn stream_window<let N: u32>(
     sub
 }
 
+/// Packs of `STREAM_WINDOW`, which is what `invoice_commit::window_commit_fields` hashes.
+global WINDOW_PACKS: u32 = (STREAM_WINDOW + PACK_BYTES - 1) / PACK_BYTES;
+
+/// `decoded_commit_fields` over `stream_window(decoded, offset, len)`, with each whole pack read out
+/// of the absorb's roll instead of the window being extracted byte by byte.
+///
+/// A pack of the window is a pack of the decoded bytes, which is what `roll` already holds, so only
+/// the pack `len` falls inside is read byte by byte and the packs past it are zero. The window's
+/// last pack is never a whole one — `STREAM_WINDOW` is not a multiple of `PACK_BYTES` — so it is
+/// always the one read byte by byte. `tests::base64` pins the two constructions to each other.
+pub(crate) fn window_from_roll<let N: u32>(
+    decoded: Decoded<N>,
+    roll: [Field; N + 1 + PACK_BYTES],
+    offset: u32,
+    len: u32,
+) -> Field {
+    assert(len <= STREAM_WINDOW, "decoded window is wider than STREAM_WINDOW");
+    assert(offset + len <= decoded.count, "decoded window runs past the chunk's decoded bytes");
+    let whole = len / PACK_BYTES;
+    let tail_len = len % PACK_BYTES;
+
+    // The pack `len` falls inside, packed high the way a short window's last pack is.
+    let tail_at = offset + whole * PACK_BYTES;
+    let mut tail: Field = 0;
+    for j in 0..PACK_BYTES {
+        let at = tail_at + j;
+        let idx = if at < N + 1 { at } else { 0 };
+        let b = if (j < tail_len) & (at < N + 1) { decoded.bytes[idx] } else { 0 };
+        tail = tail * 256 + b;
+    }
+
+    let mut packed: [Field; WINDOW_PACKS + 2] = [0; WINDOW_PACKS + 2];
+    packed[0] = DECODED_TAG;
+    packed[1] = len as Field;
+    for i in 0..WINDOW_PACKS {
+        let full = i < whole;
+        let at = if full { offset + i * PACK_BYTES } else { 0 };
+        packed[2 + i] = if full {
+            roll[at]
+        } else if i == whole {
+            tail
+        } else {
+            0
+        };
+    }
+    Poseidon2::hash(packed, WINDOW_PACKS + 2)
+}
+
 /// A base64 chunk, hashed, proven and decoded, claiming no figure and no destination.
 pub fn prove_base64(witness: B64LeafWitness) -> RangeClaim {
     let (claim, _) = base64_claim(witness);
     claim
 }
 
-/// The claim, and the decode it rests on, so a bound leaf absorbs the bytes this decoded rather
-/// than decoding the chunk a second time.
-fn base64_claim(witness: B64LeafWitness) -> (RangeClaim, Decoded<DECODED_MAX>) {
+/// The decode every base64 leaf makes, and the alphabet checks around it.
+///
+/// Split from `assemble` so the bound leaf can commit to its window out of the absorb's own roll
+/// rather than extracting it a byte at a time. Both leaves publish the same commitment.
+fn base64_decode(witness: B64LeafWitness) -> Decoded<DECODED_MAX> {
     assert(witness.byte_len != 0, "a base64 chunk covers no byte");
     assert(witness.byte_len <= B64_CHUNK_BYTES, "chunk longer than B64_CHUNK_BYTES");
     // Whole blocks, so the alphabet's span and the hash's agree. `partial_sha256_var_interstitial`
@@ -296,11 +352,23 @@ fn base64_claim(witness: B64LeafWitness) -> (RangeClaim, Decoded<DECODED_MAX>) {
     );
     assert_halo_alphabet(witness.window);
 
-    let publishes = witness.decoded_len != 0;
-    assert(publishes | (witness.decoded_offset == 0), "a window of no bytes has no offset");
-    let window = stream_window(decoded, witness.decoded_offset, witness.decoded_len);
-    let decoded_commit = decoded_commit_fields(window, witness.decoded_len);
+    assert(
+        (witness.decoded_len != 0) | (witness.decoded_offset == 0),
+        "a window of no bytes has no offset",
+    );
+    decoded
+}
 
+/// The claim, and the decode it rests on, so a bound leaf absorbs the bytes this decoded rather
+/// than decoding the chunk a second time.
+fn base64_claim(witness: B64LeafWitness) -> (RangeClaim, Decoded<DECODED_MAX>) {
+    let decoded = base64_decode(witness);
+    let window = stream_window(decoded, witness.decoded_offset, witness.decoded_len);
+    (assemble(witness, decoded_commit_fields(window, witness.decoded_len)), decoded)
+}
+
+/// Everything a base64 leaf publishes, over a window it has already committed to.
+fn assemble(witness: B64LeafWitness, decoded_commit: Field) -> RangeClaim {
     // Nothing is sealed. A base64 chunk cannot be the body's last — the alphabet refuses the zeros
     // a read off the end returns — so every byte of the window is a signed byte, and the forward
     // halo is the next chunk's prefix that `fold` checks against its `head_commit`.
@@ -314,7 +382,7 @@ fn base64_claim(witness: B64LeafWitness) -> (RangeClaim, Decoded<DECODED_MAX>) {
     // every reduced one as the empty reduction. All of them are written here rather than taken from
     // the witness, so a base64 leaf cannot contribute a figure, a destination or a scanner
     // advance it has not earned — and `boundary.nr` is where each zero is argued.
-    let claim = RangeClaim {
+    RangeClaim {
         first_index: witness.first_index,
         chunk_count: 1,
         start_offset: witness.start_offset,
@@ -337,11 +405,10 @@ fn base64_claim(witness: B64LeafWitness) -> (RangeClaim, Decoded<DECODED_MAX>) {
         inflate_bit_in: witness.inflate_bit_in,
         inflate_bit_out: witness.inflate_bit_in,
         sender_commit: 0,
-        decoded_commit: if publishes { decoded_commit } else { 0 },
+        decoded_commit: if witness.decoded_len != 0 { decoded_commit } else { 0 },
         decoded_offset: witness.decoded_offset,
         decoded_len: witness.decoded_len,
-    };
-    (claim, decoded)
+    }
 }
 
 /// Bytes the characters in a back halo decode to.
@@ -437,12 +504,18 @@ pub fn prove_base64_bound(
     carry_in: Carry,
     count_in: u32,
 ) -> (RangeClaim, DecodedChain) {
-    let (claim, decoded) = base64_claim(witness);
+    let decoded = base64_decode(witness);
+    // One roll over the decoded bytes, read by both the window commitment and the absorb.
+    let roll = roll_of(decoded.bytes);
+    let claim = assemble(
+        witness,
+        window_from_roll(decoded, roll, witness.decoded_offset, witness.decoded_len),
+    );
     // The bytes before this chunk that no earlier leaf absorbed, then its own whole quartets.
     let (back, back_len) = back_bytes(witness.window, back_span, witness.head_skip);
     let (state_back, carry_back) = file_absorb_carried(state_in, carry_in, back, back_len);
     let (state_out, carry_out) =
-        file_absorb_carried(state_back, carry_back, decoded.bytes, decoded.count);
+        file_absorb_rolled(state_back, carry_back, decoded.bytes, decoded.count, roll);
     let chain = DecodedChain {
         state_in,
         carry_in,

@@ -151,7 +151,8 @@ fn one_separator_and_one_colon_are_all_it_takes() {
 // the decoder
 // ---------------------------------------------------------------------------------------------
 
-use crate::base64::{decode, HEAD_SKIP_MAX, stream_window};
+use crate::absorb::roll_of;
+use crate::base64::{decode, HEAD_SKIP_MAX, stream_window, window_from_roll};
 use invoice_commit::{decoded_commit, decoded_commit_fields, STREAM_WINDOW};
 
 global ALPHABET: str<64> = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -305,4 +306,67 @@ fn the_window_commit_is_the_raw_bytes_commit() {
 fn a_window_past_the_decode_has_no_witness() {
     let d = decode(chunk::<64, 8>("TWFuTWFu"), 64, 0);
     let _ = stream_window(d, 4, 3);
+}
+
+/// The bound leaf commits to its window out of the absorb's roll and the plain leaf by extracting
+/// it. The escrow holds the inflate proof to whichever made it, so the two are one statement.
+#[test]
+fn the_rolled_window_commit_is_the_extracted_one() {
+    let mut raw: [u8; 150] = [0; 150];
+    for i in 0..150 {
+        raw[i] = (i * 13 + 7) as u8;
+    }
+    // Safety: a fixture. The commitments below are what is under test.
+    let chars: [u8; 320] = unsafe { mime(raw) };
+    let d = decode(chars, 320, 0);
+    let roll = roll_of(d.bytes);
+    // Across a pack boundary from two offsets: an empty window, part of a pack, and whole ones.
+    for offset in 0..2 {
+        for len in 0..35 {
+            assert_eq(
+                window_from_roll(d, roll, offset, len),
+                decoded_commit_fields(stream_window(d, offset, len), len),
+            );
+        }
+    }
+    // An offset that is not a pack boundary, and the whole decode.
+    assert_eq(
+        window_from_roll(d, roll, 7, 93),
+        decoded_commit_fields(stream_window(d, 7, 93), 93),
+    );
+    assert_eq(
+        window_from_roll(d, roll, 0, 150),
+        decoded_commit_fields(stream_window(d, 0, 150), 150),
+    );
+}
+
+#[test(should_fail_with = "decoded window runs past the chunk's decoded bytes")]
+fn a_rolled_window_past_the_decode_has_no_witness() {
+    let d = decode(chunk::<64, 8>("TWFuTWFu"), 64, 0);
+    let _ = window_from_roll(d, roll_of(d.bytes), 4, 3);
+}
+
+/// The width the escrow actually joins at. `STREAM_WINDOW` is not a multiple of `PACK_BYTES`, so the
+/// window's last pack holds four live bytes rather than thirty-one and can never be read whole out
+/// of the roll. This is that pack, at a full window and at one three bytes short of it.
+#[test]
+fn the_rolled_window_commit_holds_at_the_streams_full_width() {
+    let mut raw: [u8; 4200] = [0; 4200];
+    for i in 0..4200 {
+        raw[i] = (i * 31 + 11) as u8;
+    }
+    // Safety: a fixture. The commitments below are what is under test.
+    let chars: [u8; 5824] = unsafe { mime(raw) };
+    let d = decode(chars, 5824, 0);
+    assert_eq(d.count, 4200);
+    let roll = roll_of(d.bytes);
+
+    assert_eq(
+        window_from_roll(d, roll, 0, STREAM_WINDOW),
+        decoded_commit_fields(stream_window(d, 0, STREAM_WINDOW), STREAM_WINDOW),
+    );
+    assert_eq(
+        window_from_roll(d, roll, 3, STREAM_WINDOW - 3),
+        decoded_commit_fields(stream_window(d, 3, STREAM_WINDOW - 3), STREAM_WINDOW - 3),
+    );
 }
