@@ -34,6 +34,7 @@ import {
   CREDENTIAL_HEADERS,
   createClaimRouter,
   createCredentialRouter,
+  createHandoffRouter,
   createInvoiceRouter,
   createSettleRouter,
   createWebhookRouter,
@@ -49,6 +50,7 @@ import type { FieldHex } from "./src/pay/fields.js"
 import { bridgeKeyHash } from "./src/pay/payoutAttestation.js"
 import type { Attestation, PayoutDestination } from "./src/pay/payoutAttestation.js"
 import type { ClaimRecord } from "./src/pay/claim.js"
+import { createHandoffStore, type HandoffStore } from "./src/pay/handoff.js"
 import { HttpBridgeApi } from "./src/pay/bridgeApi.js"
 import { PgInvoiceStore } from "./src/store/PgInvoiceStore.js"
 import { createMailboxScanner } from "./src/scan/index.js"
@@ -258,6 +260,8 @@ export async function createApp(
   payouts: PayoutTrail
   /** Each bank-route burn, and whether L1 has released it. */
   fundings: FundingLedger
+  /** Minted handoffs: what a payer's wallet reads to pay an invoice escrow itself. */
+  handoffs: HandoffStore
   /** The background proof queue, and the proofs it is still holding. */
   proofs: ProofRunner
   shutdown: () => Promise<void>
@@ -284,6 +288,7 @@ export async function createApp(
 
   const payouts = createPayoutTrail()
   const fundings = createFundingLedger()
+  const handoffs = createHandoffStore()
 
   // Ahead of express.json, and before the freeze gate reads a body: a webhook signature is over the
   // bytes Bridge sent, so nothing may parse and re-serialise them first.
@@ -299,6 +304,11 @@ export async function createApp(
   // Ahead of the freeze gate: a payee reading a claim page and minting a challenge writes nothing,
   // and a kill-switch that stranded already-funded escrows would be the wrong kind of safe.
   app.use(createClaimRouter({ lookup: claims }))
+
+  // Same reasoning, and a stronger case: the payer's wallet holds no tenant credential at all, so
+  // the handoff token is the whole credential. Reporting a transaction the wallet already sent is
+  // bookkeeping about money that has moved, which a kill-switch has no business stranding either.
+  app.use(createHandoffRouter({ store: handoffs }))
 
   app.use(freezeGate(config.freeze))
 
@@ -439,6 +449,7 @@ export async function createApp(
       // for a missing route, which is the refusal to make rather than a number to invent.
       ...(l2NodeUrl ? {} : { route: fixedRateQuoter() }),
       claims,
+      handoffs,
       ...(config.bridge
         ? {
             payout: {
@@ -544,6 +555,7 @@ export async function createApp(
     tokens,
     payouts,
     fundings,
+    handoffs,
     proofs,
     shutdown: async () => {
       await proofs.stop()
@@ -595,11 +607,13 @@ export async function serve(): Promise<void> {
     console.log(`  GET  /tenants/${tenant}/intents/:intentId   (bank route: the funding leg)`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/paid`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/settle  (both proofs: one transaction)`)
+    console.log(`  POST /tenants/${tenant}/invoices/:messageId/handoff (both proofs: the wallet sends)`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/prove`)
     console.log(`  GET  /tenants/${tenant}/proofs/:jobId`)
     console.log(`  POST /tenants/${tenant}/claims/:intentId/reply`)
     console.log(`  PUT  /tenants/${tenant}/credential   (admin: register the request key)`)
     console.log("  GET  /claim/:intentId")
+    console.log("  GET  /handoff/:handoffId          (behind the handoff token)")
     console.log("  POST /webhooks/bridge")
     console.log("\nPress Ctrl+C to stop\n")
   })

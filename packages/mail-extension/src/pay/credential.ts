@@ -29,6 +29,9 @@ export const PAY_PREIMAGE = (
 export const SETTLE_PREIMAGE = (tenantId: string, messageId: string): string =>
   `${NS}:SETTLE:${tenantId}:${messageId}`
 
+export const HANDOFF_PREIMAGE = (tenantId: string, messageId: string): string =>
+  `${NS}:HANDOFF:${tenantId}:${messageId}`
+
 export const INTENT_PREIMAGE = (tenantId: string, intentId: string): string =>
   `${NS}:INTENT:${tenantId}:${intentId}`
 

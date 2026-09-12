@@ -83,9 +83,15 @@ import {
 import { toFieldHex } from "../pay/fields.js"
 import {
   InvoicePayRefused,
+  assertPayoutMatches,
+  fundedAmount,
+  minorUnits,
+  packCurrency,
   payInvoiceThroughEscrow,
   type InvoicePayChain,
+  type InvoiceTermsInput,
 } from "../pay/invoiceEscrowPay.js"
+import { handoffInvoice, handoffTerms, type HandoffStore } from "../pay/handoff.js"
 import type { InvoiceRow, PgInvoiceStore } from "../store/PgInvoiceStore.js"
 import { HttpError, respondHttpError } from "../httpError.js"
 import { pathParam, requireTenant, tenantOf, type TenantGateDeps } from "./gate.js"
@@ -105,6 +111,9 @@ export const PAY_PREIMAGE = (
 
 export const SETTLE_PREIMAGE = (tenantId: string, messageId: string) =>
   `${NS}:SETTLE:${tenantId}:${messageId}`
+
+export const HANDOFF_PREIMAGE = (tenantId: string, messageId: string) =>
+  `${NS}:HANDOFF:${tenantId}:${messageId}`
 
 export const INTENT_PREIMAGE = (tenantId: string, intentId: string) =>
   `${NS}:INTENT:${tenantId}:${intentId}`
@@ -175,6 +184,10 @@ const SettleSchema = z.object({
 
 type SettleBody = z.infer<typeof SettleSchema>
 
+/** The handoff takes exactly what `settle` takes: the same two proofs, against the same transfer. */
+const HandoffSchema = SettleSchema
+type HandoffBody = SettleBody
+
 
 /** A committed amount that carries a figure. `none` has nothing to settle. */
 type PayableAmount = Extract<CommittedAmount, { value: string }>
@@ -228,6 +241,8 @@ export interface PayRouterDeps {
   mailer?: ClaimMailer
   /** Absent means the link is returned to the payer and nothing serves the claim page for it. */
   claims?: ClaimWriter
+  /** Where a minted handoff is kept for the payer's wallet to read. Absent means minting 503s. */
+  handoffs?: HandoffStore
   /** Absent means bank payouts are off and an invoice naming an account still takes the wallet route. */
   payout?: PayoutDeps
 }
@@ -740,104 +755,21 @@ export function createPayRouter(deps: PayRouterDeps): Router {
         if (!chain) throw new HttpError(503, "paying an invoice escrow needs an L2 node")
         if (!deps.payout) throw new HttpError(503, "bank payouts are off")
 
-        const row = await deps.store.invoice(tenant.id, messageId)
-        if (!row) throw new HttpError(404, "unknown invoice")
-        if (!row.payout) throw new HttpError(422, "the invoice names no account")
-
-        // The transfer this settles is the one this tenant's own intent created.
-        const known = await deps.payout.deliveries?.call(deps.payout, body.transferId)
-        if (!known || known.tenantId !== tenant.id || known.intentId !== body.intentId) {
-          throw new HttpError(404, "unknown transfer")
-        }
-
-        // Read back from Bridge rather than believed from the page: the figures the escrow is held
-        // to are the ones Bridge stands behind.
-        const transfer = await deps.payout.bridge.transfer(body.transferId)
-        const instructions = transfer.source_deposit_instructions ?? {}
-        const paid = transfer.destination
-        if (!instructions.to_address || !instructions.amount || !paid?.amount || !paid.currency) {
-          throw new HttpError(409, "the transfer does not say what to send or what it pays")
-        }
-        // The account as the supplier record completes it, which is what the transfer was created
-        // against — the invoice prints less than Bridge files an account under.
-        const bank = await bankDestination(deps.payout, tenant.id, row, paid.currency.toUpperCase())
-        if (!bank) throw new HttpError(422, "the invoice does not name a payable account")
-        const destination = destinationOf(bank.details)
-
-        // Bridge fixes the rate when it creates a transfer and pads the source amount about a
-        // percent to absorb movement. Past the window that padding is spent, so a claim against it
-        // is refused and a replacement created rather than risking the `underfunded` path. Bridge's
-        // own stamp decides the age; the trail's first sighting stands in when it stamped none.
-        const nowSeconds = Math.floor(Date.now() / 1000)
-        const stamped = transferAgeSeconds(transfer, nowSeconds)
-        const age = stamped ?? (known.createdAt === undefined ? null : nowSeconds - known.createdAt)
-        if (age !== null && age > deps.payout.transferFreshnessSeconds) {
-          const replacement = await preparePayout({
-            intentId: body.intentId,
-            details: bank.details,
-            amount: paid.amount,
-            currency: paid.currency.toUpperCase(),
-            reference: row.reference,
-            config: deps.payout.config,
-            bridge: deps.payout.bridge,
-            replaces: transfer.id,
-          })
-          await lane("payout record", () =>
-            deps.payout!.remember({
-              tenantId: tenant.id,
-              transferId: replacement.transferId,
-              intentId: body.intentId,
-              destination,
-              amount: paid.amount!,
-            }),
-          )
-          console.info(
-            `[settle] ${tenant.id} ${messageId} transfer ${transfer.id} is ${age}s old; ` +
-              `replaced by ${replacement.transferId}`,
-          )
-          throw new HttpError(409, "the transfer is too old to fund, so a fresh one was created", {
-            details: {
-              transferId: transfer.id,
-              ageSeconds: String(age),
-              windowSeconds: String(deps.payout.transferFreshnessSeconds),
-              replacedBy: replacement.transferId,
-              toAddress: replacement.toAddress,
-              amount: replacement.amount,
-              currency: replacement.currency,
-              chain: replacement.chain,
-            },
-          })
-        }
-
-        const deposit: DepositInstruction = {
-          transferId: transfer.id,
-          chain: instructions.payment_rail ?? deps.payout.config.source.chain,
-          currency: instructions.currency ?? deps.payout.config.source.currency,
-          amount: instructions.amount,
-          invoiced: { amount: paid.amount, currency: paid.currency },
-          toAddress: instructions.to_address,
-          payout: {
-            externalAccountId: paid.external_account_id ?? "",
-            accountName: bank.details.accountName,
-            account: accountLabel(bank.details),
-            matchLevel: "unverified",
-          },
-        }
-
-        const payeeLock = toFieldHex(payeeLockFor(row.payee.domain))
-        const now = await lane("L2 clock", () => chain.headTimestamp())
-        const witness = await (deps.escrow!.witness ?? buildInvoiceWitness)({
-          proof: body.invoiceProof,
-          payeeDomain: row.payee.domain,
-          payeeLock,
-          now,
+        const { deposit, ibanHash, payeeLock, witness } = await prepareEscrowPayment({
+          deps,
+          payout: deps.payout,
+          chain,
+          tenantId: tenant.id,
+          messageId,
+          body,
+          label: "settle",
         })
 
         const settled = await payInvoiceThroughEscrow({
           intentId: body.intentId,
           deposit,
           payeeDomainHash: payeeLock,
-          ibanHash: payoutDestinationHash(destination),
+          ibanHash,
           bridgeKeyHash: deps.payout.bridgeKeyHash,
           invoice: witness,
           payout: body.payoutProof,
@@ -870,6 +802,109 @@ export function createPayRouter(deps: PayRouterDeps): Router {
           return
         }
         respondHttpError(res, err, "settle")
+      }
+    },
+  )
+
+  /**
+   * Mint what the payer's WALLET needs to pay this invoice escrow itself.
+   *
+   * Every check `settle` makes is made here, up to the transaction: the transfer is re-read from
+   * Bridge, the account is completed from the supplier record, the invoice's own proof is rebuilt,
+   * and the page's payout proof is held to the terms before any link exists. What changes is who
+   * signs. The terms carry no payer — the wallet supplies its own address and derives the escrow
+   * from them — so this service never takes custody and never learns who paid.
+   *
+   * The answer is a reference and a capability token. The proofs run to hundreds of kilobytes, so
+   * the link the wallet opens carries neither; `GET /handoff/:handoffId` serves them back.
+   */
+  router.post(
+    "/:tenantId/invoices/:messageId/handoff",
+    requireTenant(deps.gate, (req) =>
+      HANDOFF_PREIMAGE(pathParam(req, "tenantId"), pathParam(req, "messageId")),
+    ),
+    validateRequest(HandoffSchema),
+    async (req, res) => {
+      try {
+        const tenant = tenantOf(req)
+        const messageId = pathParam(req, "messageId")
+        const body = req.body as HandoffBody
+        const store = deps.handoffs
+        if (!store) throw new HttpError(503, "no handoff store configured")
+        // For the token, the deductions and the L2 clock the terms are built from. Nothing here
+        // signs with it: the payer's wallet does.
+        const chain = deps.escrow?.invoicePay
+        if (!chain) throw new HttpError(503, "an invoice escrow's terms need an L2 node")
+        if (!deps.payout) throw new HttpError(503, "bank payouts are off")
+
+        const prepared = await prepareEscrowPayment({
+          deps,
+          payout: deps.payout,
+          chain,
+          tenantId: tenant.id,
+          messageId,
+          body,
+          label: "handoff",
+        })
+        const { deposit } = prepared
+
+        const deductions = await lane("L2 deductions", () => chain.withdrawalDeductions())
+        const terms: Omit<InvoiceTermsInput, "payer"> = {
+          token: chain.token.address,
+          payeeDomainHash: prepared.payeeLock,
+          ibanHash: prepared.ibanHash,
+          invoiceMinor: minorUnits(deposit.invoiced.amount),
+          currency: packCurrency(deposit.invoiced.currency),
+          intentId: body.intentId,
+          funded: fundedAmount({ deposit, deductions }),
+          dkimKeyHash: prepared.witness.dkimKeyHash,
+          bridgeKeyHash: deps.payout.bridgeKeyHash,
+        }
+        // A proof for another account, figure or currency is refused before a link exists at all.
+        assertPayoutMatches({ payout: body.payoutProof, terms, deposit })
+
+        const record = store.mint({
+          tenantId: tenant.id,
+          intentId: body.intentId,
+          transferId: body.transferId,
+          messageId,
+          terms: handoffTerms(terms),
+          invoice: handoffInvoice(prepared.witness),
+          payout: body.payoutProof,
+          deposit,
+          show: {
+            payeeDomain: prepared.row.payee.domain,
+            account: deposit.payout.account,
+            invoiced: { value: deposit.invoiced.amount, currency: deposit.invoiced.currency },
+          },
+        })
+
+        console.info(
+          `[handoff] ${tenant.id} ${messageId} -> ${record.handoffId} (${body.transferId})`,
+        )
+        res.json({
+          handoffId: record.handoffId,
+          token: record.token,
+          terms: record.terms,
+          deposit: record.deposit,
+          show: record.show,
+          transferId: record.transferId,
+          intentId: record.intentId,
+        })
+      } catch (err) {
+        if (err instanceof InvoiceProofRefused) {
+          respondHttpError(
+            res,
+            new HttpError(409, `invoice proof refused: ${err.message}`),
+            "handoff",
+          )
+          return
+        }
+        if (err instanceof InvoicePayRefused) {
+          respondHttpError(res, new HttpError(409, err.message), "handoff")
+          return
+        }
+        respondHttpError(res, err, "handoff")
       }
     },
   )
@@ -1051,6 +1086,127 @@ async function fundTowards(args: {
     .catch((err) => console.error(`[pay] intent ${entry.intent.id} L1 delivery not seen:`, err))
 
   return entry
+}
+
+/**
+ * Everything both settling paths need before a transaction exists: the invoice row, the transfer as
+ * Bridge holds it now, the account it pays, the deposit instruction it names, and the invoice's own
+ * proof rebuilt against the L2 clock.
+ *
+ * Bridge fixes the rate when it creates a transfer and pads the source amount about a percent to
+ * absorb movement. Past the freshness window that padding is spent, so funding it risks Bridge's
+ * `underfunded` path, which costs a second transfer to clear: the stale one is refused and a
+ * replacement created instead, and the refusal carries what to fund in its place.
+ */
+async function prepareEscrowPayment(args: {
+  deps: PayRouterDeps
+  payout: PayoutDeps
+  chain: InvoicePayChain
+  tenantId: string
+  messageId: string
+  body: SettleBody
+  /** Which path is asking, for the line a replacement logs. */
+  label: string
+}): Promise<{
+  row: InvoiceRow
+  deposit: DepositInstruction
+  ibanHash: FieldHex
+  payeeLock: FieldHex
+  witness: InvoiceWitness
+}> {
+  const { body, chain, deps, messageId, payout, tenantId } = args
+
+  const row = await deps.store.invoice(tenantId, messageId)
+  if (!row) throw new HttpError(404, "unknown invoice")
+  if (!row.payout) throw new HttpError(422, "the invoice names no account")
+
+  // The transfer this settles is the one this tenant's own intent created.
+  const known = await payout.deliveries?.call(payout, body.transferId)
+  if (!known || known.tenantId !== tenantId || known.intentId !== body.intentId) {
+    throw new HttpError(404, "unknown transfer")
+  }
+
+  // Read back from Bridge rather than believed from the page: the figures the escrow is held to
+  // are the ones Bridge stands behind.
+  const transfer = await payout.bridge.transfer(body.transferId)
+  const instructions = transfer.source_deposit_instructions ?? {}
+  const paid = transfer.destination
+  if (!instructions.to_address || !instructions.amount || !paid?.amount || !paid.currency) {
+    throw new HttpError(409, "the transfer does not say what to send or what it pays")
+  }
+  // The account as the supplier record completes it, which is what the transfer was created
+  // against — the invoice prints less than Bridge files an account under.
+  const bank = await bankDestination(payout, tenantId, row, paid.currency.toUpperCase())
+  if (!bank) throw new HttpError(422, "the invoice does not name a payable account")
+  const destination = destinationOf(bank.details)
+
+  // Bridge's own stamp decides the age; the trail's first sighting stands in when it stamped none.
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const stamped = transferAgeSeconds(transfer, nowSeconds)
+  const age = stamped ?? (known.createdAt === undefined ? null : nowSeconds - known.createdAt)
+  if (age !== null && age > payout.transferFreshnessSeconds) {
+    const replacement = await preparePayout({
+      intentId: body.intentId,
+      details: bank.details,
+      amount: paid.amount,
+      currency: paid.currency.toUpperCase(),
+      reference: row.reference,
+      config: payout.config,
+      bridge: payout.bridge,
+      replaces: transfer.id,
+    })
+    await lane("payout record", () =>
+      payout.remember({
+        tenantId,
+        transferId: replacement.transferId,
+        intentId: body.intentId,
+        destination,
+        amount: paid.amount!,
+      }),
+    )
+    console.info(
+      `[${args.label}] ${tenantId} ${messageId} transfer ${transfer.id} is ${age}s old; ` +
+        `replaced by ${replacement.transferId}`,
+    )
+    throw new HttpError(409, "the transfer is too old to fund, so a fresh one was created", {
+      details: {
+        transferId: transfer.id,
+        ageSeconds: String(age),
+        windowSeconds: String(payout.transferFreshnessSeconds),
+        replacedBy: replacement.transferId,
+        toAddress: replacement.toAddress,
+        amount: replacement.amount,
+        currency: replacement.currency,
+        chain: replacement.chain,
+      },
+    })
+  }
+
+  const deposit: DepositInstruction = {
+    transferId: transfer.id,
+    chain: instructions.payment_rail ?? payout.config.source.chain,
+    currency: instructions.currency ?? payout.config.source.currency,
+    amount: instructions.amount,
+    invoiced: { amount: paid.amount, currency: paid.currency },
+    toAddress: instructions.to_address,
+    payout: {
+      externalAccountId: paid.external_account_id ?? "",
+      accountName: bank.details.accountName,
+      account: accountLabel(bank.details),
+      matchLevel: "unverified",
+    },
+  }
+
+  const payeeLock = toFieldHex(payeeLockFor(row.payee.domain))
+  const now = await lane("L2 clock", () => chain.headTimestamp())
+  const witness = await (deps.escrow?.witness ?? buildInvoiceWitness)({
+    proof: body.invoiceProof,
+    payeeDomain: row.payee.domain,
+    payeeLock,
+    now,
+  })
+
+  return { row, deposit, ibanHash: payoutDestinationHash(destination), payeeLock, witness }
 }
 
 /**
