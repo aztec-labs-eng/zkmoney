@@ -26,6 +26,22 @@
         <span id="prove-where" hidden></span>
         <button id="prove-again" type="button" class="quiet" hidden>Prove again</button>
       </div>
+      <div class="secondary network" id="network-row">
+        <label for="network-name">Pay on</label>
+        <select id="network-name">
+          <option value="sandbox">sandbox</option>
+          <option value="testnet">testnet</option>
+          <option value="mainnet">mainnet</option>
+        </select>
+        <input
+          id="network-node"
+          type="url"
+          spellcheck="false"
+          autocapitalize="off"
+          placeholder="https://node.example"
+        />
+        <span id="network-note"></span>
+      </div>
       <div class="link" id="pay-service-link" hidden>
         <code id="pay-service-url"></code>
         <button id="pay-service-copy" type="button">Copy</button>

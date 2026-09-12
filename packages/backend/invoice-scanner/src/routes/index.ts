@@ -21,6 +21,8 @@ export type { TenantContext, TenantCredentialVerifier, TenantGateDeps } from "./
 export type { InvoiceView } from "./digestView.js"
 export { CLAIM_TOKEN_HEADER, createClaimRouter } from "./claimRouter.js"
 export type { ClaimLookup, ClaimRouterDeps } from "./claimRouter.js"
+export { HANDOFF_BASE_PATH, HANDOFF_TOKEN_HEADER, createHandoffRouter } from "./handoffRouter.js"
+export type { HandoffRouterDeps } from "./handoffRouter.js"
 export { createSettleRouter, REPLY_PREIMAGE } from "./settleRouter.js"
 export type { SettleRouterDeps, SettleResponse } from "./settleRouter.js"
 export { createWebhookRouter } from "./webhookRouter.js"

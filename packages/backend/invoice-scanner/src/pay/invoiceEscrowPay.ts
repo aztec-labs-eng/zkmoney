@@ -126,7 +126,8 @@ const PAYOUT = {
  */
 export function assertPayoutMatches(args: {
   payout: PayoutProofBody
-  terms: InvoiceTermsInput
+  /** Only what is actually compared, so the handoff path can check terms that carry no payer. */
+  terms: Pick<InvoiceTermsInput, "bridgeKeyHash" | "ibanHash" | "invoiceMinor" | "currency">
   deposit: DepositInstruction
 }): void {
   const { payout, terms, deposit } = args

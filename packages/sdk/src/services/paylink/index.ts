@@ -73,3 +73,6 @@ export type {
 } from "./types.js"
 export * from "./invoiceDeposit.js"
 export * from "./invoiceEscrow.js"
+export * from "./invoiceTermsNames.js"
+export * from "./invoiceHandoffLink.js"
+export * from "./invoiceHandoffCheck.js"

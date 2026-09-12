@@ -34,6 +34,7 @@ import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
 import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
+import { InvoicePayScreen } from "./features/invoice/InvoicePayScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
@@ -361,6 +362,10 @@ export function App({ boot }: { boot: WebBootConfig }) {
                           </Route>
                           {/* Link view is identity-free but needs the asset layer to claim. */}
                           <Route path="link" element={<LinkViewScreen />} />
+                          {/* An invoice handed over from the pay page: the wallet derives the
+                        escrow from the link's terms and signs the payment itself. Same layer
+                        as /link — it funds and claims through the same sponsored rail. */}
+                          <Route path="invoice-pay" element={<InvoicePayScreen />} />
                         </Route>
                       </Route>
                       {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
