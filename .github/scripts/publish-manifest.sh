@@ -3,10 +3,9 @@
 # on rollup generation $MANIFEST_AZTEC_VERSION. The store holds one IMMUTABLE document per
 # published version, profiles/<generation>/<x.y.z>.json (a complete profile whose only entry is
 # that version, naming itself as `current`), and profiles/<generation>/current.json beside them —
-# a byte copy of the promoted one, the document every follower fetches. profiles/<target>-
-# <generation>.json is the legacy alias of current.json, still written because shipped desktop and
-# mobile builds bake that URL. Layer actions compose into the LOCAL file only; `finalize` is the
-# single store write per deploy, so a failed layer can never leave a torn document in the store.
+# a byte copy of the promoted one, the document every follower fetches. Layer actions compose into
+# the LOCAL file only; `finalize` is the single store write per deploy, so a failed layer can never
+# leave a torn document in the store.
 # The base is the store's document for this sha when one exists (a re-run of one commit updates
 # its version in place); else a fresh skeleton under a version minor-bumped past the HIGHEST one
 # in the store. `current` moves only in finalize with PROMOTE=true, and only onto an entry carrying
@@ -306,15 +305,13 @@ if [ "${ACTION}" = finalize ]; then
   echo "published s3://${CS_BUCKET}/${vkey}"
   [ -z "${GITHUB_OUTPUT:-}" ] || echo "version=${ver}" >> "${GITHUB_OUTPUT}"
 
-  # Promotion copies the version object to the two mutable keys. Last writer wins there by design;
-  # the history lives in the version objects, which the copy cannot touch.
+  # Promotion copies the version object to current.json. Last writer wins there by design; the
+  # history lives in the version objects, which the copy cannot touch.
   if [ "${PROMOTE:-false}" = true ]; then
-    for key in "${CURRENT_KEY}" "${LEGACY_KEY}"; do
-      aws s3api put-object --bucket "${CS_BUCKET}" --key "${key}" --body "${OUT_FILE}" \
-        --content-type application/json --cache-control "max-age=60, must-revalidate" >/dev/null
-      invalidate+=("/${key}")
-    done
-    echo "promoted: current → ${ver} (s3://${CS_BUCKET}/${CURRENT_KEY}, alias ${LEGACY_KEY})"
+    aws s3api put-object --bucket "${CS_BUCKET}" --key "${CURRENT_KEY}" --body "${OUT_FILE}" \
+      --content-type application/json --cache-control "max-age=60, must-revalidate" >/dev/null
+    invalidate+=("/${CURRENT_KEY}")
+    echo "promoted: current → ${ver} (s3://${CS_BUCKET}/${CURRENT_KEY})"
   fi
   [ "${#invalidate[@]}" -eq 0 ] ||
     aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \

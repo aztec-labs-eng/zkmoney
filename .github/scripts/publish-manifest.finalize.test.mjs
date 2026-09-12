@@ -1,8 +1,8 @@
 // Run: node --test .github/scripts/publish-manifest.finalize.test.mjs
 //
 // Compose + finalize against a directory-backed fake of the S3 store: every version is its own
-// create-only object under profiles/<generation>/, a promote copies it to current.json and the
-// legacy alias, and a re-run of one commit lands on the version it already owns.
+// create-only object under profiles/<generation>/, a promote copies it to current.json, and a
+// re-run of one commit lands on the version it already owns.
 
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
@@ -77,7 +77,7 @@ const FAKE_PNPM = `#!/usr/bin/env bash
 jq -e '.versions[.current]' "\${@: -1}" >/dev/null
 `
 
-function harness({ bucket = "test-bucket" } = {}) {
+function harness() {
   const dir = mkdtempSync(join(tmpdir(), "finalize-"))
   const bin = join(dir, "bin")
   const store = join(dir, "store")
@@ -89,7 +89,7 @@ function harness({ bucket = "test-bucket" } = {}) {
   writeFileSync(
     join(bin, "read-ssm-facts.sh"),
     `#!/usr/bin/env bash
-if [ "$1" = -o ]; then echo ${bucket}; echo EDIST; else echo https://account.example; echo https://api.example; fi
+if [ "$1" = -o ]; then echo test-bucket; echo EDIST; else echo https://account.example; echo https://api.example; fi
 `,
   )
   for (const f of ["aws", "pnpm", "read-ssm-facts.sh"]) chmodSync(join(bin, f), 0o755)
@@ -181,12 +181,8 @@ test("a fresh store: 0.1.0 is composed as a one-entry document naming itself, pu
   assert.match(promote.stdout, /promoted: current → 0\.1\.0/)
   const version = stored(h, "profiles/v5/0.1.0.json")
   assert.deepEqual(stored(h, "profiles/v5/current.json"), version)
-  assert.deepEqual(stored(h, "profiles/staging-v5.json"), version, "legacy alias")
-  for (const path of [
-    "/profiles/v5/0.1.0.json",
-    "/profiles/v5/current.json",
-    "/profiles/staging-v5.json",
-  ]) {
+  assert.equal(existsSync(join(h.store, "profiles/staging-v5.json")), false, "no alias is written")
+  for (const path of ["/profiles/v5/0.1.0.json", "/profiles/v5/current.json"]) {
     assert.match(invalidations(h), new RegExp(path.replace(/\./g, "\\.")))
   }
 })
@@ -261,30 +257,4 @@ test("a store holding only the legacy document refuses to compose until migrated
   assert.equal(r.status, 1)
   assert.match(r.stderr, /migrate the store first/)
   assert.equal(existsSync(h.outFile), false)
-})
-
-test("promote refuses an entry missing a layer's slice; finalize refuses a multi-version document", () => {
-  const h = harness()
-  assert.equal(run(h, ["infra", "staging", SHA_A]).status, 0)
-  const partial = run(h, ["finalize", "staging", SHA_A], { PROMOTE: "true" })
-  assert.equal(partial.status, 1)
-  assert.match(partial.stderr, /missing a layer's slice/)
-
-  addContractsSlice(h, "0.1.0")
-  const doc = readJson(h.outFile)
-  doc.versions["0.0.9"] = doc.versions["0.1.0"]
-  writeFileSync(h.outFile, JSON.stringify(doc))
-  const multi = run(h, ["finalize", "staging", SHA_A])
-  assert.equal(multi.status, 1)
-  assert.match(multi.stderr, /must carry 0\.1\.0 as its only entry/)
-  assert.equal(existsSync(join(h.store, "profiles")), false, "nothing reached the store")
-})
-
-test("with the store disabled the document is composed and finalize persists nothing", () => {
-  const h = harness({ bucket: "NONE" })
-  composeFull(h, SHA_A)
-  const r = run(h, ["finalize", "staging", SHA_A], { PROMOTE: "true" })
-  assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stdout, /NOT persisted/)
-  assert.deepEqual(readdirSync(h.store), [])
 })

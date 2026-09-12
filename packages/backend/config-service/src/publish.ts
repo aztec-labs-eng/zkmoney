@@ -8,9 +8,8 @@ import { type ConfigProfile, isSupportedVersion, parseConfigProfile } from "@obs
 
 /**
  * Explode one profile document into the store's layout: every version as its own immutable document at
- * profiles/<generation>/<x.y.z>.json (a complete profile whose only entry is that version), current.json beside
- * them as a byte copy of the one `current` names, and profiles/<profileId>.json — the legacy alias of current.json
- * that shipped desktop and mobile builds still fetch. Bucket, distribution and generation arrive as flags or env;
+ * profiles/<generation>/<x.y.z>.json (a complete profile whose only entry is that version), and current.json beside
+ * them as a byte copy of the one `current` names. Bucket, distribution and generation arrive as flags or env;
  * deliberately no environment-name switch anywhere, so one invocation shape serves every tier.
  *
  *   pnpm publish:profile -- --profile profiles/staging-v5.json --generation v5 --bucket <b> --distribution <id> [--dry-run] [--no-stamp]
@@ -103,18 +102,20 @@ export function planPublish(options: PublishOptions): PublishPlan {
       ...(gitSha === undefined ? {} : { metadata: { gitsha: gitSha } }),
     }
   })
-  const live = render(versionDocument(stamped, stamped.current))
-  const mutable = [`${prefix}/current.json`, `profiles/${stamped.profileId}.json`]
-  for (const key of mutable) {
-    objects.push({ key, body: live, cacheControl: CURRENT_CACHE_CONTROL, immutable: false })
-  }
+  const currentKey = `${prefix}/current.json`
+  objects.push({
+    key: currentKey,
+    body: render(versionDocument(stamped, stamped.current)),
+    cacheControl: CURRENT_CACHE_CONTROL,
+    immutable: false,
+  })
   return {
     profile: stamped,
     bucket: options.bucket,
     objects,
     contentType: "application/json",
     distributionId: options.distributionId,
-    invalidationPaths: mutable.map((key) => `/${key}`),
+    invalidationPaths: [`/${currentKey}`],
   }
 }
 

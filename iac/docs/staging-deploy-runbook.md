@@ -522,23 +522,20 @@ Worker/cron log groups are surfaced as Terraform outputs
 
 A deployment's contracts are one immutable version document in the config-service
 bucket (`profiles/v5/<version>.json`); `profiles/v5/current.json` is a copy of the
-live one, and `profiles/staging-v5.json` its legacy alias. Roll back by copying the
-previous version over both — the bad version stays in the store:
+live one. Roll back by copying the previous version over it — the bad version
+stays in the store:
 
 ```sh
 read -r BUCKET < <(.github/scripts/read-ssm-facts.sh staging config-service/bucket)
 read -r DIST < <(.github/scripts/read-ssm-facts.sh staging config-service/distribution-id)
 aws s3 ls "s3://${BUCKET}/profiles/v5/"                    # pick the previous version
-for key in profiles/v5/current.json profiles/staging-v5.json; do
-  aws s3 cp "s3://${BUCKET}/profiles/v5/<previous-version-id>.json" "s3://${BUCKET}/${key}" \
-    --cache-control "max-age=60, must-revalidate" --content-type application/json \
-    --metadata-directive REPLACE
-done
-aws cloudfront create-invalidation --distribution-id "${DIST}" \
-  --paths /profiles/v5/current.json /profiles/staging-v5.json
+aws s3 cp "s3://${BUCKET}/profiles/v5/<previous-version-id>.json" "s3://${BUCKET}/profiles/v5/current.json" \
+  --cache-control "max-age=60, must-revalidate" --content-type application/json \
+  --metadata-directive REPLACE
+aws cloudfront create-invalidation --distribution-id "${DIST}" --paths /profiles/v5/current.json
 ```
 
-The copies carry the 60-second TTL and the invalidation reaches the edge. Then
+The copy carries the 60-second TTL and the invalidation reaches the edge. Then
 force a new deployment of `account-service`
 (it resolves the profile once at boot); the cron picks the pointer up on its
 next hourly fire and wallets on their next load.

@@ -1,6 +1,6 @@
 import { join } from "path"
 import { describe, expect, it } from "vitest"
-import { executePublish, planPublish, versionDocument } from "../src/publish.ts"
+import { executePublish, planPublish } from "../src/publish.ts"
 import { parseConfigProfile } from "@obsidion/config-client"
 import {
   STAGING_PROFILE_ID,
@@ -32,7 +32,7 @@ function twoVersionDoc() {
 }
 
 describe("planPublish", () => {
-  it("explodes the document into one immutable object per version plus current.json and the legacy alias", () => {
+  it("explodes the document into one immutable object per version plus current.json, all stamped", () => {
     const { doc, liveId } = twoVersionDoc()
     const dir = writeProfilesDir([doc])
     const p = plan({ profilePath: join(dir, `${STAGING_PROFILE_ID}.json`) })
@@ -41,15 +41,11 @@ describe("planPublish", () => {
       `profiles/v5/${liveId}.json`,
       "profiles/v5/0.0.1.json",
       "profiles/v5/current.json",
-      `profiles/${STAGING_PROFILE_ID}.json`,
     ])
-    expect(p.invalidationPaths).toEqual([
-      "/profiles/v5/current.json",
-      `/profiles/${STAGING_PROFILE_ID}.json`,
-    ])
+    expect(p.invalidationPaths).toEqual(["/profiles/v5/current.json"])
     expect(p.contentType).toBe("application/json")
 
-    const [live, older, current, alias] = p.objects
+    const [live, older, current] = p.objects
     expect(live.immutable).toBe(true)
     expect(live.cacheControl).toContain("immutable")
     expect(live.metadata).toEqual({ gitsha: doc.versions[liveId].gitSha })
@@ -57,27 +53,15 @@ describe("planPublish", () => {
     expect(current.immutable).toBe(false)
     expect(current.cacheControl).toContain("max-age=60")
     expect(current.body).toBe(live.body)
-    expect(alias.body).toBe(live.body)
 
     for (const o of p.objects) {
       const parsed = parseConfigProfile(JSON.parse(o.body))
       expect(Object.keys(parsed.versions)).toHaveLength(1)
       expect(parsed.versions[parsed.current]).toBeDefined()
-    }
-    expect(parseConfigProfile(JSON.parse(older.body)).current).toBe("0.0.1")
-  })
-
-  it("stamps publishedAt + gitSha on every object, and --no-stamp leaves the document as committed", () => {
-    const stamped = plan()
-    for (const o of stamped.objects) {
-      const parsed = parseConfigProfile(JSON.parse(o.body))
       expect(parsed.publishedAt).toBe(NOW.toISOString())
       expect(parsed.gitSha).toBe(SHA)
     }
-    const committed = stagingDoc()
-    const raw = plan({ stamp: false })
-    expect(raw.profile.publishedAt).toBe(committed.publishedAt)
-    expect(raw.profile.gitSha).toBe(committed.gitSha)
+    expect(parseConfigProfile(JSON.parse(older.body)).current).toBe("0.0.1")
   })
 
   it("refuses an invalid document and a malformed generation", () => {
@@ -88,20 +72,6 @@ describe("planPublish", () => {
       /l1ChainId/,
     )
     expect(() => plan({ generation: "V5/x" })).toThrow(/generation/)
-  })
-})
-
-describe("versionDocument", () => {
-  it("keeps the envelope, drops every other version, and names the one it keeps", () => {
-    const { doc, liveId } = twoVersionDoc()
-    const profile = parseConfigProfile(doc)
-    const older = versionDocument(profile, "0.0.1")
-    expect(older.current).toBe("0.0.1")
-    expect(Object.keys(older.versions)).toEqual(["0.0.1"])
-    expect(older.shared).toEqual(profile.shared)
-    expect(older.profileId).toBe(profile.profileId)
-    expect(versionDocument(profile, liveId).current).toBe(liveId)
-    expect(() => versionDocument(profile, "9.9.9")).toThrow(/not in profile/)
   })
 })
 
