@@ -205,6 +205,15 @@ export interface WithdrawalTrackingServiceOptions {
   now?: () => number
 }
 
+/**
+ * `endTime` for a record rebuilt from chain that settles on this device. Its settlement was never
+ * observed, so the burn time dates it; the wall clock would date it at discovery. Undefined for a
+ * live record, whose settlement the store stamps as it happens.
+ */
+function rebuiltSettledAt(record: WithdrawalRecord): number | undefined {
+  return record.rebuilt ? record.startTime : undefined
+}
+
 export class WithdrawalTrackingService {
   private static instance: WithdrawalTrackingService | null = null
 
@@ -512,9 +521,10 @@ export class WithdrawalTrackingService {
         .catch(() => undefined)
       const phase =
         withdrawalRecipients(record).viaEscrow && this.swapEscrowReader ? "swapping" : "done"
-      // The release block dates `done`; without it the store stamps the wall clock.
       const endTime =
-        phase === "done" && l1TxHash ? await reader.l1TxTimestampMs?.(l1TxHash) : undefined
+        phase === "done"
+          ? (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
+          : undefined
       const released = await this.store.patch(l2TxHash, {
         phase,
         phaseEnteredAt: this.now(),
@@ -567,6 +577,7 @@ export class WithdrawalTrackingService {
       await this.store.patch(l2TxHash, {
         phase: "done",
         swapExecuteTxHash: executed ?? record.swapExecuteTxHash,
+        endTime: rebuiltSettledAt(record),
         reorgEpoch: record.reorgEpoch,
       })
       return
