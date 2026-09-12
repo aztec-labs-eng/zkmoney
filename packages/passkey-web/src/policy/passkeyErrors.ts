@@ -158,3 +158,9 @@ export class AmbiguousPasskeyError extends PasskeyPolicyError {
 export function isPasskeyPolicyError(err: unknown): err is PasskeyPolicyError {
   return err instanceof PasskeyPolicyError
 }
+
+/** The browser's passkey prompt was closed, or timed out, before it answered. Nothing was signed. */
+export function isPasskeyCancelled(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name
+  return name === "NotAllowedError" || name === "AbortError"
+}

@@ -63,6 +63,7 @@ import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboar
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -741,7 +742,8 @@ async function claimLinkToL1Flow(
     const message = err instanceof Error ? err.message : "Withdrawal failed"
     // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
     // rather than leaving a failed row behind. A known broadcast hash is preserved above.
-    if (message === "Cancelled") await store.remove(localId).catch(() => {})
+    if (message === "Cancelled" || isPasskeyCancelled(err))
+      await store.remove(localId).catch(() => {})
     else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   } finally {

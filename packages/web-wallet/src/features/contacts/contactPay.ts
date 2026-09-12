@@ -26,6 +26,7 @@ import {
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { QueueStatus } from "@obsidion/core/constants"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ProvingStage,
   provingProgress,
@@ -202,11 +203,16 @@ async function sendToContactFlow(
       },
     )
   } catch (err) {
-    await patchRow((tx) => {
-      tx.status = "failed"
-      tx.detailedStatus = QueueStatus.FAILED
-      tx.error = err instanceof Error ? err.message : String(err)
-    }).catch(() => {})
+    // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
+    if (isPasskeyCancelled(err)) {
+      await store.removeTransaction((tx) => tx.queueId === operationId).catch(() => {})
+    } else {
+      await patchRow((tx) => {
+        tx.status = "failed"
+        tx.detailedStatus = QueueStatus.FAILED
+        tx.error = err instanceof Error ? err.message : String(err)
+      }).catch(() => {})
+    }
     throw err
   } finally {
     provingProgress.off("stage-start", onMining)
