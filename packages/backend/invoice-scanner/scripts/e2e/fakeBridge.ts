@@ -28,6 +28,8 @@ export interface BridgeCall {
 interface StoredTransfer {
   id: string
   state: string
+  /** Epoch ms. Bridge fixes the transfer's rate here, and a claim is held to a window from it. */
+  createdAt: number
   amount: string
   clientReferenceId: string
   externalAccountId: string
@@ -43,6 +45,8 @@ export interface FakeBridge {
   transfer(id: string): StoredTransfer | null
   /** Every transfer created so far, oldest first. A driver outside this process watches it. */
   list(): StoredTransfer[]
+  /** Backdate a transfer, so a run can show the freshness window refusing a stale one. */
+  age(transferId: string, seconds: number): void
   /**
    * One signed event, exactly as Bridge would deliver it: the bytes, and the header over them.
    * `mutate` is how a run shows a check is not vacuous.
@@ -172,6 +176,7 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
     const stored: StoredTransfer = {
       id,
       state: "awaiting_funds",
+      createdAt: Date.now(),
       amount: body.destination?.amount ?? "",
       clientReferenceId: body.client_reference_id ?? "",
       externalAccountId: body.destination?.external_account_id ?? "",
@@ -196,6 +201,7 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
   const shape = (t: StoredTransfer) => ({
     id: t.id,
     state: t.state,
+    created_at: new Date(t.createdAt).toISOString(),
     client_reference_id: t.clientReferenceId,
     source: { payment_rail: "ethereum", currency: t.sourceCurrency, amount: fund(t.amount) },
     source_deposit_instructions: {
@@ -223,6 +229,11 @@ export async function startFakeBridge(options: { apiKey: string }): Promise<Fake
     calls,
     transfer: (id) => transfers.get(id) ?? null,
     list: () => [...transfers.values()],
+    age(transferId, seconds) {
+      const stored = transfers.get(transferId)
+      if (!stored) throw new Error(`no transfer ${transferId}`)
+      stored.createdAt -= seconds * 1000
+    },
     event(transferId, { eventId, mutate } = {}) {
       const stored = transfers.get(transferId)
       if (!stored) throw new Error(`no transfer ${transferId}`)

@@ -1,6 +1,6 @@
-mod admission;
-mod admission_keys;
 mod circuit_keys;
+mod class_keys;
+mod parameters;
 mod payout;
 mod settle;
 mod terms;
@@ -12,10 +12,10 @@ use aztec::macros::aztec;
 ///
 /// The salt is `InvoiceTerms::hash`: payer, token, payee domain, account, invoiced total and
 /// currency, Bridge intent, and the funded amount. `fund` pulls the funded amount from the payer.
-/// `claim` (`claim_pdf` for an invoice drawn in an attached PDF) verifies the invoice, the operator's
-/// admission of its DKIM key, Bridge's signed transfer and the operator's admission of Bridge's key,
-/// holds all of it to the terms (`settle`), spends the invoice at `InvoiceNullifiers`, and withdraws
-/// everything to the deposit address Bridge named. There is no amount and no recipient argument:
+/// `claim` (`claim_pdf` for an invoice drawn in an attached PDF) verifies the invoice and Bridge's
+/// signed transfer, holds both to the terms (`settle`) — including the two signing keys the address
+/// commits to — spends the invoice at `InvoiceNullifiers`, and withdraws everything to the deposit
+/// address Bridge named. There is no amount and no recipient argument:
 /// both come from the terms and the proofs. Nothing is public.
 #[aztec]
 pub contract PaylinkInvoice {
@@ -38,8 +38,8 @@ pub contract PaylinkInvoice {
     // the set bits of `leaf_count`, widest first: every slot is a leaf and nothing is padding.
     global MAX_FOLD_LEAVES: u32 = 31;
 
-    use crate::admission::{assert_bridge_admitted, assert_dkim_admitted, WITHDRAW_TIP};
-    use crate::admission_keys::INVOICE_NULLIFIERS;
+    use crate::class_keys::INVOICE_NULLIFIERS;
+    use crate::parameters::WITHDRAW_TIP;
     use crate::circuit_keys::{
         INFLATE_VKEY_HASH, LEAF_B64_VKEY_HASH, LEAF_FINAL_VKEY_HASH, LEAF_VKEY_HASH,
         OBJECTS_VKEY_HASH, PAGE_NODE_VKEY_HASH, PAGE_VKEY_HASH, PAYOUT_VKEY_HASH,
@@ -84,26 +84,13 @@ pub contract PaylinkInvoice {
         leaf_count: u32,
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
-        dkim_expiry: u64,
-        dkim_signature: [Field; 4],
         payout: [Field; PAYOUT_FIELDS],
-        bridge_expiry: u64,
-        bridge_signature: [Field; 4],
     ) {
         assert_is_initialized_private(self.context);
         self.internal._assert_terms(terms);
         let folded = self.internal._fold_body(leaf_count);
         let invoice = finalize(deserialize(folded), dkim, candidates, now);
-        self.internal._settle(
-            terms,
-            invoice,
-            now,
-            dkim_expiry,
-            dkim_signature,
-            payout,
-            bridge_expiry,
-            bridge_signature,
-        );
+        self.internal._settle(terms, invoice, now, payout);
     }
 
     /// `claim`, for an invoice whose total, currency and account are drawn inside an attached PDF.
@@ -117,11 +104,7 @@ pub contract PaylinkInvoice {
         page_root_count: u32,
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
-        dkim_expiry: u64,
-        dkim_signature: [Field; 4],
         payout: [Field; PAYOUT_FIELDS],
-        bridge_expiry: u64,
-        bridge_signature: [Field; 4],
     ) {
         assert_is_initialized_private(self.context);
         self.internal._assert_terms(terms);
@@ -170,16 +153,7 @@ pub contract PaylinkInvoice {
         );
 
         let invoice = finalize_attached(deserialize(folded), dkim, candidates, now, attachment);
-        self.internal._settle(
-            terms,
-            invoice,
-            now,
-            dkim_expiry,
-            dkim_signature,
-            payout,
-            bridge_expiry,
-            bridge_signature,
-        );
+        self.internal._settle(terms, invoice, now, payout);
     }
 
     /// The payer takes the funds back. After a claim there is nothing left to take.
@@ -200,22 +174,17 @@ pub contract PaylinkInvoice {
         );
     }
 
-    /// Everything after the invoice is decided, all of it private: Bridge's transfer, both keys'
-    /// admissions, the clock, the invoice's nullifier, and the withdrawal.
+    /// Everything after the invoice is decided, all of it private: Bridge's transfer, the clock, the
+    /// invoice's nullifier, and the withdrawal.
     ///
-    /// The include-by timestamp is capped at `now + INVOICE_PROOF_MAX_AGE` and at both admissions'
-    /// expiries, and the protocol refuses a transaction past its include-by, so each bound holds at
-    /// inclusion.
+    /// The include-by timestamp is capped at `now + INVOICE_PROOF_MAX_AGE`, and the protocol
+    /// refuses a transaction past its include-by, so the bound holds at inclusion.
     #[internal("private")]
     fn _settle(
         terms: InvoiceTerms,
         invoice: InvoiceClaim,
         now: u64,
-        dkim_expiry: u64,
-        dkim_signature: [Field; 4],
         payout: [Field; PAYOUT_FIELDS],
-        bridge_expiry: u64,
-        bridge_signature: [Field; 4],
     ) {
         // Safety: the key is held to `PAYOUT_VKEY_HASH` and the proof verified against it.
         let (vk, proof) = unsafe { payout_slot(self.address) };
@@ -223,21 +192,11 @@ pub contract PaylinkInvoice {
         verify_proof_with_type(vk, proof, payout, PAYOUT_VKEY_HASH, HONK_IDENTIFIER);
         let transfer_proven = read(payout);
 
+        // Both keys are terms, so `assert_settles` holds each proof to the key this address commits
+        // to. Nothing here vouches for either one.
         let recipient = assert_settles(terms, invoice, transfer_proven);
 
-        let chain_id = self.context.chain_id();
-        let version = self.context.version();
-        assert_dkim_admitted(invoice.signer_key_hash, dkim_expiry, dkim_signature, chain_id, version);
-        assert_bridge_admitted(
-            transfer_proven.bridge_key_hash,
-            bridge_expiry,
-            bridge_signature,
-            chain_id,
-            version,
-        );
         self.context.set_expiration_timestamp(now + INVOICE_PROOF_MAX_AGE);
-        self.context.set_expiration_timestamp(dkim_expiry);
-        self.context.set_expiration_timestamp(bridge_expiry);
 
         InvoiceNullifiers::at(INVOICE_NULLIFIERS).consume(invoice.nullifier).call(self.context);
 

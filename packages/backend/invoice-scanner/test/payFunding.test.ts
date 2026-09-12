@@ -11,6 +11,7 @@ import { CREDENTIAL_HEADERS, type TenantCredentialVerifier } from "../src/routes
 import {
   INTENT_PREIMAGE,
   PAY_PREIMAGE,
+  SETTLE_PREIMAGE,
   createPayRouter,
   type FundedIntent,
   type FundingLedger,
@@ -30,12 +31,15 @@ import {
   buildCommitment,
   alignedInvoice,
   parsedAmount,
+  payoutDestinationHash,
+  toBaseUnits,
   type BridgeApi,
   type DepositInstruction,
   type FundingChain,
   type Transfer,
   type TokenRef,
 } from "../src/pay/index.js"
+import { minorUnits, packCurrency } from "../src/pay/invoiceEscrowPay.js"
 import { withServer } from "./harness/withServer.js"
 import { createPayoutTrail, type PayoutTrail } from "../app.js"
 
@@ -360,6 +364,10 @@ function appWith(
     ledger?: FundingLedger
     transfer?: Partial<Transfer>
     trail?: PayoutTrail
+    bridge?: BridgeApi
+    invoicePay?: NonNullable<PayRouterDeps["escrow"]>["invoicePay"]
+    /** The settle route answers only in test mode: the payer's wallet owns that path otherwise. */
+    testMode?: boolean
   } = {},
 ) {
   const app = express()
@@ -371,7 +379,7 @@ function appWith(
   const deps: PayRouterDeps = {
     store: { invoice: async (_tenantId, messageId) => rows.get(messageId) ?? null },
     gate: {
-      testMode: false,
+      testMode: args.testMode ?? false,
       verifiers: [new StubVerifier()],
       tenants: { tenantForCredential: async () => tenant },
     },
@@ -395,10 +403,24 @@ function appWith(
           throw new Error("wallet route not under test")
         },
       },
+      ...(args.invoicePay ? { invoicePay: args.invoicePay } : {}),
+      // The settle route rebuilds the invoice's own proof; what it rebuilds is not under test here.
+      witness: async () => ({
+        now: now(),
+        leafCount: 1,
+        dkim: [],
+        candidates: [],
+        capsules: [],
+        dkimKeyHash: 0x2n,
+        signingDomain: "nordwind.example",
+        bodyDigest: "",
+      }),
     },
     payout: {
       config: { customerId: "cust_us", source: { chain: "ethereum", currency: "usdc" } },
-      bridge: fakeBridge(args.transfer),
+      bridgeKeyHash: 0x1125n,
+      transferFreshnessSeconds: 900,
+      bridge: args.bridge ?? fakeBridge(args.transfer),
       suppliers: { supplier: async () => ({ fallback: {}, knownIbans: [] }) },
       remember: args.trail ? args.trail.remember : async () => {},
       ...(args.trail ? { deliveries: args.trail.deliveries } : {}),
@@ -638,5 +660,122 @@ describe("Bridge's deliveries, read back by the intent", () => {
     await withServer(appWith(), async (base) => {
       expect((await deliveries(base, "intent-1", "tr_1")).status).toBe(503)
     })
+  })
+})
+
+describe("the transfer freshness window", () => {
+  beforeEach(() => {
+    rows = new Map([[MESSAGE, nordwindRow()]])
+  })
+
+  /** A body shaped as the settle route's schema takes it. Nothing in it is verified here. */
+  const settleBody = (intentId: string, transferId: string, proof?: string[]) => ({
+    intentId,
+    transferId,
+    invoiceProof: {
+      raw: "AA==",
+      leaves: [{ publicInputs: [], proofFields: [] }],
+      keys: {
+        leaf: { fields: [], hash: "0x0" },
+        leafFinal: { fields: [], hash: "0x0" },
+        leafB64: { fields: [], hash: "0x0" },
+      },
+    },
+    payoutProof: {
+      publicInputs: proof ?? Array.from({ length: 13 }, () => "0x0"),
+      proofFields: Array.from({ length: 410 }, () => "0x0"),
+      vk: { fields: Array.from({ length: 115 }, () => "0x0"), hash: "0x0" },
+    },
+  })
+
+  /** `PayoutClaim` in proof order, carrying what this deposit and this service agree on. */
+  function payoutProofFor(deposit: any) {
+    const fields = Array.from({ length: 13 }, () => "0x0")
+    fields[0] = `0x${(0x1125n).toString(16)}`
+    fields[1] = payoutDestinationHash({ iban: IBAN })
+    fields[8] = `0x${minorUnits(deposit.invoiced.amount).toString(16)}`
+    fields[9] = `0x${packCurrency(deposit.invoiced.currency).toString(16)}`
+    fields[10] = `0x${BigInt(toBaseUnits(deposit.amount, 18)).toString(16)}`
+    return fields
+  }
+
+  async function settle(base: string, intentId: string, transferId: string, deposit?: any) {
+    const res = await fetch(`${base}/tenants/${TENANT}/invoices/${MESSAGE}/settle`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        [HEADER]: credential(SETTLE_PREIMAGE(TENANT, MESSAGE)),
+      },
+      body: JSON.stringify(
+        settleBody(intentId, transferId, deposit ? payoutProofFor(deposit) : undefined),
+      ),
+    })
+    return { status: res.status, body: (await res.json()) as any }
+  }
+
+  /** Bridge holding one aged transfer, and minting a fresh one for whatever replaces it. */
+  function ageingBridge(ageSeconds: number): BridgeApi {
+    const account = {
+      id: "ext_1",
+      currency: "eur",
+      account_verification: { match_level: "match", validated_account_owner_name: "Nordwind GmbH" },
+    }
+    let created = 0
+    const stale = transfer({ created_at: new Date(Date.now() - ageSeconds * 1000).toISOString() })
+    const fresh = { ...transfer({ created_at: new Date().toISOString() }), id: "tr_fresh" }
+    return {
+      createExternalAccount: async () => account,
+      externalAccount: async () => account,
+      externalAccounts: async () => [account],
+      reactivateExternalAccount: async () => account,
+      createTransfer: async () => (created++ === 0 ? stale : fresh),
+      transfer: async (id: string) => (id === "tr_fresh" ? fresh : stale),
+    } as unknown as BridgeApi
+  }
+
+  const invoicePay = {
+    headTimestamp: async () => now(),
+    token: DAI,
+    payer: "0xpayer",
+    withdrawalDeductions: async () => ({ tip: 0n, cut: 0n }),
+    payInvoice: async () => ({ escrowAddress: "0xescrow", txHash: "0xsettled" }),
+  } as NonNullable<PayRouterDeps["escrow"]>["invoicePay"]
+
+  it("refuses a claim against a transfer past the window, and creates a fresh one", async () => {
+    const trail = createPayoutTrail()
+    await withServer(
+      appWith({ trail, bridge: ageingBridge(20 * 60), invoicePay, testMode: true }),
+      async (base) => {
+        const paid = await pay(base, "pay")
+        expect(paid.status).toBe(200)
+        const settled = await settle(base, paid.body.intentId, paid.body.deposit.transferId)
+        expect(settled.status).toBe(409)
+        expect(settled.body.error).toMatch(/too old to fund/)
+        // `respondHttpError` spreads a refusal's details beside `error`.
+        expect(settled.body.replacedBy).toBe("tr_fresh")
+        expect(Number(settled.body.windowSeconds)).toBe(900)
+        expect(Number(settled.body.ageSeconds)).toBeGreaterThan(900)
+        // The replacement is this tenant's, or the page could not settle against it either.
+        expect(await trail.deliveries("tr_fresh")).toMatchObject({ tenantId: TENANT })
+      },
+    )
+  })
+
+  it("settles against a transfer inside the window", async () => {
+    const trail = createPayoutTrail()
+    await withServer(
+      appWith({ trail, bridge: ageingBridge(60), invoicePay, testMode: true }),
+      async (base) => {
+        const paid = await pay(base, "pay")
+        const settled = await settle(
+          base,
+          paid.body.intentId,
+          paid.body.deposit.transferId,
+          paid.body.deposit,
+        )
+        expect(settled.status).toBe(200)
+        expect(settled.body.txHash).toBe("0xsettled")
+      },
+    )
   })
 })

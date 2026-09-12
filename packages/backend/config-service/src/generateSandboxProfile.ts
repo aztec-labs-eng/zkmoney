@@ -48,6 +48,14 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   passwordFPC: { instance: true, boot: false },
   paylinkDirect: { instance: false, boot: true },
   paylinkEmail: { instance: false, boot: true },
+  // Counterfactual like the other escrows, and resolved when an invoice is paid rather than at
+  // boot: the address derives from the payment's own terms, so only the class is stated. Without
+  // the entry `assertEscrowClass` refuses every invoice payment, because a profile that omits a
+  // class cannot be used to check one.
+  paylinkInvoice: { instance: false, boot: false },
+  // Initializerless and never deployed: every invoice escrow spends its invoice at the salt-0
+  // address of this class.
+  invoiceNullifiers: { instance: false, boot: false },
   obsidionAccountAlpha: { instance: false, boot: true },
 }
 

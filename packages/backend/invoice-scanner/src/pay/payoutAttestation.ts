@@ -31,7 +31,7 @@
  * decides what is provable, never what is paid.
  */
 
-import { createHash } from "node:crypto"
+import { createPublicKey } from "node:crypto"
 
 import { INTENT_ID_MAX_LEN } from "./claim.js"
 import { domainSeparator, packStringBound, poseidon2, toFieldHex, type FieldHex } from "./fields.js"
@@ -264,11 +264,48 @@ export interface AttestationInput {
   nowSeconds: number
 }
 
-/** A key is named by its own bytes, so a rotated key is a different admission in the registry. */
+/** zkemail's 2048-bit key shape: 18 limbs of 120 bits, little-endian. */
+const KEY_LIMBS_2048 = 18
+const LIMB_BITS = 120n
+const MODULUS_BITS = 2048n
+
+/** noir-bignum v0.10.0's `BARRETT_REDUCTION_OVERFLOW_BITS`. A stale term is unsatisfiable, not wrong. */
+const BARRETT_OVERFLOW_BITS = 6n
+
+/** `payoutAttest::webhook::BRIDGE_KEY_SEPARATOR`. */
+const SEP_BRIDGE_KEY = domainSeparator("bridge/key")
+
+/** The limbs the circuit verifies under, low first. */
+function keyLimbs(value: bigint): bigint[] {
+  const mask = (1n << LIMB_BITS) - 1n
+  if (value >> (LIMB_BITS * BigInt(KEY_LIMBS_2048)) !== 0n) {
+    throw new RangeError(`key exceeds ${KEY_LIMBS_2048} limbs of ${LIMB_BITS} bits`)
+  }
+  return Array.from({ length: KEY_LIMBS_2048 }, (_, i) => (value >> (LIMB_BITS * BigInt(i))) & mask)
+}
+
+const barrettReduction = (modulus: bigint): bigint =>
+  (1n << (2n * MODULUS_BITS + BARRETT_OVERFLOW_BITS)) / modulus
+
+/**
+ * `payoutAttest::webhook::bridge_key_hash`: the public name of a Bridge signing key, over the same
+ * limbs the circuit verifies under.
+ *
+ * Derivable from the published key on both sides, which is the property an invoice escrow's terms
+ * need: the payer commits this value into the address it funds, computed from the key it holds,
+ * rather than reading it back out of the proof it is about to accept. A rotated key is a different
+ * name, so it is a different escrow and a separate admission at ROLE_PAYOUT.
+ */
 export function bridgeKeyHash(pem: string): FieldHex {
-  const digest = createHash("sha256").update(pem.replace(/\s+/g, ""), "utf8").digest()
-  // Fold to a field by dropping the top byte, which keeps it below the modulus.
-  return toFieldHex(BigInt(`0x${digest.toString("hex")}`) >> 8n)
+  const jwk = createPublicKey(pem).export({ format: "jwk" }) as { kty?: string; n?: string }
+  if (jwk.kty !== "RSA" || !jwk.n) throw new Error("the Bridge webhook key is not an RSA public key")
+  const modulus = BigInt(`0x${Buffer.from(jwk.n, "base64url").toString("hex")}`)
+  if (modulus >> MODULUS_BITS !== 0n || modulus >> (MODULUS_BITS - 1n) === 0n) {
+    throw new Error("the payout circuit binds 2048-bit RSA keys only")
+  }
+  return toFieldHex(
+    poseidon2([SEP_BRIDGE_KEY, ...keyLimbs(modulus), ...keyLimbs(barrettReduction(modulus))]),
+  )
 }
 
 /**

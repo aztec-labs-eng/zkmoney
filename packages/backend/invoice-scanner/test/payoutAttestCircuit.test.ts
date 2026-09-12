@@ -117,13 +117,13 @@ describe("the payout circuit's fixtures", () => {
   })
 
   /**
-   * A key is named by its own bytes on both sides, but not by the same bytes: the circuit hashes
-   * the RSA modulus and Barrett parameter it verified under, because a PEM is not a thing a circuit
-   * can see. `bridgeKeyHash` here folds the PEM text. The registry admits ROLE_PAYOUT by the value
-   * the PROOF carries, so it is the first public input that has to be registered, never this one.
+   * A key is named by the limbs the circuit verified under, and this service derives that name from
+   * the published PEM. The equality is what lets an invoice escrow's TERMS commit to the key: the
+   * payer computes the value it is committing to, instead of copying it out of the proof it is
+   * about to accept.
    */
-  it("name the signing key by what the circuit can see, not by the PEM", () => {
-    expect(proven.publicInputs[0]).not.toBe(bridgeKeyHash(PEM))
+  it("name the signing key the way the service derives it from the PEM", () => {
+    expect(proven.publicInputs[0]).toBe(bridgeKeyHash(PEM))
     expect(BigInt(proven.publicInputs[0]!)).toBeGreaterThan(0n)
   })
 

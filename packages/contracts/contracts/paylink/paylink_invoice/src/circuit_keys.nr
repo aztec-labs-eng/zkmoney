@@ -25,5 +25,5 @@ pub global LEAF_B64_BOUND_VKEY_HASH: Field = 0;
 /// No circuit is built for this lane, so no key commits to it and the lane is refused.
 pub global OBJECTS_VKEY_HASH: Field = 0;
 
-/// payout, archive sha256 2107d68ed30b3d5b7cf04658acbb677e56205ff9a5787ac238ed9c5a80d37ed6
-pub global PAYOUT_VKEY_HASH: Field = 0x02ed8f95820d0129950abfee652e23ec7dae25bbd23f7ebc10e24097a13688ef;
+/// payout, archive sha256 f8a97b4e007da2d071c5a1777703fa44cdc55248822767c4cdbab639874270a9
+pub global PAYOUT_VKEY_HASH: Field = 0x20b7e5cc99cd8cd11d38d3fc44f69d2a5081a59d0e08c3002b57d6475483896c;

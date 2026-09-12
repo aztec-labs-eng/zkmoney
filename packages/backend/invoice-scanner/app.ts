@@ -46,6 +46,7 @@ import {
   type SettlementRoute,
 } from "./src/routes/payRouter.js"
 import type { FieldHex } from "./src/pay/fields.js"
+import { bridgeKeyHash } from "./src/pay/payoutAttestation.js"
 import type { Attestation, PayoutDestination } from "./src/pay/payoutAttestation.js"
 import type { ClaimRecord } from "./src/pay/claim.js"
 import { HttpBridgeApi } from "./src/pay/bridgeApi.js"
@@ -127,13 +128,21 @@ const MAX_DELIVERIES_PER_TRANSFER = 20
 export interface TransferDeliveries {
   tenantId: string
   intentId: string
+  /** Unix seconds this service first recorded the transfer: the age fallback when Bridge stamps none. */
+  createdAt: number
   signed: SignedWebhook[]
 }
 
 export function createPayoutTrail(): PayoutTrail {
   const payouts = new Map<
     string,
-    { tenantId: string; intentId: string; destination: PayoutDestination; amount: string }
+    {
+      tenantId: string
+      intentId: string
+      destination: PayoutDestination
+      amount: string
+      rememberedAt: number
+    }
   >()
   const signed = new Map<string, SignedWebhook[]>()
   const delivered = new Set<string>()
@@ -142,7 +151,13 @@ export function createPayoutTrail(): PayoutTrail {
 
   return {
     async remember(entry) {
-      payouts.set(entry.transferId, entry)
+      const held = payouts.get(entry.transferId)
+      // A redelivery of the same transfer keeps its first sighting: the age is the transfer's, not
+      // this record's.
+      payouts.set(entry.transferId, {
+        ...entry,
+        rememberedAt: held?.rememberedAt ?? Math.floor(Date.now() / 1000),
+      })
     },
     async payout(transferId) {
       return payouts.get(transferId) ?? null
@@ -161,6 +176,7 @@ export function createPayoutTrail(): PayoutTrail {
       return {
         tenantId: payout.tenantId,
         intentId: payout.intentId,
+        createdAt: payout.rememberedAt,
         signed: signed.get(transferId) ?? [],
       }
     },
@@ -433,6 +449,9 @@ export async function createApp(
                 holderVerificationWaitMs: config.bridge.holderVerificationWaitMs,
                 acceptPending: config.bridge.acceptPending,
               },
+              // Derived once from the configured PEM: every invoice escrow's address commits to it.
+              bridgeKeyHash: BigInt(bridgeKeyHash(config.bridge.webhookPublicKey)),
+              transferFreshnessSeconds: config.bridge.transferFreshnessSeconds,
               bridge: new HttpBridgeApi({
                 apiKey: config.bridge.apiKey,
                 customerId: config.bridge.customerId,
