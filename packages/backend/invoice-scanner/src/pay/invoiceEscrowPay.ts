@@ -8,8 +8,9 @@
  * claims it, and the withdrawal lands on the deposit address Bridge named.
  *
  * What the escrow checks is in `paylink_invoice/src/settle.nr`. What this module owes it is a
- * faithful `funded`: Bridge's source amount, plus the processor tip the portal deducts and the
- * portal's own funding cut, in the settlement token's base units.
+ * faithful `funded` — Bridge's source amount, plus the processor tip the portal deducts and the
+ * portal's own funding cut, in the settlement token's base units — and the two signing keys the
+ * terms commit to, so the address itself refuses a proof made under any other key.
  */
 
 import type { DepositInstruction } from "./payout.js"
@@ -37,6 +38,10 @@ export interface InvoiceTermsInput {
   currency: bigint
   intentId: string
   funded: bigint
+  /** The key the invoice must be signed under, as its own proof publishes `signer_key_hash`. */
+  dkimKeyHash: bigint
+  /** The key Bridge's transfer must be signed under, as the payout proof publishes it. */
+  bridgeKeyHash: bigint
 }
 
 /** The refusals this module raises before anything is sent. */
@@ -46,6 +51,7 @@ export type InvoicePayRefusal =
   | "the payout proof names another figure"
   | "the deposit instruction is in another currency"
   | "the escrow cannot fund this transfer"
+  | "the payout proof is signed by another key"
 
 export class InvoicePayRefused extends Error {
   constructor(readonly refusal: InvoicePayRefusal, readonly detail?: string) {
@@ -67,7 +73,16 @@ export interface InvoicePayChain {
     terms: InvoiceTermsInput
     invoice: InvoiceWitness
     payout: PayoutProofBody
-  }): Promise<{ escrowAddress: string; txHash: string; block?: number; sendMs?: number }>
+  }): Promise<{
+    escrowAddress: string
+    txHash: string
+    block?: number
+    sendMs?: number
+    /** Calls the ClaimFPC dispatched, when the payment was sponsored. */
+    sponsored?: number
+    /** What the fee payer was charged, in fee-juice base units, off the mined receipt. */
+    feePaid?: string
+  }>
 }
 
 /** ISO-4217 packed big-endian, as the invoice leaves and the payout circuit both write it. */
@@ -97,6 +112,7 @@ export function fundedAmount(args: {
 
 /** The payout proof's public inputs, in `PayoutClaim` order. */
 const PAYOUT = {
+  bridgeKeyHash: 0,
   ibanHash: 1,
   commitment: 7,
   destinationMinor: 8,
@@ -119,6 +135,12 @@ export function assertPayoutMatches(args: {
     throw new InvoicePayRefused(
       "the payout proof is not for this transfer",
       `${payout.publicInputs.length} public inputs`,
+    )
+  }
+  if (at(PAYOUT.bridgeKeyHash) !== terms.bridgeKeyHash) {
+    throw new InvoicePayRefused(
+      "the payout proof is signed by another key",
+      `${at(PAYOUT.bridgeKeyHash)} against ${terms.bridgeKeyHash}`,
     )
   }
   if (at(PAYOUT.ibanHash) !== BigInt(terms.ibanHash)) {
@@ -152,6 +174,8 @@ export interface InvoicePayRequest {
   payeeDomainHash: string
   /** `ibanHash` as the payout proof publishes it, and as the invoice's own proof must. */
   ibanHash: string
+  /** The Bridge webhook key this service accepts deliveries under, as the circuit names it. */
+  bridgeKeyHash: bigint
   invoice: InvoiceWitness
   payout: PayoutProofBody
   chain: InvoicePayChain
@@ -163,6 +187,10 @@ export interface InvoicePayResult {
   terms: InvoiceTermsInput
   block?: number
   sendMs?: number
+  /** Calls the ClaimFPC dispatched, when the payment was sponsored. */
+  sponsored?: number
+  /** What the fee payer was charged, in fee-juice base units. */
+  feePaid?: string
 }
 
 /** Build the terms, hold the proof to them, and send the one transaction that pays the invoice. */
@@ -180,6 +208,9 @@ export async function payInvoiceThroughEscrow(
     currency: packCurrency(deposit.invoiced.currency),
     intentId: request.intentId,
     funded: fundedAmount({ deposit, deductions }),
+    // The invoice's own key, as this service resolved it over DNS when it rebuilt the witness.
+    dkimKeyHash: request.invoice.dkimKeyHash,
+    bridgeKeyHash: request.bridgeKeyHash,
   }
   assertPayoutMatches({ payout: request.payout, terms, deposit })
 
@@ -194,5 +225,7 @@ export async function payInvoiceThroughEscrow(
     terms,
     ...(sent.block !== undefined ? { block: sent.block } : {}),
     ...(sent.sendMs !== undefined ? { sendMs: sent.sendMs } : {}),
+    ...(sent.sponsored !== undefined ? { sponsored: sent.sponsored } : {}),
+    ...(sent.feePaid !== undefined ? { feePaid: sent.feePaid } : {}),
   }
 }

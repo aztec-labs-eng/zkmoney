@@ -100,7 +100,7 @@ import {
   type PaylinkKeyMaterial,
 } from "./paylink/paylinkKeys.js"
 import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylink/paylinkNoteData.js"
-import type { DkimAdmission, InvoiceDepositWitness } from "./paylink/invoiceDeposit.js"
+import type { InvoiceDepositWitness } from "./paylink/invoiceDeposit.js"
 import {
   findDepositTxHash,
   findEscrowDepositTx,

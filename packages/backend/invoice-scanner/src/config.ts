@@ -24,6 +24,16 @@ const DEFAULT_PORT = 8065
 /** IS_TEST_MODE stand-in for the at-rest key, so a local run needs no key material. Never a secret. */
 export const INSECURE_TEST_ENCRYPTION_KEY = Buffer.alloc(32, 0x7a)
 
+/**
+ * How old a Bridge transfer may be when a claim is built against it.
+ *
+ * Bridge fixes the exchange rate when the transfer is created and pads the source amount by about a
+ * percent to absorb rate movement. Past that padding the deposit no longer covers the invoiced
+ * figure and Bridge parks the transfer as `underfunded`, which costs a second transfer to clear. So
+ * a claim older than this window is refused and a fresh transfer created instead.
+ */
+export const DEFAULT_TRANSFER_FRESHNESS_SECONDS = 15 * 60
+
 export interface GoogleOAuthConfig {
   clientId: string
   clientSecret: string
@@ -112,6 +122,8 @@ export interface BridgeConfig {
   acceptPending: boolean
   /** Print every Bridge request and answer. Off unless deliberately set. */
   logRequests: boolean
+  /** How old a transfer may be when a claim is built against it. */
+  transferFreshnessSeconds: number
 }
 
 function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
@@ -133,6 +145,11 @@ function loadBridgeConfig(env: NodeJS.ProcessEnv): BridgeConfig | null {
     holderVerificationWaitMs: Number(env.INVOICE_SCANNER_BRIDGE_HOLDER_WAIT_MS?.trim() || 20_000),
     acceptPending: env.INVOICE_SCANNER_BRIDGE_ACCEPT_PENDING === "true",
     logRequests: env.INVOICE_SCANNER_BRIDGE_LOG_REQUESTS === "true",
+    transferFreshnessSeconds: parseIntEnv(
+      env,
+      "INVOICE_SCANNER_BRIDGE_TRANSFER_FRESHNESS_SECONDS",
+      DEFAULT_TRANSFER_FRESHNESS_SECONDS,
+    ),
   }
 }
 
@@ -152,10 +169,15 @@ export interface SandboxDepositorConfig {
    * when the transfer's source is this; the sandbox has one token, so it is a declaration, not a read.
    */
   standsFor: { chain: string; currency: string }
-  /** Grumpkin scalar hex that admits DKIM keys. Absent means the sandbox operator's. */
-  dkimOperatorSecret?: string
   /** Prove every deposit client-side even when the node does not require proofs. */
   proveDeposits: boolean
+  /**
+   * Pay through the deployment's ClaimFPC rather than from this account's own fee juice.
+   *
+   * On by default: the sponsored rail is the one the wallet uses, so it is the one worth exercising.
+   * A profile carrying no ClaimFPC falls back to self-paid, loudly.
+   */
+  sponsored: boolean
 }
 
 export interface SettlementEscrowConfig {
@@ -202,10 +224,8 @@ function loadSandboxDepositorConfig(
       env.INVOICE_SCANNER_DEPOSITOR_SECRET_KEY?.trim() || INSECURE_SANDBOX_DEPOSITOR_SECRET_KEY,
     dataDirectory: env.INVOICE_SCANNER_DEPOSITOR_DATA_DIR?.trim() || "pxe-sandbox-depositor",
     standsFor: { chain, currency },
-    ...(env.INVOICE_SCANNER_DKIM_OPERATOR_SECRET?.trim()
-      ? { dkimOperatorSecret: env.INVOICE_SCANNER_DKIM_OPERATOR_SECRET.trim() }
-      : {}),
     proveDeposits: env.INVOICE_SCANNER_DEPOSITOR_PROVE === "1",
+    sponsored: env.INVOICE_SCANNER_DEPOSITOR_SPONSORED !== "0",
   }
 }
 

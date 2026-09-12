@@ -37,6 +37,9 @@ global CLOSE_BRACE: u8 = 0x7d;
 /// Whitespace the scan will step over between a key's colon and its value.
 global MAX_GAP: u32 = 8;
 
+/// "bridge/key", packed little-endian: the separator a Bridge signing key is named under.
+global BRIDGE_KEY_SEPARATOR: Field = 0x79656b2f656764697262;
+
 /// Widest flat object a member is read out of, `{` to `}`. A real `destination` runs about 200
 /// bytes with every rail's identifiers; past this bound the object is refused, not truncated.
 pub global OBJECT_MAX_LEN: u32 = 512;
@@ -56,9 +59,9 @@ pub global SCAN_PAD: u32 = 32;
 
 /// Signed bytes, sealed past their length, plus the public name of the key that signed them.
 pub struct SignedEvent {
-    /// Poseidon2 over the signer's modulus and Barrett parameter. The tier registry admits a key by
-    /// this at ROLE_PAYOUT, so a rotated key is a separate admission. Same construction as the
-    /// invoice circuit's `signer_key_hash`, deliberately: one way to name an RSA key in this repo.
+    /// `bridge_key_hash` of the signer. The tier registry admits a key by this at ROLE_PAYOUT, and
+    /// an invoice escrow's terms commit to it, so a rotated key is a separate admission and a
+    /// separate escrow address.
     pub key_hash: Field,
     pub bytes: [u8; SIGNED_MAX_LEN + SCAN_PAD],
     pub len: u32,
@@ -80,10 +83,30 @@ pub fn verify_webhook(witness: WebhookWitness) -> SignedEvent {
     let signed_digest: BoundedVec<u8, 32> = BoundedVec::from_parts(digest, 32);
     let _ = witness.pubkey.verify_dkim_signature(signed_digest, witness.signature);
     SignedEvent {
-        key_hash: Poseidon2::hash(witness.pubkey.hash(), 2),
+        key_hash: bridge_key_hash(witness.pubkey),
         bytes: padded(sealed(witness.signed)),
         len: witness.signed.len(),
     }
+}
+
+/// The public name of the key that signed: Poseidon2 over a separator and the key's own limbs.
+///
+/// The same construction as `invoice_dkim::dkim_key_hash` without the signing domain a webhook has
+/// none of, and deliberately not zkemail's `RSAPubkey::hash`, which folds the limbs through
+/// Poseidon-1. A key has to be namable from its published bytes on BOTH sides: an invoice escrow's
+/// terms commit to this value, and the payer computes it from the key it holds rather than reading
+/// it back out of the proof it is about to accept.
+pub fn bridge_key_hash(key: RSAPubkey<KEY_LIMBS_2048>) -> Field {
+    // Was zkemail's `hash()`, which range-checked the limbs before folding them. Packing is only
+    // injective over limbs that fit, so the check stays.
+    key.validate_in_range();
+    let mut inputs: [Field; 1 + 2 * KEY_LIMBS_2048] = [0; 1 + 2 * KEY_LIMBS_2048];
+    inputs[0] = BRIDGE_KEY_SEPARATOR;
+    for i in 0..KEY_LIMBS_2048 {
+        inputs[1 + i] = key.modulus[i];
+        inputs[1 + KEY_LIMBS_2048 + i] = key.redc[i];
+    }
+    Poseidon2::hash(inputs, 1 + 2 * KEY_LIMBS_2048)
 }
 
 /// Zero outside the signed region, so a scan that walks off the end reads nothing it can use.

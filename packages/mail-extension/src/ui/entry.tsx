@@ -25,6 +25,14 @@ import {
   useServerProver,
   writeProverConfig,
 } from "../prove/index"
+import {
+  NETWORK_NAMES,
+  SANDBOX_NODE_URL,
+  describeNetwork,
+  readNetwork,
+  writeNetwork,
+  type NetworkName,
+} from "../pay/network"
 import type { ProofJob } from "../prove/queue/store"
 import "./digest.css"
 
@@ -188,6 +196,62 @@ function ProverSetting() {
 }
 
 /**
+ * Which network a payment is made on.
+ *
+ * The escrow binds the chain id and the rollup version into what it checks, so an invoice paid on
+ * one network cannot be claimed on another: the choice travels with the link the wallet opens, and
+ * the pay page shows it before anything is signed. Only the sandbox has a node address worth
+ * assuming; anything else is asked for, because guessing one would put payments on a chain nobody
+ * named.
+ */
+function NetworkSetting() {
+  const [choice, setChoice] = useState<{ name: NetworkName; nodeUrl: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    void readNetwork().then(setChoice)
+  }, [])
+
+  const change = (name: NetworkName) => {
+    setError(null)
+    const nodeUrl =
+      name === "sandbox"
+        ? SANDBOX_NODE_URL
+        : (window.prompt(`Where does the ${name} node answer?`, choice?.nodeUrl ?? "") ?? "").trim()
+    if (!nodeUrl) return
+    const next = { name, nodeUrl }
+    writeNetwork(next)
+      .then(() => setChoice(next))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+  }
+
+  if (!choice) return null
+  return (
+    <section className="mx-section" aria-labelledby="network">
+      <div className="mx-section__head">
+        <h2 className="mx-section__title" id="network">
+          Network
+        </h2>
+        <span className="mx-section__meta">{describeNetwork(choice)}</span>
+      </div>
+      <select
+        className="mx-select"
+        value={choice.name}
+        onChange={(e) => change(e.target.value as NetworkName)}
+        aria-label="Network"
+      >
+        {NETWORK_NAMES.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      {error && <p className="mx-line mx-line--danger">{error}</p>}
+    </section>
+  )
+}
+
+/**
  * What the prover is doing, for a reader who is not on a payment page.
  *
  * Nothing here starts a proof. Reading an invoice does, in the Gmail tab, and the run then outlives
@@ -307,6 +371,8 @@ function Status() {
             Gmail tab open, {status.messages === 1 ? "1 message" : `${status.messages} messages`}.
           </p>
         )}
+
+        <NetworkSetting />
 
         <ProverSetting />
 

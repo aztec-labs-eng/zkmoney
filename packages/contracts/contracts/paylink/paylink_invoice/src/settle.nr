@@ -5,8 +5,8 @@
 //! the currency and the account from the PDF and never from the email body.
 
 use crate::{
-    admission::WITHDRAW_TIP,
-    admission_keys::{FUNDING_CURRENCY, FUNDING_CUT, FUNDING_RAIL},
+    class_keys::{FUNDING_CURRENCY, FUNDING_CUT, FUNDING_RAIL},
+    parameters::WITHDRAW_TIP,
     payout::{deposit_address, Payout, payout_commitment},
     terms::InvoiceTerms,
 };
@@ -21,8 +21,12 @@ pub fn assert_settles(terms: InvoiceTerms, invoice: InvoiceClaim, payout: Payout
     assert(invoice.amount == terms.invoice_minor, "the invoice total is not the terms'");
     assert(invoice.currency == terms.currency, "the invoice currency is not the terms'");
     assert(invoice.iban_hash == terms.iban_hash, "the invoice account is not the terms'");
+    // The address commits to both signing keys, so a proof under any other key is a proof about a
+    // different escrow. Named here so the refusal is readable rather than an address that misses.
+    assert(invoice.signer_key_hash == terms.dkim_key_hash, "the invoice key is not the terms'");
 
     assert(payout.iban_hash == terms.iban_hash, "the payout account is not the terms'");
+    assert(payout.bridge_key_hash == terms.bridge_key_hash, "the payout key is not the terms'");
     assert(
         payout.commitment == payout_commitment(terms.intent_len, terms.intent, terms.iban_hash),
         "the payout reference is not this intent's",
@@ -48,8 +52,8 @@ pub fn assert_settles(terms: InvoiceTerms, invoice: InvoiceClaim, payout: Payout
 mod tests {
     use super::assert_settles;
     use crate::{
-        admission::WITHDRAW_TIP,
-        admission_keys::{FUNDING_CURRENCY, FUNDING_CUT, FUNDING_RAIL},
+        class_keys::{FUNDING_CURRENCY, FUNDING_CUT, FUNDING_RAIL},
+        parameters::WITHDRAW_TIP,
         payout::{Payout, payout_commitment},
         terms::InvoiceTerms,
     };
@@ -63,6 +67,9 @@ mod tests {
     global PAYEE: Field = 0xabc;
     global INTENT: [Field; 3] = [0x646e697764726f6e2d746e65746e69, 0, 0];
     global SOURCE: u128 = 313760000000000000000;
+    /// The keys the address commits to: the supplier's DKIM key and Bridge's webhook key.
+    global DKIM_KEY: Field = 2;
+    global BRIDGE_KEY: Field = 3;
 
     fn terms() -> InvoiceTerms {
         InvoiceTerms {
@@ -75,6 +82,8 @@ mod tests {
             intent_len: 15,
             intent: INTENT,
             funded: SOURCE + WITHDRAW_TIP + FUNDING_CUT,
+            dkim_key_hash: DKIM_KEY,
+            bridge_key_hash: BRIDGE_KEY,
         }
     }
 
@@ -86,7 +95,7 @@ mod tests {
             currency: EUR,
             reference: 0,
             nullifier: 1,
-            signer_key_hash: 2,
+            signer_key_hash: DKIM_KEY,
             iban_hash: ACCOUNT,
         }
     }
@@ -94,7 +103,7 @@ mod tests {
     /// Bridge's transfer for that invoice, funded by exactly what the escrow holds.
     fn payout() -> Payout {
         Payout {
-            bridge_key_hash: 3,
+            bridge_key_hash: BRIDGE_KEY,
             iban_hash: ACCOUNT,
             deposit_address_len: 42,
             deposit_address: [
@@ -168,6 +177,22 @@ mod tests {
         let mut bound = terms();
         bound.currency = 0;
         let _ = assert_settles(bound, invoice, payout());
+    }
+
+    /// The supplier's key is a term, so an invoice signed under another key pays nothing here.
+    #[test(should_fail_with = "the invoice key is not the terms'")]
+    fn an_invoice_signed_under_another_key_is_refused() {
+        let mut invoice = pdf();
+        invoice.signer_key_hash = DKIM_KEY + 1;
+        let _ = assert_settles(terms(), invoice, payout());
+    }
+
+    /// And Bridge's, so a transfer signed by anyone else is a transfer for another escrow.
+    #[test(should_fail_with = "the payout key is not the terms'")]
+    fn a_transfer_signed_under_another_key_is_refused() {
+        let mut other = payout();
+        other.bridge_key_hash = BRIDGE_KEY + 1;
+        let _ = assert_settles(terms(), pdf(), other);
     }
 
     #[test(should_fail_with = "the payout reference is not this intent's")]

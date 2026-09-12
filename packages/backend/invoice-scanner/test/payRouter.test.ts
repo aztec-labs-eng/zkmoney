@@ -580,6 +580,8 @@ describe("the bank route", () => {
       source: { chain: "ethereum", currency: "usdc" },
       acceptCloseMatch: false,
     },
+    bridgeKeyHash: 0x1125n,
+    transferFreshnessSeconds: 900,
     bridge: {
       createExternalAccount: unreached,
       createTransfer: unreached,

@@ -38,6 +38,10 @@ const deposit: DepositInstruction = {
   },
 }
 
+/** The two keys the escrow's address commits to. */
+const DKIM_KEY = 0x2n
+const BRIDGE_KEY = 0x1125n
+
 const terms = {
   payer: "0x07",
   token: "0x08",
@@ -47,11 +51,14 @@ const terms = {
   currency: packCurrency("eur"),
   intentId: "intent-nordwind",
   funded: SOURCE + TIP,
+  dkimKeyHash: DKIM_KEY,
+  bridgeKeyHash: BRIDGE_KEY,
 }
 
 /** `PayoutClaim` in proof order; only the fields the service reads carry values here. */
 const payout = (over: Partial<Record<number, bigint>> = {}): PayoutProofBody => {
   const fields = Array.from({ length: 13 }, () => 0n)
+  fields[0] = BRIDGE_KEY
   fields[1] = BigInt(IBAN_HASH)
   fields[7] = 0x1fc858n
   fields[8] = 28785n

@@ -73,14 +73,14 @@ export class PaylinkInvoiceContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(terms: struct, now: integer, leaf_count: integer, dkim: array, candidates: array, dkim_expiry: integer, dkim_signature: array, payout: array, bridge_expiry: integer, bridge_signature: array) */
-    claim: ((terms: { payer: AztecAddressLike, token: AztecAddressLike, payee_domain_hash: FieldLike, iban_hash: FieldLike, invoice_minor: FieldLike, currency: FieldLike, intent_len: FieldLike, intent: FieldLike[], funded: (bigint | number) }, now: (bigint | number), leaf_count: (bigint | number), dkim: FieldLike[], candidates: FieldLike[], dkim_expiry: (bigint | number), dkim_signature: FieldLike[], payout: FieldLike[], bridge_expiry: (bigint | number), bridge_signature: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(terms: struct, now: integer, leaf_count: integer, dkim: array, candidates: array, payout: array) */
+    claim: ((terms: { payer: AztecAddressLike, token: AztecAddressLike, payee_domain_hash: FieldLike, iban_hash: FieldLike, invoice_minor: FieldLike, currency: FieldLike, intent_len: FieldLike, intent: FieldLike[], funded: (bigint | number), dkim_key_hash: FieldLike, bridge_key_hash: FieldLike }, now: (bigint | number), leaf_count: (bigint | number), dkim: FieldLike[], candidates: FieldLike[], payout: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** claim_pdf(terms: struct, now: integer, leaf_count: integer, page_root_count: integer, dkim: array, candidates: array, dkim_expiry: integer, dkim_signature: array, payout: array, bridge_expiry: integer, bridge_signature: array) */
-    claim_pdf: ((terms: { payer: AztecAddressLike, token: AztecAddressLike, payee_domain_hash: FieldLike, iban_hash: FieldLike, invoice_minor: FieldLike, currency: FieldLike, intent_len: FieldLike, intent: FieldLike[], funded: (bigint | number) }, now: (bigint | number), leaf_count: (bigint | number), page_root_count: (bigint | number), dkim: FieldLike[], candidates: FieldLike[], dkim_expiry: (bigint | number), dkim_signature: FieldLike[], payout: FieldLike[], bridge_expiry: (bigint | number), bridge_signature: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim_pdf(terms: struct, now: integer, leaf_count: integer, page_root_count: integer, dkim: array, candidates: array, payout: array) */
+    claim_pdf: ((terms: { payer: AztecAddressLike, token: AztecAddressLike, payee_domain_hash: FieldLike, iban_hash: FieldLike, invoice_minor: FieldLike, currency: FieldLike, intent_len: FieldLike, intent: FieldLike[], funded: (bigint | number), dkim_key_hash: FieldLike, bridge_key_hash: FieldLike }, now: (bigint | number), leaf_count: (bigint | number), page_root_count: (bigint | number), dkim: FieldLike[], candidates: FieldLike[], payout: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** fund(terms: struct) */
-    fund: ((terms: { payer: AztecAddressLike, token: AztecAddressLike, payee_domain_hash: FieldLike, iban_hash: FieldLike, invoice_minor: FieldLike, currency: FieldLike, intent_len: FieldLike, intent: FieldLike[], funded: (bigint | number) }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    fund: ((terms: { payer: AztecAddressLike, token: AztecAddressLike, payee_domain_hash: FieldLike, iban_hash: FieldLike, invoice_minor: FieldLike, currency: FieldLike, intent_len: FieldLike, intent: FieldLike[], funded: (bigint | number), dkim_key_hash: FieldLike, bridge_key_hash: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -89,7 +89,7 @@ export class PaylinkInvoiceContract extends ContractBase {
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** refund(payer: struct, terms: struct, authwit_nonce: field) */
-    refund: ((payer: AztecAddressLike, terms: { payer: AztecAddressLike, token: AztecAddressLike, payee_domain_hash: FieldLike, iban_hash: FieldLike, invoice_minor: FieldLike, currency: FieldLike, intent_len: FieldLike, intent: FieldLike[], funded: (bigint | number) }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    refund: ((payer: AztecAddressLike, terms: { payer: AztecAddressLike, token: AztecAddressLike, payee_domain_hash: FieldLike, iban_hash: FieldLike, invoice_minor: FieldLike, currency: FieldLike, intent_len: FieldLike, intent: FieldLike[], funded: (bigint | number), dkim_key_hash: FieldLike, bridge_key_hash: FieldLike }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

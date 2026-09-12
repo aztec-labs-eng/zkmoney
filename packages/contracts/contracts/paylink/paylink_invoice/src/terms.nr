@@ -1,5 +1,10 @@
 //! What an escrow's address commits to. The salt is `hash()`, and every function that moves funds
 //! holds the instance it runs as to it, so the terms are the escrow's and never the caller's.
+//!
+//! The two signing keys are terms like any other: the payer resolves the supplier's DKIM key over
+//! DNS when it reads the invoice and holds Bridge's webhook key as configuration, and funding this
+//! address is committing to both. A claim citing any other key belongs to a different escrow at a
+//! different address and cannot touch these funds.
 
 use aztec::protocol::{address::AztecAddress, traits::{Deserialize, Serialize, ToField}};
 use poseidon::poseidon2::Poseidon2;
@@ -24,6 +29,10 @@ pub struct InvoiceTerms {
     pub intent: [Field; 3],
     /// What `fund` pulls: Bridge's source amount, the processor tip and the portal cut.
     pub funded: u128,
+    /// `invoice_dkim::dkim_key_hash` of the key the invoice must be signed under.
+    pub dkim_key_hash: Field,
+    /// `payoutAttest::webhook::bridge_key_hash` of the key the transfer must be signed under.
+    pub bridge_key_hash: Field,
 }
 
 impl InvoiceTerms {
@@ -42,8 +51,10 @@ impl InvoiceTerms {
                 self.intent[1],
                 self.intent[2],
                 self.funded as Field,
+                self.dkim_key_hash,
+                self.bridge_key_hash,
             ],
-            12,
+            14,
         )
     }
 }

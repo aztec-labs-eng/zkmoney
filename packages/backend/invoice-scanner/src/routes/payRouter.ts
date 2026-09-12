@@ -55,6 +55,9 @@ import {
   type DepositInstruction,
   accountLabel,
   assertFundable,
+  transferAgeSeconds,
+  AWAITING_FUNDS,
+  UNDERFUNDED,
   destinationOf,
   fundDeposit,
   FundingRefused,
@@ -243,6 +246,20 @@ export interface SupplierBook {
 /** Paying a supplier's bank instead of their wallet. Absent means every payment takes the wallet route. */
 export interface PayoutDeps {
   config: PayoutConfig
+  /**
+   * `payoutAttest`'s name for the webhook key this service accepts deliveries under. An invoice
+   * escrow's terms commit to it, so the composition root derives it from the configured PEM once
+   * and the address refuses a proof signed by anything else.
+   */
+  bridgeKeyHash: bigint
+  /**
+   * How old a transfer may be when a claim is built against it, in seconds.
+   *
+   * Bridge fixes the rate at creation and pads the source amount for movement; past the window that
+   * padding is spent and funding the address risks Bridge's `underfunded` path, which costs a second
+   * transfer to clear. A stale claim is refused and a replacement created instead.
+   */
+  transferFreshnessSeconds: number
   bridge: BridgeApi
   suppliers: SupplierBook
   /** Tells the webhook endpoint what this transfer is for, so its events can be attested. */
@@ -257,6 +274,8 @@ export interface PayoutDeps {
   deliveries?(transferId: string): Promise<{
     tenantId: string
     intentId: string
+    /** Unix seconds this service first recorded the transfer. The age fallback. */
+    createdAt?: number
     signed: { rawBody: string; signature: string }[]
   } | null>
   /** Sends the tenant's funds to the deposit address. Absent means the address is answered unfunded. */
@@ -711,6 +730,12 @@ export function createPayRouter(deps: PayRouterDeps): Router {
         const tenant = tenantOf(req)
         const messageId = pathParam(req, "messageId")
         const body = req.body as SettleBody
+        // Custody belongs to the payer's wallet: it opens the link the page mints, derives the escrow
+        // from the terms itself and sends the transaction. Settling here signs with this service's
+        // own account, which is custody, so it stays a sandbox affordance rather than a product path.
+        if (!deps.gate.testMode) {
+          throw new HttpError(404, "an invoice escrow is settled by the payer's wallet, not here")
+        }
         const chain = deps.escrow?.invoicePay
         if (!chain) throw new HttpError(503, "paying an invoice escrow needs an L2 node")
         if (!deps.payout) throw new HttpError(503, "bank payouts are off")
@@ -738,6 +763,52 @@ export function createPayRouter(deps: PayRouterDeps): Router {
         const bank = await bankDestination(deps.payout, tenant.id, row, paid.currency.toUpperCase())
         if (!bank) throw new HttpError(422, "the invoice does not name a payable account")
         const destination = destinationOf(bank.details)
+
+        // Bridge fixes the rate when it creates a transfer and pads the source amount about a
+        // percent to absorb movement. Past the window that padding is spent, so a claim against it
+        // is refused and a replacement created rather than risking the `underfunded` path. Bridge's
+        // own stamp decides the age; the trail's first sighting stands in when it stamped none.
+        const nowSeconds = Math.floor(Date.now() / 1000)
+        const stamped = transferAgeSeconds(transfer, nowSeconds)
+        const age = stamped ?? (known.createdAt === undefined ? null : nowSeconds - known.createdAt)
+        if (age !== null && age > deps.payout.transferFreshnessSeconds) {
+          const replacement = await preparePayout({
+            intentId: body.intentId,
+            details: bank.details,
+            amount: paid.amount,
+            currency: paid.currency.toUpperCase(),
+            reference: row.reference,
+            config: deps.payout.config,
+            bridge: deps.payout.bridge,
+            replaces: transfer.id,
+          })
+          await lane("payout record", () =>
+            deps.payout!.remember({
+              tenantId: tenant.id,
+              transferId: replacement.transferId,
+              intentId: body.intentId,
+              destination,
+              amount: paid.amount!,
+            }),
+          )
+          console.info(
+            `[settle] ${tenant.id} ${messageId} transfer ${transfer.id} is ${age}s old; ` +
+              `replaced by ${replacement.transferId}`,
+          )
+          throw new HttpError(409, "the transfer is too old to fund, so a fresh one was created", {
+            details: {
+              transferId: transfer.id,
+              ageSeconds: String(age),
+              windowSeconds: String(deps.payout.transferFreshnessSeconds),
+              replacedBy: replacement.transferId,
+              toAddress: replacement.toAddress,
+              amount: replacement.amount,
+              currency: replacement.currency,
+              chain: replacement.chain,
+            },
+          })
+        }
+
         const deposit: DepositInstruction = {
           transferId: transfer.id,
           chain: instructions.payment_rail ?? deps.payout.config.source.chain,
@@ -767,6 +838,7 @@ export function createPayRouter(deps: PayRouterDeps): Router {
           deposit,
           payeeDomainHash: payeeLock,
           ibanHash: payoutDestinationHash(destination),
+          bridgeKeyHash: deps.payout.bridgeKeyHash,
           invoice: witness,
           payout: body.payoutProof,
           chain,
@@ -785,6 +857,8 @@ export function createPayRouter(deps: PayRouterDeps): Router {
             currency: deposit.currency,
           },
           ...(settled.sendMs !== undefined ? { sendMs: settled.sendMs } : {}),
+          ...(settled.sponsored !== undefined ? { sponsored: settled.sponsored } : {}),
+          ...(settled.feePaid !== undefined ? { feePaid: settled.feePaid } : {}),
         })
       } catch (err) {
         if (err instanceof InvoiceProofRefused) {
@@ -825,6 +899,52 @@ export function createPayRouter(deps: PayRouterDeps): Router {
         res.json({ deliveries: found.signed })
       } catch (err) {
         respondHttpError(res, err, "deliveries")
+      }
+    },
+  )
+
+  /**
+   * What Bridge says about one transfer now, for a page that has already sent its claim.
+   *
+   * The state that matters is `underfunded`: the deposit landed short of what the destination needs,
+   * so Bridge holds the transfer and names the exact shortfall. It is not a failure and not a
+   * refund, and nothing on chain says so — only Bridge does — so this is read live rather than from
+   * the attestation trail.
+   */
+  router.get(
+    "/:tenantId/intents/:intentId/transfer/:transferId",
+    requireTenant(deps.gate, (req) =>
+      INTENT_PREIMAGE(pathParam(req, "tenantId"), pathParam(req, "intentId")),
+    ),
+    async (req, res) => {
+      try {
+        const tenant = tenantOf(req)
+        if (!deps.payout) throw new HttpError(503, "bank payouts are off")
+        const transferId = pathParam(req, "transferId")
+        const known = await deps.payout.deliveries?.call(deps.payout, transferId)
+        if (!known || known.tenantId !== tenant.id || known.intentId !== pathParam(req, "intentId")) {
+          throw new HttpError(404, "unknown transfer")
+        }
+        const transfer = await deps.payout.bridge.transfer(transferId)
+        const short = transfer.additional_funding_instructions
+        res.json({
+          transferId,
+          state: transfer.state,
+          /** Still waiting on the money, whether none of it or not enough of it has arrived. */
+          awaitingFunds: transfer.state === AWAITING_FUNDS || transfer.state === UNDERFUNDED,
+          ...(transfer.state === UNDERFUNDED && short?.amount
+            ? {
+                shortfall: {
+                  amount: short.amount,
+                  currency: short.currency ?? deps.payout.config.source.currency,
+                  chain: short.payment_rail ?? deps.payout.config.source.chain,
+                  ...(short.to_address ? { toAddress: short.to_address } : {}),
+                },
+              }
+            : {}),
+        })
+      } catch (err) {
+        respondHttpError(res, err, "transfer")
       }
     },
   )

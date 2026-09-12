@@ -135,12 +135,30 @@ export interface ExternalAccount {
 /** The one state a transfer is fundable in. Anything else means it is not ours to pay. */
 export const AWAITING_FUNDS = "awaiting_funds"
 
+/**
+ * Bridge's state for a transfer whose deposit arrived short of what the destination needs.
+ *
+ * It is not a failure and not a refund: the transfer waits, and Bridge names the exact shortfall in
+ * `additional_funding_instructions`, payable only by a further deposit under the same customer.
+ */
+export const UNDERFUNDED = "underfunded"
+
 export interface Transfer {
   id: string
   state: string
+  /** ISO-8601, as Bridge stamps it. The rate the transfer quotes is fixed at this instant. */
+  created_at?: string
   /** What Bridge computed it needs deposited, with its buffer, when the destination fixed the amount. */
   source?: { amount?: string; currency?: string; payment_rail?: string }
   source_deposit_instructions?: {
+    payment_rail?: string
+    amount?: string
+    currency?: string
+    to_address?: string
+    blockchain_memo?: string
+  }
+  /** Set while `underfunded`: what is still owed, and where the rest has to be sent. */
+  additional_funding_instructions?: {
     payment_rail?: string
     amount?: string
     currency?: string
@@ -209,6 +227,7 @@ export type PayoutRefusal =
   | "transfer names another account"
   | "transfer is for another amount"
   | "transfer has no deposit address"
+  | "transfer was created too long ago to fund"
   | "payout provider has not enabled this rail for the account"
   | "payout provider already holds this account and will not file it twice"
 
@@ -266,6 +285,8 @@ export interface PayoutRequest {
   currency: string
   /** Rides on the SEPA remittance line so the supplier can reconcile it. */
   reference: string | null
+  /** The stale transfer this one replaces. Makes the create deliberate rather than a retry. */
+  replaces?: string
   config: PayoutConfig
   bridge: BridgeApi
 }
@@ -273,6 +294,19 @@ export interface PayoutRequest {
 /** Same inputs, same key, so a retried payout joins the first one instead of paying twice. */
 function idempotencyKey(...parts: string[]): string {
   return createHash("sha256").update(parts.join(" "), "utf8").digest("hex")
+}
+
+/**
+ * How old Bridge says a transfer is, or null when it stamped no creation time.
+ *
+ * Null is not "fresh": a caller that cannot read the age has to fall back to when this service first
+ * recorded the transfer, which is never earlier than Bridge created it.
+ */
+export function transferAgeSeconds(transfer: Transfer, nowSeconds: number): number | null {
+  if (!transfer.created_at) return null
+  const created = Date.parse(transfer.created_at)
+  if (Number.isNaN(created)) return null
+  return nowSeconds - Math.floor(created / 1000)
 }
 
 /** A person is filed by first and last name, as the reader named them; a company by its name. */
@@ -527,7 +561,15 @@ export async function preparePayout(request: PayoutRequest): Promise<DepositInst
         : {}),
     },
   })
-  const transferKey = idempotencyKey("transfer", intentId, account.id, amount)
+  const transferKey = idempotencyKey(
+    "transfer",
+    intentId,
+    account.id,
+    amount,
+    // A replacement is the same payment at a fresh rate. Without this the key is the stale
+    // transfer's own and Bridge idempotently answers with it.
+    ...(request.replaces ? ["replaces", request.replaces] : []),
+  )
   let created: Transfer
   try {
     created = await onRail(rail, () => bridge.createTransfer(transferBody(), transferKey))
