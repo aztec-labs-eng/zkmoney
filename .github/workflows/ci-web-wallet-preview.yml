@@ -1,18 +1,21 @@
-# Builds a per-PR web-wallet UI bundle against the deployed STAGING stack and uploads it
-# as an artifact. Deploying is deploy-web-wallet-preview.yml, which consumes the artifact over
-# `workflow_run` so the default branch's copy of the deploy file runs and AWS credentials never
-# sit beside PR code (the ci-vercel-pages / deploy-desktop-download-web split).
+# Builds a per-PR web-wallet UI bundle against a deployed tier and uploads it as an artifact.
+# Deploying is deploy-web-wallet-preview.yml, which consumes the artifact over `workflow_run` so
+# the default branch's copy of the deploy file runs and AWS credentials never sit beside PR code
+# (the ci-vercel-pages / deploy-desktop-download-web split).
 #
 # This job DOES hold OXIDE_SUBMODULE_PAT — the bundle cannot build without the vendored oxide
 # submodule — matching what ci.yml already grants same-repo PR builds. It holds nothing else:
-# every baked config value comes from the Preview environment's WEB_WALLET_* VARIABLES, which
-# mirror staging's WEB_WALLET_* environment config. That is deliberate, not a leak: each of those
-# values is already baked verbatim into the publicly served staging bundle.
+# every baked config value comes from the selected environment's WEB_WALLET_PREVIEW_* VARIABLES,
+# which mirror that tier's WEB_WALLET_* environment config. That is deliberate, not a leak: each
+# of those values is already baked verbatim into the publicly served bundle of that tier.
 #
-# preview-wallet or preview-full opts in, regardless of draft status or changed paths.
-# Previews use staging's deployed contracts and backend; they never compile contracts.
+# preview-wallet or preview-full builds against STAGING (environment `Preview`); preview-prod against
+# PROD's backend (environment `preview-prod`: mainnet, admission gate on), hosted on staging under
+# preview.zk.money so no prod passkey is reachable from PR code; the two cannot be combined. Both
+# build environments hold variables only — a pull_request job could mint an OIDC token from any
+# environment attached here; the publish roles live in default-branch-only environments.
 #
-# One-time setup: set the repo Actions variables named in the `guard` job below.
+# One-time setup: set the environment variables .github/scripts/web-wallet-preview-config.sh checks.
 
 name: CI — Web Wallet Preview
 
@@ -32,7 +35,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-wallet"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
+  group: ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
   cancel-in-progress: true
 
 jobs:
@@ -62,58 +65,62 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
   guard:
-    # Label opt-in + one-time-setup preflight.
+    # Label opt-in + preflight in the label's environment.
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action != 'edited' || github.event.changes.base != null) &&
       (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
-      contains(fromJSON('["preview-full", "preview-wallet"]'), github.event.label.name)) &&
+      contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'), github.event.label.name)) &&
       (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
-      contains(github.event.pull_request.labels.*.name, 'preview-wallet'))
+      contains(github.event.pull_request.labels.*.name, 'preview-wallet') ||
+      contains(github.event.pull_request.labels.*.name, 'preview-prod'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment: Preview
+    environment: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'preview-prod' || 'Preview' }}
+    env:
+      TARGET: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' || 'staging' }}
     outputs:
       provisioned: ${{ steps.check.outputs.provisioned }}
+      target: ${{ env.TARGET }}
+      passkey_environment: ${{ steps.check.outputs.passkey_environment }}
+      campaign_url: ${{ steps.check.outputs.campaign_url }}
+      admission_gate: ${{ steps.check.outputs.admission_gate }}
     steps:
-      # The L1 RPC is the one preview setting read from a secret first: previews sit on the staging
-      # tier, so staging's own endpoint is the right one, and a key in a repository variable would
-      # be readable by everyone and unmasked in logs. The plaintext variable stays as the fallback.
-      - name: Check preview configuration presence
+      - name: Refuse conflicting preview labels
+        if: >-
+          env.TARGET == 'prod-preview' &&
+          (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
+          contains(github.event.pull_request.labels.*.name, 'preview-wallet'))
+        run: |
+          echo "::error::preview-prod cannot be combined with preview-full or preview-wallet — pick one backend"
+          exit 1
+
+      # The L1 RPC prefers the secret: a key in a variable would be unmasked in logs.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check preview configuration
         id: check
         env:
-          V_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
-          V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
-          V_NODE_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
-          V_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
-          V_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
-          V_ACCOUNT: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
-          V_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
-          V_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
-          V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
-          V_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
-          V_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          WEB_WALLET_PREVIEW_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
+          WEB_WALLET_PREVIEW_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
+          WEB_WALLET_PREVIEW_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
+          WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
+          WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
+          WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
+          WEB_WALLET_PREVIEW_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          WEB_WALLET_PREVIEW_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+          WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_PREVIEW_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
+          WEB_WALLET_PREVIEW_ADMISSION_GATE: ${{ vars.WEB_WALLET_PREVIEW_ADMISSION_GATE }}
+          WEB_WALLET_PREVIEW_CAMPAIGN_URL: ${{ vars.WEB_WALLET_PREVIEW_CAMPAIGN_URL }}
+          WEB_WALLET_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
-          missing=""
-          for pair in V_NETWORK:WEB_WALLET_PREVIEW_NETWORK V_NODE:WEB_WALLET_PREVIEW_NODE_URL \
-                      V_NODE_KEY:WEB_WALLET_PREVIEW_NODE_API_KEY \
-                      V_PROFILE_URL:WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL \
-                      V_PROFILE_ID:WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID \
-                      V_ACCOUNT:WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL \
-                      V_L1:WEB_WALLET_PREVIEW_L1_RPC_URL V_ZONE:WEB_WALLET_PREVIEW_HOST_ZONE \
-                      V_PREDICATE_HASH:WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH \
-                      V_PREDICATE_CHAIN:WEB_WALLET_PREVIEW_PREDICATE_CHAIN \
-                      V_GOOGLE_CLIENT_ID:WEB_WALLET_GOOGLE_CLIENT_ID; do
-            var="${pair%%:*}"; name="${pair##*:}"; value="${!var}"
-            case "$value" in ""|REPLACE_ME_*) missing="$missing $name" ;; esac
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::Preview environment variables unset or placeholders:$missing"
-            exit 1
-          else
-            echo "provisioned=true" >> "$GITHUB_OUTPUT"
-          fi
+          .github/scripts/web-wallet-preview-config.sh "$TARGET"
+          echo "provisioned=true" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build preview bundle
@@ -121,7 +128,9 @@ jobs:
     if: needs.guard.outputs.provisioned == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: Preview
+    environment: ${{ needs.guard.outputs.target == 'prod-preview' && 'preview-prod' || 'Preview' }}
+    env:
+      TARGET: ${{ needs.guard.outputs.target }}
     steps:
       - uses: actions/checkout@v4
 
@@ -140,15 +149,18 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Resolve the paired campaign preview
+      # Standalone previews take the canonical campaign when the admission gate is on (prod-backed:
+      # launch.zk.money), or none (staging); a paired preview takes its sibling campaign preview.
+      - name: Resolve the campaign origin
         env:
           PREVIEW_MODE: ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') && 'full' || 'standalone' }}
           SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          CAMPAIGN_URL: ${{ needs.guard.outputs.campaign_url }}
         run: |
           echo "PREVIEW_MODE=$PREVIEW_MODE" >> "$GITHUB_ENV"
           if [ "$PREVIEW_MODE" != "full" ]; then
-            echo "VITE_CAMPAIGN_URL=" >> "$GITHUB_ENV"
+            echo "VITE_CAMPAIGN_URL=$CAMPAIGN_URL" >> "$GITHUB_ENV"
             exit 0
           fi
           case "$SITE_ORIGIN" in
@@ -159,11 +171,9 @@ jobs:
           zone="${zone%%/*}"
           echo "VITE_CAMPAIGN_URL=https://pr-${PR_NUMBER}.${zone}" >> "$GITHUB_ENV"
 
-      # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
-      # step env IS the baked config. The RP ID is the preview zone — a registrable-domain suffix
-      # of every wallet-pr-<n>.<zone> host, so one passkey (and its account) works on every preview
-      # via WebAuthn's ordinary suffix rule, no related-origins file. Scope tradeoff: any
-      # <anything>.<zone> origin can assert these credentials, previews running PR code included.
+      # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
+      # selected fixes the RP (@obsidion/core): a suffix of every preview host, so one passkey works on
+      # every preview and any origin under it can assert it — hosts never leave basic auth.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
@@ -176,14 +186,16 @@ jobs:
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
-          VITE_PASSKEY_ENVIRONMENT: preview
+          VITE_PASSKEY_ENVIRONMENT: ${{ needs.guard.outputs.passkey_environment }}
           VITE_ZKMONEY_API_URL: /svc/usage
+          # Every preview's /svc is staging's proxy; the publish checks the preview slot.
           VITE_METRICS_ENVIRONMENT: staging
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           VITE_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
         run: |
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"
@@ -195,18 +207,19 @@ jobs:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          WEB_WALLET_CAMPAIGN_URL: ${{ env.VITE_CAMPAIGN_URL }}
           V_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
           cd packages/web-wallet
           check() { grep -rqF -- "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
           check "$V_GOOGLE_CLIENT_ID" "Google client ID"
-          if [ "$PREVIEW_MODE" = "full" ]; then
-            check "$VITE_CAMPAIGN_URL" "paired campaign origin"
-          fi
 
-      - name: Record preview mode
-        run: printf '%s\n' "$PREVIEW_MODE" > packages/web-wallet/dist/preview-mode.txt
+      # The deploy gate cross-checks both against the PR's labels.
+      - name: Record preview mode and target
+        run: |
+          printf '%s\n' "$PREVIEW_MODE" > packages/web-wallet/dist/preview-mode.txt
+          printf '%s\n' "$TARGET" > packages/web-wallet/dist/preview-target.txt
 
       - uses: actions/upload-artifact@v4
         with:

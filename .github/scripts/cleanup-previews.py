@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""List or delete staging previews whose newest object is more than three days old."""
+"""List or delete staging-hosted previews whose newest object is more than three days old.
+
+A preview whose PR is open and labelled `preview-keep` is never deleted (the Google-registered
+long-lived preview). Needs `gh` with GH_TOKEN / GH_REPO; an unreadable PR keeps the preview.
+"""
 
 import argparse
 import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+
+KEEP_LABEL = "preview-keep"
 
 
 def aws(*args):
@@ -14,20 +21,43 @@ def aws(*args):
     return json.loads(result)
 
 
+def kept(pr):
+    """True when the PR is open and labelled preview-keep, or when that cannot be determined."""
+    try:
+        out = subprocess.check_output(
+            ["gh", "pr", "view", pr, "--json", "state,labels", "--jq", "[.state, [.labels[].name]] | @json"],
+            text=True,
+            stderr=subprocess.PIPE,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError) as error:
+        print(f"Keeping pr-{pr}: could not read its PR ({error})", file=sys.stderr)
+        return True
+    state, labels = json.loads(out)
+    return state == "OPEN" and KEEP_LABEL in labels
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("app", choices=["wallet", "campaign"])
 parser.add_argument("handle", nargs="?", help="Delete this preview after rechecking its age; omit to list candidates")
+parser.add_argument(
+    "--prod-backed",
+    action="store_true",
+    help="The prod-backed wallet previews: staging's second preview host (facts web-wallet/prod-preview/*)",
+)
 args = parser.parse_args()
 
 handle_pattern = r"wallet-pr-([0-9]+)" if args.app == "wallet" else r"pr-([0-9]+)"
 if args.handle and not re.fullmatch(handle_pattern, args.handle):
     parser.error("invalid preview handle")
+if args.prod_backed and args.app != "wallet":
+    parser.error("--prod-backed applies to wallet previews only")
 
-fact = (
-    "/obsidion/staging/facts/web-wallet/bucket"
-    if args.app == "wallet"
-    else "/launch-campaign/staging/facts/frontend/bucket"
-)
+if args.prod_backed:
+    fact = "/obsidion/staging/facts/web-wallet/prod-preview/bucket"
+elif args.app == "wallet":
+    fact = "/obsidion/staging/facts/web-wallet/bucket"
+else:
+    fact = "/launch-campaign/staging/facts/frontend/bucket"
 bucket = aws("ssm", "get-parameter", "--name", fact)["Parameter"]["Value"]
 if not bucket or bucket == "NONE":
     raise SystemExit(f"Preview bucket is not provisioned: {fact}")
@@ -44,10 +74,14 @@ for obj in objects:
     newest[handle] = max(newest.get(handle, modified), modified)
 
 cutoff = datetime.now(timezone.utc) - timedelta(days=3)
-expired = sorted(handle for handle, modified in newest.items() if modified < cutoff)
+expired = sorted(
+    handle
+    for handle, modified in newest.items()
+    if modified < cutoff and not kept(re.fullmatch(handle_pattern, handle)[1])
+)
 if args.handle:
     if args.handle not in expired:
-        print(f"Keeping {args.handle}: refreshed within three days or already absent")
+        print(f"Keeping {args.handle}: refreshed within three days, kept by its PR, or already absent")
     else:
         subprocess.run(["aws", "s3", "rm", "--recursive", f"s3://{bucket}/{prefix}", "--no-cli-pager"], check=True)
         print(f"Removed {args.handle}; last upload {newest[args.handle].isoformat()}")

@@ -1,24 +1,36 @@
 name: Cleanup Expired App Previews
 
+# Staging wallet previews use the staging admin role; every other kind a preview-scoped role
+# (AWS_PREVIEW_ROLE_ARN) in a publish-only, default-branch environment.
 on:
   workflow_call:
     inputs:
       app:
         required: true
         type: string
+      # preview (the app's staging previews) or prod-preview (prod-backed previews, own bucket).
+      kind:
+        required: false
+        type: string
+        default: preview
 
 permissions:
   contents: read
   id-token: write
+  # cleanup-previews.py reads each expiring preview's PR for the preview-keep exemption.
+  pull-requests: read
 
 jobs:
   discover:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ inputs.app == 'wallet' && 'staging' || 'launch-campaign-staging' }}
+    environment: >-
+      ${{ inputs.kind == 'prod-preview' && (inputs.app == 'wallet' && 'web-wallet-preview-prod' || 'launch-campaign-preview-prod')
+      || (inputs.app == 'wallet' && 'staging' || 'launch-campaign-staging') }}
     env:
       AWS_REGION: ${{ inputs.app == 'wallet' && 'eu-west-2' || 'us-east-1' }}
       PREVIEW_APP: ${{ inputs.app }}
+      PREVIEW_KIND: ${{ inputs.kind }}
     outputs:
       previews: ${{ steps.scan.outputs.previews }}
     steps:
@@ -28,11 +40,16 @@ jobs:
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          role-to-assume: ${{ inputs.app == 'wallet' && secrets.AWS_DEPLOY_ROLE_STAGING || vars.AWS_PREVIEW_ROLE_ARN }}
+          role-to-assume: ${{ (inputs.app == 'wallet' && inputs.kind == 'preview') && secrets.AWS_DEPLOY_ROLE_STAGING || vars.AWS_PREVIEW_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - name: Find previews older than three days
         id: scan
-        run: python3 .github/scripts/cleanup-previews.py "$PREVIEW_APP"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=(); [ "$PREVIEW_KIND" != prod-preview ] || flags+=(--prod-backed)
+          python3 .github/scripts/cleanup-previews.py "$PREVIEW_APP" "${flags[@]}"
 
   delete:
     needs: discover
@@ -44,7 +61,9 @@ jobs:
         include: ${{ fromJSON(needs.discover.outputs.previews) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ inputs.app == 'wallet' && 'staging' || 'launch-campaign-staging' }}
+    environment: >-
+      ${{ inputs.kind == 'prod-preview' && (inputs.app == 'wallet' && 'web-wallet-preview-prod' || 'launch-campaign-preview-prod')
+      || (inputs.app == 'wallet' && 'staging' || 'launch-campaign-staging') }}
     # Use the publisher's per-PR lock, without cancelling a publish already in progress.
     concurrency:
       group: ${{ inputs.app == 'wallet' && 'web-wallet' || 'launch-campaign' }}-preview-${{ matrix.pr }}
@@ -52,6 +71,7 @@ jobs:
     env:
       AWS_REGION: ${{ inputs.app == 'wallet' && 'eu-west-2' || 'us-east-1' }}
       PREVIEW_APP: ${{ inputs.app }}
+      PREVIEW_KIND: ${{ inputs.kind }}
       PREVIEW_HANDLE: ${{ matrix.handle }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -60,7 +80,12 @@ jobs:
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          role-to-assume: ${{ inputs.app == 'wallet' && secrets.AWS_DEPLOY_ROLE_STAGING || vars.AWS_PREVIEW_ROLE_ARN }}
+          role-to-assume: ${{ (inputs.app == 'wallet' && inputs.kind == 'preview') && secrets.AWS_DEPLOY_ROLE_STAGING || vars.AWS_PREVIEW_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - name: Recheck age and delete the expired preview
-        run: python3 .github/scripts/cleanup-previews.py "$PREVIEW_APP" "$PREVIEW_HANDLE"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=(); [ "$PREVIEW_KIND" != prod-preview ] || flags+=(--prod-backed)
+          python3 .github/scripts/cleanup-previews.py "$PREVIEW_APP" "$PREVIEW_HANDLE" "${flags[@]}"
