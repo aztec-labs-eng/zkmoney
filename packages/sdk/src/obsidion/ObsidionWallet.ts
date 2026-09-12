@@ -1117,10 +1117,10 @@ export class ObsidionWallet extends BaseWallet {
     // below is bypassed.
     const timingBench = readTimingBenchFlag()
 
-    // Sends are single-flight from entry sync to submit. A second send simulating while the first
-    // is still in flight re-selects the notes the first is spending and dies on-chain with
-    // "Existing nullifier"; the proving-scope guard alone only catches it while the first is
-    // still proving.
+    // Single-flight for the pin's whole lifetime. A second send that starts here re-selects the
+    // notes the first is spending; the chain then rejects it with "Existing nullifier".
+    // withProvingScope cannot close that window — it is entered only after sync, simulation,
+    // finalize, and confirmGate.
     if (this.anchorPinDepth > 0) {
       const err = new Error("Another transaction is still in progress")
       err.name = "LocalProvingInFlight"
