@@ -112,6 +112,9 @@ module "svc_proxy" {
     SECRETS_PATH = var.secrets_path_prefix
   }
 
+  subnet_ids         = var.svc_proxy_subnet_ids
+  security_group_ids = var.svc_proxy_security_group_ids
+
   runtime_secret_arns = var.runtime_secret_arns
   tags                = var.tags
 }

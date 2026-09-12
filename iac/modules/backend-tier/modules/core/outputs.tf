@@ -16,6 +16,11 @@ output "private_subnet_ids" {
   value = aws_subnet.private[*].id
 }
 
+output "nat_public_ips" {
+  description = "Egress addresses of everything in the private subnets. One per AZ unless single_nat_gateway."
+  value       = aws_eip.nat[*].public_ip
+}
+
 # ─── ALB ─────────────────────────────────────────────────────────────────────
 
 output "alb_arn" {
