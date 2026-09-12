@@ -61,7 +61,8 @@ resource "aws_cloudfront_origin_access_control" "this" {
 
 # Credential lives in the KeyValueStore (key "basic-auth", value "Basic <base64(user:pass)>"),
 # written out-of-band via `aws cloudfront-keyvaluestore update-keys` — never in tfstate or the
-# committed function code. Absent key = gate off (public launch).
+# committed function code. A missing key fails closed while basic_auth_required is true. Public
+# launch changes that explicit setting first, then removes the obsolete key.
 resource "aws_cloudfront_key_value_store" "auth" {
   name    = "${var.bucket_name}-auth"
   comment = "basic-auth credential for ${var.bucket_name}"
@@ -75,7 +76,8 @@ resource "aws_cloudfront_function" "viewer_request" {
   runtime = "cloudfront-js-2.0"
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js", {
-    canonical_hostname = local.canonical_hostname
+    canonical_hostname  = local.canonical_hostname
+    basic_auth_required = var.basic_auth_required
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
 
