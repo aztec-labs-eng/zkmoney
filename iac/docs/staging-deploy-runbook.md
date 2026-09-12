@@ -520,7 +520,7 @@ Worker/cron log groups are surfaced as Terraform outputs
 
 ### Contracts deployed badly
 
-A deployment's contracts are one immutable version document in the config-service
+A deployment's contracts are one version document in the config-service
 bucket (`profiles/v5/<version>.json`); `profiles/v5/current.json` is a copy of the
 live one. Roll back by copying the previous version over it — the bad version
 stays in the store:
