@@ -26,7 +26,8 @@ use crate::plan::Loc;
 use crate::source::Source;
 use crate::table::{FontRows, hints, justify};
 use inflate::InflateWitness;
-use invoice_commit::{file_absorb, file_flush, FILE_SEED, NO_CARRY};
+use invoice_commit::{file_flush, FILE_SEED, NO_CARRY};
+use invoice_leaf_lib::absorb::file_absorb_carried;
 use pdf_text::font::{assert_sorted, FontTable, MAX_FONTS, table_commit};
 use pdf_text::stream::window_commit;
 use poseidon::poseidon2::Poseidon2;
@@ -240,14 +241,15 @@ fn inflate_at<let N: u32, let C: u32, let P: u32, let T: u32, let B: u32>(
 
 // ------------------------------------------------------------------------ file
 
-/// The file, absorbed as the body's base64 leaves absorb what they decode: `invoice_commit`'s
-/// carried chain, so the two states are equal exactly when the walk read the bytes the body decoded.
+/// The file, absorbed as the body's base64 leaves absorb what they decode: the same rolled chain, so
+/// the two states are equal exactly when the walk read the bytes the body decoded. The carry is
+/// constant here, so every roll index is compile-time and the absorb costs a permutation a pack.
 pub fn sponge<let F: u32>(file: [u8; F], len: u32) -> Field {
     let mut fields: [Field; F] = [0; F];
     for i in 0..F {
         fields[i] = file[i] as Field;
     }
-    let (state, carry) = file_absorb(FILE_SEED, NO_CARRY, fields, len);
+    let (state, carry) = file_absorb_carried(FILE_SEED, NO_CARRY, fields, len);
     file_flush(state, carry)
 }
 

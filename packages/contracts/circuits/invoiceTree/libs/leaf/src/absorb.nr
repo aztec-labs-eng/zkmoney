@@ -1,23 +1,23 @@
-//! `invoice_commit::file_absorb` for the leaf that carries the chain, where the carry is a witness.
+//! `invoice_commit::file_absorb` rolled, for every caller that absorbs a file's bytes.
 //!
 //! The two reach the same state over the same bytes and are one statement; `tests` holds them to
 //! each other at every carry length and every length, and a change to either owes that test.
 //!
 //! Why there are two. `file_absorb` closes a pack whenever the byte count reaches `PACK_BYTES`, and
-//! emits a permutation at every byte to keep the one in thirty-one that fires. Where the carry is a
-//! constant — the objects lane absorbing a whole file in one call — the byte count is known at
-//! every step and the compiler keeps only the permutations that fire, so that shape is the cheap
-//! one. Where the carry arrives as a witness, as it does on a body cut into chunks, no boundary is
-//! known and all of them are emitted: a million gates over the 9,888 bytes a base64 chunk decodes,
-//! which is what put the bound leaf 879,857 gates past the browser wall.
+//! emits a permutation at every byte to keep the one in thirty-one that fires. Those fold away only
+//! where the byte count is known at every step, which a runtime length denies: `live = i < len` is
+//! witness-dependent, so `held` and `full` are too and every permutation survives. That is a million
+//! gates over the 9,888 bytes a base64 chunk decodes, and 97% of the objects lane's file step.
 //!
 //! Here the pack starting at every byte is rolled forward in linear arithmetic instead —
 //! `roll[i + 1] = (roll[i] - bytes[i] * 256^30) * 256 + bytes[i + 31]` — and only the packs a close
-//! lands on are read out of it, so the permutations run a pack at a time. Measured standalone over
-//! a chunk's decode at `bb gates`, bb 5.2.0-nightly.20260807:
+//! lands on are read out of it, so the permutations run a pack at a time. A constant carry fixes
+//! `off`, and every roll index with it, so a caller that carries nothing in pays less a byte than a
+//! leaf whose carry is a witness. Measured at `bb gates`, bb 5.2.0-nightly.20260807:
 //!
-//!       957,056   a permutation a byte
-//!       129,032   rolled, a permutation a pack
+//!       957,056   a permutation a byte, over a chunk's 9,888 decoded bytes
+//!       129,032   rolled, a permutation a pack, the same bytes, carry a witness
+//!          7.16   gates a byte, rolled with a constant carry: the objects lane's file sponge
 
 use invoice_commit::{Carry, PACK_BYTES};
 use poseidon::poseidon2::Poseidon2;
