@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Create an immutable release tag at the exact tip of next that received production approval.
+# Create an immutable release tag at the commit that received production approval: COMMIT when the
+# operator named one, otherwise the tip next had when the release was dispatched.
 # VALIDATE_ONLY=true performs the shared input validation without reading or writing the remote.
 
 set -euo pipefail
@@ -9,6 +10,12 @@ if [[ ! "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 V_TAG="v${VERSION}"
+
+# A commit, not a ref: "release this branch" is ambiguous once the branch moves.
+if [ -n "${COMMIT:-}" ] && [[ ! "${COMMIT}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+  echo "::error::commit must be a 7-40 character hex sha, got: ${COMMIT}"
+  exit 1
+fi
 
 case "${VALIDATE_ONLY:-false}" in
   true) exit 0 ;;
@@ -23,15 +30,19 @@ esac
 
 git fetch --no-tags origin "+refs/heads/next:refs/remotes/origin/next"
 
-NEXT_TIP=$(git rev-parse refs/remotes/origin/next)
+# Still on next, rather than still next's TIP: the approval names one commit, and demanding it also
+# be the tip fails every release that next outran during the approval wait.
+TARGET_SHA=$(git rev-parse --verify --quiet "${COMMIT:-${EXPECTED_NEXT_SHA}}^{commit}") || {
+  echo "::error::cannot resolve ${COMMIT:-${EXPECTED_NEXT_SHA}} to a commit"
+  exit 1
+}
 
-if [ "${NEXT_TIP}" != "${EXPECTED_NEXT_SHA}" ]; then
-  echo "::error::next advanced after this release was dispatched"
-  echo "Dispatched: ${EXPECTED_NEXT_SHA}"
-  echo "Current:    ${NEXT_TIP}"
-  echo "Run Release Prod again so the approval names the commit being promoted."
+if ! git merge-base --is-ancestor "${TARGET_SHA}" refs/remotes/origin/next; then
+  echo "::error::${TARGET_SHA} is not on next — never merged, or next was rewritten"
   exit 1
 fi
+
+echo "Releasing ${V_TAG} at ${TARGET_SHA} (next tip: $(git rev-parse refs/remotes/origin/next))"
 
 if git ls-remote --exit-code --tags origin "refs/tags/${V_TAG}" >/dev/null; then
   echo "::error::Tag ${V_TAG} already exists. Release tags are immutable; choose another version."
@@ -46,7 +57,7 @@ fi
 
 git config user.name "release-bot[bot]"
 git config user.email "release-bot[bot]@users.noreply.github.com"
-git tag -a "${V_TAG}" "${NEXT_TIP}" -m "Release ${V_TAG}"
+git tag -a "${V_TAG}" "${TARGET_SHA}" -m "Release ${V_TAG}"
 
 # The App-token push is what bypasses the tag-creation ruleset.
 git push origin "refs/tags/${V_TAG}:refs/tags/${V_TAG}"

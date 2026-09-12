@@ -4,7 +4,8 @@
 
 name: Release Prod
 
-run-name: Release v${{ inputs.version }}
+# The approver sees only this line before clicking, so it has to name the commit.
+run-name: Release v${{ inputs.version }} @ ${{ inputs.commit || github.sha }}
 
 on:
   workflow_dispatch:
@@ -12,6 +13,10 @@ on:
       version:
         description: "Version, no prefix (e.g. 1.2.0)"
         required: true
+        type: string
+      commit:
+        description: "Commit to release (blank = next's tip at dispatch)"
+        required: false
         type: string
 
 permissions:
@@ -45,6 +50,7 @@ jobs:
         env:
           VALIDATE_ONLY: "true"
           VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
         run: .github/scripts/release-prod.sh
 
   release:
@@ -71,5 +77,6 @@ jobs:
       - name: Run production release
         env:
           VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
           EXPECTED_NEXT_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh
