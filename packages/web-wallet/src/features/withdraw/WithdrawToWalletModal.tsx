@@ -26,6 +26,7 @@ import {
   usdFigure,
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
+import { useUserFlowActive } from "../provingGate"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
@@ -152,6 +153,7 @@ export function WithdrawToWalletModal({
     ? floorToCents(bigIntMax(walletAsset.balanceAtomic - WITHDRAW_PROCESSOR_TIP, 0n), DEFAULT_DECIMALS)
     : "0"
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+  const busy = useUserFlowActive()
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
   const feeDisplay = withdrawalFeeDisplay(receiveAsset, quote)
 
@@ -353,8 +355,8 @@ export function WithdrawToWalletModal({
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <PrimaryGradientButton
-            title={ready ? "Confirm Withdrawal" : "Connecting…"}
-            isDisabled={!ready || !valid || overspent || !confirmable}
+            title={busy ? "Another transaction in progress…" : ready ? "Confirm Withdrawal" : "Connecting…"}
+            isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}
           />
