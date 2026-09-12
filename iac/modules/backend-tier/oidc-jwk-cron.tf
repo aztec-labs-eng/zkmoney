@@ -9,7 +9,7 @@ locals {
 
   # The cron boots from a profile document, so a tier that runs it needs the store that serves one.
   # Empty when the store is off, which the precondition below rejects before anything applies.
-  config_profile_url = var.enable_config_service ? "${module.config_service[0].profiles_base_url}${var.config_profile_id}.json" : ""
+  config_profile_url = var.enable_config_service ? "${module.config_service[0].profiles_base_url}${var.config_profile_generation}/current.json" : ""
 }
 
 module "oidc_jwk_cron" {

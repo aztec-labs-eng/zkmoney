@@ -1,5 +1,6 @@
 import {
   fetchConfigProfile,
+  pinnedProfileUrl,
   resolveVersion,
   toContractServiceConfig,
   type ConfigProfile,
@@ -113,7 +114,8 @@ async function resolveFromProfile(
   fetchImpl?: typeof fetch,
 ): Promise<ProfileLayer> {
   const expected = process.env.XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  const versionId = process.env.XMTP_BOT_CONFIG_VERSION
+  const profile = await fetchConfigProfile(pinnedProfileUrl(profileUrl, versionId), { fetchImpl })
   if (expected && profile.profileId !== expected) {
     throw new Error(
       `Profile at ${profileUrl} identifies as "${profile.profileId}" but ` +
@@ -121,7 +123,6 @@ async function resolveFromProfile(
     )
   }
 
-  const versionId = process.env.XMTP_BOT_CONFIG_VERSION
   const { version } = resolveVersion(profile, versionId)
   return {
     profile,

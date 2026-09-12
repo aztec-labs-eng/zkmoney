@@ -271,13 +271,13 @@ variable "config_service_bucket_name" {
   default     = null
 }
 
-variable "config_profile_id" {
-  description = "Which profile document this tier's services fetch, without the .json (one file under packages/backend/config-service/profiles/). Selects the URL only. Names the tier AND its rollup generation, so a rollup migration bumps it."
+variable "config_profile_generation" {
+  description = "The rollup generation this tier's services follow: they fetch profiles/<generation>/current.json from the store. Selects the URL only. Equals the deploy's MANIFEST_AZTEC_VERSION, so a rollup migration bumps both."
   type        = string
-  default     = "staging-v5"
+  default     = "v5"
 }
 
 variable "config_expected_profile_id" {
-  description = "The profileId this tier demands the fetched document declare. Deliberately NOT derived from config_profile_id: if one input chose both the URL and the identity, the runtime check would confirm itself and mispointing a tier at another profile would pass. Set from the tier's own identity (see environment.tf), so repointing the URL alone fails at boot."
+  description = "The profileId this tier demands the fetched document declare. Deliberately NOT derived from config_profile_generation: if one input chose both the URL and the identity, the runtime check would confirm itself and mispointing a tier at another profile would pass. Set from the tier's own identity (see environment.tf), so repointing the URL alone fails at boot."
   type        = string
 }
