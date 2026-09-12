@@ -105,16 +105,18 @@ Measured with `bb gates` at nargo 1.0.0-beta.25 / bb 5.2.0-nightly.20260807, aga
 
 | circuit | gates |
 | --- | --- |
-| `objects_file`, 640 blocks hashed and absorbed | 1,466,000, fitted |
+| `objects_file`, 640 blocks hashed and absorbed | 993,578 |
 | `objects_open` | 1,007,797 |
 | `objects_visit`, four nodes | 1,420,518 |
 | `objects_draws`, four objects | 658,383 |
 | `objects_font` | 1,333,005 |
 | `objects_node`, two children | 1,432,328 |
-| `objects`, the root, two children | {ROOT} |
+| `objects`, the root, two children | 1,434,382 |
 | `blocks::file_root` alone, 640 blocks | 496,785 |
 
-`objects_file` is the one row not measured whole. The file step is linear in `F` — a block hash and a node hash per 256-byte block, a permutation per 31-byte pack, a roll step a byte — and measures 18,103 / 29,413 / 52,215 / 97,756 / 188,975 / 280,211 gates at bounds 1,280 / 2,560 / 5,120 / 10,240 / 20,480 / 30,720, which is `6,502 + 8.9098 F` and predicts the widest of those to 0.006%. At `FILE_MAX` that fit is 1,466,000, some 335,000 under the wall; the compile itself runs for hours and was stopped by the host's memory watchdog before it finished, so the figure is the fit rather than a `bb gates` reading.
+The file step is linear in `F`: a block hash and a node hash per 256-byte block, and a permutation per 31-byte pack. It measures 13,640 / 21,248 / 36,628 / 67,439 / 129,087 / 252,600 / 499,538 gates at bounds 1,280 / 2,560 / 5,120 / 10,240 / 20,480 / 40,960 / 81,920, which is `5,818 + 6.0235 F`; at `FILE_MAX` that fit gives 992,708 against the 993,578 it measures, 807,140 under the wall.
+
+That row was a fit rather than a reading until the sponge stopped rolling. `invoice_leaf_lib::absorb` carries a roll of the pack starting at every byte, which is what a leaf whose carry is a witness needs; absorbing a whole file carries nothing in, so every pack starts at a multiple of `PACK_BYTES` and one roll entry in thirty-one is read. Building the other thirty cost an array as wide as the file and a loop as long, which the compiler rewrites per byte: compilation went as `F^2.07` and projected about four hours at `FILE_MAX`, and two attempts were stopped by the host's memory watchdog before they finished. `file_absorb_aligned` builds the aligned packs instead. The same bounds now compile in 2 / 2 / 2 / 4 / 5 / 9 / 20 seconds and `FILE_MAX` in 46 s, and the circuit is cheaper besides: rolled measured `6,634 + 8.9044 F`, or 1,465,533 fitted at `FILE_MAX`.
 
 A document proves as `file`, `open`, one `visit` per four page-tree nodes, one `draws` per four objects its pages draw through and one `font` per table slot, joined pairwise by nodes until two remain for the root. `document.nr`, the same walk as one circuit, is kept in `bin/` as the reference the leaves partition; at the corpus profile it does not compile in two hours.
 

@@ -43,6 +43,7 @@ interface AbiType {
   kind: string
   length?: number
   type?: AbiType
+  /** `struct` names each field; `tuple` lists its members bare, under the same key. */
   fields?: { name: string; type: AbiType }[]
 }
 
@@ -57,6 +58,8 @@ function flatWidth(t: AbiType): number {
       return t.length! * flatWidth(t.type!)
     case "struct":
       return t.fields!.reduce((n, f) => n + flatWidth(f.type), 0)
+    case "tuple":
+      return (t.fields as unknown as AbiType[]).reduce((n, m) => n + flatWidth(m), 0)
     default:
       throw new Error(`unsupported ABI kind ${t.kind}`)
   }
