@@ -39,9 +39,11 @@ function unavailable() {
 
 async function readBasicAuthCredential() {
   try {
-    return await kvs.get('basic-auth');
+    if (!(await kvs.exists('basic-auth'))) return { state: 'missing' };
+    const value = await kvs.get('basic-auth');
+    return value ? { state: 'present', value } : { state: 'unavailable' };
   } catch (e) {
-    return '';
+    return { state: 'unavailable' };
   }
 }
 
@@ -55,11 +57,12 @@ async function handler(event) {
   // exempt anywhere — previews included.
   const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || PREVIEW_LABEL.test(label));
   if (!(uri === BRIDGE_PATH && walletHost)) {
-    const expected = await readBasicAuthCredential();
-    if (!expected && BASIC_AUTH_REQUIRED) return unavailable();
-    if (expected) {
+    const credential = await readBasicAuthCredential();
+    if (credential.state === 'unavailable') return unavailable();
+    if (credential.state === 'missing' && BASIC_AUTH_REQUIRED) return unavailable();
+    if (credential.state === 'present') {
       const auth = request.headers.authorization;
-      if (!auth || auth.value !== expected) {
+      if (!auth || auth.value !== credential.value) {
         return {
           statusCode: 401,
           statusDescription: 'Unauthorized',

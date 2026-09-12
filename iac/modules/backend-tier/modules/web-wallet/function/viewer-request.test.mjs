@@ -18,6 +18,7 @@ function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError =
   const context = {
     cf: {
       kvs: () => ({
+        exists: async (key) => key in keys,
         get: async (key) => {
           if (readError) throw readError
           if (key in keys) return keys[key]
@@ -115,6 +116,16 @@ test("explicit public mode: an existing credential keeps the curtain armed", asy
   const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, false)
   assert.equal((await handler(request(CANONICAL, "/"))).statusCode, 401)
   assert.equal((await handler(request(CANONICAL, "/", CREDENTIAL))).uri, "/index.html")
+})
+
+test("explicit public mode: an unreadable credential still fails closed", async () => {
+  const handler = load(
+    { "basic-auth": CREDENTIAL },
+    CANONICAL,
+    false,
+    new Error("KVS unavailable"),
+  )
+  assert.equal((await handler(request(CANONICAL, "/"))).statusCode, 503)
 })
 
 test("host routing and the SPA rewrite are unchanged", async () => {
