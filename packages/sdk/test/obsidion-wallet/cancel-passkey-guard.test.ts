@@ -94,7 +94,7 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
     expect(createAuthWit).toHaveBeenCalledTimes(1)
   })
 
-  it("is inert (reaches the sign) when isCancelled is absent — setup / speed-up / cancel callers", async () => {
+  it("is inert (reaches the sign) when isCancelled is absent — setup / cancel callers", async () => {
     const { entrypoint, createAuthWit } = makeEntrypoint()
     await expect(
       entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, {} as any, { ...baseOptions }),

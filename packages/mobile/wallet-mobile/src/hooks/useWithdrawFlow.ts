@@ -730,11 +730,11 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                   blockNumber,
                   settled.amount.toString(),
                 )
-                // race-in-prep gating. If a Cancel/Speed-Up race is
-                // being prepared for this L2 tx hash, skip `tracker.watch`
-                // — the race-terminal subscriber owns both the mined-as-
-                // original (calls tracker.watch) and mined-as-replacement
-                // (writes phase=failed via cancelByLocalId) outcomes.
+                // race-in-prep gating. If a cancel race is being prepared for
+                // this L2 tx hash, skip `tracker.watch` — the race-terminal
+                // subscriber owns both the mined-as-original (calls
+                // tracker.watch) and mined-as-replacement (writes
+                // phase=failed via cancelByLocalId) outcomes.
                 const raceInPrep = lifecycle.isRaceInPrep(settled.txHash)
                 if (!raceInPrep) {
                   try {

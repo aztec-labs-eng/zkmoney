@@ -80,7 +80,6 @@ import {
   provingProgress,
   type OriginalFlowKind,
   type ProvingOperationContext,
-  type ReplacementLegKind,
   type TxKind,
 } from "@obsidion/proving-progress"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
@@ -782,8 +781,8 @@ export class ObsidionWallet extends BaseWallet {
   //   - `simulateTx` (standalone), and the read-path entry points below:
   //     same per-operation freshness callers had under auto-sync — EXCEPT
   //     while a send is in flight (see the anchor pin below).
-  //   - prove paths outside `sendTx` (cancel, speed-up, test wallets) opt
-  //     in via `proveTxWithProgress`'s `sync` flag.
+  //   - prove paths outside `sendTx` (cancel, test wallets) opt in via
+  //     `proveTxWithProgress`'s `sync` flag.
   // There is no boot-time sync. The one operation that can legitimately run
   // before any consumer-driven sync — `updateContract`'s anchor read during
   // contract registration — syncs internally in the PXE.
@@ -885,7 +884,7 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Override sendTx to drive provingProgress events at the wallet boundary
-   * AND to plumb the cancel/speed-up concurrency model.
+   * AND to plumb the cancel concurrency model.
    *
    * Emit positions (intentional):
    *   - emitReset() at entry — clears stale state from a prior tx.
@@ -1472,13 +1471,11 @@ export class ObsidionWallet extends BaseWallet {
           // can discriminate "submitted but tracking failed" from generic
           // non-AbortErrors. The tx is on-chain regardless; UX should reflect
           // that rather than mis-classifying it as a generic send failure.
-          // NO_FROM txs skip tracking: cancel/speed-up build their
-          // replacement through the ACCOUNT entrypoint, and a sponsored batch
-          // has no user fee leg to bump.
+          // NO_FROM txs skip tracking: cancel builds its replacement through
+          // the ACCOUNT entrypoint, and a sponsored batch has no user fee leg
+          // to bump.
           if (opts.from !== NO_FROM) {
             try {
-              // TODO(paylink self-tag): record drops opts.sendMessagesAs, so a
-              // later speed-up re-tags (creator → paylink). See the speedup prove.
               await this.persistPendingRecord({
                 txHash: txHash.toString(),
                 txNonce,
@@ -1741,230 +1738,6 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  // Tested SDK primitive that may support a future in-app auto-retry feature.
-  // Not user-facing in alpha (no mobile-UI caller post-PR; the activity-row
-  // Speed Up affordance was removed). Exercised by
-  // packages/sdk/test/obsidion-wallet/speedup-tx-request.test.ts and
-  // packages/sdk/test/testnet/speedup-tx.testnet.test.ts.
-  /**
-   * Build and prove a Speed Up transaction for an in-flight original tx.
-   *
-   * Two-arg public surface — the SDK reads the persisted `PendingTxRecord`
-   * for `originalTxHash` from `this.pendingTxStore` internally and rebuilds
-   * the request from the live `ExecutionPayload` + `FeeOptions` on the record.
-   *
-   * Speed Up uses the SAME existing `entrypoint` path with the SAME app
-   * payload as the original; only the fee multiplier and the resulting tx
-   * hash change. The `tx_nonce` is reused so on-chain Noir's
-   * `push_tx_nullifier_if_cancellable` produces the SAME nullifier — the
-   * node mempool collision keeps only the higher-fee tx.
-   *
-   * Submission is the caller's responsibility (`TxLifecycleService.startRace`
-   * lifecycle service). This method only reads, probes, and proves.
-   *
-   * Flow:
-   *  1. Read the record. Reject `Error('NoPendingTxRecord')` if missing.
-   *  2. **Pre-mine probe (skip-only-on-positive-mined).** Same try/catch
-   *     semantics as `proveCancel`: only `receipt?.isMined() === true` skips.
-   *  3. Validate `multiplier ∈ {1.5, 2, 3}` at runtime.
-   *  4. Bump the original `feeOptions` by `multiplier`. Reuses the same
-   *     ceiling-rounded `GasFees.mul` as `proveCancel`.
-   *  5. Build the speed-up request via `buildSpeedUpTxRequest` — same
-   *     entrypoint path, same payload, original `tx_nonce`, `cancellable=true`.
-   *  6. Run inside `withProvingScope(..., 'speedup')` — registers a fresh
-   *     `ProvingOperationContext` of kind `'speedup'`, throws
-   *     `LocalProvingInFlight` if any other prove is in flight.
-   *  7. Return `{ provenSpeedUpTx, speedUpTxHash }`. The caller submits.
-   */
-  public async proveSpeedUp(
-    originalTxHash: string,
-    multiplier: 1.5 | 2 | 3,
-  ): Promise<{ skipped: "already-mined" } | { provenSpeedUpTx: ProvenTx; speedUpTxHash: string }> {
-    // Runtime multiplier validation — TS narrowing is not load-bearing at
-    // runtime since callers may pass through `as any`.
-    if (multiplier !== 1.5 && multiplier !== 2 && multiplier !== 3) {
-      throw new Error(
-        `InvalidMultiplier: proveSpeedUp expects 1.5, 2, or 3; got ${String(multiplier)}`,
-      )
-    }
-
-    // (1) Read the persisted record.
-    const record = await this.pendingTxStore.get(originalTxHash)
-    if (!record) {
-      throw new Error("NoPendingTxRecord")
-    }
-
-    // (2) Pre-mine probe — skip-only-on-positive-mined.
-    try {
-      const receipt = await this.aztecNode.getTxReceipt(originalTxHash as any)
-      if (receipt?.isMined?.() === true) {
-        return { skipped: "already-mined" }
-      }
-    } catch {
-      // RPC error / unknown-tx / transient — proceed to prove.
-    }
-
-    // (3) Bump fee by user-picked multiplier. Mirrors `proveCancel`'s
-    // ceiling-rounded `GasFees.mul` semantics — fee must be monotonically
-    // larger to win the mempool race.
-    const originalFee = record.feeOptions
-    // See proveCancel above: empty priority on the bumped settings means the
-    // mempool sees priority=0 and rejects the replacement with "Minimum
-    // required fee: 1, got: 0". Pin priority to the bumped max when original
-    // priority is empty.
-    const bumpedMaxFees = originalFee.gasSettings.maxFeesPerGas.mul(multiplier)
-    const bumpedGasSettings = GasSettings.from({
-      gasLimits: originalFee.gasSettings.gasLimits,
-      teardownGasLimits: originalFee.gasSettings.teardownGasLimits,
-      maxFeesPerGas: bumpedMaxFees,
-      maxPriorityFeesPerGas: originalFee.gasSettings.maxPriorityFeesPerGas.isEmpty()
-        ? bumpedMaxFees
-        : originalFee.gasSettings.maxPriorityFeesPerGas.mul(multiplier),
-    })
-    const bumpedFee: FeeOptions = {
-      ...originalFee,
-      gasSettings: bumpedGasSettings,
-    }
-
-    // (4) Build the speed-up request — same entrypoint, same payload,
-    // original tx_nonce. Pass the persisted `feeSetupCall` so the FPC
-    // fee call is reconstituted after the runtime `walletFeePaymentMethod`
-    // is dropped on encrypted-store decode (sibling of the cancel
-    // unsatisfied-constraint fix).
-    const txRequest = await this.buildSpeedUpTxRequest(
-      record.from,
-      record.txNonce,
-      record.executionPayload,
-      bumpedFee,
-      record.feeSetupCall,
-    )
-
-    // (5) Prove inside a fresh kind:'speedup' scope. `LocalProvingInFlight`
-    // surfaces if any other local prove is mid-flight.
-    const txProvingResult = await this.withProvingScope(async () => {
-      return await proveTxWithProgress(
-        this.pxe,
-        txRequest,
-        {
-          scopes: this.scopesFrom(record.from, [], undefined),
-          // TODO(paylink self-tag): a paylink-create speed-up re-tags
-          // (creator → paylink) — record carries no sendMessagesAs and no
-          // paylink scope. Harmless today (speed-up UI-unreachable). Fix needs
-          // sendMessagesAs + additionalScopes on PendingTxRecord.
-          senderForTags: this.senderForTagsFrom(record.from),
-        },
-        // Out-of-sendTx prove path: owns its sync (manual-sync discipline).
-        { sync: true },
-      )
-    }, "speedup")
-
-    // (6) Wrap into a ProvenTx and return.
-    const tx = await txProvingResult.toTx()
-    const provenSpeedUpTx = new ProvenTx(
-      this.aztecNode,
-      tx,
-      txProvingResult.getOffchainEffects(),
-      txProvingResult.stats,
-      this.defaultWaitOpts,
-    )
-    return {
-      provenSpeedUpTx,
-      speedUpTxHash: tx.getTxHash().toString(),
-    }
-  }
-
-  // Tested SDK primitive paired with proveSpeedUp; kept for the same
-  // future auto-retry use case. See note above proveSpeedUp.
-  /**
-   * Private helper that mirrors upstream's
-   * `createTxExecutionRequestFromPayloadAndFee` internals but accepts an
-   * explicit `txNonce` (so we can reuse the original) and forces
-   * `cancellable: true` (so the on-chain nullifier path runs).
-   *
-   * Pure builder — no PXE/node IO of its own beyond `getChainInfo` and
-   * `getAccountFromAddress`. Takes LIVE `ExecutionPayload` + `FeeOptions`;
-   * the caller (`proveSpeedUp`) is responsible for any decode/rebuild from
-   * the persisted record.
-   */
-  private async buildSpeedUpTxRequest(
-    from: AztecAddress,
-    originalTxNonce: Fr,
-    originalExecutionPayload: ExecutionPayload,
-    bumpedFeeOptions: FeeOptions,
-    /* multiplier captured by caller; not used here — fee is already bumped */
-    persistedFeeSetupCall?: FunctionCall,
-  ): Promise<TxExecutionRequest> {
-    // Prefer the live runtime path (legacy callers/tests pass a fresh
-    // FeeOptions with `walletFeePaymentMethod` attached). On the mobile /
-    // encrypted-store path `walletFeePaymentMethod` is dropped on encode
-    // and we read the persisted payload directly.
-    //
-    // Speed-up is structurally different from cancel here: the cancel
-    // circuit takes `feeSetupCall` as a separate arg and reconstructs the
-    // entrypoint internally (no merge). Speed-up reuses the ORIGINAL
-    // entrypoint, so it has to feed `createTxExecutionRequest` an
-    // ExecutionPayload that already carries the FPC fee call.
-    //
-    // `persistPendingRecord` (this file, ~line 1681) stores the
-    // POST-MERGE payload — i.e. `record.executionPayload.calls[0]` is
-    // already the fee call and `record.executionPayload.feePayer` is the
-    // FPC address. So when we have no live `walletFeePaymentMethod`, the
-    // RIGHT thing to do is reuse `originalExecutionPayload` AS-IS — the
-    // bumped gas settings flow through the second arg of
-    // `createTxExecutionRequest` independently of the payload calls.
-    //
-    // The previous fall-back built a synthetic `ExecutionPayload` from
-    // `persistedFeeSetupCall` and set `feePayer = from` (the user's
-    // account), then merged. That broke twice: (a) duplicated the fee
-    // call already present in `originalExecutionPayload`, and (b) gave
-    // the merge two distinct fee payers (user vs FPC) which throws
-    // "Cannot merge execution payloads with different fee payers".
-    //
-    // Detect the persisted-already-has-fee-call shape via the same
-    // heuristic `persistPendingRecord` uses: `feePayer` is set AND
-    // `calls[0].to` equals it. When true, skip the synthetic merge.
-    const originalFirstCall = originalExecutionPayload.calls?.[0]
-    const originalFeePayer = originalExecutionPayload.feePayer
-    const persistedAlreadyHasFeeCall =
-      originalFeePayer !== undefined &&
-      originalFirstCall !== undefined &&
-      originalFirstCall.to.equals(originalFeePayer)
-
-    let feeExecutionPayload: ExecutionPayload | undefined =
-      await bumpedFeeOptions.walletFeePaymentMethod?.getExecutionPayload()
-    if (!feeExecutionPayload && persistedFeeSetupCall && !persistedAlreadyHasFeeCall) {
-      // Legacy path: persisted payload is user-only (no fee call merged
-      // in). Reconstruct a synthetic fee payload, inheriting the FPC
-      // address from the original payload's feePayer when present so the
-      // merge sees a single consistent fee payer. Falls back to `from`
-      // only when the original had no feePayer at all.
-      feeExecutionPayload = new ExecutionPayload(
-        [persistedFeeSetupCall],
-        [],
-        [],
-        [],
-        originalFeePayer ?? from,
-      )
-    }
-    const finalExecutionPayload = feeExecutionPayload
-      ? mergeExecutionPayloads([feeExecutionPayload, originalExecutionPayload])
-      : originalExecutionPayload
-    const chainInfo = await this.getChainInfo()
-    const fromAccount = await this.getAccountFromAddress(from)
-    const executionOptions: DefaultAccountEntrypointOptions = {
-      txNonce: originalTxNonce,
-      cancellable: true,
-      feePaymentMethodOptions:
-        bumpedFeeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
-    }
-    return await fromAccount.createTxExecutionRequest(
-      finalExecutionPayload,
-      bumpedFeeOptions.gasSettings,
-      chainInfo,
-      executionOptions,
-    )
-  }
-
   /**
    * Hard-abort of the active local prove. Used by the in-flow modal Cancel
    * UX (send/withdraw/paylink-create) to abort proving when the user changes
@@ -2015,7 +1788,7 @@ export class ObsidionWallet extends BaseWallet {
    * txNonce/cancellable/fee-method entrypoint options and no cancel leg, so
    * there's nothing to add over upstream's DefaultEntrypoint dispatch. The
    * account path can't delegate: upstream hard-codes `txNonce: Fr.random()` with
-   * no override, and the pending record needs the nonce so cancel/speed-up can
+   * no override, and the pending record needs the nonce so cancel can
    * replace the tx — so it mirrors upstream's internals with `txNonce` (and the
    * pre-sign `isCancelled` guard) threaded through.
    */
@@ -2066,7 +1839,7 @@ export class ObsidionWallet extends BaseWallet {
    * `expirationTimestamp` (UInt64 seconds) and capped at the 24h
    * `MAX_TX_LIFETIME_MS` ceiling. The kernel value mirrors what the Aztec
    * sequencer enforces — once it lapses the tx is dead on chain, so the
-   * pending record (and its Cancel/Speed-Up affordance) must hide too.
+   * pending record (and its Cancel affordance) must hide too.
    *
    * If the caller cannot supply a kernel expiration (zero / undefined /
    * absurdly large), fall back to the ceiling so the record still gets

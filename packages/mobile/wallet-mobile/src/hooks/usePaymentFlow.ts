@@ -73,7 +73,7 @@ function safeGetRaceRecord(txHash: string) {
 // Defensive read of the TxLifecycleService race-in-prep claim. Returns
 // `false` when the singleton hasn't been bootstrapped yet (boot races,
 // tests). Used by the `.then` SUCCESS write to skip the eager terminal
-// when a Cancel/Speed-Up prove is in flight for this hash but hasn't yet
+// when a cancel prove is in flight for this hash but hasn't yet
 // persisted a TxRaceRecord — closes the SUCCESS-flicker window
 // described on `TxLifecycleService.racesInPrep`.
 function safeIsRaceInPrep(txHash: string): boolean {
@@ -139,7 +139,7 @@ interface UsePaymentFlowArgs {
    */
   senderTag: string
   /**
-   * Wallet handle for the Cancel + Speed Up off-chain surface.
+   * Wallet handle for the Cancel off-chain surface.
    * Optional so call sites that haven't yet wired the wallet through can
    * still construct the hook — the off-chain cancel surface is then a no-op.
    */
@@ -958,15 +958,15 @@ export function usePaymentFlow({
             // stage here so the toast doesn't stay stuck on "Mining".
             provingProgress.emitStageComplete(ProvingStage.Mining, operationId)
 
-            // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
-            // while this send was in flight, skip the eager terminal write
-            // and let TxLifecycleService own the final classification.
+            // Race-aware SUCCESS gate: if the user triggered Cancel while
+            // this send was in flight, skip the eager terminal write and let
+            // TxLifecycleService own the final classification.
             const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
             const raceInPrep = submittedTxHash ? safeIsRaceInPrep(submittedTxHash) : false
             if (raceRecord || raceInPrep) {
               logger.log(
                 "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
-                { txHash: submittedTxHash, kind: raceRecord?.kind, raceInPrep },
+                { txHash: submittedTxHash, raceInPrep },
               )
               refreshTransactions()
               return
@@ -980,14 +980,14 @@ export function usePaymentFlow({
             // emitReset; clear the proving UI here (matches the non-silent path)
             // so a post-confirm mining failure doesn't leave the toast stuck.
             provingProgress.emitReset()
-            // Race-driven drop: cancel/speedup race won; original tx dropped.
+            // Race-driven drop: the cancel race won; original tx dropped.
             // TxLifecycleService owns the terminal write for that race; skip
             // the FAILED writeback so we don't race the lifecycle terminal.
             const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
             if (raceRecord) {
               logger.log(
                 "[usePaymentFlow] Send pipeline rejected for tx with active race — leaving terminal write to TxLifecycleService",
-                { txHash: submittedTxHash, kind: raceRecord.kind },
+                { txHash: submittedTxHash },
               )
               return
             }

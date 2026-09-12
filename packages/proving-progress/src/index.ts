@@ -10,7 +10,6 @@ import type {
 export {
   type CancelledLocalPhase,
   type OriginalFlowKind,
-  type ReplacementLegKind,
   type TerminalStateEvent,
   type TxKind,
   type TxRaceErrorReason,
@@ -48,7 +47,7 @@ export type ProvingStage = (typeof ProvingStage)[keyof typeof ProvingStage]
 export interface ProvingProgressEvent {
   stage: ProvingStage
   startTime: number
-  /** Optional correlator for the cancel/speed-up plan. */
+  /** Optional correlator for the cancel plan. */
   operationId?: string
   /**
    * Optional real on-chain `txHash`, populated only when the wallet emits

@@ -25,7 +25,7 @@ describe("DEFAULT_DUPLICATE_NULLIFIER_MATCHER", () => {
       true,
     ],
     [
-      "speedup mempool eviction (testnet, speedup-race 2026-05-01)",
+      "mempool eviction (testnet, race 2026-05-01)",
       "Invalid tx: Existing nullifier",
       true,
     ],

@@ -99,7 +99,7 @@ export interface NativeHomeTransactionDTO {
    * detail DTO as-is; layered with race-terminal state in
    * `TxDetailWithRemediation`.
    */
-  highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
+  highLevelStatus?: "pending" | "successful" | "failed" | "cancelled"
   /**
    * Real on-chain `txHash` for the row, distinct from `id` (which is the
    * overloaded display key `txHash || queueId || timestamp`). Used by
@@ -1051,7 +1051,7 @@ export interface NativeStoryViewProps extends ViewProps {
 // ─── NativeTxDetailView ─────────────────────────────────────────────────────
 
 export interface NativeTxDetailStateDTO {
-  kind: "pending" | "completed" | "awaitingClaim" | "cancelled" | "replaced"
+  kind: "pending" | "completed" | "awaitingClaim" | "cancelled"
   progress?: number
   timeRemaining?: string
 }
@@ -1069,7 +1069,7 @@ export interface NativeTxDetailStepDTO {
 export type NativeTxDetailLegKind = "send" | "cancel"
 
 /**
- * cancel/speedup-leg sibling row attached to an `ActivityTxDetail`.
+ * cancel-leg sibling row attached to an `ActivityTxDetail`.
  * Rendered smaller and indented under the original.
  */
 export interface NativeTxDetailLegDTO {
@@ -1147,12 +1147,11 @@ export interface NativeTxDetailDTO {
    */
   operationId?: string
   /**
-   * high-level pill — `"pending" | "successful" |
-   * "failed" | "cancelled" | "replaced"`. Optional for back-compat with
-   * older rows that don't have one (the SwiftUI side falls back to its
-   * existing `state.kind` mapping).
+   * high-level pill — `"pending" | "successful" | "failed" | "cancelled"`.
+   * Optional for back-compat with older rows that don't have one (the
+   * SwiftUI side falls back to its existing `state.kind` mapping).
    */
-  highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
+  highLevelStatus?: "pending" | "successful" | "failed" | "cancelled"
   infoRows?: NativeTxDetailInfoRowDTO[]
   bottomAction?: "none" | "viewOnEtherscan" | "cancelReclaim"
   explorerUrl?: string

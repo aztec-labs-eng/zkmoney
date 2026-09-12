@@ -3,17 +3,12 @@
  *
  * Tests for `useActivityRowRemediation`.
  *
- * Covers all plan-listed scenarios (lines 1346-1354):
+ * Numbering follows the plan's scenario list, so it is not contiguous:
  *  1.  Happy path Cancel immediately.
- *  (2.  Speed Up scenarios removed — speed-up UI was deleted; the SDK
- *      primitive remains exercised by `packages/sdk/test/`.)
- *  (3.  Speed Up scenarios removed — see scenario 8 for the stale-record
- *      regression test that replaces the cold-launch case.)
- *  4.  Mutual exclusion.
  *  5.  Missing record at SDK boundary (`NoPendingTxRecord`).
  *  6.  TTL eviction.
  *  7.  Already-mined skip.
- *  8.  Cold-launch with persisted race record.
+ *  8.  Cold-launch with persisted race record (live / terminal).
  *  9.  Cross-nonce guard `'another-prove-in-progress'`.
  *
  * Mocks `@obsidion/proving-progress` and `@obsidion/front-core` so the hook
@@ -44,13 +39,7 @@ vi.mock("@obsidion/proving-progress", () => ({
 // can drive their return values directly without spinning up the real
 // TxLifecycleService / IPendingTxStore implementations.
 let useTxRaceReturn: {
-  // Front-core's `TxRaceRecord.kind` is intentionally still
-  // `'cancel' | 'speedup'` so the SDK's `proveSpeedUp` primitive remains
-  // exercised by tests for future in-app auto-retry. Stale speed-up records
-  // are filtered at the mobile-hook boundary; tests can seed
-  // `{ kind: "speedup", ... }` to exercise the filter.
   record: {
-    kind: "cancel" | "speedup"
     terminalState: string | undefined
     status?: "submitting" | "racing" | "terminal"
     replacementTxHash?: string
@@ -155,10 +144,9 @@ function makeRow({
   return { canShowCancel, submittedAt, synthRow }
 }
 
-// speedup-smoke: functional pending-store
-// harness. Returns a wallet whose `pendingTxStore` honors a mutable
-// record map and lets tests fire `onUpdated` events synchronously to
-// drive the hook's MINING-window pending-record wait.
+// Functional pending-store harness. Returns a wallet whose `pendingTxStore`
+// honors a mutable record map and lets tests fire `onUpdated` events
+// synchronously to drive the hook's MINING-window pending-record wait.
 function makeWalletWithPendingStore(
   initialRecords: Record<string, { txHash: string } | undefined> = {},
 ) {
@@ -225,7 +213,7 @@ describe("useActivityRowRemediation", () => {
     vi.clearAllMocks()
   })
 
-  it("scenario 1: happy path Cancel immediately calls proveCancel + startRace with kind 'cancel' and 2.5x", async () => {
+  it("scenario 1: happy path Cancel immediately calls proveCancel + startRace with 2.5x", async () => {
     const wallet = makeWallet()
     wallet.proveCancel.mockResolvedValue({
       provenCancelTx: { tag: "proven-cancel" },
@@ -248,7 +236,6 @@ describe("useActivityRowRemediation", () => {
     expect(wallet.proveCancel).toHaveBeenCalledWith("0xOriginal")
     expect(service.startRace).toHaveBeenCalledWith(
       "0xOriginal",
-      "cancel",
       { tag: "proven-cancel" },
       2.5,
     )
@@ -306,61 +293,72 @@ describe("useActivityRowRemediation", () => {
 
     expect(service.startRace).toHaveBeenCalledWith(
       "0xOriginal",
-      "cancel",
       undefined,
       2.5,
     )
     expect(result.current.error).toBe(null)
   })
 
-  it("scenario 8: stale speed-up record renders as nothing (cancelRecord filter)", () => {
-    // Front-core's `TxRaceRecord.kind` is intentionally still
-    // `'cancel' | 'speedup'` so the SDK's `proveSpeedUp` primitive remains
-    // exercised by tests for future in-app auto-retry. The mobile hook
-    // narrows to cancel-only at the bridge boundary — a stale persisted
-    // `{ kind: "speedup" }` race record contributes nothing to the
-    // rendered DTO and does not block cancel eligibility.
-    //
-    // Seed every UI-facing field on the raw `useTxRace` return with a
-    // non-empty value so the assertions below distinguish "filter
-    // worked" from "raw values were also undefined".
+  it("scenario 8a: cold-launch with a live persisted race record drives the DTO and closes the gate", () => {
     useTxRaceReturn = {
       record: {
-        kind: "speedup",
+        terminalState: undefined,
+        status: "racing",
+        replacementTxHash: "0xReplacement",
+      },
+      terminalState: undefined,
+      errorReason: undefined,
+      transitionalSignal: "original-reverted",
+      isStillPending: true,
+    }
+
+    const { result } = renderHook(() =>
+      useActivityRowRemediation(
+        "0xOriginal",
+        asDeps(makeWallet(), makeService(), makeRow({ canShowCancel: true })),
+      ),
+    )
+
+    expect(result.current.inFlight).toBe("cancel")
+    expect(result.current.provingPhase).toBe("racing")
+    expect(result.current.replacementTxHash).toBe("0xReplacement")
+    expect(result.current.transitionalSignal).toBe("original-reverted")
+    expect(result.current.isStillPending).toBe(true)
+    expect(result.current.terminalLeg).toBe("cancel")
+    // A race already running is its own ineligibility reason, distinct from
+    // the cross-nonce guard — no `disabledReason` accompanies it.
+    expect(result.current.canCancel).toBe(false)
+    expect(result.current.disabledReason).toBe(null)
+  })
+
+  it("scenario 8b: cold-launch with a terminal persisted race record surfaces the terminal fields", () => {
+    useTxRaceReturn = {
+      record: {
         terminalState: "mined-as-replacement",
         status: "racing",
         replacementTxHash: "0xReplacement",
       },
       terminalState: "mined-as-replacement",
       errorReason: "submit-rejected-other",
-      transitionalSignal: "original-reverted",
-      isStillPending: true,
+      transitionalSignal: undefined,
+      isStillPending: false,
     }
 
-    const wallet = makeWallet()
-    const service = makeService()
-    const row = makeRow({ canShowCancel: true })
-
     const { result } = renderHook(() =>
-      useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
+      useActivityRowRemediation(
+        "0xOriginal",
+        asDeps(makeWallet(), makeService(), makeRow({ canShowCancel: true })),
+      ),
     )
 
-    // The hook ignores the speed-up record entirely. Every UI-facing
-    // race field reads through `cancelRecord` and returns the empty
-    // value despite the seeded raw values above.
+    // `inFlight` drops at terminalization but `terminalLeg` survives it, so
+    // post-terminal copy still reads "cancel".
     expect(result.current.inFlight).toBe(null)
-    expect(result.current.terminalLeg).toBe(undefined)
-    expect(result.current.replacementTxHash).toBe(undefined)
-    expect(result.current.terminalState).toBe(undefined)
-    expect(result.current.errorReason).toBe(undefined)
-    expect(result.current.transitionalSignal).toBe(undefined)
-    expect(result.current.isStillPending).toBe(false)
     expect(result.current.provingPhase).toBe(undefined)
-    // Cancel eligibility is NOT blocked by a stale speed-up record. The
-    // pending-record + opContext gates still apply, so canCancel reflects
-    // the row's other inputs (here: pendingRecord present, opContext
-    // undefined → eligible).
-    expect(result.current.canCancel).toBe(true)
+    expect(result.current.terminalLeg).toBe("cancel")
+    expect(result.current.terminalState).toBe("mined-as-replacement")
+    expect(result.current.errorReason).toBe("submit-rejected-other")
+    expect(result.current.canCancel).toBe(false)
   })
 
   it("scenario 9: cross-nonce guard → disabledReason='another-prove-in-progress' and gate closes", () => {
