@@ -6,13 +6,20 @@
 // "Basic <base64(user:pass)>"); the whole Authorization header is string-compared, so no decode
 // runs here. A missing or unreadable key fails closed while BASIC_AUTH_REQUIRED is true. Intentional
 // public launch is a two-step operation: apply BASIC_AUTH_REQUIRED=false while the existing key
-// keeps the curtain armed, then delete the key. One exemption: /bridge.html on a host that serves a
-// wallet — the canonical one, or a wallet-pr-<n> preview. It is the page the launch campaign frames
-// to hand a key over, and a frame cannot answer a 401: the browser renders the challenge as an
-// opaque document, so the campaign's postMessage is refused and the hand-off silently falls back
-// to a second passkey prompt. A preview needs the exemption for the same reason the canonical host
-// does, and admits no more: the page only accepts messages from the campaign origin its own build
-// names. The bare CloudFront hostname and unknown aliases stay gated on that path.
+// keeps the curtain armed, then delete the key.
+//
+// Preview hosts never disarm: they serve PR-authored bundles under the tier's passkey RP, so they
+// read their own key "preview-basic-auth" (falling back to "basic-auth" only while that key still
+// exists) and 503 without one regardless of BASIC_AUTH_REQUIRED. Deleting the canonical key at
+// launch therefore opens the canonical host alone.
+//
+// One exemption: /bridge.html on a host that serves a wallet — the canonical one, or a preview. It
+// is the page the launch campaign frames to hand a key over, and a frame cannot answer a 401: the
+// browser renders the challenge as an opaque document, so the campaign's postMessage is refused
+// and the hand-off silently falls back to a second passkey prompt. A preview needs the exemption
+// for the same reason the canonical host does, and admits no more: the page only accepts messages
+// from the campaign origin its own build names. The bare CloudFront hostname and unknown aliases
+// stay gated on that path.
 //
 // Preview hosts: a wallet-pr-<n>.<zone> host (reachable via the distribution's wildcard alias)
 // serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* is prefixed, so
@@ -32,19 +39,29 @@ const PREVIEW_LABEL = /^wallet-pr-\d+$/;
 const BRIDGE_PATH = '/bridge.html';
 const CANONICAL_HOSTNAME = '${canonical_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
+const CANONICAL_KEY = 'basic-auth';
+const PREVIEW_KEY = 'preview-basic-auth';
 
 function unavailable() {
   return { statusCode: 503, statusDescription: 'Service Unavailable' };
 }
 
-async function readBasicAuthCredential() {
+async function readCredential(key) {
   try {
-    if (!(await kvs.exists('basic-auth'))) return { state: 'missing' };
-    const value = await kvs.get('basic-auth');
+    if (!(await kvs.exists(key))) return { state: 'missing' };
+    const value = await kvs.get(key);
     return value ? { state: 'present', value } : { state: 'unavailable' };
   } catch (e) {
     return { state: 'unavailable' };
   }
+}
+
+// A preview host's own key wins outright; the canonical key is only consulted while the preview
+// key is absent, so seeding it can precede the launch that deletes the canonical one.
+async function readBasicAuthCredential(preview) {
+  if (!preview) return readCredential(CANONICAL_KEY);
+  const own = await readCredential(PREVIEW_KEY);
+  return own.state === 'missing' ? readCredential(CANONICAL_KEY) : own;
 }
 
 async function handler(event) {
@@ -52,14 +69,15 @@ async function handler(event) {
   const host = request.headers.host && request.headers.host.value;
   const label = host ? host.split('.')[0] : '';
   const uri = request.uri;
+  const preview = PREVIEW_LABEL.test(label);
 
   // Empty canonical means no campaign is configured for the tier, so there is no hand-off to
   // exempt anywhere — previews included.
-  const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || PREVIEW_LABEL.test(label));
+  const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || preview);
   if (!(uri === BRIDGE_PATH && walletHost)) {
-    const credential = await readBasicAuthCredential();
+    const credential = await readBasicAuthCredential(preview);
     if (credential.state === 'unavailable') return unavailable();
-    if (credential.state === 'missing' && BASIC_AUTH_REQUIRED) return unavailable();
+    if (credential.state === 'missing' && (BASIC_AUTH_REQUIRED || preview)) return unavailable();
     if (credential.state === 'present') {
       const auth = request.headers.authorization;
       if (!auth || auth.value !== credential.value) {
@@ -76,7 +94,7 @@ async function handler(event) {
 
   let prefix = '';
   if (host) {
-    if (PREVIEW_LABEL.test(label)) {
+    if (preview) {
       prefix = '/previews/' + label;
     } else if (label !== 'wallet' && !host.endsWith('.cloudfront.net')) {
       return { statusCode: 404, statusDescription: 'Not Found' };
