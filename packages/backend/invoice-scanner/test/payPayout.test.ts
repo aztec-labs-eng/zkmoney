@@ -665,6 +665,67 @@ describe("Bridge refusing the account's standing", () => {
     })
   })
 
+  it("takes the account whose owner name the invoice names, when four digits are not enough", async () => {
+    const last_4 = details().iban!.value.slice(-4)
+    const theirs: ExternalAccount = {
+      id: "ext_acct_theirs",
+      currency: "eur",
+      iban: { last_4 },
+      account_owner_name: "Sudwind AG",
+    }
+    const ours: ExternalAccount = {
+      id: "ext_acct_ours",
+      currency: "eur",
+      iban: { last_4 },
+      account_owner_name: "nordwind gmbh",
+    }
+    const inner = fakeBridge({
+      held: [theirs, ours],
+      confirmed: transfer({
+        destination: { payment_rail: "sepa", currency: "eur", external_account_id: ours.id },
+      }),
+    })
+    const deposit = await preparePayout(request({ bridge: refusingDuplicate(inner.api) }))
+    expect(deposit.payout.externalAccountId).toBe("ext_acct_ours")
+  })
+
+  it("takes the newest of two filings the provider describes identically", async () => {
+    const last_4 = details().iban!.value.slice(-4)
+    const twice = (id: string, created_at: string): ExternalAccount => ({
+      id,
+      currency: "eur",
+      iban: { last_4 },
+      account_owner_name: "Nordwind GmbH",
+      created_at,
+    })
+    const newer = twice("ext_acct_newer", "2026-06-01T00:00:00Z")
+    const inner = fakeBridge({
+      held: [twice("ext_acct_older", "2026-01-01T00:00:00Z"), newer],
+      confirmed: transfer({
+        destination: { payment_rail: "sepa", currency: "eur", external_account_id: newer.id },
+      }),
+    })
+    const deposit = await preparePayout(request({ bridge: refusingDuplicate(inner.api) }))
+    expect(deposit.payout.externalAccountId).toBe("ext_acct_newer")
+  })
+
+  // Four digits are not a bank account, and the money is the payee's.
+  it("refuses two matches the list says nothing else about, rather than pick one", async () => {
+    const last_4 = details().iban!.value.slice(-4)
+    const inner = fakeBridge({
+      held: [
+        { id: "ext_acct_a", currency: "eur", iban: { last_4 } },
+        { id: "ext_acct_b", currency: "eur", iban: { last_4 } },
+      ],
+    })
+    await expect(
+      preparePayout(request({ bridge: refusingDuplicate(inner.api) })),
+    ).rejects.toMatchObject({
+      refusal: "payout provider already holds this account and will not file it twice",
+      detail: "eur on sepa; searched 2, matched 2, and the list carries nothing to tell them apart",
+    })
+  })
+
   /** Bridge refusing to file the account twice, as it does once it already holds one. */
   function refusingDuplicate(api: BridgeApi): BridgeApi {
     return {

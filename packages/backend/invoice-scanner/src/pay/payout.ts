@@ -127,8 +127,12 @@ export interface ExternalAccount {
   /** False once deactivated in the dashboard; Bridge keeps handing the account back and refuses transfers to it. */
   active?: boolean
   currency?: string
-  iban?: { last_4?: string }
-  account?: { last_4?: string }
+  /** ISO-8601, as Bridge stamps it. Four digits do not identify an account; the stamp orders two that share them. */
+  created_at?: string
+  account_owner_name?: string
+  bank_name?: string
+  iban?: { last_4?: string; bic?: string }
+  account?: { last_4?: string; sort_code?: string }
   account_verification?: { match_level?: MatchLevel; validated_account_owner_name?: string }
 }
 
@@ -454,9 +458,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * The account on file for this payee, verified. Each attempt files under a fresh key, so Bridge
- * answers a repeat with `duplicate_external_account` and the account it already holds is found in
- * the list. The holder check runs after filing, so a fresh account is read again until it leaves
- * `pending` or the wait is up.
+ * answers a repeat with `duplicate_external_account` and the account it already holds is found by
+ * searching the list for what the invoice names. The holder check runs after filing, so a fresh
+ * account is read again until it leaves `pending` or the wait is up.
  */
 async function verifiedAccount(
   request: PayoutRequest,
@@ -472,13 +476,15 @@ async function verifiedAccount(
       account = await onRail(rail, () => bridge.createExternalAccount(filing, freshKey()))
     } catch (err) {
       if (!(err instanceof PayoutRefused) || err.refusal !== HELD_ALREADY) throw err
-      const { account: held, listed, matched } = await heldAccount(bridge, rail, payout)
-      // The refusal names what the search saw, never whose account it was: a filing Bridge holds
-      // but the list does not reach is the one failure this path cannot tell apart on its own.
+      const { account: held, listed, matched } = await heldAccount(bridge, rail, payout, filing)
+      // The refusal counts what the search saw and never says whose account it was. Two matches
+      // the list describes identically are the one case this cannot settle: it will not pick a
+      // bank account on four digits alone.
       if (!held) {
+        const tied = matched > 1 ? ", and the list carries nothing to tell them apart" : ""
         throw new PayoutRefused(
           HELD_ALREADY,
-          `${err.detail ?? rail.currency}; searched ${listed}, matched ${matched}`,
+          `${err.detail ?? rail.currency}; searched ${listed}, matched ${matched}${tied}`,
         )
       }
       account = held
@@ -522,6 +528,7 @@ async function heldAccount(
   bridge: BridgeApi,
   rail: PayoutRail,
   payout: PayoutDetails,
+  filing: ExternalAccountRequest,
 ): Promise<{ account: ExternalAccount | null; listed: number; matched: number }> {
   const last4 = (payout.iban?.value ?? payout.ukAccount?.accountNumber ?? "").slice(-4)
   const all = await bridge.externalAccounts()
@@ -530,16 +537,49 @@ async function heldAccount(
       (a.currency ?? rail.currency).toLowerCase() === rail.currency &&
       (payout.iban ? a.iban?.last_4 === last4 : a.account?.last_4 === last4),
   )
-  // Two payees can share four digits on one rail. A deactivated account is not payable, so one
-  // live match settles it; anything else is a tie this cannot resolve from the invoice alone.
+  // A deactivated account is not payable, so it never wins a tie.
   const live = held.filter((a) => a.active !== false)
-  const candidates = live.length === 1 ? live : held
+  let candidates = live.length ? live : held
+
+  // Four digits are not an account. Each field Bridge echoes back narrows them further; a field it
+  // omits proves nothing, and one no candidate agrees on is its formatting rather than a payee.
+  let separated = false
+  for (const { filed, listed } of SEPARATORS) {
+    const want = filed(filing)
+    if (want === undefined || !candidates.some((a) => listed(a) !== undefined)) continue
+    separated = true
+    const agree = candidates.filter((a) => sameText(listed(a), want))
+    if (agree.length) candidates = agree
+  }
+
+  // Same payee, same bank, same digits: one account as far as the invoice can say, and the newest
+  // is the filing Bridge has just refused to take again.
+  if (candidates.length > 1 && separated) candidates = [newestOf(candidates)]
+
   return {
     account: candidates.length === 1 ? candidates[0]! : null,
     listed: all.length,
     matched: held.length,
   }
 }
+
+/** What Bridge echoes back that can tell two accounts sharing a currency and four digits apart. */
+const SEPARATORS: {
+  filed: (f: ExternalAccountRequest) => string | undefined
+  listed: (a: ExternalAccount) => string | undefined
+}[] = [
+  { filed: (f) => f.account_owner_name, listed: (a) => a.account_owner_name },
+  { filed: (f) => f.bank_name, listed: (a) => a.bank_name },
+  { filed: (f) => f.iban?.bic, listed: (a) => a.iban?.bic },
+  { filed: (f) => f.account?.sort_code, listed: (a) => a.account?.sort_code },
+]
+
+const sameText = (a: string | undefined, b: string): boolean =>
+  a !== undefined && a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** An unstamped account never displaces a stamped one. */
+const newestOf = (accounts: ExternalAccount[]): ExternalAccount =>
+  accounts.reduce((newest, a) => ((a.created_at ?? "") > (newest.created_at ?? "") ? a : newest))
 
 /**
  * Turn a verified reply into an address the escrow can pay. Creates nothing on chain and moves no
