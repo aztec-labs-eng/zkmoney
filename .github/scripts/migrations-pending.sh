@@ -45,13 +45,17 @@ OLD_SHA="$(sha_of "${CURRENT_IMAGE}")" ||
 
 # CI checks out at depth 1, so the deployed commit is normally absent. Fetching it by sha needs no
 # ref and no ancestry; a commit that has since been force-pushed away is an uncertain case.
-# The retry is for the sibling service's roll, which runs concurrently in the same clone and holds
-# the same index lock.
+# The retries are for the sibling service's roll, which runs concurrently in the same clone: git
+# fails a contended lock immediately rather than waiting. Both services normally run the same sha,
+# so once either fetch lands the other's cat-file hits without touching the network. 30s of ceiling
+# against the ~125s redundant migration task that giving up buys.
 have_old_commit() {
-  git cat-file -e "${OLD_SHA}^{commit}" 2>/dev/null && return 0
-  git fetch --quiet --depth=1 origin "${OLD_SHA}" 2>/dev/null && return 0
-  sleep 5
-  git fetch --quiet --depth=1 origin "${OLD_SHA}" 2>/dev/null
+  for i in 1 2 3 4 5 6; do
+    git cat-file -e "${OLD_SHA}^{commit}" 2>/dev/null && return 0
+    git fetch --quiet --depth=1 origin "${OLD_SHA}" 2>/dev/null && return 0
+    [ "${i}" = 6 ] || sleep 5
+  done
+  return 1
 }
 have_old_commit || run_it "the deployed commit ${OLD_SHA} is not fetchable"
 
