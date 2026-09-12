@@ -214,6 +214,7 @@ export function resolveVersion(
 export function pinnedProfileUrl(profileUrl: string, versionId?: string): string {
   if (!versionId) return profileUrl
   const url = new URL(profileUrl)
-  url.pathname = url.pathname.replace(/[^/]*$/, `${versionId}.json`)
+  if (!url.pathname.endsWith("/current.json")) return profileUrl
+  url.pathname = url.pathname.replace(/current\.json$/, `${versionId}.json`)
   return url.toString()
 }
