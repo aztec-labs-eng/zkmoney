@@ -41,16 +41,21 @@ jobs:
             exit 1
           fi
 
+      # Full history: the same script resolves and ancestry-checks the target commit here.
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
 
-      - name: Validate version
+      # Every check the release job runs, under the default token and no environment. A duplicate
+      # version or an unreleasable commit fails here rather than after an approval is spent.
+      - name: Validate release
         env:
           VALIDATE_ONLY: "true"
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit }}
+          EXPECTED_NEXT_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh
 
   release:

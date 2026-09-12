@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Create an immutable release tag at the commit that received production approval: COMMIT when the
 # operator named one, otherwise the tip next had when the release was dispatched.
-# VALIDATE_ONLY=true performs the shared input validation without reading or writing the remote.
+# VALIDATE_ONLY=true runs every check but writes nothing, so a bad version, a stale commit or an
+# already-released version fails before the release gate spends a reviewer approval.
 
 set -euo pipefail
 
@@ -18,8 +19,7 @@ if [ -n "${COMMIT:-}" ] && [[ ! "${COMMIT}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
 fi
 
 case "${VALIDATE_ONLY:-false}" in
-  true) exit 0 ;;
-  false) ;;
+  true | false) ;;
   *)
     echo "::error::VALIDATE_ONLY must be true or false"
     exit 1
@@ -50,7 +50,7 @@ git cat-file -e "${TARGET_SHA}:.github/workflows/deploy-prod-release.yml" 2>/dev
   exit 1
 }
 
-echo "Releasing ${V_TAG} at ${TARGET_SHA} (next tip: $(git rev-parse refs/remotes/origin/next))"
+echo "${V_TAG} -> ${TARGET_SHA} (next tip: $(git rev-parse refs/remotes/origin/next))"
 
 if git ls-remote --exit-code --tags origin "refs/tags/${V_TAG}" >/dev/null; then
   echo "::error::Tag ${V_TAG} already exists. Release tags are immutable; choose another version."
@@ -61,6 +61,11 @@ else
     echo "::error::Could not check whether ${V_TAG} exists (git ls-remote exited ${STATUS})."
     exit "${STATUS}"
   fi
+fi
+
+if [ "${VALIDATE_ONLY:-false}" = true ]; then
+  echo "::notice::${V_TAG} at ${TARGET_SHA} is releasable; no tag created."
+  exit 0
 fi
 
 git config user.name "release-bot[bot]"
