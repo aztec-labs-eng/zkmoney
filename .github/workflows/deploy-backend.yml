@@ -249,11 +249,17 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       # The same script a workstation runs: it resolves the ECR repo and the buildcache from the
-      # facts bus, logs in, and builds one image per service.
+      # facts bus, logs in, and builds one image per service. deployctl reads `--services` as
+      # `${2:?}`, so a blank input must omit the flag rather than pass an empty value — omitted is
+      # already how it spells "every service the tier runs".
       - name: Build + push
         env:
           REQUESTED_SERVICES: ${{ inputs.services }}
-        run: scripts/deployctl backend deploy --target ${{ needs.guard.outputs.tier }} --services "${REQUESTED_SERVICES}" --build-only
+        run: |
+          scripts/deployctl backend deploy \
+            --target "${{ needs.guard.outputs.tier }}" \
+            ${REQUESTED_SERVICES:+--services "${REQUESTED_SERVICES}"} \
+            --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
