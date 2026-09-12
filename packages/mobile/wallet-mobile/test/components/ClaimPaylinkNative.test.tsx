@@ -55,10 +55,6 @@ const mocks = vi.hoisted(() => {
     success: true,
     txHash: "0xabc",
   }))
-  const claimPayment = vi.fn<ResultFn>(async () => ({
-    success: true,
-    txHash: "0xabc",
-  }))
   const claimZkPayment = vi.fn<ResultFn>(async () => ({
     success: true,
     txHash: "0xabc",
@@ -78,7 +74,6 @@ const mocks = vi.hoisted(() => {
     completeTransaction,
     startTrackingTxImpl,
     claimDirectPaylink,
-    claimPayment,
     claimZkPayment,
     requestLocalCancel,
     lastViewProps,
@@ -105,7 +100,6 @@ vi.mock("@obsidion/front-core", () => ({
     }),
   },
   usePaylinkEmail: () => ({
-    claimPayment: mocks.claimPayment,
     claimZkPayment: mocks.claimZkPayment,
     paylinkService: { _stub: "paylinkService" },
   }),
@@ -227,9 +221,6 @@ beforeEach(() => {
   mocks.completeTransaction.mockReset().mockImplementation(() => Promise.resolve())
   mocks.startTrackingTxImpl.mockReset().mockImplementation(async () => "queue-1")
   mocks.claimDirectPaylink
-    .mockReset()
-    .mockImplementation(async () => ({ success: true, txHash: "0xabc" }))
-  mocks.claimPayment
     .mockReset()
     .mockImplementation(async () => ({ success: true, txHash: "0xabc" }))
   mocks.claimZkPayment
