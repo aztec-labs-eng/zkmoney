@@ -488,6 +488,6 @@ drops for launch.
 
 ## Passkey deployment environment
 
-`VITE_PASSKEY_ENVIRONMENT` selects the shared browser RP: `production` uses `auth.zk.money`, `staging` and `preview` use `staging.zk.money`, and `local` uses `localhost`. Workflows set it directly and exclude the obsolete `VITE_PASSKEY_RP_ID` GitHub variable from their export. Local overrides must agree with the shared policy. Production needs the auth-domain related-origins document published first; staging and paired previews use the domain-suffix rule. Builds reject wallet/campaign origins from another environment and emit `passkey-target.json` for deployment checks.
+`VITE_PASSKEY_ENVIRONMENT` selects the shared browser RP: `production` uses `zk.money`, `staging` and `preview` use `staging.zk.money`, and `local` uses `localhost`. Workflows set it directly and exclude the obsolete `VITE_PASSKEY_RP_ID` GitHub variable from their export. Local overrides must agree with the shared policy. Production, staging and paired previews use the domain-suffix rule without a related-origins document. Deployment checks reject the root RP in non-production builds. Builds reject wallet/campaign origins from another environment and emit `passkey-target.json` for deployment checks.
 
 Session markers, saved passkey hints, reservations and handoff URLs are RP-scoped. Stale or unmarked state returns to onboarding. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for build variables, deployment order and verification.

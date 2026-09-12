@@ -117,13 +117,15 @@ export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
 export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
-  production: "auth.zk.money",
+  production: "zk.money",
   staging: "staging.zk.money",
   preview: "staging.zk.money",
   local: "localhost",
 } as const
 
+/** Approved production build/handoff origins; WebAuthn itself permits every zk.money subdomain. */
 export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
+  "https://zk.money",
   "https://auth.zk.money",
   "https://recovery.zk.money",
   "https://wallet.zk.money",

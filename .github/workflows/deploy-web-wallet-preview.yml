@@ -140,6 +140,9 @@ jobs:
           run-id: ${{ needs.gate.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Verify preview passkey target
+        run: node scripts/passkeys/assert-target.mjs packages/web-wallet/dist preview
+
       - name: Assert preview pairing
         env:
           PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}

@@ -146,7 +146,7 @@ const sameHex = (a: string, b: string) =>
   a.replace(/^0x/i, "").toLowerCase() === b.replace(/^0x/i, "").toLowerCase()
 export type WebAlphaAuthServiceOptions = {
   storage: IStorageAdapter
-  /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
+  /** Production: `"zk.money"`. Staging/previews: `"staging.zk.money"`. Dev/e2e: `"localhost"`. */
   rpId: string
   rpName?: string
   ceremony?: PasskeyCeremony

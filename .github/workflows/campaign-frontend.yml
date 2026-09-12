@@ -4,7 +4,7 @@ name: Helper — Launch Campaign Frontend
 # deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
 #
 # The job exports build variables from the target's GitHub environment and selects the passkey
-# policy from the deployment target. It verifies the bundle and production related origins before
+# policy from the deployment target. It verifies the bundle's environment and RP before
 # publishing. An environment with no variables fails on VITE_SITE_ORIGIN.
 #
 # dry_run builds and asserts, then stops before the S3 write and the invalidation
@@ -76,7 +76,7 @@ jobs:
           VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
         run: |
           pnpm --filter "$PKG_NAME" build
-          node scripts/passkeys/assert-target.mjs packages/launch-campaign-web/dist "$VITE_PASSKEY_ENVIRONMENT" --live
+          node scripts/passkeys/assert-target.mjs packages/launch-campaign-web/dist "$VITE_PASSKEY_ENVIRONMENT"
 
       - name: Assert the environment config is baked in
         run: |

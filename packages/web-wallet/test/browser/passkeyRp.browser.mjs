@@ -25,7 +25,7 @@ execFileSync(
     "-days",
     "1",
     "-subj",
-    "/CN=auth.zk.money",
+    "/CN=zk.money",
   ],
   { stdio: "ignore" },
 )
@@ -43,10 +43,9 @@ const server = createServer({ key: readFileSync(keyFile), cert }, (req, res) => 
     res.writeHead(200, { "content-type": "text/html" })
     res.end(readFileSync(bridges.get(url.hostname)))
   } else if (url.pathname === "/.well-known/webauthn") {
-    assert.equal(url.hostname, "auth.zk.money")
     relatedOriginRequests++
-    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-    res.end(readFileSync(new URL("auth-web/public/.well-known/webauthn", root)))
+    res.writeHead(404)
+    res.end()
   } else if (url.pathname.startsWith("/passkey/") && !url.pathname.includes("..")) {
     res.writeHead(200, { "content-type": "text/javascript" })
     res.end(readFileSync(new URL(`passkey-web/dist/${url.pathname.slice(9)}`, root)))
@@ -88,7 +87,7 @@ try {
   }
   browser = await chromium.launch({
     args: [
-      `--host-resolver-rules=MAP *.zk.money:443 127.0.0.1:${port}`,
+      `--host-resolver-rules=MAP *.zk.money:443 127.0.0.1:${port}, MAP zk.money:443 127.0.0.1:${port}, MAP unrelated.test:443 127.0.0.1:${port}`,
       `--ignore-certificate-errors-spki-list=${spki}`,
       "--no-proxy-server",
     ],
@@ -209,13 +208,19 @@ try {
   const production = await create("production")
   const campaignProof = await sign("production", production.credentialId)
   assert.equal(campaignProof.prf.length, 32)
-  await handoff("https://launch.zk.money", "https://wallet.zk.money", "auth.zk.money", production)
+  await handoff("https://launch.zk.money", "https://wallet.zk.money", "zk.money", production)
   const walletProof = await sign("production", production.credentialId)
   assert.deepEqual(walletProof.prf, campaignProof.prf)
-  checkSignature(production, walletProof, "auth.zk.money", "https://wallet.zk.money")
-  checkSignature(production, await sign("production"), "auth.zk.money", "https://wallet.zk.money")
-  assert.ok(relatedOriginRequests > 0, "Chromium must fetch the related-origins document")
-  console.log("PASS production campaign creation, wallet signing and discoverable recovery over related origins")
+  checkSignature(production, walletProof, "zk.money", "https://wallet.zk.money")
+  checkSignature(production, await sign("production"), "zk.money", "https://wallet.zk.money")
+  for (const origin of ["https://zk.money", "https://recovery.zk.money", "https://new-app.zk.money"]) {
+    await visit(origin)
+    const proof = await sign("production", production.credentialId)
+    checkSignature(production, proof, "zk.money", origin)
+    assert.deepEqual(proof.prf, campaignProof.prf)
+  }
+  assert.equal(relatedOriginRequests, 0, "Production passkeys must not fetch a related-origins document")
+  console.log("PASS root/subdomain creation, signing, recovery and PRF sharing without related origins")
 
   await visit("https://launch.staging.zk.money")
   const staging = await create("staging")
@@ -235,7 +240,7 @@ try {
     checkSignature(staging, await sign("preview", staging.credentialId), "staging.zk.money", origin)
   }
   const credentials = await cdp.send("WebAuthn.getCredentials", { authenticatorId })
-  assert.deepEqual(credentials.credentials.map((c) => c.rpId).sort(), ["auth.zk.money", "staging.zk.money"])
+  assert.deepEqual(credentials.credentials.map((c) => c.rpId).sort(), ["staging.zk.money", "zk.money"])
   const crossRp = await page.evaluate(async (credentialId) => {
     const id = Uint8Array.from(atob(credentialId.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0))
     try {
@@ -255,17 +260,18 @@ try {
   assert.ok(["NotAllowedError", "AbortError", "TimeoutError"].includes(crossRp), crossRp)
   console.log("PASS staging/paired previews share credentials; production credentials remain separate")
 
-  await visit("https://unapproved.zk.money")
+  assert.equal(relatedOriginRequests, 0, "Staging and preview passkeys must not fetch related origins")
+  await visit("https://unrelated.test")
   const denied = await page.evaluate(async () => {
     try {
-      await window.ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
+      await window.ceremony.assert({ rpId: "zk.money", challenge: new Uint8Array(32) })
       return "unexpected credential"
     } catch (error) {
       return error.name
     }
   })
   assert.equal(denied, "RelatedOriginPasskeyError")
-  console.log("PASS unapproved related origin reports a clear error")
+  console.log("PASS a different registrable domain cannot use the production RP")
 
   await visit(`https://localhost:${port}`)
   const local = await create("local")

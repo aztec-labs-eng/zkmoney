@@ -263,9 +263,7 @@ unset for the environment: an empty value does not fall back to the table's defa
 coalesces only on undefined) but bakes an empty string. The campaign URL is also checked in the
 built assets, and the build step requires the admission flag to be exactly `true`.
 
-Custom domains (`wallet.zk.money` DNS in `iac/accounts/prod/dns.tf` + the auth-web
-related-origins/AASA ask, U9) attach to the project later; production-slot deploys auto-alias to
-whatever domains the project holds.
+Custom domains (`wallet.zk.money` DNS in `iac/accounts/prod/dns.tf`) attach to the project later; production-slot deploys auto-alias to whatever domains the project holds.
 
 ### Pointing a deployed tier at another target
 
@@ -319,7 +317,7 @@ registrable-domain suffix of every preview host, so one passkey and its account 
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
 uses the same `staging.zk.money` (the shared deployment policy), so a passkey made on staging, on a
 preview, or on the launch campaign is one credential everywhere under that zone; production bakes
-`auth.zk.money` through the related-origins document. X sign-in stays bound to the canonical origin. Google
+`zk.money` through the domain-suffix rule. X sign-in stays bound to the canonical origin. Google
 email-claim sign-in uses the bundled Web client ID and requires the exact preview callback URL
 (`https://wallet-pr-<n>.staging.zk.money/auth/google/callback`) to be registered on that OAuth
 client; [Google does not allow wildcard redirect URIs](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#redirect-uri-validation). A
@@ -413,7 +411,7 @@ without the flag carries none of it. Caveats and how to read a report:
    secret + public L1.
 3. **Aztec version:** v5.1.0 across the repo (the plan to develop on v4.3.0 and flip at release
    completed).
-4. **Web origin:** `wallet.zk.money`, with production passkeys under `auth.zk.money` through the related-origins document. Physical-provider checks are part of the rollout.
+4. **Web origin:** `wallet.zk.money`, with production passkeys under `zk.money` through the domain-suffix rule. Physical-provider checks are part of the rollout.
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
    source, OPFS-sqlite storage, the MSK cached in the clear in `localStorage` beside the session
    pointers (an accepted risk; see `docs/account/secret-key.md`).
@@ -421,10 +419,10 @@ without the flag carries none of it. Caveats and how to read a report:
 ## External dependencies (tracked in roadmap §3)
 
 oxide: Registry `NameClaimConsumed` event (U6). (The exit-path authwit check (U5) landed —
-withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the related-origins document at `auth.zk.money` (U9), X OAuth credentials + `OXIDE_ACCOUNT_X_*` secrets on the staging tier.
+withdrawals are live under ClaimFPC sponsorship.) Ops: X OAuth credentials + `OXIDE_ACCOUNT_X_*` secrets on the staging tier.
 
 ## Passkey RP policy
 
-`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet and its separately built `bridge.html`: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `local` → `localhost`. Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
+`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet and its separately built `bridge.html`: `production` → `zk.money`, `staging`/`preview` → `staging.zk.money`, `local` → `localhost`. Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
 
 The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID`. Production uses its configured `WEB_WALLET_CAMPAIGN_URL=https://launch.zk.money`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers, cached keys and handoff material are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.

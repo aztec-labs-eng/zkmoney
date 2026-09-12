@@ -39,6 +39,10 @@ jobs:
             build_core: true
             run: cd packages/passkey-web && pnpm build && pnpm test && pnpm typecheck:test
 
+          # Pin deployment expectations independently of the shared browser RP policy.
+          - name: passkey-production-build-guard
+            run: pnpm --filter @obsidion/passkey-web build && node --test scripts/passkeys/*.test.mjs
+
           - name: config-service-host
             build_core: true
             # `build` is this package's typecheck (tsc --noEmit) — the sandbox-profile generator has

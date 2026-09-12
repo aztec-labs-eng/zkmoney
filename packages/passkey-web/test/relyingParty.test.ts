@@ -1,11 +1,10 @@
-import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@obsidion/core/constants"
 import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../src/policy/relyingParty.js"
 
 describe("deployment RP selection", () => {
   it.each([
-    ["production", "auth.zk.money"],
+    ["production", "zk.money"],
     ["staging", "staging.zk.money"],
     ["preview", "staging.zk.money"],
     ["local", "localhost"],
@@ -15,14 +14,14 @@ describe("deployment RP selection", () => {
     expect(selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment, VITE_PASSKEY_RP_ID: rpId })).toBe(rpId)
   })
 
-  it.each(["wallet.zk.money", "staging.zk.money", "localhost"])("refuses production override %s", (rpId) => {
+  it.each(["auth.zk.money", "wallet.zk.money", "staging.zk.money", "localhost"])("refuses production override %s", (rpId) => {
     expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "production", VITE_PASSKEY_RP_ID: rpId })).toThrow(
       /conflicts/,
     )
   })
 
   it("refuses a hosted override without a deployment environment", () => {
-    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: "auth.zk.money" })).toThrow(/conflicts/)
+    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: "zk.money" })).toThrow(/conflicts/)
     expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "prod" })).toThrow(/Unknown/)
   })
 
@@ -49,7 +48,7 @@ describe("deployment RP selection", () => {
         VITE_WALLET_URL: "https://wallet.zk.money",
         VITE_SITE_ORIGIN: "https://launch.zk.money",
       }),
-    ).toBe("auth.zk.money")
+    ).toBe("zk.money")
   })
 
   it.each([
@@ -77,15 +76,13 @@ describe("deployment RP selection", () => {
     ).toBe("localhost")
   })
 
-  it("publishes exactly the approved production related origins with a JSON content type", () => {
-    const document = JSON.parse(
-      readFileSync(new URL("../../auth-web/public/.well-known/webauthn", import.meta.url), "utf8"),
+  it.each(["staging", "preview", "local", undefined])("rejects the root RP override for %s", (environment) => {
+    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment, VITE_PASSKEY_RP_ID: "zk.money" })).toThrow(
+      /conflicts/,
     )
-    expect(document).toEqual({ origins: [...WEB_PASSKEY_PRODUCTION_ORIGINS] })
-    const hosting = JSON.parse(readFileSync(new URL("../../auth-web/vercel.json", import.meta.url), "utf8"))
-    expect(hosting.headers).toContainEqual({
-      source: "/.well-known/webauthn",
-      headers: [{ key: "Content-Type", value: "application/json" }],
-    })
+  })
+
+  it.each(WEB_PASSKEY_PRODUCTION_ORIGINS)("accepts the production build origin %s", (origin) => {
+    expect(assertWebPasskeyBuild({ VITE_PASSKEY_ENVIRONMENT: "production", VITE_SITE_ORIGIN: origin })).toBe("zk.money")
   })
 })

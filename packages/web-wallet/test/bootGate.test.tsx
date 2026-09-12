@@ -16,7 +16,7 @@ vi.mock("../src/App", () => ({
 vi.mock("../src/ui/PxeBoot", () => ({ BootSplash: () => <div>Loading wallet</div> }))
 const { BootGate } = await import("../src/BootGate")
 
-const boot = { config: { rpId: "auth.zk.money" } } as WebBootConfig
+const boot = { config: { rpId: "zk.money" } } as WebBootConfig
 const locks = Object.getOwnPropertyDescriptor(navigator, "locks")!
 let container: HTMLDivElement
 let root: Root

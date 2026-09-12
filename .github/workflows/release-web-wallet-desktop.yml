@@ -217,7 +217,7 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           ./packages/web-wallet-desktop/scripts/build-web.sh
-          node scripts/passkeys/assert-target.mjs packages/web-wallet-desktop/web "$VITE_PASSKEY_ENVIRONMENT" --live
+          node scripts/passkeys/assert-target.mjs packages/web-wallet-desktop/web "$VITE_PASSKEY_ENVIRONMENT"
 
       - name: Upload wallet bundle
         uses: actions/upload-artifact@v4

@@ -473,7 +473,7 @@ jobs:
             exit 1
           }
           pnpm --filter @obsidion/web-wallet build
-          node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT" --live
+          node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"
 
       - name: Assert baked config reached the bundle
         env:

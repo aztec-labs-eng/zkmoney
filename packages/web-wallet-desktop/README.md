@@ -31,7 +31,7 @@ Electron here is a packager and process manager only — there is no BrowserWind
    real production origin.
 4. Shuts the server down when Chrome exits.
 
-The page hostname is independent of the passkey RP. Production serves `https://wallet.zk.money` locally and requests `auth.zk.money` credentials using the public related-origins document. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix; local development uses `localhost` for both. Real Chrome
+The page hostname is independent of the passkey RP. Production serves `https://wallet.zk.money` locally and requests `zk.money` credentials through the domain-suffix rule, without a related-origins document. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix; local development uses `localhost` for both. Real Chrome
 is required — Electron's own Chromium has no iCloud Keychain / Google Password Manager passkey
 integration. The X-OAuth onboarding callback also works unchanged: account-service's registered
 redirect URI is `<origin>/auth/x/callback`, and that origin resolves to the local server inside the
@@ -164,7 +164,7 @@ retryable, and a wallet-side poll timeout strands nothing — a late-approved tr
 ordinary send to the deposit address, which SIPA discovery credits on a later sync. The same
 mechanism is the intended channel for future self-submitted flows (e.g. rollup-exit refunds).
 
-To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../docs/account/web-passkey-rps.md).
+To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `zk.money` are deliberately different; see the [browser RP runbook](../../docs/account/web-passkey-rps.md).
 
 ## Security notes
 

@@ -158,8 +158,8 @@ describe("loadConfig", () => {
     }
 
     it("selects the RP by deployment even when the chain changes", () => {
-      expect(loadConfig({ ...mainnetEnv, ...screened }).rpId).toBe("auth.zk.money")
-      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe("auth.zk.money")
+      expect(loadConfig({ ...mainnetEnv, ...screened }).rpId).toBe("zk.money")
+      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe("zk.money")
       expect(loadConfig({ VITE_NETWORK: "mainnet", ...screened }).rpId).toBe("localhost")
     })
 

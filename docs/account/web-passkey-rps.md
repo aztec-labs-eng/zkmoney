@@ -4,20 +4,20 @@ The deployment environment selects the browser passkey RP. Changing the wallet's
 
 | `VITE_PASSKEY_ENVIRONMENT` | RP ID              | Page origins                                                                       |
 | -------------------------- | ------------------ | ---------------------------------------------------------------------------------- |
-| `production`               | `auth.zk.money`    | `https://wallet.zk.money`, `https://launch.zk.money`                               |
+| `production`               | `zk.money`         | `https://wallet.zk.money`, `https://launch.zk.money`                               |
 | `staging`                  | `staging.zk.money` | `https://wallet.staging.zk.money`, `https://launch.staging.zk.money`               |
 | `preview`                  | `staging.zk.money` | `https://wallet-pr-123.staging.zk.money`, `https://pr-123.launch.staging.zk.money` |
 | `local` (default)          | `localhost`        | Local browser and desktop development, including different ports                   |
 
-Hosted workflows set `VITE_PASSKEY_ENVIRONMENT` directly. They no longer consume the redundant `WEB_WALLET_PASSKEY_RP_ID`, campaign `VITE_PASSKEY_RP_ID`, or `LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID` GitHub variables. Existing repository, staging and Preview settings can remain; they do not select the RP. A manually supplied `VITE_PASSKEY_RP_ID` must match the selected environment or the build fails. Both front ends emit `passkey-target.json`, checked by `scripts/passkeys/assert-target.mjs` before publication. Production deploy/release workflows also use its `--live` check to require the approved related-origins document before publishing. The build also rejects handoff origins from another environment.
+Hosted workflows set `VITE_PASSKEY_ENVIRONMENT` directly. They no longer consume the redundant `WEB_WALLET_PASSKEY_RP_ID`, campaign `VITE_PASSKEY_RP_ID`, or `LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID` GitHub variables. Existing repository, staging and Preview settings can remain; they do not select the RP. A manually supplied `VITE_PASSKEY_RP_ID` must match the selected environment or the build fails. Both front ends emit `passkey-target.json`, checked by `scripts/passkeys/assert-target.mjs` before publication. The checker pins its expected RPs independently of the application constants and explicitly rejects `zk.money` for every non-production deployment. The `passkey-production-build-guard` CI job exercises the emitted metadata and rejects mislabeled artifacts and stale RP values. The build also rejects handoff origins from another environment.
 
-Production uses [WebAuthn related origins](https://www.w3.org/TR/webauthn-3/#sctn-related-origins). `https://auth.zk.money/.well-known/webauthn` must respond with HTTP 200 and `Content-Type: application/json`, without a redirect or authentication challenge. Its `origins` array contains exactly `https://auth.zk.money`, `https://recovery.zk.money`, `https://wallet.zk.money` and `https://launch.zk.money`. A browser that rejects the related-origin request gets a clear passkey error; the application does not retry against another RP.
+Production uses the normal [WebAuthn domain-suffix rule](https://www.w3.org/TR/webauthn-3/#relying-party-identifier). The root domain and its HTTPS subdomains can use `zk.money` credentials without a `/.well-known/webauthn` document. The wallet and campaign do not depend on the auth site's deployment. The existing auth/recovery document remains for their `auth.zk.money` credentials.
 
-Staging and previews use the normal domain-suffix rule. They need no related-origin entries, wildcards in the production document, or per-preview origin registration. A production passkey and a staging passkey are separate credentials.
+Staging and previews use `staging.zk.money` through the same suffix rule. The configured RPs select separate production and staging credentials. This is build configuration separation: browsers also permit a staging or preview subdomain to request `zk.money` explicitly. CI prevents our non-production builds from selecting that RP; it does not restrict the browser's domain-suffix rule. `WEB_PASSKEY_PRODUCTION_ORIGINS` checks the configured build/handoff URLs, not browser authorization.
 
 ## Desktop
 
-`DESKTOP_PAGE_HOSTNAME` controls the local HTTPS page hostname. `VITE_PASSKEY_ENVIRONMENT` controls the bundle's RP. Production uses `wallet.zk.money` and `auth.zk.money`, respectively; staging uses `wallet.staging.zk.money` and `staging.zk.money`; local development uses `localhost` for both. Chrome maps only the page hostname to loopback, so the production related-origins document remains a public HTTPS request to `auth.zk.money`.
+`DESKTOP_PAGE_HOSTNAME` controls the local HTTPS page hostname. `VITE_PASSKEY_ENVIRONMENT` controls the bundle's RP. Production uses `wallet.zk.money` and `zk.money`, respectively; staging uses `wallet.staging.zk.money` and `staging.zk.money`; local development uses `localhost` for both. Chrome maps the page hostname to loopback. The page uses the parent-domain RP without fetching a related-origins document.
 
 `build-web.sh` validates the pair and records `pageHostname` and `passkeyRpId` in `build-meta.json`. `compose-config.js` reads the committed launcher defaults and writes `config/generated.json` for local runs and installers. Hosted builds leave the sandbox proxy defaults available for later local builds. Startup rejects a launcher hostname or RP that differs from the bundle metadata, including metadata outside `app.asar`. Runtime endpoint settings do not change either identity. Hosted desktop builds proxy `/svc/predicate` to the matching public wallet CDN; Node resolves that upstream normally, outside Chrome's loopback mapping.
 
@@ -36,6 +36,7 @@ Run the affected package builds with `pnpm build`. Focused suites cover shared R
 ```sh
 pnpm --filter @obsidion/passkey-web build
 pnpm --filter @obsidion/passkey-web test
+node --test scripts/passkeys/*.test.mjs
 pnpm --filter @obsidion/web-wallet test -- env profileBootConfig webAlphaAuthService webPasskeyIdentityMap activeStorage handoffMaterial discardIncompatiblePasskeyState onboardingPendingStep
 pnpm --filter @obsidion/launch-campaign-web test -- campaignAccount campaignSession walletBridge handoff
 pnpm --dir packages/web-wallet-desktop build
@@ -43,13 +44,12 @@ pnpm --dir packages/web-wallet-desktop test
 pnpm --filter @obsidion/web-wallet test:passkey-rp-browser
 ```
 
-The browser check requires OpenSSL and Playwright Chromium (`pnpm --dir packages/web-wallet exec playwright install chromium`). It serves the proposed related-origins document over local HTTPS under the deployment hostnames, uses a virtual authenticator, checks RP hashes and signatures, compares production campaign/wallet PRF output, tests the actual built production/staging/preview bridge pages, and exercises staging/preview sharing and refusal of an unapproved related origin. It does not verify the live deployment or a physical passkey provider.
+The browser check requires OpenSSL and Playwright Chromium (`pnpm --dir packages/web-wallet exec playwright install chromium`). It serves local HTTPS under the deployment hostnames with no related-origins document, uses a virtual authenticator, checks RP hashes and signatures, compares production root/subdomain PRF output, tests the actual built production/staging/preview bridge pages, and exercises staging/preview sharing and refusal of a different registrable domain. It asserts that valid ceremonies make no related-origin requests. It does not verify the live deployment or a physical passkey provider.
 
 ## Deployment order
 
-1. Publish `packages/auth-web` first. Verify the live well-known response has HTTP 200, JSON content type and exactly the four approved origins. Do not change the wallet/campaign production deployment before this check passes.
-2. Merge and deploy the coordinated wallet and campaign build policy. The production wallet must use `WEB_WALLET_CAMPAIGN_URL=https://launch.zk.money`; the production campaign must use `VITE_WALLET_URL=https://wallet.zk.money` and `VITE_SITE_ORIGIN=https://launch.zk.money`. Check each deployed `passkey-target.json`. Obsolete production RP variables can be removed after the old workflows are no longer used; preserve staging and Preview settings.
-3. Build the production desktop release with the independent page hostname and RP, then verify its metadata before publishing the draft release.
-4. With a physical passkey provider, create a credential on the production campaign, hand off to the wallet, sign a transaction and recover in a fresh browser profile. Repeat on staging and a paired preview. Confirm neither environment offers the other environment's credential. Repeat signing from the production desktop launcher, and check the unsupported-browser error without an RP fallback.
+1. Merge and deploy the coordinated wallet and campaign build policy. The production wallet must use `WEB_WALLET_CAMPAIGN_URL=https://launch.zk.money`; the production campaign must use `VITE_WALLET_URL=https://wallet.zk.money` and `VITE_SITE_ORIGIN=https://launch.zk.money`. Check each deployed `passkey-target.json`: production uses `zk.money`, staging/previews use `staging.zk.money`. Obsolete production RP variables can be removed after the old workflows are no longer used; preserve staging and Preview settings.
+2. Build the production desktop release with page hostname `wallet.zk.money` and RP `zk.money`, then verify its metadata before publishing the draft release.
+3. With a physical passkey provider, create a credential on the production campaign, hand off to the wallet, sign a transaction and recover in a fresh browser profile. Repeat on staging and a paired preview. Confirm the configured environments select their respective credentials. Repeat signing from the production desktop launcher.
 
 The code and automated browser checks can be reviewed before these publication steps. Mobile/native configuration, account migration and preview-origin automation are outside this change.

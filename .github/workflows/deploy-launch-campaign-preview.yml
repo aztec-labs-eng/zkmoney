@@ -165,7 +165,6 @@ jobs:
           PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
           PAIRED_WALLET_URL: ${{ needs.gate.outputs.paired_wallet_url }}
         run: |
-          pnpm --filter @obsidion/passkey-web build
           node scripts/passkeys/assert-target.mjs "$PKG_DIR/dist" preview
           [ "$(cat "$PKG_DIR/dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
           rm "$PKG_DIR/dist/preview-mode.txt"

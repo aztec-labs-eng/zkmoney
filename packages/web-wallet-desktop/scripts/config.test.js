@@ -14,7 +14,7 @@ const { loadOrCreateCertificate } = require("../src/tls")
 const defaults = require("../config/default.json")
 
 for (const [pageHostname, passkeyRpId] of [
-  ["wallet.zk.money", "auth.zk.money"],
+  ["wallet.zk.money", "zk.money"],
   ["wallet.staging.zk.money", "staging.zk.money"],
   ["localhost", "localhost"],
 ]) {
@@ -27,7 +27,7 @@ for (const [pageHostname, passkeyRpId] of [
 }
 test("refuses metadata without a page hostname", () => {
   assert.throws(
-    () => composeLauncherConfig(defaults, { passkeyRpId: "auth.zk.money" }),
+    () => composeLauncherConfig(defaults, { passkeyRpId: "zk.money" }),
     /Invalid hostname/,
   )
 })
@@ -37,7 +37,7 @@ test("packaged metadata is checked outside the app archive", () => {
   try {
     const appRoot = path.join(root, "app.asar")
     fs.mkdirSync(path.join(appRoot, "config"), { recursive: true })
-    const metadata = { pageHostname: "wallet.zk.money", passkeyRpId: "auth.zk.money" }
+    const metadata = { pageHostname: "wallet.zk.money", passkeyRpId: "zk.money" }
     fs.writeFileSync(
       path.join(appRoot, "config/generated.json"),
       JSON.stringify(composeLauncherConfig(defaults, metadata)),
@@ -54,7 +54,7 @@ test("packaged metadata is checked outside the app archive", () => {
 })
 
 for (const [pageHostname, passkeyRpId] of [
-  ["wallet.zk.money", "auth.zk.money"],
+  ["wallet.zk.money", "zk.money"],
   ["wallet.staging.zk.money", "staging.zk.money"],
 ]) {
   test(`rebuilding ${pageHostname} for localhost preserves defaults and forwards local services`, async () => {
