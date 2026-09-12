@@ -109,7 +109,7 @@ Measured with `bb gates` at nargo 1.0.0-beta.25 / bb 5.2.0-nightly.20260807, aga
 | `objects_open` | 1,007,797 |
 | `objects_visit`, four nodes | 1,420,518 |
 | `objects_draws`, four objects | 658,383 |
-| `objects_font` | {FONT} |
+| `objects_font` | 1,333,005 |
 | `objects_node`, two children | 1,432,328 |
 | `objects`, the root, two children | {ROOT} |
 | `blocks::file_root` alone, 640 blocks | 496,785 |
