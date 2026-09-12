@@ -3,6 +3,7 @@ import {
   ConfigProfileError,
   fetchConfigProfile,
   parseServedProfile,
+  pinnedProfileUrl,
   resolveVersion,
 } from "../src/client.js"
 import { isSupportedVersion, parseConfigProfile } from "../src/schema.js"
@@ -160,9 +161,9 @@ describe("fetchConfigProfile timeout", () => {
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
       })
 
-    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 }))).toBe(
-      "UNREACHABLE",
-    )
+    expect(
+      await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 })),
+    ).toBe("UNREACHABLE")
   })
 
   it("names the timeout so the retry screen says why", async () => {
@@ -237,9 +238,12 @@ describe("fetchConfigProfile classifies how the server failed", () => {
         })
       return { ok: true, status: 200, json } as unknown as Response
     }
-    await expect(fetchConfigProfile(PROFILE_URL, { fetchImpl: stalls, timeoutMs: 5 })).rejects.toMatchObject(
-      { code: "UNREACHABLE", message: expect.stringContaining("no complete response within 5ms") },
-    )
+    await expect(
+      fetchConfigProfile(PROFILE_URL, { fetchImpl: stalls, timeoutMs: 5 }),
+    ).rejects.toMatchObject({
+      code: "UNREACHABLE",
+      message: expect.stringContaining("no complete response within 5ms"),
+    })
   })
 })
 
@@ -378,5 +382,16 @@ describe("an entry schema this build does not speak", () => {
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
     expect("somethingLater" in profile).toBe(false)
     expect(resolveVersion(profile, "0.0.2").versionId).toBe("0.0.2")
+  })
+})
+
+describe("pinnedProfileUrl", () => {
+  it("names the version document beside current.json, and leaves an unpinned URL alone", () => {
+    expect(pinnedProfileUrl("https://cdn.example/profiles/v5/current.json", "0.3.0")).toBe(
+      "https://cdn.example/profiles/v5/0.3.0.json",
+    )
+    expect(pinnedProfileUrl("https://cdn.example/profiles/v5/current.json")).toBe(
+      "https://cdn.example/profiles/v5/current.json",
+    )
   })
 })

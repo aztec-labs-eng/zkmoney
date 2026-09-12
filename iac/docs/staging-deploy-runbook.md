@@ -142,7 +142,7 @@ Smoke-verify the profile published:
 
 ```sh
 ZONE=staging.zk.money
-curl -fsS https://cdn.$ZONE/profiles/staging-v5.json | jq '.current, .versions[.current].gitSha'
+curl -fsS https://cdn.$ZONE/profiles/v5/current.json | jq '.current, .versions[.current].gitSha'
 ```
 
 Once the profile is live, any profile-reading service goes healthy. Re-roll
@@ -520,22 +520,23 @@ Worker/cron log groups are surfaced as Terraform outputs
 
 ### Contracts deployed badly
 
-A deployment's contracts are one version entry in the tier's profile document
-(`profiles/staging-v5.json` in the config-service bucket); `current` names the
-live one. Roll back by pointing `current` at the previous entry — the bad entry
-stays in the document (versions are append-only):
+A deployment's contracts are one immutable version document in the config-service
+bucket (`profiles/v5/<version>.json`); `profiles/v5/current.json` is a copy of the
+live one. Roll back by copying the previous version over it — the bad version
+stays in the store:
 
 ```sh
 read -r BUCKET < <(.github/scripts/read-ssm-facts.sh staging config-service/bucket)
 read -r DIST < <(.github/scripts/read-ssm-facts.sh staging config-service/distribution-id)
-aws s3 cp "s3://${BUCKET}/profiles/staging-v5.json" /tmp/staging-v5.json
-jq '.current = "<previous-version-id>"' /tmp/staging-v5.json > /tmp/staging-v5.rollback.json
-cd packages/backend/config-service && pnpm publish:profile -- \
-  --profile /tmp/staging-v5.rollback.json --bucket "${BUCKET}" --distribution "${DIST}"
+aws s3 ls "s3://${BUCKET}/profiles/v5/"                    # pick the previous version
+aws s3 cp "s3://${BUCKET}/profiles/v5/<previous-version-id>.json" "s3://${BUCKET}/profiles/v5/current.json" \
+  --cache-control "max-age=60, must-revalidate" --content-type application/json \
+  --metadata-directive REPLACE
+aws cloudfront create-invalidation --distribution-id "${DIST}" --paths /profiles/v5/current.json
 ```
 
-The publish re-validates the document, uploads it with a 60-second TTL, and
-invalidates the profile path. Then force a new deployment of `account-service`
+The copy carries the 60-second TTL and the invalidation reaches the edge. Then
+force a new deployment of `account-service`
 (it resolves the profile once at boot); the cron picks the pointer up on its
 next hourly fire and wallets on their next load.
 

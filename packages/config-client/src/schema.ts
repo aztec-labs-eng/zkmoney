@@ -1,8 +1,10 @@
 import { z } from "zod"
 
 /**
- * One document per profile at `profiles/<profileId>.json`; the id names the tier + rollup
- * generation, `network` the chain; a new rollup is a NEW document, never a new version.
+ * The store serves one document per published version at `profiles/<generation>/<x.y.z>.json` — this
+ * shape, carrying that entry alone — and `current.json` beside them, a copy of the live one. The id
+ * names the tier + rollup generation, `network` the chain; a new rollup is a NEW generation prefix,
+ * never a new version.
  */
 
 /**

@@ -12,7 +12,7 @@ output "distribution_id" {
 }
 
 output "distribution_domain" {
-  description = "Public domain of the CloudFront distribution. A build's baked profile URL is https://<this>/profiles/<profileId>.json."
+  description = "Public domain of the CloudFront distribution. A build's baked profile URL is https://<this>/profiles/<generation>/current.json."
   value       = aws_cloudfront_distribution.this.domain_name
 }
 

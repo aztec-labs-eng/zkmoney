@@ -104,7 +104,7 @@ jobs:
         # variable as "required" without saying the workflow never set it.
         run: |
           test -n "${{ vars.STAGING_CONFIG_PROFILE_URL }}" || {
-            echo "::error::repository variable STAGING_CONFIG_PROFILE_URL is not set — seed it from the app root's config_service_profiles_base_url output plus staging-v5.json"; exit 1; }
+            echo "::error::repository variable STAGING_CONFIG_PROFILE_URL is not set — seed it from the app root's config_service_profiles_base_url output plus v5/current.json"; exit 1; }
           test -n "${{ vars.STAGING_CONFIG_EXPECTED_PROFILE_ID }}" || {
             echo "::error::repository variable STAGING_CONFIG_EXPECTED_PROFILE_ID is not set — it is the literal profile id this tier accepts"; exit 1; }
 
