@@ -242,7 +242,7 @@ it, so a campaign preview can frame the wallet preview it is paired with. The ca
 equal the origin of the `VITE_CAMPAIGN_URL` the wallet build bakes; §3.4 checks the served header
 against it.
 
-**The deployment environment selects the passkey RP: production uses `auth.zk.money`, staging and previews use `staging.zk.money`, and local development uses `localhost`.** Production authorizes the wallet and campaign through the auth domain's related-origins document. Follow the [browser passkey deployment order](account/web-passkey-rps.md#deployment-order) before publishing the wallet, campaign or desktop launcher.
+**The deployment environment selects the passkey RP: production uses `zk.money`, staging and previews use `staging.zk.money`, and local development uses `localhost`.** The wallet, campaign and desktop launcher use WebAuthn's domain-suffix rule and do not depend on a related-origins document. Follow the [browser passkey deployment order](account/web-passkey-rps.md#deployment-order) before publishing the wallet, campaign or desktop launcher.
 
 ### 3.3 Bring-up (per tier, one-time)
 
