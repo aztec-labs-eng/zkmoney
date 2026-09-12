@@ -157,3 +157,55 @@ describe("frontend metrics targeting", () => {
     },
   )
 })
+
+describe("frontend passkey targeting", () => {
+  it.each([
+    { tier: "dev", previewArgs: [] },
+    { tier: "staging", previewArgs: [] },
+    { tier: "prod", previewArgs: [] },
+    { tier: "staging", previewArgs: ["--preview", "pr-1472"] },
+  ])("refuses a wrong-RP $tier artifact with $previewArgs before AWS access", ({ tier, previewArgs }) => {
+    const dir = mkdtempSync(join(tmpdir(), "campaign-publish-rp-"))
+    try {
+      writeFileSync(
+        join(dir, "metrics-target.json"),
+        JSON.stringify({
+          version: 1,
+          app: "campaign",
+          environment: tier === "prod" ? "production" : "staging",
+          analyticsUrl: tier === "prod"
+            ? "https://wallet.zk.money/svc/usage"
+            : "https://wallet.staging.zk.money/svc/usage",
+        }),
+      )
+      writeFileSync(
+        join(dir, "passkey-target.json"),
+        JSON.stringify(tier === "prod"
+          ? { environment: "staging", rpId: "staging.zk.money" }
+          : { environment: "production", rpId: "zk.money" }),
+      )
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--import", "tsx", "scripts/publish-frontend.ts", tier, dir,
+          "--no-origin-check", "--dry-run", ...previewArgs,
+        ],
+        {
+          encoding: "utf8",
+          timeout: 10000,
+          env: { ...process.env, AWS_EC2_METADATA_DISABLED: "true" },
+        },
+      )
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(
+        tier === "prod"
+          ? "expected production / zk.money"
+          : "zk.money passkey RP may only ship in production builds",
+      )
+      expect(result.stdout).not.toContain("aws credentials")
+      expect(result.stdout).not.toContain("aws profile")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

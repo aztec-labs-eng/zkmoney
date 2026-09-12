@@ -162,7 +162,7 @@ export function isPasskeyPolicyError(err: unknown): err is PasskeyPolicyError {
 export class RelatedOriginPasskeyError extends PasskeyPolicyError {
   constructor(rpId: string) {
     super(
-      `This browser could not authorize passkeys for ${rpId} on this site. Update your browser and try again. If it still fails, contact support.`,
+      `This site cannot use ${rpId} passkeys. Open the app at its official address and try again. If it still fails, contact support.`,
     )
     this.name = "RelatedOriginPasskeyError"
   }

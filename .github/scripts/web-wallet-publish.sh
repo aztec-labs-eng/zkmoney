@@ -35,6 +35,11 @@ if [ -n "${PREVIEW}" ]; then
   }
 fi
 
+PASSKEY_ENVIRONMENT=staging
+[ "${TARGET}" != prod ] || PASSKEY_ENVIRONMENT=production
+[ -z "${PREVIEW}" ] || PASSKEY_ENVIRONMENT=preview
+node scripts/passkeys/assert-target.mjs "${DIST}" "${PASSKEY_ENVIRONMENT}"
+
 [ -f "${DIST}/index.html" ] || {
   echo "no ${DIST}/index.html — build the web wallet first (pnpm --filter web-wallet build)" >&2
   exit 1

@@ -125,7 +125,6 @@ export const WEB_PASSKEY_RP_IDS = {
 
 /** Approved production build/handoff origins; WebAuthn itself permits every zk.money subdomain. */
 export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
-  "https://zk.money",
   "https://auth.zk.money",
   "https://recovery.zk.money",
   "https://wallet.zk.money",

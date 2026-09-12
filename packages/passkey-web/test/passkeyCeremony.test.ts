@@ -458,7 +458,7 @@ describe("BrowserPasskeyCeremony create", () => {
   })
 })
 
-describe("related-origin failures", () => {
+describe("RP domain authorization failures", () => {
   it.each(["create", "assert"] as const)("explains %s rejection without changing RP", async (operation) => {
     const browserRequest = vi.fn().mockRejectedValue(new DOMException("RP not authorized", "SecurityError"))
     Object.defineProperty(navigator, "credentials", {
@@ -478,7 +478,7 @@ describe("related-origin failures", () => {
         : ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
     await expect(result).rejects.toMatchObject({
       name: "RelatedOriginPasskeyError",
-      message: expect.stringContaining("auth.zk.money"),
+      message: expect.stringContaining("This site cannot use auth.zk.money passkeys. Open the app at its official address"),
     })
     expect(browserRequest).toHaveBeenCalledTimes(1)
     const options = browserRequest.mock.calls[0]![0].publicKey

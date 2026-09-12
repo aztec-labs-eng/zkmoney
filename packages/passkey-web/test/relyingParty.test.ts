@@ -82,6 +82,12 @@ describe("deployment RP selection", () => {
     )
   })
 
+  it("rejects the marketing site as a production handoff destination", () => {
+    expect(() => assertWebPasskeyBuild({ VITE_PASSKEY_ENVIRONMENT: "production", VITE_WALLET_URL: "https://zk.money" })).toThrow(
+      /cannot use/,
+    )
+  })
+
   it.each(WEB_PASSKEY_PRODUCTION_ORIGINS)("accepts the production build origin %s", (origin) => {
     expect(assertWebPasskeyBuild({ VITE_PASSKEY_ENVIRONMENT: "production", VITE_SITE_ORIGIN: origin })).toBe("zk.money")
   })

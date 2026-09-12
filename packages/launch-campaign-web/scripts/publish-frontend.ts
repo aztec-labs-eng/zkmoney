@@ -12,6 +12,7 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   CloudFrontClient,
   CreateInvalidationCommand,
@@ -56,6 +57,15 @@ if (args.includes("--preview") && !preview) {
   process.exit(1)
 }
 checkMetricsArtifact(join(dist, "metrics-target.json"), env)
+execFileSync(
+  process.execPath,
+  [
+    fileURLToPath(new URL("../../../scripts/passkeys/assert-target.mjs", import.meta.url)),
+    dist,
+    preview ? "preview" : env === "prod" ? "production" : "staging",
+  ],
+  { stdio: "inherit" },
+)
 selectAwsProfile(env)
 const region = process.env.AWS_REGION ?? defaultRegion(env)
 const keyPrefix = previewKeyPrefix(preview, env)
