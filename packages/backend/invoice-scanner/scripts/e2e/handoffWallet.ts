@@ -84,6 +84,13 @@ export interface PayerWallet {
   stop(): Promise<void>
 }
 
+/**
+ * `OxideConstants.TX_AMOUNT_CAP`, the portal's per-deposit ceiling. Mirrored rather than imported:
+ * `@oxide/oxide-lib` is not resolvable from this package. Source of truth is
+ * `vendor/oxide/yarn-project/oxide-lib/src/oxide_constants.gen.ts`.
+ */
+const TX_AMOUNT_CAP = 2_583n * 10n ** 18n
+
 export interface PayerWalletOptions {
   profileUrl: string
   /** The payer's account key. Anything but the service depositor's. */
@@ -129,6 +136,9 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
     { source: "profile", config: snapshot },
   )
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
+  // The payer holds its balance in the oxide token, so its PXE needs that artifact before any
+  // scope sync reads a note from it. Its address comes from the oxide manifest, not the profile.
+  await contractService.registerContractWithName(DEFAULT_CONTRACTS.oxideToken)
   wallet.setOwnSponsorFPCAddress(AztecAddress.fromStringUnsafe(l2Address(DEFAULT_CONTRACTS.sponsorFPC)))
 
   const secret = Fr.fromString(options.secretKey)
@@ -232,7 +242,11 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
       if (before >= need) return { before, after: before, funded: 0n }
 
       // Headroom over the shortfall: the escrow pulls once, and a second L1 leg costs minutes.
-      const funded = (need - before) * 2n
+      // The portal refuses a single deposit over TX_AMOUNT_CAP with `Caps__TxLimitSurpassed`, and
+      // an empty balance reaches it: twice a 2,000 shortfall is over the 2,583 cap. Take the cap
+      // instead, which still clears the target in one leg.
+      const wanted = (need - before) * 2n
+      const funded = wanted > TX_AMOUNT_CAP ? TX_AMOUNT_CAP : wanted
       log(`payer holds ${before}, needs ${need} — bridging ${funded} more`)
       const params = await fundOverL1(address.toString(), funded, log)
       const parked = readParkedDeposits(options.dataDirectory)

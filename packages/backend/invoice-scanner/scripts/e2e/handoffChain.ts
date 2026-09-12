@@ -11,6 +11,7 @@
  */
 
 import { Fr } from "@aztec/aztec.js/fields"
+import { loadContractArtifact } from "@aztec/aztec.js/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { createNode } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -50,7 +51,11 @@ export async function readPublishedClasses(args: {
 
     const out: Record<string, ClassReport> = {}
     for (const [name, artifact] of Object.entries(args.artifacts)) {
-      const classId = (await getContractClassFromArtifact(artifact as never)).id.toString()
+      // Callers import compiled artifact JSON straight from disk. `getContractClassFromArtifact`
+      // wants a loaded `ContractArtifact`; handing it the raw JSON yields an id that matches
+      // nothing, which reads as the chain having published a different build.
+      const loaded = loadContractArtifact(artifact as never)
+      const classId = (await getContractClassFromArtifact(loaded)).id.toString()
       const report: ClassReport = { classId, registered: await registered(classId) }
       const statedId = args.stated[name]?.classId
       if (statedId) {

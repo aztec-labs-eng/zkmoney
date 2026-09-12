@@ -209,6 +209,9 @@ export async function createSandboxDepositor(
     { source: "profile", config: snapshot },
   )
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
+  // The depositor spends the oxide token, so its PXE needs that artifact before a scope sync
+  // reads a note from it. Its address comes from the oxide manifest, not the profile.
+  await contractService.registerContractWithName(DEFAULT_CONTRACTS.oxideToken)
   wallet.setOwnSponsorFPCAddress(AztecAddress.fromStringUnsafe(sponsorFpc))
 
   // An ObsidionAccount, because that is what a ClaimFPC batch is dispatched on behalf of: the FPC

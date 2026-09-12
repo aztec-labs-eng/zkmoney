@@ -49,6 +49,7 @@ import invoiceNullifiersArtifact from "../../../contracts/dist/artifacts/lazy/in
 import oxideTokenArtifact from "../../../contracts/dist/artifacts/lazy/oxide_token_contract.js"
 import paylinkEmailArtifact from "../../../contracts/dist/artifacts/lazy/paylink_email.js"
 import paylinkInvoiceArtifact from "../../../contracts/dist/artifacts/lazy/paylink_invoice.js"
+import { loadContractArtifact } from "@aztec/aztec.js/abi"
 import { WEBHOOK_SIGNATURE_HEADER } from "../src/pay/payout.js"
 import { readPublishedClasses } from "./e2e/handoffChain.js"
 import {
@@ -555,8 +556,13 @@ async function main(): Promise<void> {
       expect(terms.payer === wallet.address.toBigInt(), "the terms do not carry the wallet's address")
       const salt = await invoiceTermsHash(terms)
       const keys = await deriveDeterministicPaylinkKeys(masterSecret, 0, 0, DEFAULT_CONTRACTS.paylinkInvoice)
+      // `invoiceEscrowInstance` hashes the artifact into the address, and a raw compiled JSON
+      // hashes differently from a loaded `ContractArtifact`. The service derives through
+      // `getHardcodedArtifact`, which loads; deriving from the bare import here would name an
+      // escrow nobody funds.
+      const escrowArtifact = loadContractArtifact(paylinkInvoiceArtifact as never)
       const instance = await invoiceEscrowInstance({
-        artifact: paylinkInvoiceArtifact as never,
+        artifact: escrowArtifact as never,
         terms,
         keys,
       })
@@ -568,7 +574,7 @@ async function main(): Promise<void> {
       const servicePayer = (report.transfer as any).serviceDepositor
       asService.payer = servicePayer ? BigInt(servicePayer) : asService.payer + 1n
       const other = await invoiceEscrowInstance({
-        artifact: paylinkInvoiceArtifact as never,
+        artifact: escrowArtifact as never,
         terms: asService,
         keys,
       })
