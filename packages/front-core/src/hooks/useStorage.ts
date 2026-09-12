@@ -2,7 +2,6 @@ import { useEffect, useState } from "react"
 import {
   AccountStorage,
   BalanceStorage,
-  TokenPriceStorage,
   ContactStorage,
   NetworkStorage,
   TokenStorage,
@@ -29,7 +28,6 @@ export const useStorage = (
       BalanceStorage.get(_storageAdapter)
       TokenStorage.get(_storageAdapter)
       ContactStorage.get(_storageAdapter)
-      TokenPriceStorage.get(_storageAdapter)
       TransactionStorage.get(_storageAdapter)
       WithdrawalStorage.get(_storageAdapter)
       setStorageAdapter(_storageAdapter)
