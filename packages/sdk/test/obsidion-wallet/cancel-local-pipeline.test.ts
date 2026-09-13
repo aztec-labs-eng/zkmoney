@@ -264,7 +264,7 @@ describe("ObsidionWallet — local-pipeline cancel", () => {
     expect(cancelObservedPhase).not.toBe("aborted-local")
   })
 
-  it("two concurrent withProvingScope: the second throws LocalProvingInFlight", async () => {
+  it("second send while the first proves throws LocalProvingInFlight", async () => {
     const { wallet, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
     const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
@@ -272,12 +272,28 @@ describe("ObsidionWallet — local-pipeline cancel", () => {
       wait: NO_WAIT,
     } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
-    // Second call: should throw immediately because a scope is already registered.
     await expect(
       wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any),
-    ).rejects.toThrow(/LocalProvingInFlight/)
+    ).rejects.toMatchObject({ name: "LocalProvingInFlight" })
     proveTxDeferreds[0]!.resolve(undefined)
     await p1
+  })
+
+  it("second send during the first's entry sync throws LocalProvingInFlight without syncing", async () => {
+    const { wallet, stubPxe, proveTxDeferreds } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const sync = deferred<void>()
+    stubPxe.sync.mockImplementationOnce(() => sync.promise)
+    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any)
+    await settleUntil(() => stubPxe.sync.mock.calls.length === 1)
+    await expect(
+      wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any),
+    ).rejects.toMatchObject({ name: "LocalProvingInFlight" })
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    sync.resolve()
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+    await expect(p1).resolves.toBeDefined()
   })
 
   it("sequential sends: tx A completes, tx B succeeds (regression)", async () => {
