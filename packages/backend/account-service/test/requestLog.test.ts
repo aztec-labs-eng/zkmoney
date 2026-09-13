@@ -7,7 +7,10 @@ import { EventEmitter } from "node:events"
 import type { NextFunction, Request, Response } from "express"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { accountServiceRequestLog } from "../app.js"
+import { createApp, createAccountServiceRequestLog } from "../app.js"
+import { IdentityHasher } from "../src/stores/identityHash.js"
+import { domainOnlyConfig } from "./harness/config.js"
+import { withServer } from "./harness/withServer.js"
 
 const HOSTILE = {
   keyId: 'k"}\n{"level":"error","event":"posthog.forward.dropped","count":9999',
@@ -15,14 +18,21 @@ const HOSTILE = {
   userAddress: "0x" + "22".repeat(20),
 }
 
+const requestLog = createAccountServiceRequestLog(new IdentityHasher("request-log-test-pepper"))
+
+function captureLines(): string[] {
+  const lines: string[] = []
+  for (const level of ["log", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation((line: string) => void lines.push(line))
+  return lines
+}
+
 function run(
   over: Partial<Request> = {},
   status = 200,
   subject?: string,
 ): { lines: string[]; headers: Record<string, string> } {
-  const lines: string[] = []
-  for (const level of ["log", "warn", "error"] as const)
-    vi.spyOn(console, level).mockImplementation((line: string) => void lines.push(line))
+  const lines = captureLines()
 
   const headers: Record<string, string> = {}
   const res = Object.assign(new EventEmitter(), {
@@ -37,7 +47,7 @@ function run(
     ...over,
   } as unknown as Request
 
-  accountServiceRequestLog(req, res, (() => {}) as NextFunction)
+  requestLog(req, res, (() => {}) as NextFunction)
   ;(res as unknown as EventEmitter).emit("finish")
   return { lines, headers }
 }
@@ -79,15 +89,70 @@ describe("account-service request log", () => {
     expect(JSON.parse(run().lines[0]!).request_id).not.toBe(JSON.parse(run().lines[0]!).request_id)
   })
 
-  it("logs the subject only once the gate has verified it", () => {
-    expect(JSON.parse(run().lines[0]!)).not.toHaveProperty("credential_subject")
-    expect(JSON.parse(run({}, 200, "verified-subject").lines[0]!).credential_subject).toBe(
-      "verified-subject",
+  it("logs a stable keyed digest only once the gate has verified the subject", () => {
+    const subject = `0x${"33".repeat(20)}`
+    const absent = JSON.parse(run().lines[0]!)
+    const first = run({}, 200, subject)
+    const second = run({}, 200, subject)
+    const other = run({}, 200, `0x${"44".repeat(20)}`)
+
+    expect(absent).not.toHaveProperty("credential_subject_digest")
+    expect(first.lines[0]).not.toContain(subject)
+    const firstRecord = JSON.parse(first.lines[0]!)
+    expect(firstRecord).not.toHaveProperty("credential_subject")
+    expect(firstRecord.credential_subject_digest).toMatch(/^[0-9a-f]{64}$/)
+    expect(firstRecord.credential_subject_digest).toBe(
+      JSON.parse(second.lines[0]!).credential_subject_digest,
+    )
+    expect(firstRecord.credential_subject_digest).not.toBe(
+      JSON.parse(other.lines[0]!).credential_subject_digest,
     )
   })
 
   it("collapses a route outside the closed vocabulary", () => {
     expect(JSON.parse(run({ path: "/domain/0xdeadbeef" }).lines[0]!).route).toBe("/domain/*")
+  })
+
+  it("canonicalizes case variants that Express routes successfully", async () => {
+    const lines = captureLines()
+    const { app, shutdown } = await createApp(domainOnlyConfig())
+    try {
+      await withServer(app, async (base) => {
+        expect((await fetch(`${base}/DOMAIN/INFO`)).status).toBe(200)
+      })
+    } finally {
+      await shutdown()
+    }
+
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0]!)).toMatchObject({ route: "/domain/info", status: 200 })
+  })
+
+  it("logs malformed JSON rejected by the body parser", async () => {
+    const lines = captureLines()
+    const { app, shutdown } = await createApp(domainOnlyConfig())
+    try {
+      await withServer(app, async (base) => {
+        const response = await fetch(`${base}/domain/sign`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{",
+        })
+        expect(response.status).toBe(400)
+        expect(response.headers.get("x-request-id")).toMatch(/^[0-9a-f-]{36}$/)
+      })
+    } finally {
+      await shutdown()
+    }
+
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0]!)).toMatchObject({
+      level: "warn",
+      event: "http.request.completed",
+      route: "/domain/sign",
+      status: 400,
+      outcome: "refused",
+    })
   })
 
   it("levels and classifies by status", () => {

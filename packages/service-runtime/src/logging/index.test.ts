@@ -83,7 +83,6 @@ describe("structuredLogRecord", () => {
       level: "error",
       service: "account-service",
       environment: "staging",
-      release: "local",
       event: "http.request.completed",
       request_id: "request-id",
       status: 500,
