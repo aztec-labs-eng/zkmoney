@@ -7,6 +7,7 @@ const L2_ADDRESS = "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4d
 
 const resolved: RegistryTagResolution = {
   status: "resolved",
+  account: "0x00000000000000000000000000000000000000aa",
   l2Address: L2_ADDRESS,
   rollupId: "1",
   sipaStealthPublicKey: { x: 1n, y: 2n },

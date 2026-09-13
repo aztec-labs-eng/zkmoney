@@ -24,6 +24,7 @@ import { useInlineContactSearch } from "../src/features/contacts/useInlineContac
 
 const hit = (address = "0xalice"): RegistryTagResolution => ({
   status: "resolved",
+  account: "0x00000000000000000000000000000000000000aa",
   l2Address: address,
   rollupId: "r1",
   sipaStealthPublicKey: { x: 1n, y: 2n },

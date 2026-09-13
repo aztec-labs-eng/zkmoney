@@ -68,6 +68,7 @@ describe("RegistryTagResolver.resolveTag", () => {
 
     expect(result).toEqual({
       status: "resolved",
+      account: ACCOUNT,
       l2Address: L2_ADDRESS,
       rollupId: "4",
       sipaStealthPublicKey: STEALTH,

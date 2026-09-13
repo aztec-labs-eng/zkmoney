@@ -164,6 +164,7 @@ describe("freshResolutionConfirms", () => {
   const resolved = (l2Address: string) =>
     ({
       status: "resolved",
+      account: "0x00000000000000000000000000000000000000aa",
       l2Address,
       rollupId: "r1",
       sipaStealthPublicKey: { x: 1n, y: 2n },

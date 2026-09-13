@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
-import { selectRecoveredMsk } from "../../src/core/services/selectRecoveredMsk"
+import {
+  StoredAddressMismatchError,
+  selectRecoveredMsk,
+} from "../../src/core/services/selectRecoveredMsk"
 
 // Sentinel "MSK" candidates — selectRecoveredMsk never calls Fr methods; it
 // returns the chosen candidate and hands each to `deriveAddress`.
@@ -69,7 +72,19 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
         result({ candidates: { first: mskFirst, second: mskSecond }, expectedAddress: "0xacct" }),
         derive,
       ),
-    ).rejects.toThrow(/does not match the stored account address/i)
+    ).rejects.toThrow(StoredAddressMismatchError)
+  })
+
+  it("a derivation that rejects keeps its own error, not the mismatch", async () => {
+    const derive = vi.fn(async () => {
+      throw new Error("node down")
+    })
+    const attempt = selectRecoveredMsk(
+      result({ candidates: { first: mskFirst }, expectedAddress: "0xacct" }),
+      derive,
+    )
+    await expect(attempt).rejects.toThrow(/node down/)
+    await expect(attempt).rejects.not.toBeInstanceOf(StoredAddressMismatchError)
   })
 
   it("webauthn: FAILS CLOSED when expectedAddress is absent (record not yet synced)", async () => {

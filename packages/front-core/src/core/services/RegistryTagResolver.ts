@@ -36,6 +36,8 @@ export interface RegistryTagResolverConfig {
 export type RegistryTagResolution =
   | {
       status: "resolved"
+      /** The tag's L1 OxideAccount. */
+      account: string
       l2Address: string
       rollupId: string
       /** secp256k1 SIPA deposit key (K1Point x‖y) — NOT the Aztec tagging key. */
@@ -80,6 +82,7 @@ export class RegistryTagResolver {
 
     return {
       status: "resolved",
+      account: record.account,
       l2Address: record.l2Address,
       rollupId: record.rollupVersion.toString(),
       sipaStealthPublicKey: record.sipaStealthPublicKey,
