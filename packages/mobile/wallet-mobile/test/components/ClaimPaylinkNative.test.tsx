@@ -2,7 +2,7 @@
 /**
  * ClaimPaylinkNative — cancel-orchestrator wiring tests.
  *
- * The hook-level `useInFlowCancel` state machine (4-branch, double-tap
+ * The hook-level `useInFlowCancel` state machine (3-branch, double-tap
  * latch, identity-gated retry) is covered by `test/hooks/useInFlowCancel.test.ts`;
  * these tests verify the COMPONENT-layer additions on top of that:
  *
@@ -55,17 +55,13 @@ const mocks = vi.hoisted(() => {
     success: true,
     txHash: "0xabc",
   }))
-  const claimPayment = vi.fn<ResultFn>(async () => ({
-    success: true,
-    txHash: "0xabc",
-  }))
   const claimZkPayment = vi.fn<ResultFn>(async () => ({
     success: true,
     txHash: "0xabc",
   }))
   const requestLocalCancel = vi.fn<
     () => {
-      phase: "aborted-local" | "too-late" | "no-active-prove" | "suspended-no-op"
+      phase: "aborted-local" | "too-late" | "no-active-prove"
     }
   >(() => ({ phase: "aborted-local" }))
   // Captures the most recent NativeClaimPaylinkView props so tests can fire
@@ -78,7 +74,6 @@ const mocks = vi.hoisted(() => {
     completeTransaction,
     startTrackingTxImpl,
     claimDirectPaylink,
-    claimPayment,
     claimZkPayment,
     requestLocalCancel,
     lastViewProps,
@@ -105,7 +100,6 @@ vi.mock("@obsidion/front-core", () => ({
     }),
   },
   usePaylinkEmail: () => ({
-    claimPayment: mocks.claimPayment,
     claimZkPayment: mocks.claimZkPayment,
     paylinkService: { _stub: "paylinkService" },
   }),
@@ -227,9 +221,6 @@ beforeEach(() => {
   mocks.completeTransaction.mockReset().mockImplementation(() => Promise.resolve())
   mocks.startTrackingTxImpl.mockReset().mockImplementation(async () => "queue-1")
   mocks.claimDirectPaylink
-    .mockReset()
-    .mockImplementation(async () => ({ success: true, txHash: "0xabc" }))
-  mocks.claimPayment
     .mockReset()
     .mockImplementation(async () => ({ success: true, txHash: "0xabc" }))
   mocks.claimZkPayment

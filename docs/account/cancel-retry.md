@@ -1,7 +1,7 @@
 ---
-title: Cancel & Retry (alpha)
+title: Cancel (alpha)
 ---
-# Cancel & Retry (alpha)
+# Cancel (alpha)
 
 How a user gets out of a stuck Aztec tx, and what alpha actually ships.
 
@@ -11,12 +11,6 @@ How a user gets out of a stuck Aztec tx, and what alpha actually ships.
   shares the original's `tx_nonce`, so only one of the pair can mine.
 - Sends, withdrawals, and paylink-creation transactions are all cancellable. The wallet stores the
   data needed to rebuild each same-nonce replacement.
-- **Speed Up** is the same primitive applied to a tx that does real work (a
-  bumped-fee re-submit of the original payload) instead of a no-op cancel.
-- For alpha, only **Cancel** is exposed in the iOS app. The SDK speed-up
-  primitives (`proveSpeedUp`, `buildSpeedUpTxRequest`) are kept and
-  test-exercised, ready to be re-lit by a future silent auto-retry feature
-  (see [§Speed-up in alpha](#speed-up-in-alpha)).
 
 ## Why this exists
 
@@ -28,10 +22,6 @@ the outcome, and offers no recourse if the tx is stuck in the mempool because
 gas spiked.
 
 Cancel maps cleanly to a trad-finance mental model ("I changed my mind").
-Speed Up does not — it leaks crypto-native concepts (RBF, fee multipliers,
-mempool re-broadcast) that the alpha's neo-bank UX target should hide. The
-alpha decision is to ship Cancel as user-facing and defer Speed Up to a
-silent backend-driven retry.
 
 ## How cancel works on Aztec
 
@@ -62,8 +52,7 @@ nullifier-uniqueness invariant guarantees only one of them can mine — the
 other reverts with a duplicate-nullifier rejection.
 
 That's the whole protocol primitive. Cancel is just "submit a competing tx
-with the same `tx_nonce` and a bumped fee." Speed Up is the same shape with
-a different payload (re-run the original work) and a user-picked multiplier.
+with the same `tx_nonce` and a bumped fee."
 
 ### Terminal states of a same-nonce race
 
@@ -72,8 +61,8 @@ Once both legs are in flight, polling resolves to one of four outcomes
 
 | Outcome                | Meaning                                                              |
 | ---------------------- | -------------------------------------------------------------------- |
-| `mined-as-original`    | Original mined first; the cancel/speedup leg reverted on collision.  |
-| `mined-as-replacement` | Replacement (cancel or speedup) mined first; original reverted.      |
+| `mined-as-original`    | Original mined first; the cancel leg reverted on collision.          |
+| `mined-as-replacement` | The cancel tx mined first; original reverted.                        |
 | `already-mined-skip`   | Original was already mined when the wallet probed; no replacement submitted. |
 | `both-failed`          | Both legs reverted/dropped (rare — fee market drift, both expired).  |
 
@@ -129,9 +118,6 @@ Three properties make this cheap:
   must nominate the fee payer — the account never pays a cancel itself. The
   rest of the kernel work is just the nullifier push.
 
-Speed Up does NOT use this entrypoint — it executes real work, so it goes
-through the regular `entrypoint` with the same payload + bumped fee.
-
 ### `PendingTxStore` — pending transaction storage
 
 To rebuild a cancel tx after a cold launch, the wallet needs the original's
@@ -148,7 +134,6 @@ export type TxKind =
   | "paylink-claim"
   | "paylink-refund"
   | "cancel"
-  | "speedup"
 
 // packages/sdk/src/obsidion/pending/types.ts
 import type { TxKind } from "@obsidion/proving-progress"
@@ -219,16 +204,16 @@ Five things worth calling out:
 ### `TxLifecycleService` — joint-state polling
 
 After `proveCancel` returns, the activity-row hook calls
-`TxLifecycleService.startRace(originalTxHash, kind, provenTx, multiplier)`:
+`TxLifecycleService.startRace(originalTxHash, provenTx, feeMultiplier)`:
 
 ```typescript
 // packages/front-core/src/core/services/transactions/TxLifecycleService.ts
 async startRace(
   originalTxHash: string,
-  kind: "cancel" | "speedup",
-  provenReplacementTx: ProvenReplacementTx | undefined,
-  multiplier: number,
-): Promise<TxRaceRecord>
+  provenReplacementTx?: ProvenReplacementTx,
+  feeMultiplier?: number,
+  options?: { replacementTxHashOverride?: string },
+): Promise<void>
 ```
 
 The service:
@@ -278,81 +263,15 @@ Separate from the on-chain race, the send/paylink/withdraw screens also
 expose an **off-chain cancel** during the ~20-30s of local
 simulation/witness-gen/proving. That cancel:
 
-- Suspends the local prove rather than aborting it (cooperative
-  AbortSignal at phase boundaries; no mid-JSI interruption).
-- Parks the resulting `ProvenTx` in a single in-memory slot for ~60s, so a
-  follow-up `sendTx` with identical encoded `(executionPayload, feeOptions, txNonce)`
-  can reuse the parked promise and skip re-proving.
+- Aborts the local prove (cooperative AbortSignal at phase boundaries; no
+  mid-JSI interruption). Native proving drains in the background and its
+  result is discarded, so a retry proves from scratch.
 - Does not write to `PendingTxStore` — activity rows do not appear until
   actual `node.sendTx` succeeds.
 
 This is purely local — no on-chain tx, no fee. It only applies to the local
 proving window; once `node.sendTx` is called, the only remediation is the
 on-chain activity-row cancel.
-
-## Speed-up in alpha
-
-Speed-up is **not user-facing in alpha**. The decision came from a
-brainstorm on 2026-05-06:
-
-- Aztec mainnet alpha will not be congested. Speed Up's product utility
-  (RBF for fee races) is near-zero in the alpha window.
-- The "Speed Up" affordance leaks crypto-native mental models that conflict
-  with the wallet's neo-bank UX target. Cancel survives because cancel maps
-  to a real trad-finance intent ("I changed my mind"). Speed-up does not.
-- A future **auto-retry** feature is planned: after the original finishes
-  proving, the app will silently prove a second tx with the same nonce and
-  payload but a higher fee, then send it to a backend for storage. The backend monitors
-  the mempool and broadcasts it only if the original remains unmined beyond
-  the configured delay (the original product sketch used 10 minutes). The
-  user never sees a fee multiplier or a retry button and is not asked for
-  Face ID again.
-
-The full UI surface — SwiftUI button + sheet, RN hook action, bridge
-fields, visibility flags, threshold constant — was removed in the
-speed-up UI removal refactor (2026-05-06).
-
-What was **kept**, ready for auto-retry:
-
-- `ObsidionWallet.proveSpeedUp(originalTxHash, multiplier)` — same
-  read/probe/prove shape as `proveCancel`, but uses the regular
-  `entrypoint` with the original payload and a user-picked multiplier
-  (1.5× / 2× / 3×).
-- `buildSpeedUpTxRequest` — pure helper, no PXE/node IO.
-- `TxLifecycleService.startRace(kind: "speedup")` arm and the shared
-  race-infrastructure scaffolding (`TxRaceStorage`, `withProvingScope`,
-  `claimRaceInPrep` / `releaseRaceInPrep`).
-- SDK unit + testnet smoke tests
-  (`packages/sdk/test/obsidion-wallet/speedup-tx-request.test.ts`,
-  `packages/sdk/test/testnet/speedup-tx.testnet.test.ts`) keep the
-  primitives exercised in CI between now and auto-retry landing.
-
-The kept SDK methods carry a breadcrumb comment naming the future use, so
-they don't get gardened away as orphan dead code.
-
-### What auto-retry will look like
-
-Out of scope for alpha, but the SDK keeps enough that the future feature
-should be a thin wrapper:
-
-1. After the initial transaction finishes proving, the app silently calls
-   `proveSpeedUp` in the background with the same nonce and payload and a
-   default fee multiplier (e.g. 2×). It must not require another Face ID
-   prompt.
-2. The proven speed-up tx is encrypted and sent to a backend retry service
-   with the original tx hash and a "resubmit if unmined after N seconds"
-   policy. The earlier proposal used 10 minutes; the final delay has not been
-   set.
-3. If the original mines first, the backend drops the speed-up. If not,
-   the backend submits the speed-up; the on-chain nullifier collision
-   (the same primitive Cancel uses) ensures only one mines.
-4. The user sees nothing — no fee multiplier picker, no retry button,
-   just a tx that lands quickly even on a contested network.
-
-The activity-row UI flow that previously rendered speed-up race terminal
-pills will be re-introduced in non-user-facing form (toasts, silent
-re-renders) when auto-retry lands; the exhaustive switch branches over
-`ActivityTxLegKind` will gain a `.speedup` arm again.
 
 ## File map
 
@@ -362,7 +281,7 @@ re-renders) when auto-retry lands; the exhaustive switch branches over
 | Cancel entrypoint                | `packages/contracts/contracts/alpha/alpha_account/src/main.nr` (`entrypoint_cancel`)       |
 | `cancellable=true` handling      | `packages/sdk/src/obsidion/alpha/account/ObsidionAccountEntrypoint.ts`                     |
 | Cancel TS request builder        | `packages/sdk/src/obsidion/cancel/buildCancelTxRequest.ts`                                 |
-| `proveCancel` / `proveSpeedUp`   | `packages/sdk/src/obsidion/ObsidionWallet.ts`                                              |
+| `proveCancel`                    | `packages/sdk/src/obsidion/ObsidionWallet.ts`                                              |
 | Pending-tx persistence interface | `packages/sdk/src/obsidion/pending/types.ts`                                               |
 | Encrypted persistent store       | `packages/front-core/src/core/services/pending-tx/PendingTxStore.ts`                       |
 | Joint-state polling              | `packages/front-core/src/core/services/transactions/TxLifecycleService.ts`                 |

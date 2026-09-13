@@ -8,27 +8,17 @@
  *     in flight, (c) no other prove in flight (cross-nonce guard),
  *     and (d) the persisted `PendingTxRecord` not
  *     TTL-evicted.
- *   - `disabledReason`               — when (c) is the reason for `false`,
- *     surface `'another-prove-in-progress' | 'draft-held'` so callers can pick
- *     the appropriate copy.
+ *   - `disabledReason`               — `'another-prove-in-progress'` when
+ *     (c) is the reason for `false`.
  *   - `requestCancel()`              — call wallet.proveCancel, then hand
  *     off to TxLifecycleService.startRace.
  *   - `inFlight`                     — `'cancel' | null`. Reflects both
  *     the in-progress cancel prove (synthetic local state) and any
  *     persisted cancel race record (cold-launch).
  *   - `terminalState` / `transitionalSignal` / `isStillPending`              —
- *     proxied from `useTxRace`, filtered to the cancel leg only.
+ *     proxied from `useTxRace`.
  *   - `error`                        — last error from `requestCancel`.
  *     `'no-pending-record' | 'prove-failed' | 'submit-failed'`.
- *
- * Stale-speedup contract: speed-up race records persisted by an earlier
- * build (front-core's `TxRaceRecord.kind` is intentionally still
- * `'cancel' | 'speedup'` so the SDK's `proveSpeedUp` primitive remains
- * exercised by tests for future in-app auto-retry) are filtered at this
- * hook's boundary. Every UI-facing field and eligibility gate reads from
- * the local `cancelRecord = record?.kind === 'cancel' ? record : null`,
- * so a stale speed-up record contributes nothing to the rendered DTO and
- * does not block cancel eligibility.
  *
  * The disclosure-sheet UX (confirm prompt) lives in SwiftUI; the hook
  * is the data-and-action half. Disclosure sheet calls `requestCancel()` on
@@ -59,7 +49,7 @@ import { logger } from "@/utils/logger"
 // stays — its `txHash` is consumed by the post-submit branch to resolve
 // `liveTxHash` during the MINING-pre-patch window.
 
-export type DisabledReason = "another-prove-in-progress" | "draft-held"
+export type DisabledReason = "another-prove-in-progress"
 
 export type RemediationErrorReason =
   | "no-pending-record"
@@ -136,8 +126,6 @@ export interface ActivityRowRemediation {
    * persisted; survives terminalization (inFlight goes back to null once
    * terminal). The terminal DTO uses this so post-terminal copy still
    * reads "cancel" rather than falling back to the row's base leg.
-   * Speed-up records are filtered out at the hook boundary; this never
-   * surfaces `'speedup'`.
    */
   terminalLeg: "cancel" | undefined
   transitionalSignal: TxRaceTransitionalSignal | undefined
@@ -156,36 +144,20 @@ export function useActivityRowRemediation(
   // ─── Race subscription ──────────────────────────────────────────────────
   const {
     record,
-    terminalState: rawTerminalState,
-    errorReason: rawErrorReason,
-    transitionalSignal: rawTransitionalSignal,
-    isStillPending: rawIsStillPending,
+    terminalState,
+    errorReason,
+    transitionalSignal,
+    isStillPending,
   } = useTxRace(originalTxHash)
-
-  // Stale-speedup filter: front-core's
-  // `TxRaceRecord.kind` is intentionally still `'cancel' | 'speedup'` so
-  // the SDK's `proveSpeedUp` primitive remains exercised by tests. At
-  // the mobile-hook boundary we narrow to cancel-only — any non-cancel
-  // record contributes nothing to the rendered DTO and does not block
-  // cancel eligibility. Every UI-facing field and every eligibility gate
-  // in this hook reads from `cancelRecord`, not `record`.
-  const cancelRecord =
-    record !== null && record.kind === "cancel" ? record : null
-  const terminalState = cancelRecord !== null ? rawTerminalState : undefined
-  const errorReason = cancelRecord !== null ? rawErrorReason : undefined
-  const transitionalSignal =
-    cancelRecord !== null ? rawTransitionalSignal : undefined
-  const isStillPending = cancelRecord !== null ? rawIsStillPending : false
 
   // ─── Pending-tx subscription (TTL eviction) ─────────────────────────────
   const pendingRecord = usePendingTx(wallet.pendingTxStore, originalTxHash)
 
   // ─── Cross-nonce guard view ─────────────────────────────────────────────
   //
-  // H3 (cancel-tx review): `proving-progress` now emits a dedicated
-  // `operation-context-change` event whenever the registry's context is
-  // registered, state-changed (active ↔ suspended), or cleared. Subscribe
-  // to that one event — no need to scrape unrelated prove-stage events.
+  // `proving-progress` emits `operation-context-change` when the registry's
+  // context is registered or cleared. Subscribe to that one event — no need
+  // to scrape unrelated prove-stage events.
   const [opContext, setOpContext] = useState<
     ProvingOperationContext | undefined
   >(() => provingProgress.getCurrentOperationContext())
@@ -215,16 +187,16 @@ export function useActivityRowRemediation(
   // cancel race record (if any) takes precedence on cold-launch.
   const inFlight: "cancel" | null = useMemo(() => {
     if (localInFlight !== null) return localInFlight
-    if (cancelRecord && cancelRecord.terminalState === undefined) return "cancel"
+    if (record && record.terminalState === undefined) return "cancel"
     return null
-  }, [localInFlight, cancelRecord])
+  }, [localInFlight, record])
 
   // ─── Disabled-reason for the cross-nonce guard ──────────────────────────
   //
   // ignore the row's OWN context. When the active prove is exactly the
   // op id this row owns, the context is what enables the pre-submit cancel
   // branch — not a "different prove blocking us" condition. Other op ids
-  // still surface as "another-prove-in-progress" / "draft-held".
+  // still surface as "another-prove-in-progress".
   const disabledReason: DisabledReason | null = useMemo(() => {
     if (!opContext) return null
     if (
@@ -233,9 +205,7 @@ export function useActivityRowRemediation(
     ) {
       return null
     }
-    if (opContext.state === "active") return "another-prove-in-progress"
-    if (opContext.state === "suspended") return "draft-held"
-    return null
+    return "another-prove-in-progress"
   }, [opContext, row.synthRow?.operationId])
 
   // ─── Gate flags ────────────────────────────────────────────────────────
@@ -245,12 +215,12 @@ export function useActivityRowRemediation(
   // the post-submit on-chain race conditions: PendingTxRecord present, no
   // race already running, no other prove in flight, no local in-flight cancel.
   const postSubmitEligible = useMemo(() => {
-    if (cancelRecord !== null) return false
+    if (record !== null) return false
     if (opContext !== undefined) return false
     if (pendingRecord === undefined) return false
     if (localInFlight !== null) return false
     return true
-  }, [cancelRecord, opContext, pendingRecord, localInFlight])
+  }, [record, opContext, pendingRecord, localInFlight])
 
   const canCancel = postSubmitEligible && row.canShowCancel === true
 
@@ -401,7 +371,6 @@ export function useActivityRowRemediation(
       if ("skipped" in proveResult) {
         await txLifecycleService.startRace(
           liveTxHash,
-          "cancel",
           undefined,
           CANCEL_FEE_MULTIPLIER,
         )
@@ -412,10 +381,9 @@ export function useActivityRowRemediation(
         // same `ProvenTx` instance the wallet just produced.
         await txLifecycleService.startRace(
           liveTxHash,
-          "cancel",
           proveResult.provenCancelTx as unknown as Parameters<
             TxLifecycleService["startRace"]
-          >[2],
+          >[1],
           CANCEL_FEE_MULTIPLIER,
         )
       }
@@ -441,7 +409,7 @@ export function useActivityRowRemediation(
     originalTxHash,
     row.synthRow,
     pendingRecord,
-    cancelRecord,
+    record,
     postSubmitEligible,
     row.canShowCancel,
   ])
@@ -454,12 +422,12 @@ export function useActivityRowRemediation(
   // activity sheet can swap back to the terminal pill.
   const provingPhase: "preparing" | "submitting" | "racing" | undefined =
     useMemo(() => {
-      if (cancelRecord?.terminalState !== undefined) return undefined
-      if (cancelRecord?.status === "racing") return "racing"
-      if (cancelRecord?.status === "submitting") return "submitting"
+      if (record?.terminalState !== undefined) return undefined
+      if (record?.status === "racing") return "racing"
+      if (record?.status === "submitting") return "submitting"
       if (localInFlight !== null) return "preparing"
       return undefined
-    }, [localInFlight, cancelRecord])
+    }, [localInFlight, record])
 
   return {
     canCancel,
@@ -467,14 +435,12 @@ export function useActivityRowRemediation(
     requestCancel,
     inFlight,
     provingPhase,
-    replacementTxHash: cancelRecord?.replacementTxHash,
+    replacementTxHash: record?.replacementTxHash,
     terminalState,
     errorReason,
-    // Surface the persisted cancel race kind so terminal UI
-    // keeps context even after `inFlight` flips to null at
-    // terminalization. Speed-up records are filtered out at the hook
-    // boundary by `cancelRecord`; this only surfaces `'cancel'`.
-    terminalLeg: cancelRecord !== null ? "cancel" : undefined,
+    // Surface the persisted race leg so terminal UI keeps context even
+    // after `inFlight` flips to null at terminalization.
+    terminalLeg: record !== null ? "cancel" : undefined,
     transitionalSignal,
     isStillPending,
     error,
