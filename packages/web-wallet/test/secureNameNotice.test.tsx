@@ -108,13 +108,15 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toBe("")
   })
 
-  it("tells a free-name user it costs nothing, and leads to the address", async () => {
+  it("tells a free-name user the relayer's cut is all that is left to pay, and leads to the address", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: String(5n * 10n ** 17n),
+      minDeposit: String(5n * 10n ** 18n),
       feeWaived: true,
     })
     await act(async () => {
@@ -125,7 +127,9 @@ describe("SecureNameNoticeCard", () => {
 
     expect(container.textContent).toContain("Activate account")
     expect(container.textContent).toContain("Reserved until")
-    expect(container.textContent).toContain("Deposit 5 DAI to claim it free.")
+    expect(container.textContent).toContain(
+      "Deposit 5.5 DAI: 0.5 DAI network fee plus 5 DAI opening balance. The tag is free.",
+    )
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })

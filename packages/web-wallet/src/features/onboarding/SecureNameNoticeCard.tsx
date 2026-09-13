@@ -1,10 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  REGISTRATION_EARNED_DEPOSIT_TOTAL,
-  WALLET_TOKEN_SYMBOL,
-  tokenDecimalsForNetwork,
-} from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { formatDateLabel, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
@@ -103,10 +99,8 @@ export function SecureNameNoticeCard() {
   // An unpriced quote cannot waive a fee it never priced, and cannot price this hero either.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const signed = signedRegistrationAmounts(terms)
-  // A free tag before its quote is signed: the campaign's promised total, its split unknown.
-  const hinted = feeWaived ? { minimum: REGISTRATION_EARNED_DEPOSIT_TOTAL, fee: 0n } : amounts
-  const fee = signed?.fee ?? hinted.fee
-  const minimum = signed?.minimum ?? hinted.minimum
+  const fee = signed?.fee ?? amounts.fee
+  const minimum = signed?.minimum ?? amounts.minimum
   const total = minimum + fee
   const decimals = tokenDecimalsForNetwork(config.network)
   const label = (v: bigint) => formatTokenAmount(v, decimals, WALLET_TOKEN_SYMBOL)
@@ -136,11 +130,9 @@ export function SecureNameNoticeCard() {
                 : `Deposit ${amount} to keep @${record.tag}.`}
               <br />
               {feeWaived
-                ? fee > 0n
-                  ? `Deposit ${label(total)}: ${label(fee)} network fee plus ${label(
-                      minimum,
-                    )} opening balance. The tag is free.`
-                  : `Deposit ${label(total)} to claim it free.`
+                ? `Deposit ${label(total)}: ${label(fee)} network fee plus ${label(
+                    minimum,
+                  )} opening balance. The tag is free.`
                 : `Deposit ${label(total)}: ${label(fee)} tag plus ${label(
                     minimum,
                   )} opening balance.`}

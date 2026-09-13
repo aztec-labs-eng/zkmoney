@@ -67,10 +67,10 @@ describe("an unpriced quote prices nothing", () => {
     expect(signedRegistrationAmounts(zero)).toBeUndefined()
   })
 
-  it("a waived fee over a real minimum is a genuine quote", () => {
-    const waived = { fee: "0", minDeposit: String(5n * 10n ** 18n) }
-    expect(termsUnpriced(waived)).toBe(false)
-    expect(signedRegistrationAmounts(waived)).toEqual({ minimum: 5n * 10n ** 18n, fee: 0n })
+  it("a zero fee over a real minimum is still a priced quote", () => {
+    const zeroFee = { fee: "0", minDeposit: String(5n * 10n ** 18n) }
+    expect(termsUnpriced(zeroFee)).toBe(false)
+    expect(signedRegistrationAmounts(zeroFee)).toEqual({ minimum: 5n * 10n ** 18n, fee: 0n })
   })
 
   it("terms carrying no schedule at all fall through without claiming to be unpriced", () => {

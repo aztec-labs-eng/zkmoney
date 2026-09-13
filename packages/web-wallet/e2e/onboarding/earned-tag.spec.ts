@@ -1,0 +1,57 @@
+import { expect, test } from "@playwright/test"
+import { REGISTRATION_FEE } from "@obsidion/core/constants"
+import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
+import { fundSipaAddress } from "../support/l1"
+import { onboard, storedRegistrationTerms } from "../support/onboarding"
+
+// The sandbox launcher pins account-service to 5060; the browser reaches it through the proxy.
+const ACCOUNT_SERVICE = process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060"
+// SANDBOX_ENTITLEMENTS_TOKEN in packages/backend/scripts/sandboxEnvFiles.ts.
+const ENTITLEMENTS_TOKEN = process.env.E2E_ENTITLEMENTS_TOKEN ?? "sandbox-entitlements"
+
+// An earned tag signs the reduced schedule: the tag price is waived and the signed fee is the
+// relayer's sweep fee, the least `RegistrationController._checkPayment` accepts. The campaign earns
+// it by posting an entitlement for the credential subject; here the test posts it the moment the
+// wallet asks the claim server to sign, off the subject the sign request names (in test mode the
+// gate takes the declared keyId as the subject). The deposit is exactly the signed reduced total,
+// and `onboard` proves the sweep still registered the name.
+test("onboarding: an earned tag signs the reduced schedule and its deposit sweeps", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(FLOW_TIMEOUT)
+  const handle = `pwfree${Date.now().toString(36)}`
+  await addVirtualAuthenticator(context, page)
+  forwardBrowserProblems(page)
+
+  let subject: string | undefined
+  await page.route("**/domain/sign", async (route) => {
+    const { keyId } = route.request().postDataJSON() as { keyId: string }
+    const res = await fetch(`${ACCOUNT_SERVICE}/domain/entitlements`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "authorization": `Bearer ${ENTITLEMENTS_TOKEN}`,
+      },
+      body: JSON.stringify({ subject: keyId, camp: "invites" }),
+    })
+    expect(res.ok, `entitlement grant answered ${res.status}`).toBe(true)
+    subject = keyId
+    await route.continue()
+  })
+
+  await onboard(page, handle, FLOW_TIMEOUT, {
+    fund: async (depositAddress) => {
+      const terms = await storedRegistrationTerms(page)
+      expect(terms.feeWaived).toBe(true)
+      // The tag price is gone, the relayer's cut is not: a fee of 0 could never sweep.
+      const fee = BigInt(terms.fee)
+      expect(fee).toBeGreaterThan(0n)
+      expect(fee).toBeLessThan(REGISTRATION_FEE)
+      await expect(page.getByText("Network fee")).toBeVisible()
+      await fundSipaAddress(depositAddress, BigInt(terms.minDeposit) + fee)
+    },
+  })
+  expect(subject).toBeDefined()
+  await expect(page.getByText(`@${handle}`).first()).toBeVisible()
+})

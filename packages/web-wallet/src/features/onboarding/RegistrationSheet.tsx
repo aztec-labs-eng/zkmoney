@@ -138,7 +138,7 @@ function RegistrationSheetPayment({
             <>
               The tag is free.{" "}
               {terms.fee > 0n
-                ? `Send ${fmt(total)} or more: ${fmt(terms.fee)} covers the registration relay.`
+                ? `Send ${fmt(total)} or more: ${fmt(terms.fee)} covers the network fee and the rest lands in your wallet.`
                 : `${
                     total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenSymbol}`
                   } and it all lands in your wallet.`}

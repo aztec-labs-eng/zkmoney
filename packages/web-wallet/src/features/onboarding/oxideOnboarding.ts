@@ -746,10 +746,11 @@ export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
 ): AccountServiceClient {
+  // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
+  // entitlements) to the same subject production does.
   return new AccountServiceClient(config.accountServiceUrl, {
-    ...(config.accountServiceTestMode
-      ? { testMode: true }
-      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
+    testMode: config.accountServiceTestMode,
+    bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken: nameGrantToken(),
   })
 }

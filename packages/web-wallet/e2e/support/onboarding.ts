@@ -7,6 +7,22 @@ import { CHAIN_POLL, mineBlocks } from "./chain"
 import { continuePastPhoneSteps, readAccountStorage } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
+// registrationTerms.ts TERMS_KEY: the signed schedule stored beside the reservation.
+const TERMS_KEY = "webwallet.registration.terms"
+
+/** The signed schedule the wallet stored at claim time, once it is there. */
+export async function storedRegistrationTerms(
+  page: Page,
+  timeoutMs = 30_000,
+): Promise<{ fee: string; minDeposit: string; feeWaived: boolean }> {
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), TERMS_KEY), {
+      timeout: timeoutMs,
+    })
+    .not.toBeNull()
+  return page.evaluate((key) => JSON.parse(localStorage.getItem(key)!) as never, TERMS_KEY)
+}
+
 // PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
 const RECORDS_KEY = "@obsidion/pending-registration/records"
 
@@ -84,7 +100,11 @@ export async function onboard(
   page: Page,
   handle: string,
   flowTimeout: number,
-  opts?: { consent?: "grant" | "decline" },
+  opts?: {
+    consent?: "grant" | "decline"
+    /** Funds the revealed address; the default sends the deployment's standard total. */
+    fund?: (depositAddress: string) => Promise<void>
+  },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
@@ -102,7 +122,7 @@ export async function onboard(
   await expect
     .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
-  await fundRegistrationDeposit(depositAddress)
+  await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
   // The deposit covers the quote, so entry is instant — before the relayer's sweep.
   await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 180_000 })
   // Onboarding carousel: two Next slides, then "Let's go!" opens the analytics consent

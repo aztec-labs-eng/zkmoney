@@ -92,7 +92,7 @@ export function RegistrationDepositDetailModal({
   amount: string
   /** What the sender actually put at the address (gross), when known. */
   deposited?: string
-  /** The fee the deposit covers, or "Waived". */
+  /** The fee the deposit covers; an earned tag's says the tag price was waived. */
   feeLabel: string
   /** The bridge's sweep skim, once the deposit covers the total. */
   skimLabel?: string

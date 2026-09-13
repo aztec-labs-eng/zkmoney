@@ -84,6 +84,7 @@ import {
   saveRegistrationTerms,
   signedRegistrationAmounts,
   termsUnpriced,
+  useDepositSkim,
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
@@ -660,8 +661,8 @@ export function OnboardingScreen({
 
   /**
    * Route a claim outcome: custody completes the signup; pending is resumable, never failure copy.
-   * A waived fee with no deposit intent has no gate: the wallet opens now and reminds the user to
-   * deposit the minimum before the claim deadline.
+   * A reduced (earned) schedule with no deposit intent has no gate: the wallet opens now and reminds
+   * the user to deposit the signed total before the claim deadline.
    */
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
@@ -1115,17 +1116,14 @@ export function OnboardingScreen({
   // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? freeHint)
   const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline
-  const chainAmounts = useRegistrationAmounts(
-    config,
-    (step === "terms" || step === "pending") && !mock,
-  )
+  const readChain = (step === "terms" || step === "pending") && !mock
+  const chainAmounts = useRegistrationAmounts(config, readChain)
+  const relayerFee = useDepositSkim(config, readChain && feeWaived)
   const quoteLive = terms?.deadline === undefined || terms.deadline * 1000 > nowMs
   const claimQuote = freshClaim?.terms && signedRegistrationAmounts(freshClaim.terms)
   const storedQuote = quoteLive ? signedRegistrationAmounts(terms) : undefined
-  // A free tag before its quote is signed: the campaign's promised total, its split unknown.
-  const hintedAmounts = feeWaived
-    ? { minimum: REGISTRATION_EARNED_DEPOSIT_TOTAL, fee: 0n }
-    : chainAmounts
+  // A free tag before its quote is signed: the tag price is gone, the relayer's cut is not.
+  const hintedAmounts = feeWaived ? { minimum: chainAmounts.minimum, fee: relayerFee } : chainAmounts
   const amounts = mock
     ? { minimum: mock.minimum, fee: mock.fee }
     : claimQuote ?? storedQuote ?? hintedAmounts

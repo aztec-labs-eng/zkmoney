@@ -362,12 +362,17 @@ function baseRecord(
 const seedRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
   getPendingStore().upsert(ACCOUNT, {}, baseRecord(over))
 
+/** The reduced schedule an earned tag signs: the tag price waived, the relayer's 0.5 cut kept. */
+const REDUCED_FEE = String(5n * 10n ** 17n)
+
 /** A live reservation whose fee the campaign waived — the only state that may log out. */
 const waivedTerms = () =>
   saveRegistrationTerms({
     account: ACCOUNT,
     tag: "taga",
     deadline: Math.floor(Date.now() / 1000) + 7200,
+    fee: REDUCED_FEE,
+    minDeposit: String(10n * 10n ** 18n),
     feeWaived: true,
   })
 
@@ -1507,8 +1512,10 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
 })
 
 describe("pending step — the deposit gate (registration-fee.md Campaign)", () => {
+  // The reduced schedule: the fee is the relayer's cut, and `reduced` — not a zero fee — is what
+  // makes it a free tag.
   const TERMS = {
-    fee: "0",
+    fee: REDUCED_FEE,
     minDeposit: "10000000000000000000",
     nonce: "1",
     deadline: "9999999999",
@@ -1534,6 +1541,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("Tag priceWaived")
+    // The relayer's cut is what the free tag still costs, and the total carries it.
+    expect(container.textContent).toContain("Network fee0.5 DAI")
+    expect(container.textContent).toContain("Total to send10.5 DAI")
+    expect(container.textContent).toContain(
+      "Send 10.5 DAI or more: 0.5 DAI covers the network fee and the rest lands in your wallet.",
+    )
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
   })
@@ -1555,7 +1568,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       account: ACCOUNT,
       tag: "taga",
       deadline: 4102444800,
-      fee: "0",
+      fee: REDUCED_FEE,
       minDeposit: "10000000000000000000",
       feeWaived: true,
     })
@@ -1605,9 +1618,17 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 
   it("a waived reload shows the fee as waived and can enter now, deposit later", async () => {
     await seedRecord()
-    saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 4102444800, feeWaived: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: REDUCED_FEE,
+      minDeposit: "10000000000000000000",
+      feeWaived: true,
+    })
     await render()
     expect(container.textContent).toContain("Tag priceWaived")
+    expect(container.textContent).toContain("Network fee0.5 DAI")
     expect(container.textContent).toContain("The tag is free.")
     expect(button("Enter now, deposit later")).toBeTruthy()
 

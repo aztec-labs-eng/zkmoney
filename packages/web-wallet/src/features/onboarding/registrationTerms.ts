@@ -23,7 +23,8 @@ export interface RegistrationTerms {
    *  immutable schedule prices the floor. */
   fee?: string
   minDeposit?: string
-  /** The signed fee is zero — kept stored (not derived) so pre-terms records stay readable. */
+  /** The signed schedule is the reduced one: the tag price is waived and `fee` is the relayer's
+   *  sweep fee. Stored, not derived, so pre-terms records stay readable. */
   feeWaived: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
@@ -303,6 +304,37 @@ export function registrationDepositCredit(input: {
   const { skim, fpcCut } = deductions
   const total = (feeOwed > skim ? feeOwed : skim) + fpcCut
   return gross > total ? gross - total : gross
+}
+
+/**
+ * The relayer's cut on a registration sweep, read off the RegistrationSIPA implementation this
+ * generation blesses; 0n until the read lands. It is paid out of the registration fee, which the
+ * controller refuses to sign below it, so it is what a free tag still costs.
+ */
+export function useDepositSkim(config: WebWalletConfig, enabled = true): bigint {
+  const [skim, setSkim] = useState(0n)
+  useEffect(() => {
+    if (!enabled) return
+    let live = true
+    const publicClient = l1PublicClient(config)
+    getOxideTuple(config)
+      .then((tuple) =>
+        registrationSipaImplementation(
+          publicClient,
+          requireTupleField(tuple, "sipaFactory") as Address,
+          requireTupleField(tuple, "pool") as Address,
+        ),
+      )
+      .then((implementation) => readDepositFee(publicClient, implementation))
+      .then((fee) => {
+        if (live) setSkim(fee)
+      })
+      .catch((err) => console.warn("deposit skim read failed", err))
+    return () => {
+      live = false
+    }
+  }, [enabled, config.network, config.l1RpcUrl])
+  return skim
 }
 
 /** Registration SIPA deposit fee and portal FPC cut for this deployment. */
