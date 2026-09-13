@@ -8,7 +8,9 @@ status: Draft, for review
 
 # Paylink golden ticket
 
-**Status:** draft for review, with the stack implemented as drafts: #1692 (batch spike), #1694
+**Status:** draft for review, with the stack implemented as drafts and green end to end on a
+sandbox: #1692 (batch spike), #1694 (circuit + sdk witness), #1695 (account-service route), #1696
+(wallet wiring), #1698 (end-to-end test). Open questions in [§10](#10-questions-for-reviewers).
 (circuit + sdk witness), #1695 (account-service route), #1696 (wallet wiring). Open questions in
 [§10](#10-questions-for-reviewers). [§10](#10-questions-for-reviewers).
 
@@ -134,9 +136,12 @@ still paid by the escrow's voucher.
   link into a fresh, uninitialized account and burns 0.6 token to an L1 address in one transaction.
   The claim's note is spent in the same transaction; oxide's collector squashes it as transient, so
   the TEE attests only the escrow spend and the burn.
-- **Amount.** The portal deducts both tips from the withdrawn amount at release, so the withdraw
-  carries `0.5 + processorTip + proverTip` and the SIPA receives exactly the sweep fee. Anything
-  more is bridged back to the recipient on the sweep, so the split need not be exact.
+- **Amount.** Two strict checks sit behind the sweep: the pool sweeps only above the sweep fee, and
+  the portal credits only what exceeds its FPC funding cut. A SIPA holding exactly the signed floor
+  therefore never registers. The burn carries the signed minimum and fee, the processor tip the
+  portal deducts at release, the funding cut, and `GOLDEN_TICKET_BRIDGE_REMAINDER` (0.01 token),
+  which is what actually bridges back to the recipient. Verified on sandbox: the SIPA ends empty and
+  the name is registered.
 - **Token.** The registration fee token and the token every L2 paylink carries are the same wrapped
   DAI, so no swap leg. The circuit pins the token anyway ([§5.3](#53-golden-ticket-circuit)).
 - **Registration SIPA.** Derived as for a deposit registration: the wallet builds `registrationData`
@@ -351,11 +356,10 @@ marginal cost is zero.
 5. **Wallet** (done, draft PR #1696): ticket before the NameClaim in `claimTag`, browser prover,
    withdraw leg from the signed terms in the claim flow. Copy and the prover tip are not in it.
    SIPA, copy, fallback.
-6. **End to end on sandbox** (open): account-service with `ACCOUNT_GOLDEN_TICKET_THRESHOLD`,
-   `_TOKEN`, `_CLASS_IDS` and `ACCOUNT_AZTEC_NODE_URL` set, the reduced schedule at the sweep fee,
-   the sandbox relayer running; sign up from a link, watch the ticket redeem, the batch burn to the
-   SIPA, the finalization, the sweep, then one send on the registered rail. the registered rail. The
-   sandbox relayer already finalizes zero-tip withdrawals and sweeps registrations.
+6. **End to end on sandbox** (done, draft PR #1698): one sdk case on a single sandbox stack with the
+   account-service in-process over Postgres; ticket, reduced terms, voucher batch, finalization,
+   sweep, registry read. About 2.5 minutes. Still open: the browser flow itself against a configured
+   account-service and the sandbox relayer, and the prover tip.
 
 Steps 3 to 5 can proceed in parallel once step 2 passes.
 
@@ -374,3 +378,7 @@ Steps 3 to 5 can proceed in parallel once step 2 passes.
 6. **Campaign queue.** Does a paylink signup skip it? Today a "queued" visitor is bounced before
    they can claim.
 7. **Root freshness window.** Proposed one hour of blocks.
+8. **Deposit floor under a reduced schedule.** The wallet's floor is `max(min + fee, skim)`, which
+   lands exactly on the sweep fee when the schedule is waived to it, and the pool and portal both
+   need strictly more. The waived-fee fix should raise the floor by the funding cut plus a
+   remainder, the way the ticket slice does.
