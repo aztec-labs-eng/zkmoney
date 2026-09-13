@@ -21,6 +21,8 @@ pub mod dkim_seam;
 pub mod hint;
 pub mod score;
 pub mod attachment;
+pub mod pdf;
+pub mod pdf_hint;
 
 use dkim_seam::{DKIM_WITNESS_FIELDS, verify_dkim};
 use invoice_claim::{
@@ -146,11 +148,45 @@ pub fn finalize_attached(
         CAND_CHAIN_SEED,
     );
 
+    finalize_pages(body, verified, candidates, pages)
+}
+
+pub fn finalize_pdf(
+    body: invoice_claim::bound::BoundBodyClaim,
+    dkim: [Field; DKIM_WITNESS_FIELDS],
+    candidates: [Field; CANDIDATE_LIST_FIELDS],
+    now: u64,
+    attachment: pdf::PdfAttachment,
+) -> InvoiceClaim {
+    let (_, file_commit, file_len) = invoice_claim::bound::assert_root(body);
+    let verified = verify_dkim(dkim, now);
+    assert(body.range.body_digest == pack_digest(verified.body_hash), "body hash does not match bh=");
+    let pages = pdf::join(attachment, file_commit, file_len);
+    let records = unpack_candidates(candidates);
+    pdf::replay_candidates(attachment, records);
+    finalize_page_records(body.range, verified, records, pages)
+}
+
+fn finalize_pages(
+    body: RangeClaim,
+    verified: dkim_seam::VerifiedDkim,
+    candidates: [Field; CANDIDATE_LIST_FIELDS],
+    pages: attachment::PagesClaim,
+) -> InvoiceClaim {
     let records = unpack_candidates(candidates);
     assert(
         replay(CAND_CHAIN_SEED, records, pages.cand_count) == pages.cand_chain_out,
         "candidate list does not open the pages' chain",
     );
+    finalize_page_records(body, verified, records, pages)
+}
+
+fn finalize_page_records(
+    body: RangeClaim,
+    verified: dkim_seam::VerifiedDkim,
+    records: [CandidateRecord; MAX_CANDIDATES],
+    pages: attachment::PagesClaim,
+) -> InvoiceClaim {
     assert(pages.cand_count != 0, "attachment carries no currency figure");
     // The From domain is printed after an '@' in the signed text or on a page of the PDF.
     let payee = verified.payee_domain_hash;

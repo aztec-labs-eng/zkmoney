@@ -9,13 +9,14 @@
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 import { toField } from "../tree/field"
-import { FONTS_MAX, PAGES_TAG, PENDING_MAX, STATE_TAG } from "./constants"
+import { FONTS_MAX, PAGES_TAG, PENDING_MAX, STATE_TAG, XREF_MAX } from "./constants"
 
 export interface ObjectsState {
   fileRoot: bigint
   fileLen: number
   /** The file absorbed as the body's base64 leaves absorb what they decode. */
   fileSponge: bigint
+  xrefOffsets: number[]
   stmCommit: bigint
   stmLen: number
   stmFirst: number
@@ -39,6 +40,7 @@ export function emptyState(): ObjectsState {
     fileRoot: 0n,
     fileLen: 0,
     fileSponge: 0n,
+    xrefOffsets: [],
     stmCommit: 0n,
     stmLen: 0,
     stmFirst: 0,
@@ -58,6 +60,7 @@ export function emptyState(): ObjectsState {
 
 export const cloneState = (s: ObjectsState): ObjectsState => ({
   ...s,
+  xrefOffsets: [...s.xrefOffsets],
   pending: s.pending.map((p) => ({ ...p })),
   fonts: s.fonts.map((f) => ({ ...f })),
 })
@@ -93,6 +96,7 @@ export function stateCommit(s: ObjectsState): bigint {
     ...pending.map((p) => (p.res ? 1n : 0n)),
     ...fonts.map((f) => f.name),
     ...fonts.map((f) => BigInt(f.num)),
+    ...pad(s.xrefOffsets, XREF_MAX, 0).map(BigInt),
   ])
 }
 
@@ -104,6 +108,7 @@ export function stateInputs(s: ObjectsState): Record<string, unknown> {
     file_root: toField(s.fileRoot),
     file_len: s.fileLen,
     file_sponge: toField(s.fileSponge),
+    xref_offsets: pad(s.xrefOffsets, XREF_MAX, 0),
     stm_commit: toField(s.stmCommit),
     stm_len: s.stmLen,
     stm_first: s.stmFirst,
@@ -140,13 +145,41 @@ export function mergeFonts(s: ObjectsState, map: readonly { name: bigint; num: n
 export const pushDraw = (acc: bigint, num: number, kind: number): bigint =>
   poseidon2Hash([acc, BigInt(num), BigInt(kind)])
 
-/** One page folded in, as `steps::visit` and `invoice_escrow::attachment::pages_fold` fold it. */
-export const foldPage = (acc: bigint, content: bigint, fonts: bigint): bigint =>
-  poseidon2Hash([acc, content, fonts])
+/** The compressed stream authenticated by an objects visit, in absolute file coordinates. */
+export interface ObjectsStream {
+  compressedCommit: bigint
+  compressedOffset: number
+  compressedLen: number
+}
+
+/** One page and its authenticated compressed stream, as the objects and escrow lanes fold it. */
+export const foldPage = (
+  acc: bigint,
+  content: bigint,
+  fonts: bigint,
+  stream: ObjectsStream,
+): bigint =>
+  poseidon2Hash([
+    acc,
+    stream.compressedCommit,
+    BigInt(stream.compressedOffset),
+    BigInt(stream.compressedLen),
+    content,
+    fonts,
+  ])
 
 /** `pages_fold` over pages in order. */
-export function pagesFold(contents: readonly bigint[], fonts: readonly bigint[]): bigint {
-  return contents.reduce((acc, content, i) => foldPage(acc, content, fonts[i]!), PAGES_TAG)
+export function pagesFold(
+  contents: readonly bigint[],
+  fonts: readonly bigint[],
+  streams: readonly ObjectsStream[],
+): bigint {
+  if (contents.length !== fonts.length || contents.length !== streams.length)
+    throw new Error("every page requires its font table and authenticated compressed stream")
+  return contents.reduce(
+    (acc, content, i) => foldPage(acc, content, fonts[i]!, streams[i]!),
+    PAGES_TAG,
+  )
 }
 
 /** A pack the bytes so far did not fill: `invoice_commit::Carry`. */
@@ -161,7 +194,12 @@ export const NO_CARRY: Carry = { value: 0n, len: 0 }
  * `invoice_commit::file_absorb`: bytes joined to the open pack, a pack absorbed whenever it fills.
  * The carry is what makes the state a function of the bytes and not of where the body was cut.
  */
-export function fileAbsorb(state: bigint, carry: Carry, bytes: Uint8Array, len: number): [bigint, Carry] {
+export function fileAbsorb(
+  state: bigint,
+  carry: Carry,
+  bytes: Uint8Array,
+  len: number,
+): [bigint, Carry] {
   let s = state
   let acc = carry.value
   let held = carry.len

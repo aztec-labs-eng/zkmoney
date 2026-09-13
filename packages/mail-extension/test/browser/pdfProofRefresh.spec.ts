@@ -8,7 +8,9 @@ import { loadExtension, stubGmailSession } from "./harness"
 
 const ID = "pdf-refresh-test"
 const REFUSAL = "node 8's /Resources is not inline; the proof reads inline resources"
-const RECORDS = JSON.parse(readFileSync(new URL("../fixtures/corpus/keys.json", import.meta.url), "utf8")).records
+const RECORDS = JSON.parse(
+  readFileSync(new URL("../fixtures/corpus/keys.json", import.meta.url), "utf8"),
+).records
 
 test("refreshes an older PDF refusal once and retries a service result in the browser", async () => {
   const ext = await loadExtension()
@@ -16,57 +18,99 @@ test("refreshes an older PDF refusal once and retries a service result in the br
     await stubGmailSession(ext, [{ id: ID, raw: attachedMessage().raw }], RECORDS)
     const claim = fromPublicInputs(Array(CLAIM_FIELDS).fill("0x0"))
     const proof = {
-      id: ID, leaves: [{ claim }],
+      id: ID,
+      leaves: [{ claim }],
       attachment: {
-        stream: { proved: true, proof: { seams: { verifies: true, decodedBytes: true, window: true, closed: true } } },
+        stream: {
+          proved: true,
+          proof: { seams: { verifies: true, decodedBytes: true, window: true, closed: true } },
+        },
         pages: { proved: true, proof: { open: [], roots: [{}], budget: 4 } },
         objects: { proved: false, refusal: REFUSAL },
       },
     }
-    await ext.worker.evaluate(async ({ id, proof }) => {
-      // Hold execution at the queue boundary: this test checks the real page and keeper, not ZK cost.
-      chrome.offscreen.hasDocument = async () => true
-      await chrome.storage.local.clear()
-      await chrome.storage.local.set({
-        "prove.index": [id],
-        [`prove.job.${id}`]: { id, status: "done", resultBytes: 100, startedAt: 1, finishedAt: 60001 },
-        [`prove.result.${id}`]: proof,
-      })
-    }, { id: ID, proof })
+    await ext.worker.evaluate(
+      async ({ id, proof }) => {
+        // Hold execution at the queue boundary: this test checks the real page and keeper, not ZK cost.
+        chrome.offscreen.hasDocument = async () => true
+        await chrome.storage.local.clear()
+        await chrome.storage.local.set({
+          "prove.index": [id],
+          [`prove.job.${id}`]: {
+            id,
+            status: "done",
+            resultBytes: 100,
+            startedAt: 1,
+            finishedAt: 60001,
+          },
+          [`prove.result.${id}`]: proof,
+        })
+      },
+      { id: ID, proof },
+    )
 
     const page = await ext.context.newPage()
     await page.addInitScript((id) => {
       const send = chrome.runtime.sendMessage.bind(chrome.runtime)
       chrome.runtime.sendMessage = ((message: { type: string }) => {
         if (message.type !== "VERIFY_MESSAGE") return send(message)
-        return Promise.resolve({ ok: true, data: {
-          id, aligned: true, signed: true, payeeDomain: "supplier.example", bodyHash: btoa("\0".repeat(32)),
-          amount: { value: "10.00", currency: "EUR", source: "pdf" },
-          iban: "DE89370400440532013000", payoutSource: "pdf",
-        } })
+        return Promise.resolve({
+          ok: true,
+          data: {
+            id,
+            aligned: true,
+            signed: true,
+            payeeDomain: "supplier.example",
+            bodyHash: btoa("\0".repeat(32)),
+            amount: { value: "10.00", currency: "EUR", source: "pdf" },
+            iban: "DE89370400440532013000",
+            payoutSource: "pdf",
+          },
+        })
       }) as typeof chrome.runtime.sendMessage
     }, ID)
     await page.goto(`chrome-extension://${ext.extensionId}/pay.html#${ID}`)
-    const job = () => ext.worker.evaluate(async (id) => (await chrome.storage.local.get(`prove.job.${id}`))[`prove.job.${id}`] as ProofJob, ID)
+    const job = () =>
+      ext.worker.evaluate(
+        async (id) =>
+          (await chrome.storage.local.get(`prove.job.${id}`))[`prove.job.${id}`] as ProofJob,
+        ID,
+      )
     await expect.poll(async () => (await job()).status).toBe("queued")
     expect((await job()).pdfRevision).toBe(PDF_PROOF_REVISION)
     await expect(page.locator("#prove-status")).not.toContainText(REFUSAL)
-    expect(await ext.worker.evaluate(async (id) => (await chrome.storage.local.get(`prove.result.${id}`))[`prove.result.${id}`], ID)).toBeNull()
+    expect(
+      await ext.worker.evaluate(
+        async (id) => (await chrome.storage.local.get(`prove.result.${id}`))[`prove.result.${id}`],
+        ID,
+      ),
+    ).toBeNull()
 
-    const take = () => page.evaluate(() => chrome.runtime.sendMessage({ channel: "invoice-prove", kind: "take" }))
+    const take = () =>
+      page.evaluate(() => chrome.runtime.sendMessage({ channel: "invoice-prove", kind: "take" }))
     expect((await take()).prover).toEqual({ where: "local" })
 
     // A current run with a refusal remains visible; it must not continually enqueue itself.
-    await ext.worker.evaluate(async ({ id, proof, revision }) => {
-      const key = `prove.job.${id}`
-      const old = (await chrome.storage.local.get(key))[key] as ProofJob
-      await chrome.storage.local.set({
-        "prover.config": { where: "remote", baseUrl: "https://old-prover.example" },
-        [key]: { ...old, status: "done", pdfRevision: revision, resultBytes: 100, finishedAt: Date.now() },
-        [`prove.result.${id}`]: proof,
-      })
-    }, { id: ID, proof, revision: PDF_PROOF_REVISION })
-    await expect(page.locator("#prove-status")).toHaveText(`PDF proof incomplete. PDF objects: ${REFUSAL}`)
+    await ext.worker.evaluate(
+      async ({ id, proof, revision }) => {
+        const key = `prove.job.${id}`
+        const old = (await chrome.storage.local.get(key))[key] as ProofJob
+        await chrome.storage.local.set({
+          "prover.config": { where: "remote", baseUrl: "https://old-prover.example" },
+          [key]: {
+            ...old,
+            status: "done",
+            pdfRevision: revision,
+            resultBytes: 100,
+            finishedAt: Date.now(),
+          },
+          [`prove.result.${id}`]: proof,
+        })
+      },
+      { id: ID, proof, revision: PDF_PROOF_REVISION },
+    )
+    await expect(page.locator("#prove-status")).toContainText(`PDF objects: ${REFUSAL}`)
+    await expect(page.locator("#prove-status")).toContainText("complete signed-body file binding")
     await expect(page.locator("#prove-again")).toBeEnabled()
     expect((await job()).status).toBe("done")
 

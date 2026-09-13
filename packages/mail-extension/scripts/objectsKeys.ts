@@ -1,7 +1,8 @@
 /**
- * Write the objects root's admitted keys: `invoice_claim::recursion::commit` of the open, visit,
- * font and node circuits as they are compiled, or archived, under the circuits root. The root pins
- * them, so it compiles after this runs; `build-circuits.sh` keeps that order.
+ * Write the objects root's admitted keys: `invoice_claim::recursion::commit` of the file, open,
+ * visit, draws, font and node circuits under the circuits root. `readCircuit` requires a local
+ * compile to agree with its archive. The root compiles after this; `build-circuits.sh` keeps that
+ * order.
  *
  *     pnpm exec tsx scripts/objectsKeys.ts
  */

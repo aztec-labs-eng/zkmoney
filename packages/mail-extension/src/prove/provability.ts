@@ -22,7 +22,7 @@ import {
 
 import { pdfParts, payoutOf, readableText, totalOf, type Total } from "../invoice/total"
 import { readPdfText } from "../invoice/pdfText"
-import { planPages, planStreams, type PagePlan } from "./attachment"
+import { planPages, planBoundStreams, type PagePlan } from "./attachment"
 import { planObjects } from "./objects/plan"
 import { levelsToFit, rootsAfter } from "./page/fold"
 import { assertTableFits, tableCommit } from "./page/font"
@@ -30,6 +30,10 @@ import { bodyCandidates } from "./tree/candidates"
 import { MAX_CANDIDATES, MAX_INVOICE_LEAVES } from "./tree/constants"
 import { modulusOf } from "./tree/dkim"
 import { planLeaves, type LeafPlan } from "./tree/plan"
+import { planBoundLeaves } from "./tree/boundOrchestrate"
+import { pdfPayload, pdfEnvelope } from "./tree/payload"
+import { parseDeflate } from "./inflate/parse"
+import { inflateInputs } from "./inflate/witness"
 import { findSender, senderDomainOf } from "./tree/sender"
 import type { CandidateRecord } from "./tree/sweep"
 import { MAX_PAGE_ROOTS } from "./tree/witness"
@@ -65,7 +69,7 @@ export const SETTLEABLE_CURRENCIES: readonly string[] = ["GBP", "USD", "EUR"]
  * objects proof and every root slot, filled or not (`circuits/invoiceTree/ECCVM.md`). The
  * transaction holds about nineteen in all, and `MAX_INVOICE_LEAVES` is that budget with its margin.
  */
-export const PDF_PROOF_SLOTS = 2 + MAX_PAGE_ROOTS
+export const PDF_PROOF_SLOTS = 2 + 2 * MAX_PAGE_ROOTS
 
 /** The leaf sweep packs an ISO code big-endian into one number. */
 const packedCurrency = (code: string): number =>
@@ -113,7 +117,17 @@ export async function triageProvability(input: ProvabilityInput): Promise<Provab
   const body = binaryToBytes(canonical)
   // First, because it bounds everything after it: a body the leaves cannot hold is refused before
   // its PDF is read, so no scan below runs over more than `MAX_BODY_BYTES`.
-  const plan = planBody(body, out)
+  let boundPdf = false
+  try {
+    const payload = pdfPayload(input.headers, body)
+    if (payload) {
+      boundPdf = true
+      pdfEnvelope(body, payload)
+    }
+  } catch (error) {
+    out.say("partial", text(error))
+  }
+  const plan = planBody(body, out, boundPdf)
   if (!plan) return out.done()
 
   const total = await totalOf(input.headers, canonical)
@@ -180,9 +194,9 @@ async function checkSender(
 }
 
 /** The leaves the body takes, or why it takes none the escrow verifies. */
-function planBody(body: Uint8Array, out: Triage): LeafPlan | null {
+function planBody(body: Uint8Array, out: Triage, boundPdf = false): LeafPlan | null {
   try {
-    return planLeaves(body)
+    return boundPdf ? planBoundLeaves(body) : planLeaves(body)
   } catch (error) {
     const needs = /needs (\d+) leaves/.exec(text(error))?.[1]
     out.say(
@@ -265,32 +279,26 @@ async function checkPdf(
   out: Triage,
 ): Promise<PagePlan | null> {
   const stays = accountFromPdf && total.source !== "pdf" ? "the account" : "the figure"
-  const slots = plan.chunks.length + PDF_PROOF_SLOTS
-  if (slots > MAX_INVOICE_LEAVES) {
-    out.say(
-      "partial",
-      `the message needs ${plan.chunks.length} body leaves; with the inflate and objects proofs and ` +
-        `${MAX_PAGE_ROOTS} root slots that is ${slots} verifications, and the transaction holds ${MAX_INVOICE_LEAVES}`,
-    )
-    return null
-  }
-  const streams = await planStreams(body, plan, pdf).catch((error) => {
+  // The body folds in the browser to one proof; each page contributes one stream and one root.
+  const streams = await planBoundStreams(pdf).catch((error) => {
     out.say("partial", `the reader could not follow the PDF's content streams: ${text(error)}`)
     return null
   })
   if (!streams) return null
-  const first = streams.located.find((l) => "chunk" in l.at)
-  if (!first) {
-    const why = streams.located
-      .map((l) => ("refusal" in l.at ? l.at.refusal : ""))
-      .concat(streams.problems)
-      .filter(Boolean)[0]
-    out.say(
-      "partial",
-      why
-        ? `no leaf can publish the PDF's content stream: ${why}`
-        : "the PDF has no Flate content stream to prove",
-    )
+  for (const problem of streams.problems) out.say("partial", problem)
+  if (streams.located.length === 0)
+    out.say("partial", "the PDF has no Flate content stream to prove")
+  for (const [{ stream }, i] of streams.located.map((value, i) => [value, i] as const)) {
+    if (stream.page !== i || stream.part !== 0)
+      out.say("partial", "every proved PDF page requires exactly one authenticated stream")
+    try {
+      inflateInputs(parseDeflate(stream.bytes))
+    } catch (error) {
+      out.say(
+        "partial",
+        `page ${stream.page}'s inflate proof cannot read the stream: ${text(error)}`,
+      )
+    }
   }
 
   let pages: PagePlan

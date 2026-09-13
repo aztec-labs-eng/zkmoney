@@ -13,6 +13,7 @@
  */
 
 import { deflateSync } from "node:zlib"
+import { classicPdf, contentStream } from "../objects/fixtures"
 
 /** A4 in points, and the margin the text block starts at. */
 const PAGE = { width: 595, height: 842, left: 56, top: 786 }
@@ -96,4 +97,25 @@ export function pdfInvoice(
   parts.push(Buffer.from(tail, "latin1"))
 
   return new Uint8Array(Buffer.concat(parts))
+}
+
+/** Each synthetic page has its own authenticated Flate stream and shares one standard font. */
+export function pdfInvoicePages(pages: readonly (readonly string[])[], pad = 0): Uint8Array {
+  if (!pages.length) throw new Error("a fixture needs at least one page")
+  const objects: (string | Uint8Array)[] = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    `<</Type/Pages/Kids[${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}]/Count ${pages.length}>>`,
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+  ]
+  pages.forEach((lines, i) => {
+    objects.push(
+      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PAGE.width} ${PAGE.height}]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`,
+      contentStream([
+        "BT", `/F1 ${SIZE} Tf`, `1 0 0 1 ${PAGE.left} ${PAGE.top} Tm`, `${LEADING} TL`,
+        ...lines.map((line) => `(${escape(line)}) Tj T*`), "ET",
+      ].join("\n")),
+    )
+  })
+  if (pad > 0) objects.push(`<</Type/Filler/Note(${"x".repeat(pad)})>>`)
+  return classicPdf(objects)
 }

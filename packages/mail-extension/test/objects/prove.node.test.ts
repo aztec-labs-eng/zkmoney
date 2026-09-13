@@ -1,104 +1,122 @@
-/**
- * The demo PDF through the whole pipeline in Node: the body leaves with the base64 leaf's window,
- * the inflate proof, the page leaves folded to roots, and the objects walk folded to its root. Then
- * the escrow's `join_attachment`, executed through the `attachment_join` harness over what those
- * proofs publish, as `deposit.node.test.ts` runs `finalize`.
- *
- *     cd packages/contracts/circuits/invoiceTree/attachment_join && nargo compile
- */
-
-import { readFileSync } from "node:fs"
+/** Real constituent proofs followed by the escrow's DKIM, file/page joins and fixed scorer. */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-
 import { Noir } from "@aztec/noir-noir_js"
-import { verifyMessage, type Canonicalization } from "@obsidion/mail-core"
-import { canonicaliseBody } from "@obsidion/mail-core/node"
+import { binaryToBytes, canonicalizeBody, split, verifyMessage } from "@obsidion/mail-core"
 import { describe, expect, it } from "vitest"
-
+import { attachedBytesMessage } from "../e2e/message"
+import { pdfInvoicePages } from "../e2e/pdf"
+import { INVOICE, INVOICE_LINES } from "../e2e/invoice"
 import { createNodePort } from "../tree/nodePort"
-import { attachedMessage } from "../e2e/message"
-import { attachmentProofs, objectsSeams } from "../../src/prove/attachment"
-import { PAGE_LEAF_FIELDS } from "../../src/prove/page/constants"
 import { proveInvoice } from "../../src/prove/pipeline"
-import { CAND_CHAIN_SEED } from "../../src/prove/tree/constants"
+import { attachmentOpen, attachmentProofs } from "../../src/prove/attachment"
+import { planBoundLeaves } from "../../src/prove/tree/boundOrchestrate"
+import { invoiceExtras, MAX_PAGE_ROOTS } from "../../src/prove/tree/witness"
+import { pdfV2Capsules } from "../../src/prove/tree/pdfCapsules"
 import { toField } from "../../src/prove/tree/field"
-import type { CircuitId, ProvingPort } from "../../src/prove/tree/port"
-import { MAX_PAGE_ROOTS } from "../../src/prove/tree/witness"
+import { payeeDomainHash } from "../../src/prove/tree/sender"
+import { payoutDestinationHash } from "../../src/pay/bridgeWebhook"
+import { randomUUID } from "node:crypto"
 
-const HARNESS = fileURLToPath(
-  new URL("../../../contracts/circuits/invoiceTree/attachment_join/target/attachment_join.json", import.meta.url),
-)
+const HARNESS = fileURLToPath(new URL("../../../contracts/circuits/invoiceTree/pdf_finalize/target/invoice_pdf_finalize.json", import.meta.url))
+// The local sandbox may have advanced its clock. A caller can pin the verifier's `now` to that
+// chain without changing any attachment statement; DKIM expiry is still checked by finalization.
+const verifierNow = process.env.PDF_E2E_NOW === undefined
+  ? Math.floor(Date.now() / 1000)
+  : Number(process.env.PDF_E2E_NOW)
+if (!Number.isSafeInteger(verifierNow) || verifierNow < 0) throw new Error("PDF_E2E_NOW must be epoch seconds")
+const runId = randomUUID()
+const pad = (values: string[][], width: number) => [
+  ...values,
+  ...Array.from({ length: MAX_PAGE_ROOTS - values.length }, () => Array.from({ length: width }, () => toField(0))),
+]
 
-function headerBlock(raw: Uint8Array): string {
-  const text = Buffer.from(raw).toString("latin1")
-  const split = /\r?\n\r?\n/.exec(text)
-  return split ? text.slice(0, split.index) : text
-}
-
-/** The port, noting every proof it makes. */
-function timed(port: ProvingPort, notes: { circuit: CircuitId; executeMs: number; proveMs: number }[]) {
-  return {
-    ...port,
-    async prove(circuit: CircuitId, inputs: Record<string, unknown>) {
-      const proof = await port.prove(circuit, inputs)
-      notes.push({ circuit, executeMs: proof.executeMs, proveMs: proof.proveMs })
-      return proof
-    },
-  } satisfies ProvingPort
-}
-
-describe("the demo PDF through the pipeline", () => {
-  it("proves every lane, and the escrow's join accepts them", async () => {
-    const message = attachedMessage()
+describe("complete PDF v2 evidence", () => {
+  it.each([1, 2])("proves every byte and stream of a %i-page invoice and obtains the circuit's decision", async (pageCount) => {
+    const pageLines = pageCount === 1
+      ? [[...INVOICE_LINES, `Queries: ${INVOICE.from}`]]
+      : [INVOICE_LINES.slice(0, 8), [...INVOICE_LINES.slice(8), `Queries: ${INVOICE.from}`]]
+    const pdf = pdfInvoicePages(pageLines, 6000)
+    const message = attachedBytesMessage(pdf, `pdf-v2-${pageCount}-${runId}`)
     const verification = await verifyMessage(message.raw, { lookupKey: message.lookupKey! })
-    const winner = verification.signatures.find((s) => s.outcome === verification.outcome)
-    const mode = (winner?.tags?.canonicalization?.split("/")[1] ?? "simple") as Canonicalization
-    const body = new Uint8Array(canonicaliseBody(verification.signedBody!, mode))
-
-    const notes: { circuit: CircuitId; executeMs: number; proveMs: number }[] = []
-    const port = await createNodePort()
-    const started = Date.now()
+    expect(verification.outcome).toBe("verified-and-aligned")
+    const body = binaryToBytes(canonicalizeBody(verification.signedBody!, "relaxed"))
+    const port = await createNodePort({ threads: Number(process.env.PROVE_THREADS ?? 32), log: console.log })
     try {
-      const proof = await proveInvoice(body, headerBlock(message.raw), timed(port, notes))
-      const wall = Date.now() - started
-      const attachment = proof.attachment!
-      const refusal = (lane: { proved: boolean; refusal?: string }) => lane.refusal ?? ""
-      expect(attachment.stream.proved, refusal(attachment.stream as never)).toBe(true)
-      expect(attachment.pages.proved, refusal(attachment.pages as never)).toBe(true)
-      expect(attachment.objects.proved, refusal(attachment.objects as never)).toBe(true)
-      if (!attachment.pages.proved || !attachment.objects.proved) return
-      expect(attachment.objects.proof.open).toEqual([])
-      expect(objectsSeams(attachment.objects.proof, attachment.pages.proof)).toEqual([])
-      const lanes = attachmentProofs(attachment)
-      expect(lanes).not.toBeNull()
-
-      const window = proof.leaves.find((leaf) => leaf.claim.decodedLen !== 0)!.claim
-      const roots = lanes!.roots.map((root) => root.publicInputs)
-      while (roots.length < MAX_PAGE_ROOTS) roots.push(new Array<string>(PAGE_LEAF_FIELDS).fill(toField(0)))
-      const harness = new Noir(JSON.parse(readFileSync(HARNESS, "utf8")))
-      const { returnValue } = await harness.execute({
-        inflate: lanes!.inflate.publicInputs,
-        roots,
-        root_count: lanes!.roots.length,
-        objects: lanes!.objects.publicInputs,
-        decoded_commit: window.decodedCommit,
-        decoded_offset: window.decodedOffset,
-        decoded_len: window.decodedLen,
-        seed: toField(CAND_CHAIN_SEED),
-      } as never)
-      const [, count, max] = returnValue as [string, string, string]
-      expect(Number(count)).toBeGreaterThan(0)
-
-      const by = new Map<CircuitId, { n: number; ms: number }>()
-      for (const note of notes) {
-        const seen = by.get(note.circuit) ?? { n: 0, ms: 0 }
-        by.set(note.circuit, { n: seen.n + 1, ms: seen.ms + note.executeMs + note.proveMs })
-      }
-      console.log(
-        `demo: ${notes.length} proofs in ${(wall / 1000).toFixed(1)} s; ` +
-          [...by].map(([c, v]) => `${c} ${v.n} (${(v.ms / 1000).toFixed(1)} s)`).join(", ") +
-          `; join: ${Number(count)} figure(s), largest ${BigInt(max)}`,
+      const proof = await proveInvoice(body, split(message.raw)!.headers, port, {
+        onProgress: ({ done, total, stage }) => console.log(`PDF ${pageCount}: ${done}/${total} ${stage}`),
+      })
+      expect(proof.format).toBe("pdf-bound-v2")
+      expect(proof.boundBody!.leafCount).toBeGreaterThan(1)
+      expect(proof.boundBody!.nodeCount).toBe(proof.boundBody!.leafCount - 1)
+      expect(proof.boundBody!.root.claim.countOut).toBe(pdf.length)
+      expect(attachmentOpen(proof.attachment!)).toEqual([])
+      const attachment = attachmentProofs(proof.attachment!)!
+      expect(attachment.streams).toHaveLength(pageCount)
+      expect(attachment.roots).toHaveLength(pageCount)
+      const extras = await invoiceExtras(
+        verification.preimage!, body, planBoundLeaves(body), proof.boundBody!.root.claim.range,
+        verifierNow,
       )
+      const inputs = {
+        body: proof.boundBody!.root.publicInputs,
+        streams: pad(attachment.streams!.map((stream) => stream.publicInputs), 5),
+        pages: pad(attachment.roots.map((page) => page.publicInputs), 80),
+        page_count: pageCount,
+        objects: attachment.objects.publicInputs,
+        dkim: extras.dkim,
+        candidates: proof.attachmentCandidates!,
+        now: extras.now,
+      }
+      // Keep already-verified constituent proofs when a finalization-only regression fails. The
+      // SDK consumes only pdf-N.json below, never these pending diagnostic files.
+      const outputDir = process.env.PDF_E2E_OUTPUT_DIR
+      if (outputDir) {
+        mkdirSync(outputDir, { recursive: true })
+        writeFileSync(join(outputDir, `pdf-${pageCount}-pending.json`), JSON.stringify({
+          inputs, proof, raw: Buffer.from(message.raw).toString("base64"),
+        }, (_, value) => typeof value === "bigint" ? value.toString() : value), { mode: 0o600 })
+      }
+      const harness = new Noir(JSON.parse(readFileSync(HARNESS, "utf8")))
+      const { returnValue } = await harness.execute(inputs as never)
+      const fields = (returnValue as string[]).map(BigInt)
+      expect(fields[0]).toBe(payeeDomainHash(INVOICE.domain))
+      expect(fields[1]).toBe(INVOICE.totalMinor)
+      expect(fields[2]).toBe(0x455552n)
+      expect(fields[4]).not.toBe(0n)
+      expect(fields[6]).toBe(BigInt(await payoutDestinationHash({ iban: INVOICE.iban })))
+
+      const swapped = [...attachment.objects.publicInputs]
+      swapped[2] = toField(BigInt(swapped[2]!) + 1n)
+      expect(await port.verify("objects", { publicInputs: swapped, proofFields: attachment.objects.proofFields, executeMs: 0, proveMs: 0 })).toBe(false)
+      await expect(harness.execute({ ...inputs, objects: swapped } as never)).rejects.toThrow("objects walked another attachment")
+      if (pageCount === 2) {
+        await expect(harness.execute({ ...inputs, page_count: 1 } as never)).rejects.toThrow("PDF streams or pages differ from the file")
+        const wrongStreams = inputs.streams.map((stream) => [...stream])
+        wrongStreams[1]![1] = toField(0)
+        await expect(harness.execute({ ...inputs, streams: wrongStreams } as never)).rejects.toThrow("PDF streams or pages differ from the file")
+      }
+
+      const changedCandidates = [...inputs.candidates]
+      changedCandidates.fill(toField(0))
+      await expect(harness.execute({ ...inputs, candidates: changedCandidates } as never)).rejects.toThrow()
+
+      if (outputDir) {
+        mkdirSync(outputDir, { recursive: true })
+        const invoice = {
+          format: "pdf-bound-v2",
+          now: extras.now,
+          leafCount: proof.boundBody!.leafCount,
+          pageRootCount: pageCount,
+          dkim: extras.dkim,
+          candidates: proof.attachmentCandidates!,
+          capsules: pdfV2Capsules(proof.boundBody!, attachment, proof.attachmentKeys!),
+        }
+        writeFileSync(join(outputDir, `pdf-${pageCount}.json`), JSON.stringify({
+          invoice, claim: fields.map(String), raw: Buffer.from(message.raw).toString("base64"), proof,
+        }, (_, value) => typeof value === "bigint" ? value.toString() : value), { mode: 0o600 })
+      }
     } finally {
       await port.dispose()
     }

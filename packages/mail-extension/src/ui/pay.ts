@@ -15,7 +15,8 @@
  * out of `chrome.storage`. The payout proof runs here: one circuit, about a minute.
  */
 
-import { foldClaims, toPublicInputs } from "../prove/tree/claim"
+import { foldClaims } from "../prove/tree/claim"
+import { readBoundClaim } from "../prove/tree/bound"
 import { ZERO_FIELD } from "../prove/tree/field"
 import { payeeDomainHash } from "../prove/tree/sender"
 import { attachmentOpen, type AttachmentProof, type PagesProof } from "../prove/attachment"
@@ -37,6 +38,8 @@ import {
 } from "../pay/service"
 import { keepLocalHandoff, localHandoffStatus } from "../pay/localHandoff"
 import { prepareHandoffTransfer, TransferExpired } from "../pay/handoff"
+import { legacyInvoiceProof } from "../pay/legacyInvoiceProof"
+import { pdfProofOpen } from "../pay/pdfProof"
 import { browserInvoiceWitness } from "../pay/invoiceWitness"
 import { clientHandoffUrl, type ClientHandoffLink } from "../pay/handoffLink"
 import { toMinorUnits } from "../pay/money"
@@ -254,7 +257,7 @@ function invoiceEvidence(proof: InvoiceProof, verdict: MessageVerdict): Evidence
   const covered = pages !== null || (!proof.attachment && !pdf)
   const minor = provenMinor(proof)
   return {
-    bound: proof.coversSignedBody,
+    bound: proof.coversSignedBody && proof.open.length === 0,
     sender: namesSender(proof, verdict) ? true : covered ? false : null,
     amount: minor === null ? null : minor === minorOf(verdict),
     account: accountEvidence(proof, pages, destinationOf(verdict)),
@@ -301,6 +304,8 @@ function namesSender(proof: InvoiceProof, verdict: MessageVerdict): boolean {
 
 /** What the leaves settled about the body, before the escrow scores it. */
 interface InvoiceProof {
+  /** Complete PDF binding and capsule refusals; empty for a complete proof. */
+  open: string[]
   /** The leaves' finished digest is the `bh=` the signature covers. */
   coversSignedBody: boolean
   /** What the leaves read as the payout account, reduced the way the escrow reduces it. */
@@ -315,6 +320,7 @@ interface InvoiceProof {
 
 /** The page proof, where it ran, every seam closed and the roots within the escrow's budget. */
 function closedPages(proof: InvoiceProof): PagesProof | null {
+  if (proof.open.length) return null
   const attachment = proof.attachment
   if (!attachment || !attachment.pages.proved || attachment.pages.proof.open.length > 0) return null
   if (attachment.pages.proof.roots.length > attachment.pages.proof.budget) return null
@@ -330,9 +336,13 @@ function hex(base64: string): string {
 const digestHex = (digest: readonly [string, string]): string =>
   digest.map((half) => BigInt(half).toString(16).padStart(32, "0")).join("")
 
-function summarise(proof: StoredProof, bh: string | null): InvoiceProof {
-  const claim = foldClaims(proof.leaves.map((leaf) => leaf.claim))
+function summarise(proof: StoredProof, bh: string | null, pdf: boolean): InvoiceProof {
+  const open = pdf || proof.attachment || proof.boundBody || proof.format ? pdfProofOpen(proof) : []
+  const claim = proof.boundBody && open.length === 0
+    ? readBoundClaim(proof.boundBody.root.publicInputs).range
+    : foldClaims(proof.leaves.map((leaf) => leaf.claim))
   return {
+    open,
     coversSignedBody: bh !== null && digestHex(claim.bodyDigest) === hex(bh),
     destination: finalizeDestination(claim.dest),
     senderCommit: claim.senderCommit ?? ZERO_FIELD,
@@ -409,9 +419,16 @@ function watchProof(id: string, verdict: MessageVerdict): void {
       }
       return
     }
-    const proof = summarise(stored, verdict.bodyHash)
+    let proof: InvoiceProof
+    try {
+      proof = summarise(stored, verdict.bodyHash, pdf)
+    } catch (error) {
+      return invoiceLane("stopped", `Invoice proof stopped: ${why(error)}`)
+    }
     run.proof = proof
-    if (!proof.coversSignedBody)
+    if (proof.open.length)
+      invoiceLane("stopped", `PDF proof incomplete. ${proof.open.join("; ")}`)
+    else if (!proof.coversSignedBody)
       invoiceLane("stopped", "Invoice proof stopped: not the signed body")
     else if (pdf && !proof.attachment) {
       invoiceLane("stopped", "Invoice proof stopped: the PDF proof is missing")
@@ -634,14 +651,7 @@ async function escrowProof(id: string, raw: string): Promise<InvoiceProofBody> {
     const stored = await readResult(id)
     if (stored) {
       step("funded", "active", "Proving the deposit")
-      return {
-        raw,
-        leaves: stored.leaves.map((leaf) => ({
-          publicInputs: toPublicInputs(leaf.claim),
-          proofFields: leaf.proofFields,
-        })),
-        keys: stored.keys,
-      }
+      return legacyInvoiceProof(raw, stored)
     }
     if (run.job?.status === "failed") throw new Error(`invoice proof stopped: ${run.job.error ?? "no reason given"}`)
     await new Promise((resolve) => setTimeout(resolve, 2_000))
@@ -738,8 +748,8 @@ const FUNDING_POLL_MS = 4_000
 function maybePayout(id: string, verdict: MessageVerdict): void {
   render(verdict)
   if (run.route === null || run.route === "wallet" || !run.proof || run.payoutStarted) return
-  if (run.proof.attachment && attachmentOpen(run.proof.attachment).length > 0) {
-    step("funded", "failed", `Not sent: ${attachmentOpen(run.proof.attachment).join("; ")}`)
+  if (run.proof.open.length || !run.proof.coversSignedBody) {
+    step("funded", "failed", `Not sent: ${run.proof.open.join("; ") || "the proof does not cover the signed body"}`)
     return settle()
   }
   const destination = destinationOf(verdict)

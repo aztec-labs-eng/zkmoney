@@ -122,10 +122,16 @@ export async function invoiceExtras(
  * instead, which is what leaves a slot costing its verification and nothing else — see
  * `invoiceCapsules`.
  */
-export function invoiceDepositArgs(leaves: LeafProof[], keys: LeafKeys, extras: InvoiceExtras): InputMap {
+export function invoiceDepositArgs(
+  leaves: LeafProof[],
+  keys: LeafKeys,
+  extras: InvoiceExtras,
+): InputMap {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
   if (extras.candidates.length !== MAX_CANDIDATES * CAND_RECORD_FIELDS) {
-    throw new Error(`the escrow takes ${MAX_CANDIDATES} candidate slots of ${CAND_RECORD_FIELDS} fields`)
+    throw new Error(
+      `the escrow takes ${MAX_CANDIDATES} candidate slots of ${CAND_RECORD_FIELDS} fields`,
+    )
   }
 
   return {
@@ -174,6 +180,8 @@ export interface PageRootProof extends LaneProof {
 
 /** What `deposit_with_pdf_invoice` reads out of the attachment slots. */
 export interface AttachmentProofs {
+  /** Complete bound protocol: one inflate proof for every page. */
+  streams?: LaneProof[]
   inflate: LaneProof
   /** In attachment order across every page: page 0's roots, then page 1's. */
   roots: PageRootProof[]
@@ -233,9 +241,17 @@ export function attachmentCapsules(
 ): InvoiceCapsule[] {
   if (proofs.roots.length === 0) throw new Error("an attachment has no page root")
   if (proofs.roots.length > MAX_PAGE_ROOTS) {
-    throw new Error(`an attachment carries ${proofs.roots.length} page roots; the escrow verifies ${MAX_PAGE_ROOTS}`)
+    throw new Error(
+      `an attachment carries ${proofs.roots.length} page roots; the escrow verifies ${MAX_PAGE_ROOTS}`,
+    )
   }
-  const capsule = (slot: number, proof: LaneProof, width: number, lane: string, lead: string[] = []) => {
+  const capsule = (
+    slot: number,
+    proof: LaneProof,
+    width: number,
+    lane: string,
+    lead: string[] = [],
+  ) => {
     if (proof.publicInputs.length !== width) {
       throw new Error(`${lane} publishes ${proof.publicInputs.length} fields, not ${width}`)
     }

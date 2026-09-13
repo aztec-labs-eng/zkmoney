@@ -53,7 +53,8 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`paylink/paylinks.md`](paylink/paylinks.md) | Direct and email paylinks: lifecycle, inline link encoding, reconstruction, claiming, refunds, and known gaps. |
 | `current` | [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md) | Noir escrow contracts, shared note and lifecycle primitives, per-flavor claims, refunds, replay protection, and per-link bindings. |
 | `current` | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Email-paylink zkJWT proof caching, address binding, registry revalidation, freshness, reuse, and invalidation. |
-| `current` | [`paylink/pdf-invoice-proof.md`](paylink/pdf-invoice-proof.md) | Plan for proving a PDF invoice's total and account and paying it through Bridge in one transaction: decisions, the leaf budget, the measured costs, the pieces in order. |
+| `current` | [`paylink/pdf-invoice-proof.md`](paylink/pdf-invoice-proof.md) | Signed PDF byte binding, complete page proofs, fixed scorer and escrow integration, supported profile and validation. |
+| `contributor` | [`paylink/pdf-compile-profile.md`](paylink/pdf-compile-profile.md) | Font and objects compiler optimizations, measured timings, constraint-check parity and reproducible compiler build. |
 | `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests, and ConnectBack delivery and verification. |
 
 ## Protocol migration

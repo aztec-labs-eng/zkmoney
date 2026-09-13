@@ -152,10 +152,19 @@ describe("reading a local extension handoff", () => {
     expired.expiresAt = Date.now() - 1
     await expect(resolveHandoff(expired, {} as ServedHandoff)).rejects.toThrow("expired")
   })
-  it("refuses the unfinished bound PDF format before a passkey or transaction", async () => {
+  it("refuses the incomplete PDF format before a passkey or transaction", async () => {
     await expect(resolveHandoff(client(), { invoice: { format: "pdf-bound-v1" } } as ServedHandoff)).rejects.toThrow(
       "full-file binding",
     )
+  })
+  it.each([
+    [{ pageRootCount: 1 }, /full-file binding/],
+    [{ format: "pdf-bound-v2" }, /one to four/],
+    [{ format: "pdf-bound-v2", pageRootCount: 0 }, /one to four/],
+    [{ format: "pdf-bound-v2", pageRootCount: 5 }, /one to four/],
+  ])("refuses an incomplete PDF handoff before network reads (case %#)", async (invoice, message) => {
+    await expect(resolveHandoff(client(), { invoice } as ServedHandoff)).rejects.toThrow(message)
+    expect(payment.node).not.toHaveBeenCalled()
   })
   it("uses the selected RPC and refuses a different rollup without forwarding the wallet API key", async () => {
     const selected = client()
@@ -183,6 +192,7 @@ describe("paying the handoff", () => {
     invoice: {
       now: "100",
       leafCount: 1,
+      format: "pdf-bound-v2",
       pageRootCount: 2,
       dkim: ["dkim"],
       candidates: ["candidate"],

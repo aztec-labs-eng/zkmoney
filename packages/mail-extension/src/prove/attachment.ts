@@ -49,7 +49,7 @@ export { limiter }
 
 export interface LocatedStream {
   stream: ContentStream
-  at: DecodedWindow
+  at: DecodedWindow | { file: true }
 }
 
 export interface StreamPlan {
@@ -80,7 +80,19 @@ export async function planStreams(
   return { located, problems: streams.problems, decoded }
 }
 
+/** V2 streams are joined to authenticated file offsets, independent of body chunk boundaries. */
+export async function planBoundStreams(pdf: Uint8Array): Promise<StreamPlan> {
+  const streams = await contentStreams(pdf)
+  return {
+    located: streams.streams.map((stream) => ({ stream, at: { file: true as const } })),
+    problems: streams.problems,
+    decoded: new Map(),
+  }
+}
+
 export interface StreamProof {
+  /** V2 proves compressed bytes through the objects file; older streams joined one body window. */
+  binding?: "file"
   page: number
   compressedLen: number
   inflatedLen: number
@@ -105,7 +117,9 @@ export function streamOpen(proof: StreamProof): string[] {
     ["window", "the proof names the leaf's window"],
     ["closed", "the walk consumed the whole stream"],
   ]
-  return names.filter(([key]) => !proof.seams[key]).map(([, name]) => name)
+  return names
+    .filter(([key]) => !(proof.binding === "file" && key === "decodedBytes") && !proof.seams[key])
+    .map(([, name]) => name)
 }
 
 /**
@@ -155,6 +169,76 @@ export async function proveStream(
       ms: Date.now() - started,
     },
   }
+}
+
+/** An authenticated stream for every page; span offsets are absolute file offsets. */
+export interface PageStreamProof extends StreamProof {
+  part: number
+}
+export type StreamsOutcome =
+  | { proved: true; proofs: PageStreamProof[] }
+  | { proved: false; refusal: string }
+
+/** Prove each page's stream independently; the objects root authenticates its compressed bytes. */
+export async function proveStreams(
+  port: ProvingPort,
+  source: StreamPlan,
+  options: { concurrency?: number; onStream?: (proof: PageStreamProof) => void } = {},
+): Promise<StreamsOutcome> {
+  if (source.problems.length) return { proved: false, refusal: source.problems.join("; ") }
+  if (source.located.length === 0)
+    return { proved: false, refusal: "the PDF has no content streams" }
+  const seen = new Set<number>()
+  for (const { stream } of source.located) {
+    if (stream.part !== 0 || seen.has(stream.page)) {
+      return {
+        proved: false,
+        refusal: `page ${stream.page} has multiple content streams; the bound page circuit requires one`,
+      }
+    }
+    if (stream.page !== seen.size)
+      return { proved: false, refusal: "the PDF is missing a page's content stream" }
+    seen.add(stream.page)
+  }
+  const limit = limiter(options.concurrency ?? 1)
+  const proofs = await Promise.all(
+    source.located.map(({ stream }) =>
+      limit(async () => {
+        const trace = parseDeflate(stream.bytes)
+        const started = Date.now()
+        const lane = await port.prove("inflate", {
+          witness: inflateInputs(trace),
+          span: stream.span,
+        })
+        const verifies = await port.verify("inflate", lane)
+        const claim = inflateClaim(lane.publicInputs)
+        const proof: PageStreamProof = {
+          binding: "file",
+          page: stream.page,
+          part: stream.part,
+          compressedLen: stream.span.len,
+          inflatedLen: trace.output.length,
+          tokens: trace.tokens.length,
+          claim,
+          lane: { publicInputs: lane.publicInputs, proofFields: lane.proofFields },
+          seams: {
+            verifies,
+            decodedBytes: false,
+            window:
+              claim.compressedOffset === stream.span.offset &&
+              claim.compressedLen === stream.span.len,
+            closed: claim.closed,
+          },
+          ms: Date.now() - started,
+        }
+        if (!verifies || !proof.seams.window || !claim.closed)
+          throw new Error(`page ${stream.page}'s inflate proof did not close`)
+        options.onStream?.(proof)
+        return proof
+      }),
+    ),
+  )
+  return { proved: true, proofs }
 }
 
 export interface PageLeafNote {
@@ -211,7 +295,7 @@ export interface PagesProof {
   dest: DestState
   /** The first root's non-zero `senderCommit`, as a field: a domain a page draws after an '@'. */
   senderCommit: string
-  /** The first page's last leaf leaves the content sponge where the inflate proof left it. */
+  /** Every page closes at the content commitment its authenticated inflate proof publishes. */
   streamSeam: boolean
   /** Seams that did not close. Empty means every leaf chains and the first page read the stream. */
   open: string[]
@@ -269,7 +353,11 @@ export async function planPages(pdf: Uint8Array, senderDomain?: string): Promise
 export async function provePages(
   port: ProvingPort,
   source: Uint8Array | PagePlan,
-  stream: InflateClaim | null | Promise<InflateClaim | null>,
+  stream:
+    | InflateClaim
+    | readonly { page: number; claim: InflateClaim }[]
+    | null
+    | Promise<InflateClaim | readonly { page: number; claim: InflateClaim }[] | null>,
   options: PagesOptions = {},
 ): Promise<PagesProof> {
   const plan = source instanceof Uint8Array ? await planPages(source) : source
@@ -277,6 +365,7 @@ export async function provePages(
   let figures = 0
   let largest = 0n
   let firstPageContent: bigint | null = null
+  const pageContents = new Map<number, bigint>()
   let leafCount = 0
   let dest: bigint[] = [0n, 0n, 0n, 0n, 0n, 0n]
   let senderCommit = 0n
@@ -344,6 +433,7 @@ export async function provePages(
     }
     if (prev && !prev.last) open.push(`page ${index}'s leaves do not reach its last`)
     if (index === 0 && prev) firstPageContent = prev.contentStateOut
+    if (prev) pageContents.set(index, prev.contentStateOut)
     if (prev) chain = prev.candChainOut
     pageRoots.push(roots)
   }
@@ -427,11 +517,19 @@ export async function provePages(
   }
 
   const streamClaim = await stream
-  const streamSeam =
-    streamClaim !== null &&
-    firstPageContent !== null &&
-    BigInt(streamClaim.contentCommit) === firstPageContent
-  if (!streamSeam) open.push("first page did not read the stream")
+  const allStreams = Array.isArray(streamClaim)
+    ? (streamClaim as readonly { page: number; claim: InflateClaim }[])
+    : null
+  const streamSeam = allStreams
+    ? allStreams.length === pageContents.size &&
+      allStreams.every(
+        ({ page, claim }, i) =>
+          page === i && pageContents.get(page) === BigInt(claim.contentCommit) && claim.closed,
+      )
+    : streamClaim !== null &&
+      firstPageContent !== null &&
+      BigInt((streamClaim as InflateClaim).contentCommit) === firstPageContent
+  if (!streamSeam) open.push("the page set did not read every authenticated stream")
   return {
     leafCount,
     roots,
@@ -519,6 +617,8 @@ function unpackDest(packed: bigint[]): DestState {
 }
 
 export interface AttachmentProof {
+  /** Present only for the complete file-bound PDF protocol. Legacy cached proofs lack it. */
+  streams?: StreamsOutcome
   stream: StreamOutcome
   pages: { proved: true; proof: PagesProof } | { proved: false; refusal: string }
   objects: { proved: true; proof: ObjectsProof } | { proved: false; refusal: string }
@@ -528,16 +628,29 @@ export interface AttachmentProof {
  * `join_attachment`'s two objects seams, off the proofs' public inputs: every root read through the
  * objects root's font table, and its page fold is every page the roots close, in order.
  */
-export function objectsSeams(objects: ObjectsProof, pages: PagesProof): string[] {
+export function objectsSeams(
+  objects: ObjectsProof,
+  pages: PagesProof,
+  streams?: readonly PageStreamProof[],
+): string[] {
   const open: string[] = []
   const fonts = BigInt(objects.fontsCommit)
-  if (pages.roots.some((root) => root.claim.fontsCommit !== fonts)) {
+  if (pages.roots.some((root) => BigInt(root.claim.fontsCommit) !== fonts)) {
     open.push("a page root read through another font table")
   }
   const closed = pages.roots.filter((root) => root.claim.last)
+  if (!streams || streams.length !== closed.length)
+    return [...open, "the file is missing an authenticated stream for every page"]
+  if (closed.some((root, i) => root.claim.pageIndex !== i || streams[i]?.page !== i))
+    open.push("the pages and streams are not in attachment order")
   const fold = pagesFold(
-    closed.map((root) => root.claim.contentStateOut),
-    closed.map((root) => root.claim.fontsCommit),
+    closed.map((root) => BigInt(root.claim.contentStateOut)),
+    closed.map((root) => BigInt(root.claim.fontsCommit)),
+    streams.map(({ claim }) => ({
+      compressedCommit: BigInt(claim.compressedCommit),
+      compressedOffset: claim.compressedOffset,
+      compressedLen: claim.compressedLen,
+    })),
   )
   if (fold !== BigInt(objects.pagesCommit)) open.push("the page set is not the file's")
   return open
@@ -547,22 +660,42 @@ export function objectsSeams(objects: ObjectsProof, pages: PagesProof): string[]
 export function attachmentOpen(attachment: AttachmentProof): string[] {
   const { stream, pages, objects } = attachment
   const open = [
-    ...(stream.proved ? streamOpen(stream.proof) : [stream.refusal]).map((why) => `Content stream: ${why}`),
+    ...(attachment.streams
+      ? attachment.streams.proved
+        ? attachment.streams.proofs.flatMap((proof) =>
+            streamOpen(proof).map((why) => `page ${proof.page}: ${why}`),
+          )
+        : [attachment.streams.refusal]
+      : ["legacy stream proof does not authenticate every PDF page"]
+    ).map((why) => `Content stream: ${why}`),
     ...(pages.proved ? pages.proof.open : [pages.refusal]).map((why) => `Pages: ${why}`),
-    ...(objects.proved ? objects.proof.open : [objects.refusal]).map((why) => `PDF objects: ${why}`),
+    ...(objects.proved ? objects.proof.open : [objects.refusal]).map(
+      (why) => `PDF objects: ${why}`,
+    ),
   ]
-  if (pages.proved && objects.proved) open.push(...objectsSeams(objects.proof, pages.proof))
+  if (pages.proved && objects.proved)
+    open.push(
+      ...objectsSeams(
+        objects.proof,
+        pages.proof,
+        attachment.streams?.proved ? attachment.streams.proofs : undefined,
+      ),
+    )
   if (pages.proved && (pages.proof.roots.length === 0 || pages.proof.roots.length > MAX_PAGE_ROOTS))
-    open.push(`The PDF has ${pages.proof.roots.length} page roots; the escrow accepts 1 to ${MAX_PAGE_ROOTS}`)
+    open.push(
+      `The PDF has ${pages.proof.roots.length} page roots; the escrow accepts 1 to ${MAX_PAGE_ROOTS}`,
+    )
   return open
 }
 
 /** What the escrow's attachment slots take, once all three lanes proved and every seam closed. */
 export function attachmentProofs(attachment: AttachmentProof): AttachmentProofs | null {
   const { stream, pages, objects } = attachment
-  if (attachmentOpen(attachment).length > 0 || !stream.proved || !pages.proved || !objects.proved) return null
+  if (attachmentOpen(attachment).length > 0 || !stream.proved || !pages.proved || !objects.proved)
+    return null
   return {
     inflate: stream.proof.lane,
+    streams: attachment.streams?.proved ? attachment.streams.proofs.map((proof) => proof.lane) : [],
     roots: pages.proof.roots.map((root) => ({
       publicInputs: root.publicInputs,
       proofFields: root.proofFields,

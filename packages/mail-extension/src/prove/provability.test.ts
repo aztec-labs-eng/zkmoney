@@ -45,15 +45,8 @@ function mixed(cover: string, pdf: Uint8Array, named = true): string {
     .toString("base64")
     .match(/.{1,76}/g)!
     .join("\r\n")
-  const part =
-    `--b\r\nContent-Type: application/pdf; name="invoice.pdf"\r\n` +
-    `Content-Disposition: attachment; filename="invoice.pdf"\r\n` +
-    `Content-Transfer-Encoding: `
-  const head =
-    `--b\r\nContent-Type: text/plain; charset=us-ascii\r\nContent-Transfer-Encoding: 7bit\r\n\r\n` +
-    `${cover}${named ? `\r\n${SENDER}` : ""}`
-  const pad = " ".repeat((64 - ((head.length + 2 + part.length) % 64)) % 64)
-  return `${head}${pad}\r\n${part}base64\r\n\r\n${lines}\r\n--b--\r\n`
+  const text = cover.startsWith("Total due") ? Buffer.from(cover, "utf8").toString("latin1") : ""
+  return `--b\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n${text}\r\n--b\r\nContent-Type: application/pdf; name="invoice.pdf"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="invoice.pdf"\r\n\r\n${lines}\r\n--b--\r\n`
 }
 
 interface PdfOptions {
@@ -92,7 +85,12 @@ function pdf({ pages, differences, padding = 8000 }: PdfOptions): Uint8Array {
         id + 1
       } 0 R >> endobj`,
     )
-    const flate = deflateSync(Buffer.from(content, "latin1"))
+    const flate = deflateSync(
+      Buffer.from(
+        content + (i === 0 ? "\nBT /F1 12 Tf (Queries: billing@supplier.example) Tj ET" : ""),
+        "latin1",
+      ),
+    )
     chunks.push(
       Buffer.concat([
         Buffer.from(
@@ -111,9 +109,23 @@ function pdf({ pages, differences, padding = 8000 }: PdfOptions): Uint8Array {
     padding > 0
       ? `99 0 obj << /Length ${padding} >> stream\n${"x".repeat(padding)}\nendstream endobj\n`
       : ""
-  const body = Buffer.concat([Buffer.from("%PDF-1.4\n", "latin1"), ...chunks, Buffer.from(pad, "latin1")])
-  // The objects walk starts at `startxref`, so the fixture is a whole file: its rows are not read.
-  const tail = `xref\n0 1\n0000000000 65535 f \ntrailer << /Size 100 /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`
+  const body = Buffer.concat([
+    Buffer.from("%PDF-1.4\n", "latin1"),
+    ...chunks,
+    Buffer.from(pad, "latin1"),
+  ])
+  // Every active object is authenticated by its actual classic-xref offset.
+  const rows = new Array<string>(100).fill("0000000000 00000 f \n")
+  rows[0] = "0000000000 65535 f \n"
+  const source = body.toString("latin1")
+  for (const match of source.matchAll(/(?:^|\n)(\d+) 0 obj/g)) {
+    const offset = match.index! + (match[0].startsWith("\n") ? 1 : 0)
+    rows[Number(match[1])] = `${offset.toString().padStart(10, "0")} 00000 n \n`
+  }
+  const tail = `xref\n0 100\n${rows.join("")}trailer << /Size 100 /Root 1 0 R >>\nstartxref\n${
+    body.length
+  }\n%%EOF\n`
+
   return new Uint8Array(Buffer.concat([body, Buffer.from(tail, "latin1")]))
 }
 
@@ -296,13 +308,9 @@ describe("partial: the leaves prove the body, the reading stays a reading", () =
     })
   })
 
-  it("a PDF too short for a base64 leaf to hold its stream", async () => {
+  it("a short PDF is fully decoded by the final bound leaf", async () => {
     const attached = pdf({ pages: [line("Total due \xa3744.00")], padding: 0 })
-    const out = await triage(MIXED_HEADERS, mixed("Your invoice is attached.", attached))
-    expect(out.level).toBe("partial")
-    expect(out.reasons).toEqual([
-      "no leaf can publish the PDF's content stream: no leaf decodes: the body has no base64 chunk",
-    ])
+    expect(await triage(MIXED_HEADERS, mixed("", attached))).toEqual({ level: "full", reasons: [] })
   })
 
   it("a PDF with more pages than the escrow has roots for", async () => {
@@ -312,28 +320,17 @@ describe("partial: the leaves prove the body, the reading stays a reading", () =
     const out = await triage(MIXED_HEADERS, mixed("Your invoice is attached.", pdf({ pages })))
     expect(out.level).toBe("partial")
     expect(out.reasons).toEqual([
-      `the objects proof cannot walk the PDF: node 2 has ${MAX_PAGE_ROOTS + 1} kids; the proof reads ${MAX_PAGE_ROOTS}`,
+      `the objects proof cannot walk the PDF: node 2 has ${
+        MAX_PAGE_ROOTS + 1
+      } kids; the proof reads ${MAX_PAGE_ROOTS}`,
       `the PDF's ${MAX_PAGE_ROOTS + 1} pages need ${MAX_PAGE_ROOTS + 1} leaves, which fold to ` +
         `${MAX_PAGE_ROOTS + 1} roots; the escrow verifies ${MAX_PAGE_ROOTS}`,
     ])
   })
 
-  it("an envelope whose body leaves leave no room for the PDF's own proofs", async () => {
-    // Enough base64 leaves that, with the inflate, objects and root slots, the transaction is over.
-    const over = MAX_INVOICE_LEAVES - PDF_PROOF_SLOTS + 1
-    const attached = pdf({
-      pages: [line("Total due \xa3744.00")],
-      padding: Math.ceil((over * B64_CHUNK_BYTES * 3) / 4),
-    })
-    const out = await triage(MIXED_HEADERS, mixed("Your invoice is attached.", attached))
-    expect(out.level).toBe("partial")
-    expect(out.reasons).toEqual([
-      expect.stringMatching(
-        new RegExp(
-          `^the message needs \\d+ body leaves; .* and the transaction holds ${MAX_INVOICE_LEAVES}$`,
-        ),
-      ),
-    ])
+  it("folds a larger body instead of spending all transaction slots on its leaves", async () => {
+    const attached = pdf({ pages: [line("Total due \xa3744.00")], padding: 90000 })
+    expect(await triage(MIXED_HEADERS, mixed("", attached))).toEqual({ level: "full", reasons: [] })
   })
 
   it("a page drawing a glyph the font table cannot read", async () => {
@@ -360,7 +357,7 @@ describe("partial: the leaves prove the body, the reading stays a reading", () =
     const attached = pdf({ pages: [line("Pay to IBAN GB29 NWBK 6016 1331 9268 19")], padding: 0 })
     const out = await triage(MIXED_HEADERS, mixed("Total due \xa3744.00", attached))
     expect(out.level).toBe("partial")
-    expect(out.reasons[0]).toMatch(/^no leaf can publish the PDF's content stream/)
+    expect(out.reasons[0]).toMatch(/one empty text part/)
     expect(out.reasons).toContain(
       "the page proof reads no currency figure, so the account stays read",
     )

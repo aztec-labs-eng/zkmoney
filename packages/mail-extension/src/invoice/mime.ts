@@ -29,6 +29,8 @@ export interface MimePart {
   /** Transfer-decoded content. Empty for multipart containers. */
   body: Uint8Array
   parts: MimePart[]
+  /** Encoded body byte interval in the original message, before transfer decoding. */
+  source: { bodyStart: number; bodyEnd: number }
 }
 
 export function parseMessage(raw: Uint8Array): MimePart {
@@ -57,7 +59,7 @@ export function decodeTextPart(part: MimePart): string {
   return decodeText(part.body, part.charset)
 }
 
-function parsePart(text: string): MimePart {
+function parsePart(text: string, sourceOffset = 0): MimePart {
   const split = findHeaderEnd(text)
   const headers = parseHeaders(text.slice(0, split.headerEnd))
   const bodyText = text.slice(split.bodyStart)
@@ -79,11 +81,14 @@ function parsePart(text: string): MimePart {
     transferEncoding,
     body: new Uint8Array(0),
     parts: [],
+    source: { bodyStart: sourceOffset + split.bodyStart, bodyEnd: sourceOffset + text.length },
   }
 
   const boundary = contentType.params.boundary
   if (mediaType.startsWith("multipart/") && boundary) {
-    part.parts = splitMultipart(bodyText, boundary).map(parsePart)
+    part.parts = splitMultipart(bodyText, boundary).map(({ start, end }) =>
+      parsePart(bodyText.slice(start, end), sourceOffset + split.bodyStart + start),
+    )
     return part
   }
 
@@ -265,16 +270,16 @@ function decodeQuotedPrintable(text: string): Uint8Array {
   return out.subarray(0, length)
 }
 
-function splitMultipart(body: string, boundary: string): string[] {
+function splitMultipart(body: string, boundary: string): { start: number; end: number }[] {
   const marker = "--" + boundary
-  const segments: string[] = []
+  const segments: { start: number; end: number }[] = []
   let delimiter = indexOfLineStart(body, marker, 0)
   while (delimiter >= 0) {
     if (body.startsWith("--", delimiter + marker.length)) break
     const contentStart = afterLine(body, delimiter)
     const next = indexOfLineStart(body, marker, contentStart)
     const end = next < 0 ? body.length : dropTrailingBreak(body, next)
-    segments.push(body.slice(contentStart, end))
+    segments.push({ start: contentStart, end })
     delimiter = next
   }
   return segments

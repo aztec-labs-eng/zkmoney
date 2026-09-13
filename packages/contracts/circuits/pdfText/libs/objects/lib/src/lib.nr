@@ -25,18 +25,24 @@
 //! framed by `stream` and `endstream` at the length its dictionary states, and an object stream's
 //! members are read through its inflated bytes.
 //!
-//! # What is not
+//! # Supported authority and remaining interpretation limits
 //!
-//! The file is not bound to the signed attachment: the root publishes `fonts_commit` and
-//! `pages_commit` and nothing about which bytes were walked, and the body tree publishes one
-//! window of the decoded attachment, not all of it. Nor does a page's content stream in the file
-//! reach `pages_commit`: the fold takes each page's final content state as a witness, which the
-//! escrow holds to the page roots. `docs/paylink/pdf-invoice-proof.md` says what closes both.
-//! An object is located by a witnessed offset checked against its `<num> <gen> obj` header, so of
-//! a number the file defines twice the prover picks; the cross-reference chain is not walked.
-//! Glyph advances are not read: every row carries `DEFAULT_ADV`, which the figure scan does not
-//! use. A composite font's `/CIDToGIDMap` and descendant are not read, since neither changes what a
-//! code draws. The README carries the bounds, the measurements and the corpus survey.
+//! The root additionally publishes the full-file sponge and byte length, which the bound body
+//! join holds to the signed attachment. Each page fold includes its authenticated compressed
+//! bytes, absolute offset, length, plaintext content state and font table. The escrow requires an
+//! inflate proof and complete page roots for every such entry in order.
+//!
+//! Object offsets come from the final classic cross-reference table, not from a free witness.
+//! The supported profile has one subsection beginning at zero, at most 256 entries, generation
+//! zero for live objects, no /Prev, /XRefStm, /Encrypt or /DecodeParms, and no PDF prefix or
+//! object-stream members. Every page has exactly one Flate stream; /Contents arrays, patterns,
+//! form XObjects, appearance streams and Type3 painting are refused. Name escapes are refused
+//! because the dictionary scanner deliberately does not interpret them.
+//!
+//! This proves text evidence, not rendered pixels: images are not OCRed, glyph outlines and
+//! visual occlusion are not interpreted. Glyph advances remain DEFAULT_ADV. document.nr is the
+//! historical monolithic reference, not an admitted settlement circuit, and retains its older
+//! unbound object-location/page-fold interface.
 
 pub mod blocks;
 pub mod bytes;
@@ -53,5 +59,6 @@ pub mod source;
 pub mod steps;
 pub mod table;
 pub mod tokens;
+pub mod xref;
 
 mod tests;

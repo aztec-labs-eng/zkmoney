@@ -1,6 +1,31 @@
 mod document;
 mod fixture;
 mod fold;
+mod xref;
+
+#[test(should_fail_with = "tokens do not tile the bytes")]
+fn escaped_security_relevant_dictionary_names_are_refused() {
+    let w: [u8; 64] = window("<</Encr#79pt 2 0 R/Root 1 0 R>>");
+    let _ = scan::<64, 16>(w, F_TOP, K_OTHER, true);
+}
+
+#[test(should_fail_with = "dictionary is not what was stated")]
+fn nonzero_reference_generations_are_refused() {
+    let w: [u8; 64] = window("<</Contents 2 1 R>>");
+    let _ = scan::<64, 16>(w, F_TOP, K_OTHER, true);
+}
+
+#[test(should_fail_with = "dictionary is not what was stated")]
+fn reference_arrays_cannot_drop_an_unfinished_reference() {
+    let w: [u8; 64] = window("<</Kids [2 0 R 3 0]>>");
+    let _ = scan::<64, 16>(w, F_TOP, K_KIDS, true);
+}
+
+#[test(should_fail_with = "dictionary is not what was stated")]
+fn references_cannot_reinterpret_three_numbers() {
+    let w: [u8; 64] = window("<</Contents 9 2 0 R>>");
+    let _ = scan::<64, 16>(w, F_TOP, K_OTHER, true);
+}
 
 use crate::dict::{
     Dict, F_FONTMAP, F_TOP, K_ANNOTS, K_CONTENTS, K_DESCENDANT_FONTS, K_DIFFERENCES, K_ENCODING,

@@ -1,24 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { browserInvoiceWitness } from "./invoiceWitness"
-import { fromPublicInputs } from "../prove/tree/claim"
-import { CLAIM_FIELDS, LEAF_PROOF_SIZE, VKEY_SIZE } from "../prove/tree/constants"
-import { BOUND_OBJECTS_CLAIM_FIELDS, PAGE_LEAF_FIELDS, ATTACHMENT_CAPSULE_BASE } from "../prove/tree/witness"
+import { pdfProofOpen } from "./pdfProof"
+import { boundFixture, keyFixture, proofFields } from "../../test/tree/boundFixtures"
+import { fileFlush } from "../prove/objects/state"
+import { toField } from "../prove/tree/field"
+import { PAGE_LEAF_FIELDS } from "../prove/tree/witness"
+import {
+  PDF_V2_KEYS_SLOT,
+  PDF_V2_BODY_SLOT,
+  PDF_V2_STREAM_BASE,
+  PDF_V2_PAGE_BASE,
+  PDF_V2_OBJECTS_SLOT,
+} from "../prove/tree/pdfCapsules"
 import type { StoredProof } from "../prove/queue/store"
-
-const seams = vi.hoisted(() => ({ whole: {} as unknown, pdf: null as unknown }))
+const seams = vi.hoisted(() => ({ pdf: null as any, signedBody: "" }))
 vi.mock("@obsidion/mail-core", async (original) => ({
   ...(await original<typeof import("@obsidion/mail-core")>()),
   verifyMessage: async () => ({
     outcome: "verified-and-aligned",
     fromDomain: "supplier.example",
-    signedBody: "body\r\n",
+    signedBody: seams.signedBody,
     preimage: { publicKey: "key" },
     signatures: [{ outcome: "verified-and-aligned", signingDomain: "supplier.example" }],
   }),
-}))
-vi.mock("../prove/tree/claim", async (original) => ({
-  ...(await original<typeof import("../prove/tree/claim")>()),
-  foldClaims: () => seams.whole,
 }))
 vi.mock("../prove/tree/dkim", () => ({ dkimKeyHashOf: () => 42n, modulusOf: async () => 1n }))
 vi.mock("../prove/tree/sender", async (original) => ({
@@ -31,77 +35,115 @@ vi.mock("../prove/tree/witness", async (original) => ({
 }))
 vi.mock("../prove/attachment", () => ({
   attachmentProofs: () => seams.pdf,
-  attachmentOpen: () => ["PDF objects: the document uses an unsupported object"],
+  attachmentOpen: () => (seams.pdf ? [] : ["PDF objects: unsupported object"]),
 }))
-
-const key = { fields: Array(VKEY_SIZE).fill("0x1"), hash: "1" }
+let proof: StoredProof, raw: string
+const key = keyFixture(5)
 const keys = { inflate: key, page: key, objects: key, node: key }
-let proof: StoredProof
-beforeEach(async () => {
-  const digest = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("body\r\n"))).toString(
-    "hex",
-  )
-  const claim = fromPublicInputs(Array(CLAIM_FIELDS).fill("0x0"))
-  claim.bodyDigest = [`0x${digest.slice(0, 32)}`, `0x${digest.slice(32)}`]
-  claim.senderCommit = "0"
-  seams.whole = claim
+beforeEach(() => {
+  const fixture = boundFixture()
+  seams.signedBody = fixture.bodyText
+  raw = btoa(`${fixture.headers}\r\n\r\n${fixture.bodyText}`)
+  const lane = { publicInputs: Array(5).fill("1"), proofFields: proofFields() }
   seams.pdf = {
-    inflate: { publicInputs: Array(5).fill("1"), proofFields: Array(LEAF_PROOF_SIZE).fill("2") },
+    inflate: lane,
+    streams: [lane],
     roots: [
-      { isNode: true, publicInputs: Array(PAGE_LEAF_FIELDS).fill("3"), proofFields: Array(LEAF_PROOF_SIZE).fill("4") },
+      { isNode: true, publicInputs: Array(PAGE_LEAF_FIELDS).fill("3"), proofFields: proofFields() },
     ],
     objects: {
-      publicInputs: Array(BOUND_OBJECTS_CLAIM_FIELDS).fill("5"),
-      proofFields: Array(LEAF_PROOF_SIZE).fill("6"),
+      publicInputs: [
+        "5",
+        "6",
+        toField(
+          fileFlush(BigInt(fixture.claim.stateOut), {
+            value: BigInt(fixture.claim.carryOut.value),
+            len: fixture.claim.carryOut.len,
+          }),
+        ),
+        toField(fixture.claim.countOut),
+      ],
+      proofFields: proofFields(),
     },
   }
   proof = {
-    bodyDigest: digest,
-    leaves: [{ claim, proofFields: Array(LEAF_PROOF_SIZE).fill("7") }],
-    keys: { leaf: key, leafFinal: key, leafB64: key },
+    bodyDigest: fixture.claim.range.bodyDigest
+      .map((field) => BigInt(field).toString(16).padStart(32, "0"))
+      .join(""),
+    leaves: [{ claim: fixture.claim.range, proofFields: proofFields() }],
+    keys: {
+      leaf: fixture.proof.keys[0]!,
+      leafFinal: fixture.proof.keys[1]!,
+      leafB64: fixture.proof.keys[2]!,
+    },
     attachment: { pages: { proved: true, proof: { senderCommit: "7" } } },
     attachmentKeys: keys,
     attachmentCandidates: ["0x123"],
+    format: "pdf-bound-v2",
+    boundBody: fixture.proof,
   } as StoredProof
 })
-
-describe("the client PDF witness", () => {
+describe("complete client PDF witness", () => {
   const input = () => ({
-    raw: btoa("signed message"),
+    raw,
     proof,
     payeeDomain: "supplier.example",
     readAttachmentKeys: vi.fn(async () => keys),
   })
-  it("includes all attachment capsules when only the PDF names the supplier", async () => {
-    const args = input()
-    const result = await browserInvoiceWitness(args)
+  it("hands off one authenticated body and every page/stream through the v2 capsule ABI", async () => {
+    const args = input(),
+      result = await browserInvoiceWitness(args)
     expect(result.pageRootCount).toBe(1)
-    expect(result.format).toBe("pdf-bound-v1")
+    expect(result.format).toBe("pdf-bound-v2")
     expect(result.candidates).toEqual(["0x123"])
     expect(result.capsules.map((c) => c.slot)).toEqual([
-      1,
-      2,
-      ATTACHMENT_CAPSULE_BASE,
-      ATTACHMENT_CAPSULE_BASE + 1,
-      ATTACHMENT_CAPSULE_BASE + 5,
+      PDF_V2_KEYS_SLOT,
+      PDF_V2_BODY_SLOT,
+      PDF_V2_STREAM_BASE,
+      PDF_V2_PAGE_BASE,
+      PDF_V2_OBJECTS_SLOT,
     ])
     expect(result.dkimKeyHash).toBe("42")
     expect(args.readAttachmentKeys).not.toHaveBeenCalled()
   })
-  it("recovers verification keys for an older cached proof without re-proving it", async () => {
+  it("recovers keys for a v2 proof with uncached attachment keys", async () => {
     delete proof.attachmentKeys
     const args = input()
     await browserInvoiceWitness(args)
     expect(args.readAttachmentKeys).toHaveBeenCalledTimes(1)
   })
+  it("keeps the displayed PDF proof incomplete until the full body and file binding agree", () => {
+    expect(pdfProofOpen(proof)).toEqual([])
+    seams.pdf.objects.publicInputs[2] = "1"
+    expect(pdfProofOpen(proof).join("; ")).toContain("objects proof does not bind")
+    delete proof.boundBody
+    expect(pdfProofOpen(proof).join("; ")).toContain("complete signed-body file binding")
+  })
+  it("refuses an older PDF proof without complete bound body data", async () => {
+    delete proof.boundBody
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(
+      /regenerated with complete file binding/,
+    )
+  })
   it("refuses a PDF with an open proof seam", async () => {
     seams.pdf = null
     await expect(browserInvoiceWitness(input())).rejects.toThrow(
-      "The PDF proof is incomplete. PDF objects: the document uses an unsupported object",
+      "The PDF proof is incomplete. PDF objects: unsupported object",
     )
   })
   it("refuses a cached proof for another signed body", async () => {
     proof.bodyDigest = "wrong"
     await expect(browserInvoiceWitness(input())).rejects.toThrow("another email body")
+  })
+  it("refuses another objects file even if its other attachment proofs are present", async () => {
+    seams.pdf.objects.publicInputs[2] = "1"
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(/objects proof does not bind/)
+  })
+  it("refuses omitted later streams and swapped key arrays", async () => {
+    seams.pdf.streams = []
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(/one authenticated stream/)
+    seams.pdf.streams = [seams.pdf.inflate]
+    proof.boundBody!.keys[0]!.fields[0] = "0"
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(/hash does not bind/)
   })
 })

@@ -23,6 +23,7 @@ import { batchCount, planLeaves, proofCount } from "../../src/prove/tree/plan"
 import {
   ATTACHMENT_CAPSULE_BASE,
   attachmentCapsules,
+  BOUND_OBJECTS_CLAIM_FIELDS,
   INFLATE_CLAIM_FIELDS,
   invoiceCapsules,
   KEYS_CAPSULE_SLOT,
@@ -208,6 +209,19 @@ describe("attachment capsules", () => {
     expect(BigInt(capsules[2].fields[0])).toBe(0n)
     expect(capsules[2].fields[1]).toBe(proof(PAGE_LEAF_FIELDS, 300).publicInputs[0])
     expect(capsules[3].fields.slice(0, 2)).toEqual(["0x190", "0x191"])
+  })
+
+  it("refuses the four-field objects claim while the escrow still uses the unbound path", () => {
+    // circuitArchive.test.ts ties BOUND_OBJECTS_CLAIM_FIELDS to the archived objects ABI.
+    // This is a temporary fail-closed boundary: replace this refusal with bound-path coverage
+    // when the body fold, capsule reader and finalizer migrate together.
+    expect(() =>
+      attachmentCapsules({
+        inflate: proof(INFLATE_CLAIM_FIELDS, 1),
+        roots: [{ ...proof(PAGE_LEAF_FIELDS, 2), isNode: false }],
+        objects: proof(BOUND_OBJECTS_CLAIM_FIELDS, 3),
+      }),
+    ).toThrow(`objects publishes ${BOUND_OBJECTS_CLAIM_FIELDS} fields, not ${OBJECTS_CLAIM_FIELDS}`)
   })
 
   it("refuses a lane whose claim is the wrong width, and more roots than the escrow verifies", () => {

@@ -1,11 +1,8 @@
 //! Where an object's bytes are: `<num> <gen> obj` at a witnessed offset, and a stream's data.
 //!
-//! The offset is a hint. What pins it is the header: a read at an offset holding some other
-//! object's header names the wrong number and has no proof, and the byte before the header has to
-//! be white space so `12 0 obj` cannot be read from its second digit as object 2. What the header
-//! does not pin is WHICH definition of a number this is when the file holds several: an
-//! incremental update or an embedded PDF's decoy. Walking the cross-reference chain would, and
-//! the lane's README says what that costs.
+//! The offset is a hint checked both here against its generation-zero header and, in the admitted
+//! objects steps, against the active offset map authenticated from the final classic xref table.
+//! Checking only the header would admit an old definition or a decoy embedded in another object.
 
 use crate::bytes::{digits, SPACE};
 use crate::source::Source;
@@ -24,8 +21,9 @@ pub fn object_at<let N: u32>(src: Source<N>, at: u32, num: u32, live: bool) -> u
     assert(!live | ((n == num) & (n_len > 0)), "object header names another object");
     let sep = w[n_len];
     assert(!live | SPACE[sep as u32], "object header number is not followed by white space");
-    let (_, g_len) = digits::<HEADER_WINDOW + 1, GEN_DIGITS_MAX>(w, n_len + 1, live);
+    let (generation, g_len) = digits::<HEADER_WINDOW + 1, GEN_DIGITS_MAX>(w, n_len + 1, live);
     assert(!live | (g_len > 0), "object header has no generation");
+    assert(!live | (generation == 0), "object header has nonzero generation");
     let k = n_len + 1 + g_len;
     let keyword = (w[k] == 32) & (w[k + 1] == 111) & (w[k + 2] == 98) & (w[k + 3] == 106);
     assert(!live | keyword, "object header does not say obj");

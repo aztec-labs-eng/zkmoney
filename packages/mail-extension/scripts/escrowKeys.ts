@@ -3,9 +3,10 @@
  *
  *     pnpm escrow:keys
  *
- * `PaylinkEmail` holds the commitment of every key the invoice path verifies as a constant, so a
- * circuit repacked without rerunning this leaves the escrow refusing every proof of it.
- * `test/escrowKeys.test.ts` fails when the archives and the generated file disagree.
+ * `PaylinkInvoice` holds the admitted verification-key commitments as constants. A bytecode
+ * change can change a key; a metadata-only repack changes the archive digest without changing
+ * that key. `test/escrowKeys.test.ts` detects either stale binding. Admitting a key does not wire
+ * its public inputs into a caller: the bound PDF fold and entry point remain separate work.
  */
 
 import { createHash } from "node:crypto"
@@ -33,12 +34,15 @@ export const ESCROW_LANES: readonly { constant: string; circuit: Circuit | null 
   { constant: "INFLATE_VKEY_HASH", circuit: "inflate" },
   { constant: "PAGE_VKEY_HASH", circuit: "pageFigures" },
   { constant: "PAGE_NODE_VKEY_HASH", circuit: "pageNode" },
-  // The attachment lanes the objects branch adds: a base64 leaf that chains every decoded byte,
-  // and the objects root that publishes the same commitment. Null until each circuit exists, which
-  // is what makes a PDF claim refuse rather than verify against a key nobody committed to.
-  { constant: "LEAF_B64_BOUND_VKEY_HASH", circuit: null },
-  { constant: "OBJECTS_VKEY_HASH", circuit: null },
+  // The bound base64 leaf chains decoded bytes; the objects root publishes the file commitment
+  // and length. These pins admit those circuits, but do not complete the bound PDF caller.
+  { constant: "LEAF_B64_BOUND_VKEY_HASH", circuit: "leafB64Bound" },
+  { constant: "OBJECTS_VKEY_HASH", circuit: "objects" },
   { constant: "PAYOUT_VKEY_HASH", circuit: "payout" },
+  { constant: "PDF_LEAF_VKEY_HASH", circuit: "leafBound" },
+  { constant: "PDF_FINAL_VKEY_HASH", circuit: "leafFinalBound" },
+  { constant: "PDF_BASE64_VKEY_HASH", circuit: "leafB64BoundV2" },
+  { constant: "PDF_BODY_NODE_VKEY_HASH", circuit: "bodyNode" },
 ]
 
 export interface LaneKey {
@@ -53,7 +57,9 @@ const archivePath = (circuit: Circuit) =>
   `${CIRCUITS_ROOT}${CIRCUITS[circuit].dir}/${CIRCUITS[circuit].archived}`
 
 export const archiveDigest = (circuit: Circuit): string =>
-  createHash("sha256").update(readFileSync(archivePath(circuit))).digest("hex")
+  createHash("sha256")
+    .update(readFileSync(archivePath(circuit)))
+    .digest("hex")
 
 /** Every lane's commitment, off the archive rather than a local compile. */
 export async function deriveLaneKeys(threads = 16): Promise<LaneKey[]> {
@@ -65,9 +71,13 @@ export async function deriveLaneKeys(threads = 16): Promise<LaneKey[]> {
         out.push({ ...lane, archive: null, commitment: "0" })
         continue
       }
-      const artifact = JSON.parse(gunzipSync(readFileSync(archivePath(lane.circuit))).toString("utf8"))
+      const artifact = JSON.parse(
+        gunzipSync(readFileSync(archivePath(lane.circuit))).toString("utf8"),
+      )
       const backend = new UltraHonkBackend(artifact.bytecode, api)
-      const fields = deflattenFields(await backend.getVerificationKey({ verifierTarget: LEAF_TARGET }))
+      const fields = deflattenFields(
+        await backend.getVerificationKey({ verifierTarget: LEAF_TARGET }),
+      )
       if (fields.length !== VKEY_SIZE) {
         throw new Error(`${lane.circuit} vk is ${fields.length} fields, expected ${VKEY_SIZE}`)
       }
@@ -93,7 +103,9 @@ export function renderLaneKeys(keys: readonly LaneKey[]): string {
     if (key.circuit && key.archive) {
       lines.push(`/// ${key.circuit}, archive sha256 ${key.archive}`)
     } else {
-      lines.push("/// No circuit is built for this lane, so no key commits to it and the lane is refused.")
+      lines.push(
+        "/// No circuit is built for this lane, so no key commits to it and the lane is refused.",
+      )
     }
     lines.push(`pub global ${key.constant}: Field = ${key.commitment};`, "")
   }

@@ -23,6 +23,7 @@ import {
   FILE_SEED,
   FONTMAP_MAX,
   XOBJMAP_MAX,
+  XREF_MAX,
   CMAP_TOKENS,
   DEPTH,
   FILE_MAX,
@@ -47,6 +48,8 @@ import {
   stateCommit,
 } from "../../src/prove/objects/state"
 import { OBJECTS_CLAIM_FIELDS } from "../../src/prove/tree/witness"
+import { decodedCommit } from "../../src/prove/inflate/claim"
+import { classicPdf, contentStream, TWO_PAGE_BODIES } from "./fixtures"
 
 const CIRCUITS = fileURLToPath(new URL("../../../contracts/circuits/", import.meta.url))
 const source = (path: string) => readFileSync(`${CIRCUITS}${path}`, "utf8")
@@ -63,11 +66,15 @@ const hex = (v: bigint) => `0x${v.toString(16)}`
 describe("the objects mirrors", () => {
   it("hash a block, root a file and commit a state as the circuits do", () => {
     const ramp = new Uint8Array(BLOCK).map((_, i) => i % 251)
-    expect(hex(blockHash(ramp, 0))).toBe("0x2bf60c8262a0a9d397ed1cc9481bffe23296d1b98ab2239c00e8a32e5185d6fd")
+    expect(hex(blockHash(ramp, 0))).toBe(
+      "0x2bf60c8262a0a9d397ed1cc9481bffe23296d1b98ab2239c00e8a32e5185d6fd",
+    )
     expect(hex(new BlockTree(new Uint8Array([97, 98, 99])).root)).toBe(
       "0x1339824d0a3a9539157d3fd4ecf9ffae03e224e255b5e0fbc2d640c321948857",
     )
-    expect(hex(stateCommit(emptyState()))).toBe("0xd46d7f91211de432c88ecbe343c6154871f4d852bbe4e098c4b60bda2fc60e5")
+    expect(hex(stateCommit(emptyState()))).toBe(
+      "0x1c839729881c37043ed2e481968704c7f087335df3f0d06d700a60d1b6e5f6a",
+    )
     const s = emptyState()
     s.fileRoot = 5n
     s.fileLen = 3
@@ -76,11 +83,29 @@ describe("the objects mirrors", () => {
       { num: 9, res: true },
     ]
     s.fonts = [{ name: 70n, num: 4 }]
-    expect(hex(stateCommit(s))).toBe("0x13f77cbd13a7acbf77dea97275389a97bd23e4b74f7e02e28f13e0464e7a941a")
-    expect(hex(fileSponge(new Uint8Array([97, 98, 99]), FILE_SEED))).toBe("0x26f7cf0fc48eb26b7dad7fb07ff387e44969bb9f940b04ecd1cb9d0f2c063fb9")
-    expect(hex(pushDraw(0n, 9, DRAW_ANNOT))).toBe("0xcb9a9a241dc426f9862e96a827bc4dbf694d23e4b628801b66c25a7b257ae21")
-    expect(hex(foldPage(PAGES_TAG, 1n, 2n))).toBe("0x1165b2deadbbec44aa503d6e1b6eadcdeff1f3d2e7530fe8bba4e8121fe9ef4e")
-    expect(pagesFold([1n], [2n])).toBe(foldPage(PAGES_TAG, 1n, 2n))
+    expect(hex(stateCommit(s))).toBe(
+      "0x27eca4752a729eade2592e718a01cc89f25bdc9f5576ae119fe15dc8a79bb14b",
+    )
+    expect(hex(fileSponge(new Uint8Array([97, 98, 99]), FILE_SEED))).toBe(
+      "0x26f7cf0fc48eb26b7dad7fb07ff387e44969bb9f940b04ecd1cb9d0f2c063fb9",
+    )
+    expect(hex(pushDraw(0n, 9, DRAW_ANNOT))).toBe(
+      "0xcb9a9a241dc426f9862e96a827bc4dbf694d23e4b628801b66c25a7b257ae21",
+    )
+    expect(
+      hex(
+        foldPage(PAGES_TAG, 1n, 2n, {
+          compressedCommit: 3n,
+          compressedOffset: 4,
+          compressedLen: 5,
+        }),
+      ),
+    ).toBe("0x24f959963cda6f2afd69800ea60fb378732fa21ec396451a89d6669dd8ede91e")
+    expect(
+      pagesFold([1n], [2n], [{ compressedCommit: 3n, compressedOffset: 4, compressedLen: 5 }]),
+    ).toBe(
+      foldPage(PAGES_TAG, 1n, 2n, { compressedCommit: 3n, compressedOffset: 4, compressedLen: 5 }),
+    )
   })
 
   it("hand out regions whose paths climb to the root", () => {
@@ -92,7 +117,10 @@ describe("the objects mirrors", () => {
       let cur = blockHash(new Uint8Array(row), 0)
       region.paths[j]!.forEach((field, d) => {
         const sibling = BigInt(field)
-        cur = ((region.first + j) >> d) & 1 ? poseidon2Hash([sibling, cur]) : poseidon2Hash([cur, sibling])
+        cur =
+          ((region.first + j) >> d) & 1
+            ? poseidon2Hash([sibling, cur])
+            : poseidon2Hash([cur, sibling])
       })
       expect(cur).toBe(tree.root)
     })
@@ -114,6 +142,7 @@ describe("the objects mirrors", () => {
     expect(Number(global(steps, "CMAP_TOKENS"))).toBe(CMAP_TOKENS)
     expect(Number(global(fold, "PENDING_MAX"))).toBe(PENDING_MAX)
     expect(Number(global(fold, "PENDING_RESOURCE"))).toBe(PENDING_RESOURCE)
+    expect(Number(global(source(`${LIB}xref.nr`), "XREF_MAX"))).toBe(XREF_MAX)
     const dict = source(`${LIB}dict.nr`)
     expect(Number(global(dict, "ARR_MAX"))).toBe(ARR_MAX)
     expect(Number(global(dict, "FONTMAP_MAX"))).toBe(FONTMAP_MAX)
@@ -128,7 +157,9 @@ describe("the objects mirrors", () => {
       blocks: Number(global(steps, `${prefix}_B`)),
     })
     expect({ ...bounds("STM"), codeLengthTokens: STM_BOUNDS.codeLengthTokens }).toEqual(STM_BOUNDS)
-    expect({ ...bounds("CMAP"), codeLengthTokens: CMAP_BOUNDS.codeLengthTokens }).toEqual(CMAP_BOUNDS)
+    expect({ ...bounds("CMAP"), codeLengthTokens: CMAP_BOUNDS.codeLengthTokens }).toEqual(
+      CMAP_BOUNDS,
+    )
     const windows: [keyof typeof WINDOW, string][] = [
       ["trailer", "TRAILER_W"],
       ["catalog", "CATALOG_W"],
@@ -161,6 +192,7 @@ describe("the objects mirrors", () => {
     const visit = steps.slice(steps.indexOf("pub struct VisitRegions"))
     expect(Number(visit.match(/pub head: Region<(\d+)>/)?.[1])).toBe(REGION_BLOCKS.streamHead)
     expect(Number(visit.match(/pub tail: Region<(\d+)>/)?.[1])).toBe(REGION_BLOCKS.streamTail)
+    expect(Number(visit.match(/pub content: Region<(\d+)>/)?.[1])).toBe(REGION_BLOCKS.streamContent)
     expect(BigInt(global(fold, "PAGES_TAG"))).toBe(PAGES_TAG)
     expect(BigInt(global(escrow, "PAGES_TAG"))).toBe(PAGES_TAG)
     expect(Number(global(escrow, "OBJECTS_CLAIM_FIELDS"))).toBe(OBJECTS_CLAIM_FIELDS)
@@ -172,24 +204,77 @@ describe("the objects mirrors", () => {
 })
 
 describe("planObjects", () => {
-  it.each([false, true])("walks referenced resources, inherited=%s, as another authenticated visit", async (inheritResources) => {
-    const inline = await planObjects(pdfInvoice(INVOICE_LINES))
-    const plan = await planObjects(pdfInvoice(INVOICE_LINES, 0, {
-      resourceValue: "6 0 R",
-      inheritResources,
-      objects: ["<</Font<</F1 4 0 R>>>>"],
-    }))
-    expect(plan.nodes).toBe(3)
-    expect(plan.fontsCommit).toBe(inline.fontsCommit)
-    expect(plan.pagesCommit).toBe(inline.pagesCommit)
-    expect(plan.last.pending).toEqual([])
-    expect(plan.last.fonts).toEqual(inline.last.fonts)
-    for (let i = 1; i < plan.leaves.length; i++) expect(plan.leaves[i]!.stateIn).toBe(plan.leaves[i - 1]!.stateOut)
+  it("authenticates every page's compressed bytes and absolute offset in tree order", async () => {
+    const pdf = classicPdf(TWO_PAGE_BODIES)
+    const plan = await planObjects(pdf)
+    expect(plan.contents).toHaveLength(2)
+    expect(plan.streams).toHaveLength(2)
+    for (const stream of plan.streams) {
+      const bytes = pdf.subarray(
+        stream.compressedOffset,
+        stream.compressedOffset + stream.compressedLen,
+      )
+      expect(decodedCommit(bytes, bytes.length)).toBe(stream.compressedCommit)
+    }
+    const fonts = plan.contents.map(() => plan.fontsCommit)
+    expect(plan.pagesCommit).toBe(pagesFold(plan.contents, fonts, plan.streams))
+    expect(plan.pagesCommit).not.toBe(pagesFold(plan.contents, fonts, [...plan.streams].reverse()))
+    expect(() => pagesFold(plan.contents, fonts, plan.streams.slice(0, 1))).toThrow(
+      "every page requires",
+    )
   })
+
+  it("ignores a later decoy object whose offset is absent from the active xref table", async () => {
+    const plain = await planObjects(classicPdf(TWO_PAGE_BODIES))
+    const decoy = await planObjects(
+      classicPdf(TWO_PAGE_BODIES, "4 0 obj\n<</Type/Font/Subtype/Type3>>\nendobj\n"),
+    )
+    expect(decoy.fontsCommit).toBe(plain.fontsCommit)
+    expect(decoy.pagesCommit).toBe(plain.pagesCommit)
+    expect(decoy.fileCommit).not.toBe(plain.fileCommit)
+  })
+
+  it.each(["Prev", "Encrypt", "XRefStm"])("refuses unsupported trailer /%s", async (key) => {
+    await expect(planObjects(classicPdf(TWO_PAGE_BODIES, "", `/${key} 1`))).rejects.toThrow(
+      `unsupported /${key}`,
+    )
+  })
+
+  it("refuses content arrays and DecodeParms rather than omit a stream or reinterpret its bytes", async () => {
+    const array: (string | Uint8Array)[] = [...TWO_PAGE_BODIES]
+    array[2] = "<</Type/Page/Parent 2 0 R/Contents[5 0 R 7 0 R]>>"
+    await expect(planObjects(classicPdf(array))).rejects.toThrow("is not a reference")
+    const predictor: (string | Uint8Array)[] = [...TWO_PAGE_BODIES]
+    predictor[4] = contentStream("BT /F1 12 Tf (Total 1) Tj ET", "/DecodeParms<</Predictor 1>>")
+    await expect(planObjects(classicPdf(predictor))).rejects.toThrow("unsupported /DecodeParms")
+  })
+
+  it.each([false, true])(
+    "walks referenced resources, inherited=%s, as another authenticated visit",
+    async (inheritResources) => {
+      const inline = await planObjects(pdfInvoice(INVOICE_LINES))
+      const plan = await planObjects(
+        pdfInvoice(INVOICE_LINES, 0, {
+          resourceValue: "6 0 R",
+          inheritResources,
+          objects: ["<</Font<</F1 4 0 R>>>>"],
+        }),
+      )
+      expect(plan.nodes).toBe(3)
+      expect(plan.fontsCommit).toBe(inline.fontsCommit)
+      expect(plan.contents).toEqual(inline.contents)
+      expect(plan.pagesCommit).not.toBe(inline.pagesCommit)
+      expect(plan.last.pending).toEqual([])
+      expect(plan.last.fonts).toEqual(inline.last.fonts)
+      for (let i = 1; i < plan.leaves.length; i++)
+        expect(plan.leaves[i]!.stateIn).toBe(plan.leaves[i - 1]!.stateOut)
+    },
+  )
 
   it("retains pattern and drawn-object checks inside a referenced resource dictionary", async () => {
     const patterned = pdfInvoice(INVOICE_LINES, 0, {
-      resourceValue: "6 0 R", objects: ["<</Font<</F1 4 0 R>>/Pattern<</P0 7 0 R>>>>"],
+      resourceValue: "6 0 R",
+      objects: ["<</Font<</F1 4 0 R>>/Pattern<</P0 7 0 R>>>>"],
     })
     await expect(planObjects(patterned)).rejects.toThrow(/name a \/Pattern/)
     const drawn = pdfInvoice(INVOICE_LINES, 0, {
@@ -205,17 +290,20 @@ describe("planObjects", () => {
   })
 
   it("refuses a resource reference whose target is missing or not a dictionary", async () => {
-    await expect(planObjects(pdfInvoice(INVOICE_LINES, 0, { resourceValue: "999 0 R" })))
-      .rejects.toThrow(/resources object 999.*not in the file/)
-    await expect(planObjects(pdfInvoice(INVOICE_LINES, 0, { resourceValue: "6 0 R", objects: ["[4 0 R]"] })))
-      .rejects.toThrow("resources object 6 is not a dictionary")
+    await expect(
+      planObjects(pdfInvoice(INVOICE_LINES, 0, { resourceValue: "999 0 R" })),
+    ).rejects.toThrow(/resources object 999.*not in the file/)
+    await expect(
+      planObjects(pdfInvoice(INVOICE_LINES, 0, { resourceValue: "6 0 R", objects: ["[4 0 R]"] })),
+    ).rejects.toThrow("resources object 6 is not a dictionary")
   })
 
-  it("walks the demo PDF as one open, one visit and one font leaf, each starting where the last left off", async () => {
+  it("walks the demo PDF with one visit per node, each step starting where the last left off", async () => {
     const plan = await planObjects(pdfInvoice(INVOICE_LINES, 3600))
     expect(plan.leaves.map((l) => l.circuit)).toEqual([
       "objectsFile",
       "objectsOpen",
+      "objectsVisit",
       "objectsVisit",
       "objectsFont",
     ])
@@ -226,7 +314,7 @@ describe("planObjects", () => {
       expect(plan.leaves[i]!.stateIn).toBe(plan.leaves[i - 1]!.stateOut)
     }
     expect(plan.leaves[plan.leaves.length - 1]!.stateOut).toBe(stateCommit(plan.last))
-    expect(plan.pagesCommit).toBe(pagesFold(plan.contents, [plan.fontsCommit]))
+    expect(plan.pagesCommit).toBe(pagesFold(plan.contents, [plan.fontsCommit], plan.streams))
   })
 
   it("refuses a pattern outright and reads what else a page draws through", async () => {
@@ -251,6 +339,8 @@ describe("planObjects", () => {
   })
 
   it("refuses a file with no PDF in it", async () => {
-    await expect(planObjects(new TextEncoder().encode("not a document"))).rejects.toBeInstanceOf(ObjectsRefused)
+    await expect(planObjects(new TextEncoder().encode("not a document"))).rejects.toBeInstanceOf(
+      ObjectsRefused,
+    )
   })
 })

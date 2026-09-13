@@ -13,11 +13,18 @@ import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
 
-import { CIRCUITS, type Circuit, TREE_CIRCUITS, type TreeCircuit } from "../circuitSource"
+import {
+  CIRCUITS,
+  type Circuit,
+  readCircuit,
+  TREE_CIRCUITS,
+  type TreeCircuit,
+} from "../circuitSource"
 import { INFLATE_CLAIM_FIELDS } from "../src/prove/inflate/claim"
 import { CIRCUIT_BOUNDS } from "../src/prove/inflate/witness"
 import { PAGE_LEAF_FIELDS } from "../src/prove/page/constants"
 import { CLAIM_FIELDS } from "../src/prove/tree/constants"
+import { BOUND_CIRCUITS, BOUND_FIELDS } from "../src/prove/tree/bound"
 import {
   CMAP_BOUNDS,
   DRAWS,
@@ -27,8 +34,10 @@ import {
   VISITS,
 } from "../src/prove/objects/constants"
 import { BOUND_OBJECTS_CLAIM_FIELDS } from "../src/prove/tree/witness"
+import { assertCircuitSourcesCurrent } from "./circuitArchiveSources"
 
 const ROOT = fileURLToPath(new URL("../../contracts/circuits/", import.meta.url))
+const REPOSITORY_ROOT = fileURLToPath(new URL("../../../", import.meta.url))
 const circuits = Object.keys(CIRCUITS) as Circuit[]
 
 /** The leaves alone. The payout circuit answers a different question and has its own shape. */
@@ -128,6 +137,26 @@ describe("the committed circuits", () => {
     }
   })
 
+  it("binds the complete PDF body through one shared recursive claim", () => {
+    for (const c of BOUND_CIRCUITS) {
+      const abi = archived(c).abi as {
+        parameters: { name: string; type: AbiType }[]
+        return_type: { abi_type: AbiType }
+      }
+      expect(flatWidth(abi.return_type.abi_type), `${c} public inputs`).toBe(BOUND_FIELDS)
+      if (c === "bodyNode") {
+        expect(abi.parameters.map((p) => p.name)).toEqual([
+          "left", "left_proof", "left_is_node", "right", "right_proof", "right_is_node", "keys",
+        ])
+        expect(flatWidth(abi.parameters[0]!.type)).toBe(BOUND_FIELDS)
+        expect(flatWidth(abi.parameters[3]!.type)).toBe(BOUND_FIELDS)
+      } else {
+        expect(abi.parameters.map((p) => p.name)).toEqual(["witness", "binding"])
+        expect(field(abi.parameters[0]!.type, "window").length, `${c} byte window`).toBe(5440)
+      }
+    }
+  })
+
   it("hold the inflate witness at the bounds this package pads to", () => {
     // The drift this closes: `P_MAX` moved to 24,576 in the bin and the mirror stayed at 16,384, so
     // every witness was padded to a shape the circuit refused.
@@ -221,13 +250,12 @@ describe("the committed circuits", () => {
     ])
   })
 
-  it("match what nargo last compiled, where a compiled copy exists", () => {
-    for (const c of circuits) {
-      const compiled = where(c, CIRCUITS[c].compiled)
-      if (!existsSync(compiled)) continue
-      const fresh = JSON.parse(readFileSync(compiled, "utf8"))
-      expect(archived(c).hash, `${c} was recompiled without being packed`).toBe(fresh.hash)
-    }
+  it.each(circuits)("%s agrees with the production artifact loader", (c) => {
+    // The loader compares bytecode, the full ABI and compiler identity when both copies exist.
+    // Artifact.hash is untrusted metadata: retaining it must not hide a different executable.
+    const loaded = readCircuit(ROOT, c)
+    expect(loaded, `${c} has no artifact`).not.toBeNull()
+    expect(loaded!.from).toBe(existsSync(where(c, CIRCUITS[c].compiled)) ? "compiled" : "archived")
   })
 
   /**
@@ -240,23 +268,7 @@ describe("the committed circuits", () => {
    * file it compiled in `file_map`, so the archive carries its own inputs and they can be held
    * against the working tree without compiling anything.
    */
-  it("were compiled from the sources now on disk", () => {
-    for (const c of circuits) {
-      const files = Object.values(
-        (archived(c).file_map ?? {}) as Record<string, { path: string; source: string }>,
-      )
-      // Paths are absolute from the machine that compiled. One compiled elsewhere resolves nothing,
-      // and a guard that silently checks nothing is the hole this closes, so it says so instead.
-      const local = files.filter((f) => f.path.includes("/circuits/") && existsSync(f.path))
-      expect(
-        local.length,
-        `${c}: no file_map path resolves here, so nothing was checked`,
-      ).toBeGreaterThan(0)
-
-      const stale = local
-        .filter((f) => readFileSync(f.path, "utf8") !== f.source)
-        .map((f) => f.path.slice(f.path.indexOf("/circuits/")))
-      expect(stale, `${c} was packed from older sources — run pnpm build:circuits`).toEqual([])
-    }
+  it.each(circuits)("%s was compiled from the sources in this checkout", (c) => {
+    assertCircuitSourcesCurrent(archived(c).file_map, REPOSITORY_ROOT)
   })
 })

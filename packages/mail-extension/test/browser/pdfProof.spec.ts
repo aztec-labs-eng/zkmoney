@@ -6,8 +6,16 @@
 import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
-import { attachedMessage } from "../e2e/message.ts"
-import { clearProvingQueue, configureProver, loadExtension, stubGmailSession } from "./harness"
+import { attachedBytesMessage } from "../e2e/message.ts"
+import { pdfInvoicePages } from "../e2e/pdf.ts"
+import { INVOICE_LINES } from "../e2e/invoice.ts"
+import {
+  clearProvingQueue,
+  configureProver,
+  loadExtension,
+  stubGmailSession,
+  MemorySampler,
+} from "./harness"
 
 const THREADS = Number(process.env.PROVE_THREADS ?? 16)
 const ID = "demo-attached"
@@ -50,8 +58,25 @@ async function settle(page: Page, selector: string, done: RegExp, timeoutMs: num
 }
 
 test("the pay page proves the PDF's amount and account", async () => {
-  const message = attachedMessage()
+  const message = attachedBytesMessage(
+    pdfInvoicePages(
+      [
+        [...INVOICE_LINES, "Queries: billing@acme.com"],
+        [
+          "Payment terms: pay the balance shown on page one",
+          "Queries: billing@acme.com",
+          ...Array.from(
+            { length: 18 },
+            () => "Please retain this invoice with your records for future correspondence.",
+          ),
+        ],
+      ],
+      3600,
+    ),
+  )
   const ext = await loadExtension()
+  const memory = new MemorySampler(process.pid)
+  memory.start()
   try {
     await stubGmailSession(ext, [{ id: ID, raw: message.raw }], RECORDS)
     await clearProvingQueue(ext)
@@ -76,8 +101,9 @@ test("the pay page proves the PDF's amount and account", async () => {
     await expect(page.locator("#step-extracted .step-line")).toHaveText("From the attached PDF")
     expect(before["Amount"]?.mark).toBe("read")
 
-    await page.locator("#pay-service").click()
     const started = Date.now()
+    // Exercise the production offscreen queue without creating a payment at a configured service.
+    await page.evaluate((id) => chrome.runtime.sendMessage({ type: "PROVE_START", id }), ID)
     await settle(page, "#prove-status", /^Invoice proved/, 30 * 60_000)
     console.log(`  proved in ${((Date.now() - started) / 1000).toFixed(1)}s`)
     // The job records, so a run that reattached or retried says so.
@@ -88,12 +114,45 @@ test("the pay page proves the PDF's amount and account", async () => {
         .map(([, job]) => job)
     })
     console.log(`  jobs: ${JSON.stringify(jobs)}`)
+    const shape = await ext.worker.evaluate(async (id) => {
+      const key = `prove.result.${id}`
+      const result = (await chrome.storage.local.get(key))[key] as
+        | {
+            format?: string
+            boundBody?: { leafCount: number; nodeCount: number }
+            attachment?: {
+              streams?: { proofs?: unknown[] }
+              pages?: { proof?: { roots?: { isNode: boolean }[] } }
+            }
+          }
+        | undefined
+      return {
+        format: result?.format,
+        bodyLeaves: result?.boundBody?.leafCount,
+        bodyNodes: result?.boundBody?.nodeCount,
+        streams: result?.attachment?.streams?.proofs?.length,
+        pages: result?.attachment?.pages?.proof?.roots?.length,
+        pageNodes: result?.attachment?.pages?.proof?.roots?.filter((root) => root.isNode).length,
+      }
+    }, ID)
+    expect(shape.format).toBe("pdf-bound-v2")
+    expect(shape.bodyLeaves).toBeGreaterThan(1)
+    expect(shape.bodyNodes).toBe((shape.bodyLeaves ?? 0) - 1)
+    expect(shape.streams).toBe(2)
+    expect(shape.pages).toBe(2)
+    expect(shape.pageNodes).toBeGreaterThan(0)
 
     const after = await marks(page)
     console.log(`  after: ${JSON.stringify(after)}`)
     expect(after["Amount"]?.mark).toBe("proved")
     expect(after["Pays to"]?.mark).toBe("proved")
   } finally {
+    memory.stop()
+    console.log(
+      `  PDF v2 memory: ${memory.peakTotalMiB.toFixed(
+        0,
+      )} MiB browser/driver total; ${memory.peakProcessMiB.toFixed(0)} MiB largest process`,
+    )
     await ext.close()
   }
 })

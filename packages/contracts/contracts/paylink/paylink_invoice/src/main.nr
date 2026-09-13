@@ -43,25 +43,25 @@ pub contract PaylinkInvoice {
     use crate::circuit_keys::{
         INFLATE_VKEY_HASH, LEAF_B64_VKEY_HASH, LEAF_FINAL_VKEY_HASH, LEAF_VKEY_HASH,
         OBJECTS_VKEY_HASH, PAGE_NODE_VKEY_HASH, PAGE_VKEY_HASH, PAYOUT_VKEY_HASH,
+        PDF_LEAF_VKEY_HASH, PDF_FINAL_VKEY_HASH, PDF_BASE64_VKEY_HASH, PDF_BODY_NODE_VKEY_HASH,
     };
     use crate::payout::{PAYOUT_FIELDS, payout_slot, read};
     use crate::settle::assert_settles;
     use crate::terms::InvoiceTerms;
     use invoice_claim::{
         CLAIM_FIELDS, deserialize,
-        recursion::{assert_attachment_admitted, commit, HONK_IDENTIFIER, LEAF_PROOF_SIZE},
+        recursion::{commit, HONK_IDENTIFIER, LEAF_PROOF_SIZE},
     };
     use invoice_escrow::{
-        attachment::{MAX_PAGE_ROOTS, verify_attachment_proofs},
         CANDIDATE_LIST_FIELDS,
         dkim_seam::DKIM_WITNESS_FIELDS,
         finalize,
-        finalize_attached,
-        hint::{attachment_keys, fold_slots, inflate_slot, objects_slot, page_root_slot},
+        finalize_pdf,
+        hint::fold_slots,
+        pdf_hint::verify_slots as verify_pdf_slots,
         InvoiceClaim,
     };
     use invoice_nullifiers::InvoiceNullifiers;
-    use invoice_page::PAGE_CLAIM_FIELDS;
     use oxide_token_contract::OxideToken;
     use paylink_note::transfer;
     use std::verify_proof_with_type;
@@ -94,65 +94,26 @@ pub contract PaylinkInvoice {
     }
 
     /// `claim`, for an invoice whose total, currency and account are drawn inside an attached PDF.
-    /// Those three are the pages' (`finalize_attached`); the email body's account is not read. A
+    /// Those three are the pages' (`finalize_pdf`); the email body's account is not read. A
     /// separate entry point rather than a flag, because both arms of an `if` are constrained.
     #[external("private")]
     fn claim_pdf(
         terms: InvoiceTerms,
         now: u64,
-        leaf_count: u32,
-        page_root_count: u32,
+        page_count: u32,
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
         payout: [Field; PAYOUT_FIELDS],
     ) {
         assert_is_initialized_private(self.context);
         self.internal._assert_terms(terms);
-        let folded = self.internal._fold_body(leaf_count);
-
-        // Safety: every hinted value is one a verification pins. The keys are held to
-        // `circuit_keys` before any proof is read against them.
-        let keys = unsafe {
-            attachment_keys(
-                self.address,
-                INFLATE_VKEY_HASH,
-                PAGE_VKEY_HASH,
-                OBJECTS_VKEY_HASH,
-                PAGE_NODE_VKEY_HASH,
-            )
-        };
-        assert_attachment_admitted(keys);
-        // Safety: each proof is verified below against a key held to `circuit_keys`; a hinted
-        // claim must be that proof's public inputs, so a wrong hint has no witness.
-        let (inflate, inflate_proof) = unsafe { inflate_slot(self.address) };
-        // Safety: as above.
-        let (objects, objects_proof) = unsafe { objects_slot(self.address) };
-        let mut roots = [[0; PAGE_CLAIM_FIELDS]; MAX_PAGE_ROOTS];
-        let mut root_proofs = [[0; LEAF_PROOF_SIZE]; MAX_PAGE_ROOTS];
-        let mut root_is_node = [false; MAX_PAGE_ROOTS];
-        for i in 0..MAX_PAGE_ROOTS {
-            if i < page_root_count {
-                // Safety: as above; the roots chain to one another and to the stream in
-                // `join_attachment`, and a kind that names the wrong key has no witness.
-                let (is_node, claim, proof) = unsafe { page_root_slot(self.address, i) };
-                roots[i] = claim;
-                root_proofs[i] = proof;
-                root_is_node[i] = is_node;
-            }
-        }
-        let attachment = verify_attachment_proofs(
-            inflate,
-            inflate_proof,
-            roots,
-            root_proofs,
-            root_is_node,
-            page_root_count,
-            objects,
-            objects_proof,
-            keys,
+        let (body, attachment) = verify_pdf_slots(
+            self.address,
+            page_count,
+            [PDF_LEAF_VKEY_HASH, PDF_FINAL_VKEY_HASH, PDF_BASE64_VKEY_HASH, PDF_BODY_NODE_VKEY_HASH],
+            [INFLATE_VKEY_HASH, PAGE_VKEY_HASH, OBJECTS_VKEY_HASH, PAGE_NODE_VKEY_HASH],
         );
-
-        let invoice = finalize_attached(deserialize(folded), dkim, candidates, now, attachment);
+        let invoice = finalize_pdf(body, dkim, candidates, now, attachment);
         self.internal._settle(terms, invoice, now, payout);
     }
 

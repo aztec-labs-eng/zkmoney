@@ -2,8 +2,9 @@
 //! inputs (`test/objects/plan.test.ts` pins the same numbers), and the chain's refusals.
 
 use crate::blocks::{block_hash, BLOCK, DEPTH, file_root, node_hash, open, Region};
-use crate::steps::sponge;
-use invoice_commit::FILE_SEED;
+use crate::steps::{compressed_at, sponge};
+use crate::source::Source;
+use invoice_commit::{decoded_commit, FILE_SEED, STREAM_WINDOW};
 use crate::fold::{close, commit, DRAW_ANNOT, empty, join, PAGES_TAG, PENDING_RESOURCE, push_draw, State, Step};
 use poseidon::poseidon2::Poseidon2;
 
@@ -68,7 +69,7 @@ fn a_file_and_a_draw_entry_hash_as_the_prover_hashes_them() {
 
 #[test]
 fn a_state_commits_as_the_prover_commits_it() {
-    assert_eq(commit(empty()), 0xd46d7f91211de432c88ecbe343c6154871f4d852bbe4e098c4b60bda2fc60e5);
+    assert_eq(commit(empty()), 0x1c839729881c37043ed2e481968704c7f087335df3f0d06d700a60d1b6e5f6a);
     let mut s = empty();
     s.file_root = 5;
     s.file_len = 3;
@@ -79,15 +80,42 @@ fn a_state_commits_as_the_prover_commits_it() {
     s.font_name[0] = 70;
     s.font_num[0] = 4;
     s.font_count = 1;
-    assert_eq(commit(s), 0x13f77cbd13a7acbf77dea97275389a97bd23e4b74f7e02e28f13e0464e7a941a);
+    assert_eq(commit(s), 0x27eca4752a729eade2592e718a01cc89f25bdc9f5576ae119fe15dc8a79bb14b);
 }
 
 #[test]
 fn a_page_folds_as_the_escrow_folds_it() {
     assert_eq(
-        Poseidon2::hash([PAGES_TAG, 1, 2], 3),
-        0x1165b2deadbbec44aa503d6e1b6eadcdeff1f3d2e7530fe8bba4e8121fe9ef4e,
+        Poseidon2::hash([PAGES_TAG, 3, 4, 5, 1, 2], 6),
+        0x24f959963cda6f2afd69800ea60fb378732fa21ec396451a89d6669dd8ede91e,
     );
+}
+
+#[test]
+fn compressed_window_uses_absolute_offsets_and_seals_the_pdf_tail() {
+    let src = Source::new([90, 97, 98, 99, 89, 88], 6);
+    let mut sealed: [u8; STREAM_WINDOW] = [0; STREAM_WINDOW];
+    sealed[0] = 97;
+    sealed[1] = 98;
+    sealed[2] = 99;
+    assert_eq(compressed_at(src, 1024, 1025, 3, true), decoded_commit(sealed, 3));
+    assert(compressed_at(src, 1024, 1026, 3, true) != decoded_commit(sealed, 3));
+    assert(compressed_at(src, 1024, 1025, 2, true) != decoded_commit(sealed, 3));
+}
+
+#[test(should_fail_with = "content stream starts before its authenticated region")]
+fn compressed_window_rejects_chunk_relative_offsets() {
+    let _ = compressed_at(Source::new([97, 98, 99], 3), 1024, 1, 2, true);
+}
+
+#[test(should_fail_with = "content stream runs outside its authenticated region")]
+fn compressed_window_rejects_a_truncated_region() {
+    let _ = compressed_at(Source::new([97, 98, 99], 3), 1024, 1025, 3, true);
+}
+
+#[test(should_fail_with = "content stream exceeds STREAM_WINDOW")]
+fn compressed_window_rejects_an_oversized_stream() {
+    let _ = compressed_at(Source::new([97, 98, 99], 3), 0, 0, STREAM_WINDOW + 1, true);
 }
 
 #[test(should_fail_with = "objects steps do not chain")]

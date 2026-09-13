@@ -13,12 +13,14 @@ export const BLOCKS_MAX = 1 << DEPTH
 export const FILE_MAX = 163840
 
 export const PENDING_MAX = 8
+/** One complete classic xref subsection, including the free object-zero entry. */
+export const XREF_MAX = 256
 /** High bit in a pending object number: read the dictionary as `/Resources`. */
 export const PENDING_RESOURCE = 0x80000000
 /** `pdf_text::font::MAX_FONTS`. */
 export const FONTS_MAX = 24
 /** Page-tree nodes one `visit` leaf reads. */
-export const VISITS = 4
+export const VISITS = 1
 /** Objects one `draws` leaf reads. */
 export const DRAWS = 4
 export const STM_HEADER_MAX = 128
@@ -67,13 +69,14 @@ export const WINDOW = {
 export const REGION_BLOCKS = {
   head: 2,
   tail: 2,
-  xref: 3,
+  xref: 22,
   trailer: 3,
   catalog: 3,
   stm: 10,
   node: 4,
   streamHead: 2,
   streamTail: 2,
+  streamContent: 17,
   object: 3,
   font: 3,
   enc: 2,

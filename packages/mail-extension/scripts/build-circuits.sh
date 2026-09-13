@@ -6,6 +6,7 @@ set -eu
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CIRCUITS="$(cd "$HERE/../contracts/circuits" && pwd)"
+NARGO_BIN="${NARGO_BIN:-nargo}"
 
 # root:crate:compiled:archived, under $CIRCUITS. `--force`, because nargo skips a recompile whose
 # program hash is unchanged and leaves the artifact carrying the sources it was last compiled from.
@@ -13,7 +14,7 @@ pack() {
   root="${1%%:*}"; rest="${1#*:}"
   crate="${rest%%:*}"; rest="${rest#*:}"
   compiled="${rest%%:*}"; archived="${rest#*:}"
-  (cd "$CIRCUITS/$root/$crate" && nargo compile --force)
+  (cd "$CIRCUITS/$root/$crate" && "$NARGO_BIN" compile --force)
   mkdir -p "$CIRCUITS/$root/artifacts"
   gzip -9 -c "$CIRCUITS/$root/$crate/target/$compiled.json" > "$CIRCUITS/$root/artifacts/$archived.json.gz"
   echo "packed $root/artifacts/$archived.json.gz"
@@ -24,6 +25,10 @@ for entry in \
   invoiceTree:leaf_final:invoice_leaf_final:invoice_leaf_final \
   invoiceTree:leaf_b64:invoice_leaf_b64:invoice_leaf_b64 \
   invoiceTree:leaf_b64_bound:invoice_leaf_b64_bound:invoice_leaf_b64_bound \
+  invoiceTree:leaf_bound:invoice_leaf_bound:invoice_leaf_bound \
+  invoiceTree:leaf_final_bound:invoice_leaf_final_bound:invoice_leaf_final_bound \
+  invoiceTree:leaf_b64_bound_v2:invoice_leaf_b64_bound_v2:invoice_leaf_b64_bound_v2 \
+  invoiceTree:body_node:invoice_body_node:invoice_body_node \
   inflate:bin:inflate_bin:inflate \
   pdfText:page_figures:pdf_text_page_figures:page_figures \
   invoiceTree:page_node:page_node:page_node \

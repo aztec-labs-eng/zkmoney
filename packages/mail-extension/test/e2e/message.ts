@@ -119,6 +119,28 @@ function envelope(contentType: string, body: string, id: string): Message {
   }
 }
 
+/** A locally generated PDF in the canonical single-attachment proof profile. */
+export function attachedBytesMessage(pdf: Uint8Array, id = "invoice-pdf-v2"): DemoMessage {
+  const filename = "invoice.pdf"
+  const body = [
+    `--${BOUNDARY}`,
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: 7bit", "", "",
+    `--${BOUNDARY}`,
+    `Content-Type: application/pdf; name="${filename}"`,
+    "Content-Transfer-Encoding: base64",
+    `Content-Disposition: attachment; filename="${filename}"`, "",
+    base64Lines(pdf), `--${BOUNDARY}--`, "",
+  ].join("\r\n")
+  return {
+    name: "supplied",
+    shape: "synthetic PDF with complete attachment binding",
+    raw: signed(envelope(`multipart/mixed; boundary="${BOUNDARY}"`, body, id)),
+    lookupKey: staticLookup(keys().records),
+    pdf,
+  }
+}
+
 /**
  * The target shape. `pad` widens the PDF so the signed body spans more than one chunk, because a
  * tree that never folds does not demonstrate the thing the tree is for.

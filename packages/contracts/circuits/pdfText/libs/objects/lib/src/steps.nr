@@ -15,7 +15,8 @@ use crate::cmap;
 use crate::dict::{
     self, ANNOTS_MAX, Dict, F_ENC, F_RES, F_TOP, K_ANNOTS, K_AP, K_CONTENTS, K_DESCENDANT_FONTS,
     K_ENCODING, K_FILTER, K_FIRST, K_FONT, K_KIDS, K_LENGTH, K_N, K_OTHER, K_PAGES, K_PATTERN,
-    K_RESOURCES, K_ROOT, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_XOBJECT, V_ARR, V_DICT, V_NAME, V_NONE,
+    K_RESOURCES, K_ROOT, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_XOBJECT, K_DECODE_PARMS, K_ENCRYPT,
+    K_PREV, K_SIZE, K_XREF_STM, V_ARR, V_DICT, V_NAME, V_NONE,
     V_NUM, V_REF, XOBJMAP_MAX,
 };
 use crate::fold::{
@@ -24,9 +25,10 @@ use crate::fold::{
 use crate::header::{endstream_at, keyword_at, number_at, object_at, stream_data_at};
 use crate::plan::Loc;
 use crate::source::Source;
+use crate::xref::{self, XREF_MAX};
 use crate::table::{FontRows, hints, justify};
 use inflate::InflateWitness;
-use invoice_commit::{file_flush, FILE_SEED};
+use invoice_commit::{decoded_commit, file_flush, FILE_SEED, STREAM_WINDOW};
 use invoice_leaf_lib::absorb::file_absorb_aligned;
 use pdf_text::font::{assert_sorted, FontTable, MAX_FONTS, table_commit};
 use pdf_text::stream::window_commit;
@@ -68,7 +70,7 @@ pub global STM_DICT_W: u32 = 128;
 pub global STM_DICT_T: u32 = 32;
 
 /// Page-tree nodes one `visit` leaf reads.
-pub global VISITS: u32 = 4;
+pub global VISITS: u32 = 1;
 /// Objects one `draws` leaf reads: an `/XObject` entry or an annotation each.
 pub global DRAWS: u32 = 4;
 pub global DRAW_W: u32 = 256;
@@ -97,13 +99,15 @@ pub struct Stm {
     pub src: Source<STM_P>,
     pub first: u32,
     pub used: bool,
+    pub xref_offsets: [u32; XREF_MAX],
 }
 
 /// `p` held to the object stream `open` committed, or an empty source when the file has none.
 pub fn stm_of(s: State, p: [u8; STM_P]) -> Stm {
     let used = s.stm_commit != 0;
     assert(!used | (window_commit(STM_TAG, p, s.stm_len) == s.stm_commit), "object stream bytes are not the state's");
-    Stm { src: Source::new(p, if used { s.stm_len } else { 0 }), first: s.stm_first, used }
+    assert(!used, "object streams are outside the supported xref profile");
+    Stm { src: Source::new(p, if used { s.stm_len } else { 0 }), first: s.stm_first, used, xref_offsets: s.xref_offsets }
 }
 
 /// Whether `at` starts a `num offset` pair in the object stream's header: before `First`, on a
@@ -129,6 +133,8 @@ fn pair_aligned(stm: Source<STM_P>, first: u32, at: u32) -> bool {
 /// `W` bytes of object `num`'s body at `loc`: after its header in the file region (offset zero at
 /// file offset `base`), or at `First + offset` in the object stream.
 fn body_window<let N: u32, let W: u32>(file: Source<N>, base: u32, stm: Stm, loc: Loc, num: u32, live: bool) -> [u8; W] {
+    assert(!live | !loc.in_objstm, "object streams are outside the supported xref profile");
+    xref::assert_object(stm.xref_offsets, num, loc.at, live);
     let in_stm = loc.in_objstm;
     let file_live = live & !in_stm;
     assert(!file_live | (loc.at >= base), "object header is before its region");
@@ -199,6 +205,7 @@ fn stream_head<let N: u32, let W: u32, let T: u32>(src: Source<N>, base: u32, at
     let (d, end) = dict::scan::<W, T>(win, F_TOP, K_OTHER, live);
     assert(!live | (d.kind[K_LENGTH] == V_NUM), "stream length is not a direct number");
     assert(!live | ((d.kind[K_FILTER] == V_NAME) & (d.name[K_FILTER] == N_FLATE)), "stream is not FlateDecode");
+    assert(!live | (d.kind[K_DECODE_PARMS] == V_NONE), "DecodeParms are outside the supported stream profile");
     // Safety: both hints are checked byte for byte by `stream_data_at`.
     let (ws, eol) = unsafe { framing(src, body + end) };
     covers(src, body + end, 12, live);
@@ -234,6 +241,11 @@ fn inflate_at<let N: u32, let C: u32, let P: u32, let T: u32, let B: u32>(
     assert(!live | same, "inflate witness is not the stream's bytes");
     assert(!live | (w.start_bit == 16), "stream is not zlib-wrapped");
     assert(!live | (w.end_byte + 4 == len), "inflate witness does not end at the adler32");
+    let cmf = w.c[0] as u32;
+    let flg = w.c[1] as u32;
+    assert(!live | ((cmf % 16 == 8) & (cmf / 16 <= 7)), "invalid zlib compression method or window");
+    assert(!live | ((cmf * 256 + flg) % 31 == 0), "invalid zlib header checksum");
+    assert(!live | ((flg / 32) % 2 == 0), "zlib preset dictionaries are unsupported");
     if live {
         inflate::verify(w);
     }
@@ -280,7 +292,7 @@ pub struct OpenAt {
 pub struct OpenRegions {
     pub head: Region<2>,
     pub tail: Region<2>,
-    pub xref: Region<3>,
+    pub xref: Region<22>,
     pub trailer: Region<3>,
     pub catalog: Region<3>,
     pub stm: Region<10>,
@@ -301,6 +313,9 @@ pub fn open(
     assert(s.fonts_commit == 0, "the walk has already opened");
     let root = s.file_root;
     let file_len = s.file_len;
+    assert(at.base == 0, "PDF prefixes are outside the supported xref profile");
+    assert(!at.xref_is_stream, "xref streams are outside the supported xref profile");
+    assert(!at.stm_used, "object streams are outside the supported xref profile");
 
     // `%PDF-` at the base.
     let (head, hb) = region::<2, 512>(r.head, root, file_len, true);
@@ -334,9 +349,12 @@ pub fn open(
 
     // The trailer: after a classic table's `trailer`, or the XRef stream's own dictionary.
     let is_stm = at.xref_is_stream;
-    let (xr, xb) = region::<3, 768>(r.xref, root, file_len, true);
+    let (xr, xb) = region::<22, 5632>(r.xref, root, file_len, true);
     assert(xref_at >= xb, "cross-reference is before its region");
     let xrel = xref_at - xb;
+    let (offsets, xref_count, trailer_rel) = xref::read(xr, xrel, xref_at);
+    s.xref_offsets = offsets;
+    assert(at.trailer_at == xb + trailer_rel, "trailer is not immediately after the authoritative xref table");
     keyword_at(xr, xrel, "xref", !is_stm);
     let (tr, trb) = region::<3, 768>(r.trailer, root, file_len, !is_stm);
     assert(is_stm | (at.trailer_at > xref_at), "trailer precedes its cross-reference table");
@@ -351,7 +369,16 @@ pub fn open(
     for k in 0..TRAILER_W {
         win[k] = if is_stm { xr.at(xbody + k) } else { tr.at(trel + 7 + k) };
     }
-    let (trailer, _) = dict::scan::<TRAILER_W, TRAILER_T>(win, F_TOP, K_OTHER, true);
+    let (trailer, trailer_end) = dict::scan::<TRAILER_W, TRAILER_T>(win, F_TOP, K_OTHER, true);
+    let trailer_until = at.trailer_at + 7 + trailer_end;
+    assert((at.startxref_at >= trailer_until) & (at.startxref_at <= trailer_until + 2), "trailer is not immediately followed by final startxref");
+    for k in 0..2 {
+        assert((trailer_until + k >= at.startxref_at) | SPACE[tr.at(trel + 7 + trailer_end + k) as u32], "non-whitespace between trailer and final startxref");
+    }
+    assert(trailer.kind[K_PREV] == V_NONE, "incremental xref chains are unsupported");
+    assert(trailer.kind[K_XREF_STM] == V_NONE, "hybrid xref streams are unsupported");
+    assert(trailer.kind[K_ENCRYPT] == V_NONE, "encrypted PDFs are unsupported");
+    assert((trailer.kind[K_SIZE] == V_NUM) & (trailer.num[K_SIZE] == xref_count), "trailer Size disagrees with the xref table");
     assert(!is_stm | ((trailer.kind[K_TYPE] == V_NAME) & (trailer.name[K_TYPE] == N_XREF)), "startxref names no XRef stream");
     assert(trailer.kind[K_ROOT] == V_REF, "trailer names no root");
 
@@ -370,7 +397,7 @@ pub fn open(
         s.stm_len = stm_w.p_len;
         s.stm_first = first;
     }
-    let stm = Stm { src: Source::new(stm_w.p, s.stm_len), first: s.stm_first, used };
+    let stm = Stm { src: Source::new(stm_w.p, s.stm_len), first: s.stm_first, used, xref_offsets: s.xref_offsets };
 
     // The catalog, and the page tree's root as the first node pending.
     let (cr, cb) = region::<3, 768>(r.catalog, root, file_len, !at.catalog.in_objstm);
@@ -405,6 +432,25 @@ pub struct VisitRegions {
     /// The content stream's header and dictionary, and the bytes after its data.
     pub head: Region<2>,
     pub tail: Region<2>,
+    /// All compressed bytes. One extra block covers an unaligned 4096-byte stream.
+    pub content: Region<17>,
+}
+
+/// A sealed compressed window from authenticated file bytes, at an absolute file offset. The
+/// inflate lane commits to this same window; bytes after /Length are zero, not the following PDF.
+pub fn compressed_at<let N: u32>(src: Source<N>, base: u32, offset: u32, len: u32, live: bool) -> Field {
+    assert(!live | (len <= STREAM_WINDOW), "content stream exceeds STREAM_WINDOW");
+    assert(!live | (offset >= base), "content stream starts before its authenticated region");
+    let rel = if live { offset - base } else { 0 };
+    assert(!live | (rel + len <= src.len), "content stream runs outside its authenticated region");
+    let mut bytes: [u8; STREAM_WINDOW] = [0; STREAM_WINDOW];
+    let source_bytes = src.bytes;
+    for i in 0..STREAM_WINDOW {
+        let on = live & (i < len);
+        let index = if on { rel + i } else { 0 };
+        bytes[i] = if on { source_bytes[index] } else { 0 };
+    }
+    decoded_commit(bytes, if live { len } else { 0 })
 }
 
 /// Pop a page-tree node or its referenced resources; every dictionary is opened from the file.
@@ -476,15 +522,19 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     let page = on & !resource & !inner;
     let typed = (d.kind[K_TYPE] == V_NAME) & (d.name[K_TYPE] == N_PAGE);
     assert(!page | (d.kind[K_KIDS] == V_NONE), "page has /Kids that are not an array");
-    assert(!page | typed | (d.kind[K_CONTENTS] != V_NONE), "leaf is neither a page nor drawn");
+    assert(!page | typed, "page-tree leaf is not a Page");
     assert(!page | own_res | inherited, "page has no resources to name fonts from");
     assert(!page | (d.kind[K_CONTENTS] == V_REF), "page content is not one stream");
     let (hr, hb) = region::<2, 512>(r.head, s.file_root, s.file_len, page);
+    xref::assert_object(s.xref_offsets, d.num[K_CONTENTS], at.stream_at, page);
     let (_, data, len) = stream_head::<512, STREAM_W, STREAM_T>(hr, hb, at.stream_at, d.num[K_CONTENTS], page);
     let (tr, tb) = region::<2, 512>(r.tail, s.file_root, s.file_len, page);
     stream_end(tr, tb, hb + data + len, page);
+    let offset = hb + data;
+    let (cr, cb) = region::<17, 4352>(r.content, s.file_root, s.file_len, page);
+    let compressed = compressed_at(cr, cb, offset, len, page);
     if page {
-        s.pages_acc = Poseidon2::hash([s.pages_acc, at.content_commit, s.fonts_commit], 3);
+        s.pages_acc = Poseidon2::hash([s.pages_acc, compressed, offset as Field, len as Field, at.content_commit, s.fonts_commit], 6);
         s.page_count += 1;
     }
     let res_ref = on & !resource & (res == V_REF);
@@ -592,7 +642,8 @@ pub fn font(
     assert((d.kind[K_TYPE] == V_NAME) & (d.name[K_TYPE] == N_FONT), "font object is not a font");
     let subtype = d.name[K_SUBTYPE];
     let composite = subtype == N_TYPE0;
-    let simple = (subtype == N_TYPE1) | (subtype == N_TRUETYPE) | (subtype == N_TYPE3) | (subtype == N_MMTYPE1);
+    assert(subtype != N_TYPE3, "Type3 font painting is unsupported");
+    let simple = (subtype == N_TYPE1) | (subtype == N_TRUETYPE) | (subtype == N_MMTYPE1);
     assert((d.kind[K_SUBTYPE] == V_NAME) & (composite | simple), "font subtype is not one this reads");
     assert(def.width == (if composite { 2 } else { 1 }), "table font width is not the subtype's");
     assert(!composite | (d.kind[K_ENCODING] == V_NAME), "composite font encoding is not a name");
@@ -607,6 +658,7 @@ pub fn font(
     let has_cmap = d.kind[K_TO_UNICODE] == V_REF;
     assert(has_cmap | (d.kind[K_TO_UNICODE] == V_NONE), "ToUnicode is not a reference");
     let (cr, cb) = region::<6, 1536>(r.cmap, s.file_root, s.file_len, has_cmap);
+    xref::assert_object(s.xref_offsets, d.num[K_TO_UNICODE], at.cmap_at, has_cmap);
     let (_, data, len) = stream_head::<1536, STREAM_W, STREAM_T>(cr, cb, at.cmap_at, d.num[K_TO_UNICODE], has_cmap);
     stream_end(cr, cb, cb + data + len, has_cmap);
     inflate_at(cr, data, len, cmap_w, has_cmap);

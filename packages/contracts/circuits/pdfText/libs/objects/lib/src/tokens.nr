@@ -86,7 +86,8 @@ fn first_ok(kind: u8, c: u8) -> bool {
 /// settled by their own state; a bracket has no interior.
 fn inner_ok(kind: u8, c: u8) -> bool {
     if kind == T_NAME {
-        REGULAR[c as u32]
+        // Escaped PDF names are unsupported: treating /Encr#79pt as an unknown key would hide it.
+        REGULAR[c as u32] & (c != 35)
     } else if kind == T_NUM {
         NUM_BYTE[c as u32]
     } else if kind == T_WORD {

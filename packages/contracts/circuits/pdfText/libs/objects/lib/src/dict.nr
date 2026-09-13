@@ -10,7 +10,7 @@
 //! are derived once as a hint and then asserted token by token, so the prover never writes them.
 //! A value is settled by the token that follows it: `7 0 R` is a reference and `7` before a name
 //! is a number, so a value closes when the next key opens or the dictionary does. Every key is
-//! counted in a base-eight sum, which is what makes a key stated absent provably absent and a key
+//! counted in a bounded base-256 sum, which is what makes a key stated absent provably absent and a key
 //! written twice a dictionary with no proof.
 //!
 //! # Focus
@@ -31,7 +31,7 @@ use pdf_text::font::{NAME_MAX_LEN, NAME_OVERLONG};
 global DEPTH_MAX: u32 = 6;
 
 // Keys the scan records. The id is the index into `Dict`'s per-key arrays.
-pub global KEY_COUNT: u32 = 22;
+pub global KEY_COUNT: u32 = 27;
 pub global K_OTHER: u32 = 0;
 pub global K_TYPE: u32 = 1;
 pub global K_PAGES: u32 = 2;
@@ -54,6 +54,11 @@ pub global K_XOBJECT: u32 = 18;
 pub global K_PATTERN: u32 = 19;
 pub global K_ANNOTS: u32 = 20;
 pub global K_AP: u32 = 21;
+pub global K_PREV: u32 = 22;
+pub global K_ENCRYPT: u32 = 23;
+pub global K_DECODE_PARMS: u32 = 24;
+pub global K_SIZE: u32 = 25;
+pub global K_XREF_STM: u32 = 26;
 
 global KEY_PACKED: [Field; KEY_COUNT] = [
     0,
@@ -78,6 +83,11 @@ global KEY_PACKED: [Field; KEY_COUNT] = [
     comptime { pack("Pattern") },
     comptime { pack("Annots") },
     comptime { pack("AP") },
+    comptime { pack("Prev") },
+    comptime { pack("Encrypt") },
+    comptime { pack("DecodeParms") },
+    comptime { pack("Size") },
+    comptime { pack("XRefStm") },
 ];
 
 // Value kinds.
@@ -193,6 +203,7 @@ struct Level {
     v_kind: u8,
     v_n1: u32,
     v_n2: u32,
+    v_nums: u32,
     v_name: Field,
     /// `/Differences` cursor.
     code: u32,
@@ -231,6 +242,7 @@ fn blank(focus: u8, is_array: bool) -> Level {
         v_kind: V_NONE,
         v_n1: 0,
         v_n2: 0,
+        v_nums: 0,
         v_name: 0,
         code: 0,
     }
@@ -256,6 +268,31 @@ unconstrained fn read<let T: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32) -> 
     d
 }
 
+// Keep the hint's dispatch helpers as calls. Flattening their nested branches into its token
+// loop creates a pathological LICM graph in Noir beta.25. The constrained FILL=0 walk below
+// still inlines and checks exactly the same grammar and every value produced by these helpers.
+#[inline_never]
+unconstrained fn read_scalar(s: Walk, kind: u8, is_r: bool, val: Field, len: u32, mut d: Dict) -> (Walk, Dict) {
+    let next = apply_scalar::<1>(s, kind, is_r, val, len, &mut d);
+    (next, d)
+}
+
+#[inline_never]
+unconstrained fn read_finish_key(s: Walk, l: Level, mut d: Dict) -> (Walk, Dict) {
+    let next = finish_key::<1>(s, l, &mut d);
+    (next, d)
+}
+
+#[inline_never]
+unconstrained fn read_open_container(s: Walk, focus0: u8, arr_key: u32, is_array: bool) -> Walk {
+    open_container(s, focus0, arr_key, is_array)
+}
+
+#[inline_never]
+unconstrained fn read_close_container(s: Walk, is_array: bool) -> Walk {
+    close_container(s, is_array)
+}
+
 /// The facts and end of the dictionary at the start of `win`, unchecked. For planning.
 pub unconstrained fn read_at<let W: u32, let T: u32>(win: [u8; W], focus0: u8, arr_key: u32) -> (Dict, u32) {
     let toks: Tokens<T> = tokenize(win, W, true);
@@ -268,6 +305,10 @@ pub unconstrained fn read_at<let W: u32, let T: u32>(win: [u8; W], focus0: u8, a
 /// `d` at every point a fact is settled. A reference rather than a value, so the facts are not
 /// carried through every token's branches.
 fn walk<let T: u32, let FILL: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32, d: &mut Dict, live: bool) {
+    // These generic/global constants are checked during compilation, even for idle scans.
+    // They are part of the no-carry/no-wrap proof for the key occurrence commitment.
+    assert(T < 256, "dictionary token bound must remain below the key radix");
+    assert(KEY_COUNT <= 31, "dictionary key sum exceeds the scalar field capacity");
     let idle = Saved { focus: F_SKIP, is_array: false, kid: K_OTHER, v_kind: V_NONE };
     let mut s = Walk {
         depth: 0,
@@ -303,18 +344,42 @@ fn walk<let T: u32, let FILL: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32, d:
 
         let opens_key = is_name & dict_level & (before.expect != E_VALUE);
         if scalar {
-            s = apply_scalar::<FILL>(s, kind, is_r, val, len, d);
+            s = if FILL == 1 {
+                // Safety: these hints are checked by the unchanged FILL=0 branch in scan.
+                let (next, facts) = unsafe { read_scalar(s, kind, is_r, val, len, *d) };
+                *d = facts;
+                next
+            } else {
+                apply_scalar::<FILL>(s, kind, is_r, val, len, d)
+            };
         }
         let closes_level = closes & dict_level & (s.depth > 0);
         s.ok = s.ok & !(opens_key & closes_level);
         let fin = if opens_key { before } else { s.lvl };
         if opens_key | closes_level {
-            s = finish_key::<FILL>(s, fin, d);
+            s = if FILL == 1 {
+                // Safety: scan checks every hinted dictionary fact in its FILL=0 walk.
+                let (next, facts) = unsafe { read_finish_key(s, fin, *d) };
+                *d = facts;
+                next
+            } else {
+                finish_key::<FILL>(s, fin, d)
+            };
         }
         if opens {
-            s = open_container(s, focus0, arr_key, is_array);
+            s = if FILL == 1 {
+                // Safety: the constrained walk checks the container grammar independently.
+                unsafe { read_open_container(s, focus0, arr_key, is_array) }
+            } else {
+                open_container(s, focus0, arr_key, is_array)
+            };
         } else if closes {
-            s = close_container(s, is_array);
+            s = if FILL == 1 {
+                // Safety: the constrained walk checks the container grammar independently.
+                unsafe { read_close_container(s, is_array) }
+            } else {
+                close_container(s, is_array)
+            };
         }
         // A token outside any container is not a dictionary.
         s.ok = s.ok & (!on | opens | (s.depth > 0) | s.done);
@@ -340,7 +405,7 @@ fn walk<let T: u32, let FILL: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32, d:
     }
 }
 
-/// The base-eight key sum a dictionary with exactly the stated keys produces.
+/// The base-256 key sum a dictionary with exactly the stated keys produces.
 fn expected_seen(d: Dict) -> Field {
     let mut acc: Field = 0;
     let mut place: Field = 1;
@@ -348,17 +413,23 @@ fn expected_seen(d: Dict) -> Field {
         if (k != K_OTHER) & (d.kind[k] != V_NONE) {
             acc += place;
         }
-        place *= 8;
+        place *= 256;
     }
     acc
 }
 
-global POW8: [Field; KEY_COUNT] = [
-    1, 8, 64, 512, 4096, 32768, 262144, 2097152, 16777216, 134217728, 1073741824, 8589934592,
-    68719476736, 549755813888, 4398046511104, 35184372088832, 281474976710656,
-    2251799813685248, 18014398509481984, 144115188075855872, 1152921504606846976,
-    9223372036854775808,
-];
+// A token settles at most one recorded key, and walk statically bounds T below 256.
+// No radix digit can therefore carry into another key. At most 31 base-256 digits
+// use 248 bits, strictly below the BN254 scalar field modulus; field wrap is impossible.
+global KEY_PLACES: [Field; KEY_COUNT] = comptime {
+    let mut out = [0; KEY_COUNT];
+    let mut place: Field = 1;
+    for k in 0..KEY_COUNT {
+        out[k] = place;
+        place *= 256;
+    }
+    out
+};
 
 fn key_id(packed: Field) -> u32 {
     let mut id = K_OTHER;
@@ -388,6 +459,7 @@ fn is_dict_level(f: u8) -> bool {
 fn finish_key<let FILL: u32>(mut s: Walk, l: Level, d: &mut Dict) -> Walk {
     let open = (l.expect == E_VALUE_NUM) | ((l.expect == E_KEY) & (l.v_kind != V_NONE));
     s.ok = s.ok & (l.expect != E_VALUE);
+    s.ok = s.ok & (!open | (l.v_kind != V_NUM) | (l.v_nums == 1));
     let kind = if (l.v_kind == V_NUM) & (l.v_n1 == 0xffffffff) { V_OTHER } else { l.v_kind };
     let fontmap = open & (l.focus == F_FONTMAP);
     let recorded = open & records(l.focus, l.kid);
@@ -435,7 +507,7 @@ fn finish_key<let FILL: u32>(mut s: Walk, l: Level, d: &mut Dict) -> Walk {
     } else {
         s.ok = s.ok & (!recorded | (((*d).kind[k] == kind) & ((*d).num[k] == value) & ((*d).name[k] == name)));
     }
-    s.seen += if recorded { POW8[k] } else { 0 };
+    s.seen += if recorded { KEY_PLACES[k] } else { 0 };
     s
 }
 
@@ -462,9 +534,12 @@ fn apply_scalar<let FILL: u32>(mut s: Walk, kind: u8, is_r: bool, val: Field, le
                 s.lvl.key_len = name_len;
                 s.lvl.expect = E_VALUE;
                 s.lvl.v_kind = V_NONE;
+                s.lvl.v_nums = 0;
             }
         } else if is_num {
             s.ok = s.ok & (expect != E_KEY);
+            s.lvl.v_nums += 1;
+            s.ok = s.ok & (s.lvl.v_nums <= 2);
             if expect == E_VALUE {
                 s.lvl.v_kind = V_NUM;
                 s.lvl.v_n1 = n;
@@ -475,7 +550,7 @@ fn apply_scalar<let FILL: u32>(mut s: Walk, kind: u8, is_r: bool, val: Field, le
                 s.lvl.v_n1 = n;
             }
         } else if is_r {
-            s.ok = s.ok & (expect == E_VALUE_NUM);
+            s.ok = s.ok & (expect == E_VALUE_NUM) & (s.lvl.v_nums == 2) & (s.lvl.v_n1 == 0);
             s.lvl.v_kind = V_REF;
             s.lvl.expect = E_KEY;
         } else {
@@ -485,6 +560,8 @@ fn apply_scalar<let FILL: u32>(mut s: Walk, kind: u8, is_r: bool, val: Field, le
         }
     } else if f == F_ARR {
         let element = is_r | is_name;
+        s.ok = s.ok & (!is_r | ((s.lvl.v_nums == 2) & (s.lvl.v_n1 == 0)));
+        s.ok = s.ok & (!is_name | (s.lvl.v_nums == 0));
         s.ok = s.ok & (element | is_num);
         s.ok = s.ok & (!element | (s.arr_i < ARR_MAX));
         let ai = if s.arr_i < ARR_MAX { s.arr_i } else { 0 };
@@ -502,9 +579,14 @@ fn apply_scalar<let FILL: u32>(mut s: Walk, kind: u8, is_r: bool, val: Field, le
         if is_num {
             s.lvl.v_n2 = s.lvl.v_n1;
             s.lvl.v_n1 = n;
+            s.lvl.v_nums += 1;
+            s.ok = s.ok & (s.lvl.v_nums <= 2);
+        } else {
+            s.lvl.v_nums = 0;
         }
     } else if f == F_ANNOTS {
         s.ok = s.ok & (is_r | is_num);
+        s.ok = s.ok & (!is_r | ((s.lvl.v_nums == 2) & (s.lvl.v_n1 == 0)));
         s.ok = s.ok & (!is_r | (s.annot_i < ANNOTS_MAX));
         let ai = if s.annot_i < ANNOTS_MAX { s.annot_i } else { 0 };
         if FILL == 1 {
@@ -518,6 +600,10 @@ fn apply_scalar<let FILL: u32>(mut s: Walk, kind: u8, is_r: bool, val: Field, le
         if is_num {
             s.lvl.v_n2 = s.lvl.v_n1;
             s.lvl.v_n1 = n;
+            s.lvl.v_nums += 1;
+            s.ok = s.ok & (s.lvl.v_nums <= 2);
+        } else {
+            s.lvl.v_nums = 0;
         }
     } else if f == F_DIFF {
         s.ok = s.ok & (is_num | is_name);
@@ -601,6 +687,8 @@ fn open_container(mut s: Walk, focus0: u8, arr_key: u32, is_array: bool) -> Walk
 fn close_container(mut s: Walk, is_array: bool) -> Walk {
     s.ok = s.ok & (s.depth > 0);
     s.ok = s.ok & (s.lvl.is_array == is_array);
+    let refs = (s.lvl.focus == F_ARR) | (s.lvl.focus == F_ANNOTS);
+    s.ok = s.ok & (!refs | (s.lvl.v_nums == 0));
     s.depth = if s.depth > 0 { s.depth - 1 } else { 0 };
     let depth = if s.depth < DEPTH_MAX { s.depth } else { 0 };
     let r = s.saved[depth];
@@ -614,9 +702,35 @@ fn close_container(mut s: Walk, is_array: bool) -> Walk {
         v_kind: r.v_kind,
         v_n1: 0,
         v_n2: 0,
+        v_nums: 0,
         v_name: 0,
         code: 0,
     };
     s.done = s.depth == 0;
     s
+}
+
+/// The old radix-eight sum admitted nine copies of key k plus an invented adjacent key:
+/// 9 * 8^k == 8^k + 8^(k+1). Exercise the constrained verifier with an explicitly forged
+/// hint, because honest hint generation would never invent the absent Pages field.
+#[test(should_fail_with = "dictionary is not what was stated")]
+fn duplicate_key_carry_cannot_invent_pages() {
+    let win = "<< /Type /Catalog /Type /Catalog /Type /Catalog /Type /Catalog /Type /Catalog /Type /Catalog /Type /Catalog /Type /Catalog /Type /Catalog >>".as_bytes();
+    // Safety: the tokens are verified against every source byte below.
+    let toks: Tokens<32> = unsafe { tokenize(win, win.len(), true) };
+    let _ = verify(win, toks, true);
+    // Safety: the deliberately corrupted hint is passed to the constrained walk below.
+    let mut d = unsafe { read(toks, F_TOP, K_OTHER) };
+    d.kind[K_PAGES] = V_REF;
+    d.num[K_PAGES] = 2;
+    walk::<32, 0>(toks, F_TOP, K_OTHER, &mut d, true);
+}
+
+#[test]
+fn adjacent_keys_are_independently_present() {
+    let win = "<< /Type /Catalog /Pages 2 0 R >>".as_bytes();
+    let (d, _) = scan::<33, 16>(win, F_TOP, K_OTHER, true);
+    assert_eq(d.kind[K_TYPE], V_NAME);
+    assert_eq(d.kind[K_PAGES], V_REF);
+    assert_eq(d.num[K_PAGES], 2);
 }

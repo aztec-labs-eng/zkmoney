@@ -16,7 +16,7 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee/testing"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData, type InitialAccountData } from "@aztec/accounts/testing"
 import { L1_CHAIN_ID, L1_RPC_URL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
@@ -25,7 +25,7 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import { parseUnits } from "viem"
 import { getContract, createPublicClient, createWalletClient, http } from "viem"
-import type { Address, PublicClient, WalletClient } from "viem"
+import type { Address, Hex, PublicClient, WalletClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
@@ -40,7 +40,7 @@ import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.j
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
 import { registerTeeSigner } from "./tee/registerTeeSigner.js"
-import { setupTest } from "./helper.js"
+import { setupTest, type TestSetupResult } from "./helper.js"
 import { computeStealthRecipientHash } from "../../src/oxide/contentHash.js"
 import {
   aztecL1WiringFromNodeInfo,
@@ -67,6 +67,7 @@ export async function tryDeploySandboxTeePortalStack(
   node: AztecNode,
   teeSigner: LocalTeeSigner,
   registration?: RegistrationDeployOpts,
+  relayerPrivateKey: Hex = OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
 ): Promise<SandboxTeePortalStack | null> {
   const httpUrl = SANDBOX_L1_RPC
   try {
@@ -81,7 +82,7 @@ export async function tryDeploySandboxTeePortalStack(
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
   const relayerWallet = createWalletClient({
-    account: privateKeyToAccount(OXIDE_SANDBOX_RELAYER_PRIVATE_KEY),
+    account: privateKeyToAccount(relayerPrivateKey),
     chain: foundry,
     transport: http(httpUrl),
   })
@@ -101,7 +102,7 @@ export async function tryDeploySandboxTeePortalStack(
       encryptionPublicKey: teeSigner.encryptionPublicKey,
     },
     {
-      relayerPrivateKey: OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+      relayerPrivateKey,
       l1Chain: foundry,
       l1RpcUrl: httpUrl,
       // max(chain, wall): registerTeeSigner warps a lagging chain UP to wall clock before
@@ -215,6 +216,7 @@ export async function initializePortalAndRegisterTeeForOxideToken(params: {
   relayerAccount: BaseAccount
   feePaymentMethod: FeePaymentMethod
   bridgeArtifact: ContractArtifact
+  relayerPrivateKey?: Hex
 }): Promise<void> {
   const { oxideStack, l2BridgeAddress } = params
   await initializePortal(
@@ -226,7 +228,7 @@ export async function initializePortalAndRegisterTeeForOxideToken(params: {
 
   const extendedL1Client = createExtendedL1Client(
     [SANDBOX_L1_RPC],
-    OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+    params.relayerPrivateKey ?? OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
     foundry,
   )
 
@@ -283,6 +285,12 @@ export type OxideTokenSandbox = {
 }
 
 export type OxideTokenSandboxOptions = {
+  /** A caller-owned, pre-funded local L1 deployer; isolates nonce allocation from other services. */
+  l1RelayerPrivateKey?: Hex
+  /** A caller-owned PXE and accounts, for tests that must not use the shared default data directory. */
+  setup?: TestSetupResult
+  /** Key data matching an injected setup's account order; required for fresh random test accounts. */
+  accountData?: InitialAccountData[]
   /** Index into `accounts` used as `TokenService.create` holder. Default `2`. */
   holderAccountIndex?: number
   /** Index into `accounts` used as deployer / TEE registrar / initial-fund claimSender. Default `0`. */
@@ -325,7 +333,7 @@ export async function setupOxideTokenSandbox(
     tokenSymbolOnChain = "BOLD",
   } = opts
 
-  const setup = await setupTest()
+  const setup = opts.setup ?? await setupTest()
   const { wallet, node, contractService, sponsoredFeePaymentMethod, accounts } = setup
   // TokenService reads decimals from the network (`tokenDecimalsForNetwork`), not
   // the on-chain token view, so deploy + fund at that same value. Any other value
@@ -348,7 +356,7 @@ export async function setupOxideTokenSandbox(
     rollupVersion,
   })
 
-  const oxideStack = await tryDeploySandboxTeePortalStack(node, teeSigner, opts.registration)
+  const oxideStack = await tryDeploySandboxTeePortalStack(node, teeSigner, opts.registration, opts.l1RelayerPrivateKey)
   if (!oxideStack) {
     throw new Error(
       "Oxide-token tests require Anvil on L1 (same host as `aztec start --local-network`). " +
@@ -356,7 +364,10 @@ export async function setupOxideTokenSandbox(
     )
   }
 
-  const accountsData = await getInitialTestAccountsData()
+  const accountsData = opts.accountData ?? await getInitialTestAccountsData()
+  if (accountsData.length !== accounts.length) {
+    throw new Error("Oxide sandbox account key data must match the provided account list")
+  }
   // v5: the wallet's deployed Schnorr account address no longer equals the
   // fixture's canonical `accountData.address`, so key the spend-metadata
   // lookup by the actual account address. `accounts` and `accountsData` are
@@ -427,6 +438,7 @@ export async function setupOxideTokenSandbox(
     relayerAccount,
     feePaymentMethod: sponsoredFeePaymentMethod,
     bridgeArtifact,
+    relayerPrivateKey: opts.l1RelayerPrivateKey,
   })
 
   const bridgeSharedSecret = Fr.random()

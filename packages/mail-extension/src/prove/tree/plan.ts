@@ -127,10 +127,10 @@ export function planLeaves(bodyLen: number): LeafPlan {
     start += len
   }
 
-  if (chunks.length > MAX_INVOICE_LEAVES) {
+  if (chunks.length > maxLeaves) {
     throw new Error(
       `a ${body.length}-byte body needs ${chunks.length} leaves; the escrow verifies ` +
-        `${MAX_INVOICE_LEAVES}. A body of up to ${MAX_BODY_BYTES} bytes fits when all but the last ` +
+        `${maxLeaves}. A body of up to ${MAX_BODY_BYTES} bytes fits when all but the last ` +
         `chunk is base64`,
     )
   }

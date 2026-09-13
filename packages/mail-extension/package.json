@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite build --watch --mode development",
-    "build": "rm -rf dist && vite build && vite build --config vite.content.config.ts --mode pageBridge && vite build --config vite.content.config.ts --mode gmail && vite build --config vite.content.config.ts --mode inThread",
+    "build": "pnpm typecheck && rm -rf dist && vite build && vite build --config vite.content.config.ts --mode pageBridge && vite build --config vite.content.config.ts --mode gmail && vite build --config vite.content.config.ts --mode inThread",
     "build:circuits": "sh scripts/build-circuits.sh",
+    "build:circuits:fast": "sh scripts/build-fast-circuits.sh",
     "deploy:mainnet": "pnpm --filter @obsidion/backend run:deploy:mainnet",
     "deploy:mainnet:dry": "pnpm --filter @obsidion/backend run:deploy:mainnet --dryRun",
     "test": "vitest run",

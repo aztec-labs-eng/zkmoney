@@ -15,6 +15,7 @@
 //! a label. `boundary.nr` carries that argument for both.
 
 pub mod boundary;
+pub mod bound;
 pub mod candidate;
 pub mod inflate;
 pub mod refscan;

@@ -15,6 +15,7 @@
 
 use pdf_text::font::MAX_FONTS;
 use poseidon::poseidon2::Poseidon2;
+use crate::xref::XREF_MAX;
 
 /// Page-tree nodes waiting across every open node.
 pub global PENDING_MAX: u32 = 8;
@@ -38,6 +39,8 @@ pub struct State {
     /// The file absorbed as the body's base64 leaves absorb what they decode, which is what holds
     /// this walk to the signed bytes.
     pub file_sponge: Field,
+    /// The active generation-zero offsets authenticated by the final classic xref table.
+    pub xref_offsets: [u32; XREF_MAX],
     /// `window_commit` over the object stream's inflated bytes, or zero when the file has none.
     pub stm_commit: Field,
     pub stm_len: u32,
@@ -72,6 +75,7 @@ pub fn empty() -> State {
         file_root: 0,
         file_len: 0,
         file_sponge: 0,
+        xref_offsets: [0; XREF_MAX],
         stm_commit: 0,
         stm_len: 0,
         stm_first: 0,
@@ -94,7 +98,7 @@ pub fn empty() -> State {
 }
 
 global STATE_TAG: Field = 0x6f626a73; // "objs"
-global FIELDS: u32 = 18 + 2 * PENDING_MAX + 2 * FONTS_MAX;
+global FIELDS: u32 = 18 + 2 * PENDING_MAX + 2 * FONTS_MAX + XREF_MAX;
 
 pub fn commit(s: State) -> Field {
     let mut f: [Field; FIELDS] = [0; FIELDS];
@@ -123,6 +127,9 @@ pub fn commit(s: State) -> Field {
     for i in 0..FONTS_MAX {
         f[18 + 2 * PENDING_MAX + i] = s.font_name[i];
         f[18 + 2 * PENDING_MAX + FONTS_MAX + i] = s.font_num[i] as Field;
+    }
+    for i in 0..XREF_MAX {
+        f[18 + 2 * PENDING_MAX + 2 * FONTS_MAX + i] = s.xref_offsets[i] as Field;
     }
     Poseidon2::hash(f, FIELDS)
 }

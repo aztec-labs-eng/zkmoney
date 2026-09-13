@@ -2,9 +2,9 @@
  * The objects walk, planned from the file: every leaf's witness and the state it starts from, so the
  * leaves prove abreast and fold.
  *
- * Reads what `pdf_objects::steps` reads, where it reads it: an object at its last `<num> <gen> obj`
- * header, or else as a member of the one object stream; a stream framed by `stream` and `endstream`
- * at its direct `/Length`. The values the walk follows are parsed at those same offsets, so the
+ * Reads what `pdf_objects::steps` reads, where it reads it: each generation-zero object at its
+ * active classic-xref offset, and a stream framed by `stream` and `endstream` at its direct
+ * `/Length`. The values the walk follows are parsed at those same offsets, so the
  * witness is the circuit's reading rather than the reader's. The glyph table and the page contents
  * are the page lane's own (`buildFontTable`, `pageContentBytes`), so the two lanes publish one
  * `fonts_commit` and the escrow's `pages_fold` folds what the page proofs reach.
@@ -13,15 +13,9 @@
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 import { bytesToBinary } from "../../invoice/bytes"
-import {
-  expandObjectStreams,
-  nameValue,
-  parsePdfObjects,
-  PdfLexer,
-  type PdfDocument,
-  type PdfValue,
-} from "../../invoice/pdfObjects"
+import { nameValue, PdfLexer, type PdfDocument, type PdfValue } from "../../invoice/pdfObjects"
 import { parseDeflate } from "../inflate/parse"
+import { decodedCommit, STREAM_WINDOW } from "../inflate/claim"
 import type { InflateTrace } from "../inflate/trace"
 import { inflateInputs, type InflateBounds, type InflateInputs } from "../inflate/witness"
 import { contentCommit } from "../page/commit"
@@ -51,6 +45,7 @@ import {
   VISITS,
   WINDOW,
   XOBJMAP_MAX,
+  XREF_MAX,
 } from "./constants"
 import {
   cloneState,
@@ -62,6 +57,7 @@ import {
   stateCommit,
   stateInputs,
   type ObjectsState,
+  type ObjectsStream,
 } from "./state"
 
 /** A PDF the lane cannot walk, and why. */
@@ -92,6 +88,8 @@ export interface ObjectsPlan {
   fileCommit: bigint
   /** Per page in tree order, the content state its page proofs reach. */
   contents: bigint[]
+  /** One authenticated compressed stream per page, in the same page-tree order as contents. */
+  streams: ObjectsStream[]
   /** Page-tree nodes and referenced resource dictionaries read by visit leaves. */
   nodes: number
   fonts: number
@@ -106,6 +104,68 @@ const NODES_CAP = 256
 
 const SPACE = new Set([0, 9, 10, 12, 13, 32])
 const WS = "[\\x00\\t\\n\\f\\r ]"
+
+/** Read only the active classic-xref definitions; a later/embedded header never overrides them. */
+function classicXref(pdf: Uint8Array): { offsets: number[]; document: PdfDocument } {
+  const text = bytesToBinary(pdf)
+  if (!text.startsWith("%PDF-")) throw new ObjectsRefused("the supported PDF must begin with %PDF-")
+  const end = /startxref\r?\n(\d+)\r?\n%%EOF(?:\r?\n)?$/.exec(text)
+  if (!end) throw new ObjectsRefused("the PDF has no supported final startxref and EOF")
+  const at = Number(end[1])
+  const header = /^xref\r?\n0 (\d{1,3})\r?\n/.exec(text.slice(at))
+  if (!header)
+    throw new ObjectsRefused("the proof requires one classic xref subsection beginning at zero")
+  const count = Number(header[1])
+  if (count < 2 || count > XREF_MAX)
+    throw new ObjectsRefused(`xref object count exceeds ${XREF_MAX}`)
+  const rows = at + header[0].length
+  const offsets = new Array<number>(count).fill(0)
+  const objects = new Map<number, PdfValue>()
+  for (let num = 0; num < count; num++) {
+    const row = /^(\d{10}) (\d{5}) ([nf])(?: |\r)\n$/.exec(
+      text.slice(rows + num * 20, rows + (num + 1) * 20),
+    )
+    if (!row) throw new ObjectsRefused(`xref entry ${num} is not a supported 20-byte entry`)
+    const offset = Number(row[1])
+    const generation = Number(row[2])
+    if (num === 0 && (row[3] !== "f" || generation !== 65535))
+      throw new ObjectsRefused("xref object zero must be free")
+    if (row[3] === "f") continue
+    if (generation !== 0)
+      throw new ObjectsRefused(`active xref object ${num} has nonzero generation`)
+    if (offset <= 0 || offset >= at)
+      throw new ObjectsRefused(`active xref object ${num} is outside the object section`)
+    const objectHeader = new RegExp(`^${num}${WS}0 obj(?=[\\x00\\t\\n\\f\\r <\\[])`).exec(
+      text.slice(offset),
+    )
+    if (!objectHeader)
+      throw new ObjectsRefused(`xref object ${num} does not name its generation-zero header`)
+    offsets[num] = offset
+    const value = new PdfLexer(text, pdf, offset + objectHeader[0].length).readObject()
+    if (!value) throw new ObjectsRefused(`active xref object ${num} is unreadable`)
+    objects.set(num, value)
+  }
+  const trailerAt = rows + count * 20
+  if (!text.startsWith("trailer", trailerAt))
+    throw new ObjectsRefused("multiple xref subsections are unsupported")
+  const lexer = new PdfLexer(text, pdf, trailerAt + 7)
+  const trailer = lexer.readValue()
+  if (trailer?.kind !== "dict") throw new ObjectsRefused("xref has no trailer dictionary")
+  const size = trailer.entries.get("Size")
+  if (size?.kind !== "number" || size.value !== count)
+    throw new ObjectsRefused("trailer Size disagrees with xref count")
+  for (const key of ["Prev", "XRefStm", "Encrypt"])
+    if (trailer.entries.has(key)) throw new ObjectsRefused(`the trailer uses unsupported /${key}`)
+  if (!/^[\r\n ]{0,2}$/.test(text.slice(lexer.pos, end.index)))
+    throw new ObjectsRefused("trailer is not immediately followed by final startxref")
+  const resolve = (value: PdfValue | undefined): PdfValue | undefined => {
+    let current = value
+    for (let hops = 0; current?.kind === "ref" && hops < 32; hops++)
+      current = objects.get(current.num)
+    return current
+  }
+  return { offsets, document: { objects, resolve } }
+}
 
 interface Loc {
   inObjstm: boolean
@@ -164,7 +224,7 @@ function windowCommit(tag: bigint, bytes: Uint8Array, width: number, len: number
     let acc = 0n
     for (let j = 0; j < 31; j++) {
       const k = i * 31 + j
-      acc = acc * 256n + BigInt(k < width ? (bytes[k] ?? 0) : 0)
+      acc = acc * 256n + BigInt(k < width ? bytes[k] ?? 0 : 0)
     }
     packed.push(acc)
   }
@@ -181,24 +241,17 @@ function traceOf(bytes: Uint8Array, bounds: InflateBounds, what: string): Inflat
 
 class Walker {
   readonly text: string
-  private streams: ObjectStream[] | null = null
   /** The one object stream members are read from, once one is. */
   stm: ObjectStream | null = null
   members = 0
 
-  constructor(
-    readonly pdf: Uint8Array,
-    private readonly raw: PdfDocument,
-  ) {
+  constructor(readonly pdf: Uint8Array, private readonly offsets: readonly number[]) {
     this.text = bytesToBinary(pdf)
   }
 
-  /** The last header `header::object_at` accepts for `num`, at its first digit. */
+  /** The active header selected by the final xref table, at its first digit. */
   header(num: number): number | null {
-    const re = new RegExp(`(?<![^\\x00\\t\\n\\f\\r ])${num}${WS}\\d{1,5} obj(?=[\\x00\\t\\n\\f\\r <\\[])`, "g")
-    let last: number | null = null
-    for (const m of this.text.matchAll(re)) last = m.index!
-    return last
+    return this.offsets[num] || null
   }
 
   body(at: number): number {
@@ -213,6 +266,11 @@ class Walker {
     if (lexer.pos - pos > window) {
       throw new ObjectsRefused(`${what} is ${lexer.pos - pos} bytes; the proof reads ${window}`)
     }
+    const syntax = text.slice(pos, lexer.pos)
+    if (/\/[^\s()[\]<>/%]*#/.test(syntax))
+      throw new ObjectsRefused(`${what} contains an escaped PDF name`)
+    if (/\b\d+\s+[1-9]\d*\s+R\b/.test(syntax))
+      throw new ObjectsRefused(`${what} contains a nonzero-generation reference`)
     return { entries: value.entries, end: lexer.pos }
   }
 
@@ -222,13 +280,17 @@ class Walker {
     if (at === null) throw new ObjectsRefused(`${what} (object ${num}) has no header in the file`)
     const { entries, end } = this.dictAt(this.text, this.pdf, this.body(at), what, window)
     const length = entries.get("Length")
-    if (length?.kind !== "number") throw new ObjectsRefused(`${what}'s /Length is not a direct number`)
+    if (length?.kind !== "number")
+      throw new ObjectsRefused(`${what}'s /Length is not a direct number`)
     if (nameValue(entries.get("Filter")) !== "FlateDecode") {
       throw new ObjectsRefused(`${what} is not one FlateDecode stream`)
     }
+    if (entries.has("DecodeParms"))
+      throw new ObjectsRefused(`${what} uses unsupported /DecodeParms`)
     let i = end
     for (let k = 0; k < 2 && SPACE.has(this.pdf[i]!) && this.pdf[i] !== 0; k++) i++
-    if (!this.text.startsWith("stream", i)) throw new ObjectsRefused(`${what} is not followed by stream`)
+    if (!this.text.startsWith("stream", i))
+      throw new ObjectsRefused(`${what} is not followed by stream`)
     i += 6
     const eol = this.pdf[i] === 13 && this.pdf[i + 1] === 10 ? 2 : this.pdf[i] === 10 ? 1 : 0
     if (eol === 0) throw new ObjectsRefused(`${what}'s stream keyword ends in neither LF nor CRLF`)
@@ -241,53 +303,17 @@ class Walker {
     return { at, dict: entries, data, len: length.value }
   }
 
-  private objectStreams(): ObjectStream[] {
-    if (this.streams) return this.streams
-    this.streams = []
-    for (const [num, value] of this.raw.objects) {
-      if (value.kind !== "stream" || nameValue(value.entries.get("Type")) !== "ObjStm") continue
-      const stream = this.stream(num, WINDOW.stmDict, `object stream ${num}`)
-      const bytes = this.pdf.subarray(stream.data, stream.data + stream.len)
-      let trace: InflateTrace
-      try {
-        trace = parseDeflate(bytes)
-      } catch {
-        continue
-      }
-      const first = stream.dict.get("First")
-      if (first?.kind !== "number") continue
-      const plain = trace.output
-      const pairs = new Map<number, number>()
-      const header = bytesToBinary(plain.subarray(0, first.value))
-      for (const m of header.matchAll(/(\d+) (\d+)/g)) pairs.set(Number(m[1]), m.index!)
-      this.streams.push({ num, stream, trace, plain, first: first.value, pairs })
-    }
-    return this.streams
-  }
-
-  /** Where object `num` is: its last header in the file, or its pair in the object stream. */
+  /** The generation-zero definition selected by the final authenticated cross-reference table. */
   locate(num: number, what: string): Loc {
     const at = this.header(num)
     if (at !== null) return { inObjstm: false, at }
-    for (const s of this.objectStreams()) {
-      const pair = s.pairs.get(num)
-      if (pair === undefined) continue
-      if (this.stm && this.stm.num !== s.num) {
-        throw new ObjectsRefused(`${what} is in a second object stream; the proof reads one`)
-      }
-      if (s.first > STM_HEADER_MAX) {
-        throw new ObjectsRefused(`object stream ${s.num}'s header is ${s.first} bytes; the proof aligns ${STM_HEADER_MAX}`)
-      }
-      this.stm = s
-      this.members++
-      return { inObjstm: true, at: pair }
-    }
-    throw new ObjectsRefused(`${what} (object ${num}) is not in the file`)
+    throw new ObjectsRefused(`${what} (object ${num}) is not in the file's active xref table`)
   }
 
   /** The dictionary at `loc`. */
   dict(loc: Loc, window: number, what: string): Map<string, PdfValue> {
-    if (!loc.inObjstm) return this.dictAt(this.text, this.pdf, this.body(loc.at), what, window).entries
+    if (!loc.inObjstm)
+      return this.dictAt(this.text, this.pdf, this.body(loc.at), what, window).entries
     const s = this.stm!
     const text = bytesToBinary(s.plain)
     const m = /^(\d+) (\d+)/.exec(text.slice(loc.at))!
@@ -304,7 +330,9 @@ const ref = (value: PdfValue | undefined, what: string): number => {
 function assertFits(from: number, until: number, blocks: number, what: string): void {
   const first = Math.floor(Math.max(0, from) / BLOCK)
   if (until > (first + blocks) * BLOCK) {
-    throw new ObjectsRefused(`${what} runs ${until - (first + blocks) * BLOCK} bytes past the proof's region`)
+    throw new ObjectsRefused(
+      `${what} runs ${until - (first + blocks) * BLOCK} bytes past the proof's region`,
+    )
   }
 }
 
@@ -318,14 +346,15 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
   if (pdf.length > FILE_MAX) {
     throw new ObjectsRefused(`the PDF is ${pdf.length} bytes; the objects proof hashes ${FILE_MAX}`)
   }
-  const w = new Walker(pdf, parsePdfObjects(pdf))
-  const document = parsePdfObjects(pdf)
-  await expandObjectStreams(document)
+  const authority = classicXref(pdf)
+  const document = authority.document
+  const w = new Walker(pdf, authority.offsets)
   const text = w.text
 
   // ------------------------------------------------------------------ open
   const base = text.indexOf("%PDF-")
   if (base < 0) throw new ObjectsRefused("the file has no %PDF- header")
+  if (base !== 0) throw new ObjectsRefused("PDF prefixes are outside the supported xref profile")
   const startxref = text.lastIndexOf("startxref")
   if (startxref < 0) throw new ObjectsRefused("the file has no startxref")
   let p = startxref + 9
@@ -357,11 +386,15 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     }
     xrefObj = Number(m[1])
     trailer = w.dict({ inObjstm: false, at: xrefAt }, WINDOW.trailer, "the cross-reference stream")
-    if (nameValue(trailer.get("Type")) !== "XRef") throw new ObjectsRefused("startxref names no XRef stream")
+    if (nameValue(trailer.get("Type")) !== "XRef")
+      throw new ObjectsRefused("startxref names no XRef stream")
   }
   const catalogLoc = w.locate(ref(trailer.get("Root"), "the trailer's /Root"), "the catalog")
+  for (const key of ["Prev", "XRefStm", "Encrypt"])
+    if (trailer.has(key)) throw new ObjectsRefused(`the trailer uses unsupported /${key}`)
   const catalog = w.dict(catalogLoc, WINDOW.catalog, "the catalog")
-  if (nameValue(catalog.get("Type")) !== "Catalog") throw new ObjectsRefused("/Root is not the catalog")
+  if (nameValue(catalog.get("Type")) !== "Catalog")
+    throw new ObjectsRefused("/Root is not the catalog")
   const pagesRoot = pendingRef(catalog.get("Pages"), "the catalog's /Pages")
 
   // ------------------------------------------------------------------ the page tree
@@ -372,8 +405,10 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
   const visits: VisitPlan[] = []
   const draws: DrawPlan[] = []
   const contents: bigint[] = []
+  const streams: ObjectsStream[] = []
   while (walk.pending.length > 0) {
-    if (visits.length >= NODES_CAP) throw new ObjectsRefused(`the objects walk has over ${NODES_CAP} dictionary reads`)
+    if (visits.length >= NODES_CAP)
+      throw new ObjectsRefused(`the objects walk has over ${NODES_CAP} dictionary reads`)
     const top = walk.pending.pop()!
     const resource = top.num >= PENDING_RESOURCE
     const num = top.num % PENDING_RESOURCE
@@ -381,7 +416,9 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     const what = resource ? `resources object ${num}` : `page-tree node ${num}`
     const loc = w.locate(num, what)
     const node = w.dict(loc, WINDOW.node, what)
-    const resources: PdfValue | undefined = resource ? { kind: "dict", entries: node } : node.get("Resources")
+    const resources: PdfValue | undefined = resource
+      ? { kind: "dict", entries: node }
+      : node.get("Resources")
     if (resources && resources.kind !== "dict" && resources.kind !== "ref") {
       throw new ObjectsRefused(`node ${num}'s /Resources is neither a dictionary nor a reference`)
     }
@@ -402,14 +439,20 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     }
     draws.push(...drawn)
     const fonts = resources?.kind === "dict" ? resources.entries.get("Font") : undefined
-    if (fonts && fonts.kind !== "dict") throw new ObjectsRefused(`node ${num}'s /Font map is not inline`)
+    if (fonts && fonts.kind !== "dict")
+      throw new ObjectsRefused(`node ${num}'s /Font map is not inline`)
     if (fonts?.kind === "dict" && fonts.entries.size > FONTMAP_MAX) {
-      throw new ObjectsRefused(`node ${num} names ${fonts.entries.size} fonts; the proof reads ${FONTMAP_MAX}`)
+      throw new ObjectsRefused(
+        `node ${num} names ${fonts.entries.size} fonts; the proof reads ${FONTMAP_MAX}`,
+      )
     }
     if (fonts?.kind === "dict") {
       mergeFonts(
         walk,
-        [...fonts.entries].map(([name, value]) => ({ name: packName(name), num: ref(value, `font /${name}`) })),
+        [...fonts.entries].map(([name, value]) => ({
+          name: packName(name),
+          num: ref(value, `font /${name}`),
+        })),
       )
     }
     if (resource) {
@@ -418,9 +461,12 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     }
     const kids = node.get("Kids")
     if (kids?.kind === "array") {
-      if (nameValue(node.get("Type")) !== "Pages") throw new ObjectsRefused(`node ${num} is not /Pages`)
+      if (nameValue(node.get("Type")) !== "Pages")
+        throw new ObjectsRefused(`node ${num} is not /Pages`)
       if (kids.items.length > ARR_MAX) {
-        throw new ObjectsRefused(`node ${num} has ${kids.items.length} kids; the proof reads ${ARR_MAX}`)
+        throw new ObjectsRefused(
+          `node ${num} has ${kids.items.length} kids; the proof reads ${ARR_MAX}`,
+        )
       }
       for (const kid of [...kids.items].reverse()) {
         walk.pending.push({ num: pendingRef(kid, `a kid of node ${num}`), res: own || inherited })
@@ -433,14 +479,37 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
       continue
     }
     if (kids !== undefined) throw new ObjectsRefused(`node ${num}'s /Kids is not an array`)
-    if (!own && !inherited) throw new ObjectsRefused(`page ${num} has no /Resources to name fonts from`)
-    const stream = w.stream(ref(node.get("Contents"), `page ${num}'s /Contents`), WINDOW.stream, `page ${num}'s content`)
-    assertFits(stream.at - 1, stream.at + (stream.data - stream.at), REGION_BLOCKS.streamHead, `page ${num}'s content header`)
+    if (nameValue(node.get("Type")) !== "Page")
+      throw new ObjectsRefused(`page-tree leaf ${num} is not a /Page`)
+    if (!own && !inherited)
+      throw new ObjectsRefused(`page ${num} has no /Resources to name fonts from`)
+    const stream = w.stream(
+      ref(node.get("Contents"), `page ${num}'s /Contents`),
+      WINDOW.stream,
+      `page ${num}'s content`,
+    )
+    if (stream.len > STREAM_WINDOW)
+      throw new ObjectsRefused(`page ${num}'s content stream exceeds STREAM_WINDOW`)
+    assertFits(
+      stream.at - 1,
+      stream.at + (stream.data - stream.at),
+      REGION_BLOCKS.streamHead,
+      `page ${num}'s content header`,
+    )
     const page = document.objects.get(num)
     const bytes = page ? await pageContentBytes(document, page) : null
     if (!bytes) throw new ObjectsRefused(`page ${num}'s content does not inflate`)
     const content = contentCommit(bytes)
-    walk.pagesAcc = foldPage(walk.pagesAcc, content, fontsCommit)
+    const authenticated = {
+      compressedCommit: decodedCommit(
+        pdf.subarray(stream.data, stream.data + stream.len),
+        stream.len,
+      ),
+      compressedOffset: stream.data,
+      compressedLen: stream.len,
+    }
+    streams.push(authenticated)
+    walk.pagesAcc = foldPage(walk.pagesAcc, content, fontsCommit, authenticated)
     walk.pageCount++
     contents.push(content)
     pushResources(walk, resources)
@@ -462,9 +531,18 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
   const stmP = new Uint8Array(STM_BOUNDS.plaintext)
   let stmInflate = idleInflate(STM_BOUNDS)
   if (stm) {
-    stmInflate = traceOf(pdf.subarray(stm.stream.data, stm.stream.data + stm.stream.len), STM_BOUNDS, `object stream ${stm.num}`)
+    stmInflate = traceOf(
+      pdf.subarray(stm.stream.data, stm.stream.data + stm.stream.len),
+      STM_BOUNDS,
+      `object stream ${stm.num}`,
+    )
     stmP.set(stm.plain)
-    assertFits(stm.stream.at - 1, stm.stream.data + stm.stream.len + 12, REGION_BLOCKS.stm, `object stream ${stm.num}`)
+    assertFits(
+      stm.stream.at - 1,
+      stm.stream.data + stm.stream.len + 12,
+      REGION_BLOCKS.stm,
+      `object stream ${stm.num}`,
+    )
   }
   const stmBytes = Array.from(stmP)
 
@@ -474,6 +552,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
   hashed.fileSponge = fileSponge(pdf, FILE_SEED)
 
   const opened = cloneState(hashed)
+  opened.xrefOffsets = authority.offsets
   if (stm) {
     opened.stmCommit = windowCommit(STM_TAG, stmP, STM_BOUNDS.plaintext, stm.plain.length)
     opened.stmLen = stm.plain.length
@@ -512,11 +591,15 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
           head: tree.region(base, REGION_BLOCKS.head),
           tail: tree.region(startxref, REGION_BLOCKS.tail),
           xref: tree.region(xrefAt - 1, REGION_BLOCKS.xref),
-          trailer: classic ? tree.region(trailerAt, REGION_BLOCKS.trailer) : idleRegion(REGION_BLOCKS.trailer),
+          trailer: classic
+            ? tree.region(trailerAt, REGION_BLOCKS.trailer)
+            : idleRegion(REGION_BLOCKS.trailer),
           catalog: catalogLoc.inObjstm
             ? idleRegion(REGION_BLOCKS.catalog)
             : tree.region(catalogLoc.at - 1, REGION_BLOCKS.catalog),
-          stm: stm ? tree.region(stm.stream.at - 1, REGION_BLOCKS.stm) : idleRegion(REGION_BLOCKS.stm),
+          stm: stm
+            ? tree.region(stm.stream.at - 1, REGION_BLOCKS.stm)
+            : idleRegion(REGION_BLOCKS.stm),
         },
         stm: stmInflate,
         table: tableInputs(table),
@@ -534,6 +617,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
       node: idleRegion(REGION_BLOCKS.node),
       head: idleRegion(REGION_BLOCKS.streamHead),
       tail: idleRegion(REGION_BLOCKS.streamTail),
+      content: idleRegion(REGION_BLOCKS.streamContent),
     },
   }
   for (let from = 0; from < visits.length; from += VISITS) {
@@ -543,10 +627,18 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
       const resource = top.num >= PENDING_RESOURCE
       const num = top.num % PENDING_RESOURCE
       const node = w.dict(v.loc, WINDOW.node, `object ${num}`)
-      const resources: PdfValue | undefined = resource ? { kind: "dict", entries: node } : node.get("Resources")
+      const resources: PdfValue | undefined = resource
+        ? { kind: "dict", entries: node }
+        : node.get("Resources")
       const fonts = resources?.kind === "dict" ? resources.entries.get("Font") : undefined
       if (fonts?.kind === "dict") {
-        mergeFonts(state, [...fonts.entries].map(([name, value]) => ({ name: packName(name), num: ref(value, name) })))
+        mergeFonts(
+          state,
+          [...fonts.entries].map(([name, value]) => ({
+            name: packName(name),
+            num: ref(value, name),
+          })),
+        )
       }
       for (const entry of drawEntries(num, resource ? new Map() : node, resources)) {
         state.drawsAcc = pushDraw(state.drawsAcc, entry.num, entry.kind)
@@ -555,10 +647,13 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
       const kids = node.get("Kids")
       if (!resource && kids?.kind === "array") {
         for (const kid of [...kids.items].reverse()) {
-          state.pending.push({ num: pendingRef(kid, "kid"), res: resources !== undefined || top.res })
+          state.pending.push({
+            num: pendingRef(kid, "kid"),
+            res: resources !== undefined || top.res,
+          })
         }
       } else if (!resource) {
-        state.pagesAcc = foldPage(state.pagesAcc, v.content, fontsCommit)
+        state.pagesAcc = foldPage(state.pagesAcc, v.content, fontsCommit, streams[state.pageCount]!)
         state.pageCount++
       }
       if (!resource) pushResources(state, resources)
@@ -571,9 +666,18 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
           content_commit: toField(v.content),
         },
         regions: {
-          node: v.loc.inObjstm ? idleRegion(REGION_BLOCKS.node) : tree.region(v.loc.at - 1, REGION_BLOCKS.node),
-          head: s ? tree.region(s.at - 1, REGION_BLOCKS.streamHead) : idleRegion(REGION_BLOCKS.streamHead),
-          tail: s ? tree.region(s.data + s.len, REGION_BLOCKS.streamTail) : idleRegion(REGION_BLOCKS.streamTail),
+          node: v.loc.inObjstm
+            ? idleRegion(REGION_BLOCKS.node)
+            : tree.region(v.loc.at - 1, REGION_BLOCKS.node),
+          head: s
+            ? tree.region(s.at - 1, REGION_BLOCKS.streamHead)
+            : idleRegion(REGION_BLOCKS.streamHead),
+          tail: s
+            ? tree.region(s.data + s.len, REGION_BLOCKS.streamTail)
+            : idleRegion(REGION_BLOCKS.streamTail),
+          content: s
+            ? tree.region(s.data, REGION_BLOCKS.streamContent)
+            : idleRegion(REGION_BLOCKS.streamContent),
         },
       }
     })
@@ -635,18 +739,32 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     const what = `font ${num}`
     const loc = w.locate(num, what)
     const font = w.dict(loc, WINDOW.font, what)
+    if (nameValue(font.get("Subtype")) === "Type3")
+      throw new ObjectsRefused(`${what} uses unsupported Type3 painting`)
     const encoding = font.get("Encoding")
-    const encLoc = encoding?.kind === "ref" ? w.locate(encoding.num, `${what}'s /Encoding`) : NOWHERE
-    const encDict = encoding?.kind === "ref" ? w.dict(encLoc, WINDOW.enc, `${what}'s /Encoding`) : undefined
-    const differences = (encDict ?? (encoding?.kind === "dict" ? encoding.entries : undefined))?.get("Differences")
-    const names = differences?.kind === "array" ? differences.items.filter((v) => v.kind === "name").length : 0
-    if (names > DIFF_MAX) throw new ObjectsRefused(`${what}'s /Differences names ${names} glyphs; the proof reads ${DIFF_MAX}`)
+    const encLoc =
+      encoding?.kind === "ref" ? w.locate(encoding.num, `${what}'s /Encoding`) : NOWHERE
+    const encDict =
+      encoding?.kind === "ref" ? w.dict(encLoc, WINDOW.enc, `${what}'s /Encoding`) : undefined
+    const differences = (
+      encDict ?? (encoding?.kind === "dict" ? encoding.entries : undefined)
+    )?.get("Differences")
+    const names =
+      differences?.kind === "array" ? differences.items.filter((v) => v.kind === "name").length : 0
+    if (names > DIFF_MAX)
+      throw new ObjectsRefused(
+        `${what}'s /Differences names ${names} glyphs; the proof reads ${DIFF_MAX}`,
+      )
     const toUnicode = font.get("ToUnicode")
     let cmap = idleInflate(CMAP_BOUNDS)
     let cmapRegion = idleRegion(REGION_BLOCKS.cmap)
     let cmapAt = 0
     if (toUnicode) {
-      const s = w.stream(ref(toUnicode, `${what}'s /ToUnicode`), WINDOW.stream, `${what}'s /ToUnicode`)
+      const s = w.stream(
+        ref(toUnicode, `${what}'s /ToUnicode`),
+        WINDOW.stream,
+        `${what}'s /ToUnicode`,
+      )
       assertFits(s.at - 1, s.data + s.len + 12, REGION_BLOCKS.cmap, `${what}'s /ToUnicode`)
       cmap = traceOf(pdf.subarray(s.data, s.data + s.len), CMAP_BOUNDS, `${what}'s /ToUnicode`)
       cmapRegion = tree.region(s.at - 1, REGION_BLOCKS.cmap)
@@ -662,7 +780,9 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
         table: tableInputs(table),
         at: { listed: index, font: locInput(loc), enc: locInput(encLoc), cmap_at: cmapAt },
         regions: {
-          font: loc.inObjstm ? idleRegion(REGION_BLOCKS.font) : tree.region(loc.at - 1, REGION_BLOCKS.font),
+          font: loc.inObjstm
+            ? idleRegion(REGION_BLOCKS.font)
+            : tree.region(loc.at - 1, REGION_BLOCKS.font),
           enc:
             encoding?.kind === "ref" && !encLoc.inObjstm
               ? tree.region(encLoc.at - 1, REGION_BLOCKS.enc)
@@ -683,6 +803,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     pagesCommit: state.pagesAcc,
     fileCommit: hashed.fileSponge,
     contents,
+    streams,
     nodes: visits.length,
     fonts: table.fonts.length,
     draws: draws.length,
@@ -714,7 +835,11 @@ function pushResources(state: ObjectsState, resources: PdfValue | undefined): vo
  * `draws` step reads each and refuses a form XObject or an annotation with an appearance stream; an
  * image and a bare annotation cost only the read.
  */
-function drawEntries(num: number, node: Map<string, PdfValue>, resources: PdfValue | undefined): { num: number; kind: number }[] {
+function drawEntries(
+  num: number,
+  node: Map<string, PdfValue>,
+  resources: PdfValue | undefined,
+): { num: number; kind: number }[] {
   const out: { num: number; kind: number }[] = []
   const xobjects = resources?.kind === "dict" ? resources.entries.get("XObject") : undefined
   if (xobjects && xobjects.kind !== "dict") {
@@ -722,7 +847,9 @@ function drawEntries(num: number, node: Map<string, PdfValue>, resources: PdfVal
   }
   if (xobjects?.kind === "dict") {
     if (xobjects.entries.size > XOBJMAP_MAX) {
-      throw new ObjectsRefused(`node ${num} names ${xobjects.entries.size} XObjects; the proof reads ${XOBJMAP_MAX}`)
+      throw new ObjectsRefused(
+        `node ${num} names ${xobjects.entries.size} XObjects; the proof reads ${XOBJMAP_MAX}`,
+      )
     }
     for (const [name, value] of xobjects.entries) {
       out.push({ num: ref(value, `XObject /${name}`), kind: DRAW_XOBJECT })
@@ -734,7 +861,9 @@ function drawEntries(num: number, node: Map<string, PdfValue>, resources: PdfVal
   }
   if (annots?.kind === "array") {
     if (annots.items.length > ANNOTS_MAX) {
-      throw new ObjectsRefused(`node ${num} carries ${annots.items.length} annotations; the proof reads ${ANNOTS_MAX}`)
+      throw new ObjectsRefused(
+        `node ${num} carries ${annots.items.length} annotations; the proof reads ${ANNOTS_MAX}`,
+      )
     }
     for (const item of annots.items) out.push({ num: ref(item, "an annotation"), kind: DRAW_ANNOT })
   }

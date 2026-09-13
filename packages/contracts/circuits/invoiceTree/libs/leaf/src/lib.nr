@@ -63,6 +63,7 @@
 
 pub mod absorb;
 pub mod base64;
+pub mod bound;
 pub mod features;
 pub mod sender;
 mod tests;

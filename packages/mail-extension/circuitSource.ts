@@ -1,16 +1,22 @@
 /**
  * Where the compiled circuits come from, for the build and for the node proving tests.
  *
- * Two places, in order: `target/`, which `nargo compile` writes, and a gzipped copy committed
- * beside the circuits. The compiled one wins when it exists, so a machine that just recompiled
- * proves what it compiled. The archive is what makes a checkout without a matching nargo — or
- * without nargo at all — able to build an extension that proves.
+ * Two places: `target/`, which `nargo compile` writes, and a gzipped copy committed beside the
+ * circuits. When both exist, the compiled copy is usable only if its bytecode, ABI and compiler
+ * identity match the archive. Debug/source-map metadata and the claimed artifact hash do not
+ * determine executable identity. A divergent or unreadable copy is an error, not a fallback.
+ * The archive also supports checkouts without a matching nargo, or without nargo at all.
+ *
+ * Compiled-only directories remain supported for local development when no archive exists.
+ * That mode supplies no archive or verification-key parity assurance. Use a separate circuits
+ * directory for such experiments; a present archive is never bypassed by this resolver.
  *
  * They are committed gzipped because the bytecode is already gzipped base64 inside the JSON, and it
  * is one file per circuit rather than a container this would have to learn to read.
  */
 
 import { existsSync, readFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
 import { gunzipSync } from "node:zlib"
 
 export type TreeCircuit = "leaf" | "leafFinal" | "leafB64"
@@ -22,6 +28,10 @@ export type TreeCircuit = "leaf" | "leafFinal" | "leafB64"
 export type Circuit =
   | TreeCircuit
   | "leafB64Bound"
+  | "leafBound"
+  | "leafFinalBound"
+  | "leafB64BoundV2"
+  | "bodyNode"
   | "payout"
   | "inflate"
   | "pageFigures"
@@ -67,6 +77,30 @@ export const CIRCUITS: Record<Circuit, CircuitPaths> = {
     bundled: "circuits/invoice_leaf_b64_bound.json",
     compiled: "leaf_b64_bound/target/invoice_leaf_b64_bound.json",
     archived: "artifacts/invoice_leaf_b64_bound.json.gz",
+  },
+  leafBound: {
+    dir: "invoiceTree",
+    bundled: "circuits/invoice_leaf_bound.json",
+    compiled: "leaf_bound/target/invoice_leaf_bound.json",
+    archived: "artifacts/invoice_leaf_bound.json.gz",
+  },
+  leafFinalBound: {
+    dir: "invoiceTree",
+    bundled: "circuits/invoice_leaf_final_bound.json",
+    compiled: "leaf_final_bound/target/invoice_leaf_final_bound.json",
+    archived: "artifacts/invoice_leaf_final_bound.json.gz",
+  },
+  leafB64BoundV2: {
+    dir: "invoiceTree",
+    bundled: "circuits/invoice_leaf_b64_bound_v2.json",
+    compiled: "leaf_b64_bound_v2/target/invoice_leaf_b64_bound_v2.json",
+    archived: "artifacts/invoice_leaf_b64_bound_v2.json.gz",
+  },
+  bodyNode: {
+    dir: "invoiceTree",
+    bundled: "circuits/invoice_body_node.json",
+    compiled: "body_node/target/invoice_body_node.json",
+    archived: "artifacts/invoice_body_node.json.gz",
   },
   payout: {
     dir: "payoutAttest",
@@ -150,8 +184,35 @@ export interface CircuitBytes {
   path: string
 }
 
+function executableIdentity(json: Buffer, path: string) {
+  let artifact
+  try {
+    artifact = JSON.parse(json.toString("utf8"))
+  } catch {
+    throw new Error(`Cannot compare circuit artifact: invalid JSON at ${path}`)
+  }
+  if (
+    !artifact ||
+    typeof artifact !== "object" ||
+    Array.isArray(artifact) ||
+    typeof artifact.bytecode !== "string" ||
+    !artifact.bytecode.length ||
+    typeof artifact.noir_version !== "string" ||
+    !artifact.noir_version.length ||
+    !artifact.abi ||
+    typeof artifact.abi !== "object" ||
+    Array.isArray(artifact.abi) ||
+    !Array.isArray(artifact.abi.parameters)
+  )
+    throw new Error(
+      `Cannot compare circuit artifact: missing bytecode, ABI or compiler identity at ${path}`,
+    )
+  return { bytecode: artifact.bytecode, abi: artifact.abi, noir_version: artifact.noir_version }
+}
+
 /**
- * The circuit's JSON, or null when neither a compiled nor an archived copy is there.
+ * The circuit's JSON, or null when neither a compiled nor an archived copy is there. Divergent
+ * copies throw; metadata-only changes may use the compiled copy. No claimed hash is trusted.
  *
  * `circuitsDir` is the directory the circuits sit under, not one circuit's own: they do not share a
  * root, so each entry names its own.
@@ -160,11 +221,27 @@ export function readCircuit(circuitsDir: string, circuit: Circuit): CircuitBytes
   const { dir, compiled, archived } = CIRCUITS[circuit]
   const at = (relative: string) => `${circuitsDir.replace(/\/?$/, "/")}${dir}/${relative}`
 
-  if (existsSync(at(compiled))) {
-    return { json: readFileSync(at(compiled)), from: "compiled", path: at(compiled) }
+  const compiledPath = at(compiled),
+    archivedPath = at(archived)
+  const compiledJson = existsSync(compiledPath) ? readFileSync(compiledPath) : null
+  const archivedJson = existsSync(archivedPath) ? gunzipSync(readFileSync(archivedPath)) : null
+  if (compiledJson && archivedJson) {
+    const fresh = executableIdentity(compiledJson, compiledPath)
+    const committed = executableIdentity(archivedJson, archivedPath)
+    const changed = [
+      ...(fresh.bytecode === committed.bytecode ? [] : ["bytecode"]),
+      ...(isDeepStrictEqual(fresh.abi, committed.abi) ? [] : ["ABI"]),
+      ...(fresh.noir_version === committed.noir_version
+        ? []
+        : ["compiler identity (noir_version)"]),
+    ]
+    if (changed.length)
+      throw new Error(
+        `Refusing divergent ${circuit} circuit: ${changed.join(", ")} differ between ` +
+          `${compiledPath} and ${archivedPath}. Rebuild and repack the circuit before using it.`,
+      )
   }
-  if (existsSync(at(archived))) {
-    return { json: gunzipSync(readFileSync(at(archived))), from: "archived", path: at(archived) }
-  }
+  if (compiledJson) return { json: compiledJson, from: "compiled", path: compiledPath }
+  if (archivedJson) return { json: archivedJson, from: "archived", path: archivedPath }
   return null
 }

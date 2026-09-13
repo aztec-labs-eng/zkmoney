@@ -1,0 +1,415 @@
+diff --git a/compiler/noirc_evaluator/src/ssa/checks/check_for_missing_brillig_constraints.rs b/compiler/noirc_evaluator/src/ssa/checks/check_for_missing_brillig_constraints.rs
+index d9336aab52ae5da7dcb6ab5d3a9cfcf109bc896b..b3e29601f9634e3a0ce415bb969be271318f58e0 100644
+--- a/compiler/noirc_evaluator/src/ssa/checks/check_for_missing_brillig_constraints.rs
++++ b/compiler/noirc_evaluator/src/ssa/checks/check_for_missing_brillig_constraints.rs
+@@ -225,11 +225,9 @@ impl TaintedDescendants {
+     fn try_constrain(
+         &mut self,
+         constrained_values: &[ValueId],
+-        parents: &HashMap<ValueId, Vec<ValueId>>,
+-        equivalences: &HashMap<ValueId, Vec<ValueId>>,
++        ancestors: &mut ConstraintAncestors,
+         all_tainted: &ValueSet,
+         all_constrained: &mut ValueSet,
+-        max_ancestor_distance: u32,
+     ) -> bool {
+         // Make sure this constraint has something to do with the outputs.
+         if !constrained_values.iter().any(|v| self.constrainable.contains(v)) {
+@@ -245,11 +243,9 @@ impl TaintedDescendants {
+             && !is_const_args
+             && !self.arguments_intersect(
+                 constrained_values,
+-                parents,
+-                equivalences,
++                ancestors,
+                 all_tainted,
+                 all_constrained,
+-                max_ancestor_distance,
+             )
+         {
+             return false;
+@@ -260,9 +256,8 @@ impl TaintedDescendants {
+ 
+         // Remove any results that have been directly or indirectly constrained.
+         self.single_outputs.retain(|output| {
+-            let constrained = constrained_values.iter().any(|value| {
+-                any_ancestor(*value, |a| a == *output, parents, equivalences, max_ancestor_distance)
+-            });
++            let constrained =
++                constrained_values.iter().any(|value| ancestors.contains(*value, *output));
+ 
+             if constrained {
+                 all_constrained.insert(*output);
+@@ -274,9 +269,8 @@ impl TaintedDescendants {
+ 
+         self.array_outputs.retain(|array, index_outputs| {
+             // If the array itself is not an ancestor of the constrained value, then we don't have to check the items.
+-            let can_constrain = constrained_values.iter().any(|value| {
+-                any_ancestor(*value, |a| a == *array, parents, equivalences, max_ancestor_distance)
+-            });
++            let can_constrain =
++                constrained_values.iter().any(|value| ancestors.contains(*value, *array));
+ 
+             if !can_constrain {
+                 return true;
+@@ -289,15 +283,9 @@ impl TaintedDescendants {
+                 if descendants.is_empty() {
+                     return true;
+                 }
+-                let constrained = constrained_values.iter().any(|value| {
+-                    any_ancestor(
+-                        *value,
+-                        |a| descendants.contains(&a),
+-                        parents,
+-                        equivalences,
+-                        max_ancestor_distance,
+-                    )
+-                });
++                let constrained = constrained_values
++                    .iter()
++                    .any(|value| ancestors.intersects(*value, descendants));
+ 
+                 if constrained {
+                     all_constrained.extend(descendants.iter());
+@@ -320,11 +308,9 @@ impl TaintedDescendants {
+     fn arguments_intersect(
+         &self,
+         constrained_values: &[ValueId],
+-        parents: &HashMap<ValueId, Vec<ValueId>>,
+-        equivalences: &HashMap<ValueId, Vec<ValueId>>,
++        ancestors: &mut ConstraintAncestors,
+         all_tainted: &ValueSet,
+         all_constrained: &ValueSet,
+-        max_ancestor_distance: u32,
+     ) -> bool {
+         for &cv in constrained_values {
+             // We want to avoid using tainted inputs to constrain Brillig outputs.
+@@ -335,14 +321,11 @@ impl TaintedDescendants {
+             if all_tainted.contains(&cv)
+                 && (
+                     // Tainted and hasn't been constrained.
+-                    !any_ancestor(cv, |a| all_constrained.contains(&a), parents, equivalences, max_ancestor_distance)
++                    !ancestors.any(cv, |a| all_constrained.contains(&a))
+                     // Tainted because it's the output of this call itself.
+-                    || any_ancestor(
++                    || ancestors.any(
+                         cv,
+                         |a| self.single_outputs.contains(&a) || self.array_outputs.contains_key(&a),
+-                        parents,
+-                        equivalences,
+-                        max_ancestor_distance
+                     )
+                 )
+             {
+@@ -350,13 +333,7 @@ impl TaintedDescendants {
+             }
+             // arg_ancestors contains the arguments themselves and all their transitive ancestors.
+             // BFS from cv to check if cv or any ancestor of cv is in arg_ancestors.
+-            if any_ancestor(
+-                cv,
+-                |a| self.arg_ancestors.contains(&a),
+-                parents,
+-                equivalences,
+-                max_ancestor_distance,
+-            ) {
++            if ancestors.intersects(cv, &self.arg_ancestors) {
+                 return true;
+             }
+         }
+@@ -776,6 +753,8 @@ impl Context {
+                     // mutably borrows self.tainted.
+                     let parents = &self.parents;
+                     let equivalences = &self.equivalences;
++                    let mut ancestors =
++                        ConstraintAncestors::new(parents, equivalences, self.max_ancestor_distance);
+                     self.tainted.retain(|id, tainted| {
+                         if !active_tainted.contains(id) {
+                             return true;
+@@ -783,11 +762,9 @@ impl Context {
+ 
+                         progressed |= tainted.try_constrain(
+                             &constrained_values,
+-                            parents,
+-                            equivalences,
++                            &mut ancestors,
+                             &all_tainted,
+                             &mut *all_constrained,
+-                            self.max_ancestor_distance,
+                         );
+ 
+                         let fully_constrained = tainted.is_fully_constrained();
+@@ -989,11 +966,58 @@ fn bfs_ancestors(
+     bfs_traverse_ancestors(starts, parents, equivalences, |_, _| true)
+ }
+ 
++/// Search domains shared by the output checks for one constraint. The graph is immutable,
++/// while the predicates can observe outputs cleared during the current fixed-point pass.
++/// Domains are retained only for the current constraint, rather than accumulated for the function.
++struct ConstraintAncestors<'a> {
++    parents: &'a HashMap<ValueId, Vec<ValueId>>,
++    equivalences: &'a HashMap<ValueId, Vec<ValueId>>,
++    max_distance: u32,
++    examined: HashMap<ValueId, HashSet<ValueId>>,
++}
++
++impl<'a> ConstraintAncestors<'a> {
++    fn new(
++        parents: &'a HashMap<ValueId, Vec<ValueId>>,
++        equivalences: &'a HashMap<ValueId, Vec<ValueId>>,
++        max_distance: u32,
++    ) -> Self {
++        Self { parents, equivalences, max_distance, examined: HashMap::new() }
++    }
++
++    fn get(&mut self, start: ValueId) -> &HashSet<ValueId> {
++        self.examined.entry(start).or_insert_with(|| {
++            let mut examined = HashSet::new();
++            bfs_traverse_ancestors(&[start], self.parents, self.equivalences, |value, distance| {
++                // The predicate-driven search examines the first node beyond the distance
++                // limit before stopping. Its returned visited set also includes queued nodes
++                // that were never examined, so only collect values delivered to the callback.
++                examined.insert(value);
++                distance <= self.max_distance
++            });
++            examined
++        })
++    }
++
++    fn contains(&mut self, start: ValueId, value: ValueId) -> bool {
++        start == value || self.get(start).contains(&value)
++    }
++
++    fn intersects(&mut self, start: ValueId, values: &HashSet<ValueId>) -> bool {
++        values.contains(&start) || !self.get(start).is_disjoint(values)
++    }
++
++    fn any(&mut self, start: ValueId, predicate: impl Fn(ValueId) -> bool) -> bool {
++        predicate(start) || self.get(start).iter().copied().any(predicate)
++    }
++}
++
+ /// Returns `true` if `start` itself, or any value reachable from `start` by following
+ /// `parents` (and `equivalences` from intermediate nodes), satisfies a `predicate`.
+ ///
+ /// Equivalences are not followed directly from `start` — only from nodes reached via
+ /// parent edges. See [`bfs_ancestors`] for the rationale.
++#[cfg(test)]
+ fn any_ancestor(
+     start: ValueId,
+     predicate: impl Fn(ValueId) -> bool,
+@@ -1022,6 +1046,111 @@ mod tests {
+     use noirc_artifacts::ssa::SsaReport;
+     use tracing_test::traced_test;
+ 
++    use super::{ConstraintAncestors, any_ancestor};
++    use crate::ssa::ir::value::ValueId;
++    use std::collections::{HashMap, HashSet};
++
++    #[test]
++    fn cached_ancestors_preserve_the_examined_frontier() {
++        let v = ValueId::test_new;
++        let parents =
++            HashMap::from([(v(0), vec![v(1), v(2)]), (v(1), vec![v(3)]), (v(2), vec![v(4)])]);
++        let equivalences = HashMap::new();
++        let mut zero = ConstraintAncestors::new(&parents, &equivalences, 0);
++        assert_eq!(zero.get(v(0)), &HashSet::from([v(0), v(1)]));
++        let mut one = ConstraintAncestors::new(&parents, &equivalences, 1);
++        assert_eq!(one.get(v(0)), &HashSet::from([v(0), v(1), v(2), v(3)]));
++        assert!(!one.contains(v(0), v(4)));
++    }
++
++    #[test]
++    fn cached_ancestors_exclude_root_equivalences_but_follow_intermediate_ones() {
++        let v = ValueId::test_new;
++        let parents = HashMap::from([(v(0), vec![v(2)])]);
++        let equivalences = HashMap::from([
++            (v(0), vec![v(3)]),
++            (v(3), vec![v(0)]),
++            (v(2), vec![v(1)]),
++            (v(1), vec![v(2), v(0)]),
++        ]);
++        let mut cached = ConstraintAncestors::new(&parents, &equivalences, 10);
++        assert_eq!(cached.get(v(0)), &HashSet::from([v(0), v(1), v(2)]));
++    }
++
++    #[test]
++    fn cached_ancestors_recheck_mutable_predicates() {
++        let v = ValueId::test_new;
++        let parents = HashMap::from([(v(0), vec![v(1)])]);
++        let equivalences = HashMap::new();
++        let mut cached = ConstraintAncestors::new(&parents, &equivalences, 10);
++        let mut constrained = HashSet::new();
++        assert!(!cached.any(v(0), |a| constrained.contains(&a)));
++        constrained.insert(v(1));
++        assert!(cached.any(v(0), |a| constrained.contains(&a)));
++        assert!(cached.intersects(v(0), &constrained));
++        constrained.remove(&v(1));
++        assert!(!cached.intersects(v(0), &constrained));
++        assert_eq!(cached.examined.len(), 1);
++    }
++
++    #[test]
++    fn cached_ancestors_match_predicate_search_on_small_cyclic_graphs() {
++        let v = ValueId::test_new;
++        // Directed parent edges and undirected equivalences on three nodes, including cycles.
++        // Self-parent edges are included to check that the root cannot be revisited via a cycle.
++        for graph in 0u32..4096 {
++            let mut parents = HashMap::new();
++            let mut equivalences: HashMap<ValueId, Vec<ValueId>> = HashMap::new();
++            for from in 0..3 {
++                for to in 0..3 {
++                    if graph & (1 << (from * 3 + to)) != 0 {
++                        parents.entry(v(from)).or_insert_with(Vec::new).push(v(to));
++                    }
++                }
++            }
++            for (bit, (a, b)) in [(0, 1), (0, 2), (1, 2)].into_iter().enumerate() {
++                if graph & (1 << (9 + bit)) != 0 {
++                    equivalences.entry(v(a)).or_default().push(v(b));
++                    equivalences.entry(v(b)).or_default().push(v(a));
++                }
++            }
++            for depth in 0..3 {
++                let mut cached = ConstraintAncestors::new(&parents, &equivalences, depth);
++                for root in 0..3 {
++                    for mask in 0u32..8 {
++                        let targets: HashSet<_> =
++                            (0..3).filter(|n| mask & (1 << n) != 0).map(v).collect();
++                        let expected = any_ancestor(
++                            v(root),
++                            |a| targets.contains(&a),
++                            &parents,
++                            &equivalences,
++                            depth,
++                        );
++                        assert_eq!(
++                            cached.intersects(v(root), &targets),
++                            expected,
++                            "graph={graph}, depth={depth}, root={root}, mask={mask}"
++                        );
++                        assert_eq!(cached.any(v(root), |a| targets.contains(&a)), expected);
++                    }
++                    for target in 0..3 {
++                        assert_eq!(
++                            cached.contains(v(root), v(target)),
++                            any_ancestor(
++                                v(root),
++                                |a| a == v(target),
++                                &parents,
++                                &equivalences,
++                                depth
++                            )
++                        );
++                    }
++                }
++            }
++        }
++    }
++
+     fn check_for_missing_brillig_constraints_in_ssa(src: &str) -> Vec<SsaReport> {
+         let mut ssa = Ssa::from_str(src).unwrap();
+         ssa.check_for_missing_brillig_constraints(
+diff --git a/compiler/noirc_evaluator/src/ssa/opt/loop_invariant.rs b/compiler/noirc_evaluator/src/ssa/opt/loop_invariant.rs
+index 0795542f9bc45eb65f9aff4bd5cf156abb934643..a8a36974890bafe1b7fe688b611b73c87f08c742 100644
+--- a/compiler/noirc_evaluator/src/ssa/opt/loop_invariant.rs
++++ b/compiler/noirc_evaluator/src/ssa/opt/loop_invariant.rs
+@@ -83,8 +83,6 @@
+ //! - On Brillig, additional reference-counting rules apply. For example, hoisting [`Instruction::MakeArray`]
+ //!   requires inserting an [`Instruction::IncrementRc`] to preserve reference semantics if the array
+ //!   may later be mutated.
+-use std::collections::BTreeSet;
+-
+ use crate::ssa::{
+     Ssa,
+     ir::{
+@@ -108,6 +106,24 @@ use super::unrolling::{Loop, LoopBounds, LoopOrder, Loops, Step};
+ 
+ mod simplify;
+ 
++// Only membership and boolean queries consume this set; unlike Loop.blocks,
++// no pass output depends on traversal order here.
++fn block_predecessors(
++    cfg: &ControlFlowGraph,
++    header: BasicBlockId,
++    block: BasicBlockId,
++) -> HashSet<BasicBlockId> {
++    let mut predecessors = HashSet::default();
++    predecessors.insert(header);
++    let mut pending = vec![block];
++    while let Some(predecessor) = pending.pop() {
++        if predecessors.insert(predecessor) {
++            pending.extend(cfg.predecessors(predecessor));
++        }
++    }
++    predecessors
++}
++
+ impl Ssa {
+     /// See [`loop_invariant`][self] module for more information.
+     #[tracing::instrument(level = "trace", skip(self))]
+@@ -493,7 +509,7 @@ impl<'f> LoopInvariantContext<'f> {
+         loop_: &Loop,
+         all_loops: &[Loop],
+         block: BasicBlockId,
+-        all_predecessors: &BTreeSet<BasicBlockId>,
++        all_predecessors: &HashSet<BasicBlockId>,
+         nested_loop_control_dependent_blocks: &mut HashSet<BasicBlockId>,
+     ) -> bool {
+         // The block is already known to be in a control dependent nested loop
+@@ -540,7 +556,7 @@ impl<'f> LoopInvariantContext<'f> {
+         loop_: &Loop,
+         block: BasicBlockId,
+         all_loops: &'a [Loop],
+-        all_predecessors: &BTreeSet<BasicBlockId>,
++        all_predecessors: &HashSet<BasicBlockId>,
+     ) -> Option<&'a Loop> {
+         // Now check for nested loops within the current loop
+         for nested in all_loops {
+@@ -616,7 +632,7 @@ impl<'f> LoopInvariantContext<'f> {
+         let dfg = &self.inserter.function.dfg;
+ 
+         // Find all blocks between the current block and the loop header.
+-        let mut all_predecessors = Loop::find_blocks_in_loop(loop_.header, block, &self.cfg).blocks;
++        let mut all_predecessors = block_predecessors(&self.cfg, loop_.header, block);
+ 
+         // For purity we consider the header as a predecessor as well (unless it's the block itself).
+         // In practice it doesn't matter, because an impure header implies that `does_execute` will be false,
+@@ -942,6 +958,38 @@ mod tests {
+     use noirc_frontend::monomorphization::ast::InlineType;
+     use test_case::test_case;
+ 
++    #[test]
++    fn unordered_predecessors_match_ordered_walk_for_cyclic_graphs() {
++        // Enumerate four-block graphs with a fixed spanning cycle and all possible second edges.
++        // Exhaustively compare every header/start pair, including self-header stops,
++        // nested cycles, joins and a predecessor outside the selected header.
++        for mask in 0..256_u32 {
++            let mut source = String::from("brillig(inline) fn main f0 { b0(v0: u1): jmp b1()\n");
++            for i in 0..4 {
++                let next = (i + 1) % 4 + 1;
++                let other = (mask >> (i * 2)) % 4 + 1;
++                source.push_str(&format!(
++                    "b{}(): jmpif v0 then: b{next}(), else: b{other}()\n",
++                    i + 1
++                ));
++            }
++            source.push('}');
++            let ssa = Ssa::from_str(&source).unwrap();
++            let function = ssa.functions.get(&ssa.main_id).unwrap();
++            let cfg = super::ControlFlowGraph::with_function(function);
++            for header in 1..5 {
++                for start in 1..5 {
++                    let header = BasicBlockId::new(header);
++                    let start = BasicBlockId::new(start);
++                    let expected = super::Loop::find_blocks_in_loop(header, start, &cfg).blocks;
++                    let actual = super::block_predecessors(&cfg, header, start);
++                    assert_eq!(actual.len(), expected.len());
++                    assert!(expected.iter().all(|block| actual.contains(block)));
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn signed_mul_overflow_at_lower_bound_not_converted_to_unchecked() {
+         // Regression: the loop invariant pass checked only the upper bound when deciding

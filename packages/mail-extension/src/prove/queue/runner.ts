@@ -25,7 +25,7 @@ import {
   type QueuedWork,
   type QueueReport,
 } from "../offscreen/protocol"
-import { leafCount, proveInvoice, type InvoiceProgress, type InvoiceProof } from "../pipeline"
+import { proveInvoice, type InvoiceProgress, type InvoiceProof } from "../pipeline"
 import { ProveFailure } from "../prover"
 import { proveInvoiceRemotely } from "../remote"
 import type { StoredProof } from "./store"
@@ -118,7 +118,9 @@ export async function run(work: QueuedWork, options: RunOptions): Promise<void> 
   const remote = work.prover?.where === "remote" ? work.prover : null
   const body = decodeBody(work.bodyBase64)
   let done = 0
-  let total = remote ? 0 : leafCount(body)
+  // The pipeline supplies its complete work count after choosing plain or recursively bound PDF
+  // evidence. Applying the legacy leaf budget here would refuse valid folded PDF jobs.
+  let total = 0
   let stage: ProveStage = STAGES.starting
   const beat = () => send({ channel: PROVE_CHANNEL, kind: "beat", id: work.id, done, total, stage })
   const onProgress = (progress: InvoiceProgress) => {
@@ -128,7 +130,7 @@ export async function run(work: QueuedWork, options: RunOptions): Promise<void> 
     void beat()
   }
   const locally = async () => {
-    total = leafCount(body)
+    total = 0
     stage = STAGES.starting
     void beat()
     return options.proveLocally

@@ -21,9 +21,10 @@ describe("the objects walk over the demo PDF", () => {
       "objectsFile",
       "objectsOpen",
       "objectsVisit",
+      "objectsVisit",
       "objectsFont",
     ])
-    expect(plan.pagesCommit).toBe(pagesFold(plan.contents, [plan.fontsCommit]))
+    expect(plan.pagesCommit).toBe(pagesFold(plan.contents, [plan.fontsCommit], plan.streams))
 
     let prev = 0n
     for (const leaf of plan.leaves) {

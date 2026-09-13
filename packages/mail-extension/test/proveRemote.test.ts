@@ -14,6 +14,8 @@ import { run } from "../src/prove/queue/runner"
 import { enqueueJob, readJob } from "../src/prove/queue/store"
 import { ProveFailure } from "../src/prove/prover"
 import { proveInvoiceRemotely, type RemoteInvoiceJob } from "../src/prove/remote"
+import { canonicalPdfMessage } from "./tree/boundFixtures"
+import { planBoundLeaves } from "../src/prove/tree/boundOrchestrate"
 
 const proof = (): InvoiceProof => ({
   bodyDigest: "ab".repeat(32),
@@ -307,6 +309,33 @@ describe("the keeper and the document, with the service configured", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("lets the PDF pipeline own planning beyond the legacy body leaf budget", async () => {
+    const message = canonicalPdfMessage(new Uint8Array(160_000).fill(65))
+    const bodyBase64 = Buffer.from(message.body).toString("base64")
+    await enqueueJob(job("large-pdf"), bodyBase64, message.headers)
+    await run(
+      {
+        id: "large-pdf",
+        bodyBase64,
+        headers: message.headers,
+        bytes: message.body.length,
+        bodyHash: null,
+        prover: { where: "local" },
+      },
+      {
+        proveLocally: async (body, headers, onProgress) => {
+          expect(headers).toBe(message.headers)
+          const total = 2 * planBoundLeaves(body).chunks.length - 1
+          expect(total).toBeGreaterThan(18)
+          onProgress({ done: 1, total, stage: "proving" })
+          return proof()
+        },
+      },
+    )
+    expect((await readJob("large-pdf"))?.status).toBe("done")
+    expect(fake.sent.find((message) => message.kind === "started")).toMatchObject({ total: 0 })
   })
 
   it("hands a job to the browser when a prover the keeper found does not answer", async () => {

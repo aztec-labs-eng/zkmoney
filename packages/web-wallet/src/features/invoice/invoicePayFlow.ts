@@ -55,7 +55,7 @@ const PORTAL_CUT_ABI = parseAbi([
 export interface ServedHandoff {
   fragment?: string
   invoice: {
-    format?: "pdf-bound-v1"
+    format?: "pdf-bound-v1" | "pdf-bound-v2"
     now: string | number
     leafCount: number
     pageRootCount?: number
@@ -125,13 +125,18 @@ export async function resolveHandoff(link: InvoicePaymentLink, served: ServedHan
   })
 }
 
-/** The current escrow still reads the legacy two-field objects statement; see pdf-invoice-proof.md. */
+/** Only the complete file-bound PDF format is passed to the current escrow. */
 function assertSupportedInvoice(served: ServedHandoff): void {
-  if (served.invoice?.format === "pdf-bound-v1") {
+  const invoice = served.invoice
+  if (!invoice) return
+  const pdf = invoice.pageRootCount !== undefined
+  if ((pdf && invoice.format !== "pdf-bound-v2") || (invoice.format !== undefined && invoice.format !== "pdf-bound-v2")) {
     throw new InvoiceLinkRefused(
-      "This PDF proof needs the completed full-file binding in the invoice escrow. The current contract build cannot verify it yet; no payment was sent.",
+      "This PDF proof lacks the current full-file binding. Prove the invoice again with the updated extension.",
     )
   }
+  if (invoice.format === "pdf-bound-v2" && (!Number.isInteger(invoice.pageRootCount) || invoice.pageRootCount! < 1 || invoice.pageRootCount! > 4))
+    throw new InvoiceLinkRefused("This PDF proof must contain one to four complete pages.")
 }
 
 function assertFundingWindow(link: InvoicePaymentLink): void {
@@ -177,6 +182,7 @@ export async function checkHandoffLocally(link: InvoiceHandoffLink, served: Serv
 }
 
 const witnessOf = (served: ServedHandoff): InvoiceClaimWitness => ({
+  ...(served.invoice.format === "pdf-bound-v2" ? { format: served.invoice.format } : {}),
   now: BigInt(served.invoice.now),
   leafCount: served.invoice.leafCount,
   ...(served.invoice.pageRootCount !== undefined ? { pageRootCount: served.invoice.pageRootCount } : {}),

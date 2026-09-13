@@ -263,7 +263,7 @@ async function drive(
       let published = false
       for (const { stream, at } of streams.located) {
         if (!("chunk" in at)) {
-          run.say(`stream page ${stream.page}`, at.refusal)
+          run.say(`stream page ${stream.page}`, "refusal" in at ? at.refusal : "authenticated against the complete file")
         } else if (published) {
           // One window per body: `fold` refuses a second, so a second stream is not joined today.
           run.say(

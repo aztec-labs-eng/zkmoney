@@ -34,6 +34,8 @@ pnpm i
 pnpm --filter @obsidion/mail-extension build
 ```
 
+To rebuild circuit archives with the pinned compiler optimization, run `pnpm build:circuits:fast` from this package. It retains all compiler checks and leaves the installed `nargo` unchanged. See [the compiler build instructions](scripts/noir/README.md) and [measured results](../../docs/paylink/pdf-compile-profile.md).
+
 `dist/` is then loadable: Chrome → `chrome://extensions` → Developer mode → Load unpacked → pick
 `dist`. `pnpm dev` is the same build under `--watch`; reload the extension from
 `chrome://extensions` to pick up a rebuild.
@@ -63,7 +65,7 @@ The wallet must use the same network and hold the settlement token. Its deployme
 
 An incomplete PDF proof shows the saved content-stream, page or objects failure before payout proving begins. A completed email-body proof alone does not mark the PDF invoice as proved. Re-proving cannot resolve an unsupported PDF structure or an unfinished proof join.
 
-The current PDF objects proof has four public inputs; the escrow's PDF caller still consumes the older two-input format. Local handoffs preserve the four inputs, attachment keys and PDF candidate records, and the wallet refuses that format before asking for a passkey. Completing the full-file binding, bound fold and PDF caller described in [the PDF proof status](../../docs/paylink/pdf-invoice-proof.md#what-is-left) is required before these PDFs can be paid on chain. The handoff wiring does not complete those circuits.
+PDF handoffs use `pdf-bound-v2`: continuous base64 leaves bind every decoded PDF byte, the browser folds the body to one root, and one authenticated stream and complete text root cover each page. The objects root publishes four fields and the new `claim_pdf` caller consumes that statement. The SDK and wallet refuse older PDF formats before payment construction. The legacy backend payment route directs bound PDFs to the browser-wallet handoff. See [the PDF proof status and supported profile](../../docs/paylink/pdf-invoice-proof.md) for validation results and remaining release checks.
 
 ### Mainnet contracts
 
@@ -360,14 +362,9 @@ Two traps, both of which cost hours before they were written down:
   one, on every way into a browser — which is also what keeps the 64 MiB CRS across runs of one
   build.
 
-### What does not work yet
+### Current limitations
 
-The leaves prove and their seams join, and a figure straddling a chunk edge is counted once, by the chunk holding its first byte, at its full value — `test/tree/boundary.node.test.ts`.
-
-The escrow's deposit does not prove, and the reasons belong to other lanes: `invoice_escrow::score::pick` and `dkim_seam::verify_dkim` are stubs, and so is the reference scanner. Both fail by their own assertion against witness data, so nothing can be proved through them until they land.
-
-Nothing here pays an invoice. The proof is made and cached; no provider is configured in this build,
-so what a payer gets is a proof about their own invoice and no payout.
+The fixed scorer and DKIM verifier are implemented; they are exercised by the escrow tests. The new bound PDF path has a strict MIME and PDF profile, and unsupported or ambiguous invoices fail closed. See [the PDF proof status](../../docs/paylink/pdf-invoice-proof.md#what-is-left) for the remaining proof and local settlement validation. Proving an invoice is distinct from a provider completing its payout.
 
 ## Surviving service worker termination
 
