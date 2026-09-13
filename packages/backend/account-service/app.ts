@@ -19,7 +19,6 @@ import { pathToFileURL } from "url"
 import {
   fingerprintUrl,
   safeErrorDetail,
-  scrubUrls,
   structuredLogRecord,
 } from "@obsidion/service-runtime/logging"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
@@ -48,9 +47,6 @@ import { freezeGate } from "./src/gating/freeze.js"
 dotenv.config({ path: [".env", "../.env"] })
 
 const RETENTION_SWEEP_INTERVAL_MS = 600_000
-
-// Re-exported for test/bootMode.test.ts, which pins the boot log's redaction.
-export { scrubUrls }
 
 /** Closed route vocabulary: anything else collapses, so a future path parameter cannot leak. */
 const ACCOUNT_ROUTES = new Set([
