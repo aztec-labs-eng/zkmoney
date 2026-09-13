@@ -41,12 +41,14 @@ jobs:
             exit 1
           fi
 
-      # Full history: the same script resolves and ancestry-checks the target commit here.
+      # Full commit history, no blobs: the script ancestry-checks the target commit, and the one
+      # file it reads out of that commit's tree is fetched on demand.
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          filter: blob:none
 
       # Every check the release job runs, under the default token and no environment. A duplicate
       # version or an unreleasable commit fails here rather than after an approval is spent.
@@ -77,6 +79,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          filter: blob:none
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Run production release

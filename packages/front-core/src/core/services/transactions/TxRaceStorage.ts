@@ -1,12 +1,11 @@
 /**
- * TxRaceStorage — Encrypted, persistent record store for in-flight Cancel /
- * Speed Up race lifecycle.
+ * TxRaceStorage — Encrypted, persistent record store for the in-flight cancel
+ * race lifecycle.
  *
  * Singleton on top of `RecordStorage<TxRaceRecord>` wrapped through
  * `EncryptedStorageAdapter`. The encryption requirement is the same
- * argument as `PendingTxStore`: the record carries the `replacementTxHash`
- * and the cancel/speedup discriminator, both of which are user-correlatable
- * metadata.
+ * argument as `PendingTxStore`: the record carries the `replacementTxHash`,
+ * which is user-correlatable metadata.
  *
  * Lifetime: written by `TxLifecycleService.startRace` at submit-time; cleared
  * (record overwritten with terminal fields) on terminal classification by
@@ -17,7 +16,7 @@
  * a slow accumulation under MAX_TX_LIFETIME (~24h) per record.
  */
 
-import type { ReplacementLegKind, TxRaceErrorReason, TxRaceTerminalState } from "@obsidion/sdk"
+import type { TxRaceErrorReason, TxRaceTerminalState } from "@obsidion/sdk"
 
 import { RecordStorage } from "../bridge/RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
@@ -27,13 +26,12 @@ import { EncryptedStorageAdapter } from "../../storages/EncryptedStorageAdapter"
 const KEY_TX_RACE = "@obsidion/tx-race/records"
 
 /**
- * The record shape governing a Cancel / Speed Up race lifecycle.
+ * The record shape governing a cancel race lifecycle.
  *
- * `kind`        — discriminates which leg the user initiated.
- * `feeMultiplier` — 2.5 for cancel; 1.5 / 2 / 3 for speedup. The originator
- *                   captures the bump factor used at submit-time so post-hoc
- *                   review can reason about the race even after the row is
- *                   terminalized.
+ * `feeMultiplier` — the fee bump applied to the replacement. The originator
+ *                  captures the bump factor used at submit-time so post-hoc
+ *                  review can reason about the race even after the row is
+ *                  terminalized.
  * `status`      — `'submitting'` while `node.sendTx` is in flight (covers the
  *                  duplicate-nullifier rejection branch); `'racing'` once the
  *                  node accepted both txs and the polling loop is watching
@@ -46,13 +44,6 @@ const KEY_TX_RACE = "@obsidion/tx-race/records"
 export interface TxRaceRecord {
   readonly originalTxHash: string
   readonly replacementTxHash?: string
-  /**
-   * Replacement-leg kind only — describes which kind of replacement leg the
-   * user initiated. `TxRaceRecord` describes a race, never an original tx,
-   * so flow kinds (`"send" | "withdraw" | "paylink-create"`) are
-   * structurally invalid here and rejected by the type system.
-   */
-  readonly kind: ReplacementLegKind
   readonly feeMultiplier: number
   readonly status: "submitting" | "racing"
   readonly submittedAt: number
@@ -101,7 +92,7 @@ export class TxRaceStorage {
         throw new Error(
           "TxRaceStorage requires an EncryptedStorageAdapter — passing a plain " +
             "IStorageAdapter is rejected because the persisted record contains " +
-            "the replacement tx hash and cancel/speedup discriminator.",
+            "the replacement tx hash.",
         )
       }
       TxRaceStorage.instance = new TxRaceStorage(storage)

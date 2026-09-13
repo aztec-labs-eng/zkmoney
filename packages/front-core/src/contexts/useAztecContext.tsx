@@ -30,14 +30,13 @@ import { logger } from "src/utils/logger"
 
 /**
  * Options bundle for {@link AztecContextProps.initializePXE}. The two
- * cancel/speed-up wallet hooks (C1 + C2 from the cancel-tx review):
+ * cancel wallet hooks (C1 + C2 from the cancel-tx review):
  *
  *   - `pendingTxStore`     — encrypted persistent `PendingTxStore` constructed
  *     in mobile boot. When omitted, the wallet falls back to its
  *     `InMemoryPendingTxStore` default (the prior behaviour).
- *   - `masterKeyProvider`  — required by `wallet.proveCancel` /
- *     `wallet.proveSpeedUp`. Mobile wires a `MobileAlphaAuthService`-backed
- *     provider; tests + non-mobile pass undefined.
+ *   - `masterKeyProvider`  — required by `wallet.proveCancel`. Mobile wires a
+ *     `MobileAlphaAuthService`-backed provider; tests + non-mobile pass undefined.
  */
 export interface InitializePXEOptions {
   prover?: PrivateKernelProver
@@ -72,7 +71,7 @@ interface AztecContextProps {
   // setPXE: (pxe: PXE | null) => void
   /**
    * Backward-compatible signature: positional args remain (prover, store,
-   * simulator) so existing callers continue to compile. New cancel/speed-up
+   * simulator) so existing callers continue to compile. New cancel
    * wiring should use the options-bag form: pass an
    * {@link InitializePXEOptions} as the single argument.
    */
@@ -222,8 +221,7 @@ export const AztecProvider = ({
         // C1 + C2 (cancel-tx review): forward the persistent pendingTxStore
         // and the masterKeyProvider (when supplied) into the wallet so
         // `sendTx` writes records into the same store the
-        // `TxLifecycleService` reads, and `proveCancel` / `proveSpeedUp`
-        // can derive ovsk / tsk.
+        // `TxLifecycleService` reads, and `proveCancel` can derive ovsk / tsk.
         const obsidionWallet = await WalletClass.create(
           node,
           pxeConfig,

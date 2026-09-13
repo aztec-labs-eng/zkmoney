@@ -17,6 +17,7 @@ module "web_wallet" {
   runtime_secret_arns    = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
   campaign_origin        = var.web_wallet_campaign_origin
+  basic_auth_required    = var.web_wallet_basic_auth_required
   web_acl_arn            = module.waf_web_wallet[0].web_acl_arn
 
   svc_proxy_subnet_ids         = module.core.private_subnet_ids

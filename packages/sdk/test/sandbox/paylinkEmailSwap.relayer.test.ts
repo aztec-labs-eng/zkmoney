@@ -6,7 +6,7 @@
  * proof is never persisted, so the shared fixture stays bound to its account.
  *
  * Requires `pnpm sandbox:up --no-ticker` in web-wallet, including mock TEE and the real
- * oxide-relayer. Run: pnpm --dir packages/sdk test:paylink-relayer -- paylinkEmailSwap
+ * oxide-relayer. Run: pnpm --dir packages/sdk test:paylink-relayer paylinkEmailSwap
  */
 import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"

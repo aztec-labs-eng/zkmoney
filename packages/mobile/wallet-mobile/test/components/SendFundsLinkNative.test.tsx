@@ -3,7 +3,7 @@
  * SendFundsLinkNative — cancel-orchestrator wiring tests for the refund
  * branch.
  *
- * The hook-level `useInFlowCancel` state machine (4-branch, double-tap
+ * The hook-level `useInFlowCancel` state machine (3-branch, double-tap
  * latch, identity-gated retry) is covered by `test/hooks/useInFlowCancel.test.ts`;
  * these tests verify the COMPONENT-layer additions for the SECOND
  * `useInFlowCancel` mount (kind: "paylink-refund"):
@@ -17,10 +17,9 @@
  *     dispatch Cancel / Back tap.
  *   - The `"success"` step is entered synchronously on the post-dispatch
  *     Cancel / Back tap (immediate-dismiss; the wrapper sets it before
- *     calling the hook so the `'no-active-prove'` / `'suspended-no-op'`
- *     paths also land on `"success"` without waiting for the hook to fire
- *     `onCleaningUp`). The previous `"refund-cleaning-up"` intermediate
- *     state is unreachable.
+ *     calling the hook so the `'no-active-prove'` path also lands on
+ *     `"success"` without waiting for the hook to fire `onCleaningUp`).
+ *     The previous `"refund-cleaning-up"` intermediate state is unreachable.
  *   - `onWalletMissing`, `onTooLate`, `onWritebackFailed` callbacks land
  *     in the expected step transitions for the refund flow.
  *   - The create-flow refs and the refund-flow refs are INDEPENDENT —
@@ -90,7 +89,7 @@ const mocks = vi.hoisted(() => {
   const paylinkServiceStub = { _stub: "paylinkService" }
   const requestLocalCancel = vi.fn<
     () => {
-      phase: "aborted-local" | "too-late" | "no-active-prove" | "suspended-no-op"
+      phase: "aborted-local" | "too-late" | "no-active-prove"
     }
   >(() => ({ phase: "aborted-local" }))
   // Captures the most recent NativeSendFundsLinkView props so tests can fire

@@ -54,10 +54,6 @@ enum ActivityTxState {
     /// muted gray-red "Cancelled" pill (no-op outcome from the user's
     /// perspective, mapped from `QueueStatus.CANCELLED`).
     case cancelled
-    /// Cancel/speed-up race resolved with a successor mining the same effect.
-    /// Renders a green "Replaced" pill (the user's intended outcome was
-    /// satisfied, mapped from `QueueStatus.REPLACED`).
-    case replaced
 }
 
 /// What the bottom of the detail sheet renders. `none` keeps the sheet bare
@@ -211,11 +207,11 @@ struct ActivityTxDetail: Identifiable {
     /// Sibling cancel-leg rows to render under the original tx. Empty for
     /// a row that itself is a leg (no nested legs supported).
     var legs: [ActivityTxLegRow] = []
-    /// Remediation state: drives the activity-row Cancel/Speed Up
-    /// buttons + disclosure sheets + terminal pill. Nil for rows without
-    /// remediation eligibility (no pending record, terminal already
-    /// committed, etc.). Populated by the React-side
-    /// `useActivityRowRemediation` hook and threaded through the bridge.
+    /// Remediation state: drives the activity-row Cancel buttons + disclosure
+    /// sheets + terminal pill. Nil for rows without remediation eligibility
+    /// (no pending record, terminal already committed, etc.). Populated by
+    /// the React-side `useActivityRowRemediation` hook and threaded through
+    /// the bridge.
     var remediation: RowRemediationState? = nil
     /// high-level pill rendered at the top of the
     /// detail sheet. Pre-derived in `transformTransactions` from
@@ -231,7 +227,6 @@ enum ActivityTxHighLevelStatus: String {
     case successful
     case failed
     case cancelled
-    case replaced
 }
 
 /// Remediation state. Mirrors the `useActivityRowRemediation` hook

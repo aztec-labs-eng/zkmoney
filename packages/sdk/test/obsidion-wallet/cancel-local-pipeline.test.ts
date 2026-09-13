@@ -1,10 +1,9 @@
 /**
- * Local-pipeline cancel + suspend/resume tests for `ObsidionWallet`.
+ * Local-pipeline cancel tests for `ObsidionWallet`.
  *
  * These exercise the wallet boundary using mock PXE / mock node — no sandbox
  * required. The mock `proveTx` resolves on a controllable trigger so we can
- * inject `requestLocalCancel`, `suspendCurrentProve`, `discardParkedProve`
- * mid-prove and observe the resulting state machine.
+ * inject `requestLocalCancel` mid-prove and observe the resulting state machine.
  */
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
@@ -20,7 +19,7 @@ import {
   type IPendingTxStore,
   type PendingTxRecord,
 } from "../../src/obsidion/pending/index.js"
-import { ObsidionWallet, type ParkedProveInputs } from "../../src/obsidion/ObsidionWallet.js"
+import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { provingProgress } from "@obsidion/proving-progress"
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -151,17 +150,6 @@ function buildStubWallet(opts?: {
   }
 }
 
-const sampleInputs = (
-  overrides: Partial<Extract<ParkedProveInputs, { kind: "send" }>> = {},
-): ParkedProveInputs => ({
-  kind: "send",
-  recipient: overrides.recipient ?? AztecAddress.fromBigIntUnsafe(1n),
-  amount: overrides.amount ?? 100n,
-  assetAddress: overrides.assetAddress ?? AztecAddress.fromBigIntUnsafe(2n),
-  note: overrides.note,
-  feeMethodKind: overrides.feeMethodKind ?? "sponsored",
-})
-
 beforeEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
@@ -199,7 +187,7 @@ describe("ObsidionWallet — local-pipeline cancel", () => {
     const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
 
-    // Drive the cancel via the parked-prove status event — fires when scope opens.
+    // Drive the cancel via the first stage-start event — fires when scope opens.
     let cancelInvoked = false
     provingProgress.on("stage-start", () => {
       // Fired by proveTxWithProgress before pxe.proveTx — perfect cancel seam.
@@ -347,279 +335,5 @@ describe("ObsidionWallet — local-pipeline cancel", () => {
     await settleUntil(() => proveTxDeferreds.length >= 2)
     proveTxDeferreds[1]!.resolve(undefined)
     await expect(p2).resolves.toBeDefined()
-  })
-})
-
-describe("ObsidionWallet — suspend / resume parked-prove", () => {
-  it("suspend during prove → reuse on retap (happy path)", async () => {
-    const build = buildStubWallet()
-    const { wallet, stubNode, proveTxDeferreds, store } = build
-    const from = await AztecAddress.random()
-    const inputs = sampleInputs()
-    const fingerprint = ObsidionWallet.computeInputFingerprint(inputs)
-
-    // Tap 1: start sendTx, then suspend mid-prove.
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    // Wait for the marker to be set (pxe.proveTx called).
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    const phase = wallet.suspendCurrentProve({ inputFingerprint: fingerprint }).phase
-    expect(phase).toBe("parked")
-
-    const result1 = await p1
-    expect(result1.status).toBe("parked")
-    expect(typeof result1.parkedProveKey).toBe("string")
-
-    // Background prove finishes.
-    proveTxDeferreds[0]!.resolve(undefined)
-    // Let the .then handler run.
-    await settleUntil(() => wallet.parkedProveStatus() === "ready")
-    expect(wallet.parkedProveStatus()).toBe("ready")
-
-    // Tap 2: re-send with same inputs (key match) → fast path reuses parked prove.
-    const beforeProveCount = build.proveTxCallCount()
-    const p2 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
-    const result2 = (await p2) as any
-    expect(build.proveTxCallCount()).toBe(beforeProveCount) // no new prove
-    expect(stubNode.sendTx).toHaveBeenCalledTimes(1) // submit happened on retap
-    expect((await store.list()).length).toBe(1)
-    expect(wallet.parkedProveStatus()).toBe("none") // slot cleared
-    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
-    void result2
-  })
-
-  it("walk-away discard clears slot and operation context", async () => {
-    const { wallet, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    const inputs = sampleInputs()
-    wallet.suspendCurrentProve({ inputFingerprint: ObsidionWallet.computeInputFingerprint(inputs) })
-    await p1
-
-    let parkedNoneEvents = 0
-    provingProgress.on("parked-prove-status", (e: { status: string }) => {
-      if (e.status === "none") parkedNoneEvents++
-    })
-
-    wallet.discardParkedProve()
-    expect(wallet.parkedProveStatus()).toBe("none")
-    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
-    expect(parkedNoneEvents).toBe(1)
-
-    // A subsequent sendTx must succeed (no stranded operation context).
-    const p2 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 2)
-    proveTxDeferreds[1]!.resolve(undefined)
-    await expect(p2).resolves.toBeDefined()
-    // Background prove from tap 1 may resolve now — silently no-op (identity guard).
-    proveTxDeferreds[0]!.resolve(undefined)
-  })
-
-  it("a throw from the parked key-check discards the slot and clears the suspended context (no cancel/speed-up lockout)", async () => {
-    const build = buildStubWallet()
-    const { wallet, proveTxDeferreds } = build
-    const from = await AztecAddress.random()
-    const fingerprint = ObsidionWallet.computeInputFingerprint(sampleInputs())
-
-    // Tap 1: start + suspend → a ready parked prove with a registered suspended context.
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    wallet.suspendCurrentProve({ inputFingerprint: fingerprint })
-    await p1
-    proveTxDeferreds[0]!.resolve(undefined)
-    await settleUntil(() => wallet.parkedProveStatus() === "ready")
-    expect(provingProgress.getCurrentOperationContext()).toBeDefined()
-
-    // Tap 2: the key-check buildSendRequest throws. A transient getChainInfo error
-    // stands in for the new cancel guard / a dismissed retap sheet — all reach the
-    // same catch, and all would otherwise leave the same lockout-prone suspended
-    // context. The catch discards on ANY throw (deliberate — see the catch comment).
-    ;(wallet as any).getChainInfo = vi.fn(async () => {
-      throw new Error("transient key-check failure")
-    })
-    await expect(
-      wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any),
-    ).rejects.toThrow("transient key-check failure")
-
-    // Slot AND suspended context are cleared, so the next scope-registering op
-    // (cancel / speed-up / fresh send) cannot hit LocalProvingInFlight.
-    expect(wallet.parkedProveStatus()).toBe("none")
-    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
-
-    // Confirm: a fresh send registers a scope cleanly (no stranded context).
-    ;(wallet as any).getChainInfo = vi.fn(async () => ({ chainId: new Fr(31337), version: new Fr(1) }))
-    const p3 = wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 2)
-    proveTxDeferreds[1]!.resolve(undefined)
-    await expect(p3).resolves.toBeDefined()
-  })
-
-  it("background prove fails → parked status flips to 'failed', retap starts a fresh prove", async () => {
-    const { wallet, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-    const inputs = sampleInputs()
-    const fingerprint = ObsidionWallet.computeInputFingerprint(inputs)
-
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    wallet.suspendCurrentProve({ inputFingerprint: fingerprint })
-    await p1
-
-    proveTxDeferreds[0]!.reject(new Error("simulation reverted"))
-    await settleUntil(() => wallet.parkedProveStatus() === "failed")
-    expect(wallet.parkedProveStatus()).toBe("failed")
-
-    // Re-tap with identical inputs → fast path detects 'failed' and discards.
-    const p2 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length === 2) // a NEW prove was kicked off
-    proveTxDeferreds[1]!.resolve(undefined)
-    await expect(p2).resolves.toBeDefined()
-  })
-
-  it("suspend → second-suspend rejected with ParkedProveExists", async () => {
-    const { wallet, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-    const inputs = sampleInputs()
-    const fingerprint = ObsidionWallet.computeInputFingerprint(inputs)
-
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    wallet.suspendCurrentProve({ inputFingerprint: fingerprint })
-    await p1
-
-    expect(() => wallet.suspendCurrentProve({ inputFingerprint: fingerprint })).toThrow(
-      /ParkedProveExists/,
-    )
-    proveTxDeferreds[0]!.resolve(undefined)
-  })
-
-  it("suspend with no active prove returns 'no-active-prove'", () => {
-    const { wallet } = buildStubWallet()
-    const phase = wallet.suspendCurrentProve({ inputFingerprint: "x" }).phase
-    expect(phase).toBe("no-active-prove")
-  })
-
-  it("requestLocalCancel during a suspended prove returns 'suspended-no-op' and does NOT kill the parked prove", async () => {
-    const { wallet, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-    const inputs = sampleInputs()
-    const fp = ObsidionWallet.computeInputFingerprint(inputs)
-
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    wallet.suspendCurrentProve({ inputFingerprint: fp })
-    await p1
-
-    expect(wallet.requestLocalCancel().phase).toBe("suspended-no-op")
-    proveTxDeferreds[0]!.resolve(undefined)
-    await settleUntil(() => wallet.parkedProveStatus() === "ready")
-    expect(wallet.parkedProveStatus()).toBe("ready") // not killed
-  })
-
-  it("discard-then-resolve race: identity guard prevents callback from mutating", async () => {
-    const { wallet, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-    const inputs = sampleInputs()
-    const fp = ObsidionWallet.computeInputFingerprint(inputs)
-
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    wallet.suspendCurrentProve({ inputFingerprint: fp })
-    await p1
-
-    // Discard SYNCHRONOUSLY before resolving the parked promise.
-    wallet.discardParkedProve()
-    expect(wallet.parkedProveStatus()).toBe("none")
-
-    let postDiscardEvents: string[] = []
-    provingProgress.on("parked-prove-status", (e: { status: string }) => {
-      postDiscardEvents.push(e.status)
-    })
-
-    proveTxDeferreds[0]!.resolve(undefined)
-    // Drain the microtask queue so the identity-guarded callback runs.
-    await settleUntil(() => false, 5)
-    // The identity-guarded callback observed slot === undefined and exited;
-    // no further parked-prove-status events fire.
-    expect(postDiscardEvents).toEqual([])
-    expect(wallet.parkedProveStatus()).toBe("none")
-  })
-
-  it("matchesParkedProve returns false when no parked, true on match, false on mismatch", async () => {
-    const { wallet, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-    const inputs = sampleInputs()
-    const fp = ObsidionWallet.computeInputFingerprint(inputs)
-
-    expect(wallet.matchesParkedProve(inputs)).toBe(false) // none parked
-
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    wallet.suspendCurrentProve({ inputFingerprint: fp })
-    await p1
-
-    expect(wallet.matchesParkedProve(inputs)).toBe(true)
-    expect(wallet.matchesParkedProve(sampleInputs({ amount: 999n }))).toBe(false)
-
-    proveTxDeferreds[0]!.resolve(undefined)
-  })
-
-  it("markParkedProveFailed forces 'failed' and emits exactly once", async () => {
-    const { wallet, proveTxDeferreds } = buildStubWallet()
-    const from = await AztecAddress.random()
-    const inputs = sampleInputs()
-    const fp = ObsidionWallet.computeInputFingerprint(inputs)
-
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any) as Promise<any>
-    await settleUntil(() => proveTxDeferreds.length >= 1)
-    wallet.suspendCurrentProve({ inputFingerprint: fp })
-    await p1
-
-    let failedEvents = 0
-    provingProgress.on("parked-prove-status", (e: { status: string }) => {
-      if (e.status === "failed") failedEvents++
-    })
-    wallet.markParkedProveFailed("watchdog: app suspended too long")
-    expect(wallet.parkedProveStatus()).toBe("failed")
-    expect(failedEvents).toBe(1)
-
-    // Second call is a no-op (already terminal).
-    wallet.markParkedProveFailed("again")
-    expect(failedEvents).toBe(1)
-
-    proveTxDeferreds[0]!.resolve(undefined) // background prove still resolves silently
   })
 })
