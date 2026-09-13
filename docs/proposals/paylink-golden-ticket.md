@@ -8,8 +8,9 @@ status: Draft, for review
 
 # Paylink golden ticket
 
-**Status:** draft for review. Only step 1 is built. The questions for reviewers are collected in
-[§10](#10-questions-for-reviewers).
+**Status:** draft for review, with the stack implemented as drafts: #1692 (batch spike), #1694
+(circuit + sdk witness), #1695 (account-service route), #1696 (wallet wiring). Open questions in
+[§10](#10-questions-for-reviewers). [§10](#10-questions-for-reviewers).
 
 ## 1. Summary
 
@@ -176,10 +177,11 @@ server never sees the address. The SDK already performs this exact recomputation
 (`packages/sdk/src/services/paylink/paylinkEscrowNotes.ts`), which gives the Noir port vectors to
 pin against.
 
-**Why the owner is a public input.** The L1 owner is the 4337 account address the factory derives
-from the bootstrap key: the address the registry writes the name against and the consent resolves
-to. A proof verifies only against the exact public inputs it was made with, so a proof for owner O
-cannot be submitted for anyone else. Without it the proof would be a bearer token.
+**Why the owner is a public input.** `owner` is the registrant's bootstrap address: the key that
+signs every account-service request and the subject the service keys entitlements by. A proof
+verifies only against the exact public inputs it was made with, so a proof for one owner cannot be
+redeemed by another key, and the route needs no account factory to check it. Without this the proof
+would be a bearer token.
 
 **Why the nullifier has its own domain.** The note's real nullifier lands on chain when the link is
 claimed. Emitting it would tie the waiver request to that transaction.
@@ -216,15 +218,15 @@ path does the rest.
 
 ```
 POST /domain/golden-ticket
-{ proof, publicInputs: { root, blockNumber, threshold, token, classIds, owner } }
+{ keyId, proof, root, blockNumber, owner, nullifier }
 ```
 
 Checks, in order, each failing closed:
 
 1. The request passes the same credential gate and rate limiters as `/sign`.
-2. `owner` matches the gate's verified subject's reserved tag.
-3. `threshold`, `token` and `classIds` equal the service's configured values. The wallet does not
-   choose them.
+2. `owner` equals the recovered bootstrap signer.
+3. `threshold`, `token` and the class ids come from the service's own configuration;
+   `GET /domain/info` advertises the threshold so the wallet can skip a link below it. choose them.
 4. The node's header at `blockNumber` carries `root`, and `blockNumber` is within the freshness
    window.
 5. The proof verifies against the pinned verification key (bb.js `UltraHonkBackend`, already a
@@ -264,12 +266,18 @@ today; the only difference is where the deposit came from.
 
 ### 5.6 Wallet
 
-- **Witness.** The wallet already decrypts the note through `readPaylinkNote`. It fetches the
-  membership witness with `node.getNoteHashMembershipWitness(block, uniqueNoteHash)` and the header
-  for the root, and proves in the browser with the same bb.js machinery the zkJWT claim uses.
-- **Order.** Ticket first, since the terms decide the SIPA's fee and therefore the intent hash and
-  the SIPA address the withdraw must target. Then one batch: setup, claim, withdraw, publish. Then
-  the broadcast on the one-shot rail as today.
+- **Witness.** The wallet rebuilds the escrow from the link, runs its `sync_note` utility so the PXE
+  settles the note, reads the note's fields, randomness and nonce from the PXE's note store, and
+  fetches the membership witness and header from the node. The v5 PXE has no public note query, so
+  the store is read behind the class; a public query on the PXE is the upgrade path. membership
+  witness with `node.getNoteHashMembershipWitness(block, uniqueNoteHash)` and the header for the
+  root, and proves in the browser with the same bb.js machinery the zkJWT claim uses.
+- **Order.** Ticket first, inside `claimTag`, since the terms decide the SIPA's fee and therefore
+  the intent hash and the SIPA address the withdraw must target. Then the voucher batch on the home
+  screen: setup, claim, withdraw of the signed floor plus tip to the pending registration's SIPA,
+  publish. The existing deposit watch and resume tick broadcast the SIPA once funded. the SIPA
+  address the withdraw must target. Then one batch: setup, claim, withdraw, publish. Then the
+  broadcast on the one-shot rail as today.
 - **Copy.** The recipient sees the split: what lands in their account, what pays for their tag. The
   creator is told at link creation that a link at or above X can register its recipient and roughly
   what that costs.
@@ -335,14 +343,19 @@ marginal cost is zero.
 1. **Waived-fee fix** (in flight, separate PR): reduced schedule at the sweep fee, service refuses a
    fee below it, wallet stops treating a literal zero as "waived". This design stacks on it.
 2. **Sandbox spike** (done, draft PR #1692): the four-call voucher batch against a plain L1 address.
-3. **Circuit**: Noir source, vectors pinned against the SDK's recomputation, verification key
-   checked in beside the proof fixture as for zkJWT.
-4. **Account-service**: route, table, entitlement kind, configured threshold and class ids.
-5. **Wallet**: witness and proof, terms-first ordering, withdraw leg targeting the registration
+3. **Circuit** (done, draft PR #1694): Noir source, sdk witness builder, verification key pinned in
+   core, sandbox test proving and verifying with both the circuit and the pinned key. checked in
+   beside the proof fixture as for zkJWT.
+4. **Account-service** (done, draft PR #1695): route, `golden_tickets` table, `paylink` entitlement,
+   four env variables together or none, threshold on `/domain/info`.
+5. **Wallet** (done, draft PR #1696): ticket before the NameClaim in `claimTag`, browser prover,
+   withdraw leg from the signed terms in the claim flow. Copy and the prover tip are not in it.
    SIPA, copy, fallback.
-6. **End to end on sandbox**: sign up from a link, ticket, batch, broadcast, sweep, first send on
-   the registered rail. The sandbox relayer already finalizes zero-tip withdrawals and sweeps
-   registrations.
+6. **End to end on sandbox** (open): account-service with `ACCOUNT_GOLDEN_TICKET_THRESHOLD`,
+   `_TOKEN`, `_CLASS_IDS` and `ACCOUNT_AZTEC_NODE_URL` set, the reduced schedule at the sweep fee,
+   the sandbox relayer running; sign up from a link, watch the ticket redeem, the batch burn to the
+   SIPA, the finalization, the sweep, then one send on the registered rail. the registered rail. The
+   sandbox relayer already finalizes zero-tip withdrawals and sweeps registrations.
 
 Steps 3 to 5 can proceed in parallel once step 2 passes.
 
