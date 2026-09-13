@@ -259,6 +259,23 @@ variable "web_wallet_proxy_lambda_zip_path" {
   default     = null
 }
 
+variable "web_wallet_rum_enabled" {
+  description = "Create the web-wallet CloudWatch RUM monitor and its private source-map store."
+  type        = bool
+  default     = true
+}
+
+variable "web_wallet_rum_session_sample_rate" {
+  description = "Proportion of consenting web-wallet sessions sampled by CloudWatch RUM."
+  type        = number
+  default     = 0.1
+
+  validation {
+    condition     = var.web_wallet_rum_session_sample_rate >= 0 && var.web_wallet_rum_session_sample_rate <= 1
+    error_message = "web_wallet_rum_session_sample_rate must be between zero and one."
+  }
+}
+
 # ─── config service ──────────────────────────────────────────────────────────
 
 variable "enable_config_service" {

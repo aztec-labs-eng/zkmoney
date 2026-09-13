@@ -188,7 +188,7 @@ export default defineConfig(({ mode }) => {
     define: {
       "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
     },
-    ...(buildTarget ? { build: { target: buildTarget } } : {}),
+    build: { sourcemap: "hidden", ...(buildTarget ? { target: buildTarget } : {}) },
     plugins: [
       metricsBuildPlugin("wallet"),
       react(),

@@ -444,6 +444,12 @@ locals {
     "frontend/invite-distribution-id"  = local.invite_enabled ? aws_cloudfront_distribution.invite[0].id : "NONE"
     "frontend/preview-distribution-id" = local.preview_enabled ? aws_cloudfront_distribution.frontend_preview[0].id : "NONE"
     "frontend/preview-host-zone"       = local.preview_enabled ? local.preview_host_zone : "NONE"
+    "rum/app-monitor-id"               = local.rum_enabled ? module.campaign_rum[0].app_monitor_id : "NONE"
+    "rum/collection-enabled"           = tostring(local.rum_enabled && local.rum_collection_enabled)
+    "rum/identity-pool-id"             = local.rum_enabled ? module.campaign_rum[0].identity_pool_id : "NONE"
+    "rum/region"                       = local.rum_enabled ? module.campaign_rum[0].region : "NONE"
+    "rum/session-sample-rate"          = local.rum_enabled ? tostring(module.campaign_rum[0].client_config.session_sample_rate) : "NONE"
+    "rum/source-map-bucket"            = local.rum_enabled ? module.campaign_rum[0].source_map_bucket : "NONE"
   }
 }
 

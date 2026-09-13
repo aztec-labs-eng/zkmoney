@@ -226,6 +226,18 @@ data "aws_iam_policy_document" "plan" {
     resources = ["*"]
   }
 
+  # The RUM monitor is wrapped in CloudFormation and uses a Cognito identity pool. These read-only
+  # APIs expose account-wide listing verbs or AWS-assigned ids, so they cannot be narrowed further.
+  statement {
+    sid = "RumRead"
+    actions = [
+      "cloudformation:DescribeStacks", "cloudformation:ListStackResources",
+      "cognito-identity:DescribeIdentityPool", "cognito-identity:GetIdentityPoolRoles", "cognito-identity:ListTagsForResource",
+      "rum:GetAppMonitor", "rum:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
   # EventBridge Scheduler (aws_scheduler_schedule), so scheduler:*, not events:*. The module sets
   # no group_name, hence "default".
   statement {

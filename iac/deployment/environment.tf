@@ -131,6 +131,11 @@ module "backend_tier" {
   # WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md §3.4 checks).
   web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.staging.zk.money"
 
+  # Stage browser telemetry before production. The production monitor stays absent until the
+  # separate human read-access model is in place; wallet collection follows analytics consent.
+  web_wallet_rum_enabled             = var.environment == "staging"
+  web_wallet_rum_session_sample_rate = var.environment == "prod" ? 0.1 : 1.0
+
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
   # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison

@@ -106,3 +106,13 @@ output "config_service_profiles_base_url" {
   description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://cdn.<zone>/profiles/)."
   value       = module.backend_tier.config_service_profiles_base_url
 }
+
+output "web_wallet_rum_client_config" {
+  description = "Public CloudWatch RUM values for the web-wallet runtime config."
+  value       = module.backend_tier.web_wallet_rum_client_config
+}
+
+output "web_wallet_rum_source_map_bucket" {
+  description = "Private release-specific web-wallet source-map destination."
+  value       = module.backend_tier.web_wallet_rum_source_map_bucket
+}

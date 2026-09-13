@@ -17,6 +17,11 @@ locals {
     "web-wallet/distribution-id"         = coalesce(module.backend_tier.web_wallet_distribution_id, "NONE")
     "web-wallet/preview-distribution-id" = coalesce(module.backend_tier.web_wallet_preview_distribution_id, "NONE")
     "web-wallet/proxy-function"          = coalesce(module.backend_tier.web_wallet_proxy_function, "NONE")
+    "web-wallet/rum-app-monitor-id"      = coalesce(try(module.backend_tier.web_wallet_rum_client_config.app_monitor_id, null), "NONE")
+    "web-wallet/rum-identity-pool-id"    = coalesce(try(module.backend_tier.web_wallet_rum_client_config.identity_pool_id, null), "NONE")
+    "web-wallet/rum-region"              = coalesce(try(module.backend_tier.web_wallet_rum_client_config.region, null), "NONE")
+    "web-wallet/rum-session-sample-rate" = coalesce(try(tostring(module.backend_tier.web_wallet_rum_client_config.session_sample_rate), null), "NONE")
+    "web-wallet/rum-source-map-bucket"   = coalesce(module.backend_tier.web_wallet_rum_source_map_bucket, "NONE")
     "services/account-service/url"       = module.backend_tier.account_service_url
     "services/zkmoney-api/url"           = module.backend_tier.zkmoney_api_url
     # NONE on raw-key tiers. contracts-deploy.sh exports it as CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN

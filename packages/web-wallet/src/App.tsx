@@ -26,6 +26,7 @@ import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
+import { bindWalletRumConsent, recordWalletRumPage } from "./lib/rum"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
@@ -78,6 +79,12 @@ import "./features/deposit/rainbowkit.css"
 import { rainbowkitTheme, wagmiConfig } from "./features/deposit/wagmi"
 
 const queryClient = new QueryClient()
+
+function RumRouteMount() {
+  const { pathname } = useLocation()
+  useEffect(() => recordWalletRumPage(pathname), [pathname])
+  return null
+}
 
 // The profiling overlay and everything it pulls in (canvas waterfall, the interceptors) sit behind
 // a literal env comparison, so a default build folds this to null and never emits the chunk. The
@@ -314,12 +321,23 @@ export function App({ boot }: { boot: WebBootConfig }) {
   // the future remote layer feeds endpoints into that very boot path.
   const [configReady, setConfigReady] = useState(false)
   useEffect(() => {
+    let live = true
+    let unbindRum: (() => void) | undefined
     void services.configService.init().then(() => {
+      if (!live) return
       // Bound before first render so even pre-route events (PXE boot) are consent-gated.
       bindAnalyticsConsent(() => services.configService.get("analyticsConsent"))
+      unbindRum = bindWalletRumConsent(
+        () => !isDemoMode() && services.configService.get("analyticsConsent"),
+        services.configService.subscribe,
+      )
       wireTxTimingAnalytics()
       setConfigReady(true)
     })
+    return () => {
+      live = false
+      unbindRum?.()
+    }
   }, [services])
   if (!configReady) return null
   return (
@@ -351,6 +369,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 )}
                 <PxeBootProvider>
                   <BrowserRouter>
+                    <RumRouteMount />
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider><ScreeningProvider screener={services.screener}><Routes>
                       {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the

@@ -151,3 +151,13 @@ output "api_lambda_name" {
   description = "The API Lambda; config comes from the secret + TF-set env, nothing out-of-band."
   value       = aws_lambda_function.api.function_name
 }
+
+output "rum_client_config" {
+  description = "Public CloudWatch RUM values used by the campaign runtime config."
+  value       = one(module.campaign_rum[*].client_config)
+}
+
+output "rum_source_map_bucket" {
+  description = "Private bucket receiving release-specific campaign source maps."
+  value       = one(module.campaign_rum[*].source_map_bucket)
+}

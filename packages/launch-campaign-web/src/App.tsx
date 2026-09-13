@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { Backdrop } from "./components/Chrome"
 import { Spinner } from "./components/Modal"
 import { DevPanel } from "./dev/DevPanel"
@@ -11,6 +12,8 @@ import { Granted } from "./screens/Granted"
 import { Landing, SigningIn } from "./screens/Landing"
 import { Waitlist } from "./screens/Waitlist"
 import { AppProvider, useApp } from "./state/app"
+import { recordCampaignRumPage } from "./lib/rum"
+import { campaignRumPage } from "./lib/rumPolicy"
 
 /** Boot fallback for a restored session (this SPA's stand-in for a Suspense fallback): shown
  * until get-session answers, so no screen ever paints placeholder identity. */
@@ -27,6 +30,9 @@ function BootSplash() {
 
 function Shell() {
   const { screen, flow, admissionStatus, devWindowOpen, completingSignIn, booting } = useApp()
+  useEffect(() => {
+    recordCampaignRumPage(campaignRumPage(screen, flow))
+  }, [flow, screen])
   if (booting) return <BootSplash />
   return (
     <>

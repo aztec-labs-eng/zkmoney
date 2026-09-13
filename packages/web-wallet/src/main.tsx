@@ -6,6 +6,9 @@ import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
 import { demoScenario } from "./dev/demoFlag"
 import { sweepExpiredHandoffMaterial } from "./platform/storage/handoffMaterial"
+import { CONFIG_STORAGE_KEY_PREFIX } from "@obsidion/core/constants"
+import { recordWalletRumError, setWalletRumEnabled } from "./lib/rum"
+import { webStorage } from "./platform/storage/WebStorageAdapter"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
@@ -24,6 +27,10 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
     return { error }
   }
 
+  componentDidCatch(error: Error) {
+    recordWalletRumError(error)
+  }
+
   render() {
     if (this.state.error) {
       return (
@@ -36,6 +43,15 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
     return this.props.children
   }
 }
+
+void webStorage
+  .getItem(`${CONFIG_STORAGE_KEY_PREFIX}analyticsConsent`)
+  .then((value) =>
+    setWalletRumEnabled(
+      value === "true" && !(import.meta.env.DEV && demoScenario() !== null),
+    ),
+  )
+  .catch(() => setWalletRumEnabled(false))
 
 /** One fetch per attempt: StrictMode invokes the effect below twice and both await this promise. */
 let bootAttempt: Promise<WebBootConfig> | undefined
