@@ -29,7 +29,10 @@ vi.mock("../prove/tree/witness", async (original) => ({
   ...(await original<typeof import("../prove/tree/witness")>()),
   invoiceExtras: async () => ({ now: 1, dkim: ["1"], candidates: ["2"] }),
 }))
-vi.mock("../prove/attachment", () => ({ attachmentProofs: () => seams.pdf }))
+vi.mock("../prove/attachment", () => ({
+  attachmentProofs: () => seams.pdf,
+  attachmentOpen: () => ["PDF objects: the document uses an unsupported object"],
+}))
 
 const key = { fields: Array(VKEY_SIZE).fill("0x1"), hash: "1" }
 const keys = { inflate: key, page: key, objects: key, node: key }
@@ -93,7 +96,9 @@ describe("the client PDF witness", () => {
   })
   it("refuses a PDF with an open proof seam", async () => {
     seams.pdf = null
-    await expect(browserInvoiceWitness(input())).rejects.toThrow("PDF proof is incomplete")
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(
+      "The PDF proof is incomplete. PDF objects: the document uses an unsupported object",
+    )
   })
   it("refuses a cached proof for another signed body", async () => {
     proof.bodyDigest = "wrong"

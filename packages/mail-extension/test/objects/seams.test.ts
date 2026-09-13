@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest"
 
-import { attachmentProofs, objectsSeams, type AttachmentProof, type PagesProof } from "../../src/prove/attachment"
+import { attachmentOpen, attachmentProofs, objectsSeams, type AttachmentProof, type PagesProof } from "../../src/prove/attachment"
 import type { PageLeafClaim } from "../../src/prove/page/witness"
 import { pagesFold } from "../../src/prove/objects/state"
 import type { ObjectsProof } from "../../src/prove/objects/prove"
@@ -95,5 +95,31 @@ describe("attachmentProofs", () => {
     const mismatched = closed()
     mismatched.objects = { proved: true, proof: objects(pagesFold([99n], [FONTS])) }
     expect(attachmentProofs(mismatched)).toBeNull()
+  })
+
+  it("reports a failed objects proof even when the email, stream and pages completed", () => {
+    const partial = closed()
+    partial.objects = { proved: false, refusal: "an indirect /Annots is unsupported" }
+    expect(attachmentOpen(partial)).toEqual(["PDF objects: an indirect /Annots is unsupported"])
+    expect(attachmentProofs(partial)).toBeNull()
+  })
+
+  it("retains all independent proof failures instead of suggesting another identical run", () => {
+    const partial: AttachmentProof = {
+      stream: { proved: false, refusal: "the stream crosses a decoded window" },
+      pages: { proved: false, refusal: "page 1 has an unsupported font" },
+      objects: { proved: false, refusal: "the PDF object tree cannot be walked" },
+    }
+    expect(attachmentOpen(partial)).toEqual([
+      "Content stream: the stream crosses a decoded window",
+      "Pages: page 1 has an unsupported font",
+      "PDF objects: the PDF object tree cannot be walked",
+    ])
+  })
+
+  it("reports an open objects-to-pages join even when all proofs individually succeeded", () => {
+    const partial = closed()
+    partial.objects = { proved: true, proof: objects(pagesFold([99n], [FONTS])) }
+    expect(attachmentOpen(partial)).toEqual(["the page set is not the file's"])
   })
 })

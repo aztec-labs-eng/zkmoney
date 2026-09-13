@@ -18,7 +18,7 @@
 import { foldClaims, toPublicInputs } from "../prove/tree/claim"
 import { ZERO_FIELD } from "../prove/tree/field"
 import { payeeDomainHash } from "../prove/tree/sender"
-import { streamOpen, type AttachmentProof, type PagesProof } from "../prove/attachment"
+import { attachmentOpen, type AttachmentProof, type PagesProof } from "../prove/attachment"
 import { finalizeDestination, type Destination } from "../pay/destination"
 import {
   deliveriesSource,
@@ -28,7 +28,6 @@ import {
   fileInvoice,
   fundingRefusal,
   intentStatus,
-  staleTransfer,
   transferStatus,
   payInvoice,
   quotePayment,
@@ -37,7 +36,7 @@ import {
   type PayOutcome,
 } from "../pay/service"
 import { keepLocalHandoff, localHandoffStatus } from "../pay/localHandoff"
-import { prepareHandoffTransfer } from "../pay/handoff"
+import { prepareHandoffTransfer, TransferExpired } from "../pay/handoff"
 import { browserInvoiceWitness } from "../pay/invoiceWitness"
 import { clientHandoffUrl, type ClientHandoffLink } from "../pay/handoffLink"
 import { toMinorUnits } from "../pay/money"
@@ -319,7 +318,7 @@ function closedPages(proof: InvoiceProof): PagesProof | null {
   const attachment = proof.attachment
   if (!attachment || !attachment.pages.proved || attachment.pages.proof.open.length > 0) return null
   if (attachment.pages.proof.roots.length > attachment.pages.proof.budget) return null
-  if (!attachment.stream.proved || streamOpen(attachment.stream.proof).length > 0) return null
+  if (attachmentOpen(attachment).length > 0) return null
   return attachment.pages.proof
 }
 
@@ -387,8 +386,10 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     const pdf = verdict.amount?.source === "pdf" || verdict.payoutSource === "pdf"
     if (!proof.coversSignedBody)
       invoiceLane("stopped", "Invoice proof stopped: not the signed body")
-    else if (pdf && proof.attachment && !closedPages(proof)) {
-      invoiceLane("stopped", "Invoice proof stopped: the PDF did not close")
+    else if (pdf && !proof.attachment) {
+      invoiceLane("stopped", "Invoice proof stopped: the PDF proof is missing")
+    } else if (proof.attachment && attachmentOpen(proof.attachment).length > 0) {
+      invoiceLane("stopped", `PDF proof incomplete. ${attachmentOpen(proof.attachment).join("; ")}`)
     } else invoiceLane("proved", `Invoice proved in ${took(job)}`)
     timings()
     maybePayout(id, verdict)
@@ -708,6 +709,10 @@ const FUNDING_POLL_MS = 4_000
 function maybePayout(id: string, verdict: MessageVerdict): void {
   render(verdict)
   if (run.route === null || run.route === "wallet" || !run.proof || run.payoutStarted) return
+  if (run.proof.attachment && attachmentOpen(run.proof.attachment).length > 0) {
+    step("funded", "failed", `Not sent: ${attachmentOpen(run.proof.attachment).join("; ")}`)
+    return settle()
+  }
   const destination = destinationOf(verdict)
   if (!destination || !verdict.amount) return settle()
   const proof = run.proof
@@ -770,14 +775,15 @@ async function handOffToWallet(id: string, payout: PayoutOutcome, verdict: Messa
   try {
     if (!payout.join.agrees) throw new Error(`The invoice and transfer disagree on the ${payout.join.on}`)
     if (payout.signedBy !== "Bridge") throw new Error("A bank payment needs Bridge's signed transfer")
+    if (!payout.transfer) throw new Error("The payout proof has no verified transfer details")
     const destination = destinationOf(verdict)
     if (!destination || !verdict.amount || !verdict.payeeDomain)
       throw new Error("The invoice names no account or supplier to pay")
     step("funded", "active", "Preparing the payment for your wallet")
     const prepared = await prepareHandoffTransfer({
-      messageId: id,
       intentId: created.intentId,
       transferId: deposit.transferId,
+      transfer: payout.transfer,
     })
     const stored = await readResult(id)
     if (!stored) throw new Error("The invoice proof is missing; prove the invoice again")
@@ -802,8 +808,7 @@ async function handOffToWallet(id: string, payout: PayoutOutcome, verdict: Messa
         }
       },
     })
-    if (prepared.expiresAt <= Date.now())
-      throw new Error("This transfer's funding window has expired; try again to refresh it")
+    if (prepared.expiresAt <= Date.now()) throw new TransferExpired()
     const network = await readNetwork()
     const link = await keepLocalHandoff({
       link: {
@@ -836,23 +841,14 @@ async function handOffToWallet(id: string, payout: PayoutOutcome, verdict: Messa
     settle()
     void watchHandoff(created.intentId, deposit.transferId)
   } catch (error) {
-    const stale = error instanceof ServiceRefused ? staleTransfer(error) : null
-    if (stale) {
-      Object.assign(deposit, {
-        transferId: stale.replacedBy,
-        toAddress: stale.toAddress,
-        amount: stale.amount,
-        currency: stale.currency,
-        chain: stale.chain,
-      })
-      detailRow("Transfer", stale.replacedBy)
-      detailRow("Deposit address", stale.toAddress)
-      detailRow("Fund", `${stale.amount} ${stale.currency.toUpperCase()} on ${stale.chain}`)
-      step("funded", "active", "Transfer refreshed, proving its payout again")
+    if (error instanceof TransferExpired) {
+      run.created = null
+      run.route = null
       run.payoutStarted = false
       run.payout = null
-      maybePayout(id, verdict)
-      return
+      run.handed = null
+      run.linkUrl = null
+      el("pay-service-link").hidden = true
     }
     step("funded", "failed", `Not sent: ${why(error)}`)
     retry()

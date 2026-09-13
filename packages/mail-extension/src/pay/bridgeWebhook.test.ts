@@ -11,15 +11,17 @@
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 
 import { barrettReduction, modulusOf, toLimbs } from "../prove/tree/dkim"
 import { toField } from "../prove/tree/field"
 import { finalizeDestination } from "./destination"
 import { fieldToHex, packStringToFields } from "./fields"
 import { packCurrency } from "./money"
+import { signStandInDelivery } from "./standInDelivery"
 import {
   BridgeRefused,
+  bridgeTransfer,
   ibanHash,
   parseSignatureHeader,
   payoutCommitment,
@@ -454,6 +456,55 @@ describe("what the rule refuses", () => {
     expect(() => at('{"amount":"1.","currency":"eur"}')).toThrow("not a decimal")
     expect(() => at('{"amount":"1","currency":"mxn"}')).toThrow("not one the leaves read")
     expect(() => at('{"amount":"1","currency":"eu"}')).toThrow("not one the leaves read")
+  })
+})
+
+describe("the signed transfer's funding instructions", () => {
+  let delivery: Awaited<ReturnType<typeof signStandInDelivery>>
+  beforeAll(async () => {
+    delivery = await signStandInDelivery({
+      intentId: "invoice-transfer-test",
+      destination: { iban: expected.iban },
+      amount: "313.76",
+      currency: "EUR",
+    })
+  })
+  const readDelivery = (rawBody = delivery.rawBody) => readBridgeWebhook({
+    webhook: { rawBody, signature: delivery.signature },
+    publicKeyPem: delivery.publicKeyPem,
+    intentId: "invoice-transfer-test",
+    destination: { iban: expected.iban },
+  })
+
+  it("reads the creation time from a verified signed delivery and uses the circuit's funding figures", async () => {
+    const witness = await readDelivery()
+    const result = bridgeTransfer(witness)
+    expect(result).toMatchObject({
+      id: delivery.transferId,
+      state: "awaiting_funds",
+      createdAt: Date.parse(JSON.parse(delivery.rawBody).event_object.created_at),
+      deposit: {
+        toAddress: witness.publicInputs.depositAddress,
+        currency: witness.publicInputs.sourceCurrency,
+        chain: witness.publicInputs.sourceRail,
+      },
+    })
+    const [whole, fraction = ""] = result.deposit.amount.split(".")
+    expect(BigInt(whole! + fraction.padEnd(18, "0"))).toBe(witness.publicInputs.sourceAmount)
+  })
+
+  it("refuses a service that changes the signed creation time to renew a stale transfer", async () => {
+    const createdAt = JSON.parse(delivery.rawBody).event_object.created_at
+    await expect(readDelivery(delivery.rawBody.replace(createdAt, "2099-09-10T12:46:22.859Z")))
+      .rejects.toThrow("webhook signature did not verify")
+  })
+
+  it("keeps the full source amount without rounding through a floating-point number", async () => {
+    const witness = await readDelivery()
+    witness.publicInputs.sourceAmount = 123456789012345678901234567890123456n
+    expect(bridgeTransfer(witness).deposit.amount).toBe("123456789012345678.901234567890123456")
+    witness.publicInputs.sourceAmount = 1000000000000000000n
+    expect(bridgeTransfer(witness).deposit.amount).toBe("1")
   })
 })
 

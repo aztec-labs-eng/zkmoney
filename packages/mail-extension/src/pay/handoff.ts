@@ -1,20 +1,10 @@
-/**
- * Handing one invoice to the payer's wallet.
- *
- * The service holds both proofs already and knows what Bridge stands behind, so it mints the
- * reference and computes the terms; this page turns that into a link and watches for the wallet's
- * transaction. Nothing here signs, and the service on this path does not either — custody belongs
- * to the wallet that opens the link.
- *
- * The handoff is read back over a capability, not the tenant credential: the payer's wallet holds
- * no credential of this mailbox's, and should not need one to be handed a payment it is about to
- * make itself.
- */
+/** Local transfer preparation and support for legacy service-held handoffs. */
 
 import { HANDOFF_PREIMAGE, loadCredentialKey, signCredential } from "./credential"
 import type { HandoffTerms } from "./handoffLink"
-import { SERVICE_ORIGIN, SERVICE_TENANT, ServiceRefused, ServiceUnreachable } from "./service"
+import { SERVICE_ORIGIN, SERVICE_TENANT, ServiceRefused, ServiceUnreachable, transferStatus } from "./service"
 import type { InvoiceProofBody, PayoutProofBody } from "./service"
+import type { VerifiedBridgeTransfer } from "./bridgeWebhook"
 
 /** The capability over one handoff. Never in a path, a query or a body. */
 export const HANDOFF_TOKEN_HEADER = "x-obsidion-handoff-token"
@@ -69,21 +59,39 @@ export async function mintHandoff(input: {
   )
 }
 
-/** Only Bridge's current instructions/freshness. The proof package and escrow terms stay in the client. */
+export class TransferExpired extends Error {
+  constructor() {
+    super("The transfer's funding window has expired. Try again to create a fresh transfer.")
+    this.name = "TransferExpired"
+  }
+}
+
+/** The client's funding deadline policy, measured from Bridge's signed creation time. */
+const freshnessSeconds = Number(import.meta.env.VITE_TRANSFER_FRESHNESS_SECONDS ?? 15 * 60)
+
+/** Build from verified Bridge data; only the current payment status needs a service read. */
 export async function prepareHandoffTransfer(input: {
-  messageId: string
   intentId: string
   transferId: string
+  transfer: VerifiedBridgeTransfer
 }): Promise<{
   deposit: MintedHandoff["deposit"]
   expiresAt: number
 }> {
-  return call(
-    "POST",
-    `${SERVICE_ORIGIN}/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/handoff-transfer`,
-    { intentId: input.intentId, transferId: input.transferId },
-    await credential(HANDOFF_PREIMAGE(SERVICE_TENANT, input.messageId)),
-  )
+  if (!Number.isSafeInteger(freshnessSeconds) || freshnessSeconds <= 0)
+    throw new Error("The transfer funding window must be a positive number of seconds")
+  const { transfer } = input
+  if (transfer.id !== input.transferId) throw new Error("Bridge's signed delivery is for another transfer")
+  if (transfer.state !== "awaiting_funds") throw new Error("Bridge's signed transfer is not awaiting payment")
+  const status = await transferStatus(input.intentId, input.transferId)
+  if (status.transferId !== input.transferId) throw new Error("The service returned another transfer's status")
+  if (status.state !== "awaiting_funds") throw new Error("This transfer is no longer awaiting its first payment")
+  const now = Date.now()
+  if (!Number.isSafeInteger(transfer.createdAt) || transfer.createdAt <= 0 || transfer.createdAt > now + 60_000)
+    throw new Error("Bridge's transfer creation time is invalid; check this device's clock")
+  const expiresAt = Math.min(transfer.createdAt, now) + freshnessSeconds * 1000
+  if (expiresAt <= now) throw new TransferExpired()
+  return { deposit: transfer.deposit, expiresAt }
 }
 
 /** Whether the wallet has sent its transaction yet. Polled until it has. */

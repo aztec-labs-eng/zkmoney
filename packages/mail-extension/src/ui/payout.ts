@@ -17,7 +17,9 @@ import {
   payoutDestinationHash,
   pollBridgeWebhook,
   readBridgeWebhook,
+  bridgeTransfer,
   type BridgePayoutWitness,
+  type VerifiedBridgeTransfer,
   type PayoutDestination,
 } from "../pay/bridgeWebhook"
 import { join, type Join } from "../pay/join"
@@ -59,6 +61,7 @@ export interface PayoutOutcome {
   join: Join
   /** Who held the signing key. Only Bridge's makes the delivery evidence about Bridge. */
   signedBy: "this browser" | "Bridge"
+  transfer?: VerifiedBridgeTransfer
   /** What the escrow verifies: the proof, its public inputs, and the key with its commitment. */
   proof: {
     publicInputs: string[]
@@ -80,6 +83,9 @@ export async function runPayout(
   const started = Date.now()
 
   const witness = await deliver(request, onStage)
+  const transfer = request.source.kind === "sink" ? bridgeTransfer(witness) : undefined
+  if (transfer && request.source.kind === "sink" && transfer.id !== request.source.transferId)
+    throw new Error("Bridge's signed delivery is for another transfer")
 
   await onStage("loading")
   const artifact = await bundledPayoutArtifact()
@@ -101,6 +107,7 @@ export async function runPayout(
   return {
     join: join(invoice, proof),
     signedBy: request.source.kind === "sink" ? "Bridge" : "this browser",
+    ...(transfer ? { transfer } : {}),
     proof: { publicInputs: proof.publicInputs, proofFields: proof.proofFields, vk: proof.vk },
     totalMs: Date.now() - started,
   }

@@ -1,6 +1,6 @@
 /** Build the dedicated escrow's complete witness in the browser, including the PDF lanes. */
 import { binaryToBytes, canonicalizeBody, parseCanonicalization, split, verifyMessage } from "@obsidion/mail-core"
-import { attachmentProofs, planPages } from "../prove/attachment"
+import { attachmentOpen, attachmentProofs, planPages } from "../prove/attachment"
 import { pdfParts } from "../invoice/total"
 import { flattenCandidates } from "../prove/tree/candidates"
 import { foldClaims } from "../prove/tree/claim"
@@ -44,7 +44,8 @@ export async function browserInvoiceWitness(args: {
   if (plan.chunks.length !== args.proof.leaves.length) throw new Error("The proof has missing email leaves")
   const extras = await invoiceExtras(verification.preimage, body, plan, whole, Math.floor(Date.now() / 1000))
   const pdf = args.proof.attachment ? attachmentProofs(args.proof.attachment) : null
-  if (args.proof.attachment && !pdf) throw new Error("The PDF proof is incomplete; prove the invoice again")
+  if (args.proof.attachment && !pdf)
+    throw new Error(`The PDF proof is incomplete. ${attachmentOpen(args.proof.attachment).join("; ")}`)
   const pages = args.proof.attachment?.pages
   const expectedSender = payeeDomainHash(args.payeeDomain)
   if (

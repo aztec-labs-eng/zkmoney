@@ -410,7 +410,9 @@ async function call<T>(method: string, path: string, body: unknown, preimage: st
     }
     throw new ServiceRefused(
       response.status,
-      refusal ?? `${response.status} from the service`,
+      refusal ?? (response.status === 404
+        ? `The invoice service at ${SERVICE_ORIGIN} has no ${method} ${path} route; check its address and version`
+        : `${response.status} from the service (${method} ${path})`),
       details ?? (rest as Record<string, unknown>),
     )
   }

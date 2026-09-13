@@ -543,12 +543,24 @@ export function objectsSeams(objects: ObjectsProof, pages: PagesProof): string[]
   return open
 }
 
+/** All missing proofs and joins, including failures retained by the prover's independent lanes. */
+export function attachmentOpen(attachment: AttachmentProof): string[] {
+  const { stream, pages, objects } = attachment
+  const open = [
+    ...(stream.proved ? streamOpen(stream.proof) : [stream.refusal]).map((why) => `Content stream: ${why}`),
+    ...(pages.proved ? pages.proof.open : [pages.refusal]).map((why) => `Pages: ${why}`),
+    ...(objects.proved ? objects.proof.open : [objects.refusal]).map((why) => `PDF objects: ${why}`),
+  ]
+  if (pages.proved && objects.proved) open.push(...objectsSeams(objects.proof, pages.proof))
+  if (pages.proved && (pages.proof.roots.length === 0 || pages.proof.roots.length > MAX_PAGE_ROOTS))
+    open.push(`The PDF has ${pages.proof.roots.length} page roots; the escrow accepts 1 to ${MAX_PAGE_ROOTS}`)
+  return open
+}
+
 /** What the escrow's attachment slots take, once all three lanes proved and every seam closed. */
 export function attachmentProofs(attachment: AttachmentProof): AttachmentProofs | null {
   const { stream, pages, objects } = attachment
-  if (!stream.proved || !pages.proved || !objects.proved) return null
-  if (streamOpen(stream.proof).length > 0 || pages.proof.open.length > 0) return null
-  if (objects.proof.open.length > 0 || objectsSeams(objects.proof, pages.proof).length > 0) return null
+  if (attachmentOpen(attachment).length > 0 || !stream.proved || !pages.proved || !objects.proved) return null
   return {
     inflate: stream.proof.lane,
     roots: pages.proof.roots.map((root) => ({

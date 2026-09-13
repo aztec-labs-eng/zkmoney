@@ -121,6 +121,38 @@ export type BridgePayoutWitness = {
   publicKeyPem: string
 }
 
+export interface VerifiedBridgeTransfer {
+  id: string
+  state: string
+  createdAt: number
+  deposit: { toAddress: string; amount: string; currency: string; chain: string }
+}
+
+/** Transfer metadata from the verified delivery; funding figures use the circuit's reading. */
+export function bridgeTransfer(witness: BridgePayoutWitness): VerifiedBridgeTransfer {
+  const body = witness.signed.preimage.slice(witness.signed.preimage.indexOf(".") + 1)
+  const transfer = JSON.parse(body)?.event_object
+  const createdAt = typeof transfer?.created_at === "string" ? Date.parse(transfer.created_at) : NaN
+  if (typeof transfer?.id !== "string" || !transfer.id || typeof transfer.state !== "string")
+    throw new Error("Bridge's signed delivery does not identify the transfer")
+  if (!Number.isSafeInteger(createdAt) || createdAt <= 0)
+    throw new Error("Bridge's signed delivery has no valid transfer creation time")
+  const { depositAddress, sourceAmount, sourceCurrency, sourceRail } = witness.publicInputs
+  const scale = 10n ** BigInt(SOURCE_PLACES)
+  const fraction = (sourceAmount % scale).toString().padStart(SOURCE_PLACES, "0").replace(/0+$/, "")
+  return {
+    id: transfer.id,
+    state: transfer.state,
+    createdAt,
+    deposit: {
+      toAddress: depositAddress,
+      amount: `${sourceAmount / scale}${fraction ? `.${fraction}` : ""}`,
+      currency: sourceCurrency,
+      chain: sourceRail,
+    },
+  }
+}
+
 export type BridgeRefusal =
   | "webhook signature did not verify"
   | "webhook is over the provable length"
