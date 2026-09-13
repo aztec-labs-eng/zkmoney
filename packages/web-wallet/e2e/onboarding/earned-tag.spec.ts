@@ -4,8 +4,6 @@ import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from ".
 import { fundSipaAddress } from "../support/l1"
 import { onboard, storedRegistrationTerms } from "../support/onboarding"
 
-// The sandbox launcher pins account-service to 5060; the browser reaches it through the proxy.
-const ACCOUNT_SERVICE = process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060"
 // SANDBOX_ENTITLEMENTS_TOKEN in packages/backend/scripts/sandboxEnvFiles.ts.
 const ENTITLEMENTS_TOKEN = process.env.E2E_ENTITLEMENTS_TOKEN ?? "sandbox-entitlements"
 
@@ -27,15 +25,19 @@ test("onboarding: an earned tag signs the reduced schedule and its deposit sweep
   let subject: string | undefined
   await page.route("**/domain/sign", async (route) => {
     const { keyId } = route.request().postDataJSON() as { keyId: string }
-    const res = await fetch(`${ACCOUNT_SERVICE}/domain/entitlements`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "authorization": `Bearer ${ENTITLEMENTS_TOKEN}`,
+    // Same base the wallet reached the claim server on (its proxy): Node's own fetch refuses the
+    // sandbox's port 5060 outright as a WHATWG "bad port".
+    const res = await page.request.post(
+      route
+        .request()
+        .url()
+        .replace(/\/domain\/sign$/, "/domain/entitlements"),
+      {
+        headers: { authorization: `Bearer ${ENTITLEMENTS_TOKEN}` },
+        data: { subject: keyId, camp: "invites" },
       },
-      body: JSON.stringify({ subject: keyId, camp: "invites" }),
-    })
-    expect(res.ok, `entitlement grant answered ${res.status}`).toBe(true)
+    )
+    expect(res.ok(), `entitlement grant answered ${res.status()}`).toBe(true)
     subject = keyId
     await route.continue()
   })
