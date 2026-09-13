@@ -42,6 +42,7 @@ import {
   FILE_SEED,
   FONTMAP_MAX,
   PENDING_MAX,
+  PENDING_RESOURCE,
   REGION_BLOCKS,
   STATE_START,
   STM_BOUNDS,
@@ -91,6 +92,7 @@ export interface ObjectsPlan {
   fileCommit: bigint
   /** Per page in tree order, the content state its page proofs reach. */
   contents: bigint[]
+  /** Page-tree nodes and referenced resource dictionaries read by visit leaves. */
   nodes: number
   fonts: number
   /** Objects the pages draw through, each read by a `draws` step. */
@@ -99,7 +101,7 @@ export interface ObjectsPlan {
   members: number
 }
 
-/** Page-tree nodes a hostile tree can make the planner visit. */
+/** Dictionary reads a hostile tree can make the planner visit. */
 const NODES_CAP = 256
 
 const SPACE = new Set([0, 9, 10, 12, 13, 32])
@@ -360,7 +362,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
   const catalogLoc = w.locate(ref(trailer.get("Root"), "the trailer's /Root"), "the catalog")
   const catalog = w.dict(catalogLoc, WINDOW.catalog, "the catalog")
   if (nameValue(catalog.get("Type")) !== "Catalog") throw new ObjectsRefused("/Root is not the catalog")
-  const pagesRoot = ref(catalog.get("Pages"), "the catalog's /Pages")
+  const pagesRoot = pendingRef(catalog.get("Pages"), "the catalog's /Pages")
 
   // ------------------------------------------------------------------ the page tree
   const table = await pageTable(document)
@@ -371,13 +373,17 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
   const draws: DrawPlan[] = []
   const contents: bigint[] = []
   while (walk.pending.length > 0) {
-    if (visits.length >= NODES_CAP) throw new ObjectsRefused(`the page tree has over ${NODES_CAP} nodes`)
-    const { num, res: inherited } = walk.pending.pop()!
-    const loc = w.locate(num, `page-tree node ${num}`)
-    const node = w.dict(loc, WINDOW.node, `page-tree node ${num}`)
-    const resources = node.get("Resources")
-    if (resources && resources.kind !== "dict") {
-      throw new ObjectsRefused(`node ${num}'s /Resources is not inline; the proof reads inline resources`)
+    if (visits.length >= NODES_CAP) throw new ObjectsRefused(`the objects walk has over ${NODES_CAP} dictionary reads`)
+    const top = walk.pending.pop()!
+    const resource = top.num >= PENDING_RESOURCE
+    const num = top.num % PENDING_RESOURCE
+    const inherited = top.res
+    const what = resource ? `resources object ${num}` : `page-tree node ${num}`
+    const loc = w.locate(num, what)
+    const node = w.dict(loc, WINDOW.node, what)
+    const resources: PdfValue | undefined = resource ? { kind: "dict", entries: node } : node.get("Resources")
+    if (resources && resources.kind !== "dict" && resources.kind !== "ref") {
+      throw new ObjectsRefused(`node ${num}'s /Resources is neither a dictionary nor a reference`)
     }
     const own = resources !== undefined
     // A tiling pattern's own content stream draws text no lane reads, and telling it from a shading
@@ -386,7 +392,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     if (resources?.kind === "dict" && resources.entries.has("Pattern")) {
       throw new ObjectsRefused(`node ${num}'s resources name a /Pattern, which no lane reads`)
     }
-    const drawn = drawEntries(num, node, resources).map((entry) => ({
+    const drawn = drawEntries(num, resource ? new Map() : node, resources).map((entry) => ({
       ...entry,
       loc: w.locate(entry.num, `object ${entry.num}, which node ${num} draws through`),
     }))
@@ -406,6 +412,10 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
         [...fonts.entries].map(([name, value]) => ({ name: packName(name), num: ref(value, `font /${name}`) })),
       )
     }
+    if (resource) {
+      visits.push({ loc, stream: null, content: 0n })
+      continue
+    }
     const kids = node.get("Kids")
     if (kids?.kind === "array") {
       if (nameValue(node.get("Type")) !== "Pages") throw new ObjectsRefused(`node ${num} is not /Pages`)
@@ -413,8 +423,9 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
         throw new ObjectsRefused(`node ${num} has ${kids.items.length} kids; the proof reads ${ARR_MAX}`)
       }
       for (const kid of [...kids.items].reverse()) {
-        walk.pending.push({ num: ref(kid, `a kid of node ${num}`), res: own || inherited })
+        walk.pending.push({ num: pendingRef(kid, `a kid of node ${num}`), res: own || inherited })
       }
+      pushResources(walk, resources)
       if (walk.pending.length > PENDING_MAX) {
         throw new ObjectsRefused(`the page tree keeps over ${PENDING_MAX} nodes pending`)
       }
@@ -432,6 +443,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     walk.pagesAcc = foldPage(walk.pagesAcc, content, fontsCommit)
     walk.pageCount++
     contents.push(content)
+    pushResources(walk, resources)
     visits.push({ loc, stream, content })
   }
   if (contents.length === 0) throw new ObjectsRefused("the page tree has no page")
@@ -528,25 +540,28 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     const before = cloneState(state)
     const slots = visits.slice(from, from + VISITS).map((v) => {
       const top = state.pending.pop()!
-      const node = w.dict(v.loc, WINDOW.node, `page-tree node ${top.num}`)
-      const resources = node.get("Resources")
+      const resource = top.num >= PENDING_RESOURCE
+      const num = top.num % PENDING_RESOURCE
+      const node = w.dict(v.loc, WINDOW.node, `object ${num}`)
+      const resources: PdfValue | undefined = resource ? { kind: "dict", entries: node } : node.get("Resources")
       const fonts = resources?.kind === "dict" ? resources.entries.get("Font") : undefined
       if (fonts?.kind === "dict") {
         mergeFonts(state, [...fonts.entries].map(([name, value]) => ({ name: packName(name), num: ref(value, name) })))
       }
-      for (const entry of drawEntries(top.num, node, resources)) {
+      for (const entry of drawEntries(num, resource ? new Map() : node, resources)) {
         state.drawsAcc = pushDraw(state.drawsAcc, entry.num, entry.kind)
         state.drawsCount += 1
       }
       const kids = node.get("Kids")
-      if (kids?.kind === "array") {
+      if (!resource && kids?.kind === "array") {
         for (const kid of [...kids.items].reverse()) {
-          state.pending.push({ num: ref(kid, "kid"), res: resources !== undefined || top.res })
+          state.pending.push({ num: pendingRef(kid, "kid"), res: resources !== undefined || top.res })
         }
-      } else {
+      } else if (!resource) {
         state.pagesAcc = foldPage(state.pagesAcc, v.content, fontsCommit)
         state.pageCount++
       }
+      if (!resource) pushResources(state, resources)
       const s = v.stream
       return {
         at: {
@@ -679,6 +694,19 @@ interface DrawPlan {
   num: number
   kind: number
   loc: Loc
+}
+
+function pendingRef(value: PdfValue | undefined, what: string): number {
+  const num = ref(value, what)
+  if (num >= PENDING_RESOURCE) throw new ObjectsRefused(`${what}'s object number is too large`)
+  return num
+}
+
+function pushResources(state: ObjectsState, resources: PdfValue | undefined): void {
+  if (resources?.kind !== "ref") return
+  if (state.pending.length >= PENDING_MAX)
+    throw new ObjectsRefused(`the page tree keeps over ${PENDING_MAX} nodes pending`)
+  state.pending.push({ num: PENDING_RESOURCE + pendingRef(resources, "/Resources"), res: false })
 }
 
 /**

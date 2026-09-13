@@ -13,13 +13,13 @@ use crate::blocks::{covers, file_root, open as region, Region};
 use crate::bytes::{DIGIT, pack, SPACE};
 use crate::cmap;
 use crate::dict::{
-    self, ANNOTS_MAX, Dict, F_ENC, F_TOP, K_ANNOTS, K_AP, K_CONTENTS, K_DESCENDANT_FONTS,
+    self, ANNOTS_MAX, Dict, F_ENC, F_RES, F_TOP, K_ANNOTS, K_AP, K_CONTENTS, K_DESCENDANT_FONTS,
     K_ENCODING, K_FILTER, K_FIRST, K_FONT, K_KIDS, K_LENGTH, K_N, K_OTHER, K_PAGES, K_PATTERN,
     K_RESOURCES, K_ROOT, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_XOBJECT, V_ARR, V_DICT, V_NAME, V_NONE,
     V_NUM, V_REF, XOBJMAP_MAX,
 };
 use crate::fold::{
-    DRAW_ANNOT, DRAW_XOBJECT, empty, FONTS_MAX, merge_fonts, PENDING_MAX, push_draw, State,
+    DRAW_ANNOT, DRAW_XOBJECT, empty, FONTS_MAX, merge_fonts, PENDING_MAX, PENDING_RESOURCE, push_draw, State,
 };
 use crate::header::{endstream_at, keyword_at, number_at, object_at, stream_data_at};
 use crate::plan::Loc;
@@ -377,6 +377,7 @@ pub fn open(
     let catalog = dict_at::<768, CATALOG_W, CATALOG_T>(cr, cb, stm, at.catalog, trailer.num[K_ROOT], F_TOP, K_OTHER, true);
     assert((catalog.kind[K_TYPE] == V_NAME) & (catalog.name[K_TYPE] == N_CATALOG), "root is not the catalog");
     assert(catalog.kind[K_PAGES] == V_REF, "catalog names no page tree");
+    assert(catalog.num[K_PAGES] < PENDING_RESOURCE, "page-tree object number is too large");
     s.pending[0] = catalog.num[K_PAGES];
     s.sp = 1;
 
@@ -406,12 +407,13 @@ pub struct VisitRegions {
     pub tail: Region<2>,
 }
 
-/// Pop the node on top of the stack and read it: push its kids, or record its page.
+/// Pop a page-tree node or its referenced resources; every dictionary is opened from the file.
 pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     let on = at.live;
     assert(!on | (s.sp > 0), "no node pending");
     let top = if s.sp > 0 { s.sp - 1 } else { 0 };
-    let num = s.pending[top];
+    let resource = s.pending[top] >= PENDING_RESOURCE;
+    let num = s.pending[top] & (PENDING_RESOURCE - 1);
     let inherited = s.pending_res[top];
     // Cleared, so a state commits to its stack and not to what was once on it.
     if on {
@@ -421,12 +423,13 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     }
 
     let (nr, nb) = region::<4, 1024>(r.node, s.file_root, s.file_len, on & !at.node.in_objstm);
-    let d = dict_at::<1024, NODE_W, NODE_T>(nr, nb, stm, at.node, num, F_TOP, K_KIDS, on);
-    let inner = d.kind[K_KIDS] == V_ARR;
+    let focus = if resource { F_RES } else { F_TOP };
+    let d = dict_at::<1024, NODE_W, NODE_T>(nr, nb, stm, at.node, num, focus, K_KIDS, on);
+    let inner = !resource & (d.kind[K_KIDS] == V_ARR);
     let res = d.kind[K_RESOURCES];
     let own_res = res != V_NONE;
-    assert(!on | (res == V_NONE) | (res == V_DICT), "resources through a reference are not read");
-    assert(!on | !own_res | (d.kind[K_FONT] != V_REF), "font map through a reference is not read");
+    assert(!on | (res == V_NONE) | (res == V_DICT) | (res == V_REF), "resources is neither a dictionary nor a reference");
+    assert(!on | !(own_res | resource) | (d.kind[K_FONT] != V_REF), "font map through a reference is not read");
 
     // What a page draws has to be in the content stream the page lane reads. A tiling pattern's own
     // content stream draws text through an operator set nothing reads, and distinguishing it from a
@@ -450,7 +453,7 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
             s.draws_count += 1;
         }
     }
-    s = merge_fonts(s, d.font_name, d.font_obj, d.font_count, on & own_res);
+    s = merge_fonts(s, d.font_name, d.font_obj, d.font_count, on & (own_res | resource));
 
     // An inner node: its kids, last first, so the first kid is the next node.
     let push = on & inner;
@@ -459,6 +462,7 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
         let k = dict::ARR_MAX - 1 - j;
         let kid = push & (k < d.arr_len);
         assert(!kid | (d.arr_kind[k] == V_REF), "kid is not a reference");
+        assert(!kid | (d.arr_val[k] as u32 < PENDING_RESOURCE), "page-tree object number is too large");
         assert(!kid | (s.sp < PENDING_MAX), "more pending nodes than the walk carries");
         let slot = if s.sp < PENDING_MAX { s.sp } else { 0 };
         if kid {
@@ -469,7 +473,7 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     }
 
     // A page: one Flate content stream, folded in with the table.
-    let page = on & !inner;
+    let page = on & !resource & !inner;
     let typed = (d.kind[K_TYPE] == V_NAME) & (d.name[K_TYPE] == N_PAGE);
     assert(!page | (d.kind[K_KIDS] == V_NONE), "page has /Kids that are not an array");
     assert(!page | typed | (d.kind[K_CONTENTS] != V_NONE), "leaf is neither a page nor drawn");
@@ -482,6 +486,15 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     if page {
         s.pages_acc = Poseidon2::hash([s.pages_acc, at.content_commit, s.fonts_commit], 3);
         s.page_count += 1;
+    }
+    let res_ref = on & !resource & (res == V_REF);
+    assert(!res_ref | (d.num[K_RESOURCES] < PENDING_RESOURCE), "resources object number is too large");
+    assert(!res_ref | (s.sp < PENDING_MAX), "more pending nodes than the walk carries");
+    let slot = if s.sp < PENDING_MAX { s.sp } else { 0 };
+    if res_ref {
+        s.pending[slot] = d.num[K_RESOURCES] + PENDING_RESOURCE;
+        s.pending_res[slot] = false;
+        s.sp += 1;
     }
     s
 }

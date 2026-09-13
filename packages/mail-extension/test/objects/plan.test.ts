@@ -29,6 +29,7 @@ import {
   FONTS_MAX,
   PAGES_TAG,
   PENDING_MAX,
+  PENDING_RESOURCE,
   REGION_BLOCKS,
   STM_BOUNDS,
   STM_HEADER_MAX,
@@ -112,6 +113,7 @@ describe("the objects mirrors", () => {
     expect(Number(global(steps, "STM_HEADER_MAX"))).toBe(STM_HEADER_MAX)
     expect(Number(global(steps, "CMAP_TOKENS"))).toBe(CMAP_TOKENS)
     expect(Number(global(fold, "PENDING_MAX"))).toBe(PENDING_MAX)
+    expect(Number(global(fold, "PENDING_RESOURCE"))).toBe(PENDING_RESOURCE)
     const dict = source(`${LIB}dict.nr`)
     expect(Number(global(dict, "ARR_MAX"))).toBe(ARR_MAX)
     expect(Number(global(dict, "FONTMAP_MAX"))).toBe(FONTMAP_MAX)
@@ -170,6 +172,45 @@ describe("the objects mirrors", () => {
 })
 
 describe("planObjects", () => {
+  it.each([false, true])("walks referenced resources, inherited=%s, as another authenticated visit", async (inheritResources) => {
+    const inline = await planObjects(pdfInvoice(INVOICE_LINES))
+    const plan = await planObjects(pdfInvoice(INVOICE_LINES, 0, {
+      resourceValue: "6 0 R",
+      inheritResources,
+      objects: ["<</Font<</F1 4 0 R>>>>"],
+    }))
+    expect(plan.nodes).toBe(3)
+    expect(plan.fontsCommit).toBe(inline.fontsCommit)
+    expect(plan.pagesCommit).toBe(inline.pagesCommit)
+    expect(plan.last.pending).toEqual([])
+    expect(plan.last.fonts).toEqual(inline.last.fonts)
+    for (let i = 1; i < plan.leaves.length; i++) expect(plan.leaves[i]!.stateIn).toBe(plan.leaves[i - 1]!.stateOut)
+  })
+
+  it("retains pattern and drawn-object checks inside a referenced resource dictionary", async () => {
+    const patterned = pdfInvoice(INVOICE_LINES, 0, {
+      resourceValue: "6 0 R", objects: ["<</Font<</F1 4 0 R>>/Pattern<</P0 7 0 R>>>>"],
+    })
+    await expect(planObjects(patterned)).rejects.toThrow(/name a \/Pattern/)
+    const drawn = pdfInvoice(INVOICE_LINES, 0, {
+      resourceValue: "6 0 R",
+      objects: [
+        "<</Font<</F1 4 0 R>>/XObject<</X0 7 0 R>>>>",
+        "<</Type/XObject/Subtype/Image/Width 1/Height 1/Length 0>>\nstream\n\nendstream",
+      ],
+    })
+    const plan = await planObjects(drawn)
+    expect(plan.draws).toBe(1)
+    expect(plan.leaves.filter((leaf) => leaf.circuit === "objectsDraws")).toHaveLength(1)
+  })
+
+  it("refuses a resource reference whose target is missing or not a dictionary", async () => {
+    await expect(planObjects(pdfInvoice(INVOICE_LINES, 0, { resourceValue: "999 0 R" })))
+      .rejects.toThrow(/resources object 999.*not in the file/)
+    await expect(planObjects(pdfInvoice(INVOICE_LINES, 0, { resourceValue: "6 0 R", objects: ["[4 0 R]"] })))
+      .rejects.toThrow("resources object 6 is not a dictionary")
+  })
+
   it("walks the demo PDF as one open, one visit and one font leaf, each starting where the last left off", async () => {
     const plan = await planObjects(pdfInvoice(INVOICE_LINES, 3600))
     expect(plan.leaves.map((l) => l.circuit)).toEqual([

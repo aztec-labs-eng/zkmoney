@@ -13,6 +13,8 @@ export const BLOCKS_MAX = 1 << DEPTH
 export const FILE_MAX = 163840
 
 export const PENDING_MAX = 8
+/** High bit in a pending object number: read the dictionary as `/Resources`. */
+export const PENDING_RESOURCE = 0x80000000
 /** `pdf_text::font::MAX_FONTS`. */
 export const FONTS_MAX = 24
 /** Page-tree nodes one `visit` leaf reads. */

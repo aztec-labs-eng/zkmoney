@@ -22,7 +22,7 @@ export interface ObjectsState {
   fontsCommit: bigint
   tableFonts: number
   tableRows: number
-  /** Top of the stack last. */
+  /** Top last; `PENDING_RESOURCE` tags a resource dictionary instead of a page-tree node. */
   pending: { num: number; res: boolean }[]
   pageCount: number
   pagesAcc: bigint

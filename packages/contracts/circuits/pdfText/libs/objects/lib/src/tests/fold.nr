@@ -4,7 +4,7 @@
 use crate::blocks::{block_hash, BLOCK, DEPTH, file_root, node_hash, open, Region};
 use crate::steps::sponge;
 use invoice_commit::FILE_SEED;
-use crate::fold::{close, commit, DRAW_ANNOT, empty, join, PAGES_TAG, push_draw, State, Step};
+use crate::fold::{close, commit, DRAW_ANNOT, empty, join, PAGES_TAG, PENDING_RESOURCE, push_draw, State, Step};
 use poseidon::poseidon2::Poseidon2;
 
 fn ramp() -> [u8; BLOCK] {
@@ -139,6 +139,14 @@ fn refuses_a_walk_with_an_object_no_draws_step_read() {
 fn refuses_a_walk_with_nodes_pending() {
     let mut s = walked();
     s.sp = 1;
+    let _ = close(s);
+}
+
+#[test(should_fail_with = "the page tree has nodes left to visit")]
+fn refuses_a_walk_with_unread_referenced_resources() {
+    let mut s = walked();
+    s.sp = 1;
+    s.pending[0] = PENDING_RESOURCE + 6;
     let _ = close(s);
 }
 

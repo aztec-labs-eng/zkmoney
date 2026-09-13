@@ -18,6 +18,8 @@ use poseidon::poseidon2::Poseidon2;
 
 /// Page-tree nodes waiting across every open node.
 pub global PENDING_MAX: u32 = 8;
+/// A pending dictionary read as `/Resources`; untagged entries are page-tree nodes.
+pub global PENDING_RESOURCE: u32 = 0x80000000;
 pub global FONTS_MAX: u32 = MAX_FONTS;
 
 /// The first `state_in` of every chain. No state commits to it, so only `file` can start one.
@@ -44,9 +46,9 @@ pub struct State {
     pub fonts_commit: Field,
     pub table_fonts: u32,
     pub table_rows: u32,
-    /// Nodes still to visit, a stack whose top is next, each with whether an ancestor carried
-    /// `/Resources`.
+    /// Page-tree nodes or `PENDING_RESOURCE`-tagged resource dictionaries, top next.
     pub pending: [u32; PENDING_MAX],
+    /// Whether an ancestor of a pending page-tree node carried `/Resources`.
     pub pending_res: [bool; PENDING_MAX],
     pub sp: u32,
     pub page_count: u32,

@@ -31,7 +31,13 @@ const escape = (line: string): string => line.replace(/([\\()])/g, "\\$1")
 export function pdfInvoice(
   lines: readonly string[],
   pad = 0,
-  extra: { page?: string; resources?: string; objects?: readonly string[] } = {},
+  extra: {
+    page?: string
+    resources?: string
+    resourceValue?: string
+    inheritResources?: boolean
+    objects?: readonly string[]
+  } = {},
 ): Uint8Array {
   const content = deflateSync(
     Buffer.from(
@@ -48,11 +54,13 @@ export function pdfInvoice(
     { level: 9 },
   )
 
+  const resources = extra.resourceValue ?? `<</Font<</F1 4 0 R>>${extra.resources ?? ""}>>`
+  const resourceEntry = `/Resources${extra.resourceValue ? " " : ""}${resources}`
   const objects: Buffer[] = [
     "<</Type/Catalog/Pages 2 0 R>>",
-    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    `<</Type/Pages/Kids[3 0 R]/Count 1${extra.inheritResources ? resourceEntry : ""}>>`,
     `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PAGE.width} ${PAGE.height}]` +
-      `/Resources<</Font<</F1 4 0 R>>${extra.resources ?? ""}>>${extra.page ?? ""}/Contents 5 0 R>>`,
+      `${extra.inheritResources ? "" : resourceEntry}${extra.page ?? ""}/Contents 5 0 R>>`,
     "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
   ].map((s) => Buffer.from(s, "latin1"))
   objects.push(
