@@ -116,6 +116,7 @@ These designs are not implemented. Do not treat them as current product behavior
 | --- | --- | --- |
 | `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
 | `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
+| `proposal` | [`proposals/paylink-golden-ticket.md`](proposals/paylink-golden-ticket.md) | A paylink as an acquisition tool: voucher-paid claim, a sponsored registration entry point on the L1 controller, and a Noir proof of the link that lets the account-service relay the registration for free. |
 
 ## Notion upstream and contribution rule
 
