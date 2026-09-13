@@ -8,24 +8,26 @@ status: Draft, for review
 
 # Paylink golden ticket
 
-**Status:** draft for review. Nothing past step 1 is built. The questions for reviewers are
-collected in [§10](#10-questions-for-reviewers).
+**Status:** draft for review. Only step 1 is built. The questions for reviewers are collected in
+[§10](#10-questions-for-reviewers).
 
 ## 1. Summary
 
 A paylink recipient with no zk.money account should end up with an account, the link's funds, and a
-registered tag without ever putting money on L1. The link pays for the L2 claim (landed, draft PR
-#1665); we pay for the L1 registration.
+registered tag without ever putting money on L1. The link pays for everything: the L2 claim rides
+the escrow's voucher (landed, draft PR #1665), and a slice of the link is withdrawn in the same
+batch to the recipient's registration SIPA on L1, where oxide's relayer sweeps it and registers the
+name exactly as a deposit registration does today.
 
-Paying for the registration needs three new pieces: a fee-less, sponsor-only entry point on oxide's
-`RegistrationController`; a small Noir circuit with which the wallet proves to the account-service
-that a real paylink of at least X stands behind the signup, revealing nothing else; and an
-account-service route that verifies that proof and relays the registration from an operator key. The
-registry contract does not change and the user's own consent signature stays in the path.
+What makes that slice small is a waiver. The wallet proves to the account-service, in a small Noir
+circuit, that a real paylink of at least X stands behind the signup, revealing nothing else. The
+account-service answers with the reduced fee schedule it already signs for entitled subjects: tag
+price at the relayer's sweep fee, minimum deposit zero. No L1 contract changes, no operator key, no
+relayer of ours.
 
 > Prerequisite reading: [`../paylink/paylinks.md`](../paylink/paylinks.md) for the escrow lifecycle,
 > [`registration-fee.md`](./registration-fee.md) for registration by deposit and the reduced
-> schedule.
+> schedule, [`../bridge/withdrawals.md`](../bridge/withdrawals.md) for the L2→L1 exit and its tips.
 
 ## 2. Context
 
@@ -43,75 +45,73 @@ Steps 1 to 3 work today. Step 4 is where the path breaks: a name reaches the reg
 funded registration SIPA that a relayer sweeps, and the recipient has nothing on L1 to fund it with.
 Without step 4 the recipient has their money but no rail to spend it on.
 
-### Why the existing waiver is not enough
+### What registration costs, and what a waiver removes
 
-The account-service already signs a reduced fee schedule for entitled subjects (three invite
-sign-ups, a past zk.money proof). It does not remove the L1 deposit:
-
-- `RegistrationController._checkPayment` requires `fee >= relayerFee`, and the relayer fee is
-  `RegistrationSIPA`'s sweep fee, fixed at 0.5 token. A signed fee of 0 reverts with
-  `FeeBelowRelayerFee`.
-- The sweep fee is the relayer's, not ours to waive. In production the effective floor is whatever
-  makes oxide's relayer sweep a registration at a profit.
-- `NameRegistry.claimName` is `onlyRegistrationController`, and the controller's single `register`
-  entry point insists the caller is a registration SIPA whose intent hash matches the registration
-  data. There is no fee-less door.
-
-So "free name" today means "no tag price on top of the sweep fee", and the user still deposits.
+`RegistrationController._checkPayment` requires the SIPA's balance to cover `minDeposit + fee`, and
+`fee >= relayerFee`, where the relayer fee is `RegistrationSIPA`'s sweep fee, fixed at 0.5 token.
+The account-service's reduced schedule (`SignedTerms`) can lower `fee` and `minDeposit` for an
+entitled subject, but never below that floor: a signed fee of 0 reverts with `FeeBelowRelayerFee`.
+So the cheapest registration is a SIPA holding exactly 0.5 token, all of which goes to the relayer
+that sweeps it. That is the price the link has to pay, plus the cost of getting it to L1.
 
 ### What the registry actually trusts
 
-The registry trusts exactly one thing about a name: the domain owner's NameClaim signature. The
-account-service is the domain owner. It cannot see a paylink directly, since a paylink is a private
-L2 note and the only way an L2 fact reaches L1 is an epoch-proven outbox message. So "is there a
-real paylink behind this signup" is a question for the account-service, off chain, and the design is
-about what it can verify without learning more than it needs.
+The registry trusts one thing about a name: the domain owner's NameClaim, and the domain owner is
+the account-service. The account-service cannot see a paylink, since a paylink is a private L2 note.
+So "is there a real paylink behind this signup" is answered off chain by a proof the wallet makes,
+and the account-service turns that answer into signed terms, the same object it signs for the invite
+and past-user entitlements today.
 
 ## 3. Goals and non-goals
 
 **Goals**
 
 - A paylink recipient with no account, no L1 funds and no other entitlement gets a registered tag.
-- The recipient's cost is zero on both layers. Our cost is L1 gas for one transaction.
+- The recipient puts nothing in. The link pays: the relayer's sweep fee, the withdrawal tips, and
+  nothing else.
+- No change to oxide's L1 contracts, no operator key, no relayer of ours. Oxide's relayer sweeps
+  because it is paid.
 - The account-service learns nothing about the link beyond "worth at least X" and who is
-  registering. In particular it never learns the creator, the amount, the token beyond the one it
-  asked for, or the escrow address.
-- Each paylink sponsors at most one registration.
-- The user's own consent over the registration record stays mandatory, so the relay key cannot
-  register an account nobody asked for.
+  registering.
+- Each paylink sponsors at most one waiver.
+- The user's own consent over the registration record stays mandatory, as in every registration.
 - Both paylink flavours, direct and email, qualify.
 
 **Non-goals**
 
-- Removing the sweep fee for deposit-based registrations. The deposit path is unchanged.
-- Making the on-chain registry aware of paylinks.
-- Restricting email-link tickets to the committed recipient. Discussed in
-  [§5.3](#53-golden-ticket-circuit), deferred.
+- Instant registration. The name lands when the withdrawal is provable on L1, see
+  [§5.5](#55-timeline).
+- Hiding from an observer that the claiming transaction funded a registration. A link is given to
+  someone the creator knows; see [§6](#6-security-and-privacy).
+- Restricting email-link tickets to the committed recipient. Deferred, see
+  [§5.3](#53-golden-ticket-circuit).
 - Any change to how the claim itself is paid. That is draft PR #1665 and is done.
 
 ## 4. Design overview
 
 ```
-visitor        wallet                 account-service            L1 RegistrationController      L2
-  |  open link    |                          |                            |                       |
-  |-------------->|  sign up (passkey)       |                            |                       |
-  |               |------------------------->|  NameClaim (as today)      |                       |
-  |               |  claim on voucher rail   |                            |                       |
-  |               |------------------------------------------------------------------------------>|
-  |               |  prove paylink >= X      |                            |                       |
-  |               |  (Noir, in the browser)  |                            |                       |
-  |               |------------------------->|  verify proof (bb.js)      |                       |
-  |               |  consent sig + record    |  root is recent (node RPC) |                       |
-  |               |                          |  nullifier unseen -> store |                       |
-  |               |                          |--------------------------->|  registerSponsored    |
-  |               |                          |   operator key pays gas    |  claimName, record,   |
-  |               |                          |                            |  NamePortal.notify,   |
-  |               |  NamePortal watch opens the registered rail           |  deploy 4337 account  |
+visitor       wallet                      account-service        L2                      L1
+  | open link   |                               |                  |                       |
+  |------------>| sign up (passkey)             |                  |                       |
+  |             |------------------------------>| NameClaim        |                       |
+  |             | prove paylink >= X (Noir)     |                  |                       |
+  |             |------------------------------>| verify, store    |                       |
+  |             |<------------------------------| reduced terms:   |                       |
+  |             |                               | fee 0.5, min 0   |                       |
+  |             | ONE voucher-paid batch:                          |                       |
+  |             |   setup, claim, withdraw(0.5 + tips -> reg SIPA), publish_da              |
+  |             |------------------------------------------------->| burn + outbox msg     |
+  |             | broadcast registration SIPA (one-shot rail)      |                       |
+  |             |------------------------------------------------->|                       |
+  |             |                               checkpoint proven (prover tip, or epoch)   |
+  |             |                               processor finalizes withdrawal ----------->| SIPA holds 0.5
+  |             |                               relayer sweeps SIPA -------------------->| register: claimName,
+  |             |                                                                          | record, NamePortal
+  |             | NamePortal watch opens the registered rail                               |
 ```
 
-The order of the claim and the ticket is not fixed. The ticket only needs the note to exist under a
-recent root, so the wallet can request the registration as soon as the link is decrypted, in
-parallel with the claim.
+Everything after the batch is the existing registration-by-deposit machinery. The only new pieces
+are the circuit, the account-service's use of it, and the withdraw leg in the claim batch.
 
 ## 5. Component design
 
@@ -119,40 +119,29 @@ parallel with the claim.
 
 Draft PR #1665. The sponsored claim rides the voucher rail with the escrow as the ClaimFPC `user`.
 The recipient account only authorizes the claim and, if uninitialized, sets itself up in the same
-batch. No contract change. Included here only because the rest of the design assumes the claimed
-funds are already on L2, so nothing needs to bridge.
+batch. The withdraw leg below is one more call in that batch.
 
-### 5.2 Sponsored registration entry point (oxide, upstream)
+### 5.2 The claim batch pays the SIPA
 
-A second entry point on `RegistrationController`:
+The batch becomes
+`[recipient.setup, escrow.claim(recipient), token.withdraw(l1Recipient = registration SIPA, amount, processorTip, proverTip), token.publish_da]`,
+still paid by the escrow's voucher.
 
-```solidity
-function registerSponsored(bytes calldata registrationData, bytes calldata proofs) external onlySponsor;
-```
-
-- `onlySponsor`: an allowlist managed by the domain owner, the same authority that manages
-  beneficiaries today (`addBeneficiary` requires `NAME_REGISTRY.domainOwner()`).
-- `registrationData` is the same encoding the deposit path uses. `fee` must be 0 and `beneficiary`
-  is ignored; the function reverts on a nonzero fee so the two encodings cannot be confused.
-- `proofs` carries the same consent signature and `DomainAuth` (NameClaim) as today. `SignedTerms`
-  is absent.
-- The body is `_register` minus `_checkPayment`: `_verifyConsent`, `claimName`, `setUserRecord`,
-  `NamePortal.notify` when a recipient is set, and `ACCOUNT_FACTORY.deploy` when the owner has no
-  code. The `NameClaimed` event is emitted as today, so sponsored fee payment and witness recovery
-  downstream are unchanged.
-- No token moves. The sponsor pays L1 gas, including the 4337 account deployment.
-
-**Consent binding.** Today the consent digest is
-`keccak256(recordData, chainid, metadataRegistry, sipa)`, with the caller SIPA in the last slot. The
-sponsored path passes the sponsor address in that slot instead. A consent signed for a deposit
-registration therefore cannot be relayed through the sponsored path or vice versa, and a consent
-signed for one sponsor cannot be relayed by another.
-
-**What does not change.** `NameRegistry`, `AccountMetadataRegistry`, `NamePortal`, the SIPA factory
-and both SIPA implementations. The registry keeps its one-name-per-owner and one-owner-per-name
-rules, which is what makes "one ticket per escrow" sufficient on our side.
-
-This lands in `vendor/oxide` and is repinned. Nothing on our side may patch the controller locally.
+- **No policy change.** The voucher rail commits an open (`BY_ANY`) policy, so the batch may carry
+  any calls up to the rail's whole-batch gas caps. Whether this four-call batch fits under those
+  caps is the first thing to measure ([§9](#9-rollout)).
+- **Same-transaction spend.** The claim creates the recipient's token note and the withdraw spends
+  it in the same transaction. Aztec permits consuming a note created earlier in the same
+  transaction; this is what the sandbox spike verifies.
+- **Amount.** The portal deducts both tips from the withdrawn amount at release, so the withdraw
+  carries `0.5 + processorTip + proverTip` and the SIPA receives exactly the sweep fee. Anything
+  more is bridged back to the recipient on the sweep, so the split need not be exact.
+- **Token.** The registration fee token and the token every L2 paylink carries are the same wrapped
+  DAI, so no swap leg. The circuit pins the token anyway ([§5.3](#53-golden-ticket-circuit)).
+- **Registration SIPA.** Derived as for a deposit registration: the wallet builds `registrationData`
+  with the reduced fee, the consent signature and the NameClaim, hashes the intent, and derives the
+  SIPA address. The broadcast on the one-shot rail follows the batch as it does today, so the
+  relayer learns the SIPA and the intent.
 
 ### 5.3 Golden ticket circuit
 
@@ -187,175 +176,187 @@ server never sees the address. The SDK already performs this exact recomputation
 (`packages/sdk/src/services/paylink/paylinkEscrowNotes.ts`), which gives the Noir port vectors to
 pin against.
 
+**Why the owner is a public input.** The L1 owner is the 4337 account address the factory derives
+from the bootstrap key: the address the registry writes the name against and the consent resolves
+to. A proof verifies only against the exact public inputs it was made with, so a proof for owner O
+cannot be submitted for anyone else. Without it the proof would be a bearer token.
+
 **Why the nullifier has its own domain.** The note's real nullifier lands on chain when the link is
-claimed or refunded. Emitting it would publicly tie the registration request to that transaction.
-`poseidon2([unique, GOLDEN_TICKET])` is unique per note, so unique per escrow since an escrow holds
-exactly one note, needs the preimage to compute, and never appears on chain.
+claimed. Emitting it would tie the waiver request to that transaction.
+`poseidon2([unique, GOLDEN_TICKET])` is unique per note, so unique per escrow, needs the preimage to
+compute, and never appears on chain.
 
 **Root freshness.** R must be the note hash tree root of a block within a bounded window. The server
-asks the node for the header at the height the wallet names and compares roots. The window bounds
-how long a proof can be held before use; it is not a security boundary, since the nullifier store is
-what prevents reuse.
+fetches the header at the height the wallet names and compares roots. The window bounds how long a
+proof can be held; the nullifier store is what prevents reuse.
 
 **Both flavours, one circuit.** Direct and email escrows keep the same `PaylinkNote` in a
 `SinglePrivateImmutable` at storage slot 1, so steps 2 to 5 are identical and only step 1's class
 list differs. The zkJWT is not involved: it decides who may claim the money, which stays on chain as
-today.
-
-The consequence for email links is that anyone holding the link can redeem the escrow's one ticket,
-not only the committed recipient. The prize is one L1 transaction of our gas. The recipient's funds
-stay protected by the zkJWT, and the per-escrow nullifier caps a creator at one ticket per link they
-fund, which a direct link already allows. If email tickets must become recipient-only, the circuit
-can verify the wallet's cached claimer-bound zkJWT proof recursively with `std::verify_proof` and
-check its email hash against `note.hash` in-circuit, with no change to the server. Deferred; see
-[§10](#10-questions-for-reviewers).
+today. Anyone holding an email link can therefore redeem its one waiver, not only the committed
+recipient. The prize is a waived tag price on a registration that still costs the redeemer 0.5 token
+to the relayer; the recipient's funds stay behind the zkJWT. A recursive zkJWT check inside the
+ticket can make email tickets recipient-only later, with no server change.
 
 **Cost.** One Poseidon2 address derivation, one note hash, two silo hashes, a 40-level Merkle path
-and a range check. Small next to the zkJWT claim proof; browser proving should be a few seconds.
+and a range check. Small next to the zkJWT claim proof.
+
+**Is the circuit load-bearing?** Less than in a sponsored design. Here the link pays the relayer
+regardless, and the ticket protects only the tag price and the minimum deposit. A signup that fakes
+"I came from a paylink" still has to put 0.5 token on L1 itself. The circuit is what makes the
+entitlement a proof rather than a claim; see question 3 in [§10](#10-questions-for-reviewers).
 
 ### 5.4 Account-service
 
-A new gated route beside `POST /domain/sign`:
+The ticket is a third entitlement beside "three invites" and "past user", and the existing terms
+path does the rest.
 
 ```
-POST /domain/register-sponsored
-{
-  proof, publicInputs: { root, blockNumber, threshold, token, classIds, owner },
-  registrationData, consentSignature
-}
+POST /domain/golden-ticket
+{ proof, publicInputs: { root, blockNumber, threshold, token, classIds, owner } }
 ```
 
 Checks, in order, each failing closed:
 
 1. The request passes the same credential gate and rate limiters as `/sign`.
-2. `owner` matches the gate's verified subject's reserved tag, and that tag has a NameClaim issued
-   by this service.
+2. `owner` matches the gate's verified subject's reserved tag.
 3. `threshold`, `token` and `classIds` equal the service's configured values. The wallet does not
    choose them.
 4. The node's header at `blockNumber` carries `root`, and `blockNumber` is within the freshness
    window.
 5. The proof verifies against the pinned verification key (bb.js `UltraHonkBackend`, already a
    dependency of the web wallet for zkJWT).
-6. `nullifier` is not in the `golden_tickets` table. Insert it in the same transaction that records
-   the relay, so a retry after a crash cannot double-spend.
-7. The daily sponsorship count is under the configured cap.
-8. Build `proofs` from the consent signature and a fresh `DomainAuth`, and submit
-   `registerSponsored` from the operator key. Return the L1 transaction hash.
+6. `nullifier` is not in the `golden_tickets` table. Insert it and the entitlement in one
+   transaction.
 
-Stored per ticket: `nullifier`, `owner`, `tx_hash`, `created_at`. Nothing about the link.
+`POST /domain/sign` then returns the reduced schedule for that owner exactly as it does for the
+other entitlements. Stored per ticket: `nullifier`, `owner`, `created_at`. Nothing about the link.
 
-**Operator key.** The service signs NameClaims with a KMS-backed domain-owner key (`OperatorSigner`)
-but sends no L1 transactions today. The relay needs a funded L1 sending key, allowlisted as a
-sponsor on the controller. Whether that is the domain-owner key itself or a separate low-value key,
-and its gas budget, are open questions.
+**Reduced schedule for tickets.** `fee` equals the registration SIPA's sweep fee, `minDeposit` is 0.
+The service refuses to start if the configured fee is below the sweep fee; this guard and the
+wallet's handling of a waived quote are the separate fix in flight that this design stacks on.
 
-**Failure handling.** The route is idempotent on `nullifier`: a repeat with the same nullifier and
-the same `owner` returns the stored transaction hash rather than an error, so the wallet can retry
-across reloads. A repeat with a different `owner` is refused.
+**Idempotency.** A repeat with the same nullifier and owner is a no-op success; a repeat with a
+different owner is refused.
 
-### 5.5 Wallet
+### 5.5 Timeline
+
+```
+batch mined on L2 → checkpoint proven → processor finalizes the withdrawal → SIPA holds 0.5 → relayer sweeps → registered
+```
+
+- **Proven.** The withdrawal is consumable on L1 once its checkpoint is inside a proven range.
+  Provers are independent and prove what pays: the `proverTip` on the withdraw is our only lever for
+  a partial-epoch proof, and the side-car and `FirstProverProofSubmitter` that act on it are
+  deployed. If no prover takes the tip, the withdrawal waits for the epoch proof, which the wallet's
+  withdrawal copy puts at up to about forty minutes.
+- **Finalized.** The hosted processor batches consumable withdrawals and releases the L1 token,
+  deducting the tips.
+- **Swept.** The relayer sees the SIPA funded to its floor and sweeps; `register` runs with the
+  reduced terms; `NamePortal.notify` fires; the registered rail opens on the NamePortal watch the
+  wallet already runs.
+
+The wallet shows the registration as pending with the same phase machine a deposit registration uses
+today; the only difference is where the deposit came from.
+
+### 5.6 Wallet
 
 - **Witness.** The wallet already decrypts the note through `readPaylinkNote`. It fetches the
   membership witness with `node.getNoteHashMembershipWitness(block, uniqueNoteHash)` and the header
   for the root, and proves in the browser with the same bb.js machinery the zkJWT claim uses.
-- **Consent.** The same bootstrap-key consent the deposit path signs, with the sponsor address in
-  the digest's last slot. The wallet learns the sponsor address from `/domain/info`.
-- **Pending step.** A signup that came from a link asks for the sponsored registration instead of
-  showing a deposit address. The existing NamePortal watch opens the registered rail when the
-  registration lands. If the route fails after retries, the pending step falls back to the deposit
-  address, so the link recipient is never worse off than today.
-- **Resume.** The request is retried on reload until the registration is observed on chain, keyed by
-  the nullifier so the server treats it as the same ticket.
+- **Order.** Ticket first, since the terms decide the SIPA's fee and therefore the intent hash and
+  the SIPA address the withdraw must target. Then one batch: setup, claim, withdraw, publish. Then
+  the broadcast on the one-shot rail as today.
+- **Copy.** The recipient sees the split: what lands in their account, what pays for their tag. The
+  creator is told at link creation that a link at or above X can register its recipient and roughly
+  what that costs.
+- **Fallback.** If the ticket is refused or the link is below X, the pending step shows the deposit
+  address, so a link recipient is never worse off than today.
+- **Resume.** The link rebuilds the ticket request on any device, and the route is idempotent, so no
+  broadcast or local state is needed to recover an in-flight request.
 
 ## 6. Security and privacy
 
-| Threat                                                                                             | Mitigation                                                                                                                                                   |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Register an account nobody asked for, using the relay key                                          | The controller verifies the owner's bootstrap-key consent; the relay cannot forge it                                                                         |
-| Replay a deposit-path consent through the sponsored path, or one sponsor's consent through another | Consent digest binds the caller slot: SIPA address on one path, sponsor address on the other                                                                 |
-| Redeem one link for many registrations                                                             | Per-escrow nullifier stored server-side; registry's one-name-per-owner                                                                                       |
-| Lift a proof from one request and use it for another owner                                         | `owner` is a public input; the server checks it against the gated subject                                                                                    |
-| Forge a note or claim a non-paylink note                                                           | Membership under a recent root, siloed to an address whose class is a paylink class, all in-circuit                                                          |
-| Server learns who paid whom                                                                        | The server sees only root, threshold, token, class ids, owner, nullifier. Creator, amount and escrow stay private; the nullifier never appears on chain      |
-| Link the registration to the later claim or refund                                                 | The ticket nullifier is in its own domain and does not match the note's nullifier                                                                            |
-| Dust-link farming                                                                                  | Threshold X in-circuit, plus rate limits per credential subject and a daily cap                                                                              |
-| Capital recycling: fund X, accomplice claims, funds return, repeat                                 | Not prevented; bounded by one ticket per link, one cycle per block, and the daily cap. The threshold is a bar, not a wall                                    |
-| Email link forwarded or intercepted; forwarder takes the ticket                                    | Accepted. Prize is one transaction of gas; funds stay behind the zkJWT. Recursive variant available if this matters                                          |
-| Operator key compromise                                                                            | Attacker can burn gas registering names for owners who signed consents, and nothing else; no token custody. Allowlist removal by the domain owner revokes it |
+| Threat                                                             | Mitigation                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Register an account nobody asked for                               | The controller verifies the owner's bootstrap-key consent, unchanged from the deposit path                                                                                                                                                                                                                    |
+| Redeem one link for many waivers                                   | Per-escrow nullifier stored server-side; registry's one-name-per-owner                                                                                                                                                                                                                                        |
+| Lift a proof from one request and use it for another owner         | `owner` is a public input; the server checks it against the gated subject                                                                                                                                                                                                                                     |
+| Forge a note or claim a non-paylink note                           | Membership under a recent root, siloed to an address whose class is a paylink class, all in-circuit                                                                                                                                                                                                           |
+| Server learns who paid whom                                        | The server sees only root, threshold, token, class ids, owner, nullifier. Creator, amount and escrow stay private; the nullifier never appears on chain                                                                                                                                                       |
+| Link the waiver request to the claim                               | The ticket nullifier is in its own domain and does not match the note's nullifier                                                                                                                                                                                                                             |
+| Waiver farming                                                     | Threshold X in-circuit, per-escrow nullifier, rate limits per credential subject. Each attempt still pays the relayer 0.5 token, so the attacker loses money and we lose only tag revenue                                                                                                                     |
+| Capital recycling: fund X, accomplice claims, funds return, repeat | Bounded by one waiver per link and the 0.5 token it burns each time. The threshold is a bar, not a wall                                                                                                                                                                                                       |
+| Email link forwarded or intercepted; forwarder takes the waiver    | Accepted. Prize is a waived tag price; funds stay behind the zkJWT. Recursive variant available if this matters                                                                                                                                                                                               |
+| Observer links the claiming transaction to the registered tag      | Accepted. The withdrawal's L1 recipient is public in the L2 log and is the registration SIPA. Which paylink was claimed stays hidden; only the creator, who watches their escrow and knows who they sent the link to, can correlate. The sponsored follow-up in [§7](#7-alternatives-considered) removes this |
 
 ## 7. Alternatives considered
 
 ### Who pays the registration
 
-| Option                  | How it works                                                                                                                                                | Verdict                                                                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Sponsored entry point   | A second controller function with no SIPA and no fee, callable by an allowlisted sponsor; the account-service relays and pays gas. Oxide change plus repin. | **Chosen.** Nothing else removes the sweep fee, and the registry only ever trusts the domain owner's word anyway.                     |
-| Operator funds the SIPA | An operator key sends the reduced-schedule floor to the recipient's registration SIPA and a relayer sweeps as today. No contract change.                    | Dropped. Still costs the 0.5-token sweep fee per user, and in production the fee must be whatever makes oxide's relayer sweep at all. |
-| Paylink funds the SIPA  | The voucher claim batch also withdraws the fee to the recipient's SIPA on L1.                                                                               | Dropped. An L2→L1 withdrawal finalizes only once the epoch is proven, hours on testnet, and takes about 0.6 token out of every link.  |
-| Fee waiver alone        | Sign reduced terms for paylink signups through the existing entitlement path.                                                                               | Not enough. The controller floors the fee at the relayer's 0.5 token, so the user still deposits on L1.                               |
+| Option                  | How it works                                                                                                                                                                           | Verdict                                                                                                                                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Link funds the SIPA     | The voucher claim batch also withdraws the sweep fee plus tips to the recipient's registration SIPA; the ticket buys the reduced schedule; oxide's relayer sweeps as today.            | **Chosen.** No upstream change, no operator key, relayer incentivised, farming costs the attacker more than us.                                                                                                    |
+| Sponsored entry point   | A second `RegistrationController` function with no SIPA and no fee, callable by an allowlisted sponsor; the account-service relays and pays gas; the consent digest binds the sponsor. | Follow-up. Removes the wait for a proven checkpoint and the public link between claim and tag, at the price of an oxide change, a funded operator key and a daily gas cap. Worth doing once the funnel proves out. |
+| Operator funds the SIPA | An operator key sends the floor to the recipient's registration SIPA.                                                                                                                  | Dropped. Our money for the sweep fee on every signup, and an L1 key to custody, for no gain over the link paying.                                                                                                  |
+| Fee waiver alone        | Reduced terms with no funding.                                                                                                                                                         | Not enough. The floor is 0.5 token and the recipient has nothing on L1.                                                                                                                                            |
 
 ### Proving the paylink to the account-service
 
-| Option                          | How it works                                                                                                                                                        | Verdict                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Noir amount proof               | As in §5.3.                                                                                                                                                         | **Chosen.** The server learns only "≥ X" and the requester. The zkJWT circuit already shows the build and fixture path.                                                                                                                                                                                                                                                                                                                         |
-| Disclose the note               | Send the note preimage and membership witness in the clear; the server recomputes the hash and checks membership over RPC. About fifty lines of TS.                 | Dropped. `sender_hash` is Poseidon2 of the creator's L2 address, and every registered L2 address is public in the registry, so the server can match it and learn who paid whom, how much, in what token. The preimage cannot be trimmed: membership needs every field.                                                                                                                                                                          |
-| Escrow existence only           | Server checks the escrow is an initialized paylink instance and was consumed; one registration per escrow.                                                          | Fallback. No amount bar, so dust links farm registrations at one L1 transaction each; only rate limits and a gas cap bound it.                                                                                                                                                                                                                                                                                                                  |
-| Recursive zkJWT for email links | The ticket circuit also verifies the claimer-bound zkJWT and matches its email hash to the note's commitment.                                                       | Deferred. Correct, but it makes email tickets cost a full zkJWT proving pass and buys only recipient-exclusivity on a gas-priced prize.                                                                                                                                                                                                                                                                                                         |
-| Broadcast the ticket on L2      | Publish the proof, record and consent as an L2 note on a sponsored rail, the way a registration SIPA is broadcast, and let relayers call the sponsored entry point. | Dropped. The broadcast exists to let relayers discover an L1 deposit and get paid from its sweep; the ticket has no deposit and no fee, so the only relayer is us, the account-service still has to verify the proof, and the request becomes public and refusals silent. On-chain verification would need a proven-block root, hours behind the tip. Recovery needs no note: the link itself rebuilds the request and the route is idempotent. |
+| Option                          | How it works                                                                                                               | Verdict                                                                                                                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Noir amount proof               | As in §5.3.                                                                                                                | **Chosen.** The server learns only "≥ X" and the requester. The zkJWT circuit already shows the build and fixture path.                                                     |
+| Trust the origin                | Any signup that arrives from a link page gets the reduced schedule, no proof.                                              | Open. Cheapest by far; the prize for lying is a waived tag price on a registration the liar still funds. Question 3 in §10.                                                 |
+| Disclose the note               | Send the note preimage and membership witness in the clear; the server recomputes the hash and checks membership over RPC. | Dropped. `sender_hash` is Poseidon2 of the creator's L2 address, and every registered L2 address is public in the registry, so the server learns who paid whom, how much.   |
+| Escrow existence only           | Server checks the escrow is an initialized paylink instance; one waiver per escrow.                                        | Fallback. Reveals the escrow address; no amount bar.                                                                                                                        |
+| Broadcast the ticket on L2      | Publish proof and record as an L2 note for relayers, the way a registration SIPA is broadcast.                             | Dropped. The broadcast exists to let relayers discover a deposit they are paid to sweep; the ticket has nothing to discover and the account-service still has to verify it. |
+| Recursive zkJWT for email links | The ticket circuit also verifies the claimer-bound zkJWT and matches its email hash to the note's commitment.              | Deferred. Buys recipient-exclusivity on a waived tag price at the cost of a full zkJWT proving pass.                                                                        |
 
-## 8. Cost and operations
+## 8. Cost per recipient
 
-| Item                     | Amount                                 | Paid by                              |
-| ------------------------ | -------------------------------------- | ------------------------------------ |
-| Claim transaction        | 1 voucher use                          | The creator, gifted at link creation |
-| Registration transaction | L1 gas only, including the 4337 deploy | Operator key                         |
-| Relayer sweep fee        | 0                                      | Nobody; no SIPA, no sweep            |
-| Tag price                | 0                                      | Waived by sponsorship                |
+| Item              | Amount                               | Paid by                                                |
+| ----------------- | ------------------------------------ | ------------------------------------------------------ |
+| Claim transaction | 1 voucher use                        | The creator, gifted at link creation                   |
+| Sweep fee         | 0.5 token                            | The link, to oxide's relayer                           |
+| Processor tip     | 0.1 token (`WITHDRAW_PROCESSOR_TIP`) | The link, to the withdrawal processor                  |
+| Prover tip        | configurable, may be 0               | The link, to whichever prover proves the partial epoch |
+| Tag price         | 0                                    | Waived by the ticket                                   |
+| Minimum deposit   | 0                                    | Waived by the ticket                                   |
+| L1 gas            | 0                                    | Relayer and processor, out of their fees               |
 
-Operational surface: one funded L1 key, one daily cap, one verification key to pin and rotate with
-the circuit, one table.
+So a link gives up about 0.6 token plus the prover tip, and X must sit comfortably above that. Our
+marginal cost is zero.
 
 ## 9. Rollout
 
-1. Oxide PR: `registerSponsored`, sponsor allowlist, consent binding, tests. Repin.
-2. Circuit: Noir source, vectors pinned against the SDK's TypeScript recomputation, verification key
+1. **Waived-fee fix** (in flight, separate PR): reduced schedule at the sweep fee, service refuses a
+   fee below it, wallet stops treating a literal zero as "waived". This design stacks on it.
+2. **Sandbox spike**: the four-call voucher batch against a plain L1 address. Confirms
+   same-transaction note spend and that the batch fits the voucher rail's caps. Extends the
+   fresh-account case in the sdk's paylink exit suite.
+3. **Circuit**: Noir source, vectors pinned against the SDK's recomputation, verification key
    checked in beside the proof fixture as for zkJWT.
-3. Account-service: route, table, config, relay job, sandbox deploy allowlists the operator key.
-4. Wallet: witness and proof, pending step, resume.
-5. Sandbox proof: sign up from a link, claim on the voucher, register sponsored, send once on the
-   registered rail. Add to the sdk sandbox suite.
-6. Staging with a low daily cap before production.
+4. **Account-service**: route, table, entitlement kind, configured threshold and class ids.
+5. **Wallet**: witness and proof, terms-first ordering, withdraw leg targeting the registration
+   SIPA, copy, fallback.
+6. **End to end on sandbox**: sign up from a link, ticket, batch, broadcast, sweep, first send on
+   the registered rail. The sandbox relayer already finalizes zero-tip withdrawals and sweeps
+   registrations.
 
-Steps 2 to 4 can proceed in parallel once the entry point's interface is agreed; nothing ships
-before step 1 is repinned.
+Steps 3 to 5 can proceed in parallel once step 2 passes.
 
 ## 10. Questions for reviewers
 
-For oxide:
-
-1. Is a sponsor-only `registerSponsored` on the controller acceptable, or should sponsorship be a
-   separate contract that the controller allowlists?
-2. Consent binding: sponsor address in the digest's last slot, or a distinct domain tag plus the
-   sponsor? The former is the smaller change.
-3. Should the sponsored path be able to set a `beneficiary` and nonzero `fee` paid by the sponsor,
-   or is fee-free the right shape?
-
-For backend and security:
-
-4. Threshold X: fixed in config, or per campaign? And in which token, given paylinks can carry
-   several?
-5. Sponsor key: the KMS domain-owner key, or a separate funded key whose only power is burning gas?
-   Daily cap and who tops it up?
-6. Is "same nullifier, same owner returns the stored hash" the right idempotency, or should a repeat
-   be refused outright?
-7. Root freshness window: proposed one hour of blocks. Objections?
-
-For product:
-
-8. Email links: is holder-redeemable acceptable, or must the ticket be recipient-only from day one?
-   The latter adds the recursive zkJWT and roughly doubles email-path proving time.
-9. Should a ticket be redeemable before the claim lands, or only after? Before is faster; after ties
-   every sponsored registration to a real claim.
-10. Does a paylink signup also skip the campaign queue? Today a "queued" visitor is bounced before
-    they can claim.
+1. **Threshold X.** Fixed in config or per campaign? It must exceed about 0.6 token plus the prover
+   tip with room for the recipient to actually receive something.
+2. **Prover tip.** What amount, and do we set it at all on day one, accepting the epoch wait if
+   nobody proves partials?
+3. **Is the proof needed on day one?** The waiver protects only tag revenue and the liar still pays
+   the relayer. Ship "trust the origin" first and add the circuit if farming appears, or build the
+   circuit first so the entitlement is a proof from the start?
+4. **Email links.** Holder-redeemable is proposed. Objections?
+5. **Split copy.** How the recipient and the creator are told that part of the link pays for the
+   tag.
+6. **Campaign queue.** Does a paylink signup skip it? Today a "queued" visitor is bounced before
+   they can claim.
+7. **Root freshness window.** Proposed one hour of blocks.
