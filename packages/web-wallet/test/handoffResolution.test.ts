@@ -341,6 +341,7 @@ describe("adoptHandoff", () => {
     expect(order).toEqual(["record", "before", "commit", "persist"])
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
       expect.objectContaining({ l2Address: SECOND_ADDR, prfSlot: "second", isMskRoot: true }),
+      undefined,
     )
     expect(h.addWebauthnAccount).toHaveBeenCalledWith(
       "Account 1",

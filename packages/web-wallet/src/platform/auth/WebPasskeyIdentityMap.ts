@@ -98,9 +98,12 @@ export class WebPasskeyIdentityMap {
     }
   }
 
-  async upsert(meta: RecoveryMetadata): Promise<void> {
+  /** `stillOwns` is asked under the lock, before the write: a caller whose operation ended writes nothing. */
+  async upsert(meta: RecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
     await withMapLock(async () => {
+      if (stillOwns && !stillOwns()) return
       const map = await this.load()
+      if (stillOwns && !stillOwns()) return
       // Spread the existing entry first: re-recording a credential (every /enter) must not drop
       // the usertag hint written after the claim.
       const previous = map.entries[meta.credentialId]

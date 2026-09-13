@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
   beginRecovery: vi.fn(),
   adoptKnownPasskey: vi.fn(),
   recoverFromCache: vi.fn(),
-  commitSecret: vi.fn(),
+  commitSecret: vi.fn(async () => true),
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
@@ -158,8 +158,14 @@ describe("enterWithPasskey settles the key from the account", () => {
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.readAlphaKeyStatus).toHaveBeenCalledWith(msk, [REAL, WRONG])
     expect(begun.settle).toHaveBeenCalledWith(REAL)
-    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(expect.objectContaining({ pubkey: REAL }))
-    expect(h.commitSecret).toHaveBeenCalledWith(expect.objectContaining({ secretKey: msk }))
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ pubkey: REAL }),
+      expect.any(Function),
+    )
+    expect(h.commitSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ secretKey: msk }),
+      expect.any(Function),
+    )
   })
 
   it.each([

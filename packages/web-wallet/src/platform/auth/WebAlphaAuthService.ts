@@ -115,6 +115,14 @@ export type BeginRecoveryResult = RecoverPasskeyResult | UnsettledRecovery
 export const isUnsettled = (result: BeginRecoveryResult): result is UnsettledRecovery =>
   "settle" in result
 
+/** The assertion succeeded, but the hinted key is not one its signature recovers to, or not this browser's record's. */
+export class HintedKeyMismatchError extends Error {
+  constructor() {
+    super("The hinted passkey key does not match the passkey that signed")
+    this.name = "HintedKeyMismatchError"
+  }
+}
+
 const randomChallenge = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
 
 /** The stored account as a restore compares it: who signs for it and where it lives. */
@@ -538,8 +546,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return (await this.identityMap.getMskRoot())?.credentialId
   }
 
-  async recordRecoveryMetadata(meta: RecoveryMetadata): Promise<void> {
-    await this.identityMap.upsert(meta)
+  /** `stillOwns` is checked under the map's lock, so a cancel that landed while waiting writes nothing. */
+  async recordRecoveryMetadata(meta: RecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
+    await this.identityMap.upsert(meta, stillOwns)
   }
 
   /**
@@ -549,10 +558,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * previous session stands. The cached key is the one part that may be missing and still leave a
    * usable session: without it a reload asks for the passkey, which the wallet already knows how
    * to do. A commit without a passkey (the demo seed) caches nothing and removes a passkey
-   * session's cache and credential pointer.
+   * session's cache and credential pointer. False, with nothing written, when `stillOwns` says the
+   * caller's operation ended while the storage id was being derived.
    */
-  async commitSecret(input: CommitSecretInput): Promise<void> {
-    await this.commit(input)
+  commitSecret(input: CommitSecretInput): Promise<void>
+  commitSecret(input: CommitSecretInput, stillOwns: () => boolean): Promise<boolean>
+  async commitSecret(input: CommitSecretInput, stillOwns?: () => boolean): Promise<boolean | void> {
+    return this.commit(input, stillOwns)
   }
 
   /**
@@ -766,9 +778,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const record = await this.rootRecord(assertion.credentialId)
     const candidates = toFrCandidates(candidatesFrom(assertion))
     const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
-    if (!(await candidatePubkeys(assertion)).includes(wanted)) {
-      throw new Error("The hand-off's passkey key does not match the passkey that signed")
-    }
+    if (!(await candidatePubkeys(assertion)).includes(wanted)) throw new HintedKeyMismatchError()
+    // This browser's own record for the credential outranks the hint.
+    if (record && !sameHex(record.pubkey, wanted)) throw new HintedKeyMismatchError()
     const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
     return this.recovered(assertion, candidates, pubkey, presigned, record)
   }

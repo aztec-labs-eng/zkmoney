@@ -919,7 +919,7 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     const other = await service.createPasskey("@bob")
     await expect(
       service.adoptKnownPasskey({ credentialId: created.credentialId, pubkeyHex: other.pubkey }),
-    ).rejects.toThrow(/does not match/)
+    ).rejects.toMatchObject({ name: "HintedKeyMismatchError" })
   })
 
   it("adoptKnownPasskey refuses a device-bound passkey on the device that holds it", async () => {
