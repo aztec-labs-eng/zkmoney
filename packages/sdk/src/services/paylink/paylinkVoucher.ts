@@ -50,8 +50,8 @@ export interface PaylinkVoucherDeps {
 }
 
 /** Rebuild the escrow from the link and give this PXE its keys, its tag and its sender. Idempotent. */
-async function registerEscrow(
-  deps: PaylinkVoucherDeps,
+export async function registerEscrow(
+  deps: Pick<PaylinkVoucherDeps, "wallet" | "contractService">,
   params: PaylinkParams,
 ): Promise<{
   instance: ContractInstanceWithAddress

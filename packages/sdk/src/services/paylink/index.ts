@@ -60,3 +60,4 @@ export type {
   ClaimService,
   ClaimTransactionResult,
 } from "./types.js"
+export * from "./goldenTicket.js"
