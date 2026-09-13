@@ -42,15 +42,18 @@ parser.add_argument("handle", nargs="?", help="Delete this preview after recheck
 parser.add_argument(
     "--prod-backed",
     action="store_true",
-    help="The prod-backed wallet previews: staging's second preview host (facts web-wallet/prod-preview/*)",
+    help="The prod-backed previews on staging's prod-preview host (facts web-wallet/prod-preview/*): wallet-pr-<n> under previews/, launch-pr-<n> under campaign/previews/",
 )
 args = parser.parse_args()
 
-handle_pattern = r"wallet-pr-([0-9]+)" if args.app == "wallet" else r"pr-([0-9]+)"
+if args.app == "wallet":
+    handle_pattern = r"wallet-pr-([0-9]+)"
+elif args.prod_backed:
+    handle_pattern = r"launch-pr-([0-9]+)"
+else:
+    handle_pattern = r"pr-([0-9]+)"
 if args.handle and not re.fullmatch(handle_pattern, args.handle):
     parser.error("invalid preview handle")
-if args.prod_backed and args.app != "wallet":
-    parser.error("--prod-backed applies to wallet previews only")
 
 if args.prod_backed:
     fact = "/obsidion/staging/facts/web-wallet/prod-preview/bucket"
@@ -58,15 +61,16 @@ elif args.app == "wallet":
     fact = "/obsidion/staging/facts/web-wallet/bucket"
 else:
     fact = "/launch-campaign/staging/facts/frontend/bucket"
+root = "campaign/previews/" if args.prod_backed and args.app == "campaign" else "previews/"
 bucket = aws("ssm", "get-parameter", "--name", fact)["Parameter"]["Value"]
 if not bucket or bucket == "NONE":
     raise SystemExit(f"Preview bucket is not provisioned: {fact}")
 
-prefix = f"previews/{args.handle}/" if args.handle else "previews/"
+prefix = f"{root}{args.handle}/" if args.handle else root
 objects = aws("s3api", "list-objects-v2", "--bucket", bucket, "--prefix", prefix).get("Contents", [])
 newest = {}
 for obj in objects:
-    match = re.match(rf"^previews/({handle_pattern})/", obj["Key"])
+    match = re.match(rf"^{re.escape(root)}({handle_pattern})/", obj["Key"])
     if not match:
         continue
     handle = match[1]

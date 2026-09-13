@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Preflight for a web-wallet preview build: every baked value present, the passkey environment selected per
-# target (RP IDs live in @obsidion/core) with the host zone under its RP, and a prod-backed preview mainnet
-# with the admission gate on.
+# target (RP IDs live in @obsidion/core) with the host zone and the paired campaign zone under its RP, and a
+# prod-backed preview mainnet with the admission gate on.
 # Usage: web-wallet-preview-config.sh <staging|prod-preview>  (reads WEB_WALLET_PREVIEW_*, writes $GITHUB_OUTPUT)
 
 set -euo pipefail
@@ -33,6 +33,16 @@ ZONE="${WEB_WALLET_PREVIEW_HOST_ZONE}"
   exit 1
 }
 
+# The paired campaign preview's zone; required for prod-backed previews, which always pair.
+CAMPAIGN_ZONE="${LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE:-}"
+case "${CAMPAIGN_ZONE}" in REPLACE_ME_*) CAMPAIGN_ZONE="" ;; esac
+if [ -n "${CAMPAIGN_ZONE}" ]; then
+  [ "${CAMPAIGN_ZONE}" = "${RP_ID}" ] || [[ "${CAMPAIGN_ZONE}" == *".${RP_ID}" ]] || {
+    echo "::error::campaign preview zone ${CAMPAIGN_ZONE} is not under the passkey RP ${RP_ID} — the hand-off passkey would not work there"
+    exit 1
+  }
+fi
+
 if [ "${TARGET}" = prod-preview ]; then
   [ "${WEB_WALLET_PREVIEW_NETWORK}" = mainnet ] || {
     echo "::error::prod-backed previews build for mainnet, not ${WEB_WALLET_PREVIEW_NETWORK}"
@@ -42,20 +52,17 @@ if [ "${TARGET}" = prod-preview ]; then
     echo "::error::WEB_WALLET_PREVIEW_ADMISSION_GATE must be true for prod-backed previews (same gate as the canonical prod wallet)"
     exit 1
   }
-fi
-
-if [ "${WEB_WALLET_PREVIEW_ADMISSION_GATE:-}" = true ]; then
-  case "${WEB_WALLET_PREVIEW_CAMPAIGN_URL:-}" in
-    https://?*) ;;
-    *) echo "::error::WEB_WALLET_PREVIEW_ADMISSION_GATE=true needs an https WEB_WALLET_PREVIEW_CAMPAIGN_URL to ask"; exit 1 ;;
-  esac
+  [ -n "${CAMPAIGN_ZONE}" ] || {
+    echo "::error::LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE is unset — a prod-backed preview always pairs with its campaign preview, which answers the admission gate"
+    exit 1
+  }
 fi
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
     echo "passkey_environment=${PASSKEY_ENVIRONMENT}"
-    echo "campaign_url=${WEB_WALLET_PREVIEW_CAMPAIGN_URL:-}"
+    echo "campaign_zone=${CAMPAIGN_ZONE}"
     echo "admission_gate=${WEB_WALLET_PREVIEW_ADMISSION_GATE:-false}"
   } >> "${GITHUB_OUTPUT}"
 fi
-echo "preview config ok: target=${TARGET} zone=${ZONE} passkey_env=${PASSKEY_ENVIRONMENT} rp=${RP_ID}"
+echo "preview config ok: target=${TARGET} zone=${ZONE} passkey_env=${PASSKEY_ENVIRONMENT} rp=${RP_ID} campaign_zone=${CAMPAIGN_ZONE:-none}"

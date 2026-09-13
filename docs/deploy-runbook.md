@@ -332,54 +332,70 @@ incident: the desktop launcher is the user-side escape hatch, independent of thi
 
 ### 3.7 PR previews
 
-A labelled PR publishes its bundle to `previews/wallet-pr-<n>/` in a STAGING-hosted preview
-bucket, served by a wildcard distribution at `https://wallet-pr-<n>.<zone>`. Two hosts, one tier:
+A labelled PR publishes its bundle to a per-PR prefix in a STAGING-hosted preview bucket, served by
+a wildcard distribution. Two hosts, one tier:
 
-| Label | Backend | Host | Build environment | Publish environment / role | Bucket |
+| Label | Backend | Hosts | Build environment | Publish environment / role | Bucket |
 | --- | --- | --- | --- | --- | --- |
 | `preview-wallet`, `preview-full` | staging | `wallet-pr-<n>.staging.zk.money` | `Preview` | `staging` / admin role | `obsidion-staging-web-wallet` (the canonical staging wallet's) |
-| `preview-prod` | **prod** | `wallet-pr-<n>.preview.zk.money` | `preview-prod` | `web-wallet-preview-prod` / `github-actions-web-wallet-prod-preview-staging` (previews/* only) | `obsidion-staging-web-wallet-prod-previews` |
+| `preview-prod` | **prod** | `wallet-pr-<n>.preview.zk.money` + `launch-pr-<n>.preview.zk.money` | `preview-prod` | `web-wallet-preview-prod` / `github-actions-web-wallet-prod-preview-staging` (that bucket's `previews/*` + `campaign/previews/*`) | `obsidion-staging-web-wallet-prod-previews` |
 
 Build environments hold variables only and admit PR refs; publish environments hold the roles and
 admit `next` alone. A `pull_request` job runs the PR's own workflow file, so a role must never
 trust an environment a PR build can reach. No prod-account credential exists on either path.
 
-`preview-prod` cannot be combined with the staging labels. Flow: `ci-web-wallet-preview.yml` (PR
-code, no credentials, `.github/scripts/web-wallet-preview-config.sh` preflight) →
-`deploy-web-wallet-preview.yml` over `workflow_run` (default-branch workflow and publisher code;
-a run that built nothing publishes nothing) → `web-wallet-publish.sh staging wallet-pr-<n>
-[--prod-backed]` → sticky PR comment. `cleanup-previews.yml` sweeps prefixes idle for three days,
-except a preview whose PR is open and labelled `preview-keep`; both buckets expire `previews/` at
-14 days regardless (push to the PR and it comes back on the same host).
+`preview-prod` always pairs wallet and campaign on one distribution (a wildcard alias belongs to
+one distribution; both hosts are single labels under it) and cannot be combined with the staging
+labels. The viewer-request function routes by host label (`wallet-pr-*` → `previews/`,
+`launch-pr-*` → `campaign/previews/`; `/svc/*` on wallet hosts only, `/api/*` and `/invite/*` on
+campaign hosts only); a viewer-response function sets the wallet's isolation headers per host.
+
+Flow: `ci-web-wallet-preview.yml` (PR code, no credentials, `web-wallet-preview-config.sh`
+preflight) → `deploy-web-wallet-preview.yml` over `workflow_run` (default-branch workflow and
+publisher code; a run that built nothing publishes nothing) → `web-wallet-publish.sh staging
+wallet-pr-<n> [--prod-backed]` → sticky PR comment; the campaign pair is the same shape.
+`cleanup-previews.yml` sweeps prefixes idle for three days, except a preview whose PR is open and
+labelled `preview-keep`; both buckets expire previews at 14 days regardless (push to the PR and it
+comes back on the same host).
 
 **A prod-backed preview is PR code on the prod backend, hosted on staging.** Prod profile, mainnet
-contracts, `account.zk.money`, `launch.zk.money`'s admission gate: real accounts, names and funds.
-Its passkey RP is `preview.zk.money`, never `wallet.zk.money`, so no prod passkey is reachable from
-PR code; a tester onboards a preview account once (a real, paid name) and reuses it on every
-prod-backed preview. Not knobs:
+contracts, `account.zk.money`, the prod campaign API: real accounts, names and funds. Its passkey
+RP is `preview.zk.money`, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a
+tester onboards a preview account once (a real, paid name) and reuses it on every prod-backed
+preview. Not knobs:
 
-- **The gate never disarms.** The host requires `preview-basic-auth` in its own KVS and 503s
+- **The gate never disarms.** Both hosts require `preview-basic-auth` in the host's KVS and 503
   without it. Seed a credential distinct from staging's.
-- **`/svc` is staging's.** The distribution's `/svc/*` origin is staging's svc-proxy: analytics and
+- **`/svc` is staging's.** The wallet's `/svc/*` origin is staging's svc-proxy: analytics and
   Predicate carry staging credentials by construction. Every preview is a staging-metrics bundle
   (the publish checks the `preview` slot).
+- **The campaign API sees a scoped second stamp.** Campaign hosts' `/api/*` go to
+  `api.launch.zk.money` stamped with the KVS `origin-secret` = the prod API secret's
+  `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, accepted only for `x-forwarded-host` =
+  `launch-pr-<n>.preview.zk.money`; both headers key the gateway cache. Revocable alone. Prod's
+  `TRUSTED_ORIGINS` carries `https://*.preview.zk.money`. API redirects still target the canonical
+  `launch.zk.money` (exact-origin matching, as for staging previews).
 - **Prod's edges still apply.** `account.zk.money`, the node gateway and the campaign API keep
   prod's WAF, geo policy and rate limits.
 - **The host has its own ACL.** `waf_web_wallet_prod_previews` blocks on the per-IP rate rule only;
   managed groups and geo count (testers sit in blocked geos).
 
-Google and X sign-in complete only on the one long-lived preview PR (open forever, labelled
-`preview-prod` + `preview-keep`, origin registered on the prod Google client; its number is in the
-staging runbook). If prod's RP ever moves to the apex `zk.money`, every `*.zk.money` origin regains
-prod passkeys: move previews to another registrable domain first.
+The hand-off works: the wallet preview's `/bridge.html` is ungated and answers `frame-ancestors
+https://*.preview.zk.money`. Google and X sign-in complete only on the one long-lived preview PR
+(open forever, labelled `preview-prod` + `preview-keep`, origin registered on the prod Google
+client; its number is in the staging runbook); X sign-in on a campaign preview returns to
+`launch.zk.money`. If prod's RP ever moves to the apex `zk.money`, every `*.zk.money` origin
+regains prod passkeys: move previews to another registrable domain first.
 
-Containment: delete `previews/wallet-pr-<n>/` from `obsidion-staging-web-wallet-prod-previews`
-(staging credentials; entrypoints are no-store, so the host goes dark at once), then remove the
-`preview-prod` and `preview-keep` labels. Label removal alone leaves the bundle serving. Not
-account-service's `FREEZE`, which stops prod registration for everyone.
+Containment: delete `previews/wallet-pr-<n>/` and `campaign/previews/launch-pr-<n>/` from
+`obsidion-staging-web-wallet-prod-previews` (staging credentials; entrypoints are no-store, so the
+hosts go dark at once), then remove the `preview-prod` and `preview-keep` labels. Label removal
+alone leaves the bundles serving. A leaked campaign stamp: delete `origin-secret` from the
+prod-preview KVS, then rotate `CAMPAIGN_PREVIEW_ORIGIN_SECRET`. Not account-service's `FREEZE`,
+which stops prod registration for everyone.
 
 Bring-up: the [staging runbook](../iac/docs/staging-deploy-runbook.md#prod-backed-wallet-previews-one-time-host-bring-up);
-prod's only change is the `preview.zk.money` NS delegation.
+prod's changes are the `preview.zk.money` NS delegation and the campaign stamp.
 
 ---
 

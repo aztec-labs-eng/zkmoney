@@ -25,6 +25,7 @@ jobs:
           - { app: wallet, kind: preview }
           - { app: campaign, kind: preview }
           - { app: wallet, kind: prod-preview }
+          - { app: campaign, kind: prod-preview }
     uses: ./.github/workflows/cleanup-preview-app.yml
     with:
       app: ${{ matrix.app }}

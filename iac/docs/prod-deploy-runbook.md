@@ -192,14 +192,23 @@ namespace, so no prod passkey is reachable from PR code (docs/deploy-runbook.md 
 only part is the delegation:
 
 - **todo** — Apply this root: `dns.tf` pins the `preview` NS delegation to the staging account's
-  zone. Everything else is the staging runbook's "Prod-backed wallet previews" section.
+  zone.
+- **todo** — Campaign: apply `iac/launch-campaign` as prod with the API Lambda at or past this
+  change (`pnpm build:api-lambda`); add `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (fresh, distinct) and
+  `https://*.preview.zk.money` in `TRUSTED_ORIGINS` to the prod API secret; `pnpm secrets:push prod`.
+  The authorizer now keys its cache on `x-forwarded-host` as well as the stamp. Everything else is
+  the staging runbook's "Prod-backed wallet previews" section.
 
 ## Incident controls
 
-- **A misbehaving prod-backed preview** — delete `previews/wallet-pr-<n>/` from
-  `obsidion-staging-web-wallet-prod-previews` in the STAGING account (`aws s3 rm --recursive`;
-  immediate, entrypoints are no-store), then remove its `preview-prod` and `preview-keep` labels so
-  it is not republished. Removing labels alone leaves the bundle serving. Not FREEZE.
+- **A misbehaving prod-backed preview** — delete `previews/wallet-pr-<n>/` and
+  `campaign/previews/launch-pr-<n>/` from `obsidion-staging-web-wallet-prod-previews` in the
+  STAGING account (`aws s3 rm --recursive`; immediate, entrypoints are no-store), then remove its
+  `preview-prod` and `preview-keep` labels so it is not republished. Removing labels alone leaves
+  the bundle serving. Not FREEZE.
+- **A leaked preview campaign stamp** — delete `origin-secret` from the prod-preview KVS (every
+  preview's campaign API path 503s at once), then rotate `CAMPAIGN_PREVIEW_ORIGIN_SECRET` in the
+  API secret and `pnpm secrets:push prod`. The canonical `CAMPAIGN_ORIGIN_SECRET` is unaffected.
 - **FREEZE** — account-service's kill switch: set an ad-hoc SSM param
   `/obsidion/prod/account-service/FREEZE=true` and force a new deployment; every mutating handler
   503s while `/health` stays live. The domainOwner key is non-rotatable, so on a suspected leak

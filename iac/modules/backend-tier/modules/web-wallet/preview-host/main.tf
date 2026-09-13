@@ -1,5 +1,7 @@
-# Preview-only wallet host: <handle>.<zone> serves previews/<handle>/, /svc/* is the tier's svc-proxy,
-# every host stays behind the preview-basic-auth key.
+# Prod-backed preview host for both front ends (a wildcard alias belongs to one distribution):
+# wallet-pr-<n> → previews/<handle>/ + /svc/* on the tier's svc-proxy; launch-pr-<n> →
+# campaign/previews/<handle>/ + /api/*, /invite/* on the prod campaign API. Every host stays behind
+# the preview-basic-auth key; per-host response headers come from the viewer-response function.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
@@ -33,10 +35,11 @@ resource "aws_cloudfront_origin_access_control" "this" {
   signing_protocol                  = "sigv4"
 }
 
-# Key "preview-basic-auth" = "Basic <base64(user:pass)>", written out-of-band; missing = 503 everywhere.
+# Written out-of-band: "preview-basic-auth" (503 everywhere without it) and "origin-secret" (the prod
+# campaign API's CAMPAIGN_PREVIEW_ORIGIN_SECRET; 503 on campaign API paths without it).
 resource "aws_cloudfront_key_value_store" "auth" {
   name    = "${var.bucket_name}-auth"
-  comment = "preview-basic-auth credential for ${var.bucket_name}"
+  comment = "preview-basic-auth + origin-secret for ${var.bucket_name}"
 }
 
 resource "aws_cloudfront_function" "viewer_request" {
@@ -47,40 +50,13 @@ resource "aws_cloudfront_function" "viewer_request" {
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
 }
 
-locals {
-  isolation_headers = {
-    "Cross-Origin-Opener-Policy"   = "same-origin"
-    "Cross-Origin-Embedder-Policy" = "require-corp"
-    "Permissions-Policy"           = "camera=(self), microphone=(), geolocation=(), payment=()"
-  }
-}
-
-resource "aws_cloudfront_response_headers_policy" "security" {
-  name    = "${var.bucket_name}-headers"
-  comment = "cross-origin isolation + security headers for ${var.bucket_name}"
-
-  security_headers_config {
-    content_type_options { override = true }
-    frame_options {
-      frame_option = "DENY"
-      override     = true
-    }
-    referrer_policy {
-      referrer_policy = "no-referrer"
-      override        = true
-    }
-  }
-
-  custom_headers_config {
-    dynamic "items" {
-      for_each = local.isolation_headers
-      content {
-        header   = items.key
-        value    = items.value
-        override = true
-      }
-    }
-  }
+resource "aws_cloudfront_function" "viewer_response" {
+  name    = "${var.bucket_name}-viewer-response"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code = templatefile("${path.module}/function/viewer-response.js", {
+    host_zone = trimprefix(var.wildcard_alias, "*.")
+  })
 }
 
 data "aws_cloudfront_cache_policy" "optimized" {
@@ -96,8 +72,9 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 }
 
 locals {
-  s3_origin_id    = "s3-${aws_s3_bucket.this.id}"
-  proxy_origin_id = "svc-proxy"
+  s3_origin_id           = "s3-${aws_s3_bucket.this.id}"
+  proxy_origin_id        = "svc-proxy"
+  campaign_api_origin_id = "campaign-api"
 }
 
 resource "aws_cloudfront_distribution" "this" {
@@ -132,6 +109,22 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
+  # Same shape as iac/launch-campaign/frontend.tf's API origin; the stamp is added by the viewer function.
+  origin {
+    domain_name = var.campaign_api_origin_domain
+    origin_id   = local.campaign_api_origin_id
+
+    custom_origin_config {
+      http_port                = 80
+      https_port               = 443
+      origin_protocol_policy   = "https-only"
+      origin_ssl_protocols     = ["TLSv1.2"]
+      origin_keepalive_timeout = 5
+      origin_read_timeout      = 30
+    }
+  }
+
+  # Both apps' static files: the viewer function picks the prefix by host.
   default_cache_behavior {
     allowed_methods        = ["GET", "HEAD", "OPTIONS"]
     cached_methods         = ["GET", "HEAD"]
@@ -139,15 +132,19 @@ resource "aws_cloudfront_distribution" "this" {
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
 
-    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    cache_policy_id = data.aws_cloudfront_cache_policy.optimized.id
 
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
     }
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_response.arn
+    }
   }
 
+  # Wallet hosts only; the function 404s it on campaign hosts.
   ordered_cache_behavior {
     path_pattern           = "/svc/*"
     allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
@@ -156,13 +153,41 @@ resource "aws_cloudfront_distribution" "this" {
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
 
-    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
 
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_response.arn
+    }
+  }
+
+  # Campaign hosts only; the function 404s these on wallet hosts.
+  dynamic "ordered_cache_behavior" {
+    for_each = ["/api/*", "/invite/*"]
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      allowed_methods        = ordered_cache_behavior.value == "/api/*" ? ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"] : ["GET", "HEAD", "OPTIONS"]
+      cached_methods         = ["GET", "HEAD"]
+      target_origin_id       = local.campaign_api_origin_id
+      viewer_protocol_policy = "redirect-to-https"
+      compress               = true
+
+      cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.viewer_request.arn
+      }
+      function_association {
+        event_type   = "viewer-response"
+        function_arn = aws_cloudfront_function.viewer_response.arn
+      }
     }
   }
 

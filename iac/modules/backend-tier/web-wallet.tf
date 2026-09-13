@@ -74,7 +74,8 @@ resource "aws_route53_record" "web_wallet" {
 }
 
 # ─── Prod-backed previews ────────────────────────────────────────────────────
-# PR bundles built against prod's backend, hosted here under a delegated zone: never prod's passkey RP.
+# PR bundles built against prod's backend (wallet and campaign), hosted here under a delegated zone: never
+# prod's passkey RP. One distribution serves both apps — a wildcard alias belongs to one distribution.
 
 locals {
   web_wallet_prod_previews_enabled = var.enable_web_wallet && var.web_wallet_prod_preview_zone != null
@@ -131,6 +132,8 @@ module "web_wallet_prod_previews" {
   svc_proxy_origin_domain = module.web_wallet[0].svc_proxy_origin_domain
   svc_proxy_origin_verify = module.web_wallet[0].svc_proxy_origin_verify
   web_acl_arn             = module.waf_web_wallet_prod_previews[0].web_acl_arn
+  # Campaign previews (launch-pr-<n>) share the host; their API is prod's.
+  campaign_api_origin_domain = var.web_wallet_prod_preview_campaign_api_domain
 }
 
 resource "aws_route53_record" "web_wallet_prod_previews" {

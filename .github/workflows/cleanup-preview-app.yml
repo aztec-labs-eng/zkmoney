@@ -1,7 +1,8 @@
 name: Cleanup Expired App Previews
 
-# Staging wallet previews use the staging admin role; every other kind a preview-scoped role
-# (AWS_PREVIEW_ROLE_ARN) in a publish-only, default-branch environment.
+# Staging wallet previews use the staging admin role, staging campaign previews the campaign's preview
+# role; both prod-backed kinds share the prod-preview host's role (AWS_PREVIEW_ROLE_ARN) in the
+# publish-only, default-branch web-wallet-preview-prod environment.
 on:
   workflow_call:
     inputs:
@@ -25,10 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: >-
-      ${{ inputs.kind == 'prod-preview' && (inputs.app == 'wallet' && 'web-wallet-preview-prod' || 'launch-campaign-preview-prod')
+      ${{ inputs.kind == 'prod-preview' && 'web-wallet-preview-prod'
       || (inputs.app == 'wallet' && 'staging' || 'launch-campaign-staging') }}
     env:
-      AWS_REGION: ${{ inputs.app == 'wallet' && 'eu-west-2' || 'us-east-1' }}
+      AWS_REGION: ${{ (inputs.app == 'wallet' || inputs.kind == 'prod-preview') && 'eu-west-2' || 'us-east-1' }}
       PREVIEW_APP: ${{ inputs.app }}
       PREVIEW_KIND: ${{ inputs.kind }}
     outputs:
@@ -62,14 +63,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: >-
-      ${{ inputs.kind == 'prod-preview' && (inputs.app == 'wallet' && 'web-wallet-preview-prod' || 'launch-campaign-preview-prod')
+      ${{ inputs.kind == 'prod-preview' && 'web-wallet-preview-prod'
       || (inputs.app == 'wallet' && 'staging' || 'launch-campaign-staging') }}
     # Use the publisher's per-PR lock, without cancelling a publish already in progress.
     concurrency:
       group: ${{ inputs.app == 'wallet' && 'web-wallet' || 'launch-campaign' }}-preview-${{ matrix.pr }}
       cancel-in-progress: false
     env:
-      AWS_REGION: ${{ inputs.app == 'wallet' && 'eu-west-2' || 'us-east-1' }}
+      AWS_REGION: ${{ (inputs.app == 'wallet' || inputs.kind == 'prod-preview') && 'eu-west-2' || 'us-east-1' }}
       PREVIEW_APP: ${{ inputs.app }}
       PREVIEW_KIND: ${{ inputs.kind }}
       PREVIEW_HANDLE: ${{ matrix.handle }}

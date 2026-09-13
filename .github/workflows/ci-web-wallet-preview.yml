@@ -12,7 +12,8 @@
 # preview-wallet or preview-full builds against STAGING (environment `Preview`); preview-prod against
 # PROD's backend (environment `preview-prod`: mainnet, admission gate on), hosted on staging under
 # preview.zk.money so no prod passkey is reachable from PR code; it cannot coexist with any staging
-# preview label, including preview-campaign. Both
+# preview label, including preview-campaign.
+# preview-prod always pairs with the PR's campaign preview, which answers the admission gate. Both
 # build environments hold variables only — a pull_request job could mint an OIDC token from any
 # environment attached here; the publish roles live in default-branch-only environments.
 #
@@ -85,7 +86,7 @@ jobs:
       provisioned: ${{ steps.check.outputs.provisioned }}
       target: ${{ env.TARGET }}
       passkey_environment: ${{ steps.check.outputs.passkey_environment }}
-      campaign_url: ${{ steps.check.outputs.campaign_url }}
+      campaign_zone: ${{ steps.check.outputs.campaign_zone }}
       admission_gate: ${{ steps.check.outputs.admission_gate }}
     steps:
       - name: Refuse conflicting preview labels
@@ -118,7 +119,7 @@ jobs:
           WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREVIEW_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
           WEB_WALLET_PREVIEW_ADMISSION_GATE: ${{ vars.WEB_WALLET_PREVIEW_ADMISSION_GATE }}
-          WEB_WALLET_PREVIEW_CAMPAIGN_URL: ${{ vars.WEB_WALLET_PREVIEW_CAMPAIGN_URL }}
+          LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE }}
           WEB_WALLET_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           .github/scripts/web-wallet-preview-config.sh "$TARGET"
@@ -151,27 +152,21 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Standalone previews take the canonical campaign when the admission gate is on (prod-backed:
-      # launch.zk.money), or none (staging); a paired preview takes its sibling campaign preview.
+      # Paired previews take their sibling campaign preview (pr-<n> staging, launch-pr-<n> prod-backed).
       - name: Resolve the campaign origin
         env:
-          PREVIEW_MODE: ${{ contains(github.event.pull_request.labels.*.name, 'preview-full') && 'full' || 'standalone' }}
-          SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
+          PREVIEW_MODE: ${{ (contains(github.event.pull_request.labels.*.name, 'preview-full') || env.TARGET == 'prod-preview') && 'full' || 'standalone' }}
+          CAMPAIGN_ZONE: ${{ needs.guard.outputs.campaign_zone }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          CAMPAIGN_URL: ${{ needs.guard.outputs.campaign_url }}
         run: |
           echo "PREVIEW_MODE=$PREVIEW_MODE" >> "$GITHUB_ENV"
           if [ "$PREVIEW_MODE" != "full" ]; then
-            echo "VITE_CAMPAIGN_URL=$CAMPAIGN_URL" >> "$GITHUB_ENV"
+            echo "VITE_CAMPAIGN_URL=" >> "$GITHUB_ENV"
             exit 0
           fi
-          case "$SITE_ORIGIN" in
-            https://?*) ;;
-            *) echo "::error::LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN must be an HTTPS origin"; exit 1 ;;
-          esac
-          zone="${SITE_ORIGIN#https://}"
-          zone="${zone%%/*}"
-          echo "VITE_CAMPAIGN_URL=https://pr-${PR_NUMBER}.${zone}" >> "$GITHUB_ENV"
+          [ -n "$CAMPAIGN_ZONE" ] || { echo "::error::LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE is not set in this environment"; exit 1; }
+          handle="pr"; [ "$TARGET" != prod-preview ] || handle="launch-pr"
+          echo "VITE_CAMPAIGN_URL=https://${handle}-${PR_NUMBER}.${CAMPAIGN_ZONE}" >> "$GITHUB_ENV"
 
       # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
       # selected fixes the RP (@obsidion/core): a suffix of every preview host, so one passkey works on

@@ -53,7 +53,11 @@ resource "aws_lambda_function" "authorizer" {
   memory_size      = 128
   timeout          = 5
   environment {
-    variables = { CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn }
+    # Arms the host-scoped preview stamp for launch-pr-<n>.preview.zk.money (iac/deployment). Prod only.
+    variables = merge(
+      { CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn },
+      var.environment == "prod" ? { CAMPAIGN_PREVIEW_HOST_SUFFIX = "preview.zk.money" } : {},
+    )
   }
   # deploy-launch-campaign.yml's update-function-code owns the code; Terraform owns the rest.
   # Ignoring the zip attrs means applies never regress to a stale zip — the first apply still
@@ -72,7 +76,9 @@ resource "aws_apigatewayv2_authorizer" "edge_stamp" {
   authorizer_uri                    = aws_lambda_function.authorizer.invoke_arn
   authorizer_payload_format_version = "2.0"
   enable_simple_responses           = true
-  identity_sources                  = ["$request.header.x-campaign-origin-verify"]
+  # Both headers key the result cache so a per-host allow is never replayed on another host; every
+  # stamping edge sets both, and a request missing either is refused before the authorizer runs.
+  identity_sources = ["$request.header.x-campaign-origin-verify", "$request.header.x-forwarded-host"]
   # Cache both allows and denials. Rotation also resets this cache after recycling readers.
   authorizer_result_ttl_in_seconds = 300
 }
