@@ -60,7 +60,6 @@ export function structuredLogRecord(
     level: input.level,
     service: input.service,
     environment: input.environment?.trim() || "local",
-    release: process.env.OBSIDION_RELEASE?.trim() || "local",
     event: input.event,
   }
   for (const [key, value] of Object.entries(input)) {
