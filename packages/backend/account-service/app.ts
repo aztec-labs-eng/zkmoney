@@ -62,7 +62,8 @@ const ACCOUNT_ROUTES = new Set([
 ])
 
 function safeAccountRoute(path: string): string {
-  return ACCOUNT_ROUTES.has(path) ? path : "/domain/*"
+  const normalized = path.toLowerCase()
+  return ACCOUNT_ROUTES.has(normalized) ? normalized : "/domain/*"
 }
 
 /**
@@ -73,42 +74,52 @@ function safeAccountRoute(path: string): string {
  * put an arbitrary attacker-chosen string — newlines and all — into a log group whose metric
  * filters match on `$.event`.
  */
-export function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
-  if (!/^\/domain(\/|$)/.test(req.path)) {
-    next()
-    return
-  }
+export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
+  return function accountServiceRequestLog(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): void {
+    if (!/^\/domain(\/|$)/i.test(req.path)) {
+      next()
+      return
+    }
 
-  const started = Date.now()
-  const requestId = randomUUID()
-  const route = safeAccountRoute(req.path)
-  res.setHeader("X-Request-ID", requestId)
-  res.once("finish", () => {
-    const status = res.statusCode
-    const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info"
-    const line = JSON.stringify(
-      structuredLogRecord({
-        level,
-        service: "account-service",
-        environment: process.env.OBSIDION_TIER,
-        event: "http.request.completed",
-        request_id: requestId,
-        // The gate sets this only after re-deriving the subject from the verified credential, so
-        // it is the one caller-supplied identifier this service has checked. Absent on the
-        // ungated reads and under IS_TEST_MODE.
-        credential_subject: (req as Request & CredentialContext).credentialSubject,
-        route,
-        method: req.method,
-        status,
-        duration_ms: Date.now() - started,
-        outcome: status >= 500 ? "failed" : status >= 400 ? "refused" : "succeeded",
-      }),
-    )
-    if (level === "error") console.error(line)
-    else if (level === "warn") console.warn(line)
-    else console.log(line)
-  })
-  next()
+    const started = Date.now()
+    const requestId = randomUUID()
+    const route = safeAccountRoute(req.path)
+    res.setHeader("X-Request-ID", requestId)
+    res.once("finish", () => {
+      const status = res.statusCode
+      const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info"
+      const credentialSubject = (req as Request & CredentialContext).credentialSubject
+      const line = JSON.stringify(
+        structuredLogRecord({
+          level,
+          service: "account-service",
+          environment: process.env.OBSIDION_TIER,
+          event: "http.request.completed",
+          request_id: requestId,
+          // The gate sets this only after re-deriving the subject from the verified credential.
+          // Keep it useful for correlation without exposing the raw, enumerable L1 address.
+          credential_subject_digest: credentialSubject
+            ? identityHasher
+                .hash("request-log:credential-subject", Buffer.from(credentialSubject))
+                .toString("hex")
+            : undefined,
+          route,
+          method: req.method,
+          status,
+          duration_ms: Date.now() - started,
+          outcome: status >= 500 ? "failed" : status >= 400 ? "refused" : "succeeded",
+        }),
+      )
+      if (level === "error") console.error(line)
+      else if (level === "warn") console.warn(line)
+      else console.log(line)
+    })
+    next()
+  }
 }
 
 export async function createApp(config: AccountServiceConfig): Promise<{
@@ -117,6 +128,12 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
+  // Identity columns and the request-log correlation field share one pepper but use distinct
+  // domain-separation labels. Test mode has no configured pepper, so a fixed one keeps dev hashes
+  // stable across restarts (in-window replay depends on it).
+  const identityHasher = new IdentityHasher(
+    config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
+  )
   // CloudFront → ALB → here: trust both hops so express-rate-limit keys on the viewer IP.
   // Safe only while the ALB refuses traffic that bypassed the distribution (x-origin-verify +
   // cloudfront-origins prefix list); without that, X-Forwarded-For would be forgeable.
@@ -133,12 +150,14 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       optionsSuccessStatus: 204,
     }),
   )
+  // Install the completion log before the body parser so malformed JSON still receives a request
+  // id and emits its terminal 400 record. The logger never reads the untrusted request body.
+  app.use(createAccountServiceRequestLog(identityHasher))
   app.use(express.json())
   app.use((req, res, next) => {
     res.locals.testMode = config.IS_TEST_MODE
     next()
   })
-  app.use(accountServiceRequestLog)
   // Emergency freeze ahead of every router: mutating handlers 503, GET/info stays live.
   app.use(freezeGate(config.freeze))
 
@@ -154,11 +173,6 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // preserves evidence, and a carve-out would make that claim false.
   if (!config.freeze) rateLimitStore?.startCleanup()
   const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE, config.trustedProxyToken)
-  // Identity columns store keyed digests; test mode has no configured pepper, so a fixed one
-  // keeps dev hashes stable across restarts (in-window replay depends on it).
-  const identityHasher = new IdentityHasher(
-    config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
-  )
   const claimStore = new PgClaimStore(pool, identityHasher)
   const namePolicyStore = new PgNamePolicyStore(pool)
 
