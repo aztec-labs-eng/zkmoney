@@ -50,7 +50,7 @@ test("onboarding: an earned tag signs the reduced schedule and its deposit sweep
       const fee = BigInt(terms.fee)
       expect(fee).toBeGreaterThan(0n)
       expect(fee).toBeLessThan(REGISTRATION_FEE)
-      await expect(page.getByText("Network fee")).toBeVisible()
+      await expect(page.getByText("Network fee", { exact: true })).toBeVisible()
       await fundSipaAddress(depositAddress, BigInt(terms.minDeposit) + fee)
     },
   })
