@@ -13,15 +13,25 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
+import { randomUUID } from "node:crypto"
 import { pathToFileURL } from "url"
 
-import { fingerprintUrl, scrubUrls } from "@obsidion/service-runtime/logging"
+import {
+  fingerprintUrl,
+  safeErrorDetail,
+  scrubUrls,
+  structuredLogRecord,
+} from "@obsidion/service-runtime/logging"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
 import { createLimiterPool, createPool } from "./src/db/pool.js"
 import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
-import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/credential.js"
+import {
+  CREDENTIAL_HEADERS,
+  type CredentialContext,
+  type CredentialVerifier,
+} from "./src/gating/credential.js"
 import { BootstrapKeyCredential } from "./src/gating/bootstrapKeyCredential.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
 import { PgNamePolicyStore } from "./src/stores/PgNamePolicyStore.js"
@@ -42,29 +52,61 @@ const RETENTION_SWEEP_INTERVAL_MS = 600_000
 // Re-exported for test/bootMode.test.ts, which pins the boot log's redaction.
 export { scrubUrls }
 
-function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
+/** Closed route vocabulary: anything else collapses, so a future path parameter cannot leak. */
+const ACCOUNT_ROUTES = new Set([
+  "/domain/info",
+  "/domain/available",
+  "/domain/account",
+  "/domain/sign",
+  "/domain/entitlements",
+])
+
+function safeAccountRoute(path: string): string {
+  return ACCOUNT_ROUTES.has(path) ? path : "/domain/*"
+}
+
+/**
+ * One record per `/domain` request, written when the response finishes.
+ *
+ * Nothing is read from the request body. This middleware runs ahead of both the schema validation
+ * and the credential gate, so every body field here is unvalidated caller input: logging one would
+ * put an arbitrary attacker-chosen string — newlines and all — into a log group whose metric
+ * filters match on `$.event`.
+ */
+export function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
   if (!/^\/domain(\/|$)/.test(req.path)) {
     next()
     return
   }
 
   const started = Date.now()
-  const body = req.body as Record<string, unknown> | undefined
-  console.log("[account-service] request", {
-    method: req.method,
-    path: req.path,
-    testMode: res.locals?.testMode,
-    keyId: typeof body?.keyId === "string" ? body.keyId : undefined,
-    nameHash: body?.nameHash,
-    userAddress: body?.userAddress,
-  })
-  res.on("finish", () => {
-    console.log("[account-service] response", {
-      method: req.method,
-      path: req.path,
-      status: res.statusCode,
-      ms: Date.now() - started,
-    })
+  const requestId = randomUUID()
+  const route = safeAccountRoute(req.path)
+  res.setHeader("X-Request-ID", requestId)
+  res.once("finish", () => {
+    const status = res.statusCode
+    const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info"
+    const line = JSON.stringify(
+      structuredLogRecord({
+        level,
+        service: "account-service",
+        environment: process.env.OBSIDION_TIER,
+        event: "http.request.completed",
+        request_id: requestId,
+        // The gate sets this only after re-deriving the subject from the verified credential, so
+        // it is the one caller-supplied identifier this service has checked. Absent on the
+        // ungated reads and under IS_TEST_MODE.
+        credential_subject: (req as Request & CredentialContext).credentialSubject,
+        route,
+        method: req.method,
+        status,
+        duration_ms: Date.now() - started,
+        outcome: status >= 500 ? "failed" : status >= 400 ? "refused" : "succeeded",
+      }),
+    )
+    if (level === "error") console.error(line)
+    else if (level === "warn") console.warn(line)
+    else console.log(line)
   })
   next()
 }
@@ -85,8 +127,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       origin: true,
       methods: ["GET", "POST", "PUT", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", ...CREDENTIAL_HEADERS],
-      // Browsers can only read whitelisted response headers; Retry-After drives client backoff.
-      exposedHeaders: ["Retry-After"],
+      // Browsers can only read whitelisted response headers; Retry-After drives client backoff
+      // and X-Request-ID is the handle a user can quote to support.
+      exposedHeaders: ["Retry-After", "X-Request-ID"],
       optionsSuccessStatus: 204,
     }),
   )
@@ -170,7 +213,20 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   let retentionTimer: NodeJS.Timeout | undefined
   if (!config.freeze) {
     const sweep = (label: string, run: () => Promise<unknown>) =>
-      run().catch((err) => console.error(`[retention] ${label} sweep failed:`, err))
+      run().catch((err) =>
+        console.error(
+          JSON.stringify(
+            structuredLogRecord({
+              level: "error",
+              service: "account-service",
+              environment: process.env.OBSIDION_TIER,
+              event: "retention.sweep.failed",
+              sweep: label,
+              error: safeErrorDetail(err),
+            }),
+          ),
+        ),
+      )
     retentionTimer = setInterval(() => {
       void sweep("domain-claims", () => claimStore.cleanupExpired())
       void sweep("name-reservations", () => namePolicyStore.cleanupExpiredReservations())
@@ -272,12 +328,21 @@ async function main() {
   })
 }
 
-// Defence in depth for the boot log: any library that embeds a request URL in an error would
-// otherwise put the keyed SSM endpoint into CloudWatch the first time it fails.
+// safeErrorDetail is defence in depth for the boot log: any library that embeds a request URL in
+// an error would otherwise put the keyed SSM endpoint into CloudWatch the first time it fails.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    const detail = error instanceof Error ? error.stack ?? error.message : String(error)
-    console.error("Failed to start account-service:", scrubUrls(detail))
+    console.error(
+      JSON.stringify(
+        structuredLogRecord({
+          level: "error",
+          service: "account-service",
+          environment: process.env.OBSIDION_TIER,
+          event: "service.boot.failed",
+          error: safeErrorDetail(error),
+        }),
+      ),
+    )
     process.exit(1)
   })
 }

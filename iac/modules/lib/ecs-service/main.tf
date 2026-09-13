@@ -92,6 +92,9 @@ data "aws_ecs_container_definition" "deployed" {
 
 locals {
   effective_image = var.track_deployed_image ? data.aws_ecs_container_definition.deployed[0].image : var.image
+  # The image tag the tier is actually running, surfaced to the process as OBSIDION_RELEASE so
+  # every structured log record names the release that produced it.
+  release = element(reverse(split(":", local.effective_image)), 0)
 }
 
 resource "aws_ecs_task_definition" "this" {
@@ -119,7 +122,7 @@ resource "aws_ecs_task_definition" "this" {
       protocol      = "tcp"
     }]
 
-    environment = [for k, v in var.env : { name = k, value = v }]
+    environment = [for k, v in merge(var.env, { OBSIDION_RELEASE = local.release }) : { name = k, value = v }]
 
     logConfiguration = {
       logDriver = "awslogs"
