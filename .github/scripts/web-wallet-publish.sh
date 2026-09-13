@@ -59,12 +59,48 @@ read -r BUCKET DIST_ID PROXY_FN < <(
   .github/scripts/read-ssm-facts.sh "${TARGET}" \
     web-wallet/bucket web-wallet/distribution-id web-wallet/proxy-function | paste -sd' ' -
 )
+read -r RUM_MONITOR_ID RUM_IDENTITY_POOL RUM_REGION RUM_SAMPLE_RATE RUM_SOURCE_MAP_BUCKET < <(
+  .github/scripts/read-ssm-facts.sh -o "${TARGET}" \
+    web-wallet/rum-app-monitor-id web-wallet/rum-identity-pool-id web-wallet/rum-region \
+    web-wallet/rum-session-sample-rate web-wallet/rum-source-map-bucket | paste -sd' ' -
+)
 for fact in "${BUCKET}" "${DIST_ID}" "${PROXY_FN}"; do
   [ "${fact}" != NONE ] || {
     echo "web-wallet facts are NONE — enable_web_wallet and apply iac/deployment first" >&2
     exit 1
   }
 done
+
+RELEASE_ID="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+[[ "${RELEASE_ID}" =~ ^[a-f0-9]{40,64}$ ]] || {
+  echo "release id must be a full Git commit SHA" >&2
+  exit 1
+}
+
+# RUM facts are deliberately optional during the infrastructure rollout. A missing or malformed
+# set emits a disabled runtime config; source maps still stay out of the public application bucket.
+RUM_ENABLED=false
+RUM_CONFIG_RATE=0
+if [ -z "${PREVIEW}" ] &&
+  [ -n "${RUM_MONITOR_ID}" ] && [ "${RUM_MONITOR_ID}" != NONE ] &&
+  [ -n "${RUM_IDENTITY_POOL}" ] && [ "${RUM_IDENTITY_POOL}" != NONE ] &&
+  [ -n "${RUM_REGION}" ] && [ "${RUM_REGION}" != NONE ] &&
+  [ -n "${RUM_SOURCE_MAP_BUCKET}" ] && [ "${RUM_SOURCE_MAP_BUCKET}" != NONE ] &&
+  jq -en --arg rate "${RUM_SAMPLE_RATE}" \
+    '$rate | try tonumber catch -1 | . >= 0 and . <= 1' >/dev/null; then
+  RUM_ENABLED=true
+  RUM_CONFIG_RATE="${RUM_SAMPLE_RATE}"
+fi
+
+jq -n \
+  --argjson enabled "${RUM_ENABLED}" \
+  --arg appMonitorId "${RUM_MONITOR_ID}" \
+  --arg identityPoolId "${RUM_IDENTITY_POOL}" \
+  --arg region "${RUM_REGION}" \
+  --arg releaseId "${RELEASE_ID}" \
+  --argjson sessionSampleRate "${RUM_CONFIG_RATE}" \
+  '{enabled:$enabled,appMonitorId:$appMonitorId,identityPoolId:$identityPoolId,region:$region,releaseId:$releaseId,sessionSampleRate:$sessionSampleRate}' \
+  > "${DIST}/rum-config.json"
 
 if [ -n "${PREVIEW}" ]; then
   DIST_ID="$(.github/scripts/read-ssm-facts.sh "${TARGET}" web-wallet/preview-distribution-id)"
@@ -89,10 +125,24 @@ if [ -z "${PREVIEW}" ]; then
     --function-name "${PROXY_FN}" --zip-file "fileb://${ZIP}" --no-cli-pager >/dev/null
 fi
 
+if [ "${RUM_ENABLED}" = true ]; then
+  shopt -s nullglob
+  SOURCE_MAPS=("${DIST}"/assets/*.map)
+  [ "${#SOURCE_MAPS[@]}" -gt 0 ] || {
+    echo "no browser source maps found for release ${RELEASE_ID}" >&2
+    exit 1
+  }
+  echo "== private RUM source maps (${RELEASE_ID})"
+  aws s3 cp "${DIST}/assets" "s3://${RUM_SOURCE_MAP_BUCKET}/${RELEASE_ID}/" --recursive \
+    --exclude "*" --include "*.map" --content-type application/json --cache-control "private,no-store"
+else
+  echo "== RUM disabled (preview or monitor facts unavailable)"
+fi
+
 echo "== hashed assets (immutable)"
 aws s3 sync "${DIST}/assets" "s3://${BUCKET}/${KEY_PREFIX}assets" \
   --cache-control "public,max-age=31536000,immutable" \
-  --exclude "*.wasm" --exclude "sqlite3-opfs-async-proxy.js"
+  --exclude "*.wasm" --exclude "*.map" --exclude "sqlite3-opfs-async-proxy.js"
 for wasm in "${DIST}"/assets/*.wasm; do
   base="$(basename "${wasm}")"
   [ "${base}" != "sqlite3.wasm" ] || continue
@@ -108,7 +158,7 @@ aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/${KEY_PRE
 
 echo "== root files, index.html LAST"
 aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" \
-  --exclude "assets/*" --exclude "index.html" --cache-control "${RUNTIME_CACHE_CONTROL}"
+  --exclude "assets/*" --exclude "*.map" --exclude "index.html" --cache-control "${RUNTIME_CACHE_CONTROL}"
 aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
   --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
 

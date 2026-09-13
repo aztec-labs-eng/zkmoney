@@ -78,16 +78,69 @@ export interface PublishPlan {
   invalidations: string[]
 }
 
+export interface RumRuntimeConfig {
+  enabled: boolean
+  appMonitorId: string
+  identityPoolId: string
+  region: string
+  releaseId: string
+  sessionSampleRate: number
+}
+
+export interface RumPublishPlan {
+  config: RumRuntimeConfig
+  sourceMapBucket?: string
+}
+
+/** Missing or malformed monitor facts fail closed without blocking an otherwise valid release. */
+export function planRumPublish(
+  facts: Record<string, string | undefined>,
+  releaseId: string,
+  requested: boolean,
+): RumPublishPlan {
+  if (!/^[a-f0-9]{40,64}$/.test(releaseId))
+    throw new Error("release id must be a full Git commit SHA")
+  const value = (name: string) => facts[name] ?? ""
+  const required = [
+    "app-monitor-id",
+    "identity-pool-id",
+    "region",
+    "session-sample-rate",
+    "source-map-bucket",
+  ]
+  const sessionSampleRate = Number(value("session-sample-rate"))
+  const available =
+    required.every((name) => value(name) !== "" && value(name) !== "NONE") &&
+    Number.isFinite(sessionSampleRate) &&
+    sessionSampleRate >= 0 &&
+    sessionSampleRate <= 1
+  const enabled = requested && available
+  return {
+    config: {
+      enabled,
+      appMonitorId: value("app-monitor-id"),
+      identityPoolId: value("identity-pool-id"),
+      region: value("region"),
+      releaseId,
+      sessionSampleRate: enabled ? sessionSampleRate : 0,
+    },
+    sourceMapBucket: enabled ? value("source-map-bucket") : undefined,
+  }
+}
+
 /**
  * Hashed assets first, then the rest of the root, then index.html alone. Nothing is ever deleted:
  * older hashes keep serving viewers on a cached index and make restoring a previous index.html a
  * safe rollback. Invalidation covers only what can be stale, the unhashed root.
  */
 export function planPublish(keys: string[]): PublishPlan {
-  const index = keys.filter((key) => key === "index.html")
+  const publicKeys = keys.filter((key) => !key.endsWith(".map"))
+  const index = publicKeys.filter((key) => key === "index.html")
   if (index.length !== 1) throw new Error("the bundle has no index.html")
-  const assets = keys.filter((key) => key.startsWith("assets/")).sort()
-  const root = keys.filter((key) => !key.startsWith("assets/") && key !== "index.html").sort()
+  const assets = publicKeys.filter((key) => key.startsWith("assets/")).sort()
+  const root = publicKeys
+    .filter((key) => !key.startsWith("assets/") && key !== "index.html")
+    .sort()
   return {
     phases: [assets, root, index],
     invalidations: ["/", "/index.html", ...root.map((key) => `/${key}`)],

@@ -18,6 +18,7 @@ export default defineConfig(({ mode }) => {
     )
   }
   return {
+    build: { sourcemap: "hidden" },
     plugins: [
       metricsBuildPlugin("campaign"),
       react(),

@@ -10,8 +10,8 @@
 // operator run). Not knowing the origin is an error, not a pass; --no-origin-check is the override.
 
 import { execFileSync } from "node:child_process"
-import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { join, relative, sep } from "node:path"
+import { appendFileSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { basename, join, relative, sep } from "node:path"
 import {
   CloudFrontClient,
   CreateInvalidationCommand,
@@ -26,6 +26,7 @@ import {
   cacheControl,
   contentType,
   planPublish,
+  planRumPublish,
   previewKeyPrefix,
 } from "./lib/frontend-publish"
 
@@ -66,9 +67,7 @@ function walk(dir: string): string[] {
     return statSync(path).isDirectory() ? walk(path) : [path]
   })
 }
-const files = walk(dist)
 const keyOf = (file: string) => relative(dist, file).split(sep).join("/")
-const plan = planPublish(files.map(keyOf))
 
 /** The origin the bundle must carry: the exported variable (CI), else the GitHub environment's
  * value via gh (an operator run); undefined when neither knows. */
@@ -132,8 +131,43 @@ if (
   process.exit(1)
 }
 
+const rumPrefix = `/launch-campaign/${env}/facts/rum/`
+const rumFactNames = [
+  "app-monitor-id",
+  "collection-enabled",
+  "identity-pool-id",
+  "region",
+  "session-sample-rate",
+  "source-map-bucket",
+]
+const rumFacts = await ssm.send(
+  new GetParametersCommand({ Names: rumFactNames.map((name) => `${rumPrefix}${name}`) }),
+)
+const rumFact = (name: string) =>
+  rumFacts.Parameters?.find((parameter) => parameter.Name === rumPrefix + name)?.Value ?? ""
+const releaseId = (
+  process.env.GITHUB_SHA || execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })
+).trim()
+const rumRequested = !preview && rumFact("collection-enabled") === "true"
+const rumPlan = planRumPublish(
+  Object.fromEntries(rumFactNames.map((name) => [name, rumFact(name)])),
+  releaseId,
+  rumRequested,
+)
+if (rumRequested && !rumPlan.config.enabled)
+  console.warn(`${env}: RUM collection requested but monitor facts are unavailable; publishing disabled`)
+writeFileSync(
+  join(dist, "rum-config.json"),
+  JSON.stringify(rumPlan.config) + "\n",
+)
+
+const files = walk(dist)
+const sourceMaps = files.filter((file) => file.endsWith(".map"))
+const publicFiles = files.filter((file) => !file.endsWith(".map"))
+const plan = planPublish(publicFiles.map(keyOf))
+
 console.log(
-  `${env}: ${files.length} files from ${dist} -> s3://${bucket}/${keyPrefix} (${region}), distribution ${distributionId}`,
+  `${env}: ${publicFiles.length} public files from ${dist} -> s3://${bucket}/${keyPrefix} (${region}), distribution ${distributionId}`,
 )
 for (const [i, phase] of plan.phases.entries())
   console.log(`  phase ${i + 1}: ${phase.length} file(s)${i === 2 ? " (index.html)" : ""}`)
@@ -152,6 +186,23 @@ async function inBatches<T>(
 ): Promise<void> {
   for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(run))
 }
+if (rumPlan.config.enabled) {
+  if (sourceMaps.length === 0)
+    throw new Error(`no browser source maps found for release ${releaseId}`)
+  const sourceMapBucket = rumPlan.sourceMapBucket!
+  await inBatches(sourceMaps, 16, async (file) => {
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: sourceMapBucket,
+        Key: `${releaseId}/${basename(file)}`,
+        Body: readFileSync(file),
+        ContentType: "application/json",
+        CacheControl: "private,no-store",
+      }),
+    )
+  })
+  console.log(`uploaded ${sourceMaps.length} private source map(s) for ${releaseId}`)
+}
 for (const phase of plan.phases) {
   await inBatches(phase, 16, async (key) => {
     await s3.send(
@@ -165,7 +216,7 @@ for (const phase of plan.phases) {
     )
   })
 }
-console.log(`uploaded ${files.length} files`)
+console.log(`uploaded ${publicFiles.length} public files`)
 
 if (!preview) {
   // CloudFront is global; its API lives in us-east-1.

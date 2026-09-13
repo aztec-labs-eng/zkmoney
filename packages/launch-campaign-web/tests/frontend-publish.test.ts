@@ -9,6 +9,7 @@ import {
   cacheControl,
   contentType,
   planPublish,
+  planRumPublish,
   previewKeyPrefix,
 } from "../scripts/lib/frontend-publish"
 
@@ -46,17 +47,70 @@ describe("frontend publish plan", () => {
   })
 
   it("uploads assets, then the root, then index.html alone, and invalidates only the root", () => {
-    const plan = planPublish(["index.html", "push-sw.js", "assets/b.js", "og.png", "assets/a.wasm"])
+    const plan = planPublish([
+      "index.html",
+      "push-sw.js",
+      "assets/b.js",
+      "assets/b.js.map",
+      "og.png",
+      "assets/a.wasm",
+    ])
     expect(plan.phases).toEqual([
       ["assets/a.wasm", "assets/b.js"],
       ["og.png", "push-sw.js"],
       ["index.html"],
     ])
     expect(plan.invalidations).toEqual(["/", "/index.html", "/og.png", "/push-sw.js"])
+    expect(plan.phases.flat()).not.toContain("assets/b.js.map")
   })
 
   it("refuses a bundle without index.html", () => {
     expect(() => planPublish(["assets/a.js"])).toThrow(/index\.html/)
+  })
+
+  it("fails RUM closed when monitor facts are absent or collection is not requested", () => {
+    const releaseId = "a".repeat(40)
+    expect(planRumPublish({}, releaseId, true).config.enabled).toBe(false)
+    expect(
+      planRumPublish(
+        {
+          "app-monitor-id": "monitor",
+          "identity-pool-id": "us-east-1:pool",
+          region: "us-east-1",
+          "session-sample-rate": "1",
+          "source-map-bucket": "maps",
+        },
+        releaseId,
+        false,
+      ).config.enabled,
+    ).toBe(false)
+  })
+
+  it("enables RUM only for a complete release-aligned monitor plan", () => {
+    const releaseId = "b".repeat(40)
+    const plan = planRumPublish(
+      {
+        "app-monitor-id": "monitor",
+        "identity-pool-id": "us-east-1:pool",
+        region: "us-east-1",
+        "session-sample-rate": "0.1",
+        "source-map-bucket": "maps",
+      },
+      releaseId,
+      true,
+    )
+    expect(plan).toEqual({
+      config: {
+        enabled: true,
+        appMonitorId: "monitor",
+        identityPoolId: "us-east-1:pool",
+        region: "us-east-1",
+        releaseId,
+        sessionSampleRate: 0.1,
+      },
+      sourceMapBucket: "maps",
+    })
+    expect(() => planRumPublish({}, "not-a-full-sha", false)).toThrow(/full Git commit SHA/)
   })
 
   it("refuses an index.html built for another origin", () => {
