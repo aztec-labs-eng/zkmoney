@@ -57,6 +57,8 @@ data "aws_iam_policy_document" "ci_plan" {
     resources = [
       "arn:aws:s3:::zkmoney-launch-campaign-*",
       "arn:aws:s3:::zkmoney-launch-campaign-*/*",
+      "arn:aws:s3:::launch-campaign-*",
+      "arn:aws:s3:::launch-campaign-*/*",
     ]
   }
 
@@ -176,6 +178,18 @@ data "aws_iam_policy_document" "ci_plan" {
   statement {
     sid       = "LogsDescribeLogGroups"
     actions   = ["logs:DescribeLogGroups"]
+    resources = ["*"]
+  }
+
+  # The RUM monitor is wrapped in CloudFormation and uses a Cognito identity pool. These read-only
+  # APIs expose account-wide listing verbs or AWS-assigned ids, so they cannot be narrowed further.
+  statement {
+    sid = "RumRead"
+    actions = [
+      "cloudformation:DescribeStacks", "cloudformation:ListStackResources",
+      "cognito-identity:DescribeIdentityPool", "cognito-identity:GetIdentityPoolRoles", "cognito-identity:ListTagsForResource",
+      "rum:GetAppMonitor", "rum:ListTagsForResource",
+    ]
     resources = ["*"]
   }
 
