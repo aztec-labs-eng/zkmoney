@@ -128,11 +128,11 @@ The batch becomes
 still paid by the escrow's voucher.
 
 - **No policy change.** The voucher rail commits an open (`BY_ANY`) policy, so the batch may carry
-  any calls up to the rail's whole-batch gas caps. Whether this four-call batch fits under those
-  caps is the first thing to measure ([§9](#9-rollout)).
-- **Same-transaction spend.** The claim creates the recipient's token note and the withdraw spends
-  it in the same transaction. Aztec permits consuming a note created earlier in the same
-  transaction; this is what the sandbox spike verifies.
+  any calls up to the rail's whole-batch gas caps.
+- **Verified on sandbox** (draft PR #1692, stacked on #1665): the four-call batch claims a 1-token
+  link into a fresh, uninitialized account and burns 0.6 token to an L1 address in one transaction.
+  The claim's note is spent in the same transaction; oxide's collector squashes it as transient, so
+  the TEE attests only the escrow spend and the burn.
 - **Amount.** The portal deducts both tips from the withdrawn amount at release, so the withdraw
   carries `0.5 + processorTip + proverTip` and the SIPA receives exactly the sweep fee. Anything
   more is bridged back to the recipient on the sweep, so the split need not be exact.
@@ -331,9 +331,7 @@ marginal cost is zero.
 
 1. **Waived-fee fix** (in flight, separate PR): reduced schedule at the sweep fee, service refuses a
    fee below it, wallet stops treating a literal zero as "waived". This design stacks on it.
-2. **Sandbox spike**: the four-call voucher batch against a plain L1 address. Confirms
-   same-transaction note spend and that the batch fits the voucher rail's caps. Extends the
-   fresh-account case in the sdk's paylink exit suite.
+2. **Sandbox spike** (done, draft PR #1692): the four-call voucher batch against a plain L1 address.
 3. **Circuit**: Noir source, vectors pinned against the SDK's recomputation, verification key
    checked in beside the proof fixture as for zkJWT.
 4. **Account-service**: route, table, entitlement kind, configured threshold and class ids.
