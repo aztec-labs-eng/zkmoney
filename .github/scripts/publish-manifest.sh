@@ -345,7 +345,7 @@ if [ "${ACTION}" = finalize ]; then
     aws s3api copy-object --bucket "${CS_BUCKET}" --key "${CURRENT_KEY}" \
       --copy-source "${CS_BUCKET}/${vkey}" --copy-source-if-match "$(jq -r .ETag <<< "${meta}")" \
       --metadata-directive REPLACE --content-type application/json \
-      --cache-control "max-age=60, must-revalidate" >/dev/null
+      --cache-control "public, max-age=60, must-revalidate" >/dev/null
     echo "promoted: current → ${ver} (s3://${CS_BUCKET}/${CURRENT_KEY})"
     aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
       --paths "/${CURRENT_KEY}" >/dev/null

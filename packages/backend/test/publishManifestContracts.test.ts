@@ -304,7 +304,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     })
   }
 
-  it("refuses to publish an unpromoted skeleton whose current resolves nowhere", () => {
+  it("refuses a composed document whose only entry is missing a layer's slice", () => {
     write(envelope())
     expect(runPublish().status).toBe(0)
 
@@ -314,7 +314,9 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     expect(stderr).toContain("refusing to publish")
   })
 
-  describe("the store write is compare-and-swap on the object it read", () => {
+  describe("the store protocol: version objects are create-only, current.json is a copy", () => {
+    const VERSION_KEY = "profiles/v5/0.1.0.json"
+    const CURRENT_KEY = "profiles/v5/current.json"
     const fullProfile = () => ({
       profileId: `${TARGET}-v5`,
       network: NETWORK,
@@ -340,71 +342,138 @@ describe("finalize: the store accepts only what the validator accepts", () => {
         },
       },
     })
-    const putArgs = () => readFileSync(join(dir, "put-args"), "utf8")
+    // The same version, published a day earlier: the shape of a same-commit re-run.
+    const republished = () => ({ ...fullProfile(), publishedAt: "2026-08-12T00:00:00Z" })
+    const recorded = (name: string) =>
+      existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : ""
 
-    const stubStore = (store: "present" | "absent", put: "ok" | "conflict" | "denied") => {
+    /**
+     * The stubbed store. head-object answers from `state`, and flips to present once a put-object
+     * succeeds, as S3 would; get-object hands back `stored` rendered the way finalize renders its
+     * own file, so byte identity is decided by content alone. Every write records its argv.
+     */
+    const stubStore = ({
+      state,
+      owner = SHA,
+      stored = fullProfile(),
+      put = "ok",
+    }: {
+      state: "present" | "absent"
+      owner?: string
+      stored?: unknown
+      put?: "ok" | "conflict" | "denied"
+    }) => {
       mkdirSync(outDir, { recursive: true })
-      writeFileSync(join(dir, "store.json"), JSON.stringify(fullProfile()))
+      writeFileSync(join(dir, "store.json"), JSON.stringify(stored))
       stub(join(dir, "bin", "read-ssm-facts.sh"), "echo test-bucket\necho DIST1")
       stub(
         join(dir, "bin", "aws"),
         `case "$1 $2" in
-  "s3api get-object")
-    if [ "${store}" = present ]; then cp "${join(
-          dir,
-          "store.json",
-        )}" "\${@: -1}"; echo '{"ETag":"\\"etag-1\\""}'; exit 0; fi
-    echo "An error occurred (NoSuchKey) when calling the GetObject operation" >&2; exit 254 ;;
+  "s3api head-object")
+    if [ "${state}" = present ] || [ -e "${dir}/written" ]; then
+      echo '{"ETag":"\\"etag-1\\"","Metadata":{"gitsha":"${owner}"}}'; exit 0
+    fi
+    echo "An error occurred (404) when calling the HeadObject operation: Not Found" >&2; exit 254 ;;
+  "s3api get-object") jq . "${dir}/store.json" > "\${@: -1}" ;;
   "s3api put-object")
-    printf '%s\n' "$@" > "${join(dir, "put-args")}"
+    printf '%s\\n' "$@" > "${dir}/put-args"
     if [ "${put}" = conflict ]; then echo "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions you specified did not hold" >&2; exit 254; fi
-    if [ "${put}" = denied ]; then echo "An error occurred (AccessDenied) when calling the PutObject operation: Access Denied" >&2; exit 254; fi ;;
-  "cloudfront create-invalidation") ;;
+    if [ "${put}" = denied ]; then echo "An error occurred (AccessDenied) when calling the PutObject operation: Access Denied" >&2; exit 254; fi
+    touch "${dir}/written" ;;
+  "s3api copy-object") printf '%s\\n' "$@" > "${dir}/copy-args" ;;
+  "cloudfront create-invalidation") printf '%s\\n' "$@" >> "${dir}/invalidations"; echo I-1 ;;
+  "cloudfront wait") printf '%s\\n' "$@" > "${dir}/wait-args" ;;
   *) echo "unexpected aws call: $*" >&2; exit 1 ;;
 esac`,
       )
       writeFileSync(join(outDir, PROFILE), JSON.stringify(fullProfile()))
     }
 
-    it("writes with If-Match on the ETag it read", () => {
-      stubStore("present", "ok")
+    it("creates the version object with If-None-Match and this commit's gitsha when the store has none", () => {
+      stubStore({ state: "absent" })
+      const { status, stderr, stdout } = runFinalize()
+      expect(status, stderr).toBe(0)
+      expect(recorded("put-args")).toContain(`--key\n${VERSION_KEY}`)
+      expect(recorded("put-args")).toContain("--if-none-match\n*")
+      expect(recorded("put-args")).toContain(`--metadata\ngitsha=${SHA}`)
+      expect(stdout).toContain(`published s3://test-bucket/${VERSION_KEY}`)
+      expect(existsSync(join(dir, "invalidations"))).toBe(false)
+      expect(existsSync(join(dir, "copy-args"))).toBe(false)
+    })
+
+    it("leaves an identical version object alone", () => {
+      stubStore({ state: "present" })
+      const { status, stderr, stdout } = runFinalize()
+      expect(status, stderr).toBe(0)
+      expect(existsSync(join(dir, "put-args"))).toBe(false)
+      expect(stdout).toContain(`unchanged s3://test-bucket/${VERSION_KEY}`)
+      expect(existsSync(join(dir, "invalidations"))).toBe(false)
+    })
+
+    it("corrects this commit's version with If-Match on the ETag it read, then waits for the edge to drop the old body", () => {
+      stubStore({ state: "present", stored: republished() })
       const { status, stderr } = runFinalize()
       expect(status, stderr).toBe(0)
-      expect(putArgs()).toContain('--if-match\n"etag-1"')
+      expect(recorded("put-args")).toContain('--if-match\n"etag-1"')
+      expect(recorded("invalidations")).toContain(`--paths\n/${VERSION_KEY}`)
+      expect(recorded("wait-args")).toContain("invalidation-completed")
+      expect(recorded("wait-args")).toContain("--id\nI-1")
     })
 
-    it("refuses when the object moved between the read and the write, and asks for a re-run", () => {
-      stubStore("present", "conflict")
-      const { status, stderr } = runFinalize()
+    it("refuses to promote a version whose stored bytes differ from the composed ones", () => {
+      stubStore({ state: "present", stored: republished() })
+      const { status, stderr } = runFinalize({ PROMOTE: "true" })
       expect(status).not.toBe(0)
-      expect(stderr).toContain("changed since it was read; re-run")
+      expect(stderr).toContain("differs from the version the services rolled on")
+      expect(existsSync(join(dir, "put-args"))).toBe(false)
+      expect(existsSync(join(dir, "copy-args"))).toBe(false)
     })
 
-    it("refuses a version key the store already holds for another commit, before any write", () => {
-      stubStore("present", "ok")
-      const taken = fullProfile()
-      taken.versions["0.1.0"].gitSha = "b".repeat(40)
-      writeFileSync(join(dir, "store.json"), JSON.stringify(taken))
+    it("refuses a version key another commit owns, before any write", () => {
+      stubStore({ state: "present", owner: "b".repeat(40) })
       const { status, stderr } = runFinalize()
       expect(status).not.toBe(0)
-      expect(stderr).toContain("already holds 0.1.0")
+      expect(stderr).toContain("already belongs to gitSha bbbbbbbb")
       expect(stderr).toContain("recompose")
       expect(existsSync(join(dir, "put-args"))).toBe(false)
     })
 
+    it("refuses when the object moved between the read and the write, and asks for a re-run", () => {
+      stubStore({ state: "present", stored: republished(), put: "conflict" })
+      const { status, stderr } = runFinalize()
+      expect(status).not.toBe(0)
+      expect(stderr).toContain("changed since it was read")
+    })
+
     it("keeps every other store error fatal, as itself", () => {
-      stubStore("present", "denied")
+      stubStore({ state: "present", stored: republished(), put: "denied" })
       const { status, stderr } = runFinalize()
       expect(status).not.toBe(0)
       expect(stderr).toContain("AccessDenied")
       expect(stderr).not.toContain("changed since it was read")
     })
 
-    it("creates the object only when the store still has none", () => {
-      stubStore("absent", "ok")
-      const { status, stderr } = runFinalize()
+    it("promotes by copying the stored version onto current.json under its ETag, invalidating only that path", () => {
+      stubStore({ state: "present" })
+      const { status, stderr, stdout } = runFinalize({ PROMOTE: "true" })
       expect(status, stderr).toBe(0)
-      expect(putArgs()).toContain("--if-none-match\n*")
+      expect(existsSync(join(dir, "put-args"))).toBe(false)
+      const copy = recorded("copy-args")
+      expect(copy).toContain(`--key\n${CURRENT_KEY}`)
+      expect(copy).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
+      expect(copy).toContain('--copy-source-if-match\n"etag-1"')
+      expect(copy).toContain("--cache-control\npublic, max-age=60, must-revalidate")
+      expect(recorded("invalidations")).toContain(`--paths\n/${CURRENT_KEY}`)
+      expect(recorded("invalidations")).not.toContain(`/${VERSION_KEY}`)
+      expect(stdout).toContain("promoted: current → 0.1.0")
+    })
+
+    it("a first publish that also promotes creates the version, then copies it", () => {
+      stubStore({ state: "absent" })
+      const { status, stderr } = runFinalize({ PROMOTE: "true" })
+      expect(status, stderr).toBe(0)
+      expect(recorded("put-args")).toContain("--if-none-match\n*")
+      expect(recorded("copy-args")).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
     })
   })
 })
