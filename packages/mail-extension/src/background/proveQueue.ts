@@ -20,9 +20,8 @@ import {
 
 import { emit, errorText, type SignedBody } from "./messages"
 import { totalOf } from "../invoice/total"
-import { SERVICE_ORIGIN } from "../pay/service"
-import { discoverProver, type ChosenProver } from "../prove/discover"
-import { DEFAULT_PROVER_ORIGIN, DEFAULT_PROVER_TOKEN, readProverConfig } from "../prove/index"
+import { readProverConfig } from "../prove/index"
+import type { ProverConfig, ProverVia } from "../prove/prover"
 import { triageProvability } from "../prove/provability"
 import { ensureProvingDocument } from "../prove/offscreen/client"
 import {
@@ -35,6 +34,8 @@ import {
 } from "../prove/offscreen/protocol"
 import {
   dropBody,
+  needsProofRefresh,
+  PDF_PROOF_REVISION,
   enqueueJob,
   patchJob,
   pruneResults,
@@ -71,41 +72,30 @@ const MAX_ATTEMPTS = 3
  */
 const AUTO_QUEUE_LIMIT = 3
 
-/** A probe's answer is good for this long. The setting itself is read fresh for every job. */
-const DISCOVERY_TTL_MS = 60_000
-
-let found: { at: number; chosen: ChosenProver } | null = null
-
-/**
- * The prover the next job goes to: the setting when there is one, else the last probe if it is
- * recent, else a probe now. Started at wake-up and on every enqueue so the answer is usually
- * already in hand when the document asks for work.
- */
-async function chooseProver(): Promise<ChosenProver> {
+/** A remote prover is used only when the reader explicitly configures one. */
+async function chooseProver(): Promise<{ config: ProverConfig; via: ProverVia }> {
   const configured = await readProverConfig()
-  if (configured) return { config: configured, via: "configured" }
-  if (found && Date.now() - found.at < DISCOVERY_TTL_MS) return found.chosen
-  const chosen = await discoverProver({
-    scannerOrigin: SERVICE_ORIGIN,
-    defaultOrigin: DEFAULT_PROVER_ORIGIN,
-    token: DEFAULT_PROVER_TOKEN,
-  })
-  found = { at: Date.now(), chosen }
-  return chosen
+  return configured
+    ? { config: configured, via: "configured" }
+    : { config: { where: "local" }, via: "default" }
 }
 
 /** Start proving a message, or reattach to the run that is already under way. */
-export async function enqueueProof(id: string, again = false): Promise<ProofJob> {
-  const existing = await readJob(id)
-  // `again` is a reader asking for a fresh run, as after moving proving to the service.
-  if (existing && !again && existing.status !== "failed" && !(await staleProof(existing))) {
-    // Already queued, running or proved. Pressing Prove again is a reader checking, not a second job.
-    if (existing.status !== "done") await wake()
-    return existing
-  }
+export function enqueueProof(id: string, again = false): Promise<ProofJob> {
+  // Two open pay pages can discover the same stale result together.
+  return serialize(async () => {
+    const existing = await readJob(id)
+    if (
+      existing?.status === "queued" ||
+      (existing && !again && existing.status !== "failed" && !(await staleProof(existing)))
+    ) {
+      if (existing.status !== "done") await wake()
+      return existing
+    }
 
-  if (existing?.status === "running") await stopRun(id)
-  return start(await signedBodyFor(id))
+    if (existing?.status === "running") await stopRun(id)
+    return start(await signedBodyFor(id))
+  })
 }
 
 /**
@@ -122,11 +112,11 @@ export async function stopRun(id: string): Promise<boolean> {
   return true
 }
 
-/** A proof made before the attachment lanes ran says nothing about a PDF: it is proved again. */
+/** A cached PDF result must use the current proof revision, including previous partial failures. */
 async function staleProof(job: ProofJob): Promise<boolean> {
   if (job.status !== "done") return false
   const proof = await readResult(job.id)
-  return proof !== null && proof.attachment === undefined
+  return needsProofRefresh(job, proof)
 }
 
 /**
@@ -198,6 +188,7 @@ async function start(signed: SignedBody): Promise<ProofJob> {
   const job = await enqueueJob(
     {
       id: signed.id,
+      pdfRevision: PDF_PROOF_REVISION,
       status: "queued",
       bytes: signed.bytes,
       bodyHash: signed.bodyHash,
@@ -238,7 +229,6 @@ export async function provingQueue(): Promise<ProofJob[]> {
  * listeners — so if it went away mid-proof, this is what notices and opens a new one.
  */
 export async function resumeProving(): Promise<void> {
-  void chooseProver().catch(() => undefined)
   const jobs = await readJobs()
   const waiting = jobs.filter(
     (job) =>
@@ -252,7 +242,6 @@ export async function resumeProving(): Promise<void> {
 }
 
 async function wake(): Promise<void> {
-  void chooseProver().catch(() => undefined)
   await chrome.alarms.create(PROVE_ALARM, { periodInMinutes: 1 })
   await ensureProvingDocument()
   // Nobody is listening if the document is still booting; it asks for work when it is.
@@ -344,8 +333,7 @@ async function takeNext(): Promise<QueuedWork | null> {
       })
       continue
     }
-    // Chosen per job, not per document: a setting changed or a prover started while the queue runs
-    // takes effect on the next job rather than the next document.
+    // Read per job, so changing the setting takes effect without replacing the document.
     const { config: prover, via } = await chooseProver()
     await patchJob(job.id, {
       status: "running",

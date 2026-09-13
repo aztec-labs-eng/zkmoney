@@ -15,6 +15,9 @@ import type { ProverVia } from "../prover"
 import type { InvoiceProof } from "../pipeline"
 import type { ProbeResult } from "../offscreen/protocol"
 
+/** Bump when PDF planning or admitted circuits change. This is cache policy, not proof evidence. */
+export const PDF_PROOF_REVISION = 1
+
 export const INDEX_KEY = "prove.index"
 export const ENV_KEY = "prove.env"
 export const jobKey = (id: string) => `prove.job.${id}`
@@ -40,6 +43,8 @@ export interface ProofJob {
   /** The Gmail message id. One job per message, so pressing Prove twice reattaches. */
   id: string
   status: ProofStatus
+  /** PDF compatibility revision requested by this run; absent on older saved jobs. */
+  pdfRevision?: number
   bytes: number
   /** `bh=` from the signature that verified, so a cached proof is held against its own message. */
   bodyHash: string | null
@@ -70,6 +75,12 @@ export interface ProofJob {
 export type StoredProof = Omit<InvoiceProof, "attachment"> & {
   id: string
   attachment?: AttachmentProof | null
+}
+
+/** Older PDF runs, including saved refusals, are replaced once after a proof update. */
+export function needsProofRefresh(job: ProofJob, proof: StoredProof | null): boolean {
+  if (job.status !== "done" || proof === null) return false
+  return proof.attachment !== null && job.pdfRevision !== PDF_PROOF_REVISION
 }
 
 export async function readIndex(): Promise<string[]> {
@@ -118,6 +129,8 @@ export async function enqueueJob(
     [bodyKey(job.id)]: bodyBase64,
     [headersKey(job.id)]: headers,
     [jobKey(job.id)]: job,
+    // Invalidate the old result atomically with publishing the replacement job.
+    [resultKey(job.id)]: null,
   })
   // Last, and its own write: the index is what wakes a listening document.
   await chrome.storage.local.set({ [INDEX_KEY]: kept })

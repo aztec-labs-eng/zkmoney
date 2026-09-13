@@ -43,8 +43,8 @@ import { toMinorUnits } from "../pay/money"
 import { describeNetwork, readNetwork, writeNetwork, SANDBOX_NODE_URL, type NetworkName } from "../pay/network"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
 import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
-import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
-import { CONFIG_KEY, readProverConfig, type ProverConfig } from "../prove/index"
+import { needsProofRefresh, PDF_PROOF_REVISION, readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
+import { CONFIG_KEY, readProverConfig, writeProverConfig, type ProverConfig } from "../prove/index"
 import { behindAnother, proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
 import {
@@ -349,19 +349,36 @@ function provenMinor(proof: InvoiceProof): bigint | null {
   return pages && pages.figures > 0 ? BigInt(pages.largest) : null
 }
 
+const RELOAD_PROVER = "Reload the extension in chrome://extensions, then reopen this pay page to use the updated PDF prover."
+let proverReloadRequired = false
+
+/** A newly opened tab can load this bundle while Chrome still holds the previous background worker. */
+async function requestCurrentProof(id: string, again = false): Promise<void> {
+  const job = await request({ type: "PROVE_START", id, again })
+  if (job?.pdfRevision !== PDF_PROOF_REVISION) {
+    proverReloadRequired = true
+    throw new Error(RELOAD_PROVER)
+  }
+}
+
 /**
  * The invoice proof, wherever it is. Reading the invoice queues it, so the page usually opens onto
  * a run under way, and a page opened later reattaches to a run it never started.
  */
 function watchProof(id: string, verdict: MessageVerdict): void {
   const again = el("prove-again") as HTMLButtonElement
+  let refreshing = false
+  let renderVersion = 0
 
   const renderJob = async (job: ProofJob | null): Promise<void> => {
+    const version = ++renderVersion
     run.job = job
+    run.proof = null
     paintProverWhere()
     // Asked for again once asked for at all, and not while it runs.
     again.hidden = job === null
-    again.disabled = job !== null && job.status !== "done" && job.status !== "failed"
+    again.disabled = proverReloadRequired || (job !== null && job.status !== "done" && job.status !== "failed")
+    if (proverReloadRequired) return invoiceLane("stopped", RELOAD_PROVER)
     if (job === null) return invoiceLane("pending", await ready())
     if (job.status === "failed") {
       invoiceLane("stopped", `Invoice proof stopped: ${job.error ?? "no reason given"}`)
@@ -374,16 +391,26 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     }
 
     const stored = await readResult(id)
+    if (version !== renderVersion) return
     if (stored === null) return invoiceLane("pending", "Invoice proof dropped, prove again")
-    // Made before the attachment lanes ran: the queue proves it again, and this page waits.
-    if (stored.attachment === undefined && verdict.amount?.source === "pdf") {
-      invoiceLane("running", "Invoice proving the PDF")
-      await request({ type: "PROVE_START", id })
+    const pdf = verdict.amount?.source === "pdf" || verdict.payoutSource === "pdf"
+    if (pdf && needsProofRefresh(job, stored)) {
+      invoiceLane("running", "Refreshing the saved PDF proof")
+      if (!refreshing) {
+        refreshing = true
+        try {
+          await requestCurrentProof(id)
+        } catch (error) {
+          again.disabled = proverReloadRequired
+          invoiceLane("stopped", `Could not refresh the PDF proof: ${why(error)}`)
+        } finally {
+          refreshing = false
+        }
+      }
       return
     }
     const proof = summarise(stored, verdict.bodyHash)
     run.proof = proof
-    const pdf = verdict.amount?.source === "pdf" || verdict.payoutSource === "pdf"
     if (!proof.coversSignedBody)
       invoiceLane("stopped", "Invoice proof stopped: not the signed body")
     else if (pdf && !proof.attachment) {
@@ -411,7 +438,7 @@ async function ready(): Promise<string> {
   return env?.blocked ? `Invoice proof blocked here: ${env.blocked}` : "Invoice not proved yet"
 }
 
-/** The popup's setting, as last read. Null is none: the queue takes a prover that answers. */
+/** The popup's setting, as last read. Null means browser proving. */
 let proverConfig: ProverConfig | null = null
 
 /** Where the next proof runs. The switch is the popup's, so this page only names it. */
@@ -439,16 +466,18 @@ function paintProverWhere(): void {
   line.hidden = false
 }
 
-/** The same proof once more, wherever the prover config points; `watchProof` shows and gates it. */
+/** Retry with the circuits bundled in this extension, including when a service produced the old result. */
 function wireProveAgain(id: string): void {
   const button = el("prove-again") as HTMLButtonElement
   button.onclick = () => {
     button.disabled = true
-    void request({ type: "PROVE_START", id, again: true })
-      .then(() => invoiceLane("running", "Invoice proving again"))
+    run.proof = null
+    invoiceLane("running", "Invoice proving again in this browser")
+    void writeProverConfig({ where: "local" })
+      .then(() => requestCurrentProof(id, true))
       .catch((error: unknown) => {
         invoiceLane("stopped", `Invoice proof stopped: ${why(error)}`)
-        button.disabled = false
+        button.disabled = proverReloadRequired
       })
       .finally(renderProvedStep)
   }

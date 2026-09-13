@@ -67,10 +67,9 @@ export async function writeProverConfig(config: ProverConfig): Promise<void> {
   await chrome.storage.local.set({ [CONFIG_KEY]: config })
 }
 
-/** Throws rather than falling back: a caller with no prover must say so, not prove nothing. */
+/** Browser proving is the default; a remote prover requires an explicit setting. */
 export async function prover(deps: ProverDeps): Promise<ProverTransport> {
-  const config = await readProverConfig()
-  if (config === null) throw new Error("no prover is configured — see README, Proving")
+  const config = (await readProverConfig()) ?? { where: "local" as const }
   if (config.where === "local") return createLocalProver({ signedBody: deps.signedBody })
   if (!config.baseUrl) throw new Error("the remote prover has no baseUrl — see README, Proving")
   return createRemoteProver({

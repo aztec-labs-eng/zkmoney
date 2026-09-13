@@ -11,8 +11,8 @@
  * about the message it sends and the only figures worth recording are ones a proof published.
  */
 
-/** How a job's prover was chosen: set by hand, found by a probe, or the browser because none answered. */
-export type ProverVia = "configured" | "discovered" | "fallback"
+/** Browser default or an explicit setting; discovered/fallback also describe older saved jobs. */
+export type ProverVia = "default" | "configured" | "discovered" | "fallback"
 
 export interface ProverConfig {
   /** The privacy decision: `remote` sends the message to `@obsidion/invoice-prover`. */

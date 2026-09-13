@@ -4,8 +4,11 @@ import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { fromPublicInputs } from "../../src/prove/tree/claim"
 import { CLAIM_FIELDS } from "../../src/prove/tree/constants"
+import { PDF_PROOF_REVISION } from "../../src/prove/queue/store"
 
-test("a failed objects proof is shown instead of marking the PDF invoice proved", async () => {
+for (const staleWorker of [false, true]) test(
+  staleWorker ? "an older background worker prompts an extension reload instead of repeating a saved PDF error" :
+    "a failed objects proof is shown instead of marking the PDF invoice proved", async () => {
   const dist = resolve("dist")
   const profile = await mkdtemp(`${tmpdir()}/invoice-pdf-status-test-`)
   const context = await chromium.launchPersistentContext(profile, {
@@ -17,10 +20,10 @@ test("a failed objects proof is shown instead of marking the PDF invoice proved"
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"))
     const extensionId = new URL(worker.url()).host
     const claim = fromPublicInputs(Array(CLAIM_FIELDS).fill("0x0"))
-    await worker.evaluate(async (claim) => {
+    await worker.evaluate(async ({ claim, revision }) => {
       await chrome.storage.local.set({
         "prove.job.pdf-status-test": {
-          id: "pdf-status-test", status: "done", resultBytes: 100, startedAt: 1, finishedAt: 60001,
+          id: "pdf-status-test", pdfRevision: revision, status: "done", resultBytes: 100, startedAt: 1, finishedAt: 60001,
         },
         "prove.result.pdf-status-test": {
           id: "pdf-status-test",
@@ -35,10 +38,13 @@ test("a failed objects proof is shown instead of marking the PDF invoice proved"
           },
         },
       })
-    }, claim)
+    }, { claim, revision: staleWorker ? undefined : PDF_PROOF_REVISION })
     const page = await context.newPage()
-    await page.addInitScript(() => {
+    await page.addInitScript((staleWorker) => {
       chrome.runtime.sendMessage = (async (message: { type: string }) => {
+        if (staleWorker && message.type === "PROVE_START") {
+          return { ok: true, data: { id: "pdf-status-test", status: "done" } }
+        }
         if (message.type !== "VERIFY_MESSAGE") throw new Error(`Unexpected request: ${message.type}`)
         return { ok: true, data: {
           id: "pdf-status-test", aligned: true, signed: true, payeeDomain: "supplier.example",
@@ -47,8 +53,14 @@ test("a failed objects proof is shown instead of marking the PDF invoice proved"
           iban: "DE89370400440532013000", payoutSource: "pdf",
         } }
       }) as typeof chrome.runtime.sendMessage
-    })
+    }, staleWorker)
     await page.goto(`chrome-extension://${extensionId}/pay.html#pdf-status-test`)
+    if (staleWorker) {
+      await expect(page.locator("#prove-status")).toContainText("Reload the extension in chrome://extensions")
+      await expect(page.locator("#prove-status")).toHaveAttribute("data-lane", "stopped")
+      await expect(page.locator("#prove-again")).toBeDisabled()
+      return
+    }
     await expect(page.locator("#prove-status")).toHaveText(
       "PDF proof incomplete. PDF objects: an indirect /Annots is unsupported",
     )
