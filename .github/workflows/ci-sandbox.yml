@@ -822,7 +822,9 @@ jobs:
 
       - name: SDK paylink swap through relayer
         if: matrix.shard.sdk
-        run: set -o pipefail; pnpm test:paylink-relayer -- ${{ matrix.shard.sdk }} 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
+        # pnpm passes `--` through to colon-named scripts; Vitest then stops parsing file filters
+        # and runs both suites from vitest.relayer.config.ts, overflowing this job's 14-minute cap.
+        run: set -o pipefail; pnpm test:paylink-relayer ${{ matrix.shard.sdk }} 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
         working-directory: packages/sdk
         timeout-minutes: 10
 
