@@ -1,7 +1,8 @@
 # accounts/staging
 
 The `staging.zk.money` hosted zone and its account-level records (`dns.tf`), its DNSSEC signing
-(`dnssec.tf`), and the staging tier's two CI OIDC roles (`oidc.tf`). Account/DNS/IAM governance for
+(`dnssec.tf`), the unsigned `preview.zk.money` zone that hosts prod-backed wallet previews
+(`preview-zone.tf`), and the staging tier's two CI OIDC roles (`oidc.tf`). Account/DNS/IAM governance for
 the Non-Production account, separate from the service layer in `iac/deployment`.
 
 Other roots write their own hostnames into the zone after looking it up by name: `iac/deployment`
@@ -57,3 +58,7 @@ After apply:
   repo-level because the plan job carries no environment.
 - Once known, read `ens_anchor_zone_ds_record` and set `staging_subzone_ds_record` in
   `iac/accounts/prod`'s tfvars, then apply that root to publish the DS in the parent zone.
+- `terraform output preview_zone_name_servers` → `preview_subzone_name_servers` in
+  `iac/accounts/prod`, then apply that root to delegate `preview.zk.money` here. The staging tier's
+  preview certificate validates inside this zone, so the delegation must resolve before
+  `iac/deployment` is applied.

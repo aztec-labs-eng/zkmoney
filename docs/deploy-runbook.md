@@ -187,9 +187,10 @@ Two failure modes stop a deploy by design:
 
 The web wallet is served from the tier's S3 + CloudFront host
 (`iac/modules/backend-tier/modules/web-wallet`, behind the `enable_web_wallet` flag in
-`iac/deployment/environment.tf`). There is no other hosting (the Vercel deployment is retired),
-and publishes are **operator-dispatched only** — no merge-triggered deploys, no PR previews.
-Staging (`wallet.staging.zk.money`) is the rehearsal tier; iterate there first.
+`iac/deployment/environment.tf`). There is no other hosting (the Vercel deployment is retired).
+A merge to `next` publishes staging; production publishes only from a protected release tag; PR
+previews (§3.7) publish per-PR bundles to gated, staging-hosted preview hosts against either
+backend. Staging (`wallet.staging.zk.money`) is the rehearsal tier; iterate there first.
 
 Publish paths (all end in `.github/scripts/web-wallet-publish.sh`):
 
@@ -218,7 +219,7 @@ Every host of this bundle must provide all of these. The desktop launcher's loop
 | `Content-Type: application/wasm` on `.wasm` | S3 object metadata, set by the publish script | same PXE boot hang |
 | `/svc/*` proxied same-origin, exact-path allowlist | generic Lambda; route table in SSM `web-wallet/PROXY_ROUTES` | Predicate (no CORS headers) unreachable; analytics cross-origin |
 | No CSP, except `frame-ancestors <campaign origin>` on `/bridge.html` | a strict one bricks wasm proving; the bridge page carries only the framing directive, from its own response-headers policy | wasm eval blocked, or the campaign cannot frame the bridge |
-| Basic auth ahead of everything, except `/bridge.html` on a host that serves a wallet | same viewer-request function; 401 covers `/svc/*` too; the exemption is path-exact and covers the canonical host and `wallet-pr-<n>` previews, which need it for the same reason | launch gate open, or the campaign's frame gets a 401 it cannot answer |
+| Basic auth ahead of everything, except `/bridge.html` on a host that serves a wallet | same viewer-request function; 401 covers `/svc/*` too; the exemption is path-exact and covers the canonical host and `wallet-pr-<n>` previews, which need it for the same reason. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm | launch gate open, or the campaign's frame gets a 401 it cannot answer |
 | Cache rules | hashed `/assets/*` immutable; `index.html` + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
 | COOP stays `same-origin` exactly | the X OAuth popup relay depends on it (`xAuthRelay.ts`) | onboarding relay breaks |
 
@@ -240,7 +241,10 @@ skips basic auth for that path on any host that serves a wallet — the canonica
 `wallet-pr-<n>` previews. The directive names the campaign origin and a subdomain wildcard beside
 it, so a campaign preview can frame the wallet preview it is paired with. The canonical value must
 equal the origin of the `VITE_CAMPAIGN_URL` the wallet build bakes; §3.4 checks the served header
-against it.
+against it. Staging additionally stands up the prod-backed preview host (§3.7): its own bucket,
+distribution, `*.preview.zk.money` certificate, viewer function and KVS, plus the
+`web-wallet/prod-preview/{bucket,distribution-id,host-zone}` facts and a previews/*-only publish
+role (`iac/deployment/web-wallet-preview-role.tf`).
 
 **The deployment environment selects the passkey RP: production uses `auth.zk.money`, staging and previews use `staging.zk.money`, and local development uses `localhost`.** Production authorizes the wallet and campaign through the auth domain's related-origins document. Follow the [browser passkey deployment order](account/web-passkey-rps.md#deployment-order) before publishing the wallet, campaign or desktop launcher.
 
@@ -255,7 +259,9 @@ against it.
 - Arm the basic-auth gate (skip = public):
   `aws cloudfront-keyvaluestore update-keys --kvs-arn "$(terraform output -raw web_wallet_auth_kvs_arn …)" --puts '[{"key":"basic-auth","value":"Basic <base64(user:pass)>"}]'`
   (plus `--if-match` etag per the CLI contract). Absent key = gate off; rotation is a KVS write,
-  no deploy.
+  no deploy. Preview hosts read `preview-basic-auth` instead (staging's shared distribution falls
+  back to `basic-auth` only while that exists; the prod-backed host has no fallback) — seed it
+  before the canonical key is deleted.
 - Set the GitHub **Environment** settings (staging / production hold different values under the
   same names):
   `WEB_WALLET_{NETWORK,REGISTRY_URL,ACCOUNT_SERVICE_URL,CAMPAIGN_URL,PREDICATE_VERIFICATION_HASH,PREDICATE_CHAIN,GOOGLE_CLIENT_ID}` vars + `WEB_WALLET_{NODE_URL,NODE_API_KEY,L1_RPC_URL}` secrets. The oxide pointer comes from the config profile. Hosted workflows set `VITE_PASSKEY_ENVIRONMENT` from their deployment target and verify `passkey-target.json`; obsolete RP variables are no longer consumed. Set the production campaign URL to `https://launch.zk.money` and keep the staging campaign URL on the staging origin. See the [browser passkey runbook](account/web-passkey-rps.md) for campaign settings and validation.
@@ -305,7 +311,8 @@ build is the gate working.
 - Desktop launcher: set `hostname`/RP ID to the final origin and cut a release
   (`release-web-wallet-desktop.yml` bakes the same `WEB_WALLET_*` settings, absolute analytics
   URL included).
-- Delete the basic-auth KVS key at public launch.
+- Delete the basic-auth KVS key at public launch. Leave `preview-basic-auth` in place: preview
+  hosts stay gated forever (§3.7).
 - Vercel epilogue: the old project (`zkmoney-web-wallet.vercel.app`) is no longer deployed to;
   passkeys registered against that origin are stranded — those users re-enter via `/enter`
   recovery on the new origin. Keep the project parked (never let that origin serve from someone
@@ -322,6 +329,55 @@ svc-proxy Lambda code, syncs assets in the load-bearing order (hashed immutable 
 Rollback: S3 versioning — restore the previous `index.html` (it pins the previous hashed assets,
 which the publish never deletes) + invalidate; or re-dispatch at the prior green SHA. CDN/origin
 incident: the desktop launcher is the user-side escape hatch, independent of this hosting.
+
+### 3.7 PR previews
+
+A labelled PR publishes its bundle to `previews/wallet-pr-<n>/` in a STAGING-hosted preview
+bucket, served by a wildcard distribution at `https://wallet-pr-<n>.<zone>`. Two hosts, one tier:
+
+| Label | Backend | Host | Build environment | Publish environment / role | Bucket |
+| --- | --- | --- | --- | --- | --- |
+| `preview-wallet`, `preview-full` | staging | `wallet-pr-<n>.staging.zk.money` | `Preview` | `staging` / admin role | `obsidion-staging-web-wallet` (the canonical staging wallet's) |
+| `preview-prod` | **prod** | `wallet-pr-<n>.preview.zk.money` | `preview-prod` | `web-wallet-preview-prod` / `github-actions-web-wallet-prod-preview-staging` (previews/* only) | `obsidion-staging-web-wallet-prod-previews` |
+
+Build environments hold variables only and admit PR refs; publish environments hold the roles and
+admit `next` alone. A `pull_request` job runs the PR's own workflow file, so a role must never
+trust an environment a PR build can reach. No prod-account credential exists on either path.
+
+`preview-prod` cannot be combined with the staging labels. Flow: `ci-web-wallet-preview.yml` (PR
+code, no credentials, `.github/scripts/web-wallet-preview-config.sh` preflight) →
+`deploy-web-wallet-preview.yml` over `workflow_run` (default-branch workflow and publisher code;
+a run that built nothing publishes nothing) → `web-wallet-publish.sh staging wallet-pr-<n>
+[--prod-backed]` → sticky PR comment. `cleanup-previews.yml` sweeps prefixes idle for three days,
+except a preview whose PR is open and labelled `preview-keep`; both buckets expire `previews/` at
+14 days regardless (push to the PR and it comes back on the same host).
+
+**A prod-backed preview is PR code on the prod backend, hosted on staging.** Prod profile, mainnet
+contracts, `account.zk.money`, `launch.zk.money`'s admission gate: real accounts, names and funds.
+Its passkey RP is `preview.zk.money`, never `wallet.zk.money`, so no prod passkey is reachable from
+PR code; a tester onboards a preview account once (a real, paid name) and reuses it on every
+prod-backed preview. Not knobs:
+
+- **The gate never disarms.** The host requires `preview-basic-auth` in its own KVS and 503s
+  without it. Seed a credential distinct from staging's.
+- **`/svc` is staging's.** The distribution's `/svc/*` origin is staging's svc-proxy: analytics and
+  Predicate carry staging credentials by construction. Every preview is a staging-metrics bundle
+  (the publish checks the `preview` slot).
+- **Prod's edges still apply.** `account.zk.money`, the node gateway and the campaign API keep
+  prod's WAF, geo policy and rate limits.
+
+Google and X sign-in complete only on the one long-lived preview PR (open forever, labelled
+`preview-prod` + `preview-keep`, origin registered on the prod Google client; its number is in the
+staging runbook). If prod's RP ever moves to the apex `zk.money`, every `*.zk.money` origin regains
+prod passkeys: move previews to another registrable domain first.
+
+Containment: delete `previews/wallet-pr-<n>/` from `obsidion-staging-web-wallet-prod-previews`
+(staging credentials; entrypoints are no-store, so the host goes dark at once), then remove the
+`preview-prod` and `preview-keep` labels. Label removal alone leaves the bundle serving. Not
+account-service's `FREEZE`, which stops prod registration for everyone.
+
+Bring-up: the [staging runbook](../iac/docs/staging-deploy-runbook.md#prod-backed-wallet-previews-one-time-host-bring-up);
+prod's only change is the `preview.zk.money` NS delegation.
 
 ---
 

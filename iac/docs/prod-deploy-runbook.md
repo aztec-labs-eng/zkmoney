@@ -184,8 +184,23 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
   services.
 - **todo** — Smoke: `curl -fsS https://account.zk.money/health`.
 
+## Prod-backed PR previews
+
+`preview-prod` on a PR publishes its wallet bundle — built against THIS tier's backend — to
+`https://wallet-pr-<n>.preview.zk.money`, hosted in the STAGING account under its own passkey
+namespace, so no prod passkey is reachable from PR code (docs/deploy-runbook.md §3.7). This tier's
+only part is the delegation:
+
+- **todo** — Set `preview_subzone_name_servers` in this root to `iac/accounts/staging`'s
+  `preview_zone_name_servers` output and apply. Everything else is the staging runbook's
+  "Prod-backed wallet previews" section.
+
 ## Incident controls
 
+- **A misbehaving prod-backed preview** — delete `previews/wallet-pr-<n>/` from
+  `obsidion-staging-web-wallet-prod-previews` in the STAGING account (`aws s3 rm --recursive`;
+  immediate, entrypoints are no-store), then remove its `preview-prod` and `preview-keep` labels so
+  it is not republished. Removing labels alone leaves the bundle serving. Not FREEZE.
 - **FREEZE** — account-service's kill switch: set an ad-hoc SSM param
   `/obsidion/prod/account-service/FREEZE=true` and force a new deployment; every mutating handler
   503s while `/health` stays live. The domainOwner key is non-rotatable, so on a suspected leak
