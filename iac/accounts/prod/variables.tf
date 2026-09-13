@@ -21,3 +21,14 @@ variable "oidc_provider_arn" {
   type        = string
   default     = null
 }
+
+variable "preview_subzone_name_servers" {
+  description = "NS set of the preview.zk.money zone (iac/accounts/staging output preview_zone_name_servers); the only prod change prod-backed wallet previews need. Empty = not delegated."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(var.preview_subzone_name_servers) == 0 || length(var.preview_subzone_name_servers) == 4
+    error_message = "A Route 53 zone has exactly four name servers — paste the whole set or none."
+  }
+}

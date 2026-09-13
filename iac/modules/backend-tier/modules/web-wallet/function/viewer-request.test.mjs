@@ -12,6 +12,8 @@ const CREDENTIAL = "Basic dGVzdDpwYXNz"
 /** Renders the function as Terraform would and returns its handler bound to a KVS with `keys`. */
 function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError = null) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
+    // The wallet alias is the canonical hostname; a tier with no campaign origin still has one.
+    .replace("${wallet_hostname}", canonical || CANONICAL)
     .replace("${canonical_hostname}", canonical)
     .replace("${basic_auth_required}", String(basicAuthRequired))
     .replace("import cf from 'cloudfront';", "")
@@ -185,4 +187,14 @@ test("host routing and the SPA rewrite are unchanged", async () => {
   assert.equal((await handler(request("d123.cloudfront.net", "/"))).uri, "/index.html")
   assert.equal((await handler(request("typo.staging.zk.money", "/"))).statusCode, 404)
   assert.equal((await handler(request(undefined, "/x.wasm"))).uri, "/x.wasm")
+})
+
+test("the bucket root is served on the exact wallet alias only", async () => {
+  const handler = load({ "preview-basic-auth": CREDENTIAL }, CANONICAL, false)
+  assert.equal((await handler(request(CANONICAL, "/"))).uri, "/index.html")
+  // A left-most label of "wallet" is not the alias: such a host must not mirror the root under the RP.
+  for (const host of ["wallet.wallet.staging.zk.money", "wallet.zk.money", "wallet.preview.zk.money"]) {
+    assert.equal((await handler(request(host, "/", CREDENTIAL))).statusCode, 404, host)
+    assert.equal((await handler(request(host, "/svc/usage/events", CREDENTIAL))).statusCode, 404, host)
+  }
 })

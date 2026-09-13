@@ -1,6 +1,7 @@
 // Viewer-request function for the web-wallet distribution: basic auth + preview-host routing +
-// the SPA rewrite. Terraform renders it with `templatefile`: `canonical_hostname` below is the
-// tier's one wallet alias, or empty when no campaign origin is configured.
+// the SPA rewrite. Terraform renders it with `templatefile`: `wallet_hostname` below is the tier's
+// one wallet alias (the only host besides *.cloudfront.net that serves the bucket root);
+// `canonical_hostname` is the same alias when a campaign origin is configured, else empty.
 //
 // Basic auth: the credential lives in the associated KeyValueStore (key "basic-auth", value
 // "Basic <base64(user:pass)>"); the whole Authorization header is string-compared, so no decode
@@ -24,9 +25,9 @@
 // Preview hosts: a wallet-pr-<n>.<zone> host (reachable via the distribution's wildcard alias)
 // serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* is prefixed, so
 // the bundle's absolute /assets/ paths resolve inside the preview without a Vite base change.
-// The canonical wallet.<zone> host (and the bare *.cloudfront.net domain) serves the bucket root;
-// any other host the wildcard alias catches (a typo, a stray subdomain) 404s rather than mirror
-// the wallet on an arbitrary origin.
+// The wallet alias itself (and the bare *.cloudfront.net domain) serves the bucket root; any other
+// host the wildcard alias catches (a typo, a stray subdomain, one whose left-most label happens to
+// be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
 //
 // SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html. Paths
 // that look like files must 404 when missing, never serve index.html — index.html where
@@ -37,6 +38,7 @@ const kvs = cf.kvs();
 
 const PREVIEW_LABEL = /^wallet-pr-\d+$/;
 const BRIDGE_PATH = '/bridge.html';
+const WALLET_HOSTNAME = '${wallet_hostname}';
 const CANONICAL_HOSTNAME = '${canonical_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
 const CANONICAL_KEY = 'basic-auth';
@@ -96,7 +98,7 @@ async function handler(event) {
   if (host) {
     if (preview) {
       prefix = '/previews/' + label;
-    } else if (label !== 'wallet' && !host.endsWith('.cloudfront.net')) {
+    } else if (host !== WALLET_HOSTNAME && !host.endsWith('.cloudfront.net')) {
       return { statusCode: 404, statusDescription: 'Not Found' };
     }
   }

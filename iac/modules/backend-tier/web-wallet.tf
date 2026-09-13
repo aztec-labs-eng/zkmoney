@@ -72,3 +72,76 @@ resource "aws_route53_record" "web_wallet" {
     evaluate_target_health = false
   }
 }
+
+# ─── Prod-backed previews ────────────────────────────────────────────────────
+# PR bundles built against prod's backend, hosted here under a delegated zone: never prod's passkey RP.
+
+locals {
+  web_wallet_prod_previews_enabled = var.enable_web_wallet && var.web_wallet_prod_preview_zone != null
+}
+
+data "aws_route53_zone" "web_wallet_prod_previews" {
+  count = local.web_wallet_prod_previews_enabled ? 1 : 0
+  name  = var.web_wallet_prod_preview_zone
+}
+
+resource "aws_acm_certificate" "web_wallet_prod_previews" {
+  count = local.web_wallet_prod_previews_enabled ? 1 : 0
+
+  provider          = aws.us_east_1
+  domain_name       = "*.${var.web_wallet_prod_preview_zone}"
+  validation_method = "DNS"
+
+  lifecycle { create_before_destroy = true }
+}
+
+resource "aws_route53_record" "web_wallet_prod_previews_validation" {
+  for_each = {
+    for dvo in flatten(aws_acm_certificate.web_wallet_prod_previews[*].domain_validation_options) :
+    dvo.domain_name => {
+      name   = dvo.resource_record_name
+      record = dvo.resource_record_value
+      type   = dvo.resource_record_type
+    }
+  }
+
+  zone_id         = data.aws_route53_zone.web_wallet_prod_previews[0].zone_id
+  name            = each.value.name
+  type            = each.value.type
+  records         = [each.value.record]
+  ttl             = 60
+  allow_overwrite = true
+}
+
+resource "aws_acm_certificate_validation" "web_wallet_prod_previews" {
+  count = local.web_wallet_prod_previews_enabled ? 1 : 0
+
+  provider                = aws.us_east_1
+  certificate_arn         = aws_acm_certificate.web_wallet_prod_previews[0].arn
+  validation_record_fqdns = [for r in aws_route53_record.web_wallet_prod_previews_validation : r.fqdn]
+}
+
+module "web_wallet_prod_previews" {
+  count  = local.web_wallet_prod_previews_enabled ? 1 : 0
+  source = "./modules/web-wallet/preview-host"
+
+  bucket_name             = "${local.name_prefix}-web-wallet-prod-previews"
+  wildcard_alias          = "*.${var.web_wallet_prod_preview_zone}"
+  acm_certificate_arn     = aws_acm_certificate_validation.web_wallet_prod_previews[0].certificate_arn
+  svc_proxy_origin_domain = module.web_wallet[0].svc_proxy_origin_domain
+  svc_proxy_origin_verify = module.web_wallet[0].svc_proxy_origin_verify
+}
+
+resource "aws_route53_record" "web_wallet_prod_previews" {
+  count = var.publish_dns && local.web_wallet_prod_previews_enabled ? 1 : 0
+
+  zone_id = data.aws_route53_zone.web_wallet_prod_previews[0].zone_id
+  name    = "*.${var.web_wallet_prod_preview_zone}"
+  type    = "A"
+
+  alias {
+    name                   = module.web_wallet_prod_previews[0].distribution_domain
+    zone_id                = "Z2FDTNDATAQYW2" # CloudFront's global hosted-zone ID (constant)
+    evaluate_target_health = false
+  }
+}
