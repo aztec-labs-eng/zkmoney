@@ -54,6 +54,30 @@ export interface SignedTermsResponse {
   signature: Hex
 }
 
+export interface DomainInfoResponse {
+  service: string
+  registry: Hex
+  chainId: string
+  domainOwner: Hex
+  domainOwnerPubKey: Hex
+  /** What a paylink must hold to buy the reduced schedule; null when tickets are not accepted. */
+  goldenTicket?: { threshold: string } | null
+}
+
+/** A golden ticket proof and its public claim; the server supplies threshold, token and class ids. */
+export interface GoldenTicketRedeemRequest {
+  proof: Hex
+  root: Hex
+  blockNumber: number
+  nullifier: Hex
+  /** testMode only: the bootstrap address the proof names. Ignored when a bootstrap provider is set. */
+  owner?: Hex
+}
+
+export interface GoldenTicketRedeemResponse {
+  status: "created" | "repeat"
+}
+
 export interface NameClaimResponse {
   signature: Hex
   nonce: string
@@ -115,6 +139,9 @@ export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
 
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
+
+export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string): string =>
+  `OBSIDION_ACCT_AUTH_V1:GOLDEN_TICKET:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
 
 export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string): string =>
   `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
@@ -392,6 +419,36 @@ export class AccountServiceClient {
       userAddress: req.userAddress,
       grantToken: this.grantToken,
     })
+  }
+
+  /** GET /domain/info — open route. */
+  async domainInfo(): Promise<DomainInfoResponse> {
+    return this.get("/domain/info")
+  }
+
+  /**
+   * POST /domain/golden-ticket — spend a paylink's golden ticket for the reduced schedule. The
+   * proof is bound to this client's bootstrap subject, which also signs the request.
+   */
+  async redeemGoldenTicket(req: GoldenTicketRedeemRequest): Promise<GoldenTicketRedeemResponse> {
+    if (this.readOnly) throw new ReadOnlyClientError("/domain/golden-ticket")
+    const owner = (this.bootstrapProvider?.subject ?? req.owner)?.toLowerCase()
+    if (!owner) throw new Error("redeemGoldenTicket: no bootstrap subject to bind the ticket to")
+    const body = {
+      keyId: owner,
+      proof: req.proof,
+      root: req.root,
+      blockNumber: req.blockNumber,
+      owner,
+      nullifier: req.nullifier,
+    }
+    const preimage = GOLDEN_TICKET_PREIMAGE(req.nullifier, owner)
+    if (this.bootstrapProvider && !this.testMode) {
+      const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+      const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+      return this.post("/domain/golden-ticket", body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
+    }
+    return this.postGated("/domain/golden-ticket", owner, preimage, body)
   }
 
   /**

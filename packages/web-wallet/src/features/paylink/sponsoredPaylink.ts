@@ -53,7 +53,9 @@ import {
   readPaylinkNote,
   paylinkWindows,
   withdrawalRecipients,
+  PendingRegistrationStore,
 } from "@obsidion/front-core"
+import { loadRegistrationTerms, signedRegistrationAmounts } from "../onboarding/registrationTerms"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -626,7 +628,14 @@ async function claimSponsoredLinkFlow(
     txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
-      ...(voucherRail ? { voucher: { setupPubkey: await accountSetupPubkey(deps.account) } } : {}),
+      ...(voucherRail
+        ? {
+            voucher: {
+              setupPubkey: await accountSetupPubkey(deps.account),
+              withdraw: registrationSlice(deps, note?.amount),
+            },
+          }
+        : {}),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
@@ -643,6 +652,29 @@ async function claimSponsoredLinkFlow(
   }
   emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
   return txHash
+}
+
+/**
+ * The golden ticket's second half: when this account's registration is still waiting for its
+ * deposit and the link can cover it, the claim batch also burns the signed floor plus the processor
+ * tip to the registration SIPA, so the link pays for the tag. Undefined leaves the batch as it was.
+ */
+function registrationSlice(deps: SponsoredPaylinkDeps, noteAmount: bigint | undefined) {
+  const record = PendingRegistrationStore.get(webStorage).current(
+    deps.account.getAddress().toString(),
+  )
+  if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined)
+    return undefined
+  const amounts = signedRegistrationAmounts(loadRegistrationTerms(record.account, record.tag))
+  if (!amounts) return undefined
+  const amount = amounts.minimum + amounts.fee + WITHDRAW_PROCESSOR_TIP
+  if (noteAmount === undefined || noteAmount <= amount) return undefined
+  return {
+    l1Recipient: EthAddress.fromString(record.sipaAddress),
+    amount,
+    processorTip: WITHDRAW_PROCESSOR_TIP,
+    proverTip: 0n,
+  }
 }
 
 /** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */

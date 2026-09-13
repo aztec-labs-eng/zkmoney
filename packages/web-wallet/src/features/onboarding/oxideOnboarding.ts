@@ -43,6 +43,8 @@ import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
+import { peekClaimStash } from "../paylink/claimStash"
+import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
@@ -703,6 +705,27 @@ async function registrationSessionDeps(
   }
 }
 
+/** A link signup redeems its golden ticket first, so the claim below quotes the reduced schedule. */
+async function redeemLinkedGoldenTicket(
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  wallet?: ObsidionWallet,
+): Promise<void> {
+  const fragment = peekClaimStash()
+  if (!fragment || !wallet) return
+  try {
+    const outcome = await redeemGoldenTicketForLink({
+      wallet,
+      accountService: accountServiceFor(config, keys),
+      secretKey: keys.secretKey,
+      fragment,
+    })
+    console.log("[golden-ticket]", outcome)
+  } catch (err) {
+    console.warn("[golden-ticket] not redeemed; the standard schedule applies", err)
+  }
+}
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
@@ -710,6 +733,7 @@ export async function claimTag(
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<ClaimTagOutcome> {
+  await redeemLinkedGoldenTicket(keys, config, wallet)
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
