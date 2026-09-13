@@ -1,7 +1,7 @@
 /**
- * /enter under the phone policy: a refusal from the passkey policy, a passkey no anchor names, and
- * any other failure all keep the user on the screen with the reason and a retry. Only a cancelled
- * prompt, or a cancel at the phone steps, falls through to /claim.
+ * /enter under the phone policy: a refusal from the passkey policy, a passkey no anchor names, a
+ * prompt that closed without one, and any other failure all keep the user on the screen with the
+ * reason and a retry. Only the user's own cancel falls through to /claim.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -40,6 +40,10 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
   enterWithPasskey: h.enterWithPasskey,
   confirmTag: vi.fn(),
+  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
+  PasskeyMismatchError: class PasskeyMismatchError extends Error {
+    name = "PasskeyMismatchError"
+  },
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
@@ -363,12 +367,37 @@ describe("EnterAppScreen refusals", () => {
     )
   })
 
-  it("a dismissed prompt returns to /claim with nothing reported", async () => {
-    h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+  it.each(["NotAllowedError", "AbortError"])(
+    "a prompt closed with %s stays here and offers the passkey by tag, nothing reported",
+    async (name) => {
+      h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", name))
+      await render()
+      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
+      expect(container.textContent).toContain("Your passkey wasn't offered")
+      // The by-tag action is the primary button; the retry and the cancel are the pills.
+      expect(byTestId("enter-by-tag")).not.toBeNull()
+      expect(retry()).not.toBeNull()
+      expect(byTestId("enter-cancel")).not.toBeNull()
+      expect(navigatedToClaim()).toBe(false)
+      expect(h.fireEvent).toHaveBeenCalledWith("action_failed", {
+        action: "enter",
+        code: "passkey_prompt_closed",
+      })
+
+      await act(async () => byTestId("enter-cancel")!.click())
+      await flush()
+      expect(navigatedToClaim()).toBe(true)
+    },
+  )
+
+  it("a passkey no anchor names offers the passkey by tag as an exit", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce({ entered: false, reason: "unknown" })
     await render()
-    expect(h.showReportableError).not.toHaveBeenCalled()
-    expect(refused()).toBeNull()
-    expect(navigatedToClaim()).toBe(true)
+    expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
+    expect(byTestId("enter-by-tag")).not.toBeNull()
+    // The row itself is unchanged: its gradient button is still the retry.
+    expect(retry()).not.toBeNull()
   })
 
   it("cancelling the sign-in lands on /claim itself, with no event in the path", async () => {
@@ -417,7 +446,7 @@ describe("EnterAppScreen chooser", () => {
       account: { getAddress: () => ({ toString: () => L2 }) },
     })
 
-  it("asks the browser for the list even though the URL did not, and a dismissal exits", async () => {
+  it("asks the browser for the list even though the URL did not, and a dismissal lands on the card", async () => {
     confirms()
     await render()
     expect(lastChooser()).toBe(false)
@@ -426,9 +455,9 @@ describe("EnterAppScreen chooser", () => {
     await act(async () => byTestId("show-passkeys")!.click())
     await flush()
     expect(lastChooser()).toBe(true)
-    // Newly reachable: before this there was no chooser to dismiss.
-    expect(refused()).toBeNull()
-    expect(navigatedToClaim()).toBe(true)
+    // A closed list is a closed prompt: the same card, with the way out by tag.
+    expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
+    expect(navigatedToClaim()).toBe(false)
   })
 
   it("keeps asking the browser when a refusal on that attempt is retried", async () => {
@@ -506,14 +535,20 @@ describe("EnterAppScreen account switch", () => {
     expect(assign).toHaveBeenCalledWith("/enter?handle=alice&next=%2Frequest%23gift")
   })
 
-  it.each(["https://evil.test/steal", "//evil.test/steal", "/\\evil.test/steal"])(
-    "refuses an onward destination that leaves this wallet (%s)",
-    async (next) => {
-      commits("storage-b")
-      await render({ pathname: "/enter", state: { next } })
-      expect(assign).toHaveBeenCalledWith("/enter")
-    },
-  )
+  it.each([
+    "https://evil.test/steal",
+    "//evil.test/steal",
+    "/\\evil.test/steal",
+    "/\n/evil.test/steal",
+    "/\r/evil.test/steal",
+    "/\t/evil.test/steal",
+    "/a/..//evil.test/steal",
+    "/%2e//evil.test/steal",
+  ])("refuses an onward destination that leaves this wallet (%s)", async (next) => {
+    commits("storage-b")
+    await render({ pathname: "/enter", state: { next } })
+    expect(assign).toHaveBeenCalledWith("/enter")
+  })
 
   it("the reloaded document still finishes at the carried destination", async () => {
     localStorage.setItem("webwallet.storageId", "storage-b")

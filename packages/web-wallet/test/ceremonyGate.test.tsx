@@ -214,6 +214,18 @@ describe("useCeremonyGate", () => {
     expect(signal!.aborted).toBe(true)
   })
 
+  it("a second plain call aborts the first attempt's signal", async () => {
+    await mount("phone")
+    let first: AbortSignal | void = undefined
+    let second: AbortSignal | void = undefined
+    await act(async () => {
+      first = await handle.gate()
+      second = await handle.gate()
+    })
+    expect(first!.aborted).toBe(true)
+    expect(second!.aborted).toBe(false)
+  })
+
   it("a phone asked again holds for one tap, without probing", async () => {
     await mount("phone")
     let signal: AbortSignal | void = undefined

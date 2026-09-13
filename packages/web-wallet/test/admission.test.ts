@@ -201,4 +201,49 @@ describe("admission_checked instrumentation", () => {
     expect((await checkAdmission(bootstrap, L2_A, "enter")).status).toBe("granted")
     expect(fireEvent).not.toHaveBeenCalled()
   })
+
+  /** A caller whose operation ended while the verify was pending gets nothing cached, emitted or shown. */
+  describe("under a caller's ownership guard", () => {
+    // The verify signs before it fetches, so the deferred fetch exists only after a tick.
+    const tick = () => new Promise((r) => setTimeout(r, 0))
+
+    it("a grant arriving after the operation ended is neither cached nor emitted", async () => {
+      let owns = true
+      let release!: (value: Response) => void
+      vi.stubGlobal("fetch", () => new Promise<Response>((r) => (release = r)))
+      const pending = checkAdmission(bootstrap, L2_A, "enter", () => owns)
+      await tick()
+      owns = false
+      release(new Response(JSON.stringify({ status: "granted" }), { status: 200 }))
+      expect((await pending).status).toBe("cancelled")
+      expect(hasCachedAdmission()).toBe(false)
+      expect(fireEvent).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it("a failure arriving after the operation ended opens no modal and emits nothing", async () => {
+      let owns = true
+      let fail!: (err: unknown) => void
+      vi.stubGlobal("fetch", () => new Promise<Response>((_r, reject) => (fail = reject)))
+      const pending = checkAdmission(bootstrap, L2_A, "enter", () => owns)
+      await tick()
+      owns = false
+      fail(new Error("offline"))
+      expect((await pending).status).toBe("cancelled")
+      expect(showReportableError).not.toHaveBeenCalled()
+      expect(fireEvent).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it("a caller that still owns the operation gets the answer, cached and emitted", async () => {
+      respond(200, { status: "granted" })
+      expect((await checkAdmission(bootstrap, L2_A, "enter", () => true)).status).toBe("granted")
+      expect(hasCachedAdmission(EOA)).toBe(true)
+      expect(fireEvent).toHaveBeenCalledWith("admission_checked", {
+        outcome: "granted",
+        surface: "enter",
+      })
+      vi.unstubAllGlobals()
+    })
+  })
 })

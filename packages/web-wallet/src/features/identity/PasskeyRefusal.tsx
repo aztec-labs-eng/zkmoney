@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import {
+  type DevicePosture,
   type RefusalRow,
   type RefusalState,
   refusalFor as sharedRefusalFor,
@@ -27,9 +28,33 @@ export const GRANTED_REGISTRATION = "GrantedRegistrationError"
  */
 export const ADMISSION_UNAVAILABLE = "AdmissionUnavailableError"
 
-/** The wallet's own refusal beside the shared rows: raised by onboarding, keyed by name like the rest. */
+/**
+ * The sign-in prompt closed without a passkey. A deliberate cancel and a sheet that offered
+ * nothing look the same to the wallet, so the card names the likely causes and offers the tag.
+ */
+export const PASSKEY_NOT_OFFERED = "PasskeyNotOfferedError"
+
+/** The tag's account has no readable passkey credential on L1. */
+export const NO_PASSKEY_RECORDED = "NoPasskeyRecordedError"
+
+/** The tag's credential was asked for by id and this device did not offer it. */
+export const PASSKEY_NOT_ON_DEVICE = "PasskeyNotOnDeviceError"
+
+/** The pinned passkey answered, but nothing it derives is the tag's account. */
+export const PASSKEY_KEY_MISMATCH = "PasskeyKeyMismatchError"
+
+/** The pinned passkey derives the tag's account, but no anchor confirmed the record. */
+export const REGISTRY_UNANCHORED = "RegistryUnanchoredError"
+
+/** The wallet's own refusals beside the shared rows: raised by onboarding, keyed by name like the rest. */
 const WALLET_ROWS: Record<string, RefusalRow> = {
   PasskeyMismatchError: { title: "This passkey opens a different account", retry: true },
+  // The screen writes the messages of the by-tag rows: they name the tag and the device.
+  [PASSKEY_NOT_OFFERED]: { title: "Your passkey wasn't offered", retry: true },
+  [NO_PASSKEY_RECORDED]: { title: "No passkey recorded for this tag", retry: false },
+  [PASSKEY_NOT_ON_DEVICE]: { title: "Passkey not on this device", retry: true },
+  [PASSKEY_KEY_MISMATCH]: { title: "This passkey doesn't open this tag", retry: false },
+  [REGISTRY_UNANCHORED]: { title: "Couldn't confirm this tag's record", retry: true },
   // No message: the screen writes it, because the waitlist answer may carry a position.
   [QUEUED_REGISTRATION]: { title: "You're still in line", retry: false },
   [GRANTED_REGISTRATION]: {
@@ -53,13 +78,32 @@ export function refusalFor(error: { name: string }): RefusalRow {
 }
 
 /**
+ * The likely reasons a passkey prompt offered nothing, with the action each implies, most likely
+ * first. The wallet cannot tell them apart; only the "browser can't see it" line depends on the
+ * device, since the answer on a phone is Safari and on a laptop the phone scanning the code.
+ */
+export function promptCauses(posture: DevicePosture): string[] {
+  return [
+    "It hasn't synced yet: a passkey made minutes ago on another device can take a few minutes to arrive. Wait, then try again.",
+    posture === "phone"
+      ? "This browser can't see it: if it shows in your Passwords app, open zk.money in Safari on this phone."
+      : "This browser can't see it: make sure the phone that holds the passkey is the one scanning the code.",
+    "It's a different tag: check the spelling, or sign in on the device you registered on.",
+  ]
+}
+
+/**
  * A policy refusal, rendered in place: title, the reason in plain words, a retry where one can
  * help, and whatever exits the surface offers. `reason` is the error's name for tests and analytics.
+ * `causes` are the likely reasons, one line each, where the wallet cannot tell them apart.
+ * `primary` takes the gradient button, and the retry becomes a pill beside the exits.
  */
 export function PasskeyRefusal({
   error,
   onRetry,
   busy = false,
+  causes,
+  primary,
   exits,
   testId = "passkey-refused",
   retryTestId = "passkey-retry",
@@ -67,24 +111,52 @@ export function PasskeyRefusal({
   error: RefusalState
   onRetry?: () => void
   busy?: boolean
+  causes?: readonly string[]
+  primary?: { title: string; onClick: () => void; testId?: string }
   exits?: ReactNode
   testId?: string
   retryTestId?: string
 }) {
   const row = refusalFor(error)
+  const canRetry = !!(row.retry && onRetry)
   return (
     <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
       <h2 className="ww-passkey-refusal__title">{row.title}</h2>
       <p role="alert" className="ww-paylink-summary__caption">
         {row.message ?? error.message}
       </p>
-      {row.retry && onRetry && (
+      {causes?.map((cause) => (
+        <p key={cause} className="ww-paylink-summary__caption">
+          {cause}
+        </p>
+      ))}
+      {primary ? (
         <PrimaryGradientButton
-          title="Try again"
-          testId={retryTestId}
+          title={primary.title}
+          testId={primary.testId}
           isLoading={busy}
-          onClick={onRetry}
+          onClick={primary.onClick}
         />
+      ) : (
+        canRetry && (
+          <PrimaryGradientButton
+            title="Try again"
+            testId={retryTestId}
+            isLoading={busy}
+            onClick={onRetry}
+          />
+        )
+      )}
+      {primary && canRetry && (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-invite-pill"
+          data-testid={retryTestId}
+          disabled={busy}
+          onClick={onRetry}
+        >
+          Try again
+        </button>
       )}
       {exits}
     </div>

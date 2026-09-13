@@ -93,6 +93,10 @@ export type AnalyticsEvent =
   | "registration_deposit_funded"
   | "registration_deposit_swept"
   | "registration_lapsed"
+  // ── Find my passkey by tag ── The L1 read found the tag's credential (`more_keys`: the account
+  // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
+  // code under action `enter:by-tag`.
+  | "passkey_by_tag_lookup_resolved"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -389,6 +393,19 @@ export type FailureCode =
   | "passkey_no_wallet"
   | "passkey_unsupported_provider"
   | "passkey_phone_unreachable"
+  // The sign-in prompt closed without a passkey: a deliberate cancel and a "no passkeys" sheet
+  // are counted together, since the wallet cannot tell them apart.
+  | "passkey_prompt_closed"
+  // Find my passkey by tag, one per terminal outcome (findPasskeyByTag.ts BY_TAG_FAILURE_CODES).
+  | "bytag_tag_not_found"
+  | "bytag_stale_rollup"
+  | "bytag_no_key_installed"
+  | "bytag_key_unreadable"
+  | "bytag_lookup_failed"
+  | "passkey_not_on_device"
+  | "passkey_wrong_credential"
+  | "registry_unanchored"
+  | "passkey_key_mismatch"
   | "unknown"
 
 /** The passkey policy's refusals, by their stable error names. */

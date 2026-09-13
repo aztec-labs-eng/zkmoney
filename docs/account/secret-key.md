@@ -287,9 +287,9 @@ answers. A browser that already holds the account has its own record (the local 
 credential → L2 address, slot), and that address is authoritative. A browser that has never held it
 has one chain anchor: the L1 Registry record registration wrote for the OxideAccount the
 candidate's bootstrap key predicts, which carries the account's L2 address. The account contract is
-private and never publicly deployed, so nothing on L2 can be looked up, and the L1 account's enrolled
-passkey list is empty for a normally registered account (nothing installs one), so it cannot anchor
-either. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
+private and never publicly deployed, so nothing on L2 can be looked up. The L1 account's enrolled
+passkey list (the r1 key registration installs, with the credential id as its metadata) names a
+credential, not an L2 address, so it cannot anchor either. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
 answer aborts. In every non-answer nothing is committed and nothing is written. A nameless account
 has no Registry record and therefore opens only on a browser that already holds its record.
 
@@ -315,6 +315,17 @@ When `pv` matches and `l2` names one candidate, that candidate is probed first a
 neither, or a browser that already holds its own record for the passkey, leaves the set whole, and a
 narrowed pass that anchors nothing is retried over both candidates. The hint orders and narrows; it
 never anchors on its own.
+
+"Find my passkey by tag" (`/enter`) is the same contract with a public hint. A sign-in prompt that
+closed without a passkey, or a passkey no anchor names, offers the tag; the wallet reads the tag's
+account on L1, takes the credential id from the metadata of its enrolled r1 key, and asks the browser
+for that one credential (`allowCredentials`) with its on-chain public key as the `pk` hint. Anyone
+can install any bytes as metadata on their own account, so the hint is checked like the hand-off's
+(the key must be one the assertion's signature recovers to, and must match this browser's own
+record when one exists) and then the usual anchors decide which account the passkey opens; the
+tag's own L2 address only words the refusal. The lookup and the prompt each run under the user's
+cancel, and the account commit is the point of no return: an entry reported after a late cancel
+still completes.
 
 ### Real-device results
 
