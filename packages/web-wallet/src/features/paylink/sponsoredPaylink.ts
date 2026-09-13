@@ -25,6 +25,7 @@ import {
   claimFpcSubscriptionUses,
   hasClaimFpcSubscription,
   paylinkVoucherUses,
+  readFpcFundingCut,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -38,6 +39,7 @@ import {
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
   WITHDRAW_PROCESSOR_TIP,
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -61,6 +63,7 @@ import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import {
@@ -632,7 +635,7 @@ async function claimSponsoredLinkFlow(
         ? {
             voucher: {
               setupPubkey: await accountSetupPubkey(deps.account),
-              withdraw: registrationSlice(deps, note?.amount),
+              withdraw: await registrationSlice(deps, note?.amount),
             },
           }
         : {}),
@@ -656,10 +659,12 @@ async function claimSponsoredLinkFlow(
 
 /**
  * The golden ticket's second half: when this account's registration is still waiting for its
- * deposit and the link can cover it, the claim batch also burns the signed floor plus the processor
- * tip to the registration SIPA, so the link pays for the tag. Undefined leaves the batch as it was.
+ * deposit and the link can cover it, the claim batch also burns the signed floor to the registration
+ * SIPA, so the link pays for the tag. The pool sweeps only above the fee and the portal credits only
+ * above its FPC funding cut, so the burn carries both plus a remainder that bridges back to the
+ * recipient. Undefined leaves the batch as it was.
  */
-function registrationSlice(deps: SponsoredPaylinkDeps, noteAmount: bigint | undefined) {
+async function registrationSlice(deps: SponsoredPaylinkDeps, noteAmount: bigint | undefined) {
   const record = PendingRegistrationStore.get(webStorage).current(
     deps.account.getAddress().toString(),
   )
@@ -667,7 +672,15 @@ function registrationSlice(deps: SponsoredPaylinkDeps, noteAmount: bigint | unde
     return undefined
   const amounts = signedRegistrationAmounts(loadRegistrationTerms(record.account, record.tag))
   if (!amounts) return undefined
-  const amount = amounts.minimum + amounts.fee + WITHDRAW_PROCESSOR_TIP
+  const config = getConfig()
+  const tuple = await getOxideTuple(config)
+  const fundingCut = await readFpcFundingCut(l1PublicClient(config), tuple.portal as Address)
+  const amount =
+    amounts.minimum +
+    amounts.fee +
+    fundingCut +
+    GOLDEN_TICKET_BRIDGE_REMAINDER +
+    WITHDRAW_PROCESSOR_TIP
   if (noteAmount === undefined || noteAmount <= amount) return undefined
   return {
     l1Recipient: EthAddress.fromString(record.sipaAddress),

@@ -374,6 +374,13 @@ export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 /** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
 
+/**
+ * What a golden ticket burns to the registration SIPA beyond the signed floor, the processor tip and
+ * the portal's FPC funding cut. The pool sweeps only above the fee and the portal credits only above
+ * its cut, so this is the slice that actually bridges back to the recipient.
+ */
+export const GOLDEN_TICKET_BRIDGE_REMAINDER = 10n ** 16n
+
 /** UltraHonk verification key of `circuits/golden_ticket`, pinned so the account-service verifies without the circuit. */
 // GOLDEN_TICKET_VK_BASE64_START
 export const GOLDEN_TICKET_VK_BASE64 =
