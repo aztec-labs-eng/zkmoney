@@ -201,10 +201,13 @@ ticket can make email tickets recipient-only later, with no server change.
 **Cost.** One Poseidon2 address derivation, one note hash, two silo hashes, a 40-level Merkle path
 and a range check. Small next to the zkJWT claim proof.
 
-**Is the circuit load-bearing?** Less than in a sponsored design. Here the link pays the relayer
-regardless, and the ticket protects only the tag price and the minimum deposit. A signup that fakes
-"I came from a paylink" still has to put 0.5 token on L1 itself. The circuit is what makes the
-entitlement a proof rather than a claim; see question 3 in [§10](#10-questions-for-reviewers).
+**What the proof protects.** The endpoint hands out a waiver: signed terms the controller consumes
+on chain. Today a waiver is signed only for a subject the campaign server has vouched for over a
+shared bearer token. No server can vouch for a paylink, since only the holder can decrypt it, so the
+proof is how the holder establishes eligibility themselves. Without it the route would hand a waiver
+to any credentialed visitor who says they came from a link; the liar would still pay the relayer 0.5
+token, which protects our money but not the waiver. The proof is the eligibility check, and it names
+only a nullifier, so the service learns nothing about the link.
 
 ### 5.4 Account-service
 
@@ -303,14 +306,14 @@ today; the only difference is where the deposit came from.
 
 ### Proving the paylink to the account-service
 
-| Option                          | How it works                                                                                                               | Verdict                                                                                                                                                                     |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Noir amount proof               | As in §5.3.                                                                                                                | **Chosen.** The server learns only "≥ X" and the requester. The zkJWT circuit already shows the build and fixture path.                                                     |
-| Trust the origin                | Any signup that arrives from a link page gets the reduced schedule, no proof.                                              | Open. Cheapest by far; the prize for lying is a waived tag price on a registration the liar still funds. Question 3 in §10.                                                 |
-| Disclose the note               | Send the note preimage and membership witness in the clear; the server recomputes the hash and checks membership over RPC. | Dropped. `sender_hash` is Poseidon2 of the creator's L2 address, and every registered L2 address is public in the registry, so the server learns who paid whom, how much.   |
-| Escrow existence only           | Server checks the escrow is an initialized paylink instance; one waiver per escrow.                                        | Fallback. Reveals the escrow address; no amount bar.                                                                                                                        |
-| Broadcast the ticket on L2      | Publish proof and record as an L2 note for relayers, the way a registration SIPA is broadcast.                             | Dropped. The broadcast exists to let relayers discover a deposit they are paid to sweep; the ticket has nothing to discover and the account-service still has to verify it. |
-| Recursive zkJWT for email links | The ticket circuit also verifies the claimer-bound zkJWT and matches its email hash to the note's commitment.              | Deferred. Buys recipient-exclusivity on a waived tag price at the cost of a full zkJWT proving pass.                                                                        |
+| Option                          | How it works                                                                                                               | Verdict                                                                                                                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Noir amount proof               | As in §5.3.                                                                                                                | **Chosen.** The server learns only "≥ X" and the requester. The zkJWT circuit already shows the build and fixture path.                                                           |
+| Trust the origin                | Any signup that arrives from a link page gets the reduced schedule, no proof.                                              | Dropped. The waiver endpoint would be gated only by the signup credential; the liar's only cost is the 0.5 token they still put on L1. A waiver anyone can claim is not a waiver. |
+| Disclose the note               | Send the note preimage and membership witness in the clear; the server recomputes the hash and checks membership over RPC. | Dropped. `sender_hash` is Poseidon2 of the creator's L2 address, and every registered L2 address is public in the registry, so the server learns who paid whom, how much.         |
+| Escrow existence only           | Server checks the escrow is an initialized paylink instance; one waiver per escrow.                                        | Fallback. Reveals the escrow address; no amount bar.                                                                                                                              |
+| Broadcast the ticket on L2      | Publish proof and record as an L2 note for relayers, the way a registration SIPA is broadcast.                             | Dropped. The broadcast exists to let relayers discover a deposit they are paid to sweep; the ticket has nothing to discover and the account-service still has to verify it.       |
+| Recursive zkJWT for email links | The ticket circuit also verifies the claimer-bound zkJWT and matches its email hash to the note's commitment.              | Deferred. Buys recipient-exclusivity on a waived tag price at the cost of a full zkJWT proving pass.                                                                              |
 
 ## 8. Cost per recipient
 
@@ -349,9 +352,9 @@ Steps 3 to 5 can proceed in parallel once step 2 passes.
    tip with room for the recipient to actually receive something.
 2. **Prover tip.** What amount, and do we set it at all on day one, accepting the epoch wait if
    nobody proves partials?
-3. **Is the proof needed on day one?** The waiver protects only tag revenue and the liar still pays
-   the relayer. Ship "trust the origin" first and add the circuit if farming appears, or build the
-   circuit first so the entitlement is a proof from the start?
+3. **Proof cost.** Browser proving of the ticket is estimated at a few seconds; the zkJWT claim
+   proof is the reference point. Acceptable on the signup path, or should the ticket be produced in
+   the background while the visitor completes the passkey ceremony?
 4. **Email links.** Holder-redeemable is proposed. Objections?
 5. **Split copy.** How the recipient and the creator are told that part of the link pays for the
    tag.
