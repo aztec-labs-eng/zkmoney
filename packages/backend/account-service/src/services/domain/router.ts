@@ -30,6 +30,14 @@ import {
 } from "../../gating/credential.js"
 import { NAME_HASH_HEX, type AccountServiceLimiters } from "../../gating/rateLimiting.js"
 import type { DomainService } from "./domain_service.js"
+import { HttpError } from "../../httpError.js"
+import type { PgGoldenTicketStore } from "../../stores/PgGoldenTicketStore.js"
+import {
+  type GoldenTicketChain,
+  type GoldenTicketConfig,
+  goldenTicketPublicInputs,
+  verifyGoldenTicketProof,
+} from "../../goldenTicket/verifier.js"
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
@@ -55,6 +63,29 @@ const AccountSchema = z.object({
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
+export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string) =>
+  `OBSIDION_ACCT_AUTH_V1:GOLDEN_TICKET:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
+
+const GoldenTicketSchema = z.object({
+  keyId: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
+  proof: z.string().regex(/^0x(?:[0-9a-fA-F]{2}){1,65536}$/, "proof must be 0x hex bytes"),
+  root: z.string().regex(NAME_HASH_HEX, "root must be a 0x 32-byte hex string"),
+  blockNumber: z.number().int().nonnegative(),
+  owner: z.string().regex(ADDRESS, "owner must be a 0x 20-byte address"),
+  nullifier: z.string().regex(NAME_HASH_HEX, "nullifier must be a 0x 32-byte hex string"),
+})
+
+/** What the golden ticket route needs beyond the domain service; absent, the route is unmounted. */
+export interface GoldenTicketDeps {
+  config: GoldenTicketConfig
+  store: PgGoldenTicketStore
+  chain: GoldenTicketChain
+}
+
 /** Camps the campaign may record. Both earn the same schedule; the value is kept for operators
  * reading the table, not to branch on. */
 const EntitlementSchema = z.object({
@@ -67,8 +98,58 @@ export function createDomainRouter(
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiters: Pick<AccountServiceLimiters, "onboardingGated">,
   entitlementsToken: string,
+  goldenTicket?: GoldenTicketDeps,
 ): Router {
   const router = Router()
+
+  if (goldenTicket) {
+    router.post(
+      "/golden-ticket",
+      limiters.onboardingGated,
+      validateRequest(GoldenTicketSchema),
+      requireCredential({
+        ...gateDeps,
+        preimage: (req) => GOLDEN_TICKET_PREIMAGE(req.body.nullifier, req.body.owner),
+      }),
+      async (req, res) => {
+        try {
+          const ctx = req as Request & CredentialContext
+          if (!ctx.credentialKind && !gateDeps.testMode) {
+            throw new Error("gated request reached the handler with no verified credential kind")
+          }
+          const subject = String(ctx.credentialSubject ?? req.body.keyId).toLowerCase()
+          const owner = String(req.body.owner).toLowerCase()
+          // The proof names the redeemer; only the key that signed this request may spend it.
+          if (owner !== subject) throw new HttpError(403, "ticket_owner_mismatch")
+
+          const { config, chain, store } = goldenTicket
+          const latest = await chain.latestBlock()
+          const blockNumber = Number(req.body.blockNumber)
+          if (blockNumber > latest || latest - blockNumber > config.rootWindowBlocks) {
+            throw new HttpError(400, "ticket_root_stale")
+          }
+          const root = await chain.noteHashTreeRoot(blockNumber)
+          if (!root || root.toLowerCase() !== String(req.body.root).toLowerCase()) {
+            throw new HttpError(400, "ticket_root_mismatch")
+          }
+
+          const publicInputs = goldenTicketPublicInputs(config, {
+            root: req.body.root as Hex,
+            owner: owner as Address,
+            nullifier: req.body.nullifier as Hex,
+          })
+          if (!(await verifyGoldenTicketProof(req.body.proof as Hex, publicInputs))) {
+            throw new HttpError(400, "ticket_invalid")
+          }
+
+          const status = await store.redeem({ nullifier: req.body.nullifier, subject, owner })
+          res.json({ status })
+        } catch (err) {
+          respondHttpError(res, err, "domain/golden-ticket")
+        }
+      },
+    )
+  }
 
   /**
    * Server-to-server write from the campaign: "this subject earned the tag". Gated by a shared

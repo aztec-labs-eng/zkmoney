@@ -10,6 +10,7 @@
 
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 import type { Address, Hex } from "viem"
+import type { GoldenTicketConfig } from "./goldenTicket/verifier.js"
 
 export type SubService = "domain"
 
@@ -94,6 +95,8 @@ export interface AccountServiceConfig {
 
   /** Credentials the gate accepts. Defaults to bootstrap-key, the only kind today. */
   acceptedCredentials: AcceptedCredential[]
+  /** Paylink golden ticket waiver; unset leaves POST /domain/golden-ticket unmounted. */
+  goldenTicket?: GoldenTicketConfig
 }
 
 function requireEnv(name: string): string {
@@ -281,5 +284,35 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     l1RpcUrl,
     l1RpcSource: envL1RpcUrl ? "env" : "profile",
     acceptedCredentials,
+    goldenTicket: parseGoldenTicketEnv(),
+  }
+}
+
+/** All four variables or none: a half-configured ticket must not mount a route that fails open. */
+function parseGoldenTicketEnv(): GoldenTicketConfig | undefined {
+  const threshold = process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD?.trim()
+  const token = process.env.ACCOUNT_GOLDEN_TICKET_TOKEN?.trim()
+  const classIds = process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS?.trim()
+  const nodeUrl = process.env.ACCOUNT_AZTEC_NODE_URL?.trim()
+  const present = [threshold, token, classIds, nodeUrl].filter(Boolean).length
+  if (present === 0) return undefined
+  if (present < 4) {
+    throw new Error(
+      "ACCOUNT_GOLDEN_TICKET_THRESHOLD, ACCOUNT_GOLDEN_TICKET_TOKEN, ACCOUNT_GOLDEN_TICKET_CLASS_IDS and ACCOUNT_AZTEC_NODE_URL must be set together",
+    )
+  }
+  const field = /^0x[0-9a-fA-F]{64}$/
+  const ids = classIds!.split(",").map((id) => id.trim())
+  if (ids.length !== 2 || !ids.every((id) => field.test(id)) || !field.test(token!)) {
+    throw new Error(
+      "ACCOUNT_GOLDEN_TICKET_TOKEN and the two ACCOUNT_GOLDEN_TICKET_CLASS_IDS must be 0x 32-byte hex",
+    )
+  }
+  return {
+    threshold: parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_THRESHOLD"),
+    token: token as Hex,
+    classIds: [ids[0] as Hex, ids[1] as Hex],
+    nodeUrl: nodeUrl!,
+    rootWindowBlocks: parseInt(process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW ?? "200", 10),
   }
 }

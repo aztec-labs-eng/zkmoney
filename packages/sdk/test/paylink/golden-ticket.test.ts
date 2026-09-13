@@ -21,7 +21,8 @@ const CIRCUIT_PATH = resolve(
   __dirname,
   "../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json",
 )
-const OWNER = EthAddress.fromString("0x1111111111111111111111111111111111111111")
+// The account-service fixture's bootstrap subject (private key 0x42…42); the ticket binds to it.
+const OWNER = EthAddress.fromString("0x17c5185167401eD00cF5F5b2fc97D9BBfDb7D025")
 const AMOUNT = 10n ** 18n
 
 /**

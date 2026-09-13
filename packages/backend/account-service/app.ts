@@ -25,6 +25,8 @@ import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/creden
 import { BootstrapKeyCredential } from "./src/gating/bootstrapKeyCredential.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
 import { PgNamePolicyStore } from "./src/stores/PgNamePolicyStore.js"
+import { PgGoldenTicketStore } from "./src/stores/PgGoldenTicketStore.js"
+import { aztecNodeChain } from "./src/goldenTicket/verifier.js"
 import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
@@ -148,7 +150,17 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     )
     app.use(
       "/domain",
-      createDomainRouter(domainService, gateDeps, limiters, config.entitlementsToken),
+      createDomainRouter(
+        domainService,
+        gateDeps,
+        limiters,
+        config.entitlementsToken,
+        config.goldenTicket && {
+          config: config.goldenTicket,
+          store: new PgGoldenTicketStore(pool),
+          chain: aztecNodeChain(config.goldenTicket.nodeUrl),
+        },
+      ),
     )
   }
 
