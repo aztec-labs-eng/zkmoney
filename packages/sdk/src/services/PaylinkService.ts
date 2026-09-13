@@ -18,6 +18,8 @@ import {
   giftVoucherInteraction,
 } from "./claimSponsor.js"
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
+import { buildTokenOperationCall } from "./tokenOperationCall.js"
+import type { Operation } from "../oxide/index.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylink/paylinkL1Claim.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
@@ -167,6 +169,11 @@ export type PaylinkSponsorContext = ClaimSponsorContext
 export type VoucherClaimOptions = {
   /** Initialize the claiming account in the same batch (`entrypoint_setup_intents_only`). */
   setupPubkey?: { x: number[]; y: number[] }
+  /**
+   * Burn a slice of the claimed amount to L1 in the same batch, spending the note the claim just
+   * created. Tips come out of `amount` at release.
+   */
+  withdraw?: { l1Recipient: EthAddress; amount: bigint; processorTip: bigint; proverTip: bigint }
 }
 
 /**
@@ -1486,13 +1493,32 @@ export class PaylinkService extends ServiceBase {
       { caller: sponsor.fpcAddress, action: interaction },
       { chainId, version },
     )
+    const withdraw = options?.voucher?.withdraw
+    const withdrawOp: Operation | undefined = withdraw && {
+      kind: "withdraw",
+      from: user,
+      l1Recipient: withdraw.l1Recipient,
+      amount: withdraw.amount,
+      processorTip: withdraw.processorTip,
+      proverTip: withdraw.proverTip,
+      authwitNonce: Fr.random(),
+    }
+    const intentHashes = [intentHash]
+    if (withdrawOp) {
+      intentHashes.push(
+        await computeAuthWitMessageHash(
+          { caller: sponsor.fpcAddress, action: buildTokenOperationCall(token, withdrawOp, []) },
+          { chainId, version },
+        ),
+      )
+    }
     const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
       sponsor,
       user,
       account.getAuthProvider(),
-      [intentHash],
+      intentHashes,
       options?.voucher?.setupPubkey,
     )
     // The voucher is the escrow's note, so the escrow pays; the account still authorizes.
@@ -1519,8 +1545,12 @@ export class PaylinkService extends ServiceBase {
             interaction,
             additionalScopes: [instance.address],
           },
+          ...(withdrawOp ? [withdrawOp] : []),
         ],
-        buildOperationCall,
+        buildOperationCall: (op, capsules) =>
+          op.kind === "outerCall"
+            ? buildOperationCall(op, capsules)
+            : buildTokenOperationCall(token, op, capsules),
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(
           instance,
           depositTxHashOf(claimParams),
@@ -1529,7 +1559,10 @@ export class PaylinkService extends ServiceBase {
             publicKeys: instance.publicKeys,
           },
         ),
-        operationClassWitnesses: [await contractClassWitness(instance)],
+        operationClassWitnesses: [
+          await contractClassWitness(instance),
+          ...(withdrawOp ? [undefined] : []),
+        ],
         ...authorized,
         gate: sponsor.subscribe?.gate,
         ...extra,

@@ -273,6 +273,72 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   )
 
   it(
+    "claims into a fresh account and burns a slice to L1 in the same voucher batch",
+    async () => {
+      const params = await createLink(true)
+      const holder = await linkHolder()
+      const provider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      const secret = Fr.random()
+      const fresh = await holder.createObsidionAccount(secret, provider)
+      await holder.registerContract(
+        await fresh.getContractInstance(),
+        await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
+        secret,
+      )
+      const [x, y] = await provider.getPubkeys()
+      await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
+        sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
+      )
+      const freshTokens = await TokenService.create(holder, fresh, tokenAddress, sandbox.teeSigner)
+      const svc = new PaylinkService(
+        holder,
+        fresh,
+        freshTokens,
+        sandbox.contractService,
+        undefined,
+        sandbox.teeSigner,
+      )
+      // What a registration SIPA needs: the sweep fee plus the tips the portal deducts.
+      const SLICE = 5n * 10n ** 17n + WITHDRAW_PROCESSOR_TIP
+
+      const txHash = await withRecordedSends(
+        holder,
+        "sponsor[entrypoint_setup_intents_only,paylink_direct.claim,oxide_token.withdraw,oxide_token.publish_da]",
+        () =>
+          svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+            voucher: {
+              setupPubkey: { x: Array.from(x), y: Array.from(y) },
+              withdraw: {
+                l1Recipient: L1_RECIPIENT,
+                amount: SLICE,
+                processorTip: WITHDRAW_PROCESSOR_TIP,
+                proverTip: 0n,
+              },
+            },
+          }),
+      )
+
+      expect(await fresh.getIsInitialized()).toBe(true)
+      expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT - SLICE)
+      const published = await readPublishedL1Claim(
+        sandbox.node,
+        TxHash.fromString(txHash),
+        tokenAddress,
+        sandbox.teeSigner,
+      )
+      expect(published).toHaveLength(1)
+      expect(published[0]!.amount).toBe(SLICE)
+      expect(published[0]!.l1Recipient.toString().toLowerCase()).toBe(
+        L1_RECIPIENT.toString().toLowerCase(),
+      )
+      expect(await usesOf(holder, params)).toBe(0)
+    },
+    TIMEOUT * 3,
+  )
+
+  it(
     "pays an L2 claim into a fresh, unregistered account with the link's voucher, initializing it in the batch",
     async () => {
       const params = await createLink(true)
