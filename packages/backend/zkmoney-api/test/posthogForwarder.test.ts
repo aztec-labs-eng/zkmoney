@@ -73,12 +73,14 @@ describe("PosthogForwarder", () => {
 
   it("re-queues a failed batch once, then drops it", async () => {
     const fetchFn = vi.fn(async () => ({ ok: false, status: 503 }))
-    const forwarder = new PosthogForwarder(config, fetchFn)
+    const reportDrop = vi.fn()
+    const forwarder = new PosthogForwarder(config, fetchFn, reportDrop)
     forwarder.capture({ event: "e", distinctId: "s" })
     await forwarder.flush() // fails, re-queued
     expect(forwarder.dropped).toBe(0)
     await forwarder.flush() // fails again, dropped
     expect(forwarder.dropped).toBe(1)
+    expect(reportDrop).toHaveBeenCalledWith(1, "retry_exhausted")
     await forwarder.flush()
     expect(fetchFn).toHaveBeenCalledTimes(2)
   })
@@ -87,9 +89,12 @@ describe("PosthogForwarder", () => {
     const fetchFn = vi.fn(async () => {
       throw new Error("network down")
     })
-    const forwarder = new PosthogForwarder(config, fetchFn)
+    const reportDrop = vi.fn()
+    const forwarder = new PosthogForwarder(config, fetchFn, reportDrop)
     for (let i = 0; i < 5; i++) forwarder.capture({ event: `e${i}`, distinctId: "s" })
     expect(forwarder.dropped).toBe(2)
+    expect(reportDrop).toHaveBeenNthCalledWith(1, 1, "queue_full")
+    expect(reportDrop).toHaveBeenNthCalledWith(2, 1, "queue_full")
     await expect(forwarder.flush()).resolves.toBeUndefined()
   })
 
@@ -127,7 +132,7 @@ describe("PosthogForwarder", () => {
   })
 
   it("tryCapture rejects at capacity without evicting; capture still evicts oldest", () => {
-    const forwarder = new PosthogForwarder(config, okFetch())
+    const forwarder = new PosthogForwarder(config, okFetch(), vi.fn())
     for (let i = 0; i < 3; i++)
       expect(forwarder.tryCapture({ event: `e${i}`, distinctId: "s" })).toBe(true)
     expect(forwarder.tryCapture({ event: "e3", distinctId: "s" })).toBe(false)
@@ -156,7 +161,7 @@ describe("PosthogForwarder", () => {
   })
 
   it("capture() overflow never evicts a pinned (cursor-tracked) entry", () => {
-    const forwarder = new PosthogForwarder(config, okFetch())
+    const forwarder = new PosthogForwarder(config, okFetch(), vi.fn())
     expect(forwarder.tryCapture({ event: "pinned-0", distinctId: "s" })).toBe(true)
     forwarder.capture({ event: "plain-0", distinctId: "s" })
     forwarder.capture({ event: "plain-1", distinctId: "s" })
@@ -165,7 +170,7 @@ describe("PosthogForwarder", () => {
     expect(forwarder.dropped).toBe(1)
     expect(forwarder.tryCapture({ event: "pinned-x", distinctId: "s" })).toBe(false)
     // Fill the queue with pinned entries only: a new plain event drops itself.
-    const all = new PosthogForwarder(config, okFetch())
+    const all = new PosthogForwarder(config, okFetch(), vi.fn())
     for (let i = 0; i < 3; i++) all.tryCapture({ event: `p${i}`, distinctId: "s" })
     all.capture({ event: "plain", distinctId: "s" })
     expect(all.dropped).toBe(1)

@@ -5,6 +5,8 @@
  * buffered copies, and an absent key for the selected environment disables forwarding.
  */
 
+import { structuredLogRecord } from "@obsidion/service-runtime/logging"
+
 import { posthogDestination } from "./environment.js"
 
 export interface PosthogEvent {
@@ -46,6 +48,26 @@ interface Queued {
   pinned: boolean
 }
 
+export type PosthogDropReason = "queue_full" | "retry_exhausted"
+export type PosthogDropReporter = (count: number, reason: PosthogDropReason) => void
+
+function logPosthogDrop(environment: PosthogConfig["environment"]): PosthogDropReporter {
+  return (count, reason) => {
+    console.error(
+      JSON.stringify(
+        structuredLogRecord({
+          level: "error",
+          service: "zkmoney-api",
+          environment,
+          event: "posthog.forward.dropped",
+          count,
+          reason,
+        }),
+      ),
+    )
+  }
+}
+
 export class PosthogForwarder {
   private queue: Queued[] = []
   private timer?: ReturnType<typeof setInterval>
@@ -59,7 +81,14 @@ export class PosthogForwarder {
   constructor(
     private readonly config: PosthogConfig,
     private readonly fetchFn: FetchLike = fetch,
+    private readonly reportDrop: PosthogDropReporter = logPosthogDrop(config.environment),
   ) {}
+
+  private recordDrop(count: number, reason: PosthogDropReason): void {
+    if (count <= 0) return
+    this.dropped += count
+    this.reportDrop(count, reason)
+  }
 
   /**
    * Enqueue; at capacity, evicts the oldest UNPINNED entry — pinned (cursor-tracked) entries are
@@ -69,7 +98,7 @@ export class PosthogForwarder {
   capture(event: PosthogEvent): void {
     if (this.queue.length + this.inFlight >= this.config.maxQueue) {
       const evictable = this.queue.findIndex((q) => !q.pinned)
-      this.dropped++
+      this.recordDrop(1, "queue_full")
       if (evictable === -1) return // all pinned: drop the new event, not an admitted one
       this.queue.splice(evictable, 1)
     }
@@ -128,7 +157,7 @@ export class PosthogForwarder {
         if (await this.send(batch.map((q) => q.event))) continue
         const retry = batch.filter((q) => !q.retried)
         for (const q of retry) q.retried = true
-        this.dropped += batch.length - retry.length
+        this.recordDrop(batch.length - retry.length, "retry_exhausted")
         this.queue.unshift(...retry)
         break // back off until the next interval
       } finally {
