@@ -12,13 +12,15 @@
  * paying another is refused here rather than discovered afterwards.
  */
 
-import { useEffect, useMemo, useState } from "react"
-import { useLocation } from "react-router-dom"
-import { decodeInvoiceHandoff, type InvoiceHandoffLink } from "@obsidion/sdk"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useLocation, useNavigate } from "react-router-dom"
+import { useAccountContext } from "@obsidion/front-core"
+import { decodeInvoicePayment, type InvoiceHandoffLink, type InvoicePaymentLink } from "@obsidion/sdk"
 import { Card, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
-import { useProvingOutcome } from "../../ui/hooks"
+import { useAsyncAction, useProvingOutcome } from "../../ui/hooks"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { StageProgress } from "../../ui/StageProgress"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
 import {
@@ -27,18 +29,20 @@ import {
   InvoiceLinkRefused,
   payInvoiceFromLink,
   readHandoff,
+  resolveHandoff,
   type InvoicePayStage,
   type ServedHandoff,
 } from "./invoicePayFlow"
 
 const STAGES: { key: InvoicePayStage; label: string }[] = [
   { key: "checking", label: "Checking the proofs against the payment" },
+  { key: "unlocking", label: "Unlock with your passkey" },
   { key: "building", label: "Deriving the escrow for this invoice" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
 
-type Ready = { served: ServedHandoff; depositAddress: string }
+type Ready = { served: ServedHandoff; depositAddress: string; link: InvoiceHandoffLink }
 
 type Phase =
   | { kind: "reading" }
@@ -47,7 +51,7 @@ type Phase =
   | { kind: "paying"; ready: Ready }
   | { kind: "sent"; txHash: string; escrowAddress: string }
 
-const accountLabel = (link: InvoiceHandoffLink): string =>
+const accountLabel = (link: InvoicePaymentLink): string =>
   "iban" in link.show.destination
     ? link.show.destination.iban.replace(/(.{4})(?=.)/g, "$1 ")
     : `${link.show.destination.ukAccount.accountNumber}, sort code ${link.show.destination.ukAccount.sortCode}`
@@ -55,11 +59,19 @@ const accountLabel = (link: InvoiceHandoffLink): string =>
 export function InvoicePayScreen() {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
+  return <InvoicePayment key={fragment} fragment={fragment} />
+}
+
+function InvoicePayment({ fragment }: { fragment: string }) {
+  const navigate = useNavigate()
+  const { obsidionAccount, accountExists, retryUnlock } = useAccountContext()
+  const { busy: signingIn, run: runSignIn } = useAsyncAction()
+  const paying = useRef(false)
   const deps = usePaylinkDeps()
 
   const link = useMemo(() => {
     try {
-      return decodeInvoiceHandoff(fragment)
+      return decodeInvoicePayment(fragment)
     } catch {
       return null
     }
@@ -77,12 +89,16 @@ export function InvoicePayScreen() {
       try {
         assertSameNetwork(link, getConfig())
         const served = await readHandoff(link)
-        const depositAddress = await checkHandoffLocally(link, served)
-        if (!cancelled) setPhase({ kind: "ready", ready: { served, depositAddress } })
+        if (served.sent) {
+          if (!cancelled) setPhase({ kind: "sent", ...served.sent })
+          return
+        }
+        const resolved = await resolveHandoff(link, served)
+        const depositAddress = await checkHandoffLocally(resolved, served)
+        if (!cancelled) setPhase({ kind: "ready", ready: { served, depositAddress, link: resolved } })
       } catch (error) {
         if (cancelled) return
-        const message =
-          error instanceof Error ? error.message : "This payment link could not be checked."
+        const message = error instanceof Error ? error.message : "This payment link could not be checked."
         setPhase({ kind: "refused", message })
       }
     })()
@@ -99,17 +115,31 @@ export function InvoicePayScreen() {
     )
   }
 
+  const signIn = () => {
+    if (accountExists === false) {
+      navigate("/enter", { state: { next: `/invoice-pay#${fragment}` } })
+      return
+    }
+    void runSignIn(async () => {
+      await getAuthService().unlock()
+      await retryUnlock()
+    }, "invoice:signin")
+  }
+
   const pay = async (ready: Ready) => {
-    if (!deps) return
+    if (!deps || paying.current) return
+    paying.current = true
     setPhase({ kind: "paying", ready })
     setStage("checking")
     try {
-      const sent = await payInvoiceFromLink({ deps, link, served: ready.served, onStage: setStage })
+      const sent = await payInvoiceFromLink({ deps, link: ready.link, served: ready.served, onStage: setStage })
       setPhase({ kind: "sent", txHash: sent.txHash, escrowAddress: sent.escrowAddress })
     } catch (error) {
       setPhase({ kind: "ready", ready })
       if (error instanceof InvoiceLinkRefused) setPhase({ kind: "refused", message: error.message })
       else showReportableError(error, "invoice:pay")
+    } finally {
+      paying.current = false
     }
   }
 
@@ -126,8 +156,7 @@ export function InvoicePayScreen() {
         <Row label="Network">{link.network.name}</Row>
         {phase.kind === "ready" || phase.kind === "paying" ? (
           <Row label="Funds">
-            {link.show.deposit.amount} {link.show.deposit.currency.toUpperCase()} on{" "}
-            {link.show.deposit.chain}
+            {link.show.deposit.amount} {link.show.deposit.currency.toUpperCase()} on {link.show.deposit.chain}
           </Row>
         ) : null}
         {phase.kind === "sent" && <Row label="Escrow">{phase.escrowAddress}</Row>}
@@ -145,13 +174,14 @@ export function InvoicePayScreen() {
       {phase.kind === "ready" && (
         <>
           <Note>
-            Checked: the supplier, the account and the amount all match what the proofs say, and the
-            escrow will hold exactly what Bridge asks to be sent.
+            Checked: the supplier, the account and the amount all match what the proofs say, and the escrow will hold
+            exactly what Bridge asks to be sent.
           </Note>
           <PrimaryGradientButton
-            title={deps ? "Pay this invoice" : "Preparing your wallet…"}
-            isDisabled={!deps}
-            onClick={() => void pay(phase.ready)}
+            title={!obsidionAccount ? "Continue with passkey" : deps ? "Pay this invoice" : "Preparing your wallet…"}
+            isDisabled={(!obsidionAccount && accountExists === undefined) || (!!obsidionAccount && !deps)}
+            isLoading={signingIn}
+            onClick={!obsidionAccount ? signIn : () => void pay(phase.ready)}
           />
         </>
       )}
@@ -163,9 +193,7 @@ export function InvoicePayScreen() {
       )}
 
       {phase.kind === "sent" && (
-        <Note>
-          Sent. Bridge pays {link.show.payeeDomain} once the deposit lands; this page can be closed.
-        </Note>
+        <Note>Sent. Bridge pays {link.show.payeeDomain} once the deposit lands; this page can be closed.</Note>
       )}
     </Shell>
   )
@@ -180,10 +208,7 @@ const Shell = ({ children }: { children: React.ReactNode }) => (
 
 const Note = ({ children, role }: { children: React.ReactNode; role?: string }) => (
   <Card style={{ marginTop: 16 }}>
-    <div
-      role={role}
-      style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}
-    >
+    <div role={role} style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
       {children}
     </div>
   </Card>

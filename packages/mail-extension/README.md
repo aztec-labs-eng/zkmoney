@@ -53,6 +53,38 @@ free to be a build input. The content scripts are built by a second config
 no imports, no exports, one self-contained file each. Rollup's `iife` format takes exactly one
 entry, hence two invocations.
 
+## Paying through the wallet
+
+For a bank invoice, the extension builds the complete email/PDF witness and payout proof, then creates `/invoice-pay#…`. New links reference a proof package held in the extension's session storage. The wallet reads it directly through [Chrome external messaging](https://developer.chrome.com/docs/extensions/develop/concepts/messaging#external-webpage), validates the link against that package, and derives the dedicated `PaylinkInvoice` escrow's terms locally. The selected RPC is checked against the wallet's L1 chain, rollup address and rollup version; its latest block supplies the invoice clock. The wallet's own profile supplies the token, and its L1 RPC supplies the current portal deduction.
+
+The payer opens the link in the same Chrome profile, continues with their passkey if needed, reviews the payment, and authorizes one sponsored transaction that funds and claims the escrow. The wallet reports the transaction directly to the extension. Bridge transfer creation, signed webhook delivery and status/freshness checks still use the service, which holds the Bridge credentials; `/handoff-transfer` needs neither an L2 node nor a depositor. It receives transfer identifiers, not either proof. The existing invoice filing/quoting routes remain in use. Older version 1 links remain readable through their service-backed proof store. Bank settlement completes when Bridge receives the withdrawal; a submitted transaction is not confirmation that the supplier has been paid.
+
+The wallet must use the same network and hold the settlement token. Its deployment profile must include `paylinkInvoice`, `invoiceNullifiers` and ClaimFPC configuration. Set `VITE_WALLET_ORIGIN` when building the extension; its development default is `http://localhost:5173`. This origin is also the only website permitted to read local handoffs, and passkey authentication happens there. Rebuild and reload the extension, update the wallet, and restart the invoice service to pick up `/handoff-transfer`. A copied version 2 link needs this installed extension and browser session; it is not a cross-device link. When the funding window expires, the page refreshes the transfer and re-proves its payout while retaining the invoice proof.
+
+The current PDF objects proof has four public inputs; the escrow's PDF caller still consumes the older two-input format. Local handoffs preserve the four inputs, attachment keys and PDF candidate records, and the wallet refuses that format before asking for a passkey. Completing the full-file binding, bound fold and PDF caller described in [the PDF proof status](../../docs/paylink/pdf-invoice-proof.md#what-is-left) is required before these PDFs can be paid on chain. The handoff wiring does not complete those circuits.
+
+### Mainnet contracts
+
+From this package, preview or run the existing monorepo contract deployer:
+
+```sh
+pnpm deploy:mainnet:dry --nodeUrl <mainnet-aztec-node> --l1RpcUrl <ethereum-mainnet-rpc>
+pnpm deploy:mainnet --nodeUrl <mainnet-aztec-node> --l1RpcUrl <ethereum-mainnet-rpc>
+```
+
+The dry run prints arguments and sends no transactions. The deploy command runs the full idempotent contract deployment; it requires the toolchain, built artifacts and funded operator credentials described in [the mainnet runbook](../../docs/deploy-runbook.md). It does not deploy the wallet website, invoice service or Bridge infrastructure. Both invoice contracts are initializerless and registered by the payer's PXE; their class IDs belong in the published profile. Set `MANIFEST_SLICE_PATH` and `DEPLOY_SOURCE_COMMIT` as a pair to emit the deployment envelope for the profile publishing pipeline, then publish that profile for the wallet and service to consume.
+
+Before building a release, generate the escrow's class constants for the target withdrawal rail and the portal's effective funding deduction. The checked-in `ethereum/usdc` and zero deduction are not mainnet configuration discovery. From the repository root, after building the other contracts:
+
+```sh
+pnpm build-contracts -c invoice_nullifiers
+ESCROW_FUNDING=ethereum/usdc ESCROW_FUNDING_CUT=<effective-cut-in-token-base-units> pnpm --filter @obsidion/sdk escrow:admission
+pnpm build-contracts -c paylink_invoice
+pnpm build:backend
+```
+
+Choose the actual Bridge funding currency and rail in `ESCROW_FUNDING`. The effective cut is the portal's `FPC_FUNDING_CUT`, or zero while its `$frozen()` flag is set, matching the wallet's calculation. The wallet bundle and deployment profile must come from these same artifacts. Circuit archive changes also require `pnpm escrow:keys` in this package before compiling the escrow. PDF payment still depends on the PDF proof lanes being admitted by that build.
+
 ## Getting the delivered bytes
 
 This is the part that matters, and the part that must never be compromised.

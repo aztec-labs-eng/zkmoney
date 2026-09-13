@@ -122,16 +122,10 @@ export async function invoiceExtras(
  * instead, which is what leaves a slot costing its verification and nothing else — see
  * `invoiceCapsules`.
  */
-export function invoiceDepositArgs(
-  leaves: LeafProof[],
-  keys: LeafKeys,
-  extras: InvoiceExtras,
-): InputMap {
+export function invoiceDepositArgs(leaves: LeafProof[], keys: LeafKeys, extras: InvoiceExtras): InputMap {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
   if (extras.candidates.length !== MAX_CANDIDATES * CAND_RECORD_FIELDS) {
-    throw new Error(
-      `the escrow takes ${MAX_CANDIDATES} candidate slots of ${CAND_RECORD_FIELDS} fields`,
-    )
+    throw new Error(`the escrow takes ${MAX_CANDIDATES} candidate slots of ${CAND_RECORD_FIELDS} fields`)
   }
 
   return {
@@ -233,20 +227,15 @@ export function invoiceCapsules(
  * its kind, the objects proof after the last root slot. Each is the lane's public inputs then its
  * proof, which is how `hint::split` reads it back.
  */
-export function attachmentCapsules(proofs: AttachmentProofs): InvoiceCapsule[] {
+export function attachmentCapsules(
+  proofs: AttachmentProofs,
+  objectsFormat: "plain" | "bound" = "plain",
+): InvoiceCapsule[] {
   if (proofs.roots.length === 0) throw new Error("an attachment has no page root")
   if (proofs.roots.length > MAX_PAGE_ROOTS) {
-    throw new Error(
-      `an attachment carries ${proofs.roots.length} page roots; the escrow verifies ${MAX_PAGE_ROOTS}`,
-    )
+    throw new Error(`an attachment carries ${proofs.roots.length} page roots; the escrow verifies ${MAX_PAGE_ROOTS}`)
   }
-  const capsule = (
-    slot: number,
-    proof: LaneProof,
-    width: number,
-    lane: string,
-    lead: string[] = [],
-  ) => {
+  const capsule = (slot: number, proof: LaneProof, width: number, lane: string, lead: string[] = []) => {
     if (proof.publicInputs.length !== width) {
       throw new Error(`${lane} publishes ${proof.publicInputs.length} fields, not ${width}`)
     }
@@ -265,7 +254,7 @@ export function attachmentCapsules(proofs: AttachmentProofs): InvoiceCapsule[] {
     capsule(
       ATTACHMENT_CAPSULE_BASE + 1 + MAX_PAGE_ROOTS,
       proofs.objects,
-      OBJECTS_CLAIM_FIELDS,
+      objectsFormat === "bound" ? BOUND_OBJECTS_CLAIM_FIELDS : OBJECTS_CLAIM_FIELDS,
       "objects",
     ),
   ]

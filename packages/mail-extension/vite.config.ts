@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import react from "@vitejs/plugin-react-swc"
-import { defineConfig, type Plugin } from "vite"
+import { defineConfig, loadEnv, type Plugin } from "vite"
 import { CIRCUITS, type Circuit, readCircuit } from "./circuitSource"
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -32,14 +32,17 @@ const CONTENT_ASSETS = [
  * Where the invoice service answers. The pay page files a message there and asks it to pay, so the
  * origin has to be a host permission, and a manifest is static: it is written in at build time.
  */
-export const SERVICE_ORIGIN = new URL(
-  process.env.VITE_INVOICE_SCANNER_ORIGIN ?? "http://localhost:8090",
-).origin
+export const SERVICE_ORIGIN = new URL(process.env.VITE_INVOICE_SCANNER_ORIGIN ?? "http://localhost:8090").origin
 
-function manifestWithService(): string {
-  const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as { host_permissions: string[] }
-  const pattern = `${SERVICE_ORIGIN}/*`
+function manifestWithService(env: Record<string, string>): string {
+  const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as {
+    host_permissions: string[]
+    externally_connectable?: { matches: string[] }
+  }
+  const pattern = `${new URL(env.VITE_INVOICE_SCANNER_ORIGIN ?? SERVICE_ORIGIN).origin}/*`
   if (!manifest.host_permissions.includes(pattern)) manifest.host_permissions.push(pattern)
+  const walletOrigin = new URL(env.VITE_WALLET_ORIGIN ?? "http://localhost:5173").origin
+  manifest.externally_connectable = { matches: [`${walletOrigin}/*`] }
   return `${JSON.stringify(manifest, null, 2)}\n`
 }
 
@@ -52,7 +55,7 @@ const popup = [at("src/ui/index.html"), at("public/index.html")].find(existsSync
  * (which Vite would otherwise not see, publicDir being off) and each HTML document, which Rollup
  * otherwise names after its path relative to the project root.
  */
-function extensionLayout(): Plugin {
+function extensionLayout(env: Record<string, string>): Plugin {
   return {
     name: "extension-layout",
     apply: "build",
@@ -60,7 +63,7 @@ function extensionLayout(): Plugin {
     enforce: "post",
     buildStart() {
       this.addWatchFile(MANIFEST)
-      this.emitFile({ type: "asset", fileName: "manifest.json", source: manifestWithService() })
+      this.emitFile({ type: "asset", fileName: "manifest.json", source: manifestWithService(env) })
       for (const [fileName, source] of CONTENT_ASSETS) {
         this.addWatchFile(source)
         this.emitFile({ type: "asset", fileName, source: readFileSync(source) })
@@ -110,10 +113,10 @@ function extensionLayout(): Plugin {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   // Off, so the manifest is emitted rather than copied and public/index.html can be a build input.
   publicDir: false,
-  plugins: [react(), extensionLayout()],
+  plugins: [react(), extensionLayout(loadEnv(mode, process.cwd(), "VITE_"))],
   // bb.js and the two Noir modules ship their own wasm; pre-bundling them rewrites the
   // `new URL(..., import.meta.url)` the worker and wasm loaders depend on.
   optimizeDeps: {
@@ -137,11 +140,10 @@ export default defineConfig({
       },
       output: {
         format: "es",
-        entryFileNames: (chunk) =>
-          chunk.name === "background" ? "background/index.js" : "assets/[name]-[hash].js",
+        entryFileNames: (chunk) => (chunk.name === "background" ? "background/index.js" : "assets/[name]-[hash].js"),
         chunkFileNames: "assets/[name]-[hash].js",
         assetFileNames: "assets/[name]-[hash][extname]",
       },
     },
   },
-})
+}))

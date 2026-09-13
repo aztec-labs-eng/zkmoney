@@ -1,4 +1,5 @@
 export * from "./activeGenerationNode"
+export * from "./invoiceNetwork"
 export * from "./nodeApiKey"
 export * from "./activeNetworkId"
 export * from "./paylinkServiceFactory"

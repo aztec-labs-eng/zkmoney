@@ -807,6 +807,26 @@ export function createPayRouter(deps: PayRouterDeps): Router {
     },
   )
 
+  /** Refresh Bridge's funding instructions while the client keeps the proofs and builds its escrow. */
+  router.post(
+    "/:tenantId/invoices/:messageId/handoff-transfer",
+    requireTenant(deps.gate, (req) => HANDOFF_PREIMAGE(pathParam(req, "tenantId"), pathParam(req, "messageId"))),
+    validateRequest(SettleSchema.pick({ intentId: true, transferId: true })),
+    async (req, res) => {
+      try {
+        if (!deps.payout) throw new HttpError(503, "bank payouts are off")
+        const prepared = await prepareInvoiceTransfer({
+          deps, payout: deps.payout, tenantId: tenantOf(req).id, messageId: pathParam(req, "messageId"),
+          body: req.body, label: "handoff-transfer", requireAwaitingFunds: true,
+        })
+        if (prepared.expiresAt === null) throw new HttpError(409, "the transfer has no creation time")
+        res.json({ deposit: prepared.deposit, expiresAt: prepared.expiresAt })
+      } catch (err) {
+        respondHttpError(res, err, "handoff-transfer")
+      }
+    },
+  )
+
   /**
    * Mint what the payer's WALLET needs to pay this invoice escrow itself.
    *
@@ -1099,24 +1119,17 @@ async function fundTowards(args: {
  * `underfunded` path, which costs a second transfer to clear: the stale one is refused and a
  * replacement created instead, and the refusal carries what to fund in its place.
  */
-async function prepareEscrowPayment(args: {
+/** Provider-side transfer checks. No node, wallet, proof or signing key is needed here. */
+async function prepareInvoiceTransfer(args: {
   deps: PayRouterDeps
   payout: PayoutDeps
-  chain: InvoicePayChain
   tenantId: string
   messageId: string
-  body: SettleBody
-  /** Which path is asking, for the line a replacement logs. */
+  body: Pick<SettleBody, "intentId" | "transferId">
   label: string
-}): Promise<{
-  row: InvoiceRow
-  deposit: DepositInstruction
-  ibanHash: FieldHex
-  payeeLock: FieldHex
-  witness: InvoiceWitness
-}> {
-  const { body, chain, deps, messageId, payout, tenantId } = args
-
+  requireAwaitingFunds?: boolean
+}) {
+  const { body, deps, messageId, payout, tenantId } = args
   const row = await deps.store.invoice(tenantId, messageId)
   if (!row) throw new HttpError(404, "unknown invoice")
   if (!row.payout) throw new HttpError(422, "the invoice names no account")
@@ -1130,6 +1143,9 @@ async function prepareEscrowPayment(args: {
   // Read back from Bridge rather than believed from the page: the figures the escrow is held to
   // are the ones Bridge stands behind.
   const transfer = await payout.bridge.transfer(body.transferId)
+  if (args.requireAwaitingFunds && transfer.state !== AWAITING_FUNDS) {
+    throw new HttpError(409, "this transfer is no longer awaiting its first payment")
+  }
   const instructions = transfer.source_deposit_instructions ?? {}
   const paid = transfer.destination
   if (!instructions.to_address || !instructions.amount || !paid?.amount || !paid.currency) {
@@ -1198,7 +1214,36 @@ async function prepareEscrowPayment(args: {
     },
   }
 
-  const payeeLock = toFieldHex(payeeLockFor(row.payee.domain))
+
+  const createdAt = stamped === null ? known.createdAt : nowSeconds - stamped
+  return {
+    row, deposit, ibanHash: payoutDestinationHash(destination),
+    payeeLock: toFieldHex(payeeLockFor(row.payee.domain)), state: transfer.state,
+    expiresAt: createdAt === undefined ? null : (createdAt + payout.transferFreshnessSeconds) * 1000,
+  }
+}
+
+async function prepareEscrowPayment(args: {
+  deps: PayRouterDeps
+  payout: PayoutDeps
+  chain: InvoicePayChain
+  tenantId: string
+  messageId: string
+  body: SettleBody
+  /** Which path is asking, for the line a replacement logs. */
+  label: string
+}): Promise<{
+  row: InvoiceRow
+  deposit: DepositInstruction
+  ibanHash: FieldHex
+  payeeLock: FieldHex
+  witness: InvoiceWitness
+}> {
+  const { body, chain, deps, messageId, payout, tenantId } = args
+
+  const { row, deposit, ibanHash, payeeLock } = await prepareInvoiceTransfer({
+    deps, payout, tenantId, messageId, body, label: args.label,
+  })
   const now = await lane("L2 clock", () => chain.headTimestamp())
   const witness = await (deps.escrow?.witness ?? buildInvoiceWitness)({
     proof: body.invoiceProof,
@@ -1207,7 +1252,7 @@ async function prepareEscrowPayment(args: {
     now,
   })
 
-  return { row, deposit, ibanHash: payoutDestinationHash(destination), payeeLock, witness }
+  return { row, deposit, ibanHash, payeeLock, witness }
 }
 
 /**

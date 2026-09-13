@@ -906,6 +906,9 @@ export class PaylinkService extends ServiceBase {
     terms: InvoiceTerms,
     masterSecret: Fr,
   ): Promise<{ instance: ContractInstanceWithAddress; artifact: ContractArtifact; keys: PaylinkKeyMaterial }> {
+    assert(terms.payer === this.sender.getAddress().toBigInt(), "invoice payer is not this wallet")
+    assert(terms.token === this.tokenService.tokenAddress.toBigInt(), "invoice token is not this wallet token")
+    assert(terms.funded > 0n, "invoice funding must be positive")
     const paylinkType = DEFAULT_CONTRACTS.paylinkInvoice
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const keys = await deriveDeterministicPaylinkKeys(masterSecret, 0, 0, paylinkType)
@@ -920,6 +923,7 @@ export class PaylinkService extends ServiceBase {
     const nullifiers = await getContractInstanceFromInstantiationParams(nullifiersArtifact, {
       salt: Fr.ZERO,
     })
+    this.assertEscrowClass(DEFAULT_CONTRACTS.invoiceNullifiers, nullifiers)
     await registerContractInPXE(this.wallet.pxe, nullifiers, nullifiersArtifact)
 
     return { instance, artifact, keys }
@@ -983,7 +987,7 @@ export class PaylinkService extends ServiceBase {
         sendOptions: {
           from: this.sender.getAddress(),
           additionalScopes: [instance.address],
-          sendMessagesAs: instance.address,
+          sendMessagesAs: this.sender.getAddress(),
         },
         operationId: options?.operationId,
         kind: "paylink-create",

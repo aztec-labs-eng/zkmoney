@@ -69,6 +69,23 @@ export async function mintHandoff(input: {
   )
 }
 
+/** Only Bridge's current instructions/freshness. The proof package and escrow terms stay in the client. */
+export async function prepareHandoffTransfer(input: {
+  messageId: string
+  intentId: string
+  transferId: string
+}): Promise<{
+  deposit: MintedHandoff["deposit"]
+  expiresAt: number
+}> {
+  return call(
+    "POST",
+    `${SERVICE_ORIGIN}/tenants/${SERVICE_TENANT}/invoices/${input.messageId}/handoff-transfer`,
+    { intentId: input.intentId, transferId: input.transferId },
+    await credential(HANDOFF_PREIMAGE(SERVICE_TENANT, input.messageId)),
+  )
+}
+
 /** Whether the wallet has sent its transaction yet. Polled until it has. */
 export async function handoffStatus(
   origin: string,

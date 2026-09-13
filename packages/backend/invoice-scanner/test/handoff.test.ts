@@ -195,6 +195,7 @@ function appWith(
     trail?: PayoutTrail
     bridge?: BridgeApi
     testMode?: boolean
+    withoutChain?: boolean
   } = {},
 ) {
   const app = express()
@@ -226,7 +227,7 @@ function appWith(
           throw new Error("wallet route not under test")
         },
       },
-      invoicePay,
+      invoicePay: args.withoutChain ? undefined : invoicePay,
       // What the witness rebuilds from the page's proof is not under test here.
       witness: async () => ({
         now: now(),
@@ -249,6 +250,10 @@ function appWith(
       ...(args.trail ? { deliveries: args.trail.deliveries } : {}),
     },
     ...(args.store ? { handoffs: args.store } : {}),
+  }
+  if (args.withoutChain) {
+    deps.escrow!.chain = undefined
+    deps.escrow!.witness = undefined
   }
   app.use("/tenants", createPayRouter(deps))
   if (args.store) app.use(createHandoffRouter({ store: args.store }))
@@ -334,6 +339,49 @@ async function payAndMint(base: string, over: Record<number, string> = {}) {
 
 const read = (base: string, id: string, token: string, suffix = "") =>
   fetch(`${base}/handoff/${id}${suffix}`, { headers: { [HANDOFF_TOKEN_HEADER]: token } })
+
+async function prepareTransfer(base: string, intentId: string, transferId: string) {
+  const res = await fetch(`${base}/tenants/${TENANT}/invoices/${MESSAGE}/handoff-transfer`, {
+    method: "POST", headers: { "content-type": "application/json", [HEADER]: credential(HANDOFF_PREIMAGE(TENANT, MESSAGE)) },
+    body: JSON.stringify({ intentId, transferId }),
+  })
+  return { status: res.status, body: await res.json() as any }
+}
+
+describe("client handoff transfer preparation", () => {
+  it("works outside test mode with no L2 node, depositor, proof package or handoff store", async () => {
+    const trail = createPayoutTrail()
+    const app = appWith({ trail, withoutChain: true })
+    await withServer(app, async base => {
+      const paid = await pay(base)
+      expect(paid.status).toBe(200)
+      const prepared = await prepareTransfer(base, paid.body.intentId, paid.body.deposit.transferId)
+      expect(prepared.status).toBe(200)
+      expect(prepared.body.deposit.toAddress).toBe(paid.body.deposit.toAddress)
+      expect(prepared.body.expiresAt).toBeGreaterThan(Date.now())
+      expect(prepared.body).not.toHaveProperty("terms")
+      expect(prepared.body).not.toHaveProperty("invoice")
+    })
+  })
+  it("does not reveal instructions for an unrelated transfer", async () => {
+    const app = appWith({ trail: createPayoutTrail(), withoutChain: true })
+    await withServer(app, async base => {
+      expect((await prepareTransfer(base, "unknown", "tr_unknown")).status).toBe(404)
+    })
+  })
+  it("refreshes an expired transfer without the invoice proof or an L2 node", async () => {
+    await withServer(appWith({ trail: createPayoutTrail(), withoutChain: true, bridge: ageingBridge(1800) }), async base => {
+      const paid = await pay(base)
+      expect(paid.status).toBe(200)
+      const stale = await prepareTransfer(base, paid.body.intentId, paid.body.deposit.transferId)
+      expect(stale.status).toBe(409)
+      expect(stale.body.replacedBy).toBe("tr_fresh")
+      const fresh = await prepareTransfer(base, paid.body.intentId, "tr_fresh")
+      expect(fresh.status).toBe(200)
+      expect(fresh.body.expiresAt).toBeGreaterThan(Date.now())
+    })
+  })
+})
 
 beforeEach(() => {
   rows = new Map([[MESSAGE, nordwindRow()]])

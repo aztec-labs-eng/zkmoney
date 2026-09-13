@@ -11,16 +11,18 @@ import { errorText, type RawMessageBytes, type SessionStatus, type UiRequest } f
 import { RESUME_ALARM, cancelScan, resume, scanStatus, startScan } from "./scan"
 import { readRecords } from "./state"
 import { signedBodyFor } from "./prove"
-import {
-  cancelProof,
-  enqueueProof,
-  PROVE_ALARM,
-  provingQueue,
-  resumeProving,
-  serveProvingQueue,
-} from "./proveQueue"
+import { cancelProof, enqueueProof, PROVE_ALARM, provingQueue, resumeProving, serveProvingQueue } from "./proveQueue"
 import { verdictFor } from "./verdict"
 import { clearJournal, journal } from "./journal"
+import { serveLocalHandoff } from "../pay/localHandoff"
+
+chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
+  void serveLocalHandoff(message, sender).then(
+    (value) => reply({ value }),
+    (error) => reply({ error: errorText(error) }),
+  )
+  return true
+})
 
 chrome.runtime.onInstalled.addListener(() => void resume())
 chrome.runtime.onStartup.addListener(() => void resume())

@@ -15,11 +15,12 @@
 
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-import { packIntent, type InvoiceTerms } from "./invoiceDeposit.js"
-import type { InvoiceHandoffLink } from "./invoiceHandoffLink.js"
+import { packCode, packIntent, type InvoiceTerms } from "./invoiceDeposit.js"
+import type { InvoiceClientHandoffLink, InvoiceHandoffLink } from "./invoiceHandoffLink.js"
 import {
   depositAddressFromFields,
   payeeDomainHash,
+  packCurrency,
   payoutCommitment,
   payoutDestinationHash,
 } from "./invoiceTermsNames.js"
@@ -53,6 +54,8 @@ export type HandoffRefusal =
   | "the payout proof is in another currency"
   | "the escrow would not hold what Bridge asks to be sent"
   | "the payout proof funds another address"
+  | "the link shows another invoice amount or currency"
+  | "the link shows other funding instructions"
 
 export class InvoiceHandoffRefused extends Error {
   constructor(readonly refusal: HandoffRefusal, readonly detail?: string) {
@@ -63,6 +66,13 @@ export class InvoiceHandoffRefused extends Error {
 
 const refuse = (refusal: HandoffRefusal, detail?: string): never => {
   throw new InvoiceHandoffRefused(refusal, detail)
+}
+
+function decimalUnits(value: string, places: number): bigint | null {
+  if (!/^\d+(\.\d+)?$/.test(value)) return null
+  const [whole, fraction = ""] = value.split(".")
+  if (fraction.replace(/0+$/, "").length > places) return null
+  return BigInt(whole! + fraction.slice(0, places).padEnd(places, "0"))
 }
 
 /**
@@ -89,6 +99,34 @@ export function invoiceTermsFor(link: InvoiceHandoffLink, payer: AztecAddress): 
 export interface WithdrawalDeductions {
   tip: bigint
   cut: bigint
+}
+
+/** Derive the dedicated escrow's terms in the payer's client, then validate the displayed payment. */
+export async function completeInvoiceHandoff(args: {
+  link: InvoiceClientHandoffLink
+  token: string
+  publicInputs: readonly string[]
+  deductions: WithdrawalDeductions
+}): Promise<InvoiceHandoffLink> {
+  const { link, token, publicInputs, deductions } = args
+  if (publicInputs.length !== PAYOUT_PUBLIC_INPUTS) refuse("the payout proof is not this circuit's")
+  const at = (i: number) => BigInt(publicInputs[i]!).toString()
+  const resolved: InvoiceHandoffLink = {
+    ...link,
+    terms: {
+      token,
+      payeeDomainHash: (await payeeDomainHash(link.show.payeeDomain)).toString(),
+      ibanHash: at(PAYOUT_INPUT.ibanHash),
+      invoiceMinor: at(PAYOUT_INPUT.destinationMinor),
+      currency: at(PAYOUT_INPUT.destinationCurrency),
+      intentId: link.invoice.intentId,
+      funded: (BigInt(at(PAYOUT_INPUT.sourceAmount)) + deductions.tip + deductions.cut).toString(),
+      dkimKeyHash: link.invoice.dkimKeyHash,
+      bridgeKeyHash: at(PAYOUT_INPUT.bridgeKeyHash),
+    },
+  }
+  await checkInvoiceHandoff({ link: resolved, publicInputs, deductions })
+  return resolved
 }
 
 /**
@@ -136,6 +174,24 @@ export async function checkInvoiceHandoff(args: {
   }
   if (at(PAYOUT_INPUT.destinationCurrency) !== BigInt(terms.currency)) {
     refuse("the payout proof is in another currency")
+  }
+
+  // The invoice circuits express GBP, EUR and USD in cents; payoutAttest uses 18 source places.
+  if (
+    !/^(GBP|EUR|USD)$/.test(show.invoiced.currency) ||
+    packCurrency(show.invoiced.currency) !== BigInt(terms.currency) ||
+    decimalUnits(show.invoiced.value, 2) !== BigInt(terms.invoiceMinor)
+  ) {
+    refuse("the link shows another invoice amount or currency")
+  }
+  if (
+    !/^[a-z]+$/i.test(show.deposit.currency) ||
+    !/^[a-z]+$/i.test(show.deposit.chain) ||
+    packCode(show.deposit.currency) !== at(PAYOUT_INPUT.sourceCurrency) ||
+    packCode(show.deposit.chain) !== at(PAYOUT_INPUT.sourceRail) ||
+    decimalUnits(show.deposit.amount, 18) !== at(PAYOUT_INPUT.sourceAmount)
+  ) {
+    refuse("the link shows other funding instructions")
   }
 
   const funded = at(PAYOUT_INPUT.sourceAmount) + deductions.tip + deductions.cut

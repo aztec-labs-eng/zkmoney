@@ -16,14 +16,21 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { parseAbi } from "viem"
 import {
   checkInvoiceHandoff,
+  completeInvoiceHandoff,
+  createNode,
+  decodeInvoicePayment,
+  isClientInvoiceHandoff,
   invoiceTermsFor,
   nextOperationId,
   PaylinkService,
   type InvoiceClaimWitness,
   type InvoiceHandoffLink,
+  type InvoicePaymentLink,
   type PayoutProofArgs,
 } from "@obsidion/sdk"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { invoiceNetworkTimestamp } from "@obsidion/front-core"
+import { extensionHandoff } from "./extensionHandoff"
 
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -33,7 +40,7 @@ import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { runUserFlow } from "../provingGate"
 import type { SponsoredPaylinkDeps } from "../paylink/sponsoredPaylink"
 
-export type InvoicePayStage = "reading" | "checking" | "building" | "proving" | "submitting"
+export type InvoicePayStage = "reading" | "checking" | "unlocking" | "building" | "proving" | "submitting"
 
 /** The capability over one handoff. Never in a path, a query or a body. */
 const HANDOFF_TOKEN_HEADER = "x-obsidion-handoff-token"
@@ -46,7 +53,9 @@ const PORTAL_CUT_ABI = parseAbi([
 
 /** The proofs and the arguments the escrow takes, as the service serves them back. */
 export interface ServedHandoff {
+  fragment?: string
   invoice: {
+    format?: "pdf-bound-v1"
     now: string | number
     leafCount: number
     pageRootCount?: number
@@ -69,7 +78,7 @@ export class InvoiceLinkRefused extends Error {
  * An escrow's claim is authorized against one chain id and rollup version, so a link minted
  * elsewhere is not payable here and must not be signed on the wrong chain.
  */
-export function assertSameNetwork(link: InvoiceHandoffLink, config: WebWalletConfig): void {
+export function assertSameNetwork(link: InvoicePaymentLink, config: WebWalletConfig): void {
   if (link.network.name !== config.network) {
     throw new InvoiceLinkRefused(
       `This link is for ${link.network.name} and this wallet is on ${config.network}. ` +
@@ -79,7 +88,14 @@ export function assertSameNetwork(link: InvoiceHandoffLink, config: WebWalletCon
 }
 
 /** The proofs, read over the link's own capability. The service never learns who opened it. */
-export async function readHandoff(link: InvoiceHandoffLink): Promise<ServedHandoff> {
+export async function readHandoff(link: InvoicePaymentLink): Promise<ServedHandoff> {
+  if (isClientInvoiceHandoff(link)) {
+    const served = await extensionHandoff<ServedHandoff>(link.proofs, "INVOICE_HANDOFF_READ")
+    if (!served.fragment || JSON.stringify(decodeInvoicePayment(served.fragment)) !== JSON.stringify(link)) {
+      throw new InvoiceLinkRefused("This link differs from the payment prepared in your invoice extension.")
+    }
+    return served
+  }
   const url = `${link.proofs.origin}/handoff/${encodeURIComponent(link.proofs.id)}`
   const response = await fetch(url, { headers: { [HANDOFF_TOKEN_HEADER]: link.proofs.token } })
   if (!response.ok) {
@@ -92,10 +108,51 @@ export async function readHandoff(link: InvoiceHandoffLink): Promise<ServedHando
   return (await response.json()) as ServedHandoff
 }
 
+/** Resolve the client-held payment before asking for a passkey. */
+export async function resolveHandoff(link: InvoicePaymentLink, served: ServedHandoff): Promise<InvoiceHandoffLink> {
+  assertSupportedInvoice(served)
+  if (!isClientInvoiceHandoff(link)) return link
+  assertFundingWindow(link)
+  const config = getConfig()
+  assertSameNetwork(link, config)
+  await selectedNetworkTimestamp(link, config)
+  const tuple = await getOxideTuple(config)
+  return completeInvoiceHandoff({
+    link,
+    token: requireTupleField(tuple, "l2Token"),
+    publicInputs: served.payout.publicInputs,
+    deductions: await withdrawalDeductions(config),
+  })
+}
+
+/** The current escrow still reads the legacy two-field objects statement; see pdf-invoice-proof.md. */
+function assertSupportedInvoice(served: ServedHandoff): void {
+  if (served.invoice?.format === "pdf-bound-v1") {
+    throw new InvoiceLinkRefused(
+      "This PDF proof needs the completed full-file binding in the invoice escrow. The current contract build cannot verify it yet; no payment was sent.",
+    )
+  }
+}
+
+function assertFundingWindow(link: InvoicePaymentLink): void {
+  if (isClientInvoiceHandoff(link) && Date.now() >= link.expiresAt) {
+    throw new InvoiceLinkRefused(
+      "This transfer's funding window has expired. Create a fresh transfer from the invoice page.",
+    )
+  }
+}
+
+async function selectedNetworkTimestamp(link: InvoicePaymentLink, config: WebWalletConfig): Promise<number> {
+  const selectedUrl = new URL(link.network.nodeUrl)
+  if (!["http:", "https:"].includes(selectedUrl.protocol)) throw new InvoiceLinkRefused("Invalid invoice RPC URL")
+  const active = createNode(config.nodeUrl, config.nodeApiKey)
+  // Never forward the wallet gateway credential to an endpoint supplied in a link.
+  const selected = selectedUrl.href === new URL(config.nodeUrl).href ? active : createNode(selectedUrl.href)
+  return invoiceNetworkTimestamp(selected, active)
+}
+
 /** Read at pay time, so a rolled portal cannot leave the funded figure stale. */
-export async function withdrawalDeductions(
-  config: WebWalletConfig,
-): Promise<{ tip: bigint; cut: bigint }> {
+export async function withdrawalDeductions(config: WebWalletConfig): Promise<{ tip: bigint; cut: bigint }> {
   const tuple = await getOxideTuple(config)
   const portal = requireTupleField(tuple, "portal") as `0x${string}`
   const l1 = l1PublicClient(config)
@@ -111,10 +168,7 @@ export async function withdrawalDeductions(
  * claim will pay. Runs on open, so a link that does not describe the payment it carries is refused
  * before a passkey is ever asked for.
  */
-export async function checkHandoffLocally(
-  link: InvoiceHandoffLink,
-  served: ServedHandoff,
-): Promise<string> {
+export async function checkHandoffLocally(link: InvoiceHandoffLink, served: ServedHandoff): Promise<string> {
   return checkInvoiceHandoff({
     link,
     publicInputs: served.payout.publicInputs,
@@ -125,9 +179,7 @@ export async function checkHandoffLocally(
 const witnessOf = (served: ServedHandoff): InvoiceClaimWitness => ({
   now: BigInt(served.invoice.now),
   leafCount: served.invoice.leafCount,
-  ...(served.invoice.pageRootCount !== undefined
-    ? { pageRootCount: served.invoice.pageRootCount }
-    : {}),
+  ...(served.invoice.pageRootCount !== undefined ? { pageRootCount: served.invoice.pageRootCount } : {}),
   dkim: served.invoice.dkim,
   candidates: served.invoice.candidates,
   capsules: served.invoice.capsules,
@@ -162,19 +214,26 @@ async function payInvoiceFlow(args: {
   const { deps, link, served, onStage } = args
   const config = getConfig()
   assertSameNetwork(link, config)
+  if (served.sent) return served.sent
+  assertSupportedInvoice(served)
+  assertFundingWindow(link)
 
   onStage?.("checking")
   // The terms carry THIS wallet as the payer, so the address derived below is one only it funds.
   const terms = invoiceTermsFor(link, deps.account.getAddress())
+  const invoice = witnessOf(served)
+  if (isClientInvoiceHandoff(link)) invoice.now = BigInt(await selectedNetworkTimestamp(link, config))
   // Checked again at the moment of signing, not just on open: the portal's cut is read live, and
   // what was true when the page loaded is not what the payer is about to be charged.
   await checkHandoffLocally(link, served)
 
-  onStage?.("building")
-  // Web holds no master secret at rest, and the ceremony that unlocks it runs too late to help.
-  const masterSecret = await getAuthService().getSecretKey()
+  onStage?.("unlocking")
+  const auth = getAuthService()
+  await auth.unlock()
+  const masterSecret = await auth.getSecretKey()
   if (!masterSecret) throw new InvoiceLinkRefused("Unlock the wallet before paying this invoice.")
 
+  onStage?.("building")
   const svc = new PaylinkService(
     deps.wallet,
     deps.account,
@@ -190,7 +249,7 @@ async function payInvoiceFlow(args: {
     {
       terms,
       masterSecret: masterSecret as Fr,
-      invoice: witnessOf(served),
+      invoice,
       payout: payoutOf(served),
     },
     sponsor,
@@ -209,12 +268,12 @@ async function payInvoiceFlow(args: {
  * Tell the service the transaction is away, so the page that minted the link stops waiting. It is
  * a courtesy, not a step: the payment is already on chain, so a failure here is swallowed.
  */
-async function reportSent(
-  link: InvoiceHandoffLink,
-  txHash: string,
-  escrowAddress: string,
-): Promise<void> {
+async function reportSent(link: InvoiceHandoffLink, txHash: string, escrowAddress: string): Promise<void> {
   try {
+    if (isClientInvoiceHandoff(link)) {
+      await extensionHandoff(link.proofs, "INVOICE_HANDOFF_SENT", { txHash, escrowAddress })
+      return
+    }
     await fetch(`${link.proofs.origin}/handoff/${encodeURIComponent(link.proofs.id)}/sent`, {
       method: "POST",
       headers: {

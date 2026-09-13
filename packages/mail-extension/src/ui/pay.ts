@@ -36,16 +36,12 @@ import {
   type InvoiceProofBody,
   type PayOutcome,
 } from "../pay/service"
-import { handoffStatus, mintHandoff, type MintedHandoff } from "../pay/handoff"
-import { handoffUrl } from "../pay/handoffLink"
+import { keepLocalHandoff, localHandoffStatus } from "../pay/localHandoff"
+import { prepareHandoffTransfer } from "../pay/handoff"
+import { browserInvoiceWitness } from "../pay/invoiceWitness"
+import { clientHandoffUrl, type ClientHandoffLink } from "../pay/handoffLink"
 import { toMinorUnits } from "../pay/money"
-import {
-  describeNetwork,
-  readNetwork,
-  writeNetwork,
-  SANDBOX_NODE_URL,
-  type NetworkName,
-} from "../pay/network"
+import { describeNetwork, readNetwork, writeNetwork, SANDBOX_NODE_URL, type NetworkName } from "../pay/network"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
 import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
 import { readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
@@ -87,8 +83,8 @@ const run: {
   source: DeliverySource["kind"] | null
   /** The message as Gmail delivered it: the invoice proof is sent beside it. */
   raw: string | null
-  /** The reference the service holds both proofs under, once the page has handed them over. */
-  handed: MintedHandoff | null
+  /** The local capability the wallet reads the complete proof package through. */
+  handed: ClientHandoffLink | null
   /** The link the payer's wallet opens. */
   linkUrl: string | null
 } = {
@@ -484,7 +480,10 @@ function wirePay(id: string, verdict: MessageVerdict): void {
         throw error
       }
       if (!run.route) await payThroughService(id, verdict)
-      maybePayout(id, verdict)
+      if (run.payout) {
+        await handOffToWallet(id, run.payout, verdict)
+        render(verdict)
+      } else maybePayout(id, verdict)
     })().catch(retry)
   }
 }
@@ -635,9 +634,7 @@ function showPayment(created: PayOutcome): void {
   } else detailRow("Debit", `${created.debit.quotedDisplay}, up to ${created.debit.maxDisplay}`)
   if (created.txHash) detailRow("Escrow tx", created.txHash)
   if (created.accountChanged) {
-    row(el("rows"), "Previous account", created.accountChanged.from.join(", ")).classList.add(
-      "warn",
-    )
+    row(el("rows"), "Previous account", created.accountChanged.from.join(", ")).classList.add("warn")
   }
   if (created.funding) watchFunding(created)
 
@@ -645,6 +642,7 @@ function showPayment(created: PayOutcome): void {
   if (created.claim) {
     const url = created.claim.walletUrl
     el("pay-service-url").textContent = url
+    ;(el("pay-service-open") as HTMLAnchorElement).href = url
     const copy = el("pay-service-copy")
     copy.onclick = () =>
       void navigator.clipboard.writeText(url).then(() => (copy.textContent = "Copied"))
@@ -724,10 +722,7 @@ function maybePayout(id: string, verdict: MessageVerdict): void {
   let stage: PayoutStage | null = null
   // Proving runs in bb.js's workers, so the clock keeps moving; solving does not.
   const say = () =>
-    payoutLane(
-      "running",
-      `Payout ${stage ? STAGES[stage] : "starting"}, ${elapsed(Date.now() - started)}`,
-    )
+    payoutLane("running", `Payout ${stage ? STAGES[stage] : "starting"}, ${elapsed(Date.now() - started)}`)
   say()
   render(verdict)
   const ticking = setInterval(say, 1000)
@@ -754,15 +749,7 @@ function maybePayout(id: string, verdict: MessageVerdict): void {
       payoutLane("proved", `Payout proved in ${elapsed(result.totalMs)}`)
       timings()
       render(verdict)
-      void handOffToWallet(id, result, verdict)
-        .then((outcome) => {
-          if (outcome !== "stale") return
-          // A fresh transfer is a fresh delivery to prove over, so the payout lane runs again.
-          run.payoutStarted = false
-          run.payout = null
-          maybePayout(id, verdict)
-        })
-        .finally(() => render(verdict))
+      void handOffToWallet(id, result, verdict).finally(() => render(verdict))
     },
     (error: unknown) => {
       clearInterval(ticking)
@@ -775,100 +762,100 @@ function maybePayout(id: string, verdict: MessageVerdict): void {
   )
 }
 
-
-/**
- * Hand the payment to the payer's own wallet.
- *
- * Both proofs go to the service, which holds them and computes the terms Bridge stands behind; what
- * comes back is a reference, and this page turns it into the link the wallet opens. Nothing here
- * signs and, on this path, neither does the service: the wallet derives the escrow from the terms,
- * checks both proofs against them, and sends the one transaction that funds and pays.
- *
- * The proofs are held to each other here first. `join` compares what the supplier's own domain
- * signed — the account, the total, the currency — against what Bridge signed for this intent, and a
- * disagreement stops the payment rather than minting a link the escrow would refuse anyway.
- *
- * `stale` means the transfer aged out of the service's freshness window while this page was proving:
- * the service made a replacement, and the caller proves the payout again over its delivery.
- */
-async function handOffToWallet(
-  id: string,
-  payout: PayoutOutcome,
-  verdict: MessageVerdict,
-): Promise<"handed" | "stale" | "failed"> {
+/** Prepare the whole witness locally and keep it in the extension for the payer's wallet. */
+async function handOffToWallet(id: string, payout: PayoutOutcome, verdict: MessageVerdict): Promise<void> {
   const created = run.created
   const deposit = created?.deposit
-  if (!created || !deposit || !run.raw) return "failed"
-  if (!payout.join.agrees) {
-    step("funded", "failed", `Not sent: the invoice and the transfer disagree on the ${payout.join.on}`)
-    return "failed"
-  }
-  const destination = destinationOf(verdict)
-  if (!destination || !verdict.amount) {
-    step("funded", "failed", "Not sent: the invoice names no account to pay")
-    return "failed"
-  }
-
+  if (!created || !deposit || !run.raw) return
   try {
-    const invoiceProof = await escrowProof(id, run.raw)
-    step("funded", "active", "Handing this invoice to your wallet")
-    const minted = await mintHandoff({
+    if (!payout.join.agrees) throw new Error(`The invoice and transfer disagree on the ${payout.join.on}`)
+    if (payout.signedBy !== "Bridge") throw new Error("A bank payment needs Bridge's signed transfer")
+    const destination = destinationOf(verdict)
+    if (!destination || !verdict.amount || !verdict.payeeDomain)
+      throw new Error("The invoice names no account or supplier to pay")
+    step("funded", "active", "Preparing the payment for your wallet")
+    const prepared = await prepareHandoffTransfer({
       messageId: id,
       intentId: created.intentId,
       transferId: deposit.transferId,
-      invoiceProof,
-      payoutProof: {
-        publicInputs: payout.proof.publicInputs,
-        proofFields: payout.proof.proofFields,
-        vk: { fields: payout.proof.vk.fields, hash: payout.proof.vk.hash },
+    })
+    const stored = await readResult(id)
+    if (!stored) throw new Error("The invoice proof is missing; prove the invoice again")
+    const invoice = await browserInvoiceWitness({
+      raw: run.raw,
+      proof: stored,
+      payeeDomain: verdict.payeeDomain,
+      readAttachmentKeys: async () => {
+        const [{ createBbPort }, { bundledArtifacts }, { readAttachmentKeys }] = await Promise.all([
+          import("../prove/tree/bbPort"),
+          import("../prove/artifacts"),
+          import("../prove/pipeline"),
+        ])
+        const port = await createBbPort({
+          artifacts: bundledArtifacts(),
+          ...(PINNED_THREADS !== undefined ? { threads: PINNED_THREADS } : {}),
+        })
+        try {
+          return await readAttachmentKeys(port)
+        } finally {
+          await port.dispose()
+        }
       },
     })
-    run.handed = minted
+    if (prepared.expiresAt <= Date.now())
+      throw new Error("This transfer's funding window has expired; try again to refresh it")
     const network = await readNetwork()
-    // The account rides as this page read it, not as the service labelled it: the wallet hashes it
-    // against the terms, so the two agreeing is something it checks rather than takes.
-    const url = handoffUrl({
-      v: 1,
-      network: { name: network.name, nodeUrl: network.nodeUrl },
-      terms: minted.terms,
-      transferId: minted.transferId,
-      proofs: { origin: SERVICE_ORIGIN, id: minted.handoffId, token: minted.token },
-      show: {
-        payeeDomain: minted.show.payeeDomain,
-        destination,
-        invoiced: { value: verdict.amount.value, currency: verdict.amount.currency.toUpperCase() },
-        deposit: {
-          toAddress: minted.deposit.toAddress,
-          amount: minted.deposit.amount,
-          currency: minted.deposit.currency,
-          chain: minted.deposit.chain,
+    const link = await keepLocalHandoff({
+      link: {
+        v: 2,
+        network,
+        invoice: { intentId: created.intentId, dkimKeyHash: invoice.dkimKeyHash },
+        transferId: deposit.transferId,
+        expiresAt: prepared.expiresAt,
+        show: {
+          payeeDomain: verdict.payeeDomain,
+          destination,
+          invoiced: { value: verdict.amount.value, currency: verdict.amount.currency.toUpperCase() },
+          deposit: {
+            toAddress: prepared.deposit.toAddress,
+            amount: prepared.deposit.amount,
+            currency: prepared.deposit.currency,
+            chain: prepared.deposit.chain,
+          },
         },
       },
+      invoice,
+      payout: payout.proof,
     })
+    run.handed = link
+    const url = clientHandoffUrl(link)
     run.linkUrl = url
     showHandoffLink(url)
     detailRow("Pays on", describeNetwork(network))
     step("funded", "active", "Open the link in your wallet to send it")
+    settle()
     void watchHandoff(created.intentId, deposit.transferId)
-    return "handed"
   } catch (error) {
-    // The rate the old transfer quoted has expired. The service already made the replacement, so
-    // the page proves the payout again rather than asking anyone to start over.
     const stale = error instanceof ServiceRefused ? staleTransfer(error) : null
-    if (stale && deposit) {
-      deposit.transferId = stale.replacedBy
-      deposit.toAddress = stale.toAddress
-      deposit.amount = stale.amount
-      deposit.currency = stale.currency
-      deposit.chain = stale.chain
+    if (stale) {
+      Object.assign(deposit, {
+        transferId: stale.replacedBy,
+        toAddress: stale.toAddress,
+        amount: stale.amount,
+        currency: stale.currency,
+        chain: stale.chain,
+      })
       detailRow("Transfer", stale.replacedBy)
       detailRow("Deposit address", stale.toAddress)
       detailRow("Fund", `${stale.amount} ${stale.currency.toUpperCase()} on ${stale.chain}`)
-      step("funded", "active", "Transfer refreshed, proving it again")
-      return "stale"
+      step("funded", "active", "Transfer refreshed, proving its payout again")
+      run.payoutStarted = false
+      run.payout = null
+      maybePayout(id, verdict)
+      return
     }
     step("funded", "failed", `Not sent: ${why(error)}`)
-    return "failed"
+    retry()
   }
 }
 
@@ -900,9 +887,10 @@ async function watchTransfer(intentId: string, transferId: string): Promise<void
   }
 }
 
-/** The link a payer opens in their wallet. Copying it is the whole handoff. */
+/** Open the payer's wallet on its own origin, where the passkey is available. */
 function showHandoffLink(url: string): void {
   el("pay-service-url").textContent = url
+  ;(el("pay-service-open") as HTMLAnchorElement).href = url
   const copy = el("pay-service-copy")
   copy.onclick = () =>
     void navigator.clipboard.writeText(url).then(() => (copy.textContent = "Copied"))
@@ -910,8 +898,7 @@ function showHandoffLink(url: string): void {
 }
 
 /**
- * Wait for the wallet to send. The page cannot see the chain, so the service reports what the
- * wallet told it, and only then does the transfer become something to watch.
+ * Wait for the wallet to report its transaction to the extension, then watch Bridge for delivery.
  */
 async function watchHandoff(intentId: string, transferId: string): Promise<void> {
   const handed = run.handed
@@ -921,7 +908,7 @@ async function watchHandoff(intentId: string, transferId: string): Promise<void>
     await new Promise((resolve) => setTimeout(resolve, HANDOFF_POLL_MS))
     let sent
     try {
-      ;({ sent } = await handoffStatus(SERVICE_ORIGIN, handed.handoffId, handed.token))
+      ;({ sent } = await localHandoffStatus(handed.proofs.id, handed.proofs.token))
     } catch {
       continue
     }

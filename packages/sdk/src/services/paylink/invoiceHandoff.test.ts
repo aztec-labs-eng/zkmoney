@@ -9,15 +9,19 @@
 import { describe, expect, it } from "vitest"
 
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { packCode } from "./invoiceDeposit.js"
 
 import {
   checkInvoiceHandoff,
+  completeInvoiceHandoff,
   InvoiceHandoffRefused,
   invoiceTermsFor,
   PAYOUT_INPUT,
 } from "./invoiceHandoffCheck.js"
 import {
   decodeInvoiceHandoff,
+  decodeInvoicePayment,
+  type InvoiceClientHandoffLink,
   encodeInvoiceHandoff,
   InvoiceHandoffLinkError,
   invoiceHandoffUrl,
@@ -40,11 +44,7 @@ const PAYEE = 0x29269dc3b68bd3509a4990c461065818195fd93d021980de0efee07afb30d8b0
 const IBAN = "DE89370400440532013000"
 const IBAN_HASH = 0x25e702fbabdc50820331db210dec66c390a1cc68aef59ac9164517b053cb4945n
 const COMMITMENT = 0x1fc858095a00f0fab2f236bd99b654a498da19b4d783020a298bb291c03478b3n
-const ADDRESS_WORDS = [
-  0x61646235323966323637316431666235666135643538613034383966317830n,
-  0x3438396631303234636464n,
-  0n,
-]
+const ADDRESS_WORDS = [0x61646235323966323637316431666235666135643538613034383966317830n, 0x3438396631303234636464n, 0n]
 const DEPOSIT_ADDRESS = "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984"
 
 const BRIDGE_KEY = 0x1125n
@@ -94,11 +94,66 @@ function payout(over: Partial<Record<number, bigint>> = {}): string[] {
   fields[PAYOUT_INPUT.destinationMinor] = 28785n
   fields[PAYOUT_INPUT.destinationCurrency] = packCurrency("EUR")
   fields[PAYOUT_INPUT.sourceAmount] = SOURCE
+  fields[PAYOUT_INPUT.sourceCurrency] = packCode("usdc")
+  fields[PAYOUT_INPUT.sourceRail] = packCode("ethereum")
   for (const [at, value] of Object.entries(over)) fields[Number(at)] = value!
   return fields.map((f) => `0x${f.toString(16)}`)
 }
 
 const deductions = { tip: WITHDRAW_PROCESSOR_TIP, cut: 0n }
+
+describe("client-side invoice handoffs", () => {
+  const clientLink = (): InvoiceClientHandoffLink => {
+    const { terms, ...base } = link()
+    return {
+      ...base,
+      v: 2,
+      invoice: { intentId: terms.intentId, dkimKeyHash: terms.dkimKeyHash },
+      expiresAt: 1999999999999,
+      proofs: { origin: `chrome-extension://${"a".repeat(32)}`, id: "ref", token: "cap" },
+    }
+  }
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
+  it("reads a client link without an L2 token or a funded amount", () => {
+    const decoded = decodeInvoicePayment(encode(clientLink()))
+    expect(decoded).toEqual(clientLink())
+    expect(decoded).not.toHaveProperty("terms")
+    expect(decodeInvoicePayment(encode(link()))).toEqual(link())
+  })
+  it("derives the terms with the wallet token and live deductions", async () => {
+    const result = await completeInvoiceHandoff({
+      link: clientLink(),
+      publicInputs: payout(),
+      token: "0x99",
+      deductions: { ...deductions, cut: 25n },
+    })
+    expect(result.terms.token).toBe("0x99")
+    expect(BigInt(result.terms.funded)).toBe(FUNDED + 25n)
+    expect(BigInt(result.terms.payeeDomainHash)).toBe(PAYEE)
+    expect(result.terms).not.toHaveProperty("payer")
+  })
+  it("still refuses a payout for another intent or displayed amount", async () => {
+    await expect(
+      completeInvoiceHandoff({
+        link: clientLink(),
+        publicInputs: payout({ [PAYOUT_INPUT.commitment]: 1n }),
+        token: "0x99",
+        deductions,
+      }),
+    ).rejects.toThrow("not this intent")
+    const edited = clientLink()
+    edited.show.invoiced.value = "1.00"
+    await expect(
+      completeInvoiceHandoff({ link: edited, publicInputs: payout(), token: "0x99", deductions }),
+    ).rejects.toThrow("another invoice amount")
+  })
+  it("refuses a non-extension reference or an absent funding window", () => {
+    expect(() => decodeInvoicePayment(encode({ ...clientLink(), proofs: link().proofs }))).toThrow(
+      "browser proof reference",
+    )
+    expect(() => decodeInvoicePayment(encode({ ...clientLink(), expiresAt: null }))).toThrow("funding window")
+  })
+})
 
 const check = (over: Partial<Record<number, bigint>> = {}, edit?: (l: InvoiceHandoffLink) => void) => {
   const built = link()
@@ -141,6 +196,34 @@ describe("the circuits' names, as this package mirrors them", () => {
 })
 
 describe("the link", () => {
+  it("refuses display values that differ from the payment being authorized", async () => {
+    await expect(
+      check({}, (l) => {
+        l.show.invoiced.value = "1.00"
+      }),
+    ).rejects.toThrow(/another invoice amount/)
+    await expect(
+      check({}, (l) => {
+        l.show.invoiced.currency = "USD"
+      }),
+    ).rejects.toThrow(/another invoice amount/)
+    await expect(
+      check({}, (l) => {
+        l.show.deposit.amount = "1.00"
+      }),
+    ).rejects.toThrow(/other funding instructions/)
+    await expect(
+      check({}, (l) => {
+        l.show.deposit.currency = "dai"
+      }),
+    ).rejects.toThrow(/other funding instructions/)
+    await expect(
+      check({}, (l) => {
+        l.show.deposit.chain = "base"
+      }),
+    ).rejects.toThrow(/other funding instructions/)
+  })
+
   it("round-trips through the fragment and the URL", () => {
     expect(decodeInvoiceHandoff(encodeInvoiceHandoff(link()))).toEqual(link())
     const url = invoiceHandoffUrl("http://localhost:5173", link())
@@ -212,9 +295,7 @@ describe("what a wallet checks before it funds anything", () => {
 
   it("refuses a proof of another figure or another currency", async () => {
     await expect(check({ [PAYOUT_INPUT.destinationMinor]: 28786n })).rejects.toThrow(/another figure/)
-    await expect(check({ [PAYOUT_INPUT.destinationCurrency]: packCurrency("USD") })).rejects.toThrow(
-      /another currency/,
-    )
+    await expect(check({ [PAYOUT_INPUT.destinationCurrency]: packCurrency("USD") })).rejects.toThrow(/another currency/)
   })
 
   /** The figure `fund` pulls out of the payer: recomputed, never believed. */

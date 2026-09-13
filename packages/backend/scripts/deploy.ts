@@ -38,9 +38,7 @@
 
 import { parseArgs } from "node:util"
 import { Fr } from "@aztec/aztec.js/fields"
-import { deployContracts } from "../src/deploy.js"
-import { Network } from "@obsidion/sdk"
-import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION, Network } from "@obsidion/core/constants"
 
 const { values } = parseArgs({
   options: {
@@ -118,6 +116,7 @@ async function main() {
   }
 
   try {
+    const { deployContracts } = await import("../src/deploy.js")
     await deployContracts({
       network,
       version: String(values.version),

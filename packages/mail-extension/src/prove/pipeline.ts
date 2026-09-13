@@ -8,14 +8,7 @@
  */
 
 import { pdfParts } from "../invoice/total"
-import {
-  type PagePlan,
-  planPages,
-  planStreams,
-  provePages,
-  proveStream,
-  type AttachmentProof,
-} from "./attachment"
+import { type PagePlan, planPages, planStreams, provePages, proveStream, type AttachmentProof } from "./attachment"
 import { planObjects, type ObjectsPlan } from "./objects/plan"
 import { objectsNodes, proveObjects } from "./objects/prove"
 import { STAGES, type ProveStage } from "./offscreen/protocol"
@@ -23,7 +16,8 @@ import { proveLeaves, type LeafKeys, type LeafStep } from "./tree/orchestrate"
 import { planLeaves } from "./tree/plan"
 import type { ProvingPort } from "./tree/port"
 import { senderDomainOf } from "./tree/sender"
-import type { LeafProof } from "./tree/witness"
+import { flattenCandidates } from "./tree/candidates"
+import type { AttachmentKeys, LeafProof } from "./tree/witness"
 
 /** What the escrow's deposit takes, as the leaves and lanes published it. */
 export interface InvoiceProof {
@@ -37,6 +31,9 @@ export interface InvoiceProof {
   provedAt: number
   /** The attachment lanes, where the body carries a PDF. */
   attachment: AttachmentProof | null
+  attachmentKeys?: AttachmentKeys
+  /** The PDF pages' candidate records, as the escrow scorer replays them. */
+  attachmentCandidates?: string[]
 }
 
 export interface InvoiceProgress {
@@ -184,7 +181,26 @@ export async function proveInvoice(
     totalMs: leaves.totalMs,
     provedAt: Date.now(),
     attachment,
+    ...(attachment ? { attachmentKeys: await readAttachmentKeys(port) } : {}),
+    ...(pages
+      ? {
+          attachmentCandidates: flattenCandidates(
+            pages.pages.flatMap((page) => page.leaves.flatMap((leaf) => leaf.candidates)),
+          ),
+        }
+      : {}),
   }
+}
+
+/** Keep the keys beside the PDF proofs so handing off does not recompute them. */
+export async function readAttachmentKeys(port: ProvingPort): Promise<AttachmentKeys> {
+  const [inflate, page, objects, node] = await Promise.all([
+    port.vk("inflate"),
+    port.vk("pageFigures"),
+    port.vk("objects"),
+    port.vk("pageNode"),
+  ])
+  return { inflate, page, objects, node }
 }
 
 const proved = <T>(proof: T) => ({ proved: true as const, proof })

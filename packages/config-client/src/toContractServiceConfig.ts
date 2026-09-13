@@ -32,6 +32,7 @@ const KNOWN: ReadonlySet<string> = new Set<string>([
   "paylinkEmail",
   "paylinkDirect",
   "paylinkInvoice",
+  "invoiceNullifiers",
   "passwordFPC",
 ])
 

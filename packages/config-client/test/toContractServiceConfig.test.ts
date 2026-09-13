@@ -9,6 +9,17 @@ import { stagingDoc } from "./fixture.js"
 const parsed = () => parseConfigProfile(stagingDoc())
 
 describe("toContractServiceConfig", () => {
+  it("preserves both dedicated invoice contract classes", () => {
+    const doc = stagingDoc()
+    const contracts = doc.versions[doc.current].contracts
+    contracts.paylinkInvoice = { classId: "0x" + "4".repeat(64) }
+    contracts.invoiceNullifiers = { classId: "0x" + "5".repeat(64) }
+    const config = toContractServiceConfig(parseConfigProfile(doc))
+    for (const name of ["paylinkInvoice", "invoiceNullifiers"] as const) {
+      expect(config.contracts[name]).toEqual(contracts[name])
+    }
+  })
+
   it("maps the live version onto the snapshot shape", () => {
     const doc = parsed()
     // Assigning to the core type is the alignment guarantee; typecheck:test is what enforces it.

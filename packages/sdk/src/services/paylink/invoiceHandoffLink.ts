@@ -74,6 +74,20 @@ export interface InvoiceHandoffLink {
   show: InvoiceHandoffShow
 }
 
+/** A browser-held proof package. The wallet supplies its token and reads the live portal cut. */
+export interface InvoiceClientHandoffLink extends Omit<InvoiceHandoffLink, "v" | "terms"> {
+  v: 2
+  invoice: { intentId: string; dkimKeyHash: string }
+  /** Bridge's funding window, in Unix milliseconds. */
+  expiresAt: number
+}
+
+export type InvoicePaymentLink = InvoiceHandoffLink | InvoiceClientHandoffLink
+
+export function isClientInvoiceHandoff(link: InvoicePaymentLink): link is InvoiceClientHandoffLink {
+  return link.v === 2 && "invoice" in link
+}
+
 /** One refusal shape: a link that does not read is not worth describing to whoever sent it. */
 export class InvoiceHandoffLinkError extends Error {
   constructor(message: string) {
@@ -205,6 +219,43 @@ export function decodeInvoiceHandoff(fragment: string): InvoiceHandoffLink {
       },
     },
   }
+}
+
+/** Version 1 links remain readable; version 2 never carries server-computed escrow terms. */
+export function decodeInvoicePayment(fragment: string): InvoicePaymentLink {
+  if (fragment.length > Math.ceil((MAX_INVOICE_FRAGMENT_BYTES * 4) / 3) + 4) {
+    throw new InvoiceHandoffLinkError("handoff is over the link's limit")
+  }
+  const raw = JSON.parse(new TextDecoder().decode(fromBase64Url(fragment.trim())))
+  if (raw?.v !== 2) return decodeInvoiceHandoff(fragment)
+  const intentId = str(raw.invoice?.intentId, "intent id")
+  const dkimKeyHash = field(raw.invoice?.dkimKeyHash, "invoice key hash")
+  if (!Number.isSafeInteger(raw.expiresAt) || raw.expiresAt <= 0) {
+    throw new InvoiceHandoffLinkError("the funding window is missing")
+  }
+  if (!/^chrome-extension:\/\/[a-p]{32}$/.test(raw.proofs?.origin ?? "")) {
+    throw new InvoiceHandoffLinkError("the browser proof reference is invalid")
+  }
+  // Reuse the version 1 validation for the shared display/network fields only.
+  const shared = decodeInvoiceHandoff(
+    encodeInvoiceHandoff({
+      ...raw,
+      v: 1,
+      terms: {
+        token: "0",
+        payeeDomainHash: "0",
+        ibanHash: "0",
+        invoiceMinor: "0",
+        currency: "0",
+        intentId,
+        funded: "0",
+        dkimKeyHash,
+        bridgeKeyHash: "0",
+      },
+    }),
+  )
+  const { terms: _terms, ...base } = shared
+  return { ...base, v: 2, invoice: { intentId, dkimKeyHash }, expiresAt: raw.expiresAt }
 }
 
 /** The whole URL a payer opens. The payload is the fragment, so it reaches no server log. */

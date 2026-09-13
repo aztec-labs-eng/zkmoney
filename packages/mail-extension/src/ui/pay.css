@@ -245,6 +245,11 @@ button[disabled] {
   padding: 0 var(--space-16);
   font-size: 13px;
 }
+.link a {
+  flex: none;
+  color: inherit;
+  font-size: 13px;
+}
 
 /* The payment's state machine. A filled dot is a step that happened. */
 .steps {

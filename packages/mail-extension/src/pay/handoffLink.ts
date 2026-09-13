@@ -16,9 +16,7 @@
  */
 
 /** Where the wallet serves the landing page. */
-export const WALLET_ORIGIN = new URL(
-  import.meta.env.VITE_WALLET_ORIGIN ?? "http://localhost:5173",
-).origin
+export const WALLET_ORIGIN = new URL(import.meta.env.VITE_WALLET_ORIGIN ?? "http://localhost:5173").origin
 
 export const INVOICE_HANDOFF_PATH = "/invoice-pay"
 
@@ -26,9 +24,7 @@ export const INVOICE_HANDOFF_VERSION = 1
 
 export const MAX_INVOICE_FRAGMENT_BYTES = 4096
 
-export type HandoffDestination =
-  | { iban: string }
-  | { ukAccount: { accountNumber: string; sortCode: string } }
+export type HandoffDestination = { iban: string } | { ukAccount: { accountNumber: string; sortCode: string } }
 
 /** `InvoiceTerms` minus `payer`, as the service computed it. Strings throughout: no JS numbers. */
 export interface HandoffTerms {
@@ -55,6 +51,22 @@ export interface HandoffLink {
     invoiced: { value: string; currency: string }
     deposit: { toAddress: string; amount: string; currency: string; chain: string }
   }
+}
+
+export interface ClientHandoffLink extends Omit<HandoffLink, "v" | "terms"> {
+  v: 2
+  invoice: { intentId: string; dkimKeyHash: string }
+  expiresAt: number
+}
+
+export function encodeClientHandoff(link: ClientHandoffLink): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(link))
+  if (bytes.length > MAX_INVOICE_FRAGMENT_BYTES) throw new Error("The payment link is too large")
+  return base64url(bytes)
+}
+
+export function clientHandoffUrl(link: ClientHandoffLink): string {
+  return `${WALLET_ORIGIN}${INVOICE_HANDOFF_PATH}#${encodeClientHandoff(link)}`
 }
 
 function base64url(bytes: Uint8Array): string {
