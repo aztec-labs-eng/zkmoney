@@ -1,0 +1,570 @@
+/**
+ * The golden ticket end to end on one sandbox stack: a paylink recipient with no account proves the
+ * link to a real account-service, gets the reduced schedule, claims on the link's voucher while the
+ * same batch burns the sweep-fee floor to their registration SIPA, the withdrawal is finalized on L1,
+ * the SIPA is swept, and the name lands in the registry. Nothing is mocked: the service runs
+ * in-process over Postgres, the proof is real, the L1 contracts are the harness's registration stack.
+ */
+import { execSync } from "node:child_process"
+import { readFileSync, readdirSync } from "node:fs"
+import { resolve } from "node:path"
+import type { AddressInfo } from "node:net"
+import { createHash } from "node:crypto"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { encodeAbiParameters, keccak256, toBytes, toHex, type Address, type Hex } from "viem"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
+import { NO_FROM } from "@aztec/aztec.js/account"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
+import { Noir, type CompiledCircuit } from "@aztec/noir-noir_js"
+import {
+  encodeRegistrationIntentData,
+  encodeRegistrationRecord,
+  predictAccountAddressLocally,
+  predictSIPA,
+  readRegistrationController,
+  readUserAddress,
+  TestERC20Abi,
+  encodeDeploySIPA,
+  OxidePortalAbi,
+  type RegistrationIntent,
+  type SipaDeployArgs,
+} from "@oxide/l1-contracts"
+import { secp256k1 } from "@noble/curves/secp256k1"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import {
+  BOOTSTRAP_SIGNATURE_HEADER,
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
+import {
+  buildClaimSubscribePayload,
+  claimFpcSponsoredFee,
+  computeIntentsOnlySignatureHash,
+  padIntentHashes,
+  type ClaimFpcRailPolicy,
+} from "../../src/feePaymentMethod/index.js"
+import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
+import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+import { PaylinkService, type PaylinkParams } from "../../src/services/PaylinkService.js"
+import {
+  buildGoldenTicketWitness,
+  paylinkClassIds,
+} from "../../src/services/paylink/goldenTicket.js"
+import { buildRegistrationSweepCall, readDepositFee } from "../../src/services/sipaClaim.js"
+import { readRegistrationSIPAImplementation } from "../../src/services/sipaIntents.js"
+import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
+import { TokenService } from "../../src/services/TokenService.js"
+import { epochDay } from "../../src/utils/helper.js"
+import { getChainTimestamp, waitForPaylinkDepositMined, TIMEOUT } from "../utils/index.js"
+import { SANDBOX_URL } from "../utils/constants.js"
+import {
+  type ClaimFPCFixture,
+  classWitnessFor,
+  fixtureRail,
+  makeNameClaimWitness,
+  makeTestClaimFpcConfig,
+  nameClaimGate,
+  openRailSpec,
+  setupClaimFPC,
+  TEST_RAIL_REGISTERED,
+  TEST_RAIL_VOUCHER,
+  voucherRailSpec,
+} from "../utils/claimFpcFixture.js"
+import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
+import { createApp } from "../../../backend/account-service/app.js"
+import { createPool } from "../../../backend/account-service/src/db/pool.js"
+import type { AccountServiceConfig } from "../../../backend/account-service/src/config.js"
+
+const PAYLINK_AMOUNT = 10n ** 18n
+const CREATOR_BOOTSTRAP_PK =
+  "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" as Hex
+const CIRCUIT_PATH = resolve(
+  __dirname,
+  "../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json",
+)
+const MIGRATIONS = resolve(__dirname, "../../../backend/account-service/src/db/migrations")
+const DB_PORT = Number(process.env.GOLDEN_TICKET_E2E_DB_PORT ?? 5437)
+const DB_CONTAINER = "golden-ticket-e2e-db"
+const DATABASE_URL = `postgres://postgres:postgres@localhost:${DB_PORT}/golden_ticket_e2e`
+const E2E_TIMEOUT = 20 * 60_000
+
+const DOMAIN_OWNER_PK = generatePrivateKey()
+const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
+const preimageHash = (preimage: string) =>
+  `0x${createHash("sha256").update(preimage, "utf-8").digest("hex")}` as Hex
+
+async function startPostgres(): Promise<void> {
+  execSync(`docker rm -f ${DB_CONTAINER} 2>/dev/null || true`, { stdio: "pipe" })
+  execSync(
+    `docker run -d --name ${DB_CONTAINER} -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres ` +
+      `-e POSTGRES_DB=golden_ticket_e2e -p ${DB_PORT}:5432 --tmpfs /var/lib/postgresql/data postgres:16-alpine`,
+    { stdio: "pipe" },
+  )
+  process.env.DATABASE_URL = DATABASE_URL
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
+    const pool = createPool()
+    try {
+      await pool.query("SELECT 1")
+      for (const file of readdirSync(MIGRATIONS)
+        .filter((f) => f.endsWith(".sql"))
+        .sort()) {
+        await pool.query(readFileSync(resolve(MIGRATIONS, file), "utf-8"))
+      }
+      return
+    } catch {
+      await new Promise((r) => setTimeout(r, 500))
+    } finally {
+      await pool.end().catch(() => undefined)
+    }
+  }
+  throw new Error(`Postgres did not come up on ${DB_PORT}`)
+}
+
+function dockerAvailable(): boolean {
+  try {
+    execSync("docker info", { stdio: "pipe" })
+    return true
+  } catch {
+    return false
+  }
+}
+
+describe.skipIf(!dockerAvailable())(
+  "golden ticket: a paylink registers its recipient's tag on one sandbox stack (e2e)",
+  () => {
+    let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
+    let fpc: ClaimFPCFixture
+    let openRail: ClaimFpcRailPolicy
+    let voucherRail: ClaimFpcRailPolicy
+    let creator: ObsidionAccount
+    let creatorPaylinks: PaylinkService
+    let tokenAddress: AztecAddress
+    let sweepFee: bigint
+    let service: { base: string; shutdown: () => Promise<void> }
+
+    const sponsorOn = (rail: ClaimFpcRailPolicy): ClaimSponsorContext => ({
+      fpcAddress: fpc.fpcAddress,
+      fpcArtifact: fpc.fpcArtifact,
+      railId: rail.railId,
+      gate: rail.gate,
+      policy: rail.policy,
+    })
+
+    beforeAll(async () => {
+      const relayer = sandbox?.oxideStack.relayerWallet.account?.address
+      sandbox = await setupOxideTokenSandbox({
+        initialFundHuman: "1000",
+        registration: {
+          domainOwner: domainOwner.address,
+          feeBeneficiary: privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address,
+          registrationMin: 5n * 10n ** 18n,
+          registrationFee: 10n * 10n ** 18n,
+        },
+      })
+      void relayer
+      const { wallet, tokenContract, teeSigner, contractService } = sandbox
+      tokenAddress = tokenContract.address
+      const l1 = sandbox.oxideStack.l1Deployment
+      sweepFee = await readDepositFee(
+        sandbox.oxideStack.publicClient,
+        l1.registrationSIPAImplementation,
+      )
+
+      // The creator: a registered account with an allowance on the registered rail, as in production.
+      const provider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      creator = await wallet.createObsidionAccount(Fr.random(), provider)
+      await sandbox.fundPrivateBalance({
+        amount: PAYLINK_AMOUNT * 10n,
+        recipient: creator.getAddress(),
+      })
+      const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
+      const accountContract = Contract.at(creator.getAddress(), accountArtifact, wallet)
+      fpc = await setupClaimFPC(
+        wallet,
+        sandbox.accounts[0]!,
+        sandbox.sponsoredFeePaymentMethod,
+        await makeTestClaimFpcConfig([openRailSpec({ maxTx: 16 }), voucherRailSpec()]),
+      )
+      openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
+      voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
+      const { witness } = await makeNameClaimWitness(
+        creator.getAddress(),
+        toBytes(keccak256(toBytes("creator"))),
+        CREATOR_BOOTSTRAP_PK,
+      )
+      const [x, y] = await provider.getPubkeys()
+      const setupCall = (
+        await accountContract.methods
+          .entrypoint_setup_intents_only(padIntentHashes([]), Array.from(x), Array.from(y))
+          .request()
+      ).calls[0]!
+      const payload = await buildClaimSubscribePayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        railId: openRail.railId,
+        policy: openRail.policy,
+        user: creator.getAddress(),
+        innerCalls: [setupCall],
+        classWitnesses: [await classWitnessFor(await creator.getContractInstance())],
+        combinedAuthWitness: await provider.createAuthWit(
+          await computeIntentsOnlySignatureHash([]),
+        ),
+        gate: nameClaimGate(witness),
+      })
+      await wallet.sendTx(payload, {
+        from: NO_FROM,
+        sendMessagesAs: creator.getAddress(),
+        additionalScopes: [creator.getAddress()],
+        fee: claimFpcSponsoredFee(openRail.policy, []),
+      })
+      creatorPaylinks = new PaylinkService(
+        wallet,
+        creator,
+        await TokenService.create(wallet, creator, tokenAddress, teeSigner),
+        contractService,
+        undefined,
+        teeSigner,
+      )
+
+      // The account-service, for real: bootstrap-key gate, terms signed by the registry's domain
+      // owner, the golden ticket configured for this stack's token and paylink classes.
+      await startPostgres()
+      const registrationController = await readRegistrationController(
+        sandbox.oxideStack.publicClient,
+        l1.nameRegistry,
+      )
+      const [direct, email] = await paylinkClassIds(contractService)
+      const config: AccountServiceConfig = {
+        port: 0,
+        enabledServices: ["domain"],
+        IS_TEST_MODE: false,
+        freeze: false,
+        chainId: 31337n,
+        registry: l1.nameRegistry,
+        registrationController,
+        accountFactory: l1.accountFactory!,
+        domainOwnerPrivateKey: DOMAIN_OWNER_PK,
+        domainValidityWindowSeconds: 86_400,
+        reservationLeaseSeconds: 120,
+        reservationHoldSeconds: 1_296_000,
+        maxClaimAttempts: 5,
+        registrationFee: 10n * 10n ** 18n,
+        registrationMin: 5n * 10n ** 18n,
+        entitlementsToken: "",
+        waivedFee: sweepFee,
+        waivedMin: 0n,
+        reducedTermsMax: 100,
+        rateLimitPepper: "golden-ticket-e2e",
+        trustedProxyToken: "",
+        l1RpcUrl: process.env.SANDBOX_L1_RPC_URL || "http://127.0.0.1:8545",
+        l1RpcSource: "env",
+        acceptedCredentials: ["bootstrap-key"],
+        goldenTicket: {
+          threshold: PAYLINK_AMOUNT / 2n,
+          token: tokenAddress.toString() as Hex,
+          classIds: [direct.toString() as Hex, email.toString() as Hex],
+          nodeUrl: SANDBOX_URL,
+          rootWindowBlocks: 200,
+        },
+      }
+      const { app, shutdown } = await createApp(config)
+      const server = app.listen(0)
+      await new Promise((r) => server.once("listening", r))
+      const port = (server.address() as AddressInfo).port
+      service = {
+        base: `http://127.0.0.1:${port}`,
+        shutdown: async () => {
+          await new Promise<void>((r) => server.close(() => r()))
+          await shutdown()
+        },
+      }
+    }, E2E_TIMEOUT)
+
+    afterAll(async () => {
+      await service?.shutdown().catch(() => undefined)
+      execSync(`docker rm -f ${DB_CONTAINER} 2>/dev/null || true`, { stdio: "pipe" })
+    })
+
+    it(
+      "ticket → reduced terms → voucher claim burns the floor to the SIPA → finalize → sweep → registered",
+      async () => {
+        const { node, contractService, teeSigner } = sandbox
+        const publicClient = sandbox.oxideStack.publicClient
+        const l1 = sandbox.oxideStack.l1Deployment
+
+        // 1. The creator mints a link with a voucher, above the ticket threshold.
+        const created = await creatorPaylinks.createSponsoredPaylink(
+          {
+            amount: PAYLINK_AMOUNT,
+            token: tokenAddress,
+            window: {
+              fromClaimable: 0n,
+              untilClaimable: BigInt((await getChainTimestamp(node)) + 86_400),
+              refundableUntil: 0n,
+            },
+            masterSecret: Fr.random(),
+            voucher: { railId: voucherRail.railId },
+          },
+          sponsorOn(openRail),
+        )
+        await waitForPaylinkDepositMined(node, created)
+        const params = (await PaylinkService.parsePaylinkUrl(
+          await creatorPaylinks.generatePaymentLink(created),
+        )) as PaylinkParams
+
+        // 2. The recipient: a fresh PXE, a fresh bootstrap key, an account nothing on chain knows yet.
+        const holder = await ObsidionWalletTest.create(node, {
+          dataDirectory: `pxe-gt-e2e-${Date.now()}`,
+        })
+        const bootstrap = privateKeyToAccount(generatePrivateKey())
+        const subject = bootstrap.address.toLowerCase()
+        const owner = predictAccountAddressLocally(l1.accountFactory!, bootstrap.address)
+        const provider = new EcdsaK256AlphaAuthProvider(
+          new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+        )
+        const secret = Fr.random()
+        const fresh = await holder.createObsidionAccount(secret, provider)
+        await holder.registerContract(
+          await fresh.getContractInstance(),
+          await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
+          secret,
+        )
+        await ensureContractRegisteredInPXE(holder.pxe, node, tokenAddress, () =>
+          contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
+        )
+        const l2Address = fresh.getAddress()
+
+        // 3. The ticket: prove the link, redeem it, then claim the name and read reduced terms back.
+        const ticket = await buildGoldenTicketWitness({ wallet: holder, contractService }, params, {
+          threshold: PAYLINK_AMOUNT / 2n,
+          owner: EthAddress.fromString(bootstrap.address),
+        })
+        const circuit = JSON.parse(readFileSync(CIRCUIT_PATH, "utf-8")) as CompiledCircuit
+        const { witness } = await new Noir(circuit).execute(ticket.inputs as never)
+        const api = await Barretenberg.new({})
+        let proofHex: Hex
+        try {
+          const proof = await new UltraHonkBackend(circuit.bytecode, api).generateProof(witness)
+          proofHex = `0x${Buffer.from(proof.proof).toString("hex")}`
+        } finally {
+          await api.destroy()
+        }
+        const post = async (path: string, preimage: string, body: object) => {
+          const res = await fetch(`${service.base}${path}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              [BOOTSTRAP_SIGNATURE_HEADER]: await bootstrap.sign({ hash: preimageHash(preimage) }),
+            },
+            body: JSON.stringify(body),
+          })
+          return { status: res.status, json: (await res.json()) as Record<string, unknown> }
+        }
+        const nullifier = ticket.nullifier.toString()
+        const redeemed = await post(
+          "/domain/golden-ticket",
+          `OBSIDION_ACCT_AUTH_V1:GOLDEN_TICKET:${nullifier}:${subject}`,
+          {
+            keyId: subject,
+            proof: proofHex,
+            root: ticket.publicInputs.root.toString(),
+            blockNumber: ticket.publicInputs.blockNumber,
+            owner: subject,
+            nullifier,
+          },
+        )
+        expect(redeemed).toEqual({ status: 200, json: { status: "created" } })
+
+        const nameHash = keccak256(toBytes(`golden-${Date.now()}`))
+        const signed = await post(
+          "/domain/sign",
+          `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${owner.toLowerCase()}`,
+          { keyId: subject, nameHash, userAddress: owner },
+        )
+        expect(signed.status).toBe(200)
+        const claim = signed.json as {
+          signature: Hex
+          nonce: string
+          deadline: string
+          terms: {
+            fee: string
+            minDeposit: string
+            nonce: string
+            deadline: string
+            signature: Hex
+          }
+        }
+        expect(BigInt(claim.terms.fee)).toBe(sweepFee)
+        expect(BigInt(claim.terms.minDeposit)).toBe(0n)
+
+        // 4. Derive the registration SIPA from the reduced terms, exactly as the wallet does.
+        const stealthScalar =
+          BigInt(`0x${Buffer.from(Fr.random().toBuffer()).toString("hex")}`) % secp256k1.CURVE.n
+        const resolverScalar = BigInt(`0x${"5a".repeat(31)}01`)
+        const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(resolverScalar).toAffine()
+        const resolver = new SipaSelfResolver(stealthScalar, {
+          x: resolverPoint.x,
+          y: resolverPoint.y,
+        })
+        const day = epochDay((await publicClient.getBlock()).timestamp)
+        const resolution = await resolver.resolve(l2Address, day, 7)
+        const beneficiary = privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address
+        const intent: RegistrationIntent = {
+          owner,
+          nameHash,
+          record: {
+            l2Address: l2Address.toString() as Hex,
+            rollupVersion: sandbox.rollupVersion,
+            publicKey: { x: resolver.userPublicKey.x, y: resolver.userPublicKey.y },
+            resolverOperator: domainOwner.address,
+          },
+          fee: BigInt(claim.terms.fee),
+          beneficiary,
+          recipientCommitment: resolution.recipientHash.toString() as Hex,
+          namePortalRecipient: toHex(fpc.fpcAddress.toBuffer(), { size: 32 }),
+        }
+        const registrationData = encodeRegistrationIntentData(intent)
+        const recordData = encodeRegistrationRecord(owner, nameHash, intent.record)
+        const intentHash = keccak256(registrationData)
+        const implementation = await readRegistrationSIPAImplementation(
+          publicClient,
+          l1.sipaFactory,
+          l1.pool,
+        )
+        const sipaArgs: SipaDeployArgs = {
+          implementation,
+          intentHash,
+          recoveryAddress: resolution.recoveryAddress.toString() as Address,
+          rollupVersion: sandbox.rollupVersion,
+          resweepable: false,
+        }
+        const sipaAddress = await predictSIPA(
+          publicClient,
+          l1.sipaFactory,
+          implementation,
+          intentHash,
+          sipaArgs.recoveryAddress,
+          sandbox.rollupVersion,
+          false,
+        )
+        const consentSig = await bootstrap.sign({
+          hash: keccak256(
+            encodeAbiParameters(
+              [{ type: "bytes" }, { type: "uint256" }, { type: "address" }, { type: "address" }],
+              [recordData, 31337n, l1.accountMetadataRegistry, sipaAddress],
+            ),
+          ),
+        })
+
+        // 5. One voucher batch: set up the account, claim, burn the floor plus tip to the SIPA.
+        const svc = new PaylinkService(
+          holder,
+          fresh,
+          await TokenService.create(holder, fresh, tokenAddress, teeSigner),
+          contractService,
+          undefined,
+          teeSigner,
+        )
+        const [px, py] = await provider.getPubkeys()
+        // Two strict checks sit behind the sweep: the pool wants more than the sweep fee, and the
+        // portal wants what is left to exceed its FPC funding cut. The remainder bridges back to the
+        // recipient, so the link only ever overpays itself.
+        const fundingCut = (await publicClient.readContract({
+          address: l1.tokenPortal,
+          abi: OxidePortalAbi,
+          functionName: "FPC_FUNDING_CUT",
+        })) as bigint
+        const slice =
+          BigInt(claim.terms.minDeposit) +
+          BigInt(claim.terms.fee) +
+          fundingCut +
+          GOLDEN_TICKET_BRIDGE_REMAINDER +
+          WITHDRAW_PROCESSOR_TIP
+        console.log(`[golden-ticket e2e] slice=${slice} fee=${claim.terms.fee} cut=${fundingCut}`)
+        const burnTx = await svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+          voucher: {
+            setupPubkey: { x: Array.from(px), y: Array.from(py) },
+            withdraw: {
+              l1Recipient: EthAddress.fromString(sipaAddress),
+              amount: slice,
+              processorTip: WITHDRAW_PROCESSOR_TIP,
+              proverTip: 0n,
+            },
+          },
+        })
+        expect(await fresh.getIsInitialized()).toBe(true)
+        expect(await svc["tokenService"].getBalance()).toBe(PAYLINK_AMOUNT - slice)
+
+        // 6. The processor finalizes the withdrawal: the SIPA holds the floor plus the remainder.
+        await finalizePaylinkWithdrawal(
+          sandbox,
+          burnTx as Hex,
+          sipaAddress,
+          slice - WITHDRAW_PROCESSOR_TIP,
+        )
+
+        // 7. The relayer deploys and sweeps the SIPA with the reduced terms; the name registers.
+        const relayerWallet = sandbox.oxideStack.relayerWallet
+        const relayerAddress = relayerWallet.account!.address
+        const send = async (to: Address, data: Hex) => {
+          const hash = await relayerWallet.sendTransaction({
+            to,
+            data,
+            account: relayerWallet.account!,
+            chain: null,
+          })
+          const receipt = await publicClient.waitForTransactionReceipt({ hash })
+          expect(receipt.status).toBe("success")
+        }
+        await send(l1.sipaFactory, encodeDeploySIPA(sipaArgs))
+        const sweep = buildRegistrationSweepCall({
+          deployed: true,
+          sipaFactory: l1.sipaFactory,
+          sipa: sipaAddress,
+          deployArgs: sipaArgs,
+          registrationData,
+          consentSig,
+          domainAuth: {
+            nonce: BigInt(claim.nonce),
+            deadline: BigInt(claim.deadline),
+            signature: claim.signature,
+          },
+          signedTerms: {
+            fee: BigInt(claim.terms.fee),
+            minDeposit: BigInt(claim.terms.minDeposit),
+            nonce: BigInt(claim.terms.nonce),
+            deadline: BigInt(claim.terms.deadline),
+            signature: claim.terms.signature,
+          },
+          token: l1.testToken,
+          relayer: relayerAddress,
+        })
+        await send(sweep.to, sweep.data)
+
+        expect((await readUserAddress(publicClient, l1.nameRegistry, nameHash)).toLowerCase()).toBe(
+          owner.toLowerCase(),
+        )
+        // The sweep fee went to the relayer and the remainder bridged back; the tag itself cost nothing.
+        const sipaLeft = (await publicClient.readContract({
+          address: l1.testToken,
+          abi: TestERC20Abi,
+          functionName: "balanceOf",
+          args: [sipaAddress],
+        })) as bigint
+        expect(sipaLeft).toBe(0n)
+      },
+      E2E_TIMEOUT,
+    )
+  },
+)
