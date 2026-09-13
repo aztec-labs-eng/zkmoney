@@ -48,7 +48,7 @@ interface Queued {
   pinned: boolean
 }
 
-export type PosthogDropReason = "queue_full" | "retry_exhausted"
+export type PosthogDropReason = "queue_full" | "retry_exhausted" | "shutdown_send_failed"
 export type PosthogDropReporter = (count: number, reason: PosthogDropReason) => void
 
 function logPosthogDrop(environment: PosthogConfig["environment"]): PosthogDropReporter {
@@ -72,10 +72,11 @@ export class PosthogForwarder {
   private queue: Queued[] = []
   private timer?: ReturnType<typeof setInterval>
   private activeFlush?: Promise<void>
+  private stopping = false
   /** Entries spliced out for an in-flight send — still occupying capacity until it settles,
    *  because a failed batch is re-queued. Counting them keeps available() from over-reporting. */
   private inFlight = 0
-  /** Events lost to a full queue or a failed retry — surfaced in logs, never an error. */
+  /** Events lost to a full queue, failed retry, or shutdown send — surfaced in logs, never an error. */
   dropped = 0
 
   constructor(
@@ -132,6 +133,7 @@ export class PosthogForwarder {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    this.stopping = true
     // Settle any in-flight flush first, then drain what was enqueued while it ran — otherwise a
     // shutdown arriving mid-fetch would return without sending the tail of the queue.
     await this.activeFlush?.catch(() => {})
@@ -155,6 +157,14 @@ export class PosthogForwarder {
       this.inFlight = batch.length
       try {
         if (await this.send(batch.map((q) => q.event))) continue
+        if (this.stopping) {
+          // There is no future timer to consume a re-queued batch. One failed final send is enough
+          // to stop attempting the endpoint; account for both that batch and the unsent tail.
+          const unsent = batch.length + this.queue.length
+          this.queue.length = 0
+          this.recordDrop(unsent, "shutdown_send_failed")
+          break
+        }
         const retry = batch.filter((q) => !q.retried)
         for (const q of retry) q.retried = true
         this.recordDrop(batch.length - retry.length, "retry_exhausted")

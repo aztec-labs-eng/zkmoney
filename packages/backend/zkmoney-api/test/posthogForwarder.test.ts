@@ -131,6 +131,23 @@ describe("PosthogForwarder", () => {
     expect(events).toEqual(["e1", "e2"])
   })
 
+  it("stop() reports a failed final batch and its unsent tail instead of re-queuing", async () => {
+    const fetchFn = vi.fn(async () => ({ ok: false, status: 503 }))
+    const reportDrop = vi.fn()
+    const forwarder = new PosthogForwarder(config, fetchFn, reportDrop)
+    for (let i = 0; i < 3; i++) forwarder.capture({ event: `e${i}`, distinctId: "s" })
+
+    await forwarder.stop()
+
+    expect(fetchFn).toHaveBeenCalledOnce()
+    expect(forwarder.dropped).toBe(3)
+    expect(forwarder.available()).toBe(3)
+    expect(reportDrop).toHaveBeenCalledOnce()
+    expect(reportDrop).toHaveBeenCalledWith(3, "shutdown_send_failed")
+    await forwarder.flush()
+    expect(fetchFn).toHaveBeenCalledOnce()
+  })
+
   it("tryCapture rejects at capacity without evicting; capture still evicts oldest", () => {
     const forwarder = new PosthogForwarder(config, okFetch(), vi.fn())
     for (let i = 0; i < 3; i++)
