@@ -184,6 +184,8 @@ export function createDomainRouter(
       chainId: service.chainId.toString(),
       domainOwner: service.domainOwner,
       domainOwnerPubKey: service.domainOwnerPubKey,
+      // What a link must hold to buy the reduced schedule; null when tickets are not accepted.
+      goldenTicket: goldenTicket ? { threshold: goldenTicket.config.threshold.toString() } : null,
     })
   })
 
