@@ -115,7 +115,7 @@ Three properties make this cheap:
   `execute_calls`.
 - **No Schnorr/WebAuthn.** Auth is master-key knowledge. The user can cancel
   from any client that holds the master secret keys without the original
-  passkey. (See the [Cancel section of README.md](./README.md#cancel-and-retry)
+  passkey. (See the [Cancel section of README.md](./README.md#cancel)
   for the derivation and security argument.)
 - **FPC fee path only.** `handle_cancel_fee` executes the FPC call, which
   must nominate the fee payer — the account never pays a cancel itself. The

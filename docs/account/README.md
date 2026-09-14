@@ -146,7 +146,7 @@ The full threat analysis (why "signing key only" can't construct proofs, why `ns
 lock on funds) is in
 [`private-state-security.md`](./private-state-security.md#key-hierarchy-and-attack-surface).
 Cancel exploits the fact that `ovsk_m`/`tsk_m` can only be derived from the MSK — see
-[Cancel (and retry)](#cancel-and-retry).
+[Cancel](#cancel).
 
 ---
 
