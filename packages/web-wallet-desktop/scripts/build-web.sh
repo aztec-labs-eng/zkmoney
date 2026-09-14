@@ -33,7 +33,7 @@ fi
 # VITE_ACCOUNT_SERVICE_URL is optional: empty keeps the wallet's relative /svc/account
 # default, which the local server proxies (config/default.json).
 REQUIRED_KEYS=(VITE_NETWORK VITE_NODE_URL VITE_L1_RPC_URL VITE_CONFIG_PROFILE_URL
-  VITE_CONFIG_EXPECTED_PROFILE_ID VITE_PASSKEY_RP_ID)
+  VITE_CONFIG_EXPECTED_PROFILE_ID VITE_PASSKEY_ENVIRONMENT DESKTOP_PAGE_HOSTNAME)
 for key in "${REQUIRED_KEYS[@]}"; do
   if [[ -z "${!key:-}" ]]; then
     echo "ERROR: $key is unset or empty — export it or fill $ENV_FILE" >&2
@@ -67,15 +67,14 @@ fi
 BAKE_KEYS=("${REQUIRED_KEYS[@]}" VITE_APP_VERSION)
 # Optional keys, baked only when set — mirrors deploy-web-wallet.yml's optional block.
 for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID \
-                VITE_NODE_API_KEY; do
+                VITE_NODE_API_KEY VITE_PASSKEY_RP_ID VITE_CAMPAIGN_URL \
+                VITE_PREDICATE_VERIFICATION_HASH VITE_PREDICATE_CHAIN VITE_PREDICATE_DISABLED; do
   [[ -n "${!optional:-}" ]] && BAKE_KEYS+=("$optional")
 done
 : > "$WALLET_DIR/.env.production"
 for key in "${BAKE_KEYS[@]}"; do
   printf '%s=%s\n' "$key" "${!key}" >> "$WALLET_DIR/.env.production"
 done
-echo "--- baked network target ---"
-cat "$WALLET_DIR/.env.production"
 
 cleanup() { rm -f "$WALLET_DIR/.env.production"; }
 trap cleanup EXIT
@@ -107,8 +106,5 @@ echo "Wallet bundle copied to $PKG_DIR/web ($(du -sh "$PKG_DIR/web" | cut -f1))"
 
 # Build provenance for the settings page, plus the baked endpoints so the launcher's
 # startup probe knows what to check (both are already public inside the JS bundle).
-node -e "require('fs').writeFileSync('$PKG_DIR/build-meta.json', JSON.stringify({
-  builtAt: new Date().toISOString(),
-  bakedL1RpcUrl: process.env.VITE_L1_RPC_URL,
-  bakedNodeUrl: process.env.VITE_NODE_URL,
-}, null, 2) + '\n')"
+node "$PKG_DIR/scripts/write-build-meta.mjs"
+node "$PKG_DIR/scripts/compose-config.js"

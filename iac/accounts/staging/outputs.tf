@@ -12,3 +12,8 @@ output "plan_role_arn" {
   description = "Paste into the repository secret AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN (repo-level, not environment-scoped — the plan job carries no environment)."
   value       = module.plan.role_arn
 }
+
+output "preview_zone_name_servers" {
+  description = "NS set of the preview zone; must match the `preview` delegation pinned in iac/accounts/prod/dns.tf. Apply that root before iac/deployment as staging, whose preview certificate validates inside this zone."
+  value       = aws_route53_zone.preview.name_servers
+}

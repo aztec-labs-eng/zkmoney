@@ -1,5 +1,5 @@
 /**
- * `useTxRace` — React hook surfacing a Cancel / Speed Up race lifecycle for
+ * `useTxRace` — React hook surfacing a cancel race lifecycle for
  * a single original tx hash. Reads the singleton `TxLifecycleService` and
  * subscribes to its event stream.
  *

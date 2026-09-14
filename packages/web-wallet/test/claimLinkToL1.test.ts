@@ -21,13 +21,14 @@ const SWAP_TUPLE = {
 
 const link = () => ({
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
-  amount: parseUnits("120", 18),
-  initHash: { toString: () => "0x1234" },
-  secret: { toString: () => "0xsecret" },
-  taggingPublicKey: { toBuffer: () => new Uint8Array() },
-  txHash: L2_TX,
+  secret: { toString: () => "0xsecret", toBuffer: () => new Uint8Array(32) },
+  classId: { toString: () => "0x1234" },
+  chainId: 31337,
+  rollupVersion: 1,
 })
-let linkParams = link()
+const linkParams = link()
+// The escrow note the burn spends; the link itself carries no amount.
+let escrowAmount = parseUnits("120", 18)
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -66,6 +67,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   upsertSavedL1WalletContact: vi.fn(),
   patchClaimRowMemo: vi.fn(),
+  readPaylinkNote: async () => ({ amount: escrowAmount }),
 }))
 
 // The burn is the sdk's; here it only reports a mined tx. The broadcast tier returns a sentinel the
@@ -114,7 +116,7 @@ describe("claimLinkToL1", () => {
     localStorage.clear()
     await getWithdrawalStore().clearAll()
     mockTuple.mockReturnValue({})
-    linkParams = link()
+    escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
     broadcastTier.mockClear()
   })
@@ -204,7 +206,7 @@ describe("claimLinkToL1", () => {
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     // The stubbed portal cut is 0, so the floor is the two tips.
-    linkParams = { ...link(), amount: WITHDRAW_PROCESSOR_TIP + RELAYER_TIP }
+    escrowAmount = WITHDRAW_PROCESSOR_TIP + RELAYER_TIP
     await expect(
       claimLinkToL1(
         deps(),

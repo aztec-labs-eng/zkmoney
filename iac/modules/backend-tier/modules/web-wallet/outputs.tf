@@ -32,3 +32,14 @@ output "auth_kvs_arn" {
   description = "KeyValueStore ARN for the basic-auth credential (aws cloudfront-keyvaluestore update-keys --kvs-arn <arn> ...)."
   value       = aws_cloudfront_key_value_store.auth.arn
 }
+
+output "svc_proxy_origin_domain" {
+  description = "Hostname of the svc-proxy Lambda URL — the /svc/* origin for a distribution that shares this tier's proxy (preview-host)."
+  value       = local.proxy_domain
+}
+
+output "svc_proxy_origin_verify" {
+  description = "x-origin-verify value the svc-proxy requires on origin requests."
+  value       = random_password.origin_verify.result
+  sensitive   = true
+}

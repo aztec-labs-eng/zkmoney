@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   markRequestPaidById: vi.fn(async (_id: string, _txHash: string) => true),
   updateTransaction: vi.fn(async (..._args: unknown[]) => true),
+  removeTransaction: vi.fn(async (..._args: unknown[]) => true),
   addEntry: vi.fn(async (_entry: object) => {}),
 }))
 
@@ -26,6 +27,7 @@ vi.mock("@obsidion/front-core", () => ({
     get: () => ({
       addTokenTransaction: h.addTokenTransaction,
       updateTransaction: h.updateTransaction,
+      removeTransaction: h.removeTransaction,
     }),
   },
   ContactStorage: { get: () => ({ addEntry: h.addEntry }) },
@@ -33,7 +35,8 @@ vi.mock("@obsidion/front-core", () => ({
   resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
 }))
 vi.mock("@obsidion/sdk", () => ({ nextOperationId: () => "op" }))
-vi.mock("@obsidion/core/constants", () => ({
+vi.mock("@obsidion/core/constants", async (original) => ({
+  ...(await original<object>()),
   QueueStatus: { MINING: "mining", SUCCESS: "success", FAILED: "failed" },
 }))
 vi.mock("@obsidion/proving-progress", () => ({
@@ -241,5 +244,20 @@ describe("contact send cancellation and failure identity", () => {
     const row = { status: "pending" }
     update(row)
     expect(row).toEqual({ status: "failed", detailedStatus: "failed", error: rejection.message })
+  })
+
+  it("a closed passkey prompt drops the pending row instead of failing it", async () => {
+    vi.clearAllMocks()
+    const closed = new DOMException(
+      "The operation either timed out or was not allowed.",
+      "NotAllowedError",
+    )
+    h.sendTokenSponsored.mockRejectedValueOnce(closed)
+    await expect(runContactPay(send, () => {})).rejects.toBe(closed)
+    const operationId = h.addTokenTransaction.mock.calls[0][5]
+    expect(h.updateTransaction).not.toHaveBeenCalled()
+    expect(h.removeTransaction).toHaveBeenCalledOnce()
+    const [matches] = h.removeTransaction.mock.calls[0] as [(row: { queueId: unknown }) => boolean]
+    expect(matches({ queueId: operationId })).toBe(true)
   })
 })

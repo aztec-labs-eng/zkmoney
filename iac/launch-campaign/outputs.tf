@@ -151,3 +151,13 @@ output "api_lambda_name" {
   description = "The API Lambda; config comes from the secret + TF-set env, nothing out-of-band."
   value       = aws_lambda_function.api.function_name
 }
+
+output "observability_alert_topic_arn" {
+  description = "Encrypted SNS topic for campaign alarms; null on dev. Alarm actions are initially disabled."
+  value       = one(module.campaign_observability[*].alert_topic_arn)
+}
+
+output "observability_dashboard_name" {
+  description = "CloudWatch campaign operations dashboard; null on dev."
+  value       = one(module.campaign_observability[*].dashboard_name)
+}

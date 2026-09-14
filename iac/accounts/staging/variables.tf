@@ -60,3 +60,9 @@ variable "address_registry_bucket_name" {
   type        = string
   default     = "obsidion-address-registry-staging"
 }
+
+variable "preview_domain_zone" {
+  description = "Hosted-zone apex for prod-backed wallet previews (e.g. `preview.zk.money`), owned by this account. The parent zk.money zone (iac/accounts/prod) carries its NS delegation; the staging tier (iac/deployment) writes the preview wildcard and its certificate validation into it."
+  type        = string
+  default     = "preview.zk.money"
+}

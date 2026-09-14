@@ -1,63 +1,103 @@
 import { describe, expect, it, vi } from "vitest"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 
-const { instance, resolveSpendMetadata, buildSponsoredTeeOperation } = vi.hoisted(() => ({
-  instance: { address: {}, initializationHash: { equals: () => true } },
-  resolveSpendMetadata: vi.fn(),
-  buildSponsoredTeeOperation: vi.fn(async () => ({
-    payload: {},
-    sendOpts: { additionalScopes: [] },
-  })),
-}))
+const { instance, resolveSpendMetadata, buildSponsoredTeeOperation, findEscrowDepositTx } =
+  vi.hoisted(() => ({
+    instance: {
+      address: { toString: () => "0xescrow" },
+      initializationHash: {},
+      currentContractClassId: { equals: () => true },
+    },
+    resolveSpendMetadata: vi.fn(),
+    buildSponsoredTeeOperation: vi.fn(async () => ({
+      payload: {},
+      sendOpts: { additionalScopes: [] },
+    })),
+    findEscrowDepositTx: vi.fn(),
+  }))
 vi.mock("@aztec/stdlib/contract", () => ({
   getContractInstanceFromInstantiationParams: async () => instance,
 }))
 vi.mock("@aztec/aztec.js/contracts", () => ({
-  Contract: { at: () => ({ methods: { claim_to_l1: () => ({}) } }) },
+  Contract: {
+    at: () => ({
+      address: instance.address,
+      methods: {
+        claim_to_l1: () => ({}),
+        // A 100-unit escrow note: `data` packs the amount in its top 16 bytes.
+        sync_note: () => ({
+          simulate: async () => ({
+            result: {
+              data: new Fr(100n << 128n),
+              refundable_until: Fr.ZERO,
+              token_address: AztecAddress.ZERO,
+            },
+          }),
+        }),
+      },
+    }),
+  },
 }))
 vi.mock("@obsidion/contracts", () => ({
   DEFAULT_CONTRACTS: { paylinkDirect: "paylinkDirect", oxideToken: "oxideToken" },
   ensureContractRegisteredInPXE: vi.fn(),
 }))
 vi.mock("../claimSponsor.js", () => ({
+  chainInfoFields: async () => ({ chainId: new Fr(31337n), version: new Fr(1n) }),
   registerSponsorFpc: async () => ({}),
   contractClassWitness: async () => ({}),
+  linkChainInfo: async () => ({ chainId: 31337, rollupVersion: 1 }),
 }))
 vi.mock("../sponsoredTeeOperation.js", () => ({ buildSponsoredTeeOperation }))
 vi.mock("./paylinkClaimSubmit.js", () => ({ buildOperationCall: vi.fn() }))
 vi.mock("./paylinkKeys.js", () => ({
-  reconstructPaylinkPublicKeys: async () => ({}),
+  derivePaylinkKeys: async () => ({ publicKeys: {}, secretKey: {} }),
   registerPaylinkContractWithKeys: vi.fn(),
   registerEscrowTagSecret: vi.fn(),
 }))
+vi.mock("./paylinkRecovery.js", () => ({ findEscrowDepositTx }))
 vi.mock("./paylinkSpendMetadata.js", () => ({
   makePaylinkSpendMetadataResolver: resolveSpendMetadata,
 }))
 
 const { exitPaylinkWithVoucher } = await import("./paylinkVoucher.js")
 
-describe("voucher exit funding hash", () => {
-  it.each([undefined, new TxHash(new Fr(123)).toString()])(
-    "passes the optional funding hash (%s) to the note metadata resolver",
+const params = { paylinkType: "paylinkDirect", classId: {}, chainId: 31337, rollupVersion: 1 }
+const exit = (processorTip = 0n) =>
+  exitPaylinkWithVoucher({
+    params,
+    processorTip,
+    wallet: {
+      registerSender: vi.fn(),
+      node: {},
+      sendTx: vi.fn(async () => ({ receipt: { txHash: "0xexit", blockNumber: 1 } })),
+    },
+    contractService: { getArtifactForContract: async () => ({}) },
+    sponsor: {},
+    l1Recipient: EthAddress.fromString("0x2222222222222222222222222222222222222222"),
+  } as never)
+
+describe("voucher exit", () => {
+  it.each([undefined, new TxHash(new Fr(123))])(
+    "anchors the note metadata on the deposit tx found on chain (%s)",
     async (txHash) => {
-      const sendTx = vi.fn(async () => ({ receipt: { txHash: "0xexit", blockNumber: 1 } }))
-      await expect(
-        exitPaylinkWithVoucher({
-          params: { paylinkType: "paylinkDirect", amount: 100n, txHash },
-          processorTip: 0n,
-          wallet: { registerSender: vi.fn(), sendTx },
-          contractService: { getArtifactForContract: async () => ({}) },
-          sponsor: {},
-          l1Recipient: { toString: () => "0xrecipient" },
-        } as never),
-      ).resolves.toMatchObject({ txHash: "0xexit" })
-      expect(resolveSpendMetadata).toHaveBeenLastCalledWith(
-        instance,
-        txHash ? TxHash.fromString(txHash) : undefined,
-        expect.any(Object),
-      )
-      expect(sendTx).toHaveBeenCalledOnce()
+      findEscrowDepositTx.mockResolvedValue(txHash ? { txHash, l2BlockNumber: 3 } : undefined)
+      await expect(exit()).resolves.toMatchObject({ txHash: "0xexit", amount: 100n })
+      expect(resolveSpendMetadata).toHaveBeenLastCalledWith(instance, txHash, expect.any(Object))
+      // The escrow note sizes the burn; the link carries no amount.
+      const [, args] = vi.mocked(buildSponsoredTeeOperation).mock.lastCall as unknown as [
+        unknown,
+        Record<string, unknown>,
+      ]
+      expect(args).toMatchObject({ expectedWithdrawalAmount: 100n })
     },
   )
+
+  it("refuses tips the escrow note cannot cover", async () => {
+    findEscrowDepositTx.mockResolvedValue(undefined)
+    await expect(exit(100n)).rejects.toThrow(/tips/)
+  })
 })

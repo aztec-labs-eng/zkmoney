@@ -25,20 +25,21 @@ export const REQUEST_FRAGMENT = encodeRequestInline({
 })
 export const PAYLINK_FRAGMENT = encodePaylinkInline({
   secret: new Fr(1n),
-  initHash: new Fr(2n),
-  txHash: new Fr(3n).toString(),
-  amount: 1000000n,
   paylinkType: "paylinkDirect",
-  taggingPublicKey: Grumpkin.generator,
+  classId: new Fr(2n),
+  chainId: 31337,
+  fallbackKeyHash: new Fr(3n),
+  rollupVersion: 1,
   escrowTagSecret: Grumpkin.generator,
 })
 
 const preparedPaylink = {
   secret: new Fr(4n),
-  initHash: new Fr(5n),
-  amount: 1000000n,
   paylinkType: "paylinkDirect",
-  taggingPublicKey: Grumpkin.generator,
+  classId: new Fr(5n),
+  chainId: 31337,
+  fallbackKeyHash: new Fr(6n),
+  rollupVersion: 1,
   escrowTagSecret: Grumpkin.generator,
 } satisfies Parameters<typeof encodePaylinkInline>[0]
 
@@ -47,8 +48,6 @@ export const PREPARED_PAYLINK_FRAGMENTS = {
   email: encodePaylinkInline({
     ...preparedPaylink,
     paylinkType: "paylinkEmail",
-    email: "alice@example.com",
-    commitment: new Fr(6n),
   } satisfies Parameters<typeof encodePaylinkInline>[0]),
 }
 

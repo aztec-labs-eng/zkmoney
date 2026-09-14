@@ -15,7 +15,6 @@ import {
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
-import { TxHash } from "@aztec/stdlib/tx"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   ContractService,
@@ -25,21 +24,20 @@ import {
 } from "@obsidion/contracts"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import {
-  contractClassWitness,
-  registerSponsorFpc,
-  type ClaimSponsorContext,
-} from "../claimSponsor.js"
+import { contractClassWitness, registerSponsorFpc, type ClaimSponsorContext, linkChainInfo } from "../claimSponsor.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
+import { assertLinkChain, assertLinkClass } from "./paylinkInlineCodec.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"
 import {
-  reconstructPaylinkPublicKeys,
+  derivePaylinkKeys,
   registerEscrowTagSecret,
   registerPaylinkContractWithKeys,
   type PaylinkKeyMaterial,
 } from "./paylinkKeys.js"
+import { buildPaylinkNoteView, type PaylinkNoteView } from "./paylinkNoteData.js"
+import { findEscrowDepositTx } from "./paylinkRecovery.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 
 export interface PaylinkVoucherDeps {
@@ -60,15 +58,16 @@ export async function registerEscrow(
 }> {
   const paylinkType = params.paylinkType as ContractName
   const artifact = await deps.contractService.getArtifactForContract(paylinkType)
-  const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
+  const keys = await derivePaylinkKeys({
+    secretKey: params.secret,
+    fallbackKeyHash: params.fallbackKeyHash,
+  })
   const instance = await getContractInstanceFromInstantiationParams(artifact, {
     salt: new Fr(0n),
-    publicKeys,
+    publicKeys: keys.publicKeys,
   })
-  if (!instance.initializationHash.equals(params.initHash)) {
-    throw new Error("the link's init hash does not match the escrow its secret reconstructs")
-  }
-  const keys: PaylinkKeyMaterial = { secretKey: params.secret, publicKeys }
+  assertLinkClass(params, instance)
+  assertLinkChain(params, await linkChainInfo(deps.wallet))
   await registerPaylinkContractWithKeys({
     wallet: deps.wallet,
     instance,
@@ -86,6 +85,20 @@ export async function registerEscrow(
     })
   }
   return { instance, keys, artifact }
+}
+
+/** The escrow note behind a link, read with no account: what a bearer cash-out can burn. */
+export async function readPaylinkEscrowNote(
+  deps: Pick<PaylinkVoucherDeps, "wallet" | "contractService">,
+  params: PaylinkParams,
+): Promise<PaylinkNoteView> {
+  const { instance, artifact } = await registerEscrow(deps as PaylinkVoucherDeps, params)
+  const escrow = Contract.at(instance.address, artifact, deps.wallet)
+  const sim = await escrow.methods.sync_note!().simulate({
+    from: NO_FROM,
+    additionalScopes: [instance.address],
+  })
+  return buildPaylinkNoteView(sim.result)
 }
 
 /** Sponsored txs the link's escrow still holds on the voucher rail: how many exits it can pay for. */
@@ -134,13 +147,11 @@ export async function exitPaylinkWithVoucher(
     { processorTip, proverTip },
     args.zkProof,
   )
-  if (params.amount <= processorTip + proverTip) {
-    throw new Error(
-      `the link's ${params.amount} does not cover the ${processorTip + proverTip} in tips`,
-    )
-  }
-
   const { instance, keys, artifact } = await registerEscrow(args, params)
+  const { amount } = await readPaylinkEscrowNote(args, params)
+  if (amount <= processorTip + proverTip) {
+    throw new Error(`the escrow's ${amount} does not cover the ${processorTip + proverTip} in tips`)
+  }
   const fpcArtifact = await registerSponsorFpc(args.wallet, args.sponsor)
   const tokenArtifact = await args.contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.oxideToken,
@@ -176,14 +187,14 @@ export async function exitPaylinkWithVoucher(
       buildOperationCall,
       resolveSpendMetadata: makePaylinkSpendMetadataResolver(
         instance,
-        params.txHash ? TxHash.fromString(params.txHash) : undefined,
+        (await findEscrowDepositTx(args.wallet.node, instance))?.txHash,
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],
       teeUnsignedInteractions: args.teeUnsignedInteractions,
-      // The link's amount sizes any swap escrow the caller planned; a note holding less would
-      // strand the burn in an escrow that never executes.
-      expectedWithdrawalAmount: params.amount,
+      // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
+      // strand it in an escrow that never executes.
+      expectedWithdrawalAmount: amount,
     },
   )
 
@@ -203,7 +214,7 @@ export async function exitPaylinkWithVoucher(
   return {
     txHash: receipt.txHash.toString(),
     blockNumber: receipt.blockNumber ?? 0,
-    amount: params.amount,
+    amount,
     l1Recipient: args.l1Recipient.toString(),
   }
 }

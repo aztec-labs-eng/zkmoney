@@ -102,6 +102,16 @@ export function offerableTransports(
 }
 
 /**
+ * Every hint list a laptop sends names a security key, after the route the consumer asked for. A
+ * password manager's browser extension reads a request's hints to decide whether to take it over,
+ * and 1Password's stands aside only when a security key is named; otherwise it answers a laptop's
+ * QR route from its synced copy, which the route rule then refuses. The browser opens its sheet on
+ * the first hint, so the consumer's route still comes first.
+ */
+const namingSecurityKey = (hints: readonly PasskeyHint[]): readonly PasskeyHint[] =>
+  hints.includes("security-key") ? hints : [...hints, "security-key"]
+
+/**
  * Steering for the browser sheet on a sign-in, sent only where a consumer asks for it. A laptop may
  * use a phone over QR or a security key, and a hint leans the sheet towards the route it names, as
  * a preference the browser may overrule. None is sent by default, so the browser offers both.
@@ -113,7 +123,7 @@ export function hintsFor(
   laptopHints?: readonly PasskeyHint[] | null,
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || !laptopHints?.length) return undefined
-  return laptopHints
+  return namingSecurityKey(laptopHints)
 }
 
 /** The two classes a phone creation admits, named so its sheet opens on them rather than on QR. */
@@ -149,5 +159,5 @@ export function signInHintsFor(
   laptopHints?: readonly PasskeyHint[] | null,
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || laptopHints === null) return undefined
-  return laptopHints?.length ? laptopHints : LAPTOP_SIGN_IN_HINTS
+  return laptopHints?.length ? namingSecurityKey(laptopHints) : LAPTOP_SIGN_IN_HINTS
 }

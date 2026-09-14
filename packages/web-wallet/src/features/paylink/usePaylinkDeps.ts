@@ -151,14 +151,7 @@ export function useLinkWithdrawal(
   return useMemo(
     () =>
       identity
-        ? records.find(
-            (r) =>
-              r.phase !== "failed" &&
-              (r.paylinkId === identity.id ||
-                (!r.paylinkId &&
-                  BigInt(identity.initHash) !== 0n &&
-                  r.paylinkInitHash === identity.initHash)),
-          )
+        ? records.find((r) => r.phase !== "failed" && r.paylinkId === identity.id)
         : undefined,
     [records, identity],
   )

@@ -6,15 +6,24 @@
  *   byte 0      format version (0x01)
  *   then        [type: u8][len: u8][value: len bytes] entries —
  *               0x01 memo (UTF-8, ≤ TRANSFER_MEMO_MAX_BYTES), 0x02 reference (the payment-request
- *               id as its 32-byte Fr value), 0x03 sender tag, 0x04 recipient tag (ASCII, ≤ 32 bytes)
+ *               id as its 32-byte Fr value), 0x03 sender tag, 0x04 recipient tag (ASCII, ≤ 32 bytes),
+ *               0x10 paylink created: [flavor: u8][day: u16][secret: 32][fallbackKeyHash: 32][email: rest]
  *   then        0x00 terminator, zero fill
+ *
+ * The paylink lane rides the escrow's funding transfer, never a plain send. The token delivers
+ * that transfer to both parties and a link holder can decrypt the escrow's copy, so the lane
+ * carries only what the link already gives them: the escrow secret, the fallback key's hash, the
+ * creation day and the lock email. The fallback secret never leaves the creator. Their own copy is
+ * the resync record: the day and secret locate the `(day, n)` nonce under the master secret, which
+ * re-derives the creator-only fallback secret.
  *
  * Everything is sender-asserted (unconstrained delivery): the tags are display attribution the
  * reader verifies via the name registry — the recipient checks the sender tag against
  * `Transfer.from`; the sender, rebuilding history from its own event copy, checks the recipient tag
- * against `Transfer.to`. Decoding is total — any input yields a (possibly empty) TransferMeta,
- * never a throw — and unknown entry types are skipped by `len`, so new fields can ship without
- * breaking old readers.
+ * against `Transfer.to` — and a paylink lane counts only once its secret and fallback key derive the
+ * escrow the transfer funded. Decoding is total — any input yields a (possibly empty) TransferMeta, never a
+ * throw — and unknown entry types are skipped by `len`, so new fields can ship without breaking
+ * old readers.
  */
 
 import { Fr } from "@aztec/aztec.js/fields"
@@ -32,6 +41,10 @@ const TYPE_MEMO = 0x01
 const TYPE_REFERENCE = 0x02
 const TYPE_SENDER_TAG = 0x03
 const TYPE_RECIPIENT_TAG = 0x04
+const TYPE_PAYLINK_CREATED = 0x10
+
+const PAYLINK_FLAVOR_BYTES = { direct: 0x00, email: 0x01 } as const
+const SECRET_LEN = Fr.SIZE_IN_BYTES
 
 const REFERENCE_LEN = Fr.SIZE_IN_BYTES
 // Tags are ASCII (TAG_RE), so the claim-time character cap is also the byte cap.
@@ -42,11 +55,35 @@ const TAG_RE = /^[a-z0-9_-]+$/
 export const TRANSFER_MEMO_MAX_BYTES =
   META_CAPACITY - 1 - (2 + REFERENCE_LEN) - 2 * (2 + MAX_TAG_BYTES) - 2 - 1
 
+/** A funding transfer's announcement of the paylink it escrows. */
+export interface PaylinkCreatedMeta {
+  flavor: keyof typeof PAYLINK_FLAVOR_BYTES
+  /** Epoch day the creator stamped the key nonce with; tells a resync which day's slots to try. */
+  day: number
+  /** The escrow secret; every escrow key but fallback derives from it. */
+  secret: Fr
+  /** `fbpkMHash`: all the escrow address needs of the fallback key. The fallback secret stays creator-only. */
+  fallbackKeyHash: Fr
+  /** Plaintext lock email (email flavor); the claimer's display hint. */
+  email?: string
+}
+
+/** The lock email's packed width (`EMAIL_LEN`), the most a created lane carries after its secrets. */
+const PAYLINK_EMAIL_MAX_BYTES = 64
+const PAYLINK_DAY_LEN = 2
+const PAYLINK_CREATED_HEAD_LEN = 1 + PAYLINK_DAY_LEN + 2 * SECRET_LEN
+const PAYLINK_CREATED_MAX_LEN = PAYLINK_CREATED_HEAD_LEN + PAYLINK_EMAIL_MAX_BYTES
+
+/** Memo bytes that fit a funding transfer beside a full sender-tag lane and a full created lane. */
+export const PAYLINK_MEMO_MAX_BYTES =
+  META_CAPACITY - 1 - (2 + MAX_TAG_BYTES) - (2 + PAYLINK_CREATED_MAX_LEN) - 2 - 1
+
 export interface TransferMeta {
   requestId?: string
   senderTag?: string
   recipientTag?: string
   memo?: string
+  paylinkCreated?: PaylinkCreatedMeta
 }
 
 export function buildTransferMeta(input: TransferMeta): Fr[] {
@@ -54,6 +91,9 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
   buf[0] = TLV_VERSION
   let pos = 1
   const put = (type: number, value: Buffer) => {
+    if (value.length > 0xff || pos + 2 + value.length > META_CAPACITY) {
+      throw new Error(`transfer meta entry 0x${type.toString(16)} does not fit`)
+    }
     buf[pos] = type
     buf[pos + 1] = value.length
     value.copy(buf, pos + 2)
@@ -75,8 +115,24 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
   putTag(TYPE_RECIPIENT_TAG, input.recipientTag)
   // The memo lane truncates instead of throwing: a display note must never fail the payment.
   if (input.memo) {
-    const memo = Buffer.from(truncateUtf8(input.memo, TRANSFER_MEMO_MAX_BYTES), "utf8")
+    const budget = input.paylinkCreated ? PAYLINK_MEMO_MAX_BYTES : TRANSFER_MEMO_MAX_BYTES
+    const memo = Buffer.from(truncateUtf8(input.memo, budget), "utf8")
     if (memo.length > 0) put(TYPE_MEMO, memo)
+  }
+  if (input.paylinkCreated) {
+    const { flavor, day, secret, fallbackKeyHash, email } = input.paylinkCreated
+    const dayBytes = Buffer.alloc(PAYLINK_DAY_LEN)
+    dayBytes.writeUInt16BE(day)
+    put(
+      TYPE_PAYLINK_CREATED,
+      Buffer.concat([
+        Buffer.from([PAYLINK_FLAVOR_BYTES[flavor]]),
+        dayBytes,
+        secret.toBuffer(),
+        fallbackKeyHash.toBuffer(),
+        Buffer.from(email ?? "", "utf8"),
+      ]),
+    )
   }
   return packMetaFields(buf, TRANSFER_META_LEN)
 }
@@ -99,6 +155,7 @@ export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
   out.senderTag = lenientTag(input.senderTag)
   out.recipientTag = lenientTag(input.recipientTag)
   if (input.memo) out.memo = input.memo
+  if (input.paylinkCreated) out.paylinkCreated = input.paylinkCreated
   return buildTransferMeta(out)
 }
 
@@ -158,10 +215,37 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
     } else if (type === TYPE_MEMO && out.memo === undefined && len > 0) {
       const memo = decodeText(value)
       if (memo) out.memo = memo
+    } else if (type === TYPE_PAYLINK_CREATED && out.paylinkCreated === undefined) {
+      const created = decodePaylinkCreated(value)
+      if (created) out.paylinkCreated = created
     }
     pos = end
   }
   return out
+}
+
+/** The lane's value, or undefined for an unknown flavor, a zero or non-field secret, or an invalid email. */
+function decodePaylinkCreated(value: Buffer): PaylinkCreatedMeta | undefined {
+  if (value.length < PAYLINK_CREATED_HEAD_LEN) return undefined
+  const flavor = (Object.keys(PAYLINK_FLAVOR_BYTES) as PaylinkCreatedMeta["flavor"][]).find(
+    (name) => PAYLINK_FLAVOR_BYTES[name] === value[0],
+  )
+  if (!flavor) return undefined
+  const day = value.readUInt16BE(1)
+  let secret: Fr
+  let fallbackKeyHash: Fr
+  try {
+    const at = 1 + PAYLINK_DAY_LEN
+    secret = Fr.fromBuffer(value.subarray(at, at + SECRET_LEN))
+    fallbackKeyHash = Fr.fromBuffer(value.subarray(at + SECRET_LEN, at + 2 * SECRET_LEN))
+  } catch {
+    return undefined
+  }
+  if (secret.isZero() || fallbackKeyHash.isZero()) return undefined
+  const emailBytes = value.subarray(PAYLINK_CREATED_HEAD_LEN)
+  if (emailBytes.length === 0) return { flavor, day, secret, fallbackKeyHash }
+  const email = decodeText(emailBytes)
+  return email === undefined ? undefined : { flavor, day, secret, fallbackKeyHash, email }
 }
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true })
@@ -175,22 +259,3 @@ function decodeText(bytes: Buffer): string | undefined {
   }
 }
 
-/** Memo bytes that fit in the one field a paylink note escrows (version + memo header). */
-export const PAYLINK_MEMO_MAX_BYTES = BYTES_PER_FIELD - 1 - 2
-
-/**
- * The leading field of a memo-only meta stream, as escrowed in a paylink note. Truncates like the
- * send path: a memo never fails the deposit. Empty → zero.
- */
-export function buildPaylinkMemo(memo: string | undefined): Fr {
-  if (!memo) return Fr.ZERO
-  return buildTransferMeta({ memo: truncateUtf8(memo, PAYLINK_MEMO_MAX_BYTES) })[0]!
-}
-
-/** Inverse of `buildPaylinkMemo`: pad the note's field back to a full stream and decode. */
-export function decodePaylinkMemo(memo: FieldLike | undefined): string | undefined {
-  if (memo === undefined) return undefined
-  const padded: FieldLike[] = [memo]
-  while (padded.length < TRANSFER_META_LEN) padded.push(Fr.ZERO)
-  return decodeTransferMeta(padded).memo
-}

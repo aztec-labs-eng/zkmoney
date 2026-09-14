@@ -148,8 +148,8 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
 
     for (const { hit, created } of hits) {
       expect(hit.secret.toString()).toBe(created.secret.toString())
-      expect(hit.taggingSecret.toString()).toBe(created.taggingSecret?.toString())
-      expect(hit.initHash.toString()).toBe(created.initHash.toString())
+      expect(hit.fallbackSecret.toString()).toBe(created.fallbackSecret.toString())
+      expect(hit.classId.toString()).toBe(created.classId.toString())
       expect(hit.claimed).toBe(false)
     }
 
@@ -169,14 +169,7 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
     // The scan result is the only refund input — the created params are never consulted again.
     for (const { hit } of hits) {
       const balanceBefore = await tokenService.getBalance(senderAccount)
-      const refund = await paylinkService.refundPaylink(
-        hit.paylinkType,
-        hit.secret,
-        hit.initHash,
-        hit.taggingSecret,
-        hit.txHash,
-        undefined,
-      )
+      const refund = await paylinkService.refundPaylink(hit)
       await refund.txHash
       await refund.txPromise
       expect(await tokenService.getBalance(senderAccount)).toBeGreaterThan(balanceBefore)

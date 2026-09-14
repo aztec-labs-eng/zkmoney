@@ -10,6 +10,7 @@
 import { formatUnits, type Hash } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent, WithdrawEventSource } from "@obsidion/sdk"
+import { globalEventEmitter } from "../GlobalEventEmitter"
 import { newWithdrawalLocalId, type WithdrawalStorage } from "./WithdrawalStorage"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
@@ -30,12 +31,23 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   await deps.store.load()
   const head = await deps.source.headBlock()
   const events = await deps.source.listWithdrawals(deps.fromBlock ?? 1, head + 1)
+  const missing = events
+    .filter((event) => !deps.store.getByL2TxHash(event.txHash))
+    .sort((a, b) => a.blockNumber - b.blockNumber)
+  // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
+  const end =
+    missing.length && globalEventEmitter.isSyncCatchingUp()
+      ? globalEventEmitter.beginSyncCatchUp()
+      : undefined
   const created: WithdrawalRecord[] = []
-  for (const event of [...events].sort((a, b) => a.blockNumber - b.blockNumber)) {
-    if (deps.store.getByL2TxHash(event.txHash)) continue
-    const startTime =
-      (await deps.source.blockTimestampMs(event.blockNumber)) ?? (deps.now ?? Date.now)()
-    created.push(await deps.store.create(rebuiltRecord(event, startTime, deps)))
+  try {
+    for (const event of missing) {
+      const startTime =
+        (await deps.source.blockTimestampMs(event.blockNumber)) ?? (deps.now ?? Date.now)()
+      created.push(await deps.store.create(rebuiltRecord(event, startTime, deps)))
+    }
+  } finally {
+    end?.()
   }
   return created
 }

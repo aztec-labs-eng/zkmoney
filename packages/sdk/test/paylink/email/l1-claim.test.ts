@@ -222,11 +222,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
-    const instance = await escrowInstance(
-      receiverPaylinkService,
-      DEFAULT_CONTRACTS.paylinkEmail,
-      params,
-    )
+    const instance = await escrowInstance(receiverPaylinkService, params)
     const result = await receiverPaylinkService.claimPaylinkToL1(params, {
       l1Recipient,
       ...tips,
@@ -241,12 +237,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
   }
 
   async function isClaimed(params: PaylinkParams) {
-    return receiverPaylinkService.isPaylinkClaimed(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      params.initHash,
-      params.secret,
-      params.taggingPublicKey,
-    )
+    return receiverPaylinkService.isPaylinkClaimed(params)
   }
 
   it("burns the escrow to the L1 address bound in the proof", async () => {

@@ -179,6 +179,15 @@ data "aws_iam_policy_document" "ci_plan" {
     resources = ["*"]
   }
 
+  statement {
+    sid = "ObservabilityRead"
+    actions = [
+      "cloudwatch:DescribeAlarms", "cloudwatch:GetDashboard", "cloudwatch:ListDashboards", "cloudwatch:ListTagsForResource",
+      "sns:GetTopicAttributes", "sns:ListSubscriptionsByTopic", "sns:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
   # Every identity this root creates is launch-campaign-*, including the og-writer and push users
   # and the bastion's instance profile. No PassRole: plan launches nothing.
   statement {

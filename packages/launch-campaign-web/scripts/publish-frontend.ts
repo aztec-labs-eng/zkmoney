@@ -5,6 +5,9 @@
 // environment argument (scripts/aws-profile.ts). Build first with the environment's variables:
 //   pnpm build:frontend staging && pnpm publish:frontend staging [dist-dir] [--dry-run]
 //   pnpm publish:frontend staging [dist-dir] --preview pr-1482
+//   pnpm publish:frontend prod [dist-dir] --preview launch-pr-1482 --prod-backed
+// --prod-backed publishes a prod bundle to the STAGING-hosted prod-preview bucket (iac/deployment's
+// web-wallet/prod-preview facts), served at https://launch-pr-<n>.preview.zk.money.
 // Refuses an index.html whose og:url is not the environment's VITE_SITE_ORIGIN: the exported
 // variable (CI runs both steps in the GitHub environment), else the environment's value via gh (an
 // operator run). Not knowing the origin is an error, not a pass; --no-origin-check is the override.
@@ -32,6 +35,7 @@ import {
 const args = process.argv.slice(2)
 let dryRun = false
 let skipOriginCheck = false
+let prodBacked = false
 let preview: string | undefined
 const positionals: string[] = []
 for (let i = 0; i < args.length; i += 1) {
@@ -39,6 +43,7 @@ for (let i = 0; i < args.length; i += 1) {
   if (arg === "--dry-run") dryRun = true
   else if (arg === "--no-origin-check") skipOriginCheck = true
   else if (arg === "--preview") preview = args[++i]
+  else if (arg === "--prod-backed") prodBacked = true
   else if (arg.startsWith("--")) {
     console.error(`unknown option: ${arg}`)
     process.exit(1)
@@ -47,7 +52,7 @@ for (let i = 0; i < args.length; i += 1) {
 const [env, dist = "dist"] = positionals
 if (!env || !["dev", "staging", "prod"].includes(env)) {
   console.error(
-    "Usage: pnpm publish:frontend <dev|staging|prod> [dist-dir] [--preview pr-<number>] [--dry-run] [--no-origin-check]",
+    "Usage: pnpm publish:frontend <dev|staging|prod> [dist-dir] [--preview pr-<number> | --preview launch-pr-<number> --prod-backed] [--dry-run] [--no-origin-check]",
   )
   process.exit(1)
 }
@@ -55,10 +60,12 @@ if (args.includes("--preview") && !preview) {
   console.error("--preview requires a handle")
   process.exit(1)
 }
-checkMetricsArtifact(join(dist, "metrics-target.json"), env)
-selectAwsProfile(env)
-const region = process.env.AWS_REGION ?? defaultRegion(env)
-const keyPrefix = previewKeyPrefix(preview, env)
+// The staging account hosts every preview, and every preview reports to staging analytics.
+const PROD_PREVIEW_HOST = { env: "staging", region: "eu-west-2", factPrefix: "/obsidion/staging/facts/web-wallet/prod-preview/" }
+const keyPrefix = previewKeyPrefix(preview, env, prodBacked)
+checkMetricsArtifact(join(dist, "metrics-target.json"), preview ? "preview" : env)
+selectAwsProfile(prodBacked ? PROD_PREVIEW_HOST.env : env)
+const region = process.env.AWS_REGION ?? (prodBacked ? PROD_PREVIEW_HOST.region : defaultRegion(env))
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -98,26 +105,27 @@ if (!siteOrigin && !skipOriginCheck) {
 assertBuiltFor(readFileSync(join(dist, "index.html"), "utf8"), siteOrigin, env)
 
 const ssm = new SSMClient({ region })
-const factPrefix = `/launch-campaign/${env}/facts/frontend/`
-const destinationFacts = preview
-  ? ["preview-distribution-id", "preview-host-zone"]
-  : ["distribution-id", "site-url"]
+const factPrefix = prodBacked ? PROD_PREVIEW_HOST.factPrefix : `/launch-campaign/${env}/facts/frontend/`
+const destinationFacts = prodBacked
+  ? ["distribution-id", "host-zone"]
+  : preview
+    ? ["preview-distribution-id", "preview-host-zone"]
+    : ["distribution-id", "site-url"]
 const facts = await ssm.send(
   new GetParametersCommand({
     Names: [`${factPrefix}bucket`, ...destinationFacts.map((name) => `${factPrefix}${name}`)],
   }),
 )
+const iacRoot = prodBacked ? "iac/deployment (staging)" : "iac/launch-campaign"
 if (facts.InvalidParameters?.length) {
-  console.error(
-    `missing SSM facts ${facts.InvalidParameters.join(", ")}: apply iac/launch-campaign first`,
-  )
+  console.error(`missing SSM facts ${facts.InvalidParameters.join(", ")}: apply ${iacRoot} first`)
   process.exit(1)
 }
 const fact = (name: string) =>
   facts.Parameters?.find((p) => p.Name === factPrefix + name)?.Value ?? ""
 const bucket = fact("bucket")
-const distributionId = fact(preview ? "preview-distribution-id" : "distribution-id")
-const previewHostZone = preview ? fact("preview-host-zone") : ""
+const distributionId = fact(preview && !prodBacked ? "preview-distribution-id" : "distribution-id")
+const previewHostZone = prodBacked ? fact("host-zone") : preview ? fact("preview-host-zone") : ""
 const siteUrl = preview ? `https://${preview}.${previewHostZone}` : fact("site-url")
 if (
   [bucket, distributionId, siteUrl, ...(preview ? [previewHostZone] : [])].some(
@@ -125,9 +133,7 @@ if (
   )
 ) {
   console.error(
-    `${env}: front-end${
-      preview ? " preview" : ""
-    } facts are not provisioned; apply iac/launch-campaign first`,
+    `${env}: front-end${preview ? " preview" : ""} facts are not provisioned; apply ${iacRoot} first`,
   )
   process.exit(1)
 }
