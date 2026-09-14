@@ -25,7 +25,8 @@ function SkeletonBlock({
 /** Placeholder mirroring an ActivityListRow while the feed hydrates. */
 function ActivityRowSkeleton() {
   return (
-    <Shimmer>
+    // The shimmer band fills the wrapper, so it needs the row's radius or it sweeps a square.
+    <Shimmer style={{ borderRadius: "var(--radius-12)", overflow: "hidden" }}>
       <div className="zkm-activity-row">
         <div className="zkm-activity-row__top">
           <SkeletonBlock width={44} height={44} radius={22} />
@@ -55,8 +56,10 @@ export function ActivityListSkeleton({ rows = 3 }: { rows?: number }) {
 /** Placeholder for the home hero balance (zkm-type-hero is 50px/1.15). */
 export function BalanceSkeleton() {
   return (
-    <Shimmer>
-      <SkeletonBlock width={190} height={46} radius={12} style={{ margin: "6px 0" }} />
+    <Shimmer
+      style={{ width: "fit-content", borderRadius: 12, overflow: "hidden", margin: "6px 0" }}
+    >
+      <SkeletonBlock width={190} height={46} radius={12} />
     </Shimmer>
   )
 }

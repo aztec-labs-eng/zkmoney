@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   clearRegistrationTerms,
   loadRegistrationTerms,
+  registrationDepositCredit,
   saveRegistrationTerms,
   signedRegistrationAmounts,
   termsUnpriced,
@@ -75,5 +76,40 @@ describe("an unpriced quote prices nothing", () => {
   it("terms carrying no schedule at all fall through without claiming to be unpriced", () => {
     expect(termsUnpriced({})).toBe(false)
     expect(signedRegistrationAmounts({})).toBeUndefined()
+  })
+})
+
+describe("registrationDepositCredit", () => {
+  const base = { quotedTotal: 11n, feeOwed: 1n }
+  const read = (skim: bigint, fpcCut = 1n) => ({ skim, fpcCut })
+
+  it("is the gross while the deposit is short of the quoted total", () => {
+    expect(registrationDepositCredit({ ...base, gross: 10n, deductions: undefined })).toBe(10n)
+  })
+
+  it("withholds the figure until the deductions are read", () => {
+    expect(
+      registrationDepositCredit({ ...base, gross: 11n, deductions: undefined }),
+    ).toBeUndefined()
+  })
+
+  it("nets the larger of the fee and the skim, plus the portal's cut, never fee and skim both", () => {
+    const credit = (feeOwed: bigint, skim: bigint) =>
+      registrationDepositCredit({ ...base, gross: 15n, feeOwed, deductions: read(skim) })
+    expect(credit(1n, 2n)).toBe(12n)
+    expect(credit(3n, 2n)).toBe(11n)
+    expect(credit(0n, 2n)).toBe(12n)
+  })
+
+  it("matches staging: a 15 DAI deposit, 5 DAI fee, 0.5 skim, 0.25 cut credits 9.75", () => {
+    const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
+    expect(
+      registrationDepositCredit({
+        gross: dai(15),
+        quotedTotal: dai(15),
+        feeOwed: dai(5),
+        deductions: { skim: dai(0.5), fpcCut: dai(0.25) },
+      }),
+    ).toBe(dai(9.75))
   })
 })

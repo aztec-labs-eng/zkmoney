@@ -5,6 +5,7 @@ import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constan
 import type { AddressScreener } from "@obsidion/front-core"
 import { decodePaylinkInline, type PaylinkL1Proof } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -298,7 +299,7 @@ export function ClaimToL1Modal({
     } catch (e) {
       // Past the hand-off the caller's own surface reports the failure.
       if (handedOff.current) return
-      if (e === cancellation) {
+      if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return
