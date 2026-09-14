@@ -38,6 +38,7 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
   WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import {
@@ -83,7 +84,7 @@ import { createApp } from "../../../backend/account-service/app.js"
 import { createPool } from "../../../backend/account-service/src/db/pool.js"
 import type { AccountServiceConfig } from "../../../backend/account-service/src/config.js"
 
-const PAYLINK_AMOUNT = 10n ** 18n
+const PAYLINK_AMOUNT = 10n * 10n ** 18n
 const CREATOR_BOOTSTRAP_PK =
   "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" as Hex
 const CIRCUIT_PATH = resolve(
@@ -490,7 +491,8 @@ describe.skipIf(!dockerAvailable())(
           BigInt(claim.terms.fee) +
           fundingCut +
           GOLDEN_TICKET_BRIDGE_REMAINDER +
-          WITHDRAW_PROCESSOR_TIP
+          WITHDRAW_PROCESSOR_TIP +
+          GOLDEN_TICKET_PROVER_TIP
         console.log(`[golden-ticket e2e] slice=${slice} fee=${claim.terms.fee} cut=${fundingCut}`)
         const burnTx = await svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
           voucher: {
@@ -499,7 +501,7 @@ describe.skipIf(!dockerAvailable())(
               l1Recipient: EthAddress.fromString(sipaAddress),
               amount: slice,
               processorTip: WITHDRAW_PROCESSOR_TIP,
-              proverTip: 0n,
+              proverTip: GOLDEN_TICKET_PROVER_TIP,
             },
           },
         })
@@ -511,7 +513,7 @@ describe.skipIf(!dockerAvailable())(
           sandbox,
           burnTx as Hex,
           sipaAddress,
-          slice - WITHDRAW_PROCESSOR_TIP,
+          slice - WITHDRAW_PROCESSOR_TIP - GOLDEN_TICKET_PROVER_TIP,
         )
 
         // 7. The relayer deploys and sweeps the SIPA with the reduced terms; the name registers.
