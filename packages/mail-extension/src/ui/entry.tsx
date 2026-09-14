@@ -346,8 +346,19 @@ function Proving({ jobs, entries }: { jobs: ProofJob[]; entries: JournalEntry[] 
       <ul className="mx-proofs">
         {[...jobs].reverse().map((job) => (
           <li className="mx-proof" key={job.id} data-state={job.status}>
-            <span className="mx-proof__payee">{label(named.get(job.id), job)}</span>
-            <span className="mx-proof__line">{proofLine(job)}</span>
+            <div className="mx-proof__text">
+              <span className="mx-proof__payee">{label(named.get(job.id), job)}</span>
+              <span className="mx-proof__line">{proofLine(job)}</span>
+            </div>
+            {(job.status === "queued" || job.status === "running") && (
+              <button
+                type="button"
+                className="mx-proof__cancel"
+                onClick={() => void request({ type: "PROVE_CANCEL", id: job.id })}
+              >
+                Cancel
+              </button>
+            )}
           </li>
         ))}
       </ul>

@@ -1,6 +1,6 @@
 /**
- * POST /prove/invoice and GET /prove/invoice/:id — the invoice tree, proved here for a caller that
- * would rather not spend minutes of its own machine on it.
+ * POST /prove/invoice, GET and DELETE /prove/invoice/:id — the invoice tree, proved here for a
+ * caller that would rather not spend minutes of its own machine on it.
  *
  * What comes back is exactly what the extension's proving document produces: the leaf proofs with
  * their claims, the keys, the attachment lanes. The escrow verifies those, and this service is
@@ -77,6 +77,15 @@ export function createInvoiceRouter(deps: InvoiceRouterDeps): Router {
 
   router.get("/:id", (req, res) => {
     const job = deps.jobs.get(req.params.id)
+    if (!job) {
+      res.status(404).json({ error: "no such job", reason: "not_found" })
+      return
+    }
+    res.json(job)
+  })
+
+  router.delete("/:id", (req, res) => {
+    const job = deps.jobs.cancel(req.params.id)
     if (!job) {
       res.status(404).json({ error: "no such job", reason: "not_found" })
       return

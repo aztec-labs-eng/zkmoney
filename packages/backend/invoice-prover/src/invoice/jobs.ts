@@ -50,10 +50,13 @@ export class InvoiceJobs {
     return [...this.held.values()].filter((h) => h.settledAt === null).length
   }
 
-  /** The job for these bytes: the one already held, or a new one at the back of the queue. */
+  /**
+   * The job for these bytes: the one already held, or a new one at the back of the queue. A
+   * cancelled job is not reattached to; asking again after a cancel is asking for a fresh run.
+   */
   submit(key: string, body: Uint8Array, headers: string): { job: InvoiceJob; created: boolean } {
     this.sweep()
-    const existing = [...this.held.values()].find((h) => h.key === key)
+    const existing = [...this.held.values()].find((h) => h.key === key && !isCancelled(h.view))
     if (existing) return { job: existing.view, created: false }
     if (this.depth >= this.options.maxQueued) {
       throw new HttpError(429, "the prover is busy", {
@@ -89,6 +92,25 @@ export class InvoiceJobs {
   get(id: string): InvoiceJob | null {
     this.sweep()
     return this.held.get(id)?.view ?? null
+  }
+
+  /**
+   * Fails a job as cancelled. A queued job never runs. A running one keeps the CPU until its tree
+   * ends, since a proof in a worker cannot be interrupted, and that tree is then dropped.
+   */
+  cancel(id: string): InvoiceJob | null {
+    this.sweep()
+    const held = this.held.get(id)
+    if (!held) return null
+    const { status } = held.view
+    if (status === "queued" || status === "running") {
+      log("invoice cancelled", { job: tag(id), running: status === "running" })
+      held.view.status = "failed"
+      held.view.error = "cancelled"
+      held.input = null
+      if (status === "queued") held.settledAt = this.now()
+    }
+    return held.view
   }
 
   private async pump(): Promise<void> {
@@ -138,12 +160,17 @@ export class InvoiceJobs {
     const running = this.prove(input.body, input.headers, progress)
     try {
       const proof: InvoiceProof = await Promise.race([running, deadline])
+      if (held.view.status !== "running") {
+        log("invoice dropped", { job, ms: this.now() - started })
+        return
+      }
       held.view.status = "done"
       held.view.proof = proof
       held.view.done = proof.leaves.length
       held.view.total = proof.leaves.length
       log("invoice proved", { job, ms: this.now() - started, leaves: proof.leaves.length })
     } catch (error) {
+      if (held.view.status !== "running") return
       held.view.status = "failed"
       held.view.error = error instanceof Error ? error.message : String(error)
       log("invoice failed", {
@@ -167,6 +194,9 @@ export class InvoiceJobs {
     }
   }
 }
+
+const isCancelled = (view: InvoiceJob): boolean =>
+  view.status === "failed" && view.error === "cancelled"
 
 /** Enough of a job id to follow it through the log. */
 const tag = (id: string): string => id.slice(0, 8)

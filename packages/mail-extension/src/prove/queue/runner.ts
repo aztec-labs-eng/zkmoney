@@ -153,6 +153,14 @@ export async function run(work: QueuedWork, options: RunOptions): Promise<void> 
             ...(remote.authToken ? { authToken: remote.authToken } : {}),
             ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
             ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}),
+            onJob: (remoteId: string) =>
+              void send({
+                channel: PROVE_CHANNEL,
+                kind: "remote",
+                id: work.id,
+                remoteId,
+                baseUrl: remote.baseUrl!,
+              }),
           },
           { body: work.bodyBase64, headers: work.headers, bodyHash: work.bodyHash },
           onProgress,

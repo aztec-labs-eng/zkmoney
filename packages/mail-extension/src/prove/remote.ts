@@ -132,6 +132,8 @@ export interface RemoteInvoiceJob {
 
 export interface RemoteInvoiceOptions extends RemoteProverOptions {
   pollMs?: number
+  /** Told the service's id for the job as soon as it has one. */
+  onJob?: (remoteId: string) => void
 }
 
 /** A tree is minutes; the service's own timeout is the one that ends a stuck job before this does. */
@@ -164,6 +166,8 @@ export async function proveInvoiceRemotely(
     body: JSON.stringify(request),
   })
 
+  options.onJob?.(started.id)
+
   let job = started
   while (job.status !== "done" && job.status !== "failed") {
     if (Date.now() > deadline) {
@@ -183,6 +187,32 @@ export async function proveInvoiceRemotely(
   }
   onProgress?.({ done: job.done, total: job.total, stage: STAGES.closing })
   return job.proof
+}
+
+/**
+ * `DELETE /prove/invoice/:id`. True when the service still held the job. A tree the service was
+ * already proving runs to its end there and is dropped; the CPU is not given back.
+ */
+export async function cancelInvoiceRemotely(
+  options: RemoteProverOptions,
+  remoteId: string,
+): Promise<boolean> {
+  const call = options.fetchImpl ?? fetch
+  const url = new URL(`/prove/invoice/${encodeURIComponent(remoteId)}`, options.baseUrl).toString()
+  let response: Response
+  try {
+    response = await call(url, {
+      method: "DELETE",
+      headers: options.authToken ? { authorization: `Bearer ${options.authToken}` } : {},
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    })
+  } catch (error) {
+    throw unreachable(options.baseUrl, error, CALL_TIMEOUT_MS)
+  }
+  if (response.status === 404) return false
+  if (!response.ok)
+    throw refused(options.baseUrl, response, await response.json().catch(() => undefined))
+  return true
 }
 
 const CALL_TIMEOUT_MS = 60_000

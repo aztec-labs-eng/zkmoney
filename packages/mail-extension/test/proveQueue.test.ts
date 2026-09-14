@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { parseKeyRecord, verifyMessage, type DkimVerification } from "@obsidion/mail-core"
 
-import { enqueueProof, queueReadInvoice } from "../src/background/proveQueue"
+import { cancelProof, enqueueProof, queueReadInvoice } from "../src/background/proveQueue"
 import { signedBodyFor, signedBodyOf } from "../src/background/prove"
 import { STAGES } from "../src/prove/offscreen/protocol"
 import { enqueueJob, readJobs, type ProofJob } from "../src/prove/queue/store"
@@ -294,5 +294,72 @@ describe("what a proof's progress says", () => {
   it("says a proof was dropped rather than showing a time for one that is gone", () => {
     const dropped = job({ status: "done", finishedAt: 300_000, resultBytes: 0 })
     expect(proofLine(dropped)).toBe("Proved, and the proof was dropped to save space")
+  })
+})
+
+describe("cancelling a proof from the popup", () => {
+  beforeEach(installFakeChrome)
+
+  const running = (overrides: Partial<ProofJob>): ProofJob => ({
+    id: "one",
+    status: "running",
+    bytes: 3,
+    bodyHash: "bh",
+    done: 0,
+    total: 0,
+    note: "starting",
+    attempts: 1,
+    enqueuedAt: 0,
+    startedAt: 1,
+    finishedAt: null,
+    beatAt: 1,
+    error: null,
+    resultBytes: 0,
+    ...overrides,
+  })
+  const closeDocument = () => {
+    chrome.runtime.sendMessage = vi.fn(async () => ({ held: true })) as typeof chrome.runtime.sendMessage
+    chrome.offscreen.closeDocument = vi.fn(async () => undefined)
+  }
+
+  it("closes the document holding a local run and fails the job as cancelled", async () => {
+    await enqueueJob(running({}), "AAAA", "h")
+    closeDocument()
+    const cancelled = await cancelProof("one")
+    expect([cancelled?.status, cancelled?.error]).toEqual(["failed", "cancelled"])
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "stop", id: "one" }),
+    )
+    expect(chrome.offscreen.closeDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it("tells the service to drop the run it holds", async () => {
+    await enqueueJob(
+      running({ where: "remote", remote: { id: "r1", baseUrl: "http://prover.test" } }),
+      "AAAA",
+      "h",
+    )
+    closeDocument()
+    const calls: [string, string | undefined][] = []
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      calls.push([String(url), init?.method])
+      return new Response("{}", { status: 200 })
+    }) as typeof fetch
+    expect((await cancelProof("one"))?.error).toBe("cancelled")
+    expect(calls).toEqual([["http://prover.test/prove/invoice/r1", "DELETE"]])
+  })
+
+  it("fails a waiting job where it waits, with no document to close", async () => {
+    await enqueueJob(running({ status: "queued", startedAt: null }), "AAAA", "h")
+    closeDocument()
+    expect((await cancelProof("one"))?.error).toBe("cancelled")
+    expect(chrome.offscreen.closeDocument).not.toHaveBeenCalled()
+  })
+
+  it("leaves a settled job as it is", async () => {
+    await enqueueJob(running({ status: "done", finishedAt: 2 }), "AAAA", "h")
+    closeDocument()
+    expect((await cancelProof("one"))?.status).toBe("done")
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled()
   })
 })

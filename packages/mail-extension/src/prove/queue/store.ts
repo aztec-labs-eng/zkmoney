@@ -69,6 +69,8 @@ export interface ProofJob {
   via?: ProverVia
   /** Why a prover the keeper found did not take the job, when the browser proved it instead. */
   fallbackReason?: string
+  /** The service's job, once it has taken this one. A cancel is sent there. */
+  remote?: { id: string; baseUrl: string }
 }
 
 /** An `InvoiceProof` filed under its message. `attachment` is absent on proofs made before the lanes ran. */

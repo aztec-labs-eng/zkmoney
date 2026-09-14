@@ -1,5 +1,5 @@
 /**
- * POST /prove/invoice and GET /prove/invoice/:id, around a tree that does not prove.
+ * POST /prove/invoice, GET and DELETE /prove/invoice/:id, around a tree that does not prove.
  *
  * The cases that matter: the signature is re-verified over the bytes handed over, so a body that
  * is not the one the signature covers is refused before any job exists; the job is the bytes', so
@@ -36,6 +36,8 @@ const post = (base: string, body: unknown, token?: string) =>
   })
 
 const get = (base: string, id: string) => fetch(`${base}/prove/invoice/${id}`)
+const cancel = (base: string, id: string) =>
+  fetch(`${base}/prove/invoice/${id}`, { method: "DELETE" })
 
 const request = ({ body, headers, bodyHash }: QueuedInvoice) => ({ body, headers, bodyHash })
 
@@ -242,6 +244,30 @@ describe("POST /prove/invoice", () => {
     const { app } = createApp(testConfig(), { invoicePipeline: fakePipeline() })
     await withServer(app, async (base) => {
       expect((await get(base, "nope")).status).toBe(404)
+      expect((await cancel(base, "nope")).status).toBe(404)
+    })
+  })
+
+  it("cancels on delete: a queued job never runs, a running one is failed and its tree dropped", async () => {
+    const pipeline = fakePipeline({ hold: true })
+    const { app } = createApp(testConfig({ maxQueuedInvoices: 2 }), {
+      lookupKey: corpusLookup(),
+      invoicePipeline: pipeline,
+    })
+    await withServer(app, async (base) => {
+      const running = (await (await post(base, request(await printed()))).json()) as Job
+      const waiting = (await (await post(base, request(await attached()))).json()) as Job
+      const dropped = (await (await cancel(base, waiting.id)).json()) as Job
+      expect([dropped.status, dropped.error]).toEqual(["failed", "cancelled"])
+      const stopped = (await (await cancel(base, running.id)).json()) as Job
+      expect([stopped.status, stopped.error]).toEqual(["failed", "cancelled"])
+      pipeline.release()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(((await (await get(base, running.id)).json()) as Job).proof).toBeNull()
+      expect(pipeline.seen).toHaveLength(1)
+      // Cancelled is settled: the same bytes asked for again start a fresh job.
+      const again = await post(base, request(await attached()))
+      expect(again.status).toBe(202)
     })
   })
 
@@ -254,6 +280,7 @@ describe("POST /prove/invoice", () => {
     await withServer(app, async (base) => {
       expect((await post(base, request(invoice))).status).toBe(401)
       expect((await get(base, "x")).status).toBe(401)
+      expect((await cancel(base, "x")).status).toBe(401)
       expect((await post(base, request(invoice), "secret")).status).toBe(202)
     })
   })

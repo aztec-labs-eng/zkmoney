@@ -526,6 +526,28 @@
   flex-direction: column;
   gap: var(--space-12);
 }
+.mx-proof {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+}
+.mx-proof__text {
+  flex: 1;
+  min-width: 0;
+}
+.mx-proof__cancel {
+  flex: none;
+  padding: 2px 0 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.mx-proof__cancel:hover {
+  color: var(--text-primary);
+}
 .mx-proof__payee {
   display: block;
   font-weight: 600;

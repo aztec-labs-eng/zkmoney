@@ -201,6 +201,7 @@ async function main() {
     console.log("  POST /prove")
     console.log("  POST /prove/invoice")
     console.log("  GET  /prove/invoice/:id")
+    console.log("  DELETE /prove/invoice/:id")
     console.log("\nPress Ctrl+C to stop\n")
   })
 

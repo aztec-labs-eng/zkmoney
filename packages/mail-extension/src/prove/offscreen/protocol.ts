@@ -66,6 +66,8 @@ export type QueueReport =
   | { channel: typeof PROVE_CHANNEL; kind: "failed"; id: string; error: string }
   /** The prover it was sent to did not take the job, so the document is proving it here. */
   | { channel: typeof PROVE_CHANNEL; kind: "rerouted"; id: string; reason: string }
+  /** The service took the job under this id; a cancel is sent there. */
+  | { channel: typeof PROVE_CHANNEL; kind: "remote"; id: string; remoteId: string; baseUrl: string }
   /** What proving found where it runs, recorded once per document. */
   | { channel: typeof PROVE_CHANNEL; kind: "env"; env: ProbeResult }
 

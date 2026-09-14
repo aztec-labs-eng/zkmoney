@@ -147,7 +147,7 @@ for (const savedFailure of [false, true])
       await expect(page.locator("#rows dt", { hasText: /^Payout$/ }).locator("+ dd")).toContainText("Blocked by invoice proof")
       await expect(page.locator("#step-proved")).toHaveAttribute("data-state", "failed")
       await expect(page.locator("#pay-service")).toBeDisabled()
-      await expect(page.locator("#prove-again")).toBeHidden()
+      await expect(page.locator("#prove-again")).toBeEnabled()
       await expect(page.locator("#rows .mark[data-mark=proved]")).toHaveCount(0)
       await expect(page.locator("#amount")).toHaveText("EUR 10.00")
       // Even a directly dispatched event cannot bypass the refusal and file/pay the message.

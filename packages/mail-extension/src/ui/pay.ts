@@ -168,6 +168,8 @@ async function main(): Promise<void> {
         "this invoice is outside the supported proof profile"
       invoiceLane("stopped", `Invoice proof unavailable: ${proofUnavailable}`)
       render(verdict)
+      // The reading may have changed, or the setting; a repeat refusal costs nothing.
+      ;(el("prove-again") as HTMLButtonElement).hidden = false
     } else watchProof(id, verdict)
   } catch (error) {
     invoiceLane("stopped", `Invoice proof stopped: ${why(error)}`)
@@ -473,7 +475,7 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     run.job = job
     run.proof = null
     paintProverWhere()
-    // Asked for again once asked for at all, and not while it runs.
+    // Offered once a proof was asked for, and not while one runs.
     again.hidden = job === null
     again.disabled =
       proverReloadRequired || (job !== null && job.status !== "done" && job.status !== "failed")
@@ -595,17 +597,17 @@ function paintProverWhere(): void {
   line.hidden = false
 }
 
-/** Retry through the prover the extension is set to: the proving service, or this browser. */
-function wireProveAgain(id: string): void {
+/**
+ * Retry through the prover the extension is set to: the proving service, or this browser. After a
+ * refusal nothing was watching the job, so the watch starts once the run is asked for.
+ */
+function wireProveAgain(id: string, verdict: MessageVerdict): void {
   const button = el("prove-again") as HTMLButtonElement
-  if (proofUnavailable) {
-    button.hidden = true
-    button.disabled = true
-    return
-  }
   button.onclick = () => {
     button.disabled = true
     run.proof = null
+    const unwatched = proofUnavailable !== null
+    proofUnavailable = null
     void readProverConfig()
       .then((config) => {
         invoiceLane(
@@ -615,6 +617,9 @@ function wireProveAgain(id: string): void {
             : "Invoice proving again in this browser",
         )
         return requestCurrentProof(id, true)
+      })
+      .then(() => {
+        if (unwatched) watchProof(id, verdict)
       })
       .catch((error: unknown) => {
         invoiceLane("stopped", `Invoice proof stopped: ${why(error)}`)
@@ -709,7 +714,7 @@ function wirePay(id: string, verdict: MessageVerdict): void {
 
   button.hidden = false
   wireProverWhere()
-  wireProveAgain(id)
+  wireProveAgain(id, verdict)
   renderProvedStep()
 
   button.onclick = () => {

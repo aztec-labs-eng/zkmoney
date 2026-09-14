@@ -21,6 +21,7 @@ import {
 import { emit, errorText, type SignedBody } from "./messages"
 import { totalOf } from "../invoice/total"
 import { readProverConfig } from "../prove/index"
+import { cancelInvoiceRemotely } from "../prove/remote"
 import type { ProverConfig, ProverVia } from "../prove/prover"
 import { triageProvability } from "../prove/provability"
 import { pdfEnvelope, pdfPayload } from "../prove/tree/payload"
@@ -235,11 +236,40 @@ async function start(signed: SignedBody): Promise<ProofJob> {
 }
 
 /** Drops a job that has not started. A running proof is left to finish; stopping it saves nothing. */
-export async function cancelProof(id: string): Promise<ProofJob | null> {
-  const job = await readJob(id)
-  if (!job || job.status !== "queued") return job
-  await dropBody(id)
-  return patchJob(id, { status: "failed", error: "cancelled", finishedAt: Date.now() })
+/**
+ * Ends a job the reader gave up on. A queued job is failed where it waits; a running one has its
+ * document closed and, on the service, its job cancelled. A tree the service was already proving
+ * runs to its end there and is dropped.
+ */
+export function cancelProof(id: string): Promise<ProofJob | null> {
+  return serialize(async () => {
+    const job = await readJob(id)
+    if (!job || (job.status !== "queued" && job.status !== "running")) return job
+    if (job.status === "running") {
+      await stopRun(id)
+      if (job.remote) await cancelRemote(job.remote)
+    }
+    await dropBody(id)
+    const cancelled = await patchJob(id, {
+      status: "failed",
+      error: "cancelled",
+      finishedAt: Date.now(),
+      beatAt: Date.now(),
+    })
+    // The document went with the run; whatever waited behind it needs another.
+    if ((await readJobs()).some((other) => other.status === "queued")) await wake()
+    return cancelled
+  })
+}
+
+/** Best effort: a service that cannot be reached keeps a job it will time out by itself. */
+async function cancelRemote(remote: { id: string; baseUrl: string }): Promise<void> {
+  const config = await readProverConfig()
+  const authToken = config?.baseUrl === remote.baseUrl ? config.authToken : undefined
+  await cancelInvoiceRemotely(
+    { baseUrl: remote.baseUrl, ...(authToken ? { authToken } : {}) },
+    remote.id,
+  ).catch(() => undefined)
 }
 
 export async function provingQueue(): Promise<ProofJob[]> {
@@ -288,7 +318,16 @@ export function serveProvingQueue(): void {
   })
 }
 
-const QUEUE_KINDS = new Set(["take", "started", "beat", "done", "failed", "rerouted", "env"])
+const QUEUE_KINDS = new Set([
+  "take",
+  "started",
+  "beat",
+  "done",
+  "failed",
+  "rerouted",
+  "remote",
+  "env",
+])
 
 async function handle(report: QueueReport): Promise<unknown> {
   switch (report.kind) {
@@ -306,8 +345,10 @@ async function handle(report: QueueReport): Promise<unknown> {
       })
       return { ok: true }
     case "done":
+      if (await cancelled(report.id)) return { ok: true }
       return finish(report.id, report.proof as StoredProof)
     case "failed":
+      if (await cancelled(report.id)) return { ok: true }
       await patchJob(report.id, {
         status: "failed",
         error: report.error,
@@ -325,10 +366,19 @@ async function handle(report: QueueReport): Promise<unknown> {
         beatAt: Date.now(),
       })
       return { ok: true }
+    case "remote":
+      await patchJob(report.id, { remote: { id: report.remoteId, baseUrl: report.baseUrl } })
+      return { ok: true }
     case "env":
       await writeEnv(report.env as ProbeResult)
       return { ok: true }
   }
+}
+
+/** A document closed mid-run can still land its last word; a cancelled job keeps its own. */
+async function cancelled(id: string): Promise<boolean> {
+  const job = await readJob(id)
+  return job?.status === "failed" && job.error === "cancelled"
 }
 
 /**
