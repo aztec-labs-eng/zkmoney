@@ -170,7 +170,7 @@ export async function buildGoldenTicketWitness(
 /** Packed `PaylinkNote` items in declaration order. */
 function paylinkNoteInput(dao: NoteDao) {
   const items = dao.note.items
-  if (items.length !== 8) throw new Error(`paylink note packs 8 fields, got ${items.length}`)
+  if (items.length !== 7) throw new Error(`paylink note packs 7 fields, got ${items.length}`)
   return {
     hash: hex(items[0]!),
     sender_hash: hex(items[1]!),
@@ -179,6 +179,5 @@ function paylinkNoteInput(dao: NoteDao) {
     oidc_key_registry: { inner: hex(items[4]!) },
     vkey_hash: hex(items[5]!),
     token_address: { inner: hex(items[6]!) },
-    memo: hex(items[7]!),
   }
 }
