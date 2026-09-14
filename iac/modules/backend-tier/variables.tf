@@ -288,3 +288,17 @@ variable "config_expected_profile_id" {
   description = "The profileId this tier demands the fetched document declare. Deliberately NOT derived from config_profile_id: if one input chose both the URL and the identity, the runtime check would confirm itself and mispointing a tier at another profile would pass. Set from the tier's own identity (see environment.tf), so repointing the URL alone fails at boot."
   type        = string
 }
+
+# ─── Observability ───────────────────────────────────────────────────────────
+
+variable "observability_enabled" {
+  description = "Create the alert topic, dashboard, alarms, and log-derived metrics."
+  type        = bool
+  default     = true
+}
+
+variable "observability_actions_enabled" {
+  description = "Publish alarm and recovery transitions to the alert topic."
+  type        = bool
+  default     = false
+}

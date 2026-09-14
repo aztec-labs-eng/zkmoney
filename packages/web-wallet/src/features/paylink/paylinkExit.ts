@@ -41,6 +41,7 @@ import { trackPaylinkSubmission } from "@obsidion/front-core"
 import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../onboarding/accountSetup"
 import { RAIL_VOUCHER } from "../onboarding/rails"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -224,7 +225,9 @@ async function cashOutLinkFlow(
       return pending
     }
     const message = err instanceof Error ? err.message : "Cash-out failed"
-    await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+    // A closed passkey prompt lands before the burn: drop the seed rather than fail it.
+    if (isPasskeyCancelled(err)) await store.remove(localId).catch(() => {})
+    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   } finally {
     await submission.stop()

@@ -33,6 +33,7 @@ import {
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalRecord,
+  useSyncCatchingUp,
 } from "@obsidion/front-core"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
@@ -355,8 +356,9 @@ export interface ActivityEntriesState {
  * interleaved with SIPA deposits and L2→L1 withdrawals. Mounting also arms the
  * withdrawal chain watcher via useWithdrawals, so in-flight records left by a
  * closed tab resume advancing wherever the feed renders. `hydrated` gates the
- * empty state: until every persisted source has been read back, an empty feed
- * means "still loading", not "no activity".
+ * list and empty state: until every persisted source has been read back and a
+ * fresh device's first chain scan has finished, the feed shows a skeleton
+ * instead of rows landing one by one.
  *
  * Every modal a row can open lives here so Home and Activity share one open/close path instead of
  * duplicating the state plumbing. That includes the deposit and withdrawal exit sheets, which is
@@ -402,6 +404,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [transactionsHydrated, setTransactionsHydrated] = useState(false)
+  const catchingUp = useSyncCatchingUp()
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
@@ -777,7 +780,12 @@ export function useActivityEntries(): ActivityEntriesState {
 
   return {
     entries,
-    hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
+    hydrated:
+      depositsHydrated &&
+      withdrawalsHydrated &&
+      transactionsHydrated &&
+      requestsHydrated &&
+      !catchingUp,
     detailModals: (
       <>
         {registrationDeposit?.modal}

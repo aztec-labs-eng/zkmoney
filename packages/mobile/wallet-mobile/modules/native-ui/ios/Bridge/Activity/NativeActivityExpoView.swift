@@ -19,6 +19,7 @@ struct NativeActivityContentView: View {
             onFilterTap: onFilterTap,
             onTransactionTap: onTransactionTap,
             isRefreshing: viewModel.isRefreshing,
+            isSyncing: viewModel.isSyncing,
             // Closure provider so the anchor's re-fire guard reads the live
             // value — capturing the Bool would freeze it at creation time.
             isRefreshingProvider: { [viewModel] in viewModel.isRefreshing },

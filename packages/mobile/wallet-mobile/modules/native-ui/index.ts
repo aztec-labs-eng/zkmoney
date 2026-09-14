@@ -979,6 +979,8 @@ export interface NativeActivityViewProps extends ViewProps {
   showsBackButton?: boolean
   /** Keeps the pull-to-refresh spinner visible while the JS reload runs. */
   isRefreshing?: boolean
+  /** Fresh device's first chain scan still running: skeleton rows instead of the list. */
+  isSyncing?: boolean
   onBack?: () => void
   onFilterChange?: (event: { nativeEvent: { filter: ActivityFilter | null } }) => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
