@@ -56,6 +56,8 @@ const LOG_PREFIX = "[TransferEventScanner]"
 export const TRANSFER_SCAN_POLL_INTERVAL_MS = 5_000
 export const TRANSFER_SCAN_REORG_MARGIN = 64
 export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
+/** Cursor lag that hides a pass behind the activity skeleton: a rebuild or a gap of many hours, not a reopen. */
+export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
@@ -110,7 +112,7 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
-  /** Held while a pass is larger than a routine tick (no cursor, or cursor behind head by more than the margin). */
+  /** Held while a pass rebuilds history: no cursor, or cursor more than `TRANSFER_SCAN_CATCH_UP_BLOCKS` behind head. */
   private endCatchUp: (() => void) | null = null
 
   constructor(options: TransferEventScannerOptions) {
@@ -224,7 +226,7 @@ export class TransferEventScanner {
     this.idleTicks = 0
 
     // Catching up: rows from this pass land behind the activity skeleton, released when the pass ends.
-    if (cursor === undefined || head - cursor > TRANSFER_SCAN_REORG_MARGIN) {
+    if (cursor === undefined || head - cursor > TRANSFER_SCAN_CATCH_UP_BLOCKS) {
       this.endCatchUp ??= globalEventEmitter.beginSyncCatchUp()
     }
 

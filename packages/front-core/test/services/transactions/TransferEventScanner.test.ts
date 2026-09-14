@@ -5,6 +5,7 @@ import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
 import {
   TransferEventScanner,
+  TRANSFER_SCAN_CATCH_UP_BLOCKS,
   TRANSFER_SCAN_REORG_MARGIN,
   type ScannedTransferEvent,
   type TransferEventSource,
@@ -129,18 +130,18 @@ describe("TransferEventScanner", () => {
     globalEventEmitter.offSyncCatchUpChanged(listener)
   })
 
-  it("holds catch-up when the cursor lags head by more than the margin, not on a routine tick", async () => {
+  it("holds catch-up only when the cursor lags head by more than the catch-up distance", async () => {
     const seen: boolean[] = []
     const listener = (v: boolean) => void seen.push(v)
     globalEventEmitter.onSyncCatchUpChanged(listener)
     let head = 100
     const h = harness({ events: [event()], head: () => head })
     await h.scanner.start(h.ctx) // cursorless first pass
-    head = 100 + TRANSFER_SCAN_REORG_MARGIN
-    await h.scanner.tickNow() // routine: within the margin
+    head = 100 + TRANSFER_SCAN_CATCH_UP_BLOCKS
+    await h.scanner.tickNow() // an hours-long gap is still a routine reopen: rows land live
     expect(seen).toEqual([true, false])
-    head += TRANSFER_SCAN_REORG_MARGIN + 1
-    await h.scanner.tickNow() // behind head: rows land behind the skeleton
+    head += TRANSFER_SCAN_CATCH_UP_BLOCKS + 1
+    await h.scanner.tickNow() // far behind head: rows land behind the skeleton
     expect(seen).toEqual([true, false, true, false])
     h.scanner.stop()
     globalEventEmitter.offSyncCatchUpChanged(listener)

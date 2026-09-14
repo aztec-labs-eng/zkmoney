@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { globalEventEmitter } from "../core/services/GlobalEventEmitter"
 
-/** True while the transfer scanner runs its first pass on a device with no cursor (fresh login). */
+/** True while a chain scan rebuilds history (fresh device, PXE rebuild, or a cursor far behind head). */
 export function useSyncCatchingUp(): boolean {
   const [catchingUp, setCatchingUp] = useState(() => globalEventEmitter.isSyncCatchingUp())
   useEffect(() => {
