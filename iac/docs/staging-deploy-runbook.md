@@ -634,11 +634,14 @@ model). In order:
    `production`, `WEB_WALLET_GOOGLE_CLIENT_ID`, `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=preview.zk.money`,
    and the campaign set `LAUNCH_CAMPAIGN_PREVIEW_{SITE_ORIGIN=https://launch.zk.money,
    PASSKEY_RP_ID=preview.zk.money, ENS_DOMAIN=zk.money, WALLET_URL=https://wallet.zk.money,
-   REGISTRATION_*, WALLETCONNECT_PROJECT_ID, ZKMONEY_API_URL}` copied from
-   `launch-campaign-production`. Variables, not secrets: every value is already baked into a public
-   prod bundle. Also add `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=launch.staging.zk.money` to the
-   existing `Preview` environment (the wallet build no longer derives it from the site origin).
-   Labels `preview-prod` and `preview-keep`.
+   REGISTRATION_*, WALLETCONNECT_PROJECT_ID}` copied from `launch-campaign-production`. Leave
+   `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` unset (or staging's
+   `https://wallet.staging.zk.money/svc/usage`): every preview is a staging-metrics bundle, and a
+   prod value fails the build. Variables, not secrets: every value is already baked into a public
+   prod bundle. The existing `Preview` environment carries
+   `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=launch.staging.zk.money`, which every `preview-full` build
+   now needs (the wallet no longer derives it from the site origin); keep it. Labels `preview-prod`
+   and `preview-keep`.
 7. **Google sign-in (optional).** Open one long-lived PR that is never merged, label it
    `preview-prod` + `preview-keep`, register `https://wallet-pr-<n>.preview.zk.money`
    (+ `/auth/google/callback`) on the prod Google client, and record its number here:
