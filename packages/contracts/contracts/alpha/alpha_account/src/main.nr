@@ -5,7 +5,7 @@ mod webauthn;
 #[aztec]
 pub contract ObsidionAccountAlpha {
     use aztec::{
-        authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
+        authwit::auth::IS_VALID_SELECTOR,
         context::PrivateContext,
         macros::{
             functions::{allow_phase_change, external, view},
@@ -19,9 +19,8 @@ pub contract ObsidionAccountAlpha {
 
     use alpha_lib::utils::{
         compute_combined_payloads_and_intents_hash, compute_intents_hash,
-        compute_intents_hash_from_inner_hash, compute_intents_only_signature_hash,
-        handle_cancel_fee, INTENT_HASHES_LEN, push_tx_nullifier_if_cancellable, set_as_fee_payer,
-        verify_master_key_ownership,
+        compute_intents_hash_from_inner_hash, compute_intents_only_signature_hash, INTENT_HASHES_LEN,
+        push_tx_nonce_nullifier, set_as_fee_payer,
     };
 
     use alpha_lib::keys::compute_key_commitment;
@@ -44,13 +43,12 @@ pub contract ObsidionAccountAlpha {
 
     #[external("private")]
     #[allow_phase_change]
-    fn entrypoint(app_payload: AppPayload, fee_method: u8, cancellable: bool) {
+    fn entrypoint(app_payload: AppPayload, fee_method: u8) {
         assert(validate(self.context, app_payload.hash()), "entrypoint validation failed");
         execute_calls(
             self.storage,
             self.context,
             app_payload,
-            cancellable,
             fee_method,
             false,
             empty_hashes,
@@ -63,7 +61,6 @@ pub contract ObsidionAccountAlpha {
         app_payload: AppPayload,
         fee_method: u8,
         intent_hashes: [Field; INTENT_HASHES_LEN],
-        cancellable: bool,
     ) {
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
         assert(validate(self.context, outer_hash), "entrypoint_with_intent validation failed");
@@ -71,7 +68,6 @@ pub contract ObsidionAccountAlpha {
             self.storage,
             self.context,
             app_payload,
-            cancellable,
             fee_method,
             true,
             intent_hashes,
@@ -87,12 +83,11 @@ pub contract ObsidionAccountAlpha {
         storage: Storage<&mut PrivateContext>,
         context: &mut PrivateContext,
         app_payload: AppPayload,
-        cancellable: bool,
         fee_method: u8,
         with_authwit: bool,
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
-        push_tx_nullifier_if_cancellable(context, cancellable, app_payload.tx_nonce);
+        push_tx_nonce_nullifier(context, app_payload.tx_nonce);
         set_as_fee_payer(context, fee_method);
 
         if with_authwit {
@@ -178,38 +173,5 @@ pub contract ObsidionAccountAlpha {
         self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
-    }
-
-    ////////////////////////////////////////////////////////////////
-    /////////////////////// Cancel methods /////////////////////////
-    ////////////////////////////////////////////////////////////////
-
-    /// Cancel an in-flight cancellable tx by burning its `tx_nonce`.
-    ///
-    /// Authenticated by master-key knowledge rather than WebAuthn -- lets a
-    /// user cancel from any client that holds the master secret keys without
-    /// requiring the original passkey.
-    ///
-    /// Emits the SAME nullifier as a regular `entrypoint{,_with_intent}` call
-    /// with `cancellable=true`: `poseidon2_hash_with_separator([tx_nonce],
-    /// DOM_SEP__TX_NULLIFIER)`. This collision is load-bearing -- if the
-    /// original tx mines first, this cancel reverts; if this cancel mines
-    /// first, the original can never mine.
-    ///
-    /// No app payload, no Schnorr verification, no `execute_calls` beyond
-    /// the FPC fee call -- strictly cheaper than reusing `entrypoint`.
-    #[external("private")]
-    #[allow_phase_change]
-    fn entrypoint_cancel(
-        fee_call: FunctionCall,
-        tx_nonce: Field,
-        ovsk_m_hi: Field,
-        ovsk_m_lo: Field,
-        tsk_m_hi: Field,
-        tsk_m_lo: Field,
-    ) {
-        handle_cancel_fee(self.context, self.address, fee_call);
-        verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
-        push_tx_nullifier_if_cancellable(self.context, true, tx_nonce);
     }
 }

@@ -7,14 +7,13 @@ use aztec::macros::aztec;
 // `SimulationOverrides` so PXE dispatches the entrypoint selector against
 // this artifact instead of the real WebAuthn-verifying contract. With
 // `skipKernels: true` (the PXE default when overrides are supplied) the
-// simulation skips kernel proving -- no signature work, no master-key
-// check. Real proving still uses the production `ObsidionAccountAlpha`
-// class.
+// simulation skips kernel proving and signature work. Real proving still
+// uses the production `ObsidionAccountAlpha` class.
 //
 // Gas-parity invariant: this stub MUST emit the same private side effects
 // (nullifiers, note hashes, encrypted-log messages, read requests, and
 // public call counts) as the production contract, modulo the actual
-// signature/master-key verification circuits. Otherwise `gasUsed.totalGas`
+// signature verification circuit. Otherwise `gasUsed.totalGas`
 // reported by simulation under-estimates what proving actually consumes,
 // and the proven tx fails with "Circuit execution failed: The gas used
 // exceeds the gas limits".
@@ -24,7 +23,8 @@ use aztec::macros::aztec;
 //   entrypoint{,_with_intent}:
 //     - `validate(...)` DROPPED: the instance read and the key commitment
 //       check emit nothing, and the signature circuit emits nothing.
-//     - `execute_calls(...)` KEPT, including the `intents_hashes` write.
+//     - `execute_calls(...)` KEPT, including the tx-nonce nullifier and the
+//       `intents_hashes` write.
 //
 //   verify_private_authwit:
 //     - intent-hash recompute KEPT, storage read DROPPED (see the function).
@@ -32,16 +32,12 @@ use aztec::macros::aztec;
 //   authorize_intents:
 //     - `validate(...)` DROPPED, `intents_hashes` write KEPT.
 //
-//   entrypoint_cancel:
-//     - `handle_cancel_fee(...)` KEPT, `verify_master_key_ownership(...)`
-//       DROPPED (oracle + ECC only), `push_tx_nullifier_if_cancellable` KEPT.
-//
 // The storage layout MUST match production exactly so slot computation
 // agrees (slots are positional in struct order).
 #[aztec]
 pub contract ObsidionAccountAlphaSimulated {
     use aztec::{
-        authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
+        authwit::auth::IS_VALID_SELECTOR,
         context::PrivateContext,
         macros::{functions::{allow_phase_change, external, view}, storage::storage},
         messages::delivery::MessageDelivery,
@@ -49,8 +45,8 @@ pub contract ObsidionAccountAlphaSimulated {
     };
 
     use alpha_lib::utils::{
-        compute_intents_hash, compute_intents_hash_from_inner_hash, handle_cancel_fee,
-        INTENT_HASHES_LEN, push_tx_nullifier_if_cancellable, set_as_fee_payer,
+        compute_intents_hash, compute_intents_hash_from_inner_hash, INTENT_HASHES_LEN,
+        push_tx_nonce_nullifier, set_as_fee_payer,
     };
 
     use alpha_lib::notes::BoolNote;
@@ -71,12 +67,11 @@ pub contract ObsidionAccountAlphaSimulated {
 
     #[external("private")]
     #[allow_phase_change]
-    fn entrypoint(app_payload: AppPayload, fee_method: u8, cancellable: bool) {
+    fn entrypoint(app_payload: AppPayload, fee_method: u8) {
         execute_calls(
             self.storage,
             self.context,
             app_payload,
-            cancellable,
             fee_method,
             false,
             empty_hashes,
@@ -89,13 +84,11 @@ pub contract ObsidionAccountAlphaSimulated {
         app_payload: AppPayload,
         fee_method: u8,
         intent_hashes: [Field; INTENT_HASHES_LEN],
-        cancellable: bool,
     ) {
         execute_calls(
             self.storage,
             self.context,
             app_payload,
-            cancellable,
             fee_method,
             true,
             intent_hashes,
@@ -114,12 +107,11 @@ pub contract ObsidionAccountAlphaSimulated {
         storage: Storage<&mut PrivateContext>,
         context: &mut PrivateContext,
         app_payload: AppPayload,
-        cancellable: bool,
         fee_method: u8,
         with_authwit: bool,
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
-        push_tx_nullifier_if_cancellable(context, cancellable, app_payload.tx_nonce);
+        push_tx_nonce_nullifier(context, app_payload.tx_nonce);
         set_as_fee_payer(context, fee_method);
 
         if with_authwit {
@@ -161,27 +153,5 @@ pub contract ObsidionAccountAlphaSimulated {
         self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
-    }
-
-    ////////////////////////////////////////////////////////////////
-    /////////////////////// Cancel methods /////////////////////////
-    ////////////////////////////////////////////////////////////////
-
-    #[external("private")]
-    #[allow_phase_change]
-    fn entrypoint_cancel(
-        fee_call: FunctionCall,
-        tx_nonce: Field,
-        ovsk_m_hi: Field,
-        ovsk_m_lo: Field,
-        tsk_m_hi: Field,
-        tsk_m_lo: Field,
-    ) {
-        let _ = ovsk_m_hi;
-        let _ = ovsk_m_lo;
-        let _ = tsk_m_hi;
-        let _ = tsk_m_lo;
-        handle_cancel_fee(self.context, self.address, fee_call);
-        push_tx_nullifier_if_cancellable(self.context, true, tx_nonce);
     }
 }

@@ -170,8 +170,6 @@ export class ObsidionWallet extends BaseWallet {
   public accountTypes: Map<string, AlphaAccountType> = new Map()
   public feeService: ClientFeeService | null = null
 
-  protected override cancellableTransactions = true
-
   /** Public so tests can introspect; the store API is the only mutation path. */
   public readonly pendingTxStore: IPendingTxStore
 
@@ -507,7 +505,6 @@ export class ObsidionWallet extends BaseWallet {
     const stubAccount = await this.createStubAccount(from)
     const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce: Fr.random(),
-      cancellable: this.cancellableTransactions,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
     }
@@ -1116,9 +1113,9 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Builds the tx request for `sendTx`. NO_FROM (FPC-sponsored batches, signerless deploys)
-   * delegates to upstream: no account means no txNonce/cancellable options and no cancel leg. The
-   * account path mirrors upstream with an explicit `txNonce` (upstream hard-codes `Fr.random()`)
-   * and the pre-sign `isCancelled` guard.
+   * delegates to upstream: no account means no txNonce option. The account path mirrors upstream
+   * with an explicit `txNonce` (upstream hard-codes `Fr.random()`) and the pre-sign `isCancelled`
+   * guard.
    */
   private async buildSendRequest(
     executionPayload: ExecutionPayload,
@@ -1146,7 +1143,6 @@ export class ObsidionWallet extends BaseWallet {
     // `isCancelled` is a runtime field `ObsidionAccountEntrypoint` reads via `AlphaEntrypointOptions`.
     const executionOptions: DefaultAccountEntrypointOptions & { isCancelled?: () => boolean } = {
       txNonce,
-      cancellable: this.cancellableTransactions,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
       isCancelled,
