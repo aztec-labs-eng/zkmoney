@@ -612,13 +612,17 @@ model). In order:
    (`aws cloudfront-keyvaluestore put-key --kvs-arn <arn> --if-match <etag> --key preview-basic-auth --value 'Basic <base64(user:pass)>'`)
    — a credential distinct from staging's — and hand it to testers. Both hosts 503 until it exists
    and never disarm.
-5. **Campaign stamp (prod).** Generate a fresh `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (distinct from
-   `CAMPAIGN_ORIGIN_SECRET`), add it to the prod API secret together with
-   `https://*.preview.zk.money` in `TRUSTED_ORIGINS`, recycle the readers
-   (`pnpm secrets:push prod`), then write the same value as `origin-secret` into the prod-preview
-   KVS above. Apply `iac/launch-campaign` as prod first: the authorizer gains
-   `CAMPAIGN_PREVIEW_HOST_SUFFIX` and keys its cache on `x-forwarded-host` too (the campaign's
-   Lambda code must be at or past this change when applied — `pnpm build:api-lambda`).
+5. **Campaign stamp (prod).** From `packages/launch-campaign-web`, run
+   `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod. That apply gives the API and
+   authorizer Lambdas `CAMPAIGN_PREVIEW_HOST_SUFFIX` and keys the authorizer cache on
+   `x-forwarded-host`. Terraform's `ignore_changes` means the apply does not update code on an
+   existing Lambda, so run
+   `pnpm deploy:backend prod` to upload this change to both the API and authorizer. Generate a
+   fresh `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (distinct from both canonical origin stamps), add it to
+   the prod API secret together with `https://*.preview.zk.money` in `TRUSTED_ORIGINS`, and recycle
+   the readers with `pnpm secrets:push prod`. Reset the HTTP API authorizer cache using the command
+   in `iac/launch-campaign/README.md`, then write that same preview secret as `origin-secret` into
+   the prod-preview KVS above.
 6. **GitHub.** Environment `web-wallet-preview-prod`: deployment branch policy **`next` only**,
    one variable `AWS_PREVIEW_ROLE_ARN` = the role above (it publishes both apps' prod-backed
    previews and runs their cleanup); nothing PR-triggered may ever be attached to it. Environment

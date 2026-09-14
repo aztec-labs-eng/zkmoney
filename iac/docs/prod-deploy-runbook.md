@@ -193,11 +193,15 @@ only part is the delegation:
 
 - **todo** — Apply this root: `dns.tf` pins the `preview` NS delegation to the staging account's
   zone.
-- **todo** — Campaign: apply `iac/launch-campaign` as prod with the API Lambda at or past this
-  change (`pnpm build:api-lambda`); add `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (fresh, distinct) and
-  `https://*.preview.zk.money` in `TRUSTED_ORIGINS` to the prod API secret; `pnpm secrets:push prod`.
-  The authorizer now keys its cache on `x-forwarded-host` as well as the stamp. Everything else is
-  the staging runbook's "Prod-backed wallet previews" section.
+- **todo** — Campaign: run `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod so the
+  API and authorizer Lambdas receive the preview-host configuration and the authorizer cache keys on
+  `x-forwarded-host`. Because Terraform ignores code changes on existing Lambdas, follow the apply
+  with `pnpm deploy:backend prod` to upload this change to the API and authorizer. Then add a fresh
+  `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (distinct from both canonical origin stamps) and
+  `https://*.preview.zk.money` in `TRUSTED_ORIGINS` to the prod API secret, and run
+  `pnpm secrets:push prod`. Reset the HTTP API authorizer cache as documented in
+  `iac/launch-campaign/README.md` before setting the prod-preview KVS stamp. Everything else is the
+  staging runbook's "Prod-backed wallet previews" section.
 
 ## Incident controls
 
