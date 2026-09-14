@@ -66,6 +66,7 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
       txHash: "0xabc",
       amount: 1_000_000n,
       chainId: 31337,
+      rollupVersion: 1,
       email: undefined,
     })
     expect(params!.secret.equals(keys.secretKey)).toBe(true)

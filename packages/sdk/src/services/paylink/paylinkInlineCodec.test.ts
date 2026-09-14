@@ -28,6 +28,7 @@ function makeParams(overrides: Partial<PaylinkParams> = {}): PaylinkParams {
     paylinkType: "paylinkDirect",
     classId: Fr.random(),
     chainId: 11155111,
+    rollupVersion: 4127419662,
     escrowTagSecret: Grumpkin.generator,
     ...overrides,
   }
@@ -39,6 +40,7 @@ function expectRoundTrip(params: PaylinkParams) {
   expect(decoded.paylinkType).toBe(params.paylinkType)
   expect(decoded.classId.toString()).toBe(params.classId.toString())
   expect(decoded.chainId).toBe(params.chainId)
+  expect(decoded.rollupVersion).toBe(params.rollupVersion)
   expect(decoded.escrowTagSecret?.toString()).toBe(params.escrowTagSecret?.toString())
   return decoded
 }
@@ -49,21 +51,22 @@ describe("paylinkInlineCodec", () => {
     expectRoundTrip(makeParams({ paylinkType: "paylinkEmail" }))
   })
 
-  it("carries nothing but the secret, the class, the chain and the escrow tag point", () => {
+  it("carries nothing but the secret, the class, the rollup and the escrow tag point", () => {
     const fragment = encodePaylinkInline(makeParams())
     expect(fragment).not.toMatch(/[+/=]/) // base64url, no padding
-    // secret + class id + point + small ints + map overhead
-    expect(Buffer.from(fromBase64Url(fragment), "base64").length).toBeLessThan(160)
-    expect(fragment.length).toBeLessThan(210)
+    // secret + class id + point + chain id + rollup version + map overhead
+    expect(Buffer.from(fromBase64Url(fragment), "base64").length).toBeLessThan(168)
+    expect(fragment.length).toBeLessThan(224)
   })
 
   it("omits the escrow tag point when absent", () => {
     expect(expectRoundTrip(makeParams({ escrowTagSecret: undefined })).escrowTagSecret).toBeUndefined()
   })
 
-  it("rejects a chain id that is not a positive integer", () => {
-    for (const chainId of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-      expect(() => encodePaylinkInline(makeParams({ chainId }))).toThrow()
+  it("rejects a chain id or rollup version that is not a positive integer", () => {
+    for (const bad of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => encodePaylinkInline(makeParams({ chainId: bad }))).toThrow()
+      expect(() => encodePaylinkInline(makeParams({ rollupVersion: bad }))).toThrow()
     }
   })
 
@@ -80,6 +83,7 @@ describe("paylinkInlineCodec", () => {
       [3, secret],
       [4, classId],
       [5, 31337],
+      [7, 1],
     ])
     expect(() => decodePaylinkInline(encMap(good))).not.toThrow()
     const bad: Array<[string, Map<number, unknown>]> = [
@@ -88,6 +92,8 @@ describe("paylinkInlineCodec", () => {
       ["short secret", new Map([...good, [3, secret.subarray(1)]])],
       ["missing class", new Map([...good].filter(([k]) => k !== 4))],
       ["string chain", new Map([...good, [5, "1"]])],
+      ["missing version", new Map([...good].filter(([k]) => k !== 7))],
+      ["string version", new Map([...good, [7, "1"]])],
       ["short point", new Map([...good, [6, new Uint8Array(63)]])],
     ]
     for (const [label, m] of bad) {
@@ -103,13 +109,16 @@ describe("paylinkInlineCodec", () => {
     )
   })
 
-  it("refuses a link derived against another class or chain", () => {
+  it("refuses a link derived against another class, chain or rollup deployment", () => {
     const params = makeParams()
     expect(() => assertLinkClass(params, { currentContractClassId: params.classId })).not.toThrow()
     expect(() => assertLinkClass(params, { currentContractClassId: Fr.random() })).toThrow(
       /another version/,
     )
-    expect(() => assertLinkChain(params, params.chainId)).not.toThrow()
-    expect(() => assertLinkChain(params, 1)).toThrow(/different network/)
+    expect(() => assertLinkChain(params, params)).not.toThrow()
+    expect(() => assertLinkChain(params, { ...params, chainId: 1 })).toThrow(/different network/)
+    expect(() => assertLinkChain(params, { ...params, rollupVersion: 9 })).toThrow(
+      /another deployment/,
+    )
   })
 })

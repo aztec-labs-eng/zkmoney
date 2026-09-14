@@ -24,6 +24,7 @@ const decodedParams = (overrides: Partial<PaylinkParams> = {}): PaylinkParams =>
   paylinkType: "paylinkDirect",
   classId: Fr.random(),
   chainId: 31337,
+  rollupVersion: 1,
   ...overrides,
 })
 

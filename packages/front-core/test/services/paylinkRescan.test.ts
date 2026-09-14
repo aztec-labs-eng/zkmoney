@@ -33,6 +33,7 @@ const params = (txHash: string) => ({
   taggingSecret,
   classId: Fr.ZERO,
   chainId: 31337,
+  rollupVersion: 1,
   txHash,
   paylinkType: "paylinkDirect" as const,
   amount: 2_500_000_000_000_000_000n,

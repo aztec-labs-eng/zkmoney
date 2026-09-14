@@ -1,5 +1,6 @@
 // Self-contained inline codec for paylink URLs. The link carries the escrow secret, the class it
-// was derived against and the chain it lives on, as plaintext CBOR in the URL fragment — there is
+// was derived against and the rollup it lives on (L1 chain id and rollup version), as plaintext
+// CBOR in the URL fragment — there is
 // no server and no encryption (the link is a bearer secret regardless). Every escrow key follows
 // from the secret; the funding tx, amount, lock email and commitment are read from chain once the
 // escrow is in a PXE. Mirrors the connect-packet serverless codec: integer-keyed CBOR map,
@@ -27,6 +28,9 @@ const KEY_CHAIN_ID = 5
 // a claimer needs this point to find the escrow's note. Goes away once the token pins the
 // sender's copy to `from` and the escrow can tag its own note again.
 const KEY_ESCROW_TAG_SECRET = 6
+// Two rollup deployments on one L1 chain (a generation roll, a testnet reset) share a chain id;
+// the version tells them apart, so a link never resolves to an escrow on the wrong one.
+const KEY_ROLLUP_VERSION = 7
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -52,7 +56,7 @@ function fromBase64Url(b64url: string): string {
   return s
 }
 
-function isChainId(v: unknown): v is number {
+function isPositiveInt(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0
 }
 
@@ -61,7 +65,8 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   const typeInt = TYPE_TO_INT[params.paylinkType]
   if (typeInt === undefined) throw new Error(`Unknown paylink type: ${params.paylinkType}`)
   // Checked on the way in too, so a bad chain fails at creation, not in a recipient's hands.
-  if (!isChainId(params.chainId)) throw new Error("invalid chain id")
+  if (!isPositiveInt(params.chainId)) throw new Error("invalid chain id")
+  if (!isPositiveInt(params.rollupVersion)) throw new Error("invalid rollup version")
 
   const m = new Map<number, unknown>()
   m.set(KEY_FORMAT, FORMAT)
@@ -69,6 +74,7 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   m.set(KEY_SECRET, params.secret.toBuffer())
   m.set(KEY_CLASS_ID, params.classId.toBuffer())
   m.set(KEY_CHAIN_ID, params.chainId)
+  m.set(KEY_ROLLUP_VERSION, params.rollupVersion)
   if (params.escrowTagSecret) m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
 
   const cbor = cborEncode(m)
@@ -94,7 +100,9 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
     if (!paylinkType) throw new Error("type")
 
     const chainId = m.get(KEY_CHAIN_ID)
-    if (!isChainId(chainId)) throw new Error("chainId")
+    if (!isPositiveInt(chainId)) throw new Error("chainId")
+    const rollupVersion = m.get(KEY_ROLLUP_VERSION)
+    if (!isPositiveInt(rollupVersion)) throw new Error("rollupVersion")
 
     let escrowTagSecret: Point | undefined
     const escrowTagSecretBytes = m.get(KEY_ESCROW_TAG_SECRET)
@@ -113,6 +121,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       paylinkType,
       classId: readField(m, KEY_CLASS_ID),
       chainId,
+      rollupVersion,
       escrowTagSecret,
     }
   } catch {
@@ -136,9 +145,18 @@ export function assertLinkClass(
   }
 }
 
-/** Refuse a link made on another chain; the escrow only exists where it was funded. */
-export function assertLinkChain(params: Pick<PaylinkParams, "chainId">, l1ChainId: number): void {
-  if (params.chainId !== l1ChainId) {
+/** The rollup a link is stamped with and checked against: L1 chain id plus rollup version. */
+export type LinkChain = Pick<PaylinkParams, "chainId" | "rollupVersion">
+
+/**
+ * Refuse a link made on another chain or another rollup deployment of the same chain; the escrow
+ * only exists where it was funded.
+ */
+export function assertLinkChain(params: LinkChain, chain: LinkChain): void {
+  if (params.chainId !== chain.chainId) {
     throw new Error("This link is for a different network")
+  }
+  if (params.rollupVersion !== chain.rollupVersion) {
+    throw new Error("This link is for another deployment of this network")
   }
 }

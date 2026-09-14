@@ -78,6 +78,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     paylinkType: "paylink_direct",
     classId: { toString: () => "0xclass" },
     chainId: 31337,
+    rollupVersion: 1,
   }),
   exitPaylinkWithVoucher,
   paylinkVoucherUses,

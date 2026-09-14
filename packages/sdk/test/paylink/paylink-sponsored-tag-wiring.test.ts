@@ -104,6 +104,7 @@ vi.mock("../../src/services/paylink/paylinkRecovery.js", () => ({
 
 vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
+  linkChainInfo: vi.fn(async () => ({ chainId: 31337, rollupVersion: 1 })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
   registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
   authorizeSponsoredBatch: vi.fn(async () => ({
@@ -205,6 +206,7 @@ const linkParams = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   classId: CLASS_ID as any,
   chainId: 31337,
+  rollupVersion: 1,
   escrowTagSecret: TAG_SECRET as any,
 }
 

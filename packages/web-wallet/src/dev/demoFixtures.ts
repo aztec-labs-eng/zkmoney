@@ -803,6 +803,7 @@ export function demoClaimFragments(): { direct: string; email: string } {
       paylinkType: "paylinkDirect",
       classId: new Fr(0x22n),
       chainId: 31337,
+      rollupVersion: 1,
       escrowTagSecret,
     }),
     email: encodePaylinkInline({
@@ -810,6 +811,7 @@ export function demoClaimFragments(): { direct: string; email: string } {
       paylinkType: "paylinkEmail",
       classId: new Fr(0x44n),
       chainId: 31337,
+      rollupVersion: 1,
       escrowTagSecret,
     }),
   }

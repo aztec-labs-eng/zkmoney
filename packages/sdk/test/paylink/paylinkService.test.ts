@@ -63,6 +63,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
         classId: Fr.ZERO,
         chainId: 31337,
+        rollupVersion: 1,
       })
       expect(note.amount).toBe(20n)
       expect(simulate).toHaveBeenCalledWith({
@@ -79,6 +80,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
         classId: Fr.random(),
         chainId: 11155111,
+        rollupVersion: 1,
         escrowTagSecret: (await derivePaylinkKeys(Fr.random())).taggingPublicKey,
       }
 

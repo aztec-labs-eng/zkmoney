@@ -139,6 +139,7 @@ const sampleClaimParams = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   classId: Fr.fromString("0x2"),
   chainId: 31337,
+  rollupVersion: 1,
 }
 
 describe("PaylinkService.claimPaylink — isCancelled gate", () => {

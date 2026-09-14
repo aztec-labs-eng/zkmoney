@@ -24,6 +24,7 @@ const link = () => ({
   secret: { toString: () => "0xsecret", toBuffer: () => new Uint8Array(32) },
   classId: { toString: () => "0x1234" },
   chainId: 31337,
+  rollupVersion: 1,
 })
 const linkParams = link()
 // The escrow note the burn spends; the link itself carries no amount.

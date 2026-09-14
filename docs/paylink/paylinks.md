@@ -125,7 +125,7 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 The URL fragment names the escrow; everything else is read from chain. There is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, paylinkType, classId, chainId, escrowTagSecret?}`, base64url-encoded
+  `{secret, paylinkType, classId, chainId, rollupVersion, escrowTagSecret?}`, base64url-encoded
   (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`), about 150 bytes. The link is a
   bearer secret, so an encryption layer added no protection.
   - `secret` is the escrow's whole identity: every master key, the tagging secret included, is a
@@ -135,6 +135,9 @@ The URL fragment names the escrow; everything else is read from chain. There is 
     another class would derive another address, so it refuses the link instead (`assertLinkClass`).
   - `chainId` is the L1 chain id of the rollup the escrow was funded on: a testnet link opened on
     mainnet is refused (`assertLinkChain`) rather than resolving to an escrow that exists nowhere.
+  - `rollupVersion` is that rollup's version. Two deployments on one L1 chain (a generation roll, a
+    testnet reset) share a chain id and, with unchanged contracts, a class id too, so without it a
+    link could resolve to the same escrow address on a rollup that never held the note.
   - `escrowTagSecret` is the ECDH point behind the `(creator -> escrow)` tag on the escrow's token
     note. The pinned oxide token tags the creator's own Transfer copy with the tx's tag sender, so
     the creator must tag the funding tx and a claimer needs this point to find the note. Once the

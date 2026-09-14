@@ -138,6 +138,7 @@ vi.mock("@obsidion/sdk", () => ({
       secret: undefined,
       classId: { toString: () => "0xclass" },
       chainId: 31337,
+      rollupVersion: 1,
     }),
   },
   PaylinkActionEnum: { CLAIM: "Claim With Email", CLAIM_BACK: "Claim Back" },
