@@ -25,7 +25,12 @@ import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../identity/admission"
+import {
+  checkAdmission,
+  hasCachedAdmission,
+  registrationAdmits,
+  recordDepositAdmission,
+} from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
@@ -1166,6 +1171,15 @@ export function OnboardingScreen({
     nudgedRef.current = true
     void checkPendingStatus()
   }, [depositSeenAny, depositSeen, record, busy])
+  // A deposit covering the campaign's promised total buys pending access even if the signer
+  // returned a higher quote. Keep the original terms and phase for sweep/recovery inside the app.
+  useEffect(() => {
+    if (step !== "pending" || !freeHint || !record || wrongChain || mock) return
+    if (!recordDepositAdmission(record, depositSeen)) return
+    if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
+    else enterWithRecordIdentity(record)
+  }, [step, freeHint, record, wrongChain, mock, depositSeen])
+
   // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
   // nothing else is running, so a sweep or confirmation is noticed without a click.
   const busyRef = useRef(busy)

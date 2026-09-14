@@ -7,7 +7,11 @@
 // allowed on granted OR a confirmed name registration — paying the registration deposit is the
 // documented queue-skip, so a registered name admits by itself.
 
-import { CAMPAIGN_ADMISSION_PREIMAGE_PREFIX } from "@obsidion/core/constants"
+import {
+  CAMPAIGN_ADMISSION_PREIMAGE_PREFIX,
+  REGISTRATION_EARNED_DEPOSIT_TOTAL,
+} from "@obsidion/core/constants"
+import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
@@ -21,6 +25,42 @@ export function admissionVerifyPreimage(address: string, timestamp: number): str
 }
 
 const STORAGE_KEY = "webwallet.admission"
+const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
+
+type DepositEntryRecord = Pick<
+  PendingRegistrationRecord,
+  "account" | "nameHash" | "sipaAddress" | "depositToken" | "l1ChainId" | "l2Address"
+>
+
+/** Records pending wallet access after an L1 read, without changing sweep readiness or pricing. */
+export function recordDepositAdmission(record: DepositEntryRecord, observed: bigint): boolean {
+  if (observed < REGISTRATION_EARNED_DEPOSIT_TOTAL) return false
+  const { account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address } = record
+  localStorage.setItem(
+    DEPOSIT_ENTRY_KEY,
+    JSON.stringify({ account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address }),
+  )
+  return true
+}
+
+function depositEntryMatches(record: PendingRegistrationRecord): boolean {
+  try {
+    const receipt = JSON.parse(
+      localStorage.getItem(DEPOSIT_ENTRY_KEY) ?? "null",
+    ) as DepositEntryRecord | null
+    return (
+      receipt !== null &&
+      receipt.account === record.account &&
+      receipt.nameHash === record.nameHash &&
+      receipt.sipaAddress === record.sipaAddress &&
+      receipt.depositToken === record.depositToken &&
+      receipt.l1ChainId === record.l1ChainId &&
+      receipt.l2Address === record.l2Address
+    )
+  } catch {
+    return false
+  }
+}
 
 type AdmissionCache = { address: string; l2Address: string; grantedAt: number }
 
@@ -72,6 +112,7 @@ export function cacheAdmission(address: string, l2Address: string): void {
 
 export function clearAdmission(): void {
   localStorage.removeItem(STORAGE_KEY)
+  localStorage.removeItem(DEPOSIT_ENTRY_KEY)
 }
 
 /** The admission gate arms on its own flag; the config refuses the flag without a campaign to ask. */
@@ -91,7 +132,10 @@ function depositAdmits(l2Address: string): boolean {
     .some(
       (rec) =>
         rec.l2Address === l2Address &&
-        (rec.fundedAt !== undefined || rec.phase === "funded" || rec.phase === "confirmed"),
+        (rec.fundedAt !== undefined ||
+          rec.phase === "funded" ||
+          rec.phase === "confirmed" ||
+          depositEntryMatches(rec)),
     )
 }
 

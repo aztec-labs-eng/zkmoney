@@ -42,6 +42,7 @@ const h = vi.hoisted(() => ({
     l1RpcUrl: "http://127.0.0.1:8545",
     accountServiceUrl: "http://127.0.0.1:5060",
     accountServiceTestMode: false,
+    admissionGate: false,
     rpId: "localhost",
     rpName: "zk.money",
     l1Chain: { name: "Sepolia" },
@@ -458,6 +459,7 @@ beforeEach(async () => {
   h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.balance = 0n
+  h.config.admissionGate = false
   h.amounts = { minimum: 0n, fee: 0n }
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
   h.createAccount.mockResolvedValue(fakeAccount)
@@ -1557,6 +1559,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       })
       const original = getPendingStore().current()!
       h.balance = balance
+      h.config.admissionGate = true
       saveRegistrationTerms({
         account: ACCOUNT,
         tag: "taga",
@@ -1573,6 +1576,18 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect(container.textContent).not.toContain("Total to send15 DAI")
       expect(container.textContent).not.toContain("Return to the campaign")
       expect(button("Retry earned price")).toBeUndefined()
+      if (balance >= 5n * 10n ** 18n) {
+        expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+        expect(loadWalletIdentity()).toMatchObject({
+          address: L2_ADDRESS,
+          handle: "taga",
+          pending: true,
+        })
+        const { hasWalletEntry } = await import("../src/features/identity/admission")
+        expect(hasWalletEntry()).toBe(true)
+        expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
+        expect(getPendingStore().current()?.fundedAt).toBeUndefined()
+      }
       await click("Retry")
       expect(h.runDetectionTick).toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
