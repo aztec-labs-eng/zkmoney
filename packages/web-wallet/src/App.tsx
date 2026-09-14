@@ -416,6 +416,10 @@ export function App({ boot }: { boot: WebBootConfig }) {
                             </Route>
                             {/* Link view is identity-free but needs the asset layer to claim. */}
                             <Route path="link" element={<LinkViewScreen />} />
+                            {/* An invoice handed over from the pay page: the wallet derives the
+                          escrow from the link's terms and signs the payment itself. Same layer
+                          as /link — it funds and claims through the same sponsored rail. */}
+                            <Route path="invoice-pay" element={<InvoicePayScreen />} />
                           </Route>
                         </Route>
                         {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
