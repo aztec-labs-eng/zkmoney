@@ -1,6 +1,10 @@
 name: CI — cloud-console
 on:
   workflow_call:
+    outputs:
+      release_ready:
+        description: Whether the combined frontend and API release was uploaded
+        value: ${{ jobs.checks.outputs.release_ready }}
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -9,6 +13,8 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      release_ready: ${{ steps.release.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
       - name: Initialize pinned Oxide dependencies
@@ -56,6 +62,7 @@ jobs:
         if: hashFiles('packages/cloud-console/package.json') != ''
         run: docker build -f packages/backend/Dockerfile.cloud-console -t cloud-console:${{ github.sha }} .
       - name: Retain release inputs
+        id: release
         if: hashFiles('packages/cloud-console/package.json') != ''
         uses: actions/upload-artifact@v4
         with:
@@ -65,3 +72,6 @@ jobs:
             packages/cloud-console/dist
           if-no-files-found: error
           retention-days: 3
+      - name: Explain API-only validation
+        if: hashFiles('packages/cloud-console/package.json') == ''
+        run: echo 'API checks completed. Image publication requires the cloud-console frontend from PR 1638.' >> "$GITHUB_STEP_SUMMARY"
