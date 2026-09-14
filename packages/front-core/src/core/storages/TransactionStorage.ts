@@ -345,6 +345,19 @@ export class TransactionStorage {
     )
   }
 
+  /** Drop the first transaction matching `predicate`. Returns whether one was removed. */
+  public async removeTransaction(predicate: (tx: Transaction) => boolean): Promise<boolean> {
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const idx = transactions.findIndex(predicate)
+        if (idx < 0) return false
+        transactions.splice(idx, 1)
+        return true
+      },
+      (changed) => changed,
+    )
+  }
+
   /**
    * Fail pre-submit rows older than `maxAgeMs`: a `pending` row with no hash exists only while the
    * tab that created it is proving, so one that old was interrupted before anything was sent.

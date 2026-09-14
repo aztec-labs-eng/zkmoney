@@ -254,7 +254,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
   })
 
-  it("keeps live rows through an empty snapshot — a feed that has not loaded is not a feed that settled", async () => {
+  it("retires the last live row when a previously populated feed becomes empty", async () => {
     producer.start()
     feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
     await producer.flush()
@@ -262,7 +262,20 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     feed.emit([])
     await producer.flush()
 
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toHaveLength(0)
+  })
+
+  it("keeps restored live rows while the initial feed is empty", async () => {
+    producer.start()
+    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    await producer.flush()
+    producer.stop()
+    feed.emit([])
+    const reloaded = new BridgeNotificationProducer(feed, notifications, { liveRows: true })
+    reloaded.start()
+    await reloaded.flush()
     expect(notifications.list().filter((e) => !e.dismissedAt)).toHaveLength(1)
+    reloaded.stop()
   })
 
   it("retires a live row left behind by an earlier page load", async () => {
