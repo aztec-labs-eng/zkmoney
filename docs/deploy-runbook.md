@@ -365,6 +365,8 @@ prod-backed preview. Not knobs:
   (the publish checks the `preview` slot).
 - **Prod's edges still apply.** `account.zk.money`, the node gateway and the campaign API keep
   prod's WAF, geo policy and rate limits.
+- **The host has its own ACL.** `waf_web_wallet_prod_previews` blocks on the per-IP rate rule only;
+  managed groups and geo count (testers sit in blocked geos).
 
 Google and X sign-in complete only on the one long-lived preview PR (open forever, labelled
 `preview-prod` + `preview-keep`, origin registered on the prod Google client; its number is in the
