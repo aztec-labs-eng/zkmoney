@@ -61,7 +61,11 @@ import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "..
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
-import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/claimSponsorship"
+import {
+  claimSponsorContext,
+  claimSponsorRail,
+  noteSubscribed,
+} from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
@@ -230,7 +234,7 @@ export async function finishPaylinkRow(
   const lifecycle = TxLifecycleService.getInstance()
   await lifecycle.patchTxHashForQueue(queueId, txHash)
   if (paylinkFields) await lifecycle.patchPaylinkSynthRow(queueId, paylinkFields)
-  lifecycle.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+  await lifecycle.completeTransaction(queueId, QueueStatus.SUCCESS, txHash).catch(console.warn)
 }
 
 export async function failPaylinkRow(queueId: string, error: unknown): Promise<void> {
@@ -240,16 +244,20 @@ export async function failPaylinkRow(queueId: string, error: unknown): Promise<v
       .removeTransaction((tx) => tx.queueId === queueId && !tx.txHash)
       .catch(console.warn)
     if (removed) {
-      TxLifecycleService.getInstance().completeTransaction(queueId, QueueStatus.CANCELLED)
+      await TxLifecycleService.getInstance()
+        .completeTransaction(queueId, QueueStatus.CANCELLED)
+        .catch(console.warn)
       return
     }
   }
-  TxLifecycleService.getInstance().completeTransaction(
-    queueId,
-    QueueStatus.FAILED,
-    undefined,
-    error instanceof Error ? error.message : String(error),
-  )
+  await TxLifecycleService.getInstance()
+    .completeTransaction(
+      queueId,
+      QueueStatus.FAILED,
+      undefined,
+      error instanceof Error ? error.message : String(error),
+    )
+    .catch(console.warn)
 }
 
 /**

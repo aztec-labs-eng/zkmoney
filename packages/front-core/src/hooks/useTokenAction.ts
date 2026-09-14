@@ -65,23 +65,11 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     opts?: {
       operationId?: string
       /**
-       * Optional cancellation predicate (immediate-cancel-dismiss plan,
-       * 2026-05-12). Forwarded to `TokenService.sendToken`, which checks
-       * it after consumer-side prep awaits but before the wallet's
-       * `withProvingScope` opens. If the predicate returns true, the
-       * service throws `makePaylinkPreDispatchAbortError`; the caller
-       * (`usePaymentFlow.handleConfirmSend`) discriminates via
-       * `isPaylinkPreDispatchAbortError` and owns the synth-row
-       * terminalize.
-       */
-      isCancelled?: () => boolean
-      /**
        * Lazy-start simulation gate (forwarded to `TokenService.sendToken` →
-       * `wallet.sendTx`). When the caller (`usePaymentFlow`) starts the send
-       * speculatively at confirmation-modal mount, the wallet runs sync + sim +
-       * TEE finalize, then blocks on this promise before signing/prove/submit.
-       * Resolve on confirm; reject (AbortError) on dismiss/TTL. Undefined =
-       * eager (current) behavior.
+       * `wallet.sendTx`). When the caller starts the send speculatively at
+       * confirmation-modal mount, the wallet runs sync + sim + TEE finalize,
+       * then blocks on this promise before signing/prove/submit. Resolve on
+       * confirm; reject (AbortError) on dismiss/TTL. Undefined = eager.
        */
       confirmGate?: Promise<unknown>
       /**
@@ -127,7 +115,6 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       // forward the caller-supplied `operationId` so
       // `proving-progress` stage events fire under the right scope and the
       // synth-row bridge in `TxLifecycleService` can correlate them.
-      // Immediate-cancel-dismiss: also forward `isCancelled`.
       // ObsidionAccount nullifies sender notes inside `transfer`,
       // so `TokenService.sendToken` requires a `resolveSpendMetadata` resolver
       // for the TEE-signed spend-metadata path. Build it from the current
@@ -143,7 +130,6 @@ export const useTokenAction = (tokenService: TokenService | null) => {
 
       const txHandle = await tokenService.sendToken(AztecAddress.fromStringUnsafe(to), amount, {
         ...(opts?.operationId !== undefined ? { operationId: opts.operationId } : {}),
-        ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
         // Lazy-start: forward the confirm gate + silent flag so the speculative
         // pre-confirm leg blocks signing/prove/submit and stays status-silent.
         ...(opts?.confirmGate !== undefined ? { confirmGate: opts.confirmGate } : {}),

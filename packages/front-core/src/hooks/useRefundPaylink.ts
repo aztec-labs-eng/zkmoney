@@ -1,12 +1,6 @@
 import { useCallback, useState } from "react"
-import { nextOperationId, PaylinkActionEnum } from "@obsidion/sdk"
-import {
-  TxLifecycleService,
-  TransactionStorage,
-  refundParamsFromRow,
-  isPaylinkAlreadySpentRevert,
-  PAYLINK_ALREADY_SPENT_MESSAGE,
-} from "src/core"
+import { PaylinkActionEnum } from "@obsidion/sdk"
+import { TransactionStorage, refundParamsFromRow } from "src/core"
 import { PaylinkTransaction } from "src/types"
 import { usePaylink } from "./usePaylink"
 import { usePaylinkEmail } from "./usePaylinkEmail"
@@ -17,33 +11,20 @@ export interface RefundPaylinkResult {
   queueId?: string
   operationId?: string
   txHash?: string
-}
-
-export interface RefundPaylinkOptions {
-  /** Real abort predicate, forwarded to the underlying refund hook's SDK gate. */
-  isCancelled: () => boolean
-  /** Fired when the underlying hook's pre-dispatch abort gate terminalizes the row. */
-  onPreDispatchAbortTerminalized?: () => void
-  /** Fired with the minted ids BEFORE dispatch so the caller can wire the proving gate + cancel. */
-  onIdsMinted?: (ids: { queueId: string; operationId: string }) => void
+  submittedTrackingFailed?: boolean
 }
 
 /**
- * Creator-side refund for a stored paylink row, keyed by claim URL.
- *
- * Delegates to `usePaylink.refundPaylink` (direct) or `usePaylinkEmail.refundPayment`
- * (email/zk) after resolving the PAY row, decoding refund params, and minting
- * lifecycle queue + operation ids.
+ * Creator-side refund for a stored paylink row, keyed by claim URL. Resolves the PAY row, decodes
+ * the refund params and delegates to the direct or email refund hook.
  */
 export const useRefundPaylink = () => {
   const { refundPaylink } = usePaylink()
   const { refundPayment, paylinkService } = usePaylinkEmail()
   const [isRefunding, setIsRefunding] = useState(false)
 
-  const txLifecycleService = TxLifecycleService.getInstance()
-
   const startRefund = useCallback(
-    async (claimURL: string, opts: RefundPaylinkOptions): Promise<RefundPaylinkResult> => {
+    async (claimURL: string): Promise<RefundPaylinkResult> => {
       setIsRefunding(true)
       try {
         // Resolve the original paylink tx.
@@ -71,48 +52,21 @@ export const useRefundPaylink = () => {
           return { success: false, error: "Payment service not initialized" }
         }
 
-        let queueId: string
-        try {
-          queueId = await txLifecycleService.startTrackingTx(
-            PaylinkActionEnum.CLAIM_BACK,
-            240000,
-            paylinkService,
-          )
-        } catch (mintErr) {
-          return {
-            success: false,
-            error: mintErr instanceof Error ? mintErr.message : "Failed to start refund",
-          }
-        }
-
-        const operationId = nextOperationId("paylink-refund")
-        const ids = { queueId, operationId }
-        // Fire BEFORE dispatch so the caller can wire the proving gate + cancel.
-        opts.onIdsMinted?.(ids)
-
-        const forwarded = {
-          isCancelled: opts.isCancelled,
-          onPreDispatchAbortTerminalized: opts.onPreDispatchAbortTerminalized,
-          memo: (row as PaylinkTransaction).memo,
-        }
-
+        const forwarded = { memo: (row as PaylinkTransaction).memo }
         const result =
           params.paylinkType === "paylinkDirect"
-            ? await refundPaylink(ids, params, forwarded)
-            : await refundPayment(ids, params, forwarded)
+            ? await refundPaylink(params, forwarded)
+            : await refundPayment(params, forwarded)
 
         return {
           success: result.success,
           error: result.error,
-          queueId: result.queueId ?? queueId,
-          operationId,
+          queueId: result.queueId,
+          operationId: result.operationId,
           txHash: result.txHash,
+          submittedTrackingFailed: result.submittedTrackingFailed,
         }
       } catch (err) {
-        // Shared-nullifier already-spent revert → friendly message.
-        if (isPaylinkAlreadySpentRevert(err)) {
-          return { success: false, error: PAYLINK_ALREADY_SPENT_MESSAGE }
-        }
         return {
           success: false,
           error: err instanceof Error ? err.message : "Unknown error",
@@ -121,7 +75,7 @@ export const useRefundPaylink = () => {
         setIsRefunding(false)
       }
     },
-    [refundPaylink, refundPayment, paylinkService, txLifecycleService],
+    [refundPaylink, refundPayment, paylinkService],
   )
 
   return { startRefund, isRefunding }

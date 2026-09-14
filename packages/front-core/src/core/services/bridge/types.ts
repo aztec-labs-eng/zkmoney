@@ -20,7 +20,7 @@ import type { Address, Hash, Hex } from "viem"
  * generic failure so the activity-row presenter can pick the right copy.
  *
  * - `before-signing`     — user tapped Cancel before the L2 burn was submitted;
- *                          off-chain prove was aborted via `requestLocalCancel`.
+ *                          the local prove was aborted before signing.
  */
 export type WithdrawalCancelReason = "before-signing"
 
@@ -46,17 +46,14 @@ export interface WithdrawalDeployment {
 
 export interface WithdrawalRecord {
   /**
-   * Locally-generated stable ID, assigned when the user taps Confirm. The
-   * stable persistence key AND the cancel router's pre-submit lookup key (cf.
-   * `cancelPreSubmitByQueueId(localId)`). The `wdraw_*` prefix is a
-   * debug-readable breadcrumb only — never consulted for routing.
+   * Locally-generated stable ID, assigned when the user taps Confirm; the persistence key. The
+   * `wdraw_*` prefix is a debug-readable breadcrumb only — never consulted for routing.
    */
   localId: string
 
   /**
    * Op-id minted at submit so proving-progress stage events can correlate to
-   * this row before the L2 tx hash is known. Required for the off-chain
-   * pre-submit cancel path.
+   * this row before the L2 tx hash is known.
    */
   operationId?: string
 

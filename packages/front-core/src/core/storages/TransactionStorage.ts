@@ -757,9 +757,9 @@ export class TransactionStorage {
       inserted: boolean
     }>(
       (transactions) => {
-        const existing = transactions.find(
-          (tx) => normalizeTxHash(tx.txHash ?? "") === txHash,
-        ) as TokenTransaction | undefined
+        const existing = transactions.find((tx) => normalizeTxHash(tx.txHash ?? "") === txHash) as
+          | TokenTransaction
+          | undefined
         if (existing) {
           return { tx: existing, inserted: false }
         }
@@ -862,6 +862,7 @@ export class TransactionStorage {
     operationId: string,
     token: TokenInTxService,
     recipient: string,
+    memo?: string,
   ): Promise<void> {
     const now = Date.now()
     await this._addTransaction({
@@ -871,6 +872,7 @@ export class TransactionStorage {
       status: TRANSACTION_STATUS.PENDING as TransactionStatus,
       txHash: "",
       to: recipient,
+      memo,
       queueId,
       operationId,
       detailedStatus: QueueStatus.PENDING,
@@ -1206,6 +1208,7 @@ export class TransactionStorage {
     status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
     reorgEpoch?: number,
+    fields?: { txHash?: string; error?: string; progress?: number },
   ): Promise<void> {
     await this.withSerializedTransactions(
       (transactions) => {
@@ -1235,6 +1238,11 @@ export class TransactionStorage {
         transactions[txIndex].status = legacyStatus
         transactions[txIndex].detailedStatus = status
         transactions[txIndex].queueId = undefined
+        // Same guarded write as the status: a hash, error or progress can never land on a row the
+        // guards above refused.
+        if (fields?.txHash !== undefined) transactions[txIndex].txHash = fields.txHash
+        if (fields?.error !== undefined) transactions[txIndex].error = fields.error
+        if (fields?.progress !== undefined) transactions[txIndex].progress = fields.progress
 
         // On CANCELLED, scrub paylink-specific fields
         // (`payToEmailSecret`, `paylink`) so the row no longer satisfies

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { QueueStatus } from "@obsidion/sdk"
+import { QueueStatus, TransactionProgress } from "@obsidion/sdk"
 import {
   AccountStorage,
   NetworkStorage,
@@ -22,6 +22,7 @@ const resetSingletons = () => {
 const setup = () => {
   resetSingletons()
   const adapter = new InMemoryStorageAdapter()
+  vi.spyOn(adapter, "setItem")
   AccountStorage.get(adapter)
   const transactions = TransactionStorage.get(adapter)
   const lifecycle = TxLifecycleService.get()
@@ -171,35 +172,121 @@ describe("TxLifecycleService — async-send synth-row + bridge", () => {
     })
   })
 
-  describe("cancelPreSubmitByQueueId", () => {
-    it("writes CANCELLED to the synth row", async () => {
+  describe("completeTransaction", () => {
+    it("persists status, hash, error and progress in one write, then tells the tracker", async () => {
       const { lifecycle, transactions } = setup()
-      await lifecycle.recordPreSubmitSendRow("q-cancel", "op-cancel", {
+      const tracker = TransactionTracker.getInstance()
+      const queueId = await tracker.addToQueue("Sending", 240000)
+      await lifecycle.recordPreSubmitSendRow(queueId, "op-c", {
         token: sampleToken(),
         recipient: "0xr",
       })
+      const storageWrite = vi.spyOn(transactions, "updateTransactionCompletion")
+      const trackerWrite = vi.spyOn(tracker, "updateStatus")
 
-      await lifecycle.cancelPreSubmitByQueueId("q-cancel")
+      await lifecycle.completeTransaction(queueId, QueueStatus.FAILED, "0xhash", "boom")
 
+      expect(storageWrite).toHaveBeenCalledTimes(1)
+      expect(storageWrite).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.FAILED,
+        expect.any(Number),
+        undefined,
+        {
+          txHash: "0xhash",
+          error: "boom",
+          progress: TransactionProgress.FAILED,
+        },
+      )
+      expect(storageWrite.mock.invocationCallOrder[0]).toBeLessThan(
+        trackerWrite.mock.invocationCallOrder[0],
+      )
       const txs = await transactions.getTransactions()
-      expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
-      expect(txs[0].status).toBe("failed")
+      expect(txs[0]).toMatchObject({
+        detailedStatus: QueueStatus.FAILED,
+        status: "failed",
+        txHash: "0xhash",
+        error: "boom",
+        progress: TransactionProgress.FAILED,
+      })
+      expect(tracker.getQueueItem(queueId)?.status).toBe(QueueStatus.FAILED)
     })
 
-    it("a later FAILED write does not clobber CANCELLED (monotonicity)", async () => {
+    it("the first persisted terminal snapshot already carries every terminal field", async () => {
+      const { lifecycle, adapter } = setup()
+      const tracker = TransactionTracker.getInstance()
+      const queueId = await tracker.addToQueue("Creating Paylink", 240000)
+      await lifecycle.recordPreSubmitPaylinkRow(queueId, "op-snap", {
+        action: "Pay To Email" as never,
+        flavor: "direct",
+        token: sampleToken(),
+        payToEmailSecret: "0xsecret",
+        paylink: "https://p/link#frag",
+      })
+      const before = vi.mocked(adapter.setItem).mock.calls.length
+
+      await lifecycle.completeTransaction(queueId, QueueStatus.CANCELLED, undefined, "Cancelled")
+      await new Promise((r) => setTimeout(r, 0))
+
+      const snapshots = vi
+        .mocked(adapter.setItem)
+        .mock.calls.slice(before)
+        .map(([, value]) => (JSON.parse(value) as Array<Record<string, unknown>>)[0])
+      // Every write during the completion, the tracker's write-through included, is the full
+      // terminal row: nothing lands partially and nothing restores the scrubbed link.
+      expect(snapshots.length).toBeGreaterThan(0)
+      for (const row of snapshots) {
+        expect(row).toMatchObject({
+          detailedStatus: QueueStatus.CANCELLED,
+          status: "failed",
+          error: "Cancelled",
+          progress: TransactionProgress.FAILED,
+          endTime: expect.any(Number),
+        })
+        expect(row.paylink).toBeUndefined()
+        expect(row.payToEmailSecret).toBeUndefined()
+        expect(row.queueId).toBeUndefined()
+      }
+    })
+
+    it("a later FAILED write does not clobber CANCELLED, nor land its hash and error (monotonicity)", async () => {
       const { lifecycle, transactions } = setup()
       await lifecycle.recordPreSubmitSendRow("q-mono", "op-mono", {
         token: sampleToken(),
         recipient: "0xr",
       })
 
-      await lifecycle.cancelPreSubmitByQueueId("q-mono")
-      // The cancel router clears the queueId on completion; a later
-      // FAILED write keyed by the same queueId is a no-op.
-      lifecycle.completeTransaction("q-mono", QueueStatus.FAILED, "")
+      await lifecycle.completeTransaction("q-mono", QueueStatus.CANCELLED)
+      await lifecycle.completeTransaction("q-mono", QueueStatus.FAILED, "0xlate", "late error")
 
       const txs = await transactions.getTransactions()
       expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
+      expect(txs[0].txHash).toBe("")
+      expect(txs[0].error).toBeUndefined()
+    })
+
+    it("a rejected write retires the tracker entry, releases the maps and rejects for the caller", async () => {
+      const { lifecycle, transactions } = setup()
+      const tracker = TransactionTracker.getInstance()
+      const queueId = await tracker.addToQueue("Sending", 240000)
+      await lifecycle.recordPreSubmitSendRow(queueId, "op-reject", {
+        token: sampleToken(),
+        recipient: "0xr",
+      })
+      vi.spyOn(transactions, "updateTransactionCompletion").mockRejectedValueOnce(
+        new Error("disk full"),
+      )
+
+      await expect(
+        lifecycle.completeTransaction(queueId, QueueStatus.FAILED, undefined, "boom"),
+      ).rejects.toThrow(/disk full/)
+      expect(tracker.getQueueItem(queueId)).toBeUndefined()
+
+      // The maps are gone: a Mining event for the op id no longer reaches the row.
+      provingProgress.emitStageStart(ProvingStage.Mining, "op-reject", "0xlate")
+      await new Promise((r) => setTimeout(r, 0))
+      const txs = await transactions.getTransactions()
+      expect(txs[0].txHash).toBe("")
     })
   })
 

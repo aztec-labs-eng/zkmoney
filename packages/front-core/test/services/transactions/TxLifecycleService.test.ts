@@ -10,12 +10,7 @@ vi.mock("src/core", async () => {
 })
 
 import { TxLifecycleService, TransactionStorage, TransactionTracker } from "src/core"
-import {
-  QueueStatus,
-  TransactionProgress,
-  PaylinkActionEnum,
-  TokenActionEnum,
-} from "@obsidion/sdk"
+import { QueueStatus, TransactionProgress, PaylinkActionEnum, TokenActionEnum } from "@obsidion/sdk"
 import type { TokenInTxService, Transaction, FaucetActionEnum } from "src/types"
 import { TOKEN_ACTIONS } from "src/core/services/transactions/constants"
 import EventEmitter from "eventemitter3"
@@ -57,6 +52,7 @@ describe("TxLifecycleService", () => {
     mockQueueService = {
       addToQueue: vi.fn().mockReturnValue("queue123"),
       updateStatus: vi.fn(),
+      removeFromQueue: vi.fn(),
       getQueue: vi.fn().mockReturnValue([
         {
           id: "queue123",
@@ -235,7 +231,6 @@ describe("TxLifecycleService", () => {
         txHash,
       )
     })
-
   })
 
   describe("createQueueEntry", () => {
@@ -342,13 +337,21 @@ describe("TxLifecycleService", () => {
   })
 
   describe("completeTransaction", () => {
-    it("should complete successful transaction", () => {
+    it("should complete successful transaction", async () => {
       const queueId = "queue123"
       const txHash = "0xtxhash123"
 
-      manager.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+      await manager.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
 
-      // Verify queue update
+      // Storage first, in one guarded write carrying the hash and progress.
+      expect(mockTransactionStorage.updateTransactionCompletion).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.SUCCESS,
+        expect.any(Number),
+        undefined,
+        { txHash, error: undefined, progress: TransactionProgress.SUCCESS },
+      )
+      // Then the tracker.
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
         queueId,
         QueueStatus.SUCCESS,
@@ -356,22 +359,24 @@ describe("TxLifecycleService", () => {
         undefined,
         txHash,
       )
-
-      // Verify transaction completion
-      expect(mockTransactionStorage.updateTransactionCompletion).toHaveBeenCalledWith(
-        queueId,
-        QueueStatus.SUCCESS,
-        expect.any(Number),
-      )
+      expect(
+        mockTransactionStorage.updateTransactionCompletion.mock.invocationCallOrder[0],
+      ).toBeLessThan(mockQueueService.updateStatus.mock.invocationCallOrder[0])
     })
 
-    it("should complete failed transaction with error", () => {
+    it("should complete failed transaction with error", async () => {
       const queueId = "queue123"
       const error = "Transaction reverted"
 
-      manager.completeTransaction(queueId, QueueStatus.FAILED, undefined, error)
+      await manager.completeTransaction(queueId, QueueStatus.FAILED, undefined, error)
 
-      // Verify queue update
+      expect(mockTransactionStorage.updateTransactionCompletion).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.FAILED,
+        expect.any(Number),
+        undefined,
+        { txHash: undefined, error, progress: TransactionProgress.FAILED },
+      )
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
         queueId,
         QueueStatus.FAILED,
@@ -379,13 +384,18 @@ describe("TxLifecycleService", () => {
         error,
         undefined,
       )
+    })
 
-      // Verify transaction completion
-      expect(mockTransactionStorage.updateTransactionCompletion).toHaveBeenCalledWith(
-        queueId,
-        QueueStatus.FAILED,
-        expect.any(Number),
+    it("a rejected storage write rejects the caller and retires the tracker entry", async () => {
+      mockTransactionStorage.updateTransactionCompletion.mockRejectedValueOnce(
+        new Error("disk full"),
       )
+
+      await expect(
+        manager.completeTransaction("queue123", QueueStatus.FAILED, undefined, "boom"),
+      ).rejects.toThrow(/disk full/)
+      expect(mockQueueService.updateStatus).not.toHaveBeenCalled()
+      expect(mockQueueService.removeFromQueue).toHaveBeenCalledWith("queue123")
     })
   })
 
