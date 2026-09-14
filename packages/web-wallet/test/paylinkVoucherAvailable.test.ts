@@ -18,7 +18,7 @@ const { claimSponsorRail } = vi.hoisted(() => ({
     rail: {},
   })),
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorRail,
   claimSponsorContext: vi.fn(),
   noteSubscribed: vi.fn(),

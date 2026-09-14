@@ -38,7 +38,7 @@ import {
 import { getConfig } from "../../config/env"
 import { trackPaylinkSubmission } from "@obsidion/front-core"
 import { withTimeout } from "../../lib/withTimeout"
-import { claimSponsorRail } from "../onboarding/accountSetup"
+import { claimSponsorRail } from "../onboarding/claimSponsorship"
 import { RAIL_VOUCHER } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"

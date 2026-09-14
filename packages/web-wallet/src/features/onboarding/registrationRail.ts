@@ -36,7 +36,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { claimSponsorContext } from "./accountSetup"
+import { claimSponsorContext } from "./claimSponsorship"
 import { buildOxideAccountBinding, type OnboardingKeys } from "./oxideOnboarding"
 import { RAIL_REGISTERED } from "./rails"
 

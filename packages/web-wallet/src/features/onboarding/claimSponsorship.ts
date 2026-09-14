@@ -1,19 +1,12 @@
 /**
- * Composes the two independent legs a ClaimFPC-sponsored batch may carry.
+ * Composes the subscribe leg a ClaimFPC-sponsored batch may carry.
  *
- * They are orthogonal, and each is answered by the chain rather than by local state:
+ * SUBSCRIPTION — does the user hold a subscription note for THIS RAIL of THIS ClaimFPC? Per
+ * (instance, rail, account), `has_subscription`, answered by the chain rather than by local state.
+ * Notes live in the deployed contract's storage and name their rail, so a redeployed FPC leaves
+ * every existing user unsubscribed at once, and riding one rail says nothing about another.
  *
- *   - ACCOUNT SETUP — is the L2 account initialized? Per account, `getIsInitialized()`.
- *   - SUBSCRIPTION  — does the user hold a subscription note for THIS RAIL of THIS ClaimFPC? Per
- *     (instance, rail, account), `has_subscription`. Notes live in the deployed contract's storage
- *     and name their rail, so a redeployed FPC leaves every existing user unsubscribed at once, and
- *     riding one rail says nothing about another.
- *
- * Either, both or neither can be outstanding: a fresh claim needs both; an account that
- * self-initialized through the sponsorFPC rail (contact send) needs only the subscription; an FPC
- * redeploy leaves long-initialized accounts needing only the subscription.
- *
- * The eligibility witness that mints a subscription is not a third fact either — the rail's gate
+ * The eligibility witness that mints a subscription is not a second fact either — the rail's gate
  * says which one it takes, and both are recoverable from public L1 data plus the device master key.
  * A NameClaim gate takes the L1 claim, rebuilt from the Registry's `NameClaimed` log whenever the
  * local cache is missing; a registration gate takes the NamePortal's L1->L2 message, found by
@@ -50,10 +43,8 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import {
   buildClaimSubscribeWitness,
   collectOnboardingKeys,
-  setupPubkeyHalves,
   type OnboardingKeys,
 } from "./oxideOnboarding"
-import { railCarriesAccountSetup } from "./rails"
 import { registrationGateWitness, RegistrationPendingError } from "./registrationRail"
 import { cacheNameClaimFromLog } from "./webRegistration"
 
@@ -164,25 +155,6 @@ export async function claimSponsorContext(
   }
 }
 
-// Initialization is terminal, so only a confirmed "initialized" is held; "needs init" re-asks
-// (the setup tx flips it) and a failed read is never pinned.
-const initializedAccounts = new Set<string>()
-
-/** True while the L2 account contract still has to be initialized in-tx. */
-export async function accountNeedsInit(account: ObsidionAccount): Promise<boolean> {
-  const key = account.getAddress().toString()
-  if (initializedAccounts.has(key)) return false
-  try {
-    const initialized = await account.getIsInitialized()
-    if (initialized) initializedAccounts.add(key)
-    return !initialized
-  } catch {
-    // Assume initialized: batching a setup call onto an already-initialized account reverts the
-    // whole tx, while a genuinely uninitialized account fails loudly and retries.
-    return false
-  }
-}
-
 // One utility call per (account, FPC, rail), not per transaction. Keying on the FPC address is what
 // makes a redeploy re-ask instead of trusting an answer about a contract that no longer serves us;
 // keying on the rail is what keeps one rail's answer from standing in for another's.
@@ -265,12 +237,7 @@ export async function subscribeContext(
   const keys = await collectOnboardingKeys(deps.account)
   const gate = await gateWitness(deps, keys)
   if (!gate) return undefined
-
-  const setup = railCarriesAccountSetup(deps.rail.name) && (await accountNeedsInit(deps.account))
-  return {
-    gate,
-    ...(setup ? { setupPubkey: setupPubkeyHalves(keys.pubkeyHex) } : {}),
-  }
+  return { gate }
 }
 
 /**

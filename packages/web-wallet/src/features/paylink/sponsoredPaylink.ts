@@ -59,7 +59,7 @@ import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "..
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
-import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/accountSetup"
+import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"

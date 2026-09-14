@@ -30,7 +30,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorRail }))
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({ claimSponsorRail }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
 
