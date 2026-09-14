@@ -46,7 +46,7 @@ jobs:
         ${{ (contains(github.event.pull_request.labels.*.name, 'preview-full') || contains(github.event.pull_request.labels.*.name, 'preview-prod')) &&
         format('https://wallet-pr-{0}.{1}', github.event.pull_request.number,
         vars.WEB_WALLET_PREVIEW_HOST_ZONE) || vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}
-      VITE_PASSKEY_ENVIRONMENT: preview
+      VITE_PASSKEY_ENVIRONMENT: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' || 'preview' }}
       VITE_ENS_DOMAIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN }}
       VITE_REGISTRATION_MIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_MIN }}
       VITE_REGISTRATION_FEE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_FEE }}
@@ -81,8 +81,7 @@ jobs:
           fi
           if [ "$TARGET" = prod-preview ]; then
             [ "$VITE_SITE_ORIGIN" = "https://launch.zk.money" ] || { echo "::error::prod-backed campaign previews keep the canonical site origin https://launch.zk.money, got $VITE_SITE_ORIGIN"; exit 1; }
-            [ "$VITE_PASSKEY_RP_ID" = "preview.zk.money" ] || { echo "::error::prod-backed campaign previews use the preview passkey RP preview.zk.money, got $VITE_PASSKEY_RP_ID"; exit 1; }
-            [ "$WALLET_HOST_ZONE" = "$VITE_PASSKEY_RP_ID" ] || { echo "::error::WEB_WALLET_PREVIEW_HOST_ZONE must equal the preview RP so the hand-off passkey works on both hosts"; exit 1; }
+            [ "$WALLET_HOST_ZONE" = "preview.zk.money" ] || { echo "::error::WEB_WALLET_PREVIEW_HOST_ZONE must be the preview passkey RP preview.zk.money so the hand-off passkey works on both hosts"; exit 1; }
           fi
           for pair in VITE_SITE_ORIGIN:LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN \
                       VITE_WALLET_URL:LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL \

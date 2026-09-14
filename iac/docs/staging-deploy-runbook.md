@@ -627,13 +627,12 @@ model). In order:
    one variable `AWS_PREVIEW_ROLE_ARN` = the role above (it publishes both apps' prod-backed
    previews and runs their cleanup); nothing PR-triggered may ever be attached to it. Environment
    `preview-prod` (same branch policy as `Preview`, variables only, no role):
-   `WEB_WALLET_PREVIEW_{NETWORK=mainnet, HOST_ZONE=preview.zk.money, PASSKEY_RP_ID=preview.zk.money,
-   ADMISSION_GATE=true, CONFIG_PROFILE_URL=https://cdn.zk.money/profiles/prod-v5.json,
+   `WEB_WALLET_PREVIEW_{NETWORK=mainnet, HOST_ZONE=preview.zk.money, ADMISSION_GATE=true, CONFIG_PROFILE_URL=https://cdn.zk.money/profiles/prod-v5.json,
    CONFIG_EXPECTED_PROFILE_ID=prod-v5, ACCOUNT_SERVICE_URL=https://account.zk.money, NODE_URL,
    NODE_API_KEY, L1_RPC_URL, PREDICATE_VERIFICATION_HASH, PREDICATE_CHAIN}` copied from
    `production`, `WEB_WALLET_GOOGLE_CLIENT_ID`, `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=preview.zk.money`,
    and the campaign set `LAUNCH_CAMPAIGN_PREVIEW_{SITE_ORIGIN=https://launch.zk.money,
-   PASSKEY_RP_ID=preview.zk.money, ENS_DOMAIN=zk.money, WALLET_URL=https://wallet.zk.money,
+   ENS_DOMAIN=zk.money, WALLET_URL=https://wallet.zk.money,
    REGISTRATION_*, WALLETCONNECT_PROJECT_ID}` copied from `launch-campaign-production`. Leave
    `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` unset (or staging's
    `https://wallet.staging.zk.money/svc/usage`): every preview is a staging-metrics bundle, and a
