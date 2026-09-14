@@ -173,7 +173,7 @@ describe.skipIf(skipUnlessTestnet())(
           gasSettings: undefined,
         })
         const baselineNonce = Fr.random()
-        const { txRequest: baselineRequest } = await wallet.buildSendRequest(
+        const baselineRequest = await wallet.buildSendRequest(
           emptyPayload,
           setup.fromAddress,
           feeOptions,

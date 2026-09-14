@@ -323,7 +323,8 @@ function transferRole(direction: "sent" | "received", status: ChatTransferStatus
 }
 
 function transferTimeLabel(status: ChatTransferStatus, timestamp: number): string {
-  if (status === "proving" || status === "pending") return "Pending"
+  if (status === "proving") return "Proving"
+  if (status === "pending") return "Pending"
   if (status === "failed") return "Failed"
   if (status === "cancelled") return "Cancelled"
   return formatTimeLabel(timestamp)

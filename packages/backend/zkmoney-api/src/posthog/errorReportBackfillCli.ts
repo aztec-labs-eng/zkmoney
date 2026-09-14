@@ -1,5 +1,5 @@
 import "dotenv/config"
-import { loadSecretsIntoEnv } from "../../../src/secrets/index.js"
+import { loadSecretsIntoEnv } from "@obsidion/service-runtime/secrets"
 import { createPool } from "../db/pool.js"
 import {
   backfillErrorReports,

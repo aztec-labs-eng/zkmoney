@@ -13,7 +13,7 @@ struct NativeTxDetailStepDTO: Decodable {
     var trailing: String? = nil
 }
 
-/// sibling cancel/speedup-leg row attached to the original tx detail.
+/// sibling cancel-leg row attached to the original tx detail.
 struct NativeTxDetailLegDTO: Decodable {
     let id: String
     let leg: String
@@ -83,9 +83,8 @@ struct NativeTxDetailDTO: Decodable {
     /// wallet operation id; informational on the Swift side (the
     /// stage-feed wiring lives entirely in React).
     var operationId: String? = nil
-    /// high-level pill — `"pending" | "successful" | "failed" |
-    /// "cancelled" | "replaced"`. Optional for back-compat with non
-    /// async-send rows.
+    /// high-level pill — `"pending" | "successful" | "failed" | "cancelled"`.
+    /// Optional for back-compat with non async-send rows.
     var highLevelStatus: String? = nil
     var infoRows: [NativeTxDetailInfoRowDTO]? = nil
     var bottomAction: String? = nil
@@ -414,8 +413,6 @@ public final class NativeTxDetailExpoView: ExpoView {
             )
         case "cancelled":
             return .cancelled
-        case "replaced":
-            return .replaced
         case "awaitingClaim":
             return .awaitingClaim
         default:

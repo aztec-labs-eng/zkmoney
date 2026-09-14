@@ -6,9 +6,6 @@ export {
   type CommitmentInput,
   type PayLinkAsset,
   type BaseClaimInput,
-  type GoogleEmailClaimInput,
-  type AppleEmailClaimInput,
-  type EmailClaimInput,
   type DirectClaimInput,
   type ZkProofClaimInput,
   type PaylinkWindow,
@@ -26,7 +23,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { TokenService } from "../TokenService.js"
 import type { PaylinkKeyMaterial } from "./paylinkKeys.js"
-import type { EmailClaimInput, DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
+import type { DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
 
 /**
  * Per-claim TEE context required by `ClaimService.claimPayment` when it
@@ -118,7 +115,7 @@ export interface PaylinkClaimParams {
 /**
  * Union type for all claim inputs
  */
-export type ClaimInput = EmailClaimInput | DirectClaimInput | ZkProofClaimInput
+export type ClaimInput = DirectClaimInput | ZkProofClaimInput
 
 export function isZkProofClaimInput(proof: ClaimInput): proof is ZkProofClaimInput {
   if (typeof proof !== "object" || proof === null || !("zkProof" in proof)) return false
