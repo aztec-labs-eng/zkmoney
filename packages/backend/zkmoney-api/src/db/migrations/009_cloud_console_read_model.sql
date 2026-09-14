@@ -3,9 +3,6 @@ CREATE TABLE IF NOT EXISTS cloud_console_policy (
   report_environment TEXT NOT NULL CHECK (report_environment IN ('staging', 'production'))
 );
 
-CREATE INDEX IF NOT EXISTS error_reports_environment_created_id_idx
-  ON error_reports (report_environment, created_at DESC, id DESC);
-
 CREATE OR REPLACE VIEW cloud_console_error_reports WITH (security_barrier = true) AS
   SELECT r.id, r.title, r.message, r.detail, r.context, r.session_id,
          r.platform, r.app_version, r.user_agent, r.created_at, r.report_environment

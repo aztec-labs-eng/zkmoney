@@ -58,10 +58,14 @@ print("DO $$ DECLARE reader text := " + literal(role) + "; extra text; BEGIN"
       " OR NOT has_schema_privilege(reader, 'public', 'USAGE') OR has_schema_privilege(reader, 'public', 'CREATE')"
       " OR NOT has_table_privilege(reader, 'public.cloud_console_error_reports', 'SELECT') THEN RAISE EXCEPTION 'Reader privileges are not exactly CONNECT, schema USAGE and view SELECT'; END IF;"
       " IF has_table_privilege(reader, 'public.cloud_console_error_reports', 'SELECT WITH GRANT OPTION') OR has_any_column_privilege(reader, 'public.cloud_console_error_reports', 'SELECT WITH GRANT OPTION') THEN RAISE EXCEPTION 'Reader can delegate the projection; revoke the grant option as the view owner'; END IF;"
-      " SELECT string_agg(c.oid::regclass::text, ', ') INTO extra FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND ("
+      " SELECT string_agg(c.oid::regclass::text, ', ') INTO extra FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND ("
       " (c.relkind = 'S' AND has_sequence_privilege(reader, c.oid, 'USAGE, SELECT, UPDATE'))"
       " OR (c.relkind <> 'S' AND (has_table_privilege(reader, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') OR has_any_column_privilege(reader, c.oid, 'INSERT, UPDATE, REFERENCES')"
       " OR (c.oid <> 'public.cloud_console_error_reports'::regclass AND (has_table_privilege(reader, c.oid, 'SELECT') OR has_any_column_privilege(reader, c.oid, 'SELECT'))))));"
-      " IF extra IS NOT NULL THEN RAISE EXCEPTION 'Reader holds privileges beyond the projection: %', extra; END IF; END $$;")
+      " IF extra IS NOT NULL THEN RAISE EXCEPTION 'Reader holds privileges beyond the projection: %', extra; END IF;"
+      " SELECT string_agg(quote_ident(nspname), ', ') INTO extra FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' AND has_schema_privilege(reader, oid, 'CREATE');"
+      " IF extra IS NOT NULL THEN RAISE EXCEPTION 'Reader can create schema objects: %', extra; END IF;"
+      " SELECT string_agg(p.oid::regprocedure::text, ', ') INTO extra FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND has_function_privilege(reader, p.oid, 'EXECUTE');"
+      " IF extra IS NOT NULL THEN RAISE EXCEPTION 'Reader can execute non-system routines: %; revoke unwanted EXECUTE grants as the routine owner', extra; END IF; END $$;")
 print('COMMIT;')
 PY

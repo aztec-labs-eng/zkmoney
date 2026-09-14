@@ -68,11 +68,14 @@ export function psqlAsync(user: string, database: string, input: Buffer | string
   })
 }
 
-export function migrationsSql(through?: string): string {
+export function migrationQueries(through?: string): string[] {
   const dir = new URL("../../../zkmoney-api/src/db/migrations/", import.meta.url)
   return readdirSync(dir)
     .filter((f) => f.endsWith(".sql") && (through === undefined || f <= through))
     .sort()
     .map((f) => readFileSync(new URL(f, dir), "utf8"))
-    .join("\n")
+}
+
+export function migrationsSql(through?: string): string {
+  return migrationQueries(through).join("\n")
 }

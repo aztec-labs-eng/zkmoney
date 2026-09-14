@@ -31,6 +31,65 @@ async function delegates(url: string, recipient: string, check: pg.Pool) {
 }
 
 describe("reader provisioner", () => {
+  it.each([
+    [
+      "table",
+      "CREATE TABLE audit.secret (value text); GRANT SELECT ON audit.secret TO PUBLIC",
+      /beyond the projection/,
+    ],
+    [
+      "column",
+      "CREATE TABLE audit.secret (value text); GRANT SELECT (value) ON audit.secret TO PUBLIC",
+      /beyond the projection/,
+    ],
+    [
+      "sequence",
+      "CREATE SEQUENCE audit.secret; GRANT USAGE ON SEQUENCE audit.secret TO PUBLIC",
+      /beyond the projection/,
+    ],
+    ["schema", "GRANT CREATE ON SCHEMA audit TO PUBLIC", /create schema objects/],
+    [
+      "function",
+      "CREATE FUNCTION public.leak() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT title FROM error_reports LIMIT 1'",
+      /non-system routines/,
+    ],
+    [
+      "procedure",
+      "CREATE PROCEDURE audit.leak() LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'",
+      /non-system routines/,
+    ],
+  ])("refuses inherited %s access and rolls back the reader", (kind, extraSql, error) => {
+    const database = `audit_${kind}`
+    const role = `cloud-console-error-report-reader-audit-${kind}`
+    psql("postgres", "postgres", `CREATE DATABASE ${database}`)
+    psql("postgres", database, migrationsSql())
+    psql(
+      "postgres",
+      database,
+      `CREATE SCHEMA audit; GRANT USAGE ON SCHEMA audit TO PUBLIC; ${extraSql}`,
+    )
+    expect(() =>
+      psql(
+        "postgres",
+        database,
+        provisionerSql({
+          database,
+          role,
+          environment: "staging",
+          password: "audit-reader",
+        }),
+      ),
+    ).toThrow(error)
+    expect(
+      psql(
+        "postgres",
+        database,
+        `COPY (SELECT rolname FROM pg_roles WHERE rolname = '${role}') TO STDOUT`,
+      ),
+    ).toBe("")
+    expect(psql("postgres", database, "COPY cloud_console_policy TO STDOUT")).toBe("")
+  })
+
   it("refuses a different classification with a new reader and preserves the existing reader", async () => {
     psql("postgres", "postgres", "CREATE DATABASE classification")
     psql("postgres", "classification", migrationsSql())
