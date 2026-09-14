@@ -125,7 +125,10 @@ export async function triageProvability(input: ProvabilityInput): Promise<Provab
       pdfEnvelope(body, payload)
     }
   } catch (error) {
-    out.say("partial", text(error))
+    // There is no signed-body proof for an envelope outside the bound PDF profile. Continuing
+    // with a partial reading would admit a job whose first proof is already known to refuse.
+    out.say("none", text(error))
+    return out.done()
   }
   const plan = planBody(body, out, boundPdf)
   if (!plan) return out.done()

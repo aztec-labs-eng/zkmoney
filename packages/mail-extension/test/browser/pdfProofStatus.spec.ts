@@ -5,6 +5,7 @@ import { resolve } from "node:path"
 import { fromPublicInputs } from "../../src/prove/tree/claim"
 import { CLAIM_FIELDS } from "../../src/prove/tree/constants"
 import { PDF_PROOF_REVISION } from "../../src/prove/queue/store"
+import { loadExtension } from "./harness"
 
 for (const staleWorker of [false, true])
   test(
@@ -94,6 +95,8 @@ for (const staleWorker of [false, true])
         await expect(page.locator("#rows .mark[data-mark=proved]")).toHaveCount(0)
         await expect(page.locator("#prove-status")).toHaveAttribute("data-lane", "stopped")
         await expect(page.locator("#step-proved")).toHaveAttribute("data-state", "failed")
+        await expect(page.locator("#payout-status")).toHaveText("Payout blocked: invoice proof unavailable")
+        await expect(page.locator("#pay-service")).toBeDisabled()
         await expect(page.locator("#step-funded .step-name")).toHaveText("Payment")
         await expect(page.locator("#pay-service-link")).toBeHidden()
       } finally {
@@ -102,3 +105,57 @@ for (const staleWorker of [false, true])
       }
     },
   )
+
+for (const savedFailure of [false, true])
+  test(`a MIME preflight refusal blocks payment and retries (${savedFailure ? "saved failure" : "no job"})`, async () => {
+    const ext = await loadExtension()
+    const id = "unsupported-pdf-envelope"
+    const reason = "the PDF proof requires one empty text part and one PDF, with no additional MIME parts or epilogue"
+    try {
+      await ext.worker.evaluate(async ({ id, reason, savedFailure }) => {
+        await chrome.storage.local.clear()
+        await chrome.storage.local.set({
+          "prover.config": { where: "remote", baseUrl: "http://localhost:8066" },
+          ...(savedFailure ? {
+            [`prove.job.${id}`]: {
+              id, status: "failed", error: `the prover at localhost:8066 stopped: ${reason}`,
+            },
+          } : {}),
+        })
+      }, { id, reason, savedFailure })
+      const page = await ext.context.newPage()
+      const errors: string[] = []
+      page.on("pageerror", (error) => errors.push(error.message))
+      await page.addInitScript(({ id, reason }) => {
+        const requests: string[] = []
+        Object.assign(window, { testRequests: requests })
+        chrome.runtime.sendMessage = (async (message: { type: string }) => {
+          requests.push(message.type)
+          if (message.type !== "VERIFY_MESSAGE") throw new Error(`Unexpected request: ${message.type}`)
+          return { ok: true, data: {
+            id, aligned: true, signed: true, payeeDomain: "supplier.example",
+            bodyHash: btoa("\0".repeat(32)),
+            amount: { value: "10.00", currency: "EUR", source: "pdf" },
+            iban: "DE89370400440532013000", payoutSource: "pdf",
+            provability: { level: "none", reasons: [reason] },
+          } }
+        }) as typeof chrome.runtime.sendMessage
+      }, { id, reason })
+      await page.goto(`chrome-extension://${ext.extensionId}/pay.html#${id}`)
+      await expect(page.locator("#prove-status")).toHaveText(`Invoice proof unavailable: ${reason}`)
+      await expect(page.locator("#payout-status")).toHaveText("Payout blocked: invoice proof unavailable")
+      await expect(page.locator("#rows dt", { hasText: /^Payout$/ }).locator("+ dd")).toContainText("Blocked by invoice proof")
+      await expect(page.locator("#step-proved")).toHaveAttribute("data-state", "failed")
+      await expect(page.locator("#pay-service")).toBeDisabled()
+      await expect(page.locator("#prove-again")).toBeHidden()
+      await expect(page.locator("#rows .mark[data-mark=proved]")).toHaveCount(0)
+      await expect(page.locator("#amount")).toHaveText("EUR 10.00")
+      // Even a directly dispatched event cannot bypass the refusal and file/pay the message.
+      await page.locator("#pay-service").dispatchEvent("click")
+      expect(await page.evaluate(() => (window as unknown as { testRequests: string[] }).testRequests)).toEqual(["VERIFY_MESSAGE"])
+      expect(await ext.worker.evaluate(async () => (await chrome.storage.local.get("prover.config"))["prover.config"])).toEqual({ where: "remote", baseUrl: "http://localhost:8066" })
+      expect(errors).toEqual([])
+    } finally {
+      await ext.close()
+    }
+  })

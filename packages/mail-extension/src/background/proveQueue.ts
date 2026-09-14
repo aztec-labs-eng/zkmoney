@@ -23,8 +23,10 @@ import { totalOf } from "../invoice/total"
 import { readProverConfig } from "../prove/index"
 import type { ProverConfig, ProverVia } from "../prove/prover"
 import { triageProvability } from "../prove/provability"
+import { pdfEnvelope, pdfPayload } from "../prove/tree/payload"
 import { ensureProvingDocument } from "../prove/offscreen/client"
 import {
+  decodeBody,
   isProveMessage,
   PROVE_CHANNEL,
   STAGES,
@@ -89,12 +91,19 @@ export function enqueueProof(id: string, again = false): Promise<ProofJob> {
       existing?.status === "queued" ||
       (existing && !again && existing.status !== "failed" && !(await staleProof(existing)))
     ) {
-      if (existing.status !== "done") await wake()
+      if (existing.status !== "done") {
+        const base64 = await readBody(id)
+        if (base64 === null) throw new Error("the signed bytes are no longer stored")
+        assertPdfEnvelope({ base64, headers: await readHeaders(id) })
+        await wake()
+      }
       return existing
     }
 
+    const signed = await signedBodyFor(id)
+    assertPdfEnvelope(signed)
     if (existing?.status === "running") await stopRun(id)
-    return start(await signedBodyFor(id))
+    return start(signed)
   })
 }
 
@@ -172,8 +181,22 @@ function admit(id: string, signed: () => SignedBody): Promise<ProofJob | null> {
       (job) => job.status === "queued" || job.status === "running",
     )
     if (outstanding.length >= AUTO_QUEUE_LIMIT) return null
-    return start(signed())
+    const body = signed()
+    try {
+      assertPdfEnvelope(body)
+    } catch {
+      // A read or scan is allowed to show the invoice without starting an impossible proof.
+      return null
+    }
+    return start(body)
   })
+}
+
+/** Check the same canonical bytes the prover receives, including callers that bypass triage. */
+function assertPdfEnvelope(signed: Pick<SignedBody, "base64" | "headers">): void {
+  const body = decodeBody(signed.base64)
+  const payload = pdfPayload(signed.headers, body)
+  if (payload) pdfEnvelope(body, payload)
 }
 
 let admitting: Promise<unknown> = Promise.resolve()

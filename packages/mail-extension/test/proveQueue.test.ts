@@ -7,15 +7,21 @@
  */
 
 import { readFileSync } from "node:fs"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { parseKeyRecord, verifyMessage, type DkimVerification } from "@obsidion/mail-core"
 
-import { queueReadInvoice } from "../src/background/proveQueue"
+import { enqueueProof, queueReadInvoice } from "../src/background/proveQueue"
+import { signedBodyFor, signedBodyOf } from "../src/background/prove"
 import { STAGES } from "../src/prove/offscreen/protocol"
-import { readJobs, type ProofJob } from "../src/prove/queue/store"
+import { enqueueJob, readJobs, type ProofJob } from "../src/prove/queue/store"
 import { proofLine } from "../src/prove/queue/watch"
 import { printedMessage } from "./e2e/message.ts"
+
+vi.mock("../src/background/prove", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/background/prove")>(),
+  signedBodyFor: vi.fn(),
+}))
 
 const RECORDS = (
   JSON.parse(readFileSync(new URL("fixtures/corpus/keys.json", import.meta.url), "utf8")) as {
@@ -37,6 +43,7 @@ const CORPUS = (selector: string, domain: string) => {
 /** Enough of the extensions API for the queue, which is storage plus the two calls that wake a
  *  proving document. */
 function installFakeChrome(): void {
+  vi.clearAllMocks()
   const held = new Map<string, unknown>()
   const read = (keys: string | string[] | null) => {
     const names = keys === null ? [...held.keys()] : Array.isArray(keys) ? keys : [keys]
@@ -52,9 +59,9 @@ function installFakeChrome(): void {
     storage: {
       local: {
         get: async (keys: string | string[] | null) => read(keys),
-        set: async (items: Record<string, unknown>) => {
+        set: vi.fn(async (items: Record<string, unknown>) => {
           for (const [name, value] of Object.entries(items)) held.set(name, value)
-        },
+        }),
         remove: async (keys: string | string[]) => {
           for (const name of Array.isArray(keys) ? keys : [keys]) held.delete(name)
         },
@@ -62,9 +69,9 @@ function installFakeChrome(): void {
       },
       onChanged: { addListener: () => undefined, removeListener: () => undefined },
     },
-    alarms: { create: async () => undefined, clear: async () => undefined },
-    offscreen: { hasDocument: async () => true, createDocument: async () => undefined },
-    runtime: { sendMessage: async () => undefined },
+    alarms: { create: vi.fn(async () => undefined), clear: vi.fn(async () => undefined) },
+    offscreen: { hasDocument: vi.fn(async () => true), createDocument: vi.fn(async () => undefined) },
+    runtime: { sendMessage: vi.fn(async () => undefined) },
   } as unknown as typeof chrome
 }
 
@@ -129,6 +136,107 @@ describe("proofs the extension starts by itself", () => {
     await chrome.storage.local.set({ [`prove.job.${first.id}`]: { ...first, status: "done" } })
     expect(await queueReadInvoice("d", verification, true, "")).not.toBeNull()
     expect(await readJobs()).toHaveLength(4)
+  })
+})
+
+describe("PDF envelope admission, even when a caller bypasses preflight", () => {
+  beforeEach(installFakeChrome)
+
+  const headers = 'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="b"'
+  const part =
+    '--b\r\nContent-Type: application/pdf; name="invoice.pdf"\r\n' +
+    'Content-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="invoice.pdf"\r\n\r\n' +
+    Buffer.from("%PDF-1.4\nsynthetic admission fixture\n%%EOF\n").toString("base64") + "\r\n"
+  const body = (cover = "") =>
+    "--b\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n" +
+    `${cover}\r\n${part}--b--\r\n`
+  // Queue admission takes verification/classification as given; these synthetic returned bodies
+  // exercise only the envelope gate, without parsing a PDF or performing another signature check.
+  const verificationOf = async (signedBody: string): Promise<DkimVerification> => ({
+    ...await verified(),
+    signedBody,
+  })
+  const unsupported = [
+    { name: "a nonempty cover", body: () => body("Your invoice is attached."), reason: /one empty text part/ },
+    {
+      name: "an HTML cover",
+      body: () => body("<p>Invoice attached</p>").replace("text/plain", "text/html"),
+      reason: /one empty text part/,
+    },
+    {
+      name: "an additional MIME part",
+      body: () => body().replace("--b--\r\n", "--b\r\nContent-Type: text/plain\r\n\r\nTerms\r\n--b--\r\n"),
+      reason: /one empty text part/,
+    },
+    {
+      name: "multiple PDFs",
+      body: () => body().replace("--b--\r\n", `${part}--b--\r\n`),
+      reason: /multiple PDF attachments/,
+    },
+    {
+      name: "an unsupported PDF encoding",
+      body: () => body().replace("Content-Transfer-Encoding: base64", "Content-Transfer-Encoding: 7bit"),
+      reason: /not base64 encoded/,
+    },
+  ]
+
+  function expectNoWritesOrWake(): void {
+    expect(chrome.storage.local.set).not.toHaveBeenCalled()
+    expect(chrome.alarms.create).not.toHaveBeenCalled()
+    expect(chrome.offscreen.hasDocument).not.toHaveBeenCalled()
+    expect(chrome.offscreen.createDocument).not.toHaveBeenCalled()
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled()
+  }
+
+  it.each(unsupported)("does not automatically persist or wake for $name", async (fixture) => {
+    expect(await queueReadInvoice("one", await verificationOf(fixture.body()), true, headers)).toBeNull()
+    expectNoWritesOrWake()
+    expect(await readJobs()).toEqual([])
+  })
+
+  it.each(unsupported)("refuses manual admission for $name before storage or wake", async (fixture) => {
+    const signed = signedBodyOf("one", await verificationOf(fixture.body()), headers)
+    vi.mocked(signedBodyFor).mockResolvedValueOnce(signed)
+    await expect(enqueueProof("one")).rejects.toThrow(fixture.reason)
+    expectNoWritesOrWake()
+    expect(await readJobs()).toEqual([])
+  })
+
+  it("still admits the exact supported empty-cover envelope through both paths", async () => {
+    const verification = await verificationOf(body())
+    expect((await queueReadInvoice("automatic", verification, true, headers))?.status).toBe("queued")
+    vi.mocked(signedBodyFor).mockResolvedValueOnce(signedBodyOf("manual", verification, headers))
+    expect((await enqueueProof("manual")).status).toBe("queued")
+    expect((await readJobs()).map((job) => job.id).sort()).toEqual(["automatic", "manual"])
+  })
+
+  it.each(["queued", "running"] as const)("does not wake a stored unsupported %s job on manual reattachment", async (status) => {
+    const accepted = signedBodyOf("one", await verificationOf(body()), headers)
+    vi.mocked(signedBodyFor).mockResolvedValueOnce(accepted)
+    const existing = await enqueueProof("one")
+    const refused = signedBodyOf("one", await verificationOf(body("Your invoice is attached.")), headers)
+    await enqueueJob({ ...existing, status }, refused.base64, refused.headers)
+    vi.clearAllMocks()
+
+    await expect(enqueueProof("one")).rejects.toThrow(/one empty text part/)
+    expect(signedBodyFor).not.toHaveBeenCalled()
+    expectNoWritesOrWake()
+    expect((await readJobs())[0]?.status).toBe(status)
+  })
+
+  it("checks a replacement before stopping an existing run", async () => {
+    const accepted = signedBodyOf("one", await verificationOf(body()), headers)
+    vi.mocked(signedBodyFor).mockResolvedValueOnce(accepted)
+    const existing = await enqueueProof("one")
+    await enqueueJob({ ...existing, status: "running" }, accepted.base64, accepted.headers)
+    vi.clearAllMocks()
+    vi.mocked(signedBodyFor).mockResolvedValueOnce(
+      signedBodyOf("one", await verificationOf(body("Your invoice is attached.")), headers),
+    )
+
+    await expect(enqueueProof("one", true)).rejects.toThrow(/one empty text part/)
+    expectNoWritesOrWake()
+    expect((await readJobs())[0]?.status).toBe("running")
   })
 })
 

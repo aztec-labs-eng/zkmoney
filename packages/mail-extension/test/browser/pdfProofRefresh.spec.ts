@@ -112,6 +112,8 @@ test("refreshes an older PDF refusal once and retries a service result in the br
     await expect(page.locator("#prove-status")).toContainText(`PDF objects: ${REFUSAL}`)
     await expect(page.locator("#prove-status")).toContainText("complete signed-body file binding")
     await expect(page.locator("#prove-again")).toBeEnabled()
+    await expect(page.locator("#pay-service")).toBeDisabled()
+    await expect(page.locator("#payout-status")).toHaveText("Payout blocked: invoice proof unavailable")
     expect((await job()).status).toBe("done")
 
     await page.getByRole("button", { name: "Prove again in this browser" }).click()
@@ -119,6 +121,8 @@ test("refreshes an older PDF refusal once and retries a service result in the br
     await expect(page.locator("#prove-where")).toHaveText("Proofs are made in this browser")
     expect((await take()).prover).toEqual({ where: "local" })
     await expect(page.locator("#prove-status")).not.toContainText(REFUSAL)
+    await expect(page.locator("#payout-status")).toHaveText("Payout pending")
+    await expect(page.locator("#pay-service")).toBeEnabled()
     await expect(page.locator("#pay-service-link")).toBeHidden()
   } finally {
     await ext.close()

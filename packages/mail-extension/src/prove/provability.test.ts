@@ -33,19 +33,13 @@ const spkiOf = (modulusLength: number): Uint8Array =>
     generateKeyPairSync("rsa", { modulusLength }).publicKey.export({ type: "spki", format: "der" }),
   )
 
-/**
- * A text part and a base64 PDF part, the way a mailer sends an invoice.
- *
- * The cover is padded so the planner's 64-byte cut lands inside the payload: the header's own
- * `base64` word is in the leaf's alphabet, and a cut inside `base64\r\n\r\n` gives the chunk a
- * head skip past `HEAD_SKIP_MAX`, which is the planner's refusal and not the one under test.
- */
-function mixed(cover: string, pdf: Uint8Array, named = true): string {
+/** A text part and a base64 PDF, preserving the actual cover. Only an empty cover is supported. */
+function mixed(cover: string, pdf: Uint8Array): string {
   const lines = Buffer.from(pdf)
     .toString("base64")
     .match(/.{1,76}/g)!
     .join("\r\n")
-  const text = cover.startsWith("Total due") ? Buffer.from(cover, "utf8").toString("latin1") : ""
+  const text = Buffer.from(cover, "utf8").toString("latin1")
   return `--b\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n${text}\r\n--b\r\nContent-Type: application/pdf; name="invoice.pdf"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="invoice.pdf"\r\n\r\n${lines}\r\n--b--\r\n`
 }
 
@@ -54,10 +48,7 @@ interface PdfOptions {
   pages: string[]
   /** `/Differences` on the one font, code to glyph name. */
   differences?: Record<number, string>
-  /**
-   * Bytes of an unused stream after the pages, so the attachment is long enough for a base64 leaf
-   * to hold its content stream. Zero leaves the PDF to the sweep leaf, which decodes nothing.
-   */
+  /** Bytes of an unused stream after the pages, to exercise decoding across leaf boundaries. */
   padding?: number
 }
 
@@ -221,11 +212,79 @@ describe("none: no proof is worth starting", () => {
     // Every code maps to a glyph name the reader does not know.
     const differences = Object.fromEntries(Array.from({ length: 95 }, (_, i) => [32 + i, `g${i}`]))
     const attached = pdf({ pages: [line("Total due \xa3744.00")], differences })
-    const out = await triage(MIXED_HEADERS, mixed("Your invoice is attached.", attached))
+    const out = await triage(MIXED_HEADERS, mixed("", attached))
     expect(out.level).toBe("none")
     expect(out.reasons).toEqual([
       "the PDF's glyphs mostly did not map, so the reader could not follow its font",
     ])
+  })
+})
+
+describe("none: unsupported PDF envelopes stop before any partial reading", () => {
+  const refusal =
+    "the PDF proof requires one empty text part and one PDF, with no additional MIME parts or epilogue"
+  const attached = () => pdf({ pages: [line("Total due \xa3744.00")], padding: 0 })
+
+  it.each(["Your invoice is attached.", "Total due \xa3744.00", " \t", "Hello\r\nAccounts team\r\n"])(
+    "preserves and refuses the nonempty cover %j",
+    async (cover) => {
+      const body = mixed(cover, attached())
+      expect(body).toContain(`\r\n\r\n${Buffer.from(cover, "utf8").toString("latin1")}\r\n--b`)
+      expect(await triage(MIXED_HEADERS, body)).toEqual({ level: "none", reasons: [refusal] })
+    },
+  )
+
+  it("refuses an HTML cover, including an empty HTML part", async () => {
+    for (const cover of ["", "<p>Your invoice is attached.</p>"]) {
+      const body = mixed(cover, attached()).replace(
+        "Content-Type: text/plain; charset=utf-8",
+        "Content-Type: text/html; charset=utf-8",
+      )
+      expect(await triage(MIXED_HEADERS, body)).toEqual({ level: "none", reasons: [refusal] })
+    }
+  })
+
+  it.each(["text/plain", "text/html"])("refuses an additional %s part", async (mediaType) => {
+    const body = mixed("", attached()).replace(
+      "--b--\r\n",
+      `--b\r\nContent-Type: ${mediaType}; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nExtra part\r\n--b--\r\n`,
+    )
+    expect(await triage(MIXED_HEADERS, body)).toEqual({ level: "none", reasons: [refusal] })
+  })
+
+  it("refuses an epilogue", async () => {
+    expect(await triage(MIXED_HEADERS, mixed("", attached()) + "Additional terms\r\n")).toEqual({
+      level: "none",
+      reasons: [refusal],
+    })
+  })
+
+  it("refuses multiple PDF attachments before choosing a total", async () => {
+    const body = mixed("", attached())
+    const part = body.slice(body.indexOf("--b\r\nContent-Type: application/pdf"), body.lastIndexOf("--b--"))
+    expect(await triage(MIXED_HEADERS, body.replace("--b--\r\n", `${part}--b--\r\n`))).toEqual({
+      level: "none",
+      reasons: ["the signed message carries multiple PDF attachments"],
+    })
+  })
+
+  it("refuses a PDF with an unsupported transfer encoding", async () => {
+    const body = mixed("", attached()).replace(
+      "Content-Transfer-Encoding: base64",
+      "Content-Transfer-Encoding: 7bit",
+    )
+    expect(await triage(MIXED_HEADERS, body)).toEqual({
+      level: "none",
+      reasons: ["the PDF attachment is not base64 encoded"],
+    })
+  })
+
+  it("does not treat a cover total and PDF-only account as a partial proof", async () => {
+    const attachment = pdf({ pages: [line("Pay to IBAN GB29 NWBK 6016 1331 9268 19")], padding: 0 })
+    expect(await triage(MIXED_HEADERS, mixed("Total due \xa3744.00", attachment))).toEqual({
+      level: "none",
+      reasons: [refusal],
+    })
   })
 })
 
@@ -254,7 +313,7 @@ describe("the sender: the escrow holds the invoice to print its From domain", ()
       pages: [line("Total due \xa3744.00"), line("Queries: billing@supplier.example")],
     })
     expect(
-      await triage(MIXED_HEADERS, mixed("Your invoice is attached.", attached, false)),
+      await triage(MIXED_HEADERS, mixed("", attached)),
     ).toEqual({ level: "full", reasons: [] })
   })
 })
@@ -284,7 +343,7 @@ describe("full: every proof can close", () => {
 
   it("a total printed on an attached PDF the lanes can read", async () => {
     const attached = pdf({ pages: [line("Total due \xa3744.00")] })
-    expect(await triage(MIXED_HEADERS, mixed("Your invoice is attached.", attached))).toEqual({
+    expect(await triage(MIXED_HEADERS, mixed("", attached))).toEqual({
       level: "full",
       reasons: [],
     })
@@ -317,7 +376,7 @@ describe("partial: the leaves prove the body, the reading stays a reading", () =
     const pages = Array.from({ length: MAX_PAGE_ROOTS + 1 }, (_, i) =>
       line(i === 0 ? "Total due \xa3744.00" : `Page ${i + 1} of terms`),
     )
-    const out = await triage(MIXED_HEADERS, mixed("Your invoice is attached.", pdf({ pages })))
+    const out = await triage(MIXED_HEADERS, mixed("", pdf({ pages })))
     expect(out.level).toBe("partial")
     expect(out.reasons).toEqual([
       `the objects proof cannot walk the PDF: node 2 has ${
@@ -339,27 +398,18 @@ describe("partial: the leaves prove the body, the reading stays a reading", () =
       pages: [line("Total due \xa3744.00 ref \x01")],
       differences: { 1: "g1" },
     })
-    const out = await triage(MIXED_HEADERS, mixed("Your invoice is attached.", attached))
+    const out = await triage(MIXED_HEADERS, mixed("", attached))
     expect(out.level).toBe("partial")
     expect(out.reasons).toEqual(["the page draws 1 glyphs the font table cannot read"])
   })
 
   it("a PDF drawing each glyph on its own", async () => {
     const attached = pdf({ pages: [perGlyph("Total due \xa3744.00")] })
-    const out = await triage(MIXED_HEADERS, mixed("Your invoice is attached.", attached))
+    const out = await triage(MIXED_HEADERS, mixed("", attached))
     expect(out.level).toBe("partial")
     expect(out.reasons).toEqual([
       "the PDF draws each glyph on its own, which the page proof cannot read",
     ])
   })
 
-  it("an account printed only on a PDF the page proof cannot reach", async () => {
-    const attached = pdf({ pages: [line("Pay to IBAN GB29 NWBK 6016 1331 9268 19")], padding: 0 })
-    const out = await triage(MIXED_HEADERS, mixed("Total due \xa3744.00", attached))
-    expect(out.level).toBe("partial")
-    expect(out.reasons[0]).toMatch(/one empty text part/)
-    expect(out.reasons).toContain(
-      "the page proof reads no currency figure, so the account stays read",
-    )
-  })
 })

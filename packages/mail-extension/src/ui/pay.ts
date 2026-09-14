@@ -78,6 +78,8 @@ const run: {
   route: "bank" | "wallet" | "none" | null
   created: PayOutcome | null
   pressed: boolean
+  /** A payment request is in flight; a proof update must not enable a duplicate press. */
+  paying: boolean
   payoutStarted: boolean
   /** Why the payout proof stopped, until the press is taken again. */
   payoutError: string | null
@@ -95,6 +97,7 @@ const run: {
   route: null,
   created: null,
   pressed: false,
+  paying: false,
   payoutStarted: false,
   payoutError: null,
   payout: null,
@@ -132,7 +135,11 @@ async function main(): Promise<void> {
 
   // Its own try: a proving surface that fails to wire is not a message that failed to read.
   try {
-    watchProof(id, verdict)
+    if (verdict.provability?.level === "none") {
+      proofUnavailable = verdict.provability.reasons.join("; ") || "this invoice is outside the supported proof profile"
+      invoiceLane("stopped", `Invoice proof unavailable: ${proofUnavailable}`)
+      render(verdict)
+    } else watchProof(id, verdict)
   } catch (error) {
     invoiceLane("stopped", `Invoice proof stopped: ${why(error)}`)
     renderProvedStep()
@@ -229,6 +236,7 @@ function missingItem(check: Check): HTMLElement {
 function payoutValue(check: Check): string {
   if (check.state === "failed") return sentence(check.note ?? "does not match")
   if (check.state === "pending" && run.payoutError) return "Proof stopped"
+  if (!run.payout && !run.payoutStarted && invoiceStopped()) return "Blocked by invoice proof"
   const source = run.source ?? (BRIDGE_KEY_PEM ? "sink" : "stand-in")
   return check.state === "proved" || (check.state === "pending" && source === "sink")
     ? "Bridge delivery"
@@ -361,6 +369,8 @@ function provenMinor(proof: InvoiceProof): bigint | null {
 
 const RELOAD_PROVER = "Reload the extension in chrome://extensions, then reopen this pay page to use the updated PDF prover."
 let proverReloadRequired = false
+/** A deterministic preflight refusal cannot be repaired by changing proving transport. */
+let proofUnavailable: string | null = null
 
 /** A newly opened tab can load this bundle while Chrome still holds the previous background worker. */
 async function requestCurrentProof(id: string, again = false): Promise<void> {
@@ -486,6 +496,11 @@ function paintProverWhere(): void {
 /** Retry with the circuits bundled in this extension, including when a service produced the old result. */
 function wireProveAgain(id: string): void {
   const button = el("prove-again") as HTMLButtonElement
+  if (proofUnavailable) {
+    button.hidden = true
+    button.disabled = true
+    return
+  }
   button.onclick = () => {
     button.disabled = true
     run.proof = null
@@ -513,9 +528,12 @@ function wirePay(id: string, verdict: MessageVerdict): void {
   button.hidden = false
   wireProverWhere()
   wireProveAgain(id)
+  renderProvedStep()
 
   button.onclick = () => {
+    if (invoiceStopped() || run.paying) return
     run.pressed = true
+    run.paying = true
     button.disabled = true
     button.textContent = "Paying…"
     void (async () => {
@@ -531,7 +549,10 @@ function wirePay(id: string, verdict: MessageVerdict): void {
         await handOffToWallet(id, run.payout, verdict)
         render(verdict)
       } else maybePayout(id, verdict)
-    })().catch(retry)
+    })().catch(retry).finally(() => {
+      run.paying = false
+      renderProvedStep()
+    })
   }
 }
 
@@ -539,7 +560,7 @@ function wirePay(id: string, verdict: MessageVerdict): void {
 function retry(): void {
   const button = el("pay-service") as HTMLButtonElement
   button.hidden = false
-  button.disabled = false
+  button.disabled = invoiceStopped() || run.paying
   button.textContent = "Try again"
 }
 
@@ -1092,11 +1113,27 @@ function lane(id: string, state: LaneState, text: string): void {
   span.dataset.lane = state
   span.textContent = text
 }
-const invoiceLane = (state: LaneState, text: string) => lane("prove-status", state, text)
+const invoiceLane = (state: LaneState, text: string) => {
+  lane("prove-status", state, text)
+  renderProvedStep()
+}
 const payoutLane = (state: LaneState, text: string) => lane("payout-status", state, text)
+const invoiceStopped = () => el("prove-status").dataset.lane === "stopped"
 
 /** Done once every proof on offer has landed; failed the moment one stops. */
 function renderProvedStep(): void {
+  const stopped = invoiceStopped()
+  const payout = el("payout-status")
+  if (!payout.hidden && !run.payout && !run.payoutStarted && !run.payoutError) {
+    if (stopped) {
+      payout.dataset.invoiceBlocked = "true"
+      payoutLane("stopped", "Payout blocked: invoice proof unavailable")
+    } else if (payout.dataset.invoiceBlocked) {
+      delete payout.dataset.invoiceBlocked
+      payoutLane("pending", "Payout pending")
+    }
+  }
+  ;(el("pay-service") as HTMLButtonElement).disabled = stopped || run.paying
   const lanes = [el("prove-status"), el("payout-status")]
     .filter((span) => !span.hidden)
     .map((span) => span.dataset.lane ?? "pending")

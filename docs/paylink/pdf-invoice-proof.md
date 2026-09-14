@@ -65,6 +65,8 @@ These restrictions affect coverage independently of extraction/model accuracy. C
 
 ## Current corpus coverage
 
+The broader [2026-09-14 corpus audit](pdf-corpus-coverage.md) supersedes this initial first-refusal snapshot for prioritization: it covers 696 distinct PDFs from the newer model corpus, with 61 objects plans and 53 documents whose checked PDF plans agree. It identifies indirect annotation/font structures, empty pattern maps and reader/page candidate gaps as major remaining work. The following older measurement remains recorded for comparison.
+
 A read-only objects-planner run on 2026-09-13 covered the 258 PDFs in `test/corpus/web` and six in `test/corpus/invoices`: **17 planned and 247 refused**. No documents were added to the repository. These are planner results only, not verified invoices or model accuracy.
 
 | First refusal category | Documents |
@@ -78,6 +80,8 @@ A read-only objects-planner run on 2026-09-13 covered the 258 PDFs in `test/corp
 | PDF header | 2 |
 
 Reproduce the two runs with `pnpm exec tsx test/objects/corpus.ts test/corpus/web` and `pnpm exec tsx test/objects/corpus.ts test/corpus/invoices` from `packages/mail-extension`. The corpus is local and gitignored; its membership can change. Broader document coverage remains work even after the supported synthetic flow settles successfully.
+
+Unsupported PDF MIME envelopes are now terminal preflight refusals, including automatic/manual queue admission. The payment UI disables payment and marks payout blocked instead of leaving it pending. This avoids futile proving attempts; it does not widen the MIME grammar admitted by the circuit.
 
 ## Browser and transaction budgets
 
