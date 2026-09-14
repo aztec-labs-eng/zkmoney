@@ -367,7 +367,7 @@ Only `preview-full` pairs the two front ends: campaign hands off to `https://wal
 One-time setup:
 
 - Apply `iac/launch-campaign` for staging so the wildcard certificate, DNS record, shared preview distribution, SSM facts, lifecycle rule, and preview publish/delete permissions exist.
-- In the GitHub `Preview` environment, set `LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN`, `LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL`, `LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID`, and `LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN` equal to staging's corresponding `VITE_*` variables. Copy the optional `LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_*`, `LAUNCH_CAMPAIGN_PREVIEW_WALLETCONNECT_PROJECT_ID`, and `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` values too when staging defines them. These are Actions variables, not secrets; every value is already public in the staging bundle.
+- In the GitHub `Preview` environment, set `LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN`, `LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL`, and `LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN` equal to staging's corresponding `VITE_*` variables. Copy the optional `LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_*`, `LAUNCH_CAMPAIGN_PREVIEW_WALLETCONNECT_PROJECT_ID`, and `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` values too when staging defines them. These are Actions variables, not secrets; every value is already public in the staging bundle.
 - Add `https://*.launch.staging.zk.money` to the staging API secret's `TRUSTED_ORIGINS`, then run `pnpm secrets:push staging`. Keep `BETTER_AUTH_URL` and `VITE_SITE_ORIGIN` canonical at `https://launch.staging.zk.money`; the preview hostname is a transport host, not a second campaign identity.
 - Ensure the existing `launch-campaign-staging` environment has `AWS_DEPLOY_ROLE_ARN` set to Terraform's `ci_deploy_role_arn` output.
 
@@ -485,3 +485,9 @@ on. Only the document itself: assets and `/api` fetches still challenge, so a hu
 link gets the prompt once (the credentials are right there in the URL). The params ride along in
 logs and history, so this is a gated-staging convenience, not something to keep once the gate
 drops for launch.
+
+## Passkey deployment environment
+
+`VITE_PASSKEY_ENVIRONMENT` selects the shared browser RP: `production` uses `auth.zk.money`, `staging` and `preview` use `staging.zk.money`, and `local` uses `localhost`. Workflows set it directly and exclude the obsolete `VITE_PASSKEY_RP_ID` GitHub variable from their export. Local overrides must agree with the shared policy. Production needs the auth-domain related-origins document published first; staging and paired previews use the domain-suffix rule. Builds reject wallet/campaign origins from another environment and emit `passkey-target.json` for deployment checks.
+
+Session markers, saved passkey hints, reservations and handoff URLs are RP-scoped. Stale or unmarked state returns to onboarding. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for build variables, deployment order and verification.
