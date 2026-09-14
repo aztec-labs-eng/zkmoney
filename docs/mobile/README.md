@@ -185,9 +185,8 @@ const store = await createStore(
   storeLogger,
 )
 const pendingTxStore = PendingTxStore.get(encryptedAdapter)
-const masterKeyProvider = new MobileMasterKeyProvider(authService)
 
-await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+await initializePXE({ prover, store, simulator, pendingTxStore })
 ```
 
 The v4 path creates a v4 wallet and passes it to `initializePXE`. See [generations.md](generations.md)
