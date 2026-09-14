@@ -74,7 +74,12 @@ const ENV: OxideRegistrationEnv = {
   l1ChainId: 31337,
   feeToken: FEE_TOKEN,
   namePortalRecipient: `0x${"cd".repeat(32)}`,
+  entryPoint: "0x4337084d9e255ff0702461cf8895ce9e3b5ff108" as Address,
 }
+
+const R1KEY = { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex }
+const CREDENTIAL_ID = "Y3JlZC1pZC0wMDE"
+const USER_OP_HASH = `0x${"77".repeat(32)}` as Hex
 
 // ── D2: payload encoding + consent ────────────────────────────────────────────
 
@@ -217,6 +222,7 @@ function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     readNameOf: vi.fn(async () => NO_NAME),
     readAccountMetadataRegistry: vi.fn(async () => AMR),
     readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
+    getUserOpHash: vi.fn(async () => USER_OP_HASH),
   }
   const deps = {
     tag: "alice",
@@ -226,6 +232,8 @@ function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     accountService: { signDomain },
     beneficiary: BENEFICIARY,
     scheduleFee: async () => 1n,
+    r1Key: R1KEY,
+    credentialId: CREDENTIAL_ID,
     l1,
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
     broadcast,
@@ -283,6 +291,9 @@ describe("startOxideRegistrationSession", () => {
     expect(out.depositToken).toBe(FEE_TOKEN)
     expect(out.payload.registrationData).toBe(DERIVATION.registrationData)
     expect(out.payload.consentSig).toMatch(/^0x[0-9a-f]+$/)
+    expect(out.payload.r1Install.qx).toBe(R1KEY.qx)
+    expect(out.payload.r1Install.qy).toBe(R1KEY.qy)
+    expect(out.payload.r1Install.signature).toMatch(/^0x[0-9a-f]+$/)
     expect(signDomain).toHaveBeenCalledWith({ nameHash: expect.any(String), userAddress: OWNER })
     expect(broadcast).toHaveBeenCalledOnce()
     const rec = store.get(OWNER)!
@@ -383,6 +394,7 @@ function resumeDeps(
     readNameOf: vi.fn(async () => NO_NAME),
     readAccountMetadataRegistry: vi.fn(async () => AMR),
     readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
+    getUserOpHash: vi.fn(async () => USER_OP_HASH),
   }
   const deps = { env: ENV, l1, deposits, pendingStore: store, now: () => 5_000, ...over }
   return { deps: deps as never, store, deposits, l1 }
@@ -393,6 +405,12 @@ function signDepsWith(broadcast: ReturnType<typeof vi.fn>) {
   return async () => ({
     masterSecret: MSK,
     accountService: { signDomain: vi.fn(async () => CLAIM) },
+    r1Key: R1KEY,
+    credentialId: CREDENTIAL_ID,
+    l1: {
+      readAccountMetadataRegistry: vi.fn(async () => AMR),
+      getUserOpHash: vi.fn(async () => USER_OP_HASH),
+    },
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
     broadcast,
   })

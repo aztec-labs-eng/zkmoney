@@ -1,51 +1,39 @@
 [
   {
     "flowName": "transfer",
-    "functionName": "subscribe_with_name_claim[account_setup,oxide_token.transfer,oxide_token.publish_da]",
+    "functionName": "subscribe[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
     "profileSteps": [
       {
-        "method": "ClaimFPC:subscribe_with_name_claim",
-        "gateCount": 220348
+        "method": "ClaimFPC:subscribe",
+        "gateCount": 26969
       },
       {
-        "method": "ObsidionAccountAlphaTest:entrypoint_setup_intents_only",
-        "gateCount": 55489
+        "method": "ClaimFPC:_gate_name_claim",
+        "gateCount": 210741
       },
       {
-        "method": "OxideToken:transfer",
-        "gateCount": 161791
+        "method": "ObsidionAccountAlphaTest:authorize_intents",
+        "gateCount": 52317
       },
       {
         "method": "private_kernel_init_3",
         "gateCount": 116601
       },
       {
+        "method": "OxideToken:transfer",
+        "gateCount": 77929
+      },
+      {
         "method": "ObsidionAccountAlphaTest:verify_private_authwit",
-        "gateCount": 6695
+        "gateCount": 5738
       },
       {
-        "method": "HandshakeRegistry:non_interactive_handshake",
-        "gateCount": 20082
-      },
-      {
-        "method": "HandshakeRegistry:non_interactive_handshake",
-        "gateCount": 20082
+        "method": "OxideToken:publish_da",
+        "gateCount": 11664
       },
       {
         "method": "private_kernel_inner_3",
         "gateCount": 157585
-      },
-      {
-        "method": "HandshakeRegistry:non_interactive_handshake",
-        "gateCount": 20082
-      },
-      {
-        "method": "OxideToken:publish_da",
-        "gateCount": 40844
-      },
-      {
-        "method": "private_kernel_inner_2",
-        "gateCount": 115562
       },
       {
         "method": "private_kernel_reset_tail",
@@ -56,17 +44,17 @@
         "gateCount": 43247
       }
     ],
-    "totalGates": 1117211,
+    "totalGates": 841594,
     "txInspection": {
-      "txHash": "0x016962d9d6e999da06c7fcdfd0d8a8e5ec3e318c3eb8c03dba06d5e93cb3283a",
-      "transactionFee": "7623480000000",
-      "l2Gas": 747400,
-      "daGas": 7232,
-      "nullifierCount": 13,
-      "noteHashCount": 7,
+      "txHash": "0x11d25cceff293274827f48caa6311e4147dc6ad1c86e4f58d1a8916ca565e81a",
+      "transactionFee": "6072060000000",
+      "l2Gas": 595300,
+      "daGas": 4192,
+      "nullifierCount": 6,
+      "noteHashCount": 4,
       "l2ToL1MsgCount": 0,
       "publicDataWriteCount": 1,
-      "privateLogCount": 14,
+      "privateLogCount": 9,
       "publicLogCount": 0,
       "contractClassLogCount": 0
     }
@@ -77,15 +65,15 @@
     "profileSteps": [
       {
         "method": "ClaimFPC:sponsor",
-        "gateCount": 20171
+        "gateCount": 29899
       },
       {
         "method": "ObsidionAccountAlphaTest:authorize_intents",
-        "gateCount": 51591
+        "gateCount": 52317
       },
       {
         "method": "OxideToken:transfer",
-        "gateCount": 161791
+        "gateCount": 77929
       },
       {
         "method": "private_kernel_init_3",
@@ -93,11 +81,11 @@
       },
       {
         "method": "ObsidionAccountAlphaTest:verify_private_authwit",
-        "gateCount": 6695
+        "gateCount": 5738
       },
       {
         "method": "OxideToken:publish_da",
-        "gateCount": 40844
+        "gateCount": 11664
       },
       {
         "method": "private_kernel_inner_2",
@@ -112,17 +100,17 @@
         "gateCount": 43247
       }
     ],
-    "totalGates": 695305,
+    "totalGates": 591760,
     "txInspection": {
-      "txHash": "0x034058a90d093029c97b7b45c674d739e8c7498e1f4c982fb58d087cadd3f6cd",
-      "transactionFee": "6536160000000",
-      "l2Gas": 640800,
-      "daGas": 3744,
-      "nullifierCount": 9,
+      "txHash": "0x14fa98aadebc3e857e7cdc672eebff7db51195268757dfde2cd39f87b321edf3",
+      "transactionFee": "6072060000000",
+      "l2Gas": 595300,
+      "daGas": 4192,
+      "nullifierCount": 6,
       "noteHashCount": 4,
       "l2ToL1MsgCount": 0,
       "publicDataWriteCount": 1,
-      "privateLogCount": 8,
+      "privateLogCount": 9,
       "publicLogCount": 0,
       "contractClassLogCount": 0
     }
@@ -133,15 +121,15 @@
     "profileSteps": [
       {
         "method": "ClaimFPC:sponsor",
-        "gateCount": 20171
+        "gateCount": 29899
       },
       {
         "method": "ObsidionAccountAlphaTest:authorize_intents",
-        "gateCount": 51591
+        "gateCount": 52317
       },
       {
         "method": "TestToken:transfer",
-        "gateCount": 86798
+        "gateCount": 62465
       },
       {
         "method": "private_kernel_init_3",
@@ -149,15 +137,15 @@
       },
       {
         "method": "ObsidionAccountAlphaTest:verify_private_authwit",
-        "gateCount": 6695
+        "gateCount": 5738
       },
       {
-        "method": "HandshakeRegistry:validate_handshake",
-        "gateCount": 6804
+        "method": "HandshakeRegistry:non_interactive_handshake",
+        "gateCount": 20082
       },
       {
-        "method": "HandshakeRegistry:validate_handshake",
-        "gateCount": 6804
+        "method": "HandshakeRegistry:non_interactive_handshake",
+        "gateCount": 20082
       },
       {
         "method": "private_kernel_inner_3",
@@ -172,17 +160,17 @@
         "gateCount": 43247
       }
     ],
-    "totalGates": 635099,
+    "totalGates": 646819,
     "txInspection": {
-      "txHash": "0x273b57fc1a7cc125a4a6e9a8b4b71aba061e07b6eebadf2213a241c06b4f9005",
-      "transactionFee": "7024740000000",
-      "l2Gas": 688700,
-      "daGas": 4512,
-      "nullifierCount": 11,
+      "txHash": "0x1b9f587e313ef5c76485a0b93b8ca790ddb0c8404b46b998cf4a0ec342a4a489",
+      "transactionFee": "6912540000000",
+      "l2Gas": 677700,
+      "daGas": 5568,
+      "nullifierCount": 10,
       "noteHashCount": 6,
       "l2ToL1MsgCount": 0,
       "publicDataWriteCount": 1,
-      "privateLogCount": 7,
+      "privateLogCount": 9,
       "publicLogCount": 0,
       "contractClassLogCount": 0
     }

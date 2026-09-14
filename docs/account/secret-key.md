@@ -12,8 +12,9 @@ the secret-key half of the account model; the contract / signing / recovery mach
 > **Naming.** The code says **Obsidion**; the product ships as **zk.money**. Same thing.
 
 **Audience:** internal engineers working on the web wallet. Assumes the account-model basics in
-[`README.md`](./README.md#the-secret-key-msk) (MSK → `deriveKeys` → address; the MSK _is_ your
-identity and private state, the passkey only signs). The mobile app sends the same two salts but
+[`README.md`](./README.md#the-secret-key-msk) (MSK → `deriveKeys`, plus the passkey's committed
+public key → address; the MSK _is_ your private state, the passkey signs and is part of the
+address). The mobile app sends the same two salts but
 binds a slot by provider AAGUID, so which slot it binds differs from the web's; that rule is not
 covered here.
 
@@ -49,11 +50,11 @@ engineers who don't need the full harness context.
 
 - The **master secret key (MSK)** is `reduce_to_field( PRF_output )` — the WebAuthn PRF output of
   the account's passkey, evaluated under a **fixed salt**. It is **not** a random scalar.
-- Because the address is a pure function of the MSK
+- Because the address is a pure function of the MSK and the passkey's public key
   ([`README.md`](./README.md#key-and-address-derivation)), the **same passkey reproduces the same
   wallet** anywhere the credential is available, PRF round-trips, and the reader holds the value the
-  creating route bound. The synced passkey provides the PRF output; there is no separate synced
-  secret.
+  creating route bound. The synced passkey provides both the PRF output and the signing key; there
+  is no separate synced secret.
 - What the passkey is asked to evaluate depends on the **provider and on the route**. The web
   wallet has two routes: the phone's own browser reading its own passkey (`platform`), and a laptop
   browser asking another device — a phone over QR / hybrid, or a security key (`cross-platform`).
@@ -255,7 +256,10 @@ and GPM the two bound cells are the **same input** (`K(C)` and `K²(C)` respecti
 made on either route is the same key on the other. For iCloud Keychain the two bound cells differ
 (`K²(C)` when made in the phone's browser, `K(C)` when made over QR), so a phone-made and a QR-made
 iCloud account are **two accounts** — each still opens on both routes, because iCloud returns both
-values everywhere. A security key is always a cross-device answer, on a phone too, so it always
+values everywhere. The two are siblings of one credential: they differ only in the MSK, and since
+the credential's public key is committed into the address they share a partial address, so anyone
+holding both complete addresses can tell they share a credential (accepted; only one sibling is ever
+used). A security key is always a cross-device answer, on a phone too, so it always
 binds `first` = `K(C)` and is one account wherever it was made.
 
 - **Fail closed is the safety property.** A route the browser declined to name, or a provider whose
@@ -317,7 +321,11 @@ ceremony sequence and every decision in it from the package.
 
 ### Anchors on the web
 
-A candidate is committed only when exactly one candidate is named by the first anchor tier that
+The passkey's public key is settled before any candidate is derived, because the address depends
+on it: the key comes from this browser's record for the credential, a hand-off's `pk`, a key the
+caller names, or a second assertion that recovers it from the two signatures. Every candidate
+address below is then `deriveAccountAddress(msk, key)` with that one key. A candidate is committed
+only when exactly one candidate is named by the first anchor tier that
 answers. A browser that already holds the account has its own record (the local identity map:
 credential → L2 address, slot), and that address is authoritative. A browser that has never held it
 has one chain anchor: the L1 Registry record registration wrote for the OxideAccount the
@@ -550,12 +558,16 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
 1. One PRF-reading assertion returns **both** slot candidates (`candidatesFrom`): each slot is
    judged on its own, a malformed slot is dropped and a valid sibling kept, and an answer with
    neither is a hard stop.
-2. The wallet derives the **account address** for each candidate (a pure, side-effect-free
-   `deriveAccountAddress`). When this browser holds a record for the credential, the record's
-   address is the anchor: the record's slot is tried first and the other slot on mismatch. Without
-   a record, both candidates are probed together against each anchor tier
-   ([above](#anchors-on-the-web)); the route's slot, else `first`, only orders the result.
-3. Only a candidate an anchor **names** is committed (the identity map written, the key cached). If
+2. The passkey's **public key is settled** — from the record, a hand-off's `pk`, a caller-named
+   key, or a second assertion ([above](#anchors-on-the-web)). The address depends on it, so this
+   happens before any candidate is judged.
+3. The wallet derives the **account address** for each candidate (the pure, side-effect-free
+   `deriveAccountAddress(msk, key)`, bound to the settled key). When this browser holds a record
+   for the credential, the record's address is the anchor: the record's slot is tried first and the
+   other slot on mismatch. Without a record, both candidates are probed together against each
+   anchor tier ([above](#anchors-on-the-web)); the route's slot, else `first`, only orders the
+   result.
+4. Only a candidate an anchor **names** is committed (the identity map written, the key cached). If
    neither is named — or no anchor can answer — recovery **fails closed** rather than bind a wrong
    key. This is the "store a verifier, self-test before trusting" pattern that PRF-as-solo-root
    demands.
@@ -563,11 +575,13 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
 For a third-party manager, which slot holds the account moves with the route (`second` on the phone,
 `first` over QR), which is why the wallet never picks a slot at recovery from the route alone: both
 candidates are derived and the anchor decides. Knowing the manager would save one address
-derivation, not a prompt.
+derivation, not a prompt. The two candidates are siblings under one committed key, so their
+addresses share a partial address and differ only by the MSK-derived public keys; the anchor
+compares complete addresses, which tells them apart.
 
-> Note: this section is about regenerating the _secret_ key from the passkey. Signing-key state on
-> the account contract is append-only through `enable_key`, which an already-enabled key must sign
-> (see [`README.md` › Entrypoints](./README.md#entrypoints)).
+> Note: this section is about regenerating the _secret_ key from the passkey. The account contract
+> keeps no signing-key state: the one key it accepts is committed into its address
+> (see [`README.md` › The account contract](./README.md#the-account-contract)).
 
 ---
 
@@ -645,7 +659,7 @@ time, so tabs open in turn). What bounds it:
 | WebAuthn wrapper (both salts, attachment, hints, transports)                                   | [`passkey-web/src/ceremony/passkeyCeremony.ts`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts)                                                                                                                                                                                                           |
 | Wallet: anchors, identity map, plain-text MSK cache, proved restore                             | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`WebPasskeyIdentityMap.ts`](../../packages/web-wallet/src/platform/auth/WebPasskeyIdentityMap.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
 | Verify-before-commit selection over two candidates                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |
-| `AlphaAuthService` contract, pure `deriveAccountAddress`                                       | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
+| `AlphaAuthService` contract, pure `deriveAccountAddress(msk, key)`                             | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
 | Campaign: creation and slot-rule sign-in over the shared drivers, Aztec-free reduction         | [`campaignAccount.ts`](../../packages/launch-campaign-web/src/registration/campaignAccount.ts)                                                                                                                                                                                                                        |
 
 ---

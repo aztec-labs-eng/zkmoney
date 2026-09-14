@@ -434,7 +434,7 @@ resource "aws_cloudfront_distribution" "frontend_preview" {
   }
 }
 
-# The facts bus, campaign flavor of iac/deployment/ssm-facts.tf: what publish-frontend.ts needs to
+# The facts bus, campaign flavor of iac/zkmoney-app/ssm-facts.tf: what publish-frontend.ts needs to
 # know, resolved from SSM by CI and operators alike instead of being fed in by hand. Non-secret.
 locals {
   frontend_facts = {

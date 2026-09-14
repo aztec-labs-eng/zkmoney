@@ -3,17 +3,12 @@
 
 import type { Account } from "@aztec/aztec.js/account"
 import { BatchCall, type SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  OidcKeyRegistryContract,
-  PublicKeyRegistry,
-  SUPPORTED_OIDC_ISSUERS,
-  ServiceContractBase,
-  processAud,
-  processIssuer,
-} from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import type { ContractService, OidcKeyRegistryContract } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { PublicKeyRegistry, SUPPORTED_OIDC_ISSUERS } from "../email/PublicKeyRegistry.js"
+import { processAud, processIssuer } from "../email/utils.js"
+import type { ObsidionWalletBackend } from "../obsidion/ObsidionWalletBackend.js"
+import { ServiceContractBase } from "./ServiceBase.js"
 
 const MAX_KEYS_PER_ISSUER = 10
 

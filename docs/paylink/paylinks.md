@@ -191,12 +191,7 @@ builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to
 else: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
 still carries one. Email exits use the same sponsorship with a destination-bound zkJWT proof.
 
-The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set rides the voucher rail
-with the escrow as the FPC's `user`; the recipient account only authorizes the claim intent and, when
-`setupPubkey` is given, initializes itself in the same batch. That is how a recipient who signs up
-from the link claims for free: no registration, no allowance of their own. The web wallet's claim
-takes the voucher first whenever the escrow still holds a use and falls back to the claimer's
-registered rail otherwise, so a vouchered link never orphans its gift on an L2 claim.
+The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set rides the voucher rail with the escrow as the FPC's `user`; the recipient account authorizes the claim intent through `authorize_intents`. Its signing key is bound into the account address, so a fresh account needs no initialization call. A recipient signing up from the link needs no allowance of their own. The web wallet takes the voucher first whenever the escrow still holds a use and falls back to the claimer's registered rail otherwise.
 
 In the web wallet direct and email links are vouchered when the creator's allowance covers the gift
 (`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no

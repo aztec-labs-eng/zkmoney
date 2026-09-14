@@ -46,16 +46,16 @@ RDS is bootstrapped.
 
 ### 5a — Pin image tags, then apply
 
-The backend-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
+The app-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
 so the value is the **bare SHA**, not `<service>-<sha>`. The variable default of
 `"latest"` resolves to `:oidc-jwk-cron-latest` etc. — a tag that doesn't exist in
 IMMUTABLE ECR — so it must be overridden.
 
-Staging is the joint `iac/deployment` root run with `-var environment=staging`
+Staging is the joint `iac/zkmoney-app` root run with `-var environment=staging`
 (see its README for the invocation pattern; init once per shell/checkout):
 
 ```sh
-cd iac/deployment
+cd iac/zkmoney-app
 TF_DATA_DIR=.terraform-staging terraform init \
   -backend-config=bucket=obsidion-tfstate-staging \
   -backend-config=key=iac/envs/staging/app/terraform.tfstate
@@ -84,13 +84,13 @@ It creates a database + LOGIN role per service and writes
 
 ```sh
 aws ssm start-session \
-  --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
+  --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)
 
 # inside the session:
 export TIER=staging
 export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_master_secret_arn)
-export RDS_ENDPOINT=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)
+export RDS_MASTER_SECRET_ARN=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_master_secret_arn)
+export RDS_ENDPOINT=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_endpoint)
 export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
@@ -245,7 +245,7 @@ with a warning (no ECS service yet) — still a green run.
 ### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
-cd iac/deployment
+cd iac/zkmoney-app
 TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
   -var 'account_service_image_tag=<sha>' \
   -var 'account_service_track_deployed_image=false' \
@@ -302,7 +302,7 @@ done
 ### AS-4 — Verify the domainOwner key (read-only)
 
 - **domainOwner** — is Registry-authorized to sign `NameClaim`: derive the KMS
-  key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/deployment
+  key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/zkmoney-app
   output -raw domain_owner_alias)"`) and confirm it is the address the Registry trusts.
 If the domainOwner is not authorized, do the Registry authorization from the
 domain owner, then re-check.
@@ -334,9 +334,9 @@ drifted out of band. Tunnel RDS to a local checkout and run the same `migrate.ts
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
 aws ssm start-session --region eu-west-2 \
-  --target "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)" \
+  --target "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "{\"host\":[\"$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
+  --parameters "{\"host\":[\"$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
 
 # 2) in another shell, from a local oxide-bump checkout — take the SSM DATABASE_URL,
 #    rewrite the host to localhost:5432, and KEEP the ?sslmode=no-verify query:
@@ -362,7 +362,7 @@ behavior.
 
 ```sh
 # track is back to its default (true) — no override needed
-cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
+cd iac/zkmoney-app && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
 aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
@@ -600,7 +600,7 @@ model). In order:
 2. **Delegation — the only prod change.** Confirm that NS set matches the `preview` entry in
    `iac/accounts/prod/dns.tf` and apply that root. `dig NS preview.zk.money` must answer
    before step 3: the certificate validates inside the new zone.
-3. **Host.** Apply `iac/deployment` as staging: the `*.preview.zk.money` us-east-1 certificate,
+3. **Host.** Apply `iac/zkmoney-app` as staging: the `*.preview.zk.money` us-east-1 certificate,
    the wildcard record, the `obsidion-staging-web-wallet-prod-previews` bucket + distribution
    (both apps; `/api/*` origin `api.launch.zk.money`) + KVS,
    `github-actions-web-wallet-prod-preview-staging`, and the

@@ -15,7 +15,6 @@ import type { ClaimFpcPolicy } from "../../src/feePaymentMethod/claimSponsoredCa
 
 /** A leg names the measured flavor; the inventory keys on the function the batch actually calls. */
 const BUDGET_FUNCTION: Record<string, string> = {
-  account_setup: "entrypoint_setup_intents_only",
   // The measured broadcast predates the payload tiers, which all share its budget.
   broadcast_sipa: SIPA_INTENT_BROADCAST_TIERS[0].method,
 }
