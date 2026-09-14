@@ -35,8 +35,6 @@ import {
 } from "src/contexts"
 import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TxHash } from "@aztec/stdlib/tx"
 import { parseEscrowAmount } from "../utils/escrowAmount"
 import { logger } from "src/utils/logger"
 
@@ -354,7 +352,7 @@ export const usePaylink = () => {
         submitted = true
         submittedTxHash = txHash
 
-        // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
+        // Patch txHash + secret BEFORE generatePaymentLink.
         // If link generation/storage throws
         // (backend rejects), the row already has the real on-chain hash, so
         // the polling loop's later writeTerminalToTransactionStorage can
@@ -363,8 +361,7 @@ export const usePaylink = () => {
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           payToEmailSecret: paylinkParams.secret.toString(),
-          partialAddress: paylinkParams.initHash.toString(),
-          taggingSecret: paylinkParams.taggingSecret?.toString(),
+          taggingSecret: paylinkParams.taggingSecret.toString(),
           fromClaimable: Number(windows.fromClaimable),
           untilClaimable: Number(windows.untilClaimable),
           refundableUntil: Number(windows.refundableUntil),
@@ -545,11 +542,7 @@ export const usePaylink = () => {
         // Falls back to a minimal placeholder if assets aren't loaded yet
         // (the row's token field is presentation-layer; the cancel/terminalize
         // routing only needs the row to exist).
-        const note = await readPaylinkNote(
-          paylinkService,
-          DEFAULT_CONTRACTS.paylinkDirect,
-          paylinkParams,
-        )
+        const note = await readPaylinkNote(paylinkService, paylinkParams)
         const walletAsset = selectWalletAsset(assets, activeTokenAddress)
         const decimals =
           walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
@@ -601,7 +594,7 @@ export const usePaylink = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        patchClaimRowMemo(paylinkService, DEFAULT_CONTRACTS.paylinkDirect, paylinkParams, queueId)
+        patchClaimRowMemo(paylinkService, paylinkParams, queueId)
         // Replaces the historical `recordTransaction(...)` post-submit write:
         // `_addTransaction` does not dedup by queueId, so a second insert
         // would create a duplicate row alongside the pre-submit synth row.
@@ -737,9 +730,10 @@ export const usePaylink = () => {
 
       // if no guard is set, set it
       markRefundInFlight(secretStr)
+      let payRow: PaylinkTransaction | undefined
       try {
         const existing = await TransactionStorage.get().getTransactions()
-        const payRow = existing.find(matchesEmailPayment(secretStr, accountStr)) as
+        payRow = existing.find(matchesEmailPayment(secretStr, accountStr)) as
           | PaylinkTransaction
           | undefined
         if (payRow?.isRefunded) {
@@ -754,11 +748,6 @@ export const usePaylink = () => {
       }
 
       try {
-        // Must have knowledge of the tagging secret to refund.
-        if (!paylinkParams.taggingSecret) {
-          return { success: false, error: "Tagging secret not found" }
-        }
-
         const walletAsset = selectWalletAsset(assets, activeTokenAddress)
         const decimals =
           walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
@@ -767,10 +756,11 @@ export const usePaylink = () => {
           name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
           address: walletAsset?.address ?? "",
           logo: walletAsset?.logo ?? "",
-          amount: Number(paylinkParams.amount) / 10 ** decimals,
+          // The link carries no amount; the create row does.
+          amount: payRow?.token?.amount ?? 0,
           decimals,
           price: walletAsset?.price ?? 0,
-          hasUnknownAmount: false,
+          hasUnknownAmount: payRow?.token?.amount == null,
         }
 
         await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
@@ -793,19 +783,7 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
-        const paylinkType = paylinkParams.paylinkType as ContractName
-        // `refundPaylink` currently does not take a `resolveSpendMetadata`
-        // option — the SDK's refund path nullifies the paylink-owned note
-        // server-side without calling the spend-metadata helper. If the
-        // SDK ever extends this surface, plumb the resolver here the same
-        // way `createPaylinkContract` does above.
-        const result = await paylinkService.refundPaylink(
-          paylinkType,
-          paylinkParams.secret,
-          paylinkParams.initHash,
-          paylinkParams.taggingSecret,
-          paylinkParams.txHash ? new TxHash(Fr.fromString(paylinkParams.txHash)) : undefined,
-          {
+        const result = await paylinkService.refundPaylink(paylinkParams, {
             operationId,
             kind: "paylink-refund",
             isCancelled: opts.isCancelled,

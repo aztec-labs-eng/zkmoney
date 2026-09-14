@@ -167,9 +167,7 @@ export interface WithdrawalRecord {
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
 
-  /** Legacy recovery field; zero initialization hashes do not uniquely identify a paylink. */
-  paylinkInitHash?: string
-  /** Hash of the escrow reconstruction inputs, used to match a reopened link without storing its secret. */
+  /** Hash of the link's secret, used to match a reopened link without storing it. */
   paylinkId?: string
 
   /** Decimal token-unit amount string (e.g. "12.5"). */

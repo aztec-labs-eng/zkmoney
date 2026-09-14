@@ -27,21 +27,18 @@ import {
 import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@obsidion/contracts"
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 
+/** Everything an escrow's keys amount to, all a function of `secretKey` (see `derivePaylinkKeys`). */
 export interface PaylinkKeyMaterial {
   publicKeys: PublicKeys
   secretKey: Fr
-  taggingSecret?: Fr
-  // v5 `PublicKeys` keeps only `tpkMHash`, so the tagging PUBLIC key point — the
-  // one key a caller can supply ("pass in our own tagging key") — rides here.
-  taggingPublicKey?: PublicKey
   /** The `(day, n)` slot under the master secret; absent for keys not derived from one. */
   nonce?: { day: number; n: number }
-}
-
-export interface PaylinkDerivedKeyMaterial extends PaylinkKeyMaterial {
   taggingSecret: Fr
+  // v5 `PublicKeys` keeps only `tpkMHash`; the point rides here for callers that need it.
   taggingPublicKey: PublicKey
 }
+
+export type PaylinkDerivedKeyMaterial = PaylinkKeyMaterial
 
 type PaylinkKeySet = {
   completeAddress: CompleteAddress
@@ -49,11 +46,10 @@ type PaylinkKeySet = {
   masterNullifierHidingKey: GrumpkinScalar
   masterIncomingViewingSecretKey: GrumpkinScalar
   masterOutgoingViewingSecretKey: GrumpkinScalar
-  masterTaggingSecretKey?: GrumpkinScalar
+  masterTaggingSecretKey: GrumpkinScalar
   // v5 PublicKeys stores only hashes for n/ov/t (raw point only for ivpk), so
   // the raw master points the keystore serves are derived here and cached.
-  // Tagging point is absent when only the secret-less claim material is known.
-  masterPublicKeys: Partial<Record<KeyPrefix, PublicKey>>
+  masterPublicKeys: Record<KeyPrefix, PublicKey>
 }
 
 const PAYLINK_KEY_ACCOUNTS = Symbol.for("obsidion.paylinkKeyAccounts")
@@ -105,27 +101,25 @@ function paylinkFlavorId(flavor: ContractName): Fr {
 export const MAX_PAYLINK_NONCES_PER_DAY = 64
 
 /**
- * Paylink key material bound to the creator's master secret and a `(day, n, flavor)` nonce — `day`
- * is days since the unix epoch at creation, `n` the first free slot that day for this flavor.
- *
- * A link holder knows `secret` but not the master secret, so the tagging secret stays creator-only.
+ * The escrow secret bound to the creator's master secret and a `(day, n, flavor)` nonce — `day` is
+ * days since the unix epoch at creation, `n` the first free slot that day for this flavor. Every
+ * other key follows from the secret, so a link carries the secret and nothing else about the keys.
  */
 export async function deriveDeterministicPaylinkKeys(
   masterSecret: Fr,
   day: number,
   n: number,
   flavor: ContractName,
-): Promise<PaylinkDerivedKeyMaterial> {
+): Promise<PaylinkKeyMaterial> {
   // Catches a seconds/ms timestamp or a DDMMYYYY-style date passed as `day`; 100_000 is year ~2243.
   if (!Number.isInteger(day) || day < 0 || day > 100_000) {
     throw new Error(`paylink day must be an epoch-day index (see epochDay()), got ${day}`)
   }
   const nonceFields = [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)]
-  const [secretKey, taggingSecret] = await Promise.all([
-    poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
-    poseidon2HashWithSeparator(nonceFields, PAYLINK_TAGGING_SEPARATOR),
-  ])
-  return { ...(await derivePaylinkKeys({ secretKey, taggingSecret })), nonce: { day, n } }
+  const keys = await derivePaylinkKeys(
+    await poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
+  )
+  return { ...keys, nonce: { day, n } }
 }
 
 /**
@@ -138,7 +132,7 @@ export async function findPaylinkKeysForDay(
   day: number,
   secret: Fr,
   flavor: ContractName,
-): Promise<PaylinkDerivedKeyMaterial | undefined> {
+): Promise<PaylinkKeyMaterial | undefined> {
   for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
     const candidate = await poseidon2HashWithSeparator(
       [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)],
@@ -150,51 +144,30 @@ export async function findPaylinkKeysForDay(
   return undefined
 }
 
-export async function derivePaylinkKeys(input: {
-  secretKey: Fr
-  taggingSecret: Fr
-}): Promise<PaylinkDerivedKeyMaterial> {
-  const { secretKey, taggingSecret } = input
-
+/** The escrow's whole key set from its secret; the tagging secret is a separated hash of it. */
+export async function derivePaylinkKeys(secretKey: Fr): Promise<PaylinkKeyMaterial> {
+  const taggingSecret = await poseidon2HashWithSeparator([secretKey], PAYLINK_TAGGING_SEPARATOR)
   const masterTaggingSecretKey = derivePaylinkTaggingSecretKey(taggingSecret)
   const taggingPublicKey = await derivePublicKeyFromSecretKey(masterTaggingSecretKey)
   const publicKeys = await reconstructPaylinkPublicKeys(secretKey, taggingPublicKey)
-
-  return {
-    publicKeys,
-    secretKey,
-    taggingSecret,
-    taggingPublicKey,
-  }
+  return { publicKeys, secretKey, taggingSecret, taggingPublicKey }
 }
 
 /**
- * Rebuild the full paylink `PublicKeys` from `secret` plus the one key that
- * can't be derived from it. Every master key except tagging (nullifier,
- * incoming/outgoing viewing, message-signing, fallback) is a pure function of
- * `secret`, so `deriveKeys` produces them; only the tagging key comes from a
- * separate tagging secret, so it is the sole key a share link has to carry and
- * the only slot overridden here (v5 `PublicKeys` stores `tpkMHash`, hence the
- * `hashPublicKey`).
+ * The full paylink `PublicKeys`: every master key but tagging is what `deriveKeys` makes of
+ * `secret`; the tagging slot takes the separately-derived point (v5 `PublicKeys` stores `tpkMHash`,
+ * hence the `hashPublicKey`).
  */
 export async function reconstructPaylinkPublicKeys(
   secretKey: Fr,
   taggingPublicKey: PublicKey,
-): Promise<PublicKeys> {
-  return paylinkPublicKeysFromTaggingHash(secretKey, await hashPublicKey(taggingPublicKey))
-}
-
-/** `reconstructPaylinkPublicKeys` from the tagging key's hash, as a funding transfer's lane carries it. */
-export async function paylinkPublicKeysFromTaggingHash(
-  secretKey: Fr,
-  tpkMHash: Fr,
 ): Promise<PublicKeys> {
   const { publicKeys } = await deriveKeys(secretKey)
   return new PublicKeys(
     publicKeys.npkMHash,
     publicKeys.ivpkM,
     publicKeys.ovpkMHash,
-    tpkMHash,
+    await hashPublicKey(taggingPublicKey),
     publicKeys.mspkMHash,
     publicKeys.fbpkMHash,
   )
@@ -202,15 +175,6 @@ export async function paylinkPublicKeysFromTaggingHash(
 
 export function derivePaylinkTaggingSecretKey(taggingSecret: Fr): GrumpkinScalar {
   return sha512ToGrumpkinScalar([taggingSecret, DomainSeparator.TSK_M])
-}
-
-/**
- * The tagging PUBLIC key point behind a paylink's tagging secret. v5 stores only
- * its hash (`tpkMHash`) on `PublicKeys`, so callers that need the point (e.g. the
- * share link's `taggingPublicKey`) derive it on demand from the tagging secret.
- */
-export async function derivePaylinkTaggingPublicKey(taggingSecret: Fr): Promise<PublicKey> {
-  return derivePublicKeyFromSecretKey(derivePaylinkTaggingSecretKey(taggingSecret))
 }
 
 export async function buildPaylinkCompleteAddress(
@@ -314,25 +278,19 @@ async function buildPaylinkKeySet(
   const masterNullifierHidingKey = deriveMasterNullifierHidingSecretKey(keyMaterial.secretKey)
   const masterIncomingViewingSecretKey = deriveMasterIncomingViewingSecretKey(keyMaterial.secretKey)
   const masterOutgoingViewingSecretKey = deriveMasterOutgoingViewingSecretKey(keyMaterial.secretKey)
-  const masterTaggingSecretKey = keyMaterial.taggingSecret
-    ? derivePaylinkTaggingSecretKey(keyMaterial.taggingSecret)
-    : undefined
+  const masterTaggingSecretKey = derivePaylinkTaggingSecretKey(keyMaterial.taggingSecret)
 
   // v5 PublicKeys stores hashes for npk/ovpk/tpk and the raw point only for ivpk.
   const pk = keyMaterial.publicKeys
   const npkPoint = await derivePublicKeyFromSecretKey(masterNullifierHidingKey)
   const ivpkPoint = await derivePublicKeyFromSecretKey(masterIncomingViewingSecretKey)
   const ovpkPoint = await derivePublicKeyFromSecretKey(masterOutgoingViewingSecretKey)
-  const tpkPoint = masterTaggingSecretKey
-    ? await derivePublicKeyFromSecretKey(masterTaggingSecretKey)
-    : undefined
+  const tpkPoint = await derivePublicKeyFromSecretKey(masterTaggingSecretKey)
 
   await assertHashMatches("npk_m", npkPoint, pk.npkMHash)
   assertPointMatches("ivpk_m", ivpkPoint, pk.ivpkM)
   await assertHashMatches("ovpk_m", ovpkPoint, pk.ovpkMHash)
-  if (tpkPoint) {
-    await assertHashMatches("tpk_m", tpkPoint, pk.tpkMHash)
-  }
+  await assertHashMatches("tpk_m", tpkPoint, pk.tpkMHash)
 
   return {
     completeAddress,
@@ -483,8 +441,7 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
     const keySet = findByAddress(this, account)
     if (keySet) {
       for (const prefix of KEY_PREFIXES) {
-        const pk = publicKeyForPrefix(keySet, prefix)
-        if (pk && (await hashPublicKey(pk)).equals(pkMHash)) return true
+        if ((await hashPublicKey(publicKeyForPrefix(keySet, prefix))).equals(pkMHash)) return true
       }
       return false
     }
@@ -505,8 +462,7 @@ async function findByPublicKeyHash(
 ): Promise<{ keySet: PaylinkKeySet; prefix: KeyPrefix } | undefined> {
   for (const keySet of keyStore[PAYLINK_KEY_ACCOUNTS]?.values() ?? []) {
     for (const prefix of KEY_PREFIXES) {
-      const pk = publicKeyForPrefix(keySet, prefix)
-      if (pk && (await hashPublicKey(pk)).equals(pkMHash)) {
+      if ((await hashPublicKey(publicKeyForPrefix(keySet, prefix))).equals(pkMHash)) {
         return { keySet, prefix }
       }
     }
@@ -514,7 +470,7 @@ async function findByPublicKeyHash(
   return undefined
 }
 
-function publicKeyForPrefix(keySet: PaylinkKeySet, prefix: KeyPrefix): PublicKey | undefined {
+function publicKeyForPrefix(keySet: PaylinkKeySet, prefix: KeyPrefix): PublicKey {
   return keySet.masterPublicKeys[prefix]
 }
 
@@ -527,9 +483,6 @@ function secretKeyForPrefix(keySet: PaylinkKeySet, prefix: KeyPrefix): GrumpkinS
     case "ov":
       return keySet.masterOutgoingViewingSecretKey
     case "t":
-      if (!keySet.masterTaggingSecretKey) {
-        throw new Error("Paylink tagging secret is not available in this PXE")
-      }
       return keySet.masterTaggingSecretKey
   }
 }

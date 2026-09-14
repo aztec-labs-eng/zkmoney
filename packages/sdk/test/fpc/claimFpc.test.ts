@@ -1409,10 +1409,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       // Counterfactual escrow: per-link instances are unknowable in advance; the `ByAny` entry
       // dispatches them like anything else. Deployed with keys from a known secret so the escrow's
       // self-owned note (and its token notes) are discoverable in this shared test PXE.
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys(Fr.random())
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,
@@ -1578,10 +1575,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
 
       // ── Sponsored email deposit (same shape as direct + the registry/vkey binding) ──
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys(Fr.random())
       const depositArgs = [
         PAYLINK_AMOUNT,
         registryContract.address,

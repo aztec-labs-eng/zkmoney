@@ -202,8 +202,8 @@ export function PaylinkVisitorScreen({
                 choice.swap,
               )
             }
-            planSwap={(recipient, receiveAsset, quote) =>
-              planCashOutSwap(deps, link.fragment, recipient, receiveAsset, quote)
+            planSwap={(recipient, receiveAsset, quote, amount) =>
+              planCashOutSwap(deps, amount, recipient, receiveAsset, quote)
             }
             onClaimInstead={startSignup}
           />

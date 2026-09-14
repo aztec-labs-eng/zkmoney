@@ -10,7 +10,7 @@
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { formatUnits, type Address } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { paylinkIdentity } from "@obsidion/front-core"
 import { trackPaylinkSubmission } from "@obsidion/front-core"
@@ -338,16 +338,16 @@ function emitPaylinkStage(
   stage: PaylinkEvent["stage"],
   flavor: LinkFlavor,
   deps: SponsoredPaylinkDeps,
-  taggingPublicKey: { toBuffer(): Uint8Array },
-  amount: bigint,
+  secret: { toBuffer(): Uint8Array },
+  amount: bigint | undefined,
   decimals: number,
 ): void {
-  void paylinkPh({ rollupAddress: deps.rollupAddress, taggingPublicKey })
+  void paylinkPh({ rollupAddress: deps.rollupAddress, secret })
     .then((ph) =>
       firePaylinkEvent({
         stage,
         flavor,
-        amount_bucket: amountBucket(amount, decimals),
+        amount_bucket: amount === undefined ? "unknown" : amountBucket(amount, decimals),
         paylink_ph: ph,
       }),
     )
@@ -495,10 +495,9 @@ async function createSponsoredLinkFlow(
     to: email,
     memo,
   })
-  const rowFields = (p: { secret: Fr; initHash: Fr; taggingSecret?: Fr }, url: string) => ({
+  const rowFields = (p: { secret: Fr; taggingSecret: Fr }, url: string) => ({
     payToEmailSecret: p.secret.toString(),
-    partialAddress: p.initHash.toString(),
-    taggingSecret: p.taggingSecret?.toString(),
+    taggingSecret: p.taggingSecret.toString(),
     fromClaimable: Number(windows.fromClaimable),
     untilClaimable: Number(windows.untilClaimable),
     refundableUntil: Number(windows.refundableUntil),
@@ -554,7 +553,7 @@ async function createSponsoredLinkFlow(
     await failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("created", flavor, deps, params.taggingPublicKey, amount, decimals)
+  emitPaylinkStage("created", flavor, deps, params.secret, amount, decimals)
   return { ...link, txHash: params.txHash }
 }
 
@@ -592,7 +591,7 @@ async function claimSponsoredLinkFlow(
   }
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  const note = await readPaylinkNote(svc, params.paylinkType as never, params)
+  const note = await readPaylinkNote(svc, params)
   const queueId = await startPaylinkRow(
     deps,
     svc,
@@ -608,7 +607,7 @@ async function claimSponsoredLinkFlow(
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
     })
-    patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
+    patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
@@ -622,7 +621,7 @@ async function claimSponsoredLinkFlow(
     await failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
+  emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
   return txHash
 }
 
@@ -675,19 +674,14 @@ export function claimLinkToL1(
   return run
 }
 
-/**
- * The swap leg of a link claim. The escrow is sized off the link's advertised amount; the burn
- * refuses to sign if the note holds anything else, so a tampered link can never strand DAI in an
- * escrow that never executes.
- */
+/** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
 export function planLinkClaimSwap(
   deps: Pick<SponsoredPaylinkDeps, "wallet">,
-  fragment: string,
+  amount: bigint,
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
 ): Promise<SwapLeg | undefined> {
-  const { amount } = decodePaylinkInline(fragment)
   return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote)
 }
 
@@ -708,10 +702,14 @@ async function claimLinkToL1Flow(
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-  // The packet's amount is the link's own claim, not the escrow's; the burn spends the escrow note
-  // and the tip comes off it. A link that cannot clear the tip would revert, or pay it all to the
-  // processor — refuse up front, and take the mined burn's figures as the truth below.
-  if (params.amount <= WITHDRAW_PROCESSOR_TIP) {
+  const svc = service(deps)
+  // The burn spends the escrow note and the tip comes off it. A note that cannot clear the tip
+  // would revert, or pay it all to the processor — refuse up front, and take the mined burn's
+  // figures as the truth below.
+  const note = await readPaylinkNote(svc, params)
+  if (!note) throw new Error("Couldn't read this link's balance — try again")
+  const amount = note.amount
+  if (amount <= WITHDRAW_PROCESSOR_TIP) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
@@ -720,9 +718,9 @@ async function claimLinkToL1Flow(
   if (!verdict.compliant) {
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
-  const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  const swap = planned ?? (await planLinkClaimSwap(deps, fragment, recipient, receiveAsset, quote))
+  // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
+  const swap = planned ?? (await planLinkClaimSwap(deps, amount, recipient, receiveAsset, quote))
   const store = getWithdrawalStore()
   await store.load()
   const token = await deps.tokenService.fetchTokenInformation()
@@ -736,9 +734,8 @@ async function claimLinkToL1Flow(
     recipientProvenance: "saved-recipient",
     recipientAlias: recipientAlias?.trim() || undefined,
     source: "paylink",
-    paylinkInitHash: params.initHash.toString(),
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(params.amount - WITHDRAW_PROCESSOR_TIP, decimals),
+    amount: formatUnits(amount - WITHDRAW_PROCESSOR_TIP, decimals),
     tokenSymbol: token.symbol,
     phase: "submitting",
     startTime: Date.now(),
@@ -788,11 +785,11 @@ async function claimLinkToL1Flow(
     localId,
     burn.txHash,
     burn.blockNumber,
-    (published?.amount ?? params.amount).toString(),
+    (published?.amount ?? amount).toString(),
     (published?.processorTip ?? WITHDRAW_PROCESSOR_TIP).toString(),
   )
   try {
-    if (published && published.amount !== params.amount) {
+    if (published && published.amount !== amount) {
       await store.patch(localId, {
         phase: mined.phase,
         amount: formatUnits(
@@ -811,7 +808,7 @@ async function claimLinkToL1Flow(
       deps.account.getAddress().toString(),
     )
     void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
-    emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
+    emitPaylinkStage("claimed", flavor, deps, params.secret, amount, decimals)
   } catch (e) {
     console.warn(
       "paylink claim_to_l1 mined; post-mine bookkeeping failed, tracking resumes on boot",
@@ -888,12 +885,14 @@ async function recoverSponsoredLinkFlow(
     throw new PaylinkWindowClosedError()
   }
   const decimals = tokenDecimalsForNetwork(getConfig().network)
+  // The link carries no amount; the create row does.
+  const rowAmount = row?.token?.amount
   const queueId = await startPaylinkRow(
     deps,
     svc,
     "paylink-refund",
     PaylinkActionEnum.CLAIM_BACK,
-    Number(formatUnits(params.amount, decimals)),
+    rowAmount,
     { flavor },
   )
   onStage?.("proving")
@@ -915,7 +914,14 @@ async function recoverSponsoredLinkFlow(
     await failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("refunded", flavor, deps, params.taggingPublicKey, params.amount, decimals)
+  emitPaylinkStage(
+    "refunded",
+    flavor,
+    deps,
+    params.secret,
+    rowAmount == null ? undefined : parseUnits(String(rowAmount), decimals),
+    decimals,
+  )
 }
 
 function linkShape(
@@ -938,9 +944,9 @@ function linkShape(
 }
 
 /**
- * Decode a link fragment into its display shape — no wallet needed. Carries no amount: the
- * fragment's figure is unsigned and the sender can write anything there, so the amount waits for
- * `viewLink` to read the escrow note. Status starts unclaimed until `viewLink` reads the nullifier.
+ * Decode a link fragment into its display shape — no wallet needed. The fragment names the flavor
+ * and nothing else to show: amount, email, memo and funding tx wait for `viewLink` to read the
+ * escrow. Status starts unclaimed until `viewLink` reads the nullifier.
  */
 export function decodeLink(fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
@@ -949,28 +955,26 @@ export function decodeLink(fragment: string): PaymentLink {
     undefined,
     tokenDecimalsForNetwork(getConfig().network),
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
-    params.email,
-    params.txHash,
   )
 }
 
 /**
  * Funnel top for the claim side, fired once per shown link — the /link page, or Home's claim
- * prompt for a handed-off signed-in visitor. Everything needed rides the fragment (tagging key,
- * flavor, amount), so this needs no PXE and no account — only the active network's rollup
- * address. Consent-gated inside firePaylinkEvent; never throws.
+ * prompt for a handed-off signed-in visitor. The fragment gives the join key and the flavor, so
+ * this needs no PXE and no account — only the active network's rollup address. The amount lives
+ * on chain, so this stage carries no bucket. Consent-gated inside firePaylinkEvent; never throws.
  */
 export function emitLinkOpened(rollupAddress: string, fragment: string): void {
   try {
     const params = decodePaylinkInline(fragment)
     const flavor: LinkFlavor =
       params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-    void paylinkPh({ rollupAddress, taggingPublicKey: params.taggingPublicKey })
+    void paylinkPh({ rollupAddress, secret: params.secret })
       .then((ph) =>
         firePaylinkEvent({
           stage: "link_opened",
           flavor,
-          amount_bucket: amountBucket(params.amount, tokenDecimalsForNetwork(getConfig().network)),
+          amount_bucket: "unknown",
           paylink_ph: ph,
         }),
       )
@@ -995,46 +999,31 @@ function statusService(deps: ViewLinkDeps): PaylinkService {
 /**
  * Decode a link + read its on-chain status via the paylink nullifier tree
  * (`PaylinkService.isPaylinkClaimed`). Needs only wallet + contractService — no
- * passkey. `sync_note` also unpacks `from_claimable` so `/link` can withhold Claim
+ * passkey. `resolveLink` also unpacks `from_claimable` so `/link` can withhold Claim
  * during grace; the placeholder sender is enough to reconstruct the escrow.
  */
 export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
   const link = decodeLink(fragment)
   const svc = statusService(deps)
-  const claimed = await svc.isPaylinkClaimed(
-    params.paylinkType as never,
-    params.initHash,
-    params.secret,
-    params.taggingPublicKey,
-  )
+  const claimed = await svc.isPaylinkClaimed(params)
   if (claimed) return { ...link, status: "claimed" }
   try {
     // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
     // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
     // read cannot pin the screen's status check; without it the link shows as claimable now and
     // the contract still gates the claim.
-    const note = await withTimeout(
-      svc.sync_note(
-        params.paylinkType as never,
-        params.secret,
-        params.initHash,
-        params.taggingPublicKey,
-        deps.account,
-      ),
-      NOTE_READ_TIMEOUT_MS,
-    )
+    const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
     const decimals = tokenDecimalsForNetwork(getConfig().network)
-    const memo = await svc
-      .readDepositMeta(params.paylinkType as never, params)
-      .then((d) => d?.memo)
-      .catch(() => undefined)
     return {
       ...link,
       status: "unclaimed",
-      amount: formatUnits(note.amount, decimals),
-      claimableFrom: note.claimableFrom,
-      memo,
+      amount: formatUnits(resolved.note.amount, decimals),
+      claimableFrom: resolved.note.claimableFrom,
+      memo: resolved.memo,
+      email: resolved.email,
+      commitment: resolved.commitment.toString(),
+      txHash: resolved.txHash,
     }
   } catch {
     // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.

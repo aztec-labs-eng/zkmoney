@@ -18,8 +18,9 @@ const USER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 const TOKEN_ADDR = AztecAddress.fromBigIntUnsafe(44n)
 const FPC_ADDR = AztecAddress.fromBigIntUnsafe(55n)
 
-const { claimToL1Spy } = vi.hoisted(() => ({
+const { claimToL1Spy, ESCROW_AMOUNT } = vi.hoisted(() => ({
   claimToL1Spy: vi.fn(() => ({ __fake: "claimToL1Interaction" })),
+  ESCROW_AMOUNT: 3_000_000_000_000_000_000n,
 }))
 
 vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
@@ -28,13 +29,32 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
     ...actual,
     Contract: {
       ...(actual.Contract as object),
-      at: vi.fn(() => ({ methods: { claim_to_l1: claimToL1Spy } })),
+      at: vi.fn(() => ({
+        address: INSTANCE_ADDR,
+        methods: {
+          claim_to_l1: claimToL1Spy,
+          // A 3-token escrow note: `data` packs the amount in its top 16 bytes.
+          sync_note: () => ({
+            simulate: async () => ({
+              result: {
+                hash: 0n,
+                sender_hash: 0n,
+                data: ESCROW_AMOUNT << 128n,
+                refundable_until: 0n,
+                oidc_key_registry: 0n,
+                vkey_hash: 0n,
+                token_address: 44n,
+              },
+            }),
+          }),
+        },
+      })),
     },
   }
 })
 
 vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
-  reconstructPaylinkPublicKeys: vi.fn(async () => ({ __fake: "publicKeys" })),
+  derivePaylinkKeys: vi.fn(async () => ({ __fake: "keys" })),
   registerEscrowTagSecret: vi.fn(async () => undefined),
 }))
 
@@ -106,7 +126,10 @@ function makeService() {
       initializationHash: Fr.ZERO,
       publicKeys: { __fake: "publicKeys" },
     },
+    keys: { __fake: "keys" },
+    depositTxHash: undefined,
   }))
+  ;(service as any).payoutMeta = vi.fn(async () => [])
   return { service, sendTx }
 }
 
@@ -120,11 +143,10 @@ const sponsor: ClaimSponsorContext = {
 
 const linkParams = {
   secret: Fr.fromString("0x77"),
-  initHash: Fr.ZERO,
-  txHash: Fr.fromString("0x1234").toString(),
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
-  amount: 3_000_000_000_000_000_000n,
-  taggingPublicKey: { __fake: "taggingPublicKey" } as any,
+  classId: Fr.fromString("0xc1a55"),
+  chainId: 31337,
+  rollupVersion: 1,
 }
 
 const ESCROW = EthAddress.fromString(`0x${"5a".repeat(20)}`)
@@ -155,8 +177,8 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
     expect(args.operations).toMatchObject([
       { kind: "outerCall", interaction: { __fake: "claimToL1Interaction" } },
     ])
-    // The link's amount is untrusted; the finalizer must refuse a note that burns anything else.
-    expect(args.expectedWithdrawalAmount).toBe(linkParams.amount)
+    // The escrow note sizes the burn; the finalizer must refuse a note that burns anything else.
+    expect(args.expectedWithdrawalAmount).toBe(ESCROW_AMOUNT)
     const opts = sendTx.mock.calls[0]![1] as any
     expect(opts.sendMessagesAs).toBe(USER_ADDR)
     expect(opts.kind).toBe("paylink-claim")

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vite
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
+import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Buffer } from "buffer"
@@ -58,13 +59,13 @@ describe("PaylinkService Encryption and URL Tests", () => {
       vi.spyOn(service, "reconstructPaylinkContract").mockResolvedValue({
         contract: { address: escrow, methods: { sync_note: () => ({ simulate }) } },
       } as never)
-      const keys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
-      const note = await service.sync_note(
-        DEFAULT_CONTRACTS.paylinkDirect,
-        keys.secretKey,
-        Fr.ZERO,
-        keys.taggingPublicKey,
-      )
+      const note = await service.sync_note({
+        secret: Fr.random(),
+        paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+        classId: Fr.ZERO,
+        chainId: 31337,
+        rollupVersion: 1,
+      })
       expect(note.amount).toBe(20n)
       expect(simulate).toHaveBeenCalledWith({
         from: visitor ? NO_FROM : accountAddress,
@@ -88,23 +89,24 @@ describe("PaylinkService Encryption and URL Tests", () => {
           },
         },
       ])
-      const wallet = { registerSender: vi.fn(), getPrivateEvents }
+      const wallet = { getPrivateEvents }
       const service = new PaylinkService(
         wallet as never,
         null as never,
         { tokenAddress } as never,
         null as never,
       )
+      // The deposit tx is what `reconstructPaylinkContract` found on chain, if anything yet.
       vi.spyOn(service, "reconstructPaylinkContract").mockResolvedValue({
         instance: { address: escrow },
+        depositTxHash: txHash ? TxHash.fromString(txHash) : undefined,
       } as never)
-      const keys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
-      const result = await service.readDepositMeta(DEFAULT_CONTRACTS.paylinkDirect, {
-        secret: keys.secretKey,
-        initHash: Fr.ZERO,
-        taggingPublicKey: keys.taggingPublicKey,
-        amount: 1n,
-        txHash,
+      const result = await service.readDepositMeta({
+        secret: Fr.random(),
+        paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+        classId: Fr.ZERO,
+        chainId: 31337,
+        rollupVersion: 1,
       })
       expect(result?.memo).toBe("lunch")
       const filter = getPrivateEvents.mock.calls[0]![1]
@@ -117,15 +119,11 @@ describe("PaylinkService Encryption and URL Tests", () => {
     it("generates an inline link and parses it back to the original params", async () => {
       const params = {
         secret: Fr.random(),
-        initHash: Fr.random(),
-        txHash: Fr.random().toString(),
         paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-        amount: 1_000_000n,
-        commitment: Fr.random(),
-        taggingPublicKey: (
-          await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
-        ).taggingPublicKey,
-        configVersion: "0.5.0",
+        classId: Fr.random(),
+        chainId: 11155111,
+        rollupVersion: 1,
+        escrowTagSecret: (await derivePaylinkKeys(Fr.random())).taggingPublicKey,
       }
 
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
@@ -136,13 +134,10 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
       const parsed = await PaylinkService.parsePaylinkUrl(url)
       expect(parsed.secret.toString()).toBe(params.secret.toString())
-      expect(parsed.initHash.toString()).toBe(params.initHash.toString())
-      expect(Fr.fromString(parsed.txHash).toString()).toBe(Fr.fromString(params.txHash).toString())
       expect(parsed.paylinkType).toBe(params.paylinkType)
-      expect(parsed.amount).toBe(params.amount)
-      expect(parsed.commitment?.toString()).toBe(params.commitment.toString())
-      expect(parsed.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
-      expect(parsed.configVersion).toBe(params.configVersion)
+      expect(parsed.classId.toString()).toBe(params.classId.toString())
+      expect(parsed.chainId).toBe(params.chainId)
+      expect(parsed.escrowTagSecret?.equals(params.escrowTagSecret)).toBe(true)
     })
 
     it("throws on a URL with no fragment", async () => {
@@ -500,10 +495,7 @@ describe("escrow class assertion", () => {
     type: ContractName = DEFAULT_CONTRACTS.paylinkDirect,
   ) => {
     const service = new PaylinkService(null as any, null as any, null as any, contractService)
-    const paylinkKeys = await derivePaylinkKeys({
-      secretKey: Fr.random(),
-      taggingSecret: Fr.random(),
-    })
+    const paylinkKeys = await derivePaylinkKeys(Fr.random())
     return service.getContractInstance(type, [], undefined, paylinkKeys)
   }
 

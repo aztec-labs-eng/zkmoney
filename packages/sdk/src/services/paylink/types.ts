@@ -13,38 +13,16 @@ export {
 
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
+import { ContractBase } from "@aztec/aztec.js/contracts"
 import { TxReceipt, TxHash } from "@aztec/aztec.js/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import type { MethodOptions } from "../ServiceBase.js"
-import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { TokenService } from "../TokenService.js"
 import type { PaylinkKeyMaterial } from "./paylinkKeys.js"
 import type { DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
-
-/**
- * Per-claim TEE context required by `ClaimService.claimPayment` when it
- * dispatches the paylink batch via `buildTeeOperation`. Constructed by
- * `PaylinkService.claimPaylink` (the router) and passed through to the
- * flavor leaf — leaves never build these themselves. Mirrors the
- * options-bag fields `TokenService.sendToken` accepts for its TEE flow,
- * with the addition of `amount` (sourced from the share-link `PaylinkParams`)
- * for the cross-check assertion the leaf runs after sim.
- *
- * Used by the parent plan's `kind: 'transfer'` paylink dispatch. U5 replaces
- * this with {@link ClaimSubmitContext}, which carries the higher-level
- * `tokenService` reference instead of the resolved `tokenContract` /
- * `resolveSpendMetadata` bag — the helper resolves both internally.
- */
-export interface ClaimPaymentTeeContext {
-  teeSigner: TeeSigner
-  resolveSpendMetadata: SpendMetadataResolver
-  tokenContract: Contract
-  amount: bigint
-}
 
 /**
  * Shared submit context for the `outerCall` paylink dispatch path. Carries
@@ -100,16 +78,6 @@ export interface ClaimService {
 export type ClaimTransactionResult = {
   txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
   txHash: Promise<string>
-}
-
-/**
- * Common paylink claim parameters (shared across all types)
- */
-export interface PaylinkClaimParams {
-  secret: string
-  initHash: string
-  tokenAddress: string
-  recipient: Account
 }
 
 /**

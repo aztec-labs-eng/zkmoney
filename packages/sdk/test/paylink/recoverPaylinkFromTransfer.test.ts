@@ -35,13 +35,10 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     const creator = (await CompleteAddress.fromSecretKeyAndPartialAddress(Fr.random(), Fr.random()))
       .address
     const service = new PaylinkService(
-      null as any,
+      { node: { getNodeInfo: async () => ({ l1ChainId: 31337, rollupVersion: 1 }) } } as any,
       { getAddress: () => creator } as any,
       null as any,
-      {
-        getArtifactForContract: async () => ARTIFACT,
-        getConfigVersion: () => "0.5.0",
-      } as any,
+      { getArtifactForContract: async () => ARTIFACT } as any,
     )
     const masterSecret = Fr.random()
     const day = 20_000
@@ -52,13 +49,8 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     })
     const meta = service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, { paylinkKeys: keys })
     const decoded = decodeTransferMeta(meta)
-    // The lane never carries the tagging secret; only the key's hash and the nonce day.
-    expect(decoded.paylinkCreated).toEqual({
-      flavor: "direct",
-      day,
-      secret: keys.secretKey,
-      taggingKeyHash: keys.publicKeys.tpkMHash,
-    })
+    // The lane carries the secret and the nonce day, nothing a link holder lacks.
+    expect(decoded.paylinkCreated).toEqual({ flavor: "direct", day, secret: keys.secretKey })
     const event: ScannedTransferEvent = {
       txHash: "0xabc",
       from: creator.toString(),
@@ -73,13 +65,13 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
       paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
       txHash: "0xabc",
       amount: 1_000_000n,
-      configVersion: "0.5.0",
+      chainId: 31337,
+      rollupVersion: 1,
       email: undefined,
     })
     expect(params!.secret.equals(keys.secretKey)).toBe(true)
     expect(params!.taggingSecret.equals(keys.taggingSecret)).toBe(true)
-    expect(params!.taggingPublicKey.equals(keys.taggingPublicKey)).toBe(true)
-    expect(params!.initHash.equals(escrow.initializationHash)).toBe(true)
+    expect(params!.classId.equals(escrow.currentContractClassId)).toBe(true)
     expect(params!.escrowTagSecret).toBeDefined()
 
     // A link holder holds the lane too, but not the master secret: nothing comes back.

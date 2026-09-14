@@ -12,7 +12,7 @@ const ME = "0x00aa"
 const secret = Fr.random()
 const taggingSecret = Fr.random()
 const MASTER_SECRET = Fr.random()
-const lane = { flavor: "direct" as const, day: 20_000, secret, taggingKeyHash: Fr.random() }
+const lane = { flavor: "direct" as const, day: 20_000, secret }
 const TOKEN = { address: "0xtoken", symbol: "DAI", decimals: 18 }
 
 function event(over: Partial<ScannedTransferEvent>): ScannedTransferEvent {
@@ -31,8 +31,9 @@ function event(over: Partial<ScannedTransferEvent>): ScannedTransferEvent {
 const params = (txHash: string) => ({
   secret,
   taggingSecret,
-  taggingPublicKey: {} as never,
-  initHash: Fr.ZERO,
+  classId: Fr.ZERO,
+  chainId: 31337,
+  rollupVersion: 1,
   txHash,
   paylinkType: "paylinkDirect" as const,
   amount: 2_500_000_000_000_000_000n,
@@ -107,7 +108,6 @@ describe("rebuildPaylinks", () => {
       timestamp: 1_000,
       payToEmailSecret: secret.toString(),
       taggingSecret: taggingSecret.toString(),
-      partialAddress: Fr.ZERO.toString(),
       obsidionAccountAddress: ME.toUpperCase(),
       tokenAddress: "0xtoken",
       paylink: "https://link/0x1",
@@ -126,7 +126,7 @@ describe("rebuildPaylinks", () => {
 
   it("skips a spent escrow and defers a link whose note cannot be read", async () => {
     const { deps, store } = makeDeps([event({ txHash: "0x1" }), event({ txHash: "0x2" })], {
-      isPaylinkClaimed: vi.fn(async (_t: unknown, _i: unknown, _s: unknown, _k: unknown) => false),
+      isPaylinkClaimed: vi.fn(async (_p: unknown) => false),
       sync_note: vi
         .fn()
         .mockRejectedValueOnce(new Error("not synced"))

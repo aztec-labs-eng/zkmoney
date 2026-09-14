@@ -64,7 +64,6 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
     nonce: { day: 20_000, n: 0 },
   })),
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
-  reconstructPaylinkPublicKeys: vi.fn(async () => ({})),
   computeEscrowTagSecret: vi.fn(async () => "fake-escrow-tag-secret"),
 }))
 
@@ -73,10 +72,11 @@ import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
 const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
 const SENDER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
+const CLASS_ID = Fr.fromString("0xc1a55")
 
 function makeService() {
   const wallet: any = {
-    node: {},
+    node: { getNodeInfo: vi.fn(async () => ({ l1ChainId: 31337, rollupVersion: 1 })) },
     registerContract: vi.fn().mockResolvedValue(undefined),
     getDefaultSendOptions: vi.fn(async () => ({})),
   }
@@ -91,14 +91,18 @@ function makeService() {
     wallet,
     sender,
     tokenService,
-    { getConfigVersion: () => "0.5.0" } as any,
+    {} as any,
     undefined,
     teeSignerStub,
   )
 
   // Stub the artifact/instance derivation (deploys + secret-key derivation).
   ;(service as any).getContractInstance = vi.fn().mockResolvedValue({
-    instance: { address: INSTANCE_ADDR, initializationHash: Fr.fromString("0x99") },
+    instance: {
+      address: INSTANCE_ADDR,
+      initializationHash: Fr.fromString("0x99"),
+      currentContractClassId: CLASS_ID,
+    },
     secret: Fr.fromString("0x77"),
     artifact: {},
   })
@@ -129,7 +133,6 @@ const FUNDING_META = buildTransferMetaForSend({
     flavor: "email",
     day: 20_000,
     secret: Fr.fromString("0x77"),
-    taggingKeyHash: Fr.fromString("0x88"),
     email: "pay@example.com",
   },
 })
@@ -199,7 +202,10 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
 
     // txHash is read off the `sentTx` result, not txPromise.
     expect(params.txHash).toBe("0xabc")
-    expect(params.configVersion).toBe("0.5.0")
+    // The link pins the class the escrow was derived against and the chain it was funded on.
+    expect(params.classId).toBe(CLASS_ID)
+    expect(params.chainId).toBe(31337)
+    expect(params.taggingSecret).toBe(emailInitParams.paylinkKeys.taggingSecret)
   })
 
   it("passes direct-paylink deposit values as private calldata in ABI order", async () => {
@@ -221,7 +227,6 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
           flavor: "direct",
           day: 20_000,
           secret: emailInitParams.paylinkKeys.secretKey,
-          taggingKeyHash: emailInitParams.paylinkKeys.publicKeys.tpkMHash,
           email: emailInitParams.email,
         },
       }),
@@ -243,7 +248,6 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
         flavor: "direct",
         day: 20_000,
         secret: emailInitParams.paylinkKeys.secretKey,
-        taggingKeyHash: emailInitParams.paylinkKeys.publicKeys.tpkMHash,
         email: emailInitParams.email,
       },
     })

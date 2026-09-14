@@ -35,6 +35,7 @@ import {
   computeEscrowTagSecret,
   deriveDeterministicPaylinkKeys,
   registerEscrowTagSecret,
+  derivePaylinkKeys,
   registerPaylinkContractWithKeys,
   type PaylinkDerivedKeyMaterial,
 } from "../../../src/services/paylink/paylinkKeys.js"
@@ -118,7 +119,7 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
       wallet: reader,
       instance: escrow,
       artifact: paylinkArtifact,
-      keyMaterial: { publicKeys: escrowKeys.publicKeys, secretKey: escrowKeys.secretKey },
+      keyMaterial: await derivePaylinkKeys(escrowKeys.secretKey),
     })
 
     const token = await Contract.at(tokenAddress, tokenArtifact, reader)

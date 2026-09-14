@@ -46,7 +46,7 @@ export function makePaylinkSpendMetadataResolver(
     const creationTxHash = depositTxHash ?? nullified.creationTxHash
     if (creationTxHash.equals(TxHash.zero())) {
       throw new Error(
-        "[paylinkSpendMetadataResolver] escrow note has no creation tx: the link carries none and the note is not settled",
+        "[paylinkSpendMetadataResolver] escrow note has no creation tx: the deposit is not found on chain and the note is not settled",
       )
     }
     return buildPaylinkSpendMetadata({ paylinkInstance, creationTxHash, paylinkKeys })

@@ -116,10 +116,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
       const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
 
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys(Fr.random())
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,

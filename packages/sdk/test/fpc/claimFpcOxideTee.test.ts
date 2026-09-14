@@ -190,10 +190,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
       // ── Sponsored CREATE on the oxide token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys(Fr.random())
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,
@@ -382,10 +379,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       // ── Sponsored email CREATE on the oxide token ──────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys(Fr.random())
       const depositArgs = [
         PAYLINK_AMOUNT,
         registryContract.address,
@@ -890,17 +884,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       })
       const broadcast = swapBroadcastCall(broadcaster, plan, { swapEscrowFactory, dai })
 
-      // A link advertising more than its note holds is refused before the burn signs — the escrow
-      // was sized off the advertised amount and a smaller burn would strand in it.
-      await expect(
-        paylinkService.claimSponsoredPaylinkToL1(
-          { ...params, amount: PAYLINK_AMOUNT * 2n },
-          EthAddress.fromString(plan.escrow),
-          { ...tips, teeUnsignedInteractions: [broadcast] },
-          sponsor,
-        ),
-      ).rejects.toThrow(/does not match the expected amount/)
-
       const txHash = TxHash.fromString(
         (
           await paylinkService.claimSponsoredPaylinkToL1(
@@ -928,12 +911,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcaster.address)),
       ).toBe(true)
       expect(
-        await paylinkService.isPaylinkClaimed(
-          DEFAULT_CONTRACTS.paylinkDirect,
-          params.initHash,
-          params.secret,
-          params.taggingPublicKey,
-        ),
+        await paylinkService.isPaylinkClaimed(params),
       ).toBe(true)
     },
     TIMEOUT,

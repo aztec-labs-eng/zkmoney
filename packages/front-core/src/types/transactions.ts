@@ -118,8 +118,8 @@ export type PaylinkTransaction = BaseTransaction & {
   payToEmailSecret?: string
   obsidionAccountAddress?: string
   partialAddress?: string
-  // Tagging secret, creator only for refunds and escape door. Not in the link
-  // (link carries only the tagging public key), so it must persist here.
+  // The escrow's tagging secret, stamped once the create has its keys; refund material for the
+  // creator's row.
   taggingSecret?: string
   /**
    * Claim-window timestamps (unix seconds). Not encoded in the link, persisted here.

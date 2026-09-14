@@ -7,21 +7,20 @@
  *   then        [type: u8][len: u8][value: len bytes] entries —
  *               0x01 memo (UTF-8, ≤ TRANSFER_MEMO_MAX_BYTES), 0x02 reference (the payment-request
  *               id as its 32-byte Fr value), 0x03 sender tag, 0x04 recipient tag (ASCII, ≤ 32 bytes),
- *               0x10 paylink created: [flavor: u8][day: u16][secret: 32][taggingKeyHash: 32][email: rest]
+ *               0x10 paylink created: [flavor: u8][day: u16][secret: 32][email: rest]
  *   then        0x00 terminator, zero fill
  *
  * The paylink lane rides the escrow's funding transfer, never a plain send. The token delivers
  * that transfer to both parties and a link holder can decrypt the escrow's copy, so the lane
- * carries only what the link already gives them: the escrow secret, the tagging key's hash, the
- * creation day and the lock email. The tagging secret never leaves the creator. Their own copy is
- * the resync record: the day and secret locate the `(day, n)` nonce under the master secret, which
- * re-derives the creator-only key material.
+ * carries only what the link already gives them: the escrow secret, the creation day and the lock
+ * email. The creator's own copy is the resync record: the day and secret locate the `(day, n)`
+ * nonce under the master secret, so only the creator's own links rebuild.
  *
  * Everything is sender-asserted (unconstrained delivery): the tags are display attribution the
  * reader verifies via the name registry — the recipient checks the sender tag against
  * `Transfer.from`; the sender, rebuilding history from its own event copy, checks the recipient tag
- * against `Transfer.to` — and a paylink lane counts only once its secret and tagging key derive the
- * escrow the transfer funded. Decoding is total — any input yields a (possibly empty) TransferMeta, never a
+ * against `Transfer.to` — and a paylink lane counts only once its secret derives the escrow the
+ * transfer funded. Decoding is total — any input yields a (possibly empty) TransferMeta, never a
  * throw — and unknown entry types are skipped by `len`, so new fields can ship without breaking
  * old readers.
  */
@@ -60,17 +59,16 @@ export interface PaylinkCreatedMeta {
   flavor: keyof typeof PAYLINK_FLAVOR_BYTES
   /** Epoch day the creator stamped the key nonce with; tells a resync which day's slots to try. */
   day: number
+  /** The escrow secret; every escrow key derives from it. */
   secret: Fr
-  /** `tpkMHash`: all the escrow address needs of the tagging key. The tagging secret stays creator-only. */
-  taggingKeyHash: Fr
   /** Plaintext lock email (email flavor); the claimer's display hint. */
   email?: string
 }
 
-/** The lock email's packed width (`EMAIL_LEN`), the most a created lane carries after its secrets. */
+/** The lock email's packed width (`EMAIL_LEN`), the most a created lane carries after its secret. */
 const PAYLINK_EMAIL_MAX_BYTES = 64
 const PAYLINK_DAY_LEN = 2
-const PAYLINK_CREATED_HEAD_LEN = 1 + PAYLINK_DAY_LEN + 2 * SECRET_LEN
+const PAYLINK_CREATED_HEAD_LEN = 1 + PAYLINK_DAY_LEN + SECRET_LEN
 const PAYLINK_CREATED_MAX_LEN = PAYLINK_CREATED_HEAD_LEN + PAYLINK_EMAIL_MAX_BYTES
 
 /** Memo bytes that fit a funding transfer beside a full sender-tag lane and a full created lane. */
@@ -119,7 +117,7 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
     if (memo.length > 0) put(TYPE_MEMO, memo)
   }
   if (input.paylinkCreated) {
-    const { flavor, day, secret, taggingKeyHash, email } = input.paylinkCreated
+    const { flavor, day, secret, email } = input.paylinkCreated
     const dayBytes = Buffer.alloc(PAYLINK_DAY_LEN)
     dayBytes.writeUInt16BE(day)
     put(
@@ -128,7 +126,6 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
         Buffer.from([PAYLINK_FLAVOR_BYTES[flavor]]),
         dayBytes,
         secret.toBuffer(),
-        taggingKeyHash.toBuffer(),
         Buffer.from(email ?? "", "utf8"),
       ]),
     )
@@ -223,7 +220,7 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
   return out
 }
 
-/** The lane's value, or undefined for an unknown flavor, a zero or non-field key, or an invalid email. */
+/** The lane's value, or undefined for an unknown flavor, a zero or non-field secret, or an invalid email. */
 function decodePaylinkCreated(value: Buffer): PaylinkCreatedMeta | undefined {
   if (value.length < PAYLINK_CREATED_HEAD_LEN) return undefined
   const flavor = (Object.keys(PAYLINK_FLAVOR_BYTES) as PaylinkCreatedMeta["flavor"][]).find(
@@ -232,19 +229,16 @@ function decodePaylinkCreated(value: Buffer): PaylinkCreatedMeta | undefined {
   if (!flavor) return undefined
   const day = value.readUInt16BE(1)
   let secret: Fr
-  let taggingKeyHash: Fr
   try {
-    const at = 1 + PAYLINK_DAY_LEN
-    secret = Fr.fromBuffer(value.subarray(at, at + SECRET_LEN))
-    taggingKeyHash = Fr.fromBuffer(value.subarray(at + SECRET_LEN, at + 2 * SECRET_LEN))
+    secret = Fr.fromBuffer(value.subarray(1 + PAYLINK_DAY_LEN, PAYLINK_CREATED_HEAD_LEN))
   } catch {
     return undefined
   }
-  if (secret.isZero() || taggingKeyHash.isZero()) return undefined
+  if (secret.isZero()) return undefined
   const emailBytes = value.subarray(PAYLINK_CREATED_HEAD_LEN)
-  if (emailBytes.length === 0) return { flavor, day, secret, taggingKeyHash }
+  if (emailBytes.length === 0) return { flavor, day, secret }
   const email = decodeText(emailBytes)
-  return email === undefined ? undefined : { flavor, day, secret, taggingKeyHash, email }
+  return email === undefined ? undefined : { flavor, day, secret, email }
 }
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true })
