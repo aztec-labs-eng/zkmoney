@@ -30,9 +30,26 @@ describe("buildPaymentRequest pot fields", () => {
   })
 
   it("omits absent optional fields instead of writing empty values", () => {
-    const plain = buildPaymentRequest(base)
+    const plain = buildPaymentRequest({ ...base, requestId: "0x1234" })
     expect("invite" in plain).toBe(false)
     expect("link" in plain).toBe(false)
+  })
+
+  it("only a plain bill has to carry a field id — an invite or a pot message rides its row id", () => {
+    // A bill's id lands in `Transfer.meta` on fulfilment, so it must be a field.
+    expect(() => buildPaymentRequest(base)).toThrow(/BN254 field/)
+    expect(buildPaymentRequest({ ...base, invite: "split-pot" }).requestId).toBe(base.requestId)
+    expect(buildPaymentRequest({ ...base, link: "https://w/link#frag" }).requestId).toBe(
+      base.requestId,
+    )
+    // Declining an invite echoes the invite's row id.
+    expect(
+      AztecPaymentRequestContentSchema.parse({
+        kind: "request-declined",
+        requestId: base.requestId,
+        networkId: "n",
+      }),
+    ).toMatchObject({ requestId: base.requestId })
   })
 
   it("rejects an oversized link", () => {

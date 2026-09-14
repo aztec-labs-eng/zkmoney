@@ -2114,11 +2114,13 @@ export class PaylinkService extends ServiceBase {
 
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const paylinkKeys = await this.deriveDepositKeys(paylinkType, args.masterSecret)
+    // No served-class check: the split escrow is derived from the bundled artifact, the link pins
+    // that class, and the open ClaimFPC rail sponsors any call — a profile that predates the flavor
+    // must not block it.
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       salt: new Fr(0n),
       publicKeys: paylinkKeys.publicKeys,
     })
-    this.assertEscrowClass(paylinkType, instance)
     await registerPaylinkContractWithKeys({
       wallet: this.wallet,
       instance,

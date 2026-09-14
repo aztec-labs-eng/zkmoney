@@ -56,23 +56,23 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
-/** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta`'s reference entry on a fulfilling send. */
-const PaymentRequestIdSchema = z
-  .string()
-  .regex(/^0x[0-9a-fA-F]{1,64}$/)
-  .refine((id) => {
-    try {
-      Fr.fromHexString(id)
-      return true
-    } catch {
-      return false
-    }
-  }, "requestId must fit a BN254 field")
+/** A bill's `requestId`: a `0x`-hex BN254 field, so it fits `Transfer.meta`'s reference entry on a fulfilling send. */
+function isFieldRequestId(id: string): boolean {
+  if (!/^0x[0-9a-fA-F]{1,64}$/.test(id)) return false
+  try {
+    Fr.fromHexString(id)
+    return true
+  } catch {
+    return false
+  }
+}
 
-/** Max accepted length of a `requestId` that never rides `Transfer.meta`. The pot and group-ledger
- * kinds mint a deterministic dedupe key out of their own ids rather than a field, and no transfer
- * ever fulfils one, so they are bounded strings instead. */
+/** Max accepted length of a `requestId` that never rides `Transfer.meta`. A pot or group invite, the
+ * created pot's own message, and the group-ledger kinds mint a deterministic dedupe key out of their
+ * draft ids rather than a field, and no transfer ever fulfils one, so they are bounded strings. */
 export const PAYMENT_REQUEST_ID_MAX_LEN = 128
+
+const BoundedRequestIdSchema = z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN)
 
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
 export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
@@ -213,11 +213,13 @@ function splitInconsistency(v: {
  * strings/numbers — so the wire form is plain JSON (mirrors
  * `ConnectBackContentSchema`).
  */
-export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
+const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("request"),
-    /** Join key minted by the requester (`Fr.random()` hex); echoed back on decline, rides `Transfer.meta` on fulfilment. */
-    requestId: PaymentRequestIdSchema,
+    /** Join key minted by the requester; echoed back on decline. A bill's is `Fr.random()` hex and
+     * rides `Transfer.meta` on fulfilment (refined below); an invite's or a pot message's is the
+     * draft-derived row id. */
+    requestId: BoundedRequestIdSchema,
     /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
     requesterTag: z.string().min(1),
     /** Raw amount in the token's base units. `"0"` = "any amount". */
@@ -252,7 +254,8 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("request-declined"),
-    requestId: PaymentRequestIdSchema,
+    /** The declined request's id: a bill's field, or an invite's row id. */
+    requestId: BoundedRequestIdSchema,
     networkId: z.string().min(1),
   }),
   z.object({
@@ -390,6 +393,12 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     signature: z.string().regex(HEX_64_BYTES),
   }),
 ])
+
+/** A plain bill (no `invite`, no `link`) is the one kind a transfer fulfils, so only its id must be a field. */
+export const AztecPaymentRequestContentSchema = AztecPaymentRequestContentUnion.refine(
+  (v) => v.kind !== "request" || v.invite !== undefined || v.link !== undefined || isFieldRequestId(v.requestId),
+  { message: "a bill's requestId must fit a BN254 field", path: ["requestId"] },
+)
 
 export type PotPayoutModeWire = (typeof POT_PAYOUT_MODES)[number]
 export type PotKindWire = (typeof POT_KINDS)[number]
