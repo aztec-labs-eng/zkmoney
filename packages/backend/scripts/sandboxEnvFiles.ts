@@ -21,6 +21,12 @@ export function accountServiceSandboxEnv(values: {
   /** Set when the sandbox manifest carries a RegistrationController: the standard SignedTerms
    *  schedule is then required at boot (no silent-free fallback). */
   registrationTerms?: { min: string; fee: string }
+  /** Reduced schedule: sweep-only fee, no opening min on the SIPA. */
+  waivedTerms?: { min: string; fee: string }
+  /** Cap on reduced-schedule grants. 0 (unset) quotes every name the standard fee. */
+  reducedTermsMax?: string
+  /** Paylink golden ticket: all four together, or the route stays unmounted. */
+  goldenTicket?: { threshold: string; token: string; classIds: string; nodeUrl: string }
 }): Record<string, string> {
   return {
     // The claim server mounts only the "domain" sub-service; unknown names fail config at boot.
@@ -36,6 +42,21 @@ export function accountServiceSandboxEnv(values: {
       ? {
           ACCOUNT_REGISTRATION_MIN: values.registrationTerms.min,
           ACCOUNT_REGISTRATION_FEE: values.registrationTerms.fee,
+        }
+      : {}),
+    ...(values.waivedTerms
+      ? {
+          ACCOUNT_WAIVED_REGISTRATION_MIN: values.waivedTerms.min,
+          ACCOUNT_WAIVED_REGISTRATION_FEE: values.waivedTerms.fee,
+        }
+      : {}),
+    ...(values.reducedTermsMax ? { ACCOUNT_FREE_WAIVER_MAX: values.reducedTermsMax } : {}),
+    ...(values.goldenTicket
+      ? {
+          ACCOUNT_GOLDEN_TICKET_THRESHOLD: values.goldenTicket.threshold,
+          ACCOUNT_GOLDEN_TICKET_TOKEN: values.goldenTicket.token,
+          ACCOUNT_GOLDEN_TICKET_CLASS_IDS: values.goldenTicket.classIds,
+          ACCOUNT_AZTEC_NODE_URL: values.goldenTicket.nodeUrl,
         }
       : {}),
   }

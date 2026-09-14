@@ -201,15 +201,23 @@ export type ResolvedPaylink = {
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
 export type PaylinkSponsorContext = ClaimSponsorContext
 
+/** Same-batch L1 burn of a slice of the note the claim just created. Tips come out of `amount` at release. */
+export type PaylinkClaimWithdraw = {
+  l1Recipient: EthAddress
+  amount: bigint
+  processorTip: bigint
+  proverTip: bigint
+}
+
 /** Pay a claim with the link's own voucher (see `claimSponsoredPaylink`). */
 export type VoucherClaimOptions = {
   /** Initialize the claiming account in the same batch (`entrypoint_setup_intents_only`). */
   setupPubkey?: { x: number[]; y: number[] }
   /**
-   * Burn a slice of the claimed amount to L1 in the same batch, spending the note the claim just
-   * created. Tips come out of `amount` at release.
+   * Same-batch SIPA burn. Prefer the sibling `withdraw` on `claimSponsoredPaylink` when the claim
+   * is not voucher-sponsored; this field remains so a voucher claim can carry the burn too.
    */
-  withdraw?: { l1Recipient: EthAddress; amount: bigint; processorTip: bigint; proverTip: bigint }
+  withdraw?: PaylinkClaimWithdraw
 }
 
 /**
@@ -1423,7 +1431,8 @@ export class PaylinkService extends ServiceBase {
    * With `options.voucher` the link pays for itself: `sponsor` is the voucher rail, the escrow is
    * the batch's user and its gifted note pays, so the recipient needs no subscription — an account
    * fresh from signup claims for free, initializing itself in the same batch when `setupPubkey`
-   * is given.
+   * is given. `options.withdraw` (or `voucher.withdraw`) is a second operation in that same tx, not
+   * a follow-up: it burns a slice of the claimed note to L1 (the registration SIPA).
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
@@ -1437,6 +1446,8 @@ export class PaylinkService extends ServiceBase {
         public_inputs: string[]
       }
       voucher?: VoucherClaimOptions
+      /** Same-batch burn; set even when the claim pays on the registered rail rather than a voucher. */
+      withdraw?: PaylinkClaimWithdraw
     },
   ): Promise<string> {
     const isEmail = claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
@@ -1543,7 +1554,7 @@ export class PaylinkService extends ServiceBase {
     prepared: Awaited<ReturnType<PaylinkService["prepareSponsoredEscrow"]>>,
     interaction: ContractFunctionInteraction,
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string; voucher?: VoucherClaimOptions },
+    options?: { operationId?: string; voucher?: VoucherClaimOptions; withdraw?: PaylinkClaimWithdraw },
     extra?: Pick<SponsoredTeeOperationArgs, "teeUnsignedInteractions" | "expectedWithdrawalAmount">,
   ): Promise<{ txHash: string; blockNumber: number }> {
     const { account, user, instance, keys, depositTxHash, fpcArtifact } = prepared
@@ -1553,7 +1564,7 @@ export class PaylinkService extends ServiceBase {
       { caller: sponsor.fpcAddress, action: interaction },
       { chainId, version },
     )
-    const withdraw = options?.voucher?.withdraw
+    const withdraw = options?.withdraw ?? options?.voucher?.withdraw
     const withdrawOp: Operation | undefined = withdraw && {
       kind: "withdraw",
       from: user,

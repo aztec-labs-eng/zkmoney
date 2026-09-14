@@ -385,13 +385,19 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
  */
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 
+/**
+ * What a golden-ticket registration withdrawal offers the prover for faster proving. Hardcoded ~$1
+ * until live pricing exists. The portal deducts it with the processor tip; SIPA receives the rest.
+ */
+export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
+
 /** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
 
 /**
- * What a golden ticket burns to the registration SIPA beyond the signed floor, the processor tip and
- * the portal's FPC funding cut. The pool sweeps only above the fee and the portal credits only above
- * its cut, so this is the slice that actually bridges back to the recipient.
+ * Dust a golden-ticket SIPA burn keeps above the signed floor, the processor tip, the prover tip
+ * and the portal's FPC funding cut. The pool sweeps only above the fee and the portal credits only
+ * above its cut, so this is the slice that actually bridges back to the recipient.
  */
 export const GOLDEN_TICKET_BRIDGE_REMAINDER = 10n ** 16n
 

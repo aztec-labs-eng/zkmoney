@@ -383,8 +383,10 @@ export class AccountServiceClient {
    *
    * Bootstrap-key gated (PR #1174): the bootstrap provider signs the request's `clientDataHash` and
    * the recovered address is both the header signer and the `keyId` the server binds the claim to,
-   * so `keyId` is taken from the provider, not the caller. Under `testMode` (sandbox, the e2e) the
-   * gate is a pass-through and the caller's synthetic `keyId` is sent as-is.
+   * so `keyId` is taken from the provider, not the caller. Under `testMode` the signature gate is a
+   * pass-through; a wired bootstrap provider still supplies `keyId` so a prior golden-ticket
+   * entitlement is priced for the same subject. Without a provider, the caller's synthetic `keyId`
+   * is sent as-is.
    */
   async signDomain(req: {
     nameHash: Hex
@@ -395,20 +397,20 @@ export class AccountServiceClient {
     if (this.readOnly) throw new ReadOnlyClientError("/domain/sign")
     const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
 
-    if (this.bootstrapProvider && !this.testMode) {
-      const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
-      const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+    if (this.bootstrapProvider) {
       const keyId = this.bootstrapProvider.subject
-      return this.post(
-        "/domain/sign",
-        {
-          keyId,
-          nameHash: req.nameHash,
-          userAddress: req.userAddress,
-          grantToken: this.grantToken,
-        },
-        { [BOOTSTRAP_SIGNATURE_HEADER]: signature },
-      )
+      const body = {
+        keyId,
+        nameHash: req.nameHash,
+        userAddress: req.userAddress,
+        grantToken: this.grantToken,
+      }
+      if (!this.testMode) {
+        const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+        const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+        return this.post("/domain/sign", body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
+      }
+      return this.postGated("/domain/sign", keyId, preimage, body)
     }
 
     // testMode / legacy providers: keyId is the caller's synthetic id (or a placeholder).
