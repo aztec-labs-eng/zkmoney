@@ -30,7 +30,12 @@ vi.mock("../../src/services/paylink/invoiceEscrow.js", async (original) => ({
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
-import { claimInvoiceEscrow, invoiceEscrowContract, PAYOUT_CAPSULE_SLOT, type InvoiceClaimWitness } from "../../src/services/paylink/invoiceEscrow.js"
+import {
+  claimInvoiceEscrow,
+  invoiceEscrowContract,
+  PAYOUT_CAPSULE_SLOT,
+  type InvoiceClaimWitness,
+} from "../../src/services/paylink/invoiceEscrow.js"
 import { invoiceTermsArg, type InvoiceTerms } from "../../src/services/paylink/invoiceDeposit.js"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 
@@ -67,7 +72,13 @@ const request = {
     vk: { fields: [field(6)] },
   },
 }
-const sponsor = { fpcAddress: AztecAddress.fromBigIntUnsafe(44n), fpcArtifact: {} as never, policy: {} as never }
+const sponsor = {
+  fpcAddress: AztecAddress.fromBigIntUnsafe(44n),
+  fpcArtifact: {} as never,
+  railId: 1,
+  gate: "nameClaim" as const,
+  policy: {} as never,
+}
 
 function fixture() {
   const sign = vi.fn(async () => ({ witness: "signed pull" }))
@@ -129,60 +140,81 @@ describe("invoice payment sponsorship", () => {
     [{ format: "pdf-bound-v2", pageRootCount: 5 }, /one to four/],
     [{ format: "pdf-bound-v2", pageRootCount: 1.5 }, /one to four/],
     [{ format: "pdf-bound-v2" }, /specify its page count/],
-  ] as const)("refuses incomplete PDF formats before constructing a claim (case %#)", (change, message) => {
-    const f = fixture()
-    const escrow = { address: ESCROW, methods: { claim: f.claim, claim_pdf: f.claimPdf } }
-    expect(() => claimInvoiceEscrow({
-      escrow: escrow as never,
-      terms,
-      invoice: { ...request.invoice, ...change } as InvoiceClaimWitness,
-      payout: request.payout,
-    })).toThrow(message)
-    expect(f.claim).not.toHaveBeenCalled()
-    expect(f.claimPdf).not.toHaveBeenCalled()
-  })
+  ] as const)(
+    "refuses incomplete PDF formats before constructing a claim (case %#)",
+    (change, message) => {
+      const f = fixture()
+      const escrow = { address: ESCROW, methods: { claim: f.claim, claim_pdf: f.claimPdf } }
+      expect(() =>
+        claimInvoiceEscrow({
+          escrow: escrow as never,
+          terms,
+          invoice: { ...request.invoice, ...change } as InvoiceClaimWitness,
+          payout: request.payout,
+        }),
+      ).toThrow(message)
+      expect(f.claim).not.toHaveBeenCalled()
+      expect(f.claimPdf).not.toHaveBeenCalled()
+    },
+  )
 
-  it.each([false, true])("signs one funding pull and sends fund + claim together (PDF: %s)", async (pdf) => {
-    const f = fixture()
-    vi.spyOn(f.service, "invoiceEscrow").mockResolvedValue({
-      instance: { address: ESCROW },
-      artifact: {},
-      keys: {},
-    } as never)
-    const input = { ...request, invoice: { ...request.invoice, ...(pdf ? { format: "pdf-bound-v2" as const, pageRootCount: 1 } : {}) } }
-    const result = await f.service.payInvoiceEscrowSponsored(input, sponsor, { operationId: "invoice-test" })
-    expect(f.sign).toHaveBeenCalledTimes(1)
-    expect(f.sign).toHaveBeenCalledWith(new Fr(456))
-    expect(f.transfer).toHaveBeenCalledWith(USER, ESCROW, terms.funded, expect.anything(), 0)
-    expect(computeAuthWitMessageHash).toHaveBeenCalledWith(
-      { caller: ESCROW, action: { action: "pull" } },
-      { chainId: new Fr(1), version: new Fr(1) },
-    )
-    expect(f.fund).toHaveBeenCalledWith(invoiceTermsArg(terms))
-    expect(pdf ? f.claimPdf : f.claim).toHaveBeenCalledTimes(1)
-    expect((pdf ? f.claimPdf : f.claim).mock.calls[0]).toHaveLength(6)
-    expect((pdf ? f.claimPdf : f.claim).mock.calls[0]![2]).toBe(pdf ? 1 : request.invoice.leafCount)
-    const capsules = f.claimCall.with.mock.calls[0]![0].capsules
-    expect(capsules.map((c: { storageSlot: Fr }) => c.storageSlot.toNumber())).toEqual([0, PAYOUT_CAPSULE_SLOT])
-    const build = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
-    expect(build.operations).toHaveLength(2)
-    expect(build.operationClassWitnesses).toHaveLength(2)
-    expect(build.resolveSpendMetadata).toBe(f.resolveSpendMetadata)
-    expect(build.resolveDepositSpendMetadata).toBe(f.resolveDepositSpendMetadata)
-    expect(build.combinedAuthWitness).toEqual({ witness: "signed pull" })
-    expect(f.sendTx).toHaveBeenCalledTimes(1)
-    expect(f.sendTx).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        from: NO_FROM,
-        sendMessagesAs: USER,
-        additionalScopes: [USER, ESCROW],
+  it.each([false, true])(
+    "signs one funding pull and sends fund + claim together (PDF: %s)",
+    async (pdf) => {
+      const f = fixture()
+      vi.spyOn(f.service, "invoiceEscrow").mockResolvedValue({
+        instance: { address: ESCROW },
+        artifact: {},
+        keys: {},
+      } as never)
+      const input = {
+        ...request,
+        invoice: {
+          ...request.invoice,
+          ...(pdf ? { format: "pdf-bound-v2" as const, pageRootCount: 1 } : {}),
+        },
+      }
+      const result = await f.service.payInvoiceEscrowSponsored(input, sponsor, {
         operationId: "invoice-test",
-        finalize: expect.any(Function),
-      }),
-    )
-    expect(result).toEqual({ escrowAddress: ESCROW, txHash: "0xabc" })
-  })
+      })
+      expect(f.sign).toHaveBeenCalledTimes(1)
+      expect(f.sign).toHaveBeenCalledWith(new Fr(456))
+      expect(f.transfer).toHaveBeenCalledWith(USER, ESCROW, terms.funded, expect.anything(), 0)
+      expect(computeAuthWitMessageHash).toHaveBeenCalledWith(
+        { caller: ESCROW, action: { action: "pull" } },
+        { chainId: new Fr(1), version: new Fr(1) },
+      )
+      expect(f.fund).toHaveBeenCalledWith(invoiceTermsArg(terms))
+      expect(pdf ? f.claimPdf : f.claim).toHaveBeenCalledTimes(1)
+      expect((pdf ? f.claimPdf : f.claim).mock.calls[0]).toHaveLength(6)
+      expect((pdf ? f.claimPdf : f.claim).mock.calls[0]![2]).toBe(
+        pdf ? 1 : request.invoice.leafCount,
+      )
+      const capsules = f.claimCall.with.mock.calls[0]![0].capsules
+      expect(capsules.map((c: { storageSlot: Fr }) => c.storageSlot.toNumber())).toEqual([
+        0,
+        PAYOUT_CAPSULE_SLOT,
+      ])
+      const build = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
+      expect(build.operations).toHaveLength(2)
+      expect(build.operationClassWitnesses).toHaveLength(2)
+      expect(build.resolveSpendMetadata).toBe(f.resolveSpendMetadata)
+      expect(build.resolveDepositSpendMetadata).toBe(f.resolveDepositSpendMetadata)
+      expect(build.combinedAuthWitness).toEqual({ witness: "signed pull" })
+      expect(f.sendTx).toHaveBeenCalledTimes(1)
+      expect(f.sendTx).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          from: NO_FROM,
+          sendMessagesAs: USER,
+          additionalScopes: [USER, ESCROW],
+          operationId: "invoice-test",
+          finalize: expect.any(Function),
+        }),
+      )
+      expect(result).toEqual({ escrowAddress: ESCROW, txHash: "0xabc" })
+    },
+  )
 
   it.each([
     [{ payer: 99n }, /payer/],

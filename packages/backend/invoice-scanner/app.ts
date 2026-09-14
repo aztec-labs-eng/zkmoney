@@ -22,7 +22,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { loadConfig, type InvoiceScannerConfig } from "./src/config.js"
 import { createPool, type Pool } from "./src/db/pool.js"
 import { GoogleOAuthClient } from "./src/auth/googleOAuth.js"
@@ -606,8 +606,12 @@ export async function serve(): Promise<void> {
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/pay`)
     console.log(`  GET  /tenants/${tenant}/intents/:intentId   (bank route: the funding leg)`)
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/paid`)
-    console.log(`  POST /tenants/${tenant}/invoices/:messageId/settle  (both proofs: one transaction)`)
-    console.log(`  POST /tenants/${tenant}/invoices/:messageId/handoff (both proofs: the wallet sends)`)
+    console.log(
+      `  POST /tenants/${tenant}/invoices/:messageId/settle  (both proofs: one transaction)`,
+    )
+    console.log(
+      `  POST /tenants/${tenant}/invoices/:messageId/handoff (both proofs: the wallet sends)`,
+    )
     console.log(`  POST /tenants/${tenant}/invoices/:messageId/prove`)
     console.log(`  GET  /tenants/${tenant}/proofs/:jobId`)
     console.log(`  POST /tenants/${tenant}/claims/:intentId/reply`)

@@ -22,6 +22,16 @@ import {
   resolveVersion,
   toContractServiceConfig,
 } from "@obsidion/config-client"
+
+/** The profile this sandbox code is written against; another profile's addresses would be paid on. */
+function assertSandboxProfile<T extends { profileId: string; network: string }>(profile: T): T {
+  if (profile.profileId !== "sandbox" || profile.network !== "sandbox") {
+    throw new Error(
+      `expected the sandbox profile, got "${profile.profileId}" on ${profile.network}`,
+    )
+  }
+  return profile
+}
 import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 
 import { applySandboxEnv } from "./sandbox/env.js"
@@ -63,10 +73,9 @@ async function main(): Promise<void> {
   } = await import("@obsidion/sdk")
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
 
-  const profile = await fetchConfigProfile(process.env.INVOICE_SCANNER_CONFIG_PROFILE_URL!, {
-    expectedProfileId: "sandbox",
-    expectedNetwork: "sandbox",
-  })
+  const profile = assertSandboxProfile(
+    await fetchConfigProfile(process.env.INVOICE_SCANNER_CONFIG_PROFILE_URL!),
+  )
   const { version } = resolveVersion(profile)
   const node = createNode(version.nodeUrl)
   const scratch = mkdtempSync(join(tmpdir(), "invoice-scanner-inspect-"))
@@ -115,13 +124,15 @@ async function main(): Promise<void> {
       params.secret,
       params.taggingPublicKey,
     )
-    const receipt = await node.getTxReceipt(TxHash.fromString(params.txHash))
+    const depositTxHash = params.txHash
+    if (!depositTxHash) throw new Error("the paylink carries no deposit tx hash to inspect")
+    const receipt = await node.getTxReceipt(TxHash.fromString(depositTxHash))
 
     const inspection: EscrowInspection = {
       escrowAddress: address.toString(),
       initialized: initLeaf?.data !== undefined,
       claimed,
-      deposit: { txHash: params.txHash, status: receipt?.status ?? null },
+      deposit: { txHash: depositTxHash, status: receipt?.status ?? null },
       tokenDecimals: tokenDecimalsForNetwork(Network.SANDBOX),
       note: null,
       noteError: null,

@@ -905,9 +905,16 @@ export class PaylinkService extends ServiceBase {
   public async invoiceEscrow(
     terms: InvoiceTerms,
     masterSecret: Fr,
-  ): Promise<{ instance: ContractInstanceWithAddress; artifact: ContractArtifact; keys: PaylinkKeyMaterial }> {
+  ): Promise<{
+    instance: ContractInstanceWithAddress
+    artifact: ContractArtifact
+    keys: PaylinkKeyMaterial
+  }> {
     assert(terms.payer === this.sender.getAddress().toBigInt(), "invoice payer is not this wallet")
-    assert(terms.token === this.tokenService.tokenAddress.toBigInt(), "invoice token is not this wallet token")
+    assert(
+      terms.token === this.tokenService.tokenAddress.toBigInt(),
+      "invoice token is not this wallet token",
+    )
     assert(terms.funded > 0n, "invoice funding must be positive")
     const paylinkType = DEFAULT_CONTRACTS.paylinkInvoice
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
@@ -1041,15 +1048,13 @@ export class PaylinkService extends ServiceBase {
       { caller: instance.address, action: pull },
       { chainId, version },
     )
-    const combinedWitness = await account
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      sponsor,
       user,
+      account.getAuthProvider(),
       [intentHash],
-      sponsor.subscribe?.setupPubkey,
     )
 
     const classWitness = await contractClassWitness(instance)
@@ -1063,6 +1068,7 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract: token,
@@ -1088,10 +1094,8 @@ export class PaylinkService extends ServiceBase {
         resolveSpendMetadata: await account.makeSpendMetadataResolver(),
         resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
         operationClassWitnesses: [classWitness, classWitness],
-        accountCall,
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-        ...(sponsor.subscribe?.claim ? { claim: sponsor.subscribe.claim } : {}),
+        ...authorized,
+        gate: sponsor.subscribe?.gate,
       },
     )
 

@@ -14,14 +14,18 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useAccountContext } from "@obsidion/front-core"
-import { decodeInvoicePayment, type InvoiceHandoffLink, type InvoicePaymentLink } from "@obsidion/sdk"
+import { useAccountContext, useAztecContext } from "@obsidion/front-core"
+import {
+  decodeInvoicePayment,
+  type InvoiceHandoffLink,
+  type InvoicePaymentLink,
+} from "@obsidion/sdk"
 import { Card, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { useAsyncAction, useProvingOutcome } from "../../ui/hooks"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { StageProgress } from "../../ui/StageProgress"
+import { StageProgress } from "./StageProgress"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
 import {
   assertSameNetwork,
@@ -65,6 +69,7 @@ export function InvoicePayScreen() {
 function InvoicePayment({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
   const { obsidionAccount, accountExists, retryUnlock } = useAccountContext()
+  const { obsidionWallet } = useAztecContext()
   const { busy: signingIn, run: runSignIn } = useAsyncAction()
   const paying = useRef(false)
   const deps = usePaylinkDeps()
@@ -79,7 +84,7 @@ function InvoicePayment({ fragment }: { fragment: string }) {
 
   const [phase, setPhase] = useState<Phase>({ kind: "reading" })
   const [stage, setStage] = useState<InvoicePayStage>()
-  useProvingOutcome(phase.kind === "paying", "invoice-pay", stage)
+  const outcome = useProvingOutcome("invoice-pay")
 
   // Fetch the proofs and hold them to the link's terms before anything is offered to press.
   useEffect(() => {
@@ -95,10 +100,12 @@ function InvoicePayment({ fragment }: { fragment: string }) {
         }
         const resolved = await resolveHandoff(link, served)
         const depositAddress = await checkHandoffLocally(resolved, served)
-        if (!cancelled) setPhase({ kind: "ready", ready: { served, depositAddress, link: resolved } })
+        if (!cancelled)
+          setPhase({ kind: "ready", ready: { served, depositAddress, link: resolved } })
       } catch (error) {
         if (cancelled) return
-        const message = error instanceof Error ? error.message : "This payment link could not be checked."
+        const message =
+          error instanceof Error ? error.message : "This payment link could not be checked."
         setPhase({ kind: "refused", message })
       }
     })()
@@ -121,7 +128,10 @@ function InvoicePayment({ fragment }: { fragment: string }) {
       return
     }
     void runSignIn(async () => {
-      await getAuthService().unlock()
+      if (!obsidionWallet) throw new Error("the wallet is still starting")
+      await getAuthService().unlock((msk) =>
+        obsidionWallet.deriveAccountAddress(msk).then((address) => address.toString()),
+      )
       await retryUnlock()
     }, "invoice:signin")
   }
@@ -131,10 +141,22 @@ function InvoicePayment({ fragment }: { fragment: string }) {
     paying.current = true
     setPhase({ kind: "paying", ready })
     setStage("checking")
+    outcome.start("checking")
+    const onStage = (next: InvoicePayStage) => {
+      setStage(next)
+      outcome.updateStage(next)
+    }
     try {
-      const sent = await payInvoiceFromLink({ deps, link: ready.link, served: ready.served, onStage: setStage })
+      const sent = await payInvoiceFromLink({
+        deps,
+        link: ready.link,
+        served: ready.served,
+        onStage,
+      })
+      outcome.finish()
       setPhase({ kind: "sent", txHash: sent.txHash, escrowAddress: sent.escrowAddress })
     } catch (error) {
+      outcome.finish()
       setPhase({ kind: "ready", ready })
       if (error instanceof InvoiceLinkRefused) setPhase({ kind: "refused", message: error.message })
       else showReportableError(error, "invoice:pay")
@@ -156,7 +178,8 @@ function InvoicePayment({ fragment }: { fragment: string }) {
         <Row label="Network">{link.network.name}</Row>
         {phase.kind === "ready" || phase.kind === "paying" ? (
           <Row label="Funds">
-            {link.show.deposit.amount} {link.show.deposit.currency.toUpperCase()} on {link.show.deposit.chain}
+            {link.show.deposit.amount} {link.show.deposit.currency.toUpperCase()} on{" "}
+            {link.show.deposit.chain}
           </Row>
         ) : null}
         {phase.kind === "sent" && <Row label="Escrow">{phase.escrowAddress}</Row>}
@@ -174,12 +197,20 @@ function InvoicePayment({ fragment }: { fragment: string }) {
       {phase.kind === "ready" && (
         <>
           <Note>
-            Checked: the supplier, the account and the amount all match what the proofs say, and the escrow will hold
-            exactly what Bridge asks to be sent.
+            Checked: the supplier, the account and the amount all match what the proofs say, and the
+            escrow will hold exactly what Bridge asks to be sent.
           </Note>
           <PrimaryGradientButton
-            title={!obsidionAccount ? "Continue with passkey" : deps ? "Pay this invoice" : "Preparing your wallet…"}
-            isDisabled={(!obsidionAccount && accountExists === undefined) || (!!obsidionAccount && !deps)}
+            title={
+              !obsidionAccount
+                ? "Continue with passkey"
+                : deps
+                ? "Pay this invoice"
+                : "Preparing your wallet…"
+            }
+            isDisabled={
+              (!obsidionAccount && accountExists === undefined) || (!!obsidionAccount && !deps)
+            }
             isLoading={signingIn}
             onClick={!obsidionAccount ? signIn : () => void pay(phase.ready)}
           />
@@ -193,7 +224,9 @@ function InvoicePayment({ fragment }: { fragment: string }) {
       )}
 
       {phase.kind === "sent" && (
-        <Note>Sent. Bridge pays {link.show.payeeDomain} once the deposit lands; this page can be closed.</Note>
+        <Note>
+          Sent. Bridge pays {link.show.payeeDomain} once the deposit lands; this page can be closed.
+        </Note>
       )}
     </Shell>
   )
@@ -208,7 +241,10 @@ const Shell = ({ children }: { children: React.ReactNode }) => (
 
 const Note = ({ children, role }: { children: React.ReactNode; role?: string }) => (
   <Card style={{ marginTop: 16 }}>
-    <div role={role} style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
+    <div
+      role={role}
+      style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}
+    >
       {children}
     </div>
   </Card>

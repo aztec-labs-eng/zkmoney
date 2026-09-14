@@ -38,7 +38,20 @@ import {
   resolveVersion,
   toContractServiceConfig,
 } from "@obsidion/config-client"
+
+/** The profile this sandbox code is written against; another profile's addresses would be paid on. */
+function assertSandboxProfile<T extends { profileId: string; network: string }>(profile: T): T {
+  if (profile.profileId !== "sandbox" || profile.network !== "sandbox") {
+    throw new Error(
+      `expected the sandbox profile, got "${profile.profileId}" on ${profile.network}`,
+    )
+  }
+  return profile
+}
 import { Network, WITHDRAW_PROCESSOR_TIP, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+
+/** The ClaimFPC rail a sandbox payer rides: its gate consumes the NameClaim minted here. */
+const SPONSOR_RAIL = "registration-broadcast"
 import {
   ClaimSponsorContext,
   ContractService,
@@ -165,10 +178,7 @@ export async function createSandboxDepositor(
 ): Promise<SandboxDepositor> {
   assertPaylinkDomain(walletOrigin)
 
-  const profile = await fetchConfigProfile(config.profileUrl, {
-    expectedProfileId: "sandbox",
-    expectedNetwork: "sandbox",
-  })
+  const profile = assertSandboxProfile(await fetchConfigProfile(config.profileUrl))
   const { version } = resolveVersion(profile)
   const snapshot = toContractServiceConfig(profile)
   const network = Network.SANDBOX
@@ -266,14 +276,21 @@ export async function createSandboxDepositor(
   // profile carries no FPC, and every payment falls back to the service's own fee juice.
   const sponsorship = await (async () => {
     if (!config.sponsored) return null
-    const { policy, fpcAddress } = await loadClaimFpcPolicy(contractService)
+    const { rail, fpcAddress } = await loadClaimFpcPolicy(contractService, SPONSOR_RAIL)
     if (!fpcAddress) return null
     const fpcArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.claimFpc,
       fpcAddress,
     )
-    await registerSponsorFpc(wallet, { fpcAddress, fpcArtifact, policy })
-    return { fpcAddress, fpcArtifact, policy }
+    const sponsor = {
+      fpcAddress,
+      fpcArtifact,
+      railId: rail.railId,
+      gate: rail.gate,
+      policy: rail.policy,
+    }
+    await registerSponsorFpc(wallet, sponsor)
+    return sponsor
   })().catch((err) => {
     console.error(`[depositor] no ClaimFPC to sponsor through: ${String(err)}`)
     return null
@@ -283,23 +300,25 @@ export async function createSandboxDepositor(
    * What the FPC needs this time: a subscription claim on the first payment from this account, and
    * the account's setup pubkey while it is uninitialized. Both are answered by the chain rather than
    * by a local flag, so a redeployed FPC or a fresh account is handled without state here.
+   *
+   * The broadcast rail is what a NameClaim buys: one batch, never refilled. A payer already
+   * subscribed has spent it, so its later payments ride the depositor's own fee juice.
    */
   async function sponsorContext(): Promise<ClaimSponsorContext | null> {
     if (!sponsorship) return null
-    const { fpcAddress, fpcArtifact, policy } = sponsorship
-    const subscribed = await hasClaimFpcSubscription(wallet, fpcAddress, fpcArtifact, payer)
+    const subscribed = await hasClaimFpcSubscription(
+      wallet,
+      sponsorship.fpcAddress,
+      sponsorship.fpcArtifact,
+      payer,
+      sponsorship.railId,
+    )
+    if (subscribed) return null
     const initialized = await account.getIsInitialized()
-    if (subscribed && initialized) return { fpcAddress, fpcArtifact, policy }
-
     const [pubKeyX, pubKeyY] = await authProvider.getPubkeys()
     const setup = initialized
       ? {}
       : { setupPubkey: { x: Array.from(pubKeyX), y: Array.from(pubKeyY) } }
-    if (subscribed) {
-      // Initialized-in-batch without a subscribe is not a shape the FPC offers, so the claim rides
-      // either way; a second claim for the same account collides on its own nullifier.
-      return { fpcAddress, fpcArtifact, policy }
-    }
     const claim = await mintSandboxNameClaim({
       l1RpcUrl: version.l1RpcUrl,
       chainId: nodeInfo.l1ChainId,
@@ -309,7 +328,7 @@ export async function createSandboxDepositor(
       handle: `invoice-scanner-${payer.toString().slice(2, 10)}`,
     })
     console.info(`[depositor] claiming a ClaimFPC subscription against ${claim.oxideAccount}`)
-    return { fpcAddress, fpcArtifact, policy, subscribe: { claim, ...setup } }
+    return { ...sponsorship, subscribe: { gate: { kind: "nameClaim", ...claim }, ...setup } }
   }
 
   // The TEE keys each spent note and each claimed deposit off this account's own key material.
@@ -340,7 +359,10 @@ export async function createSandboxDepositor(
 
   const chain: EscrowChain = {
     headTimestamp: () => headTimestamp(node),
-    async deposit(_deposit: EscrowDeposit, _invoice?: InvoiceWitness): Promise<EscrowDepositResult> {
+    async deposit(
+      _deposit: EscrowDeposit,
+      _invoice?: InvoiceWitness,
+    ): Promise<EscrowDepositResult> {
       // Nothing funds an escrow on its own here: an invoice escrow is funded and claimed in one
       // transaction, against both proofs, through `invoicePay`.
       throw new Error("an invoice escrow is paid through settle, not deposited")
@@ -422,7 +444,6 @@ export async function createSandboxDepositor(
       }),
   }
 
-
   /**
    * The invoice leg: one transaction funds the escrow the terms name and claims it to the deposit
    * address Bridge signed. The terms carry both signing keys, so the address is the admission.
@@ -443,16 +464,16 @@ export async function createSandboxDepositor(
       const sponsor = await sponsorContext()
       const request = {
         terms: {
-            payer: BigInt(terms.payer),
-            token: BigInt(terms.token),
-            payeeDomainHash: BigInt(terms.payeeDomainHash),
-            ibanHash: BigInt(terms.ibanHash),
-            invoiceMinor: terms.invoiceMinor,
-            currency: terms.currency,
-            ...packIntent(terms.intentId),
-            funded: terms.funded,
-            dkimKeyHash: terms.dkimKeyHash,
-            bridgeKeyHash: terms.bridgeKeyHash,
+          payer: BigInt(terms.payer),
+          token: BigInt(terms.token),
+          payeeDomainHash: BigInt(terms.payeeDomainHash),
+          ibanHash: BigInt(terms.ibanHash),
+          invoiceMinor: terms.invoiceMinor,
+          currency: terms.currency,
+          ...packIntent(terms.intentId),
+          funded: terms.funded,
+          dkimKeyHash: terms.dkimKeyHash,
+          bridgeKeyHash: terms.bridgeKeyHash,
         },
         masterSecret: Fr.random(),
         invoice: {

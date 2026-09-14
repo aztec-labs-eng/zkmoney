@@ -37,10 +37,17 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runUserFlow } from "../provingGate"
 import type { SponsoredPaylinkDeps } from "../paylink/sponsoredPaylink"
 
-export type InvoicePayStage = "reading" | "checking" | "unlocking" | "building" | "proving" | "submitting"
+export type InvoicePayStage =
+  | "reading"
+  | "checking"
+  | "unlocking"
+  | "building"
+  | "proving"
+  | "submitting"
 
 /** The capability over one handoff. Never in a path, a query or a body. */
 const HANDOFF_TOKEN_HEADER = "x-obsidion-handoff-token"
@@ -91,8 +98,13 @@ export function assertSameNetwork(link: InvoicePaymentLink, config: WebWalletCon
 export async function readHandoff(link: InvoicePaymentLink): Promise<ServedHandoff> {
   if (isClientInvoiceHandoff(link)) {
     const served = await extensionHandoff<ServedHandoff>(link.proofs, "INVOICE_HANDOFF_READ")
-    if (!served.fragment || JSON.stringify(decodeInvoicePayment(served.fragment)) !== JSON.stringify(link)) {
-      throw new InvoiceLinkRefused("This link differs from the payment prepared in your invoice extension.")
+    if (
+      !served.fragment ||
+      JSON.stringify(decodeInvoicePayment(served.fragment)) !== JSON.stringify(link)
+    ) {
+      throw new InvoiceLinkRefused(
+        "This link differs from the payment prepared in your invoice extension.",
+      )
     }
     return served
   }
@@ -109,7 +121,10 @@ export async function readHandoff(link: InvoicePaymentLink): Promise<ServedHando
 }
 
 /** Resolve the client-held payment before asking for a passkey. */
-export async function resolveHandoff(link: InvoicePaymentLink, served: ServedHandoff): Promise<InvoiceHandoffLink> {
+export async function resolveHandoff(
+  link: InvoicePaymentLink,
+  served: ServedHandoff,
+): Promise<InvoiceHandoffLink> {
   assertSupportedInvoice(served)
   if (!isClientInvoiceHandoff(link)) return link
   assertFundingWindow(link)
@@ -130,12 +145,20 @@ function assertSupportedInvoice(served: ServedHandoff): void {
   const invoice = served.invoice
   if (!invoice) return
   const pdf = invoice.pageRootCount !== undefined
-  if ((pdf && invoice.format !== "pdf-bound-v2") || (invoice.format !== undefined && invoice.format !== "pdf-bound-v2")) {
+  if (
+    (pdf && invoice.format !== "pdf-bound-v2") ||
+    (invoice.format !== undefined && invoice.format !== "pdf-bound-v2")
+  ) {
     throw new InvoiceLinkRefused(
       "This PDF proof lacks the current full-file binding. Prove the invoice again with the updated extension.",
     )
   }
-  if (invoice.format === "pdf-bound-v2" && (!Number.isInteger(invoice.pageRootCount) || invoice.pageRootCount! < 1 || invoice.pageRootCount! > 4))
+  if (
+    invoice.format === "pdf-bound-v2" &&
+    (!Number.isInteger(invoice.pageRootCount) ||
+      invoice.pageRootCount! < 1 ||
+      invoice.pageRootCount! > 4)
+  )
     throw new InvoiceLinkRefused("This PDF proof must contain one to four complete pages.")
 }
 
@@ -147,17 +170,24 @@ function assertFundingWindow(link: InvoicePaymentLink): void {
   }
 }
 
-async function selectedNetworkTimestamp(link: InvoicePaymentLink, config: WebWalletConfig): Promise<number> {
+async function selectedNetworkTimestamp(
+  link: InvoicePaymentLink,
+  config: WebWalletConfig,
+): Promise<number> {
   const selectedUrl = new URL(link.network.nodeUrl)
-  if (!["http:", "https:"].includes(selectedUrl.protocol)) throw new InvoiceLinkRefused("Invalid invoice RPC URL")
+  if (!["http:", "https:"].includes(selectedUrl.protocol))
+    throw new InvoiceLinkRefused("Invalid invoice RPC URL")
   const active = createNode(config.nodeUrl, config.nodeApiKey)
   // Never forward the wallet gateway credential to an endpoint supplied in a link.
-  const selected = selectedUrl.href === new URL(config.nodeUrl).href ? active : createNode(selectedUrl.href)
+  const selected =
+    selectedUrl.href === new URL(config.nodeUrl).href ? active : createNode(selectedUrl.href)
   return invoiceNetworkTimestamp(selected, active)
 }
 
 /** Read at pay time, so a rolled portal cannot leave the funded figure stale. */
-export async function withdrawalDeductions(config: WebWalletConfig): Promise<{ tip: bigint; cut: bigint }> {
+export async function withdrawalDeductions(
+  config: WebWalletConfig,
+): Promise<{ tip: bigint; cut: bigint }> {
   const tuple = await getOxideTuple(config)
   const portal = requireTupleField(tuple, "portal") as `0x${string}`
   const l1 = l1PublicClient(config)
@@ -173,7 +203,10 @@ export async function withdrawalDeductions(config: WebWalletConfig): Promise<{ t
  * claim will pay. Runs on open, so a link that does not describe the payment it carries is refused
  * before a passkey is ever asked for.
  */
-export async function checkHandoffLocally(link: InvoiceHandoffLink, served: ServedHandoff): Promise<string> {
+export async function checkHandoffLocally(
+  link: InvoiceHandoffLink,
+  served: ServedHandoff,
+): Promise<string> {
   return checkInvoiceHandoff({
     link,
     publicInputs: served.payout.publicInputs,
@@ -185,7 +218,9 @@ const witnessOf = (served: ServedHandoff): InvoiceClaimWitness => ({
   ...(served.invoice.format === "pdf-bound-v2" ? { format: served.invoice.format } : {}),
   now: BigInt(served.invoice.now),
   leafCount: served.invoice.leafCount,
-  ...(served.invoice.pageRootCount !== undefined ? { pageRootCount: served.invoice.pageRootCount } : {}),
+  ...(served.invoice.pageRootCount !== undefined
+    ? { pageRootCount: served.invoice.pageRootCount }
+    : {}),
   dkim: served.invoice.dkim,
   candidates: served.invoice.candidates,
   capsules: served.invoice.capsules,
@@ -228,15 +263,16 @@ async function payInvoiceFlow(args: {
   // The terms carry THIS wallet as the payer, so the address derived below is one only it funds.
   const terms = invoiceTermsFor(link, deps.account.getAddress())
   const invoice = witnessOf(served)
-  if (isClientInvoiceHandoff(link)) invoice.now = BigInt(await selectedNetworkTimestamp(link, config))
+  if (isClientInvoiceHandoff(link))
+    invoice.now = BigInt(await selectedNetworkTimestamp(link, config))
   // Checked again at the moment of signing, not just on open: the portal's cut is read live, and
   // what was true when the page loaded is not what the payer is about to be charged.
   await checkHandoffLocally(link, served)
 
   onStage?.("unlocking")
-  const auth = getAuthService()
-  await auth.unlock()
-  const masterSecret = await auth.getSecretKey()
+  // A locked session would derive random secrets, and the ceremony that unlocks it belongs to the
+  // screen, before this runs. Fail before any funds move.
+  const masterSecret = await getAuthService().getSecretKey()
   if (!masterSecret) throw new InvoiceLinkRefused("Unlock the wallet before paying this invoice.")
 
   onStage?.("building")
@@ -248,7 +284,7 @@ async function payInvoiceFlow(args: {
     undefined,
     deps.teeSigner,
   )
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   onStage?.("proving")
   const sent = await svc.payInvoiceEscrowSponsored(
@@ -261,7 +297,7 @@ async function payInvoiceFlow(args: {
     sponsor,
     { operationId: nextOperationId("paylink-create") },
   )
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
 
   onStage?.("submitting")
@@ -274,7 +310,11 @@ async function payInvoiceFlow(args: {
  * Tell the service the transaction is away, so the page that minted the link stops waiting. It is
  * a courtesy, not a step: the payment is already on chain, so a failure here is swallowed.
  */
-async function reportSent(link: InvoiceHandoffLink, txHash: string, escrowAddress: string): Promise<void> {
+async function reportSent(
+  link: InvoiceHandoffLink,
+  txHash: string,
+  escrowAddress: string,
+): Promise<void> {
   try {
     if (isClientInvoiceHandoff(link)) {
       await extensionHandoff(link.proofs, "INVOICE_HANDOFF_SENT", { txHash, escrowAddress })

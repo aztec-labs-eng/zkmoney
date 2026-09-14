@@ -25,7 +25,20 @@ import {
   resolveVersion,
   toContractServiceConfig,
 } from "@obsidion/config-client"
+
+/** The profile this sandbox code is written against; another profile's addresses would be paid on. */
+function assertSandboxProfile<T extends { profileId: string; network: string }>(profile: T): T {
+  if (profile.profileId !== "sandbox" || profile.network !== "sandbox") {
+    throw new Error(
+      `expected the sandbox profile, got "${profile.profileId}" on ${profile.network}`,
+    )
+  }
+  return profile
+}
 import { Network, WITHDRAW_PROCESSOR_TIP, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+
+/** The ClaimFPC rail the e2e payer rides: its gate consumes the NameClaim minted here. */
+const SPONSOR_RAIL = "registration-broadcast"
 import {
   ClaimSponsorContext,
   ContractService,
@@ -60,7 +73,9 @@ const PORTAL_CUT_ABI = parseAbi([
 ])
 
 /** The funding rail: L1 mint, portal deposit, blocks driven until the message ripens. */
-const FUND_SCRIPT = fileURLToPath(new URL("../../../scripts/fundSandboxOxideDeposit.ts", import.meta.url))
+const FUND_SCRIPT = fileURLToPath(
+  new URL("../../../scripts/fundSandboxOxideDeposit.ts", import.meta.url),
+)
 /** What that script reads the tuple from. Absent in a worktree, which has no generated config. */
 const FUND_MANIFEST = fileURLToPath(
   new URL("../../../config-service/generated/oxide/sandbox.json", import.meta.url),
@@ -102,10 +117,7 @@ export interface PayerWalletOptions {
 export async function createPayerWallet(options: PayerWalletOptions): Promise<PayerWallet> {
   const log = options.log ?? (() => {})
 
-  const profile = await fetchConfigProfile(options.profileUrl, {
-    expectedProfileId: "sandbox",
-    expectedNetwork: "sandbox",
-  })
+  const profile = assertSandboxProfile(await fetchConfigProfile(options.profileUrl))
   const { version } = resolveVersion(profile)
   const snapshot = toContractServiceConfig(profile)
   const network = Network.SANDBOX
@@ -139,11 +151,17 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
   // The payer holds its balance in the oxide token, so its PXE needs that artifact before any
   // scope sync reads a note from it. Its address comes from the oxide manifest, not the profile.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.oxideToken)
-  wallet.setOwnSponsorFPCAddress(AztecAddress.fromStringUnsafe(l2Address(DEFAULT_CONTRACTS.sponsorFPC)))
+  wallet.setOwnSponsorFPCAddress(
+    AztecAddress.fromStringUnsafe(l2Address(DEFAULT_CONTRACTS.sponsorFPC)),
+  )
 
   const secret = Fr.fromString(options.secretKey)
   const webauthn = serviceWebAuthnKey(options.dataDirectory)
-  const authProvider = new WebAuthnAlphaAuthProvider(webauthn.pubkeyX, webauthn.pubkeyY, webauthn.sign)
+  const authProvider = new WebAuthnAlphaAuthProvider(
+    webauthn.pubkeyX,
+    webauthn.pubkeyY,
+    webauthn.sign,
+  )
   const account = await wallet.createSponsoredAccount(secret, authProvider)
   const address = account.getAddress()
   log(`payer account ${address.toString()}`)
@@ -181,14 +199,21 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
   )
 
   const sponsorship = await (async () => {
-    const { policy, fpcAddress } = await loadClaimFpcPolicy(contractService)
+    const { rail, fpcAddress } = await loadClaimFpcPolicy(contractService, SPONSOR_RAIL)
     if (!fpcAddress) return null
     const fpcArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.claimFpc,
       fpcAddress,
     )
-    await registerSponsorFpc(wallet, { fpcAddress, fpcArtifact, policy })
-    return { fpcAddress, fpcArtifact, policy }
+    const sponsor = {
+      fpcAddress,
+      fpcArtifact,
+      railId: rail.railId,
+      gate: rail.gate,
+      policy: rail.policy,
+    }
+    await registerSponsorFpc(wallet, sponsor)
+    return sponsor
   })().catch((err) => {
     log(`no ClaimFPC to sponsor through: ${String(err)}`)
     return null
@@ -212,11 +237,18 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
 
     async sponsor() {
       if (!sponsorship) return null
-      const { fpcAddress, fpcArtifact, policy } = sponsorship
-      const subscribed = await hasClaimFpcSubscription(wallet, fpcAddress, fpcArtifact, address)
+      const { fpcAddress, fpcArtifact } = sponsorship
+      // The broadcast rail buys one batch per NameClaim and never refills; a payer already
+      // subscribed has spent it.
+      const subscribed = await hasClaimFpcSubscription(
+        wallet,
+        fpcAddress,
+        fpcArtifact,
+        address,
+        sponsorship.railId,
+      )
+      if (subscribed) return null
       const initialized = await account.getIsInitialized()
-      if (subscribed && initialized) return { fpcAddress, fpcArtifact, policy }
-      if (subscribed) return { fpcAddress, fpcArtifact, policy }
 
       const [pubKeyX, pubKeyY] = await authProvider.getPubkeys()
       const setup = initialized
@@ -231,7 +263,10 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
         handle: `invoice-payer-${address.toString().slice(2, 10)}`,
       })
       log(`claiming a ClaimFPC subscription against ${claim.oxideAccount}`)
-      return { fpcAddress, fpcArtifact, policy, subscribe: { claim, ...setup } }
+      return {
+        ...sponsorship,
+        subscribe: { gate: { kind: "nameClaim" as const, ...claim }, ...setup },
+      }
     },
 
     async ensureFunded(need: bigint) {

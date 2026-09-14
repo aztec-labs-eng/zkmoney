@@ -26,6 +26,7 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/mail-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "@obsidion/service-runtime": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@zkpassport/poseidon2": "0.6.2",
     "cors": "^2.8.5",
