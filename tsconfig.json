@@ -21,6 +21,10 @@
     // Source maps and declarations (override in packages as needed)
     "sourceMap": true,
     "declaration": true,
-    "declarationMap": true
+    "declarationMap": true,
+
+    // A bare `tsc` at the root must not emit beside every source file; packages that build set
+    // `noEmit: false` next to their `outDir`.
+    "noEmit": true
   }
 }

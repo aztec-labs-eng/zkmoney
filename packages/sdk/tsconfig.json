@@ -5,12 +5,13 @@
     "moduleResolution": "NodeNext",
     "rootDir": "src",
     "outDir": "./dist",
+    "noEmit": false,
     "forceConsistentCasingInFileNames": true,
     "noUncheckedIndexedAccess": true,
     "paths": {
       "@zkpassport/*": ["./node_modules/@zkpassport/*"]
     }
   },
-  "include": ["src/index.ts", "src/test.ts", "src/backend.ts"],
+  "include": ["src/index.ts", "src/test.ts", "src/obsidion/ObsidionWalletBackend.ts"],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

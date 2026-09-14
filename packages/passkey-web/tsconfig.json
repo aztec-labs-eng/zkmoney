@@ -5,6 +5,7 @@
     "moduleResolution": "NodeNext",
     "rootDir": "src",
     "outDir": "./dist",
+    "noEmit": false,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": [],
     "forceConsistentCasingInFileNames": true,
