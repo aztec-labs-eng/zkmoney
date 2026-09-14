@@ -3,10 +3,10 @@ use aztec::macros::aztec;
 /// Shared-pot paylink escrow. A fixed member set contributes arbitrary amounts, any number
 /// of times; the pot pays out ONCE, when the payout is authorized off-chain — `threshold`
 /// members' Schnorr signatures over identical payout amounts (multisig mode), or the creator's
-/// alone (creator-only mode) — and the amounts sum to the exact pot total. Payout shares are
-/// minted as notes and pulled by each member in their own tx (a 10-way fan-out of token
-/// transfers does not fit one call). After `expires_at`, members reclaim their own
-/// contributions instead.
+/// alone (creator-only mode) — and the amounts sum to the exact pot total. Up to
+/// `DIRECT_PAYOUT_MAX` shares are transferred straight to their members in the payout tx; a
+/// wider fan-out mints one note per share for each member to pull in their own tx. After
+/// `expires_at`, members reclaim their own contributions instead.
 #[aztec]
 pub contract PaylinkSplit {
     use aztec::{
@@ -46,6 +46,9 @@ pub contract PaylinkSplit {
 
     /// Contribution notes popped per refund tx; a member with more calls refund again.
     global REFUND_BATCH: u32 = 8;
+    /// Shares paid by direct transfer inside `distribute`: one nested token call each, under the
+    /// per-call stack of 8 and with room in the tx stack for the sponsor and account calls.
+    global DIRECT_PAYOUT_MAX: u32 = 8;
 
     #[storage]
     struct Storage<Context> {
@@ -180,10 +183,11 @@ pub contract PaylinkSplit {
     /// roster slot; multisig mode needs `threshold` of them, creator-only mode needs slot 0.
     /// Distinct signers are structural (one slot per member). Then the pot slots the executor
     /// names in `funded` are consumed terminally (the guard against post-payout refunds; the
-    /// settle nullifier guards a second payout) and one PayoutNote per member is minted for them
-    /// to pull via `claim_payout`. `funded` is a hint: naming an empty slot fails the proof, and
-    /// leaving a funded slot out only shrinks the total the signed amounts must match, so that
-    /// slot's money stays refundable to its member.
+    /// settle nullifier guards a second payout). With at most `DIRECT_PAYOUT_MAX` non-zero
+    /// shares every share is transferred to its member here; otherwise one PayoutNote per share
+    /// is minted for the member to pull via `claim_payout`. `funded` is a hint: naming an empty
+    /// slot fails the proof, and leaving a funded slot out only shrinks the total the signed
+    /// amounts must match, so that slot's money stays refundable to its member.
     #[authorize_once("executor", "authwit_nonce")]
     #[external("private")]
     fn distribute(
@@ -272,13 +276,32 @@ pub contract PaylinkSplit {
 
         privately_check_timestamp(Comparator.LTE, expires_at, self.context);
 
+        let mut shares: u32 = 0;
         for i in 0..MAX_MEMBERS {
             if (i < member_count) & (amounts[i] > 0) {
-                self.storage
-                    .payouts
-                    .at(self.address)
-                    .insert(PayoutNote { member_index: i as Field, amount: amounts[i] })
-                    .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
+                shares += 1;
+            }
+        }
+        let direct = shares <= DIRECT_PAYOUT_MAX;
+        for i in 0..MAX_MEMBERS {
+            if (i < member_count) & (amounts[i] > 0) {
+                if direct {
+                    // A pot escrows no memo, so its payouts carry none.
+                    transfer(
+                        self.address,
+                        members[i],
+                        amounts[i],
+                        config.token_address,
+                        [0; OxideToken::TRANSFER_META_LEN],
+                        self.context,
+                    );
+                } else {
+                    self.storage
+                        .payouts
+                        .at(self.address)
+                        .insert(PayoutNote { member_index: i as Field, amount: amounts[i] })
+                        .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
+                }
             }
         }
 
@@ -287,8 +310,8 @@ pub contract PaylinkSplit {
         self.context.push_nullifier_unsafe(settle);
     }
 
-    /// Pulls the caller's decided share. No expiry gate — a payout decided in time stays
-    /// claimable forever.
+    /// Pulls the caller's decided share from a payout too wide to transfer directly. No expiry
+    /// gate — a payout decided in time stays claimable forever.
     #[authorize_once("member", "authwit_nonce")]
     #[external("private")]
     fn claim_payout(

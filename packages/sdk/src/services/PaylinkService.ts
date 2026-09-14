@@ -2002,8 +2002,10 @@ export class PaylinkService extends ServiceBase {
   /**
    * Execute the payout with the members' off-chain signatures over `amounts` (one per member,
    * roster order; see `signPotProposal`). Multisig pots need `threshold` of them, creator-only
-   * pots the creator's. Consumes the pot terminally and mints per-member payout notes; members
-   * pull theirs via {@link claimSplitPayout}.
+   * pots the creator's. Consumes the pot terminally and pays every share straight to its member;
+   * a payout wider than the contract's direct fan-out mints payout notes instead, which members
+   * pull via {@link claimSplitPayout}. An escrow spend either way, so it rides the claim
+   * pipeline with the escrow tagging the recipients' notes.
    */
   public async distributeSplit(
     params: PaylinkParams,
@@ -2014,7 +2016,8 @@ export class PaylinkService extends ServiceBase {
     const { members } = this.splitRosterOf(params)
     const roster = this.splitRosterArgs(params)
     const paddedAmounts = this.padSplitAmounts(members, amounts)
-    const { contract, instance } = await this.reconstructSplitContract(params)
+    const { contract, instance, paylinkKeys, depositTxHash } =
+      await this.reconstructSplitContract(params)
 
     const interaction = contract.methods.distribute!(
       ...roster,
@@ -2024,22 +2027,13 @@ export class PaylinkService extends ServiceBase {
       buildDistributeSignatures(members.length, signatures),
       0,
     )
-    assertNotCancelled(options)
-    return this.sendAndWait(
-      async () => ({ interaction }),
-      ({ txHash, receipt }) => ({ txHash, receipt }),
-      {
-        sendOptions: {
-          ...options?.sendOptions,
-          from: this.sender.getAddress(),
-          additionalScopes: [instance.address],
-          sendMessagesAs: instance.address,
-        },
-        operationId: options?.operationId,
-        kind: options?.kind,
-        confirmGate: options?.confirmGate,
-        isCancelled: options?.isCancelled,
-      },
+    return this.submitEscrowSpend(
+      instance,
+      paylinkKeys,
+      depositTxHash,
+      interaction,
+      options,
+      instance.address,
     )
   }
 
@@ -2196,7 +2190,12 @@ export class PaylinkService extends ServiceBase {
     })
   }
 
-  /** Sponsored `distribute` — executes the payout on the members' off-chain signatures. */
+  /**
+   * Sponsored `distribute` — executes the payout on the members' off-chain signatures and pays
+   * every share straight to its member (payout notes only past the contract's direct fan-out).
+   * The escrow's notes are spent, so the leg is TEE-attested, and the escrow tags the recipients'
+   * notes so every member's PXE finds theirs.
+   */
   public async distributeSponsoredSplit(
     params: PaylinkParams,
     amounts: bigint[],
@@ -2206,7 +2205,8 @@ export class PaylinkService extends ServiceBase {
   ): Promise<string> {
     const { members } = this.splitRosterOf(params)
     const roster = this.splitRosterArgs(params)
-    const { contract, instance } = await this.reconstructSplitContract(params)
+    const { contract, instance, paylinkKeys, depositTxHash } =
+      await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
     return this.sendSponsoredEscrowBatch({
       sponsor,
@@ -2219,6 +2219,9 @@ export class PaylinkService extends ServiceBase {
         buildDistributeSignatures(members.length, signatures),
         Fr.random(),
       ),
+      escrowSpendTxHash: depositTxHash,
+      escrowSpendKeys: paylinkKeys,
+      messagesFromEscrow: true,
       kind: "send",
       operationId: options?.operationId,
     })
@@ -2329,9 +2332,9 @@ export class PaylinkService extends ServiceBase {
       intentHashes,
     )
 
-    // Note-only legs (setup, distribute) move no tokens, so there is nothing for the TEE
-    // to attest — they ride the plain ClaimFPC batch. The TEE wrap below is for the legs whose
-    // token accounting the TEE must sign: the funding pull and the escrow-outward spends.
+    // The note-only leg (setup) moves no tokens, so there is nothing for the TEE to attest — it
+    // rides the plain ClaimFPC batch. The TEE wrap below is for the legs whose token accounting
+    // the TEE must sign: the funding pull and the escrow-outward spends.
     const teeAttested = args.pullAmount !== undefined || args.escrowSpendTxHash !== undefined
     if (!teeAttested) {
       const outerCall = (await args.interaction.request()).calls[0]!

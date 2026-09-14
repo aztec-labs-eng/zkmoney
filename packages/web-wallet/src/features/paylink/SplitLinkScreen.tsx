@@ -269,10 +269,20 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
     }
   }
 
+  // Signing that completes the threshold pays out in the same step: the escrow is the sender of
+  // every share, so the executor's one authorization is all a payout needs.
   const sign = () =>
     run("sign", async () => {
       const result = await signSplitPayout(deps, fragment, parsedAmounts as bigint[])
       setDeliveries(result.deliveries)
+      const withMine: PotMemberSignature[] = [
+        ...toDistribute().filter((s) => s.memberIndex !== meIdx),
+        { memberIndex: meIdx, signature: result.signature },
+      ]
+      if (withMine.length >= status.threshold) {
+        setBusy("execute")
+        await executeSplitPayout(deps, fragment, parsedAmounts as bigint[], withMine)
+      }
     })
   const execute = (sigs: PotMemberSignature[]) =>
     run("execute", () => executeSplitPayout(deps, fragment, parsedAmounts as bigint[], sigs))

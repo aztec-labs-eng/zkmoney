@@ -94,16 +94,19 @@ honest.
 3. **Sign (off-chain)** — a member computes `msg` for the proposed amounts and Schnorr-signs it
    (`signPotProposal`). No tx, no passkey prompt. The signature is stored locally and sent to every
    other member as a `pot-signature` message; the first signature doubles as the proposal.
-4. **`distribute(members, pk_x, pk_y, executor, amounts[10], signatures[10][4], authwit_nonce)`** —
+4. **`distribute(members, pk_x, pk_y, executor, amounts[10], funded[10], signatures[10][4], authwit_nonce)`** —
    `signatures[i]` is member i's `(s, e)` in the FPC libs' four-limb layout, all zero when absent.
    Every present signature must verify against the committed pubkey at its slot (a present signature
    at a padding slot reverts); multisig needs `>= threshold` of them, creator-only needs slot 0.
    Distinct signers are structural (one slot per member). Then the pot slots the executor names in
    `funded` (every member with a contribution on the ledger) are **terminally popped**,
-   `sum(amounts) == sum(popped slots) > 0` asserted, `now <= expires_at` checked, one
-   `PayoutNote{member_index, amount}` minted per non-zero share, and a deterministic settle
-   nullifier (`Poseidon2([SETTLE_SEP, escrow])`) pushed for off-chain status. The executor need not
-   be a signer.
+   `sum(amounts) == sum(popped slots) > 0` asserted, `now <= expires_at` checked, and the shares
+   paid: with at most 8 non-zero shares each is transferred straight to its member in this tx (the
+   escrow is the sender, so no member signs anything, and the executor's one authorization covers
+   every share); a wider payout mints one `PayoutNote{member_index, amount}` per non-zero share for
+   the member to pull. Either way a deterministic settle nullifier
+   `Poseidon2([SETTLE_SEP, address], 2)` is pushed, which is what the off-chain status probe reads.
+   The executor need not be a signer.
 5. **`claim_payout(members, pk_x, pk_y, member, authwit_nonce)`** — pops the caller's `PayoutNote`
    and transfers the share (`escrow → member`). No expiry gate: a payout decided in time stays
    claimable forever.
