@@ -143,6 +143,11 @@ jobs:
       NOIR_SCOPE: circuits
     steps:
       - uses: actions/checkout@v4
+      # The circuits need nothing from the vendor tree, but the nargo seed key covers its pins.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
       # This class has no baked toolchain, and the Aztec installer wants Node 24.
       - name: Setup Node.js
         uses: actions/setup-node@v4
