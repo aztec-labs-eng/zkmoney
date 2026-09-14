@@ -108,7 +108,8 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   the transfer to both parties and a link holder can decrypt the escrow's copy, so the lane carries
   only what the link gives them anyway; the `fallbackSecret` never leaves the creator. The creator's
   own copy is the resync record: `rebuildPaylinks` (front-core) reads those copies on the
-  creator-side upkeep mounts and, with the cached master secret,
+  creator-side upkeep mounts from a persisted block cursor (a reorg margin behind, never past a
+  deferred link or PXE's synced block, like the transfer scanner) and, with the cached master secret,
   `PaylinkService.recoverPaylinkFromTransfer` checks that the lane's secret and key derive the
   escrow the transfer funded, then finds the slot `n` on the lane's `day` whose derivation matches,
   which yields the creator-only fallback secret. A lane from anyone else's master secret, or from
