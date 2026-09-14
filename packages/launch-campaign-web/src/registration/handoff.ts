@@ -10,7 +10,7 @@
  */
 
 import type { SignedTermsResponse } from "./accountServiceClient"
-import { passkeyHandoffHint } from "./campaignAccount"
+import { passkeyHandoffHint, rpId } from "./campaignAccount"
 
 const DEFAULT_WALLET_URL = "http://localhost:5173"
 const RESERVATION_KEY = "lcw.reservation"
@@ -74,7 +74,7 @@ export interface PasskeyHint {
 
 export function rememberReservation(hint: ReservationHint): void {
   try {
-    localStorage.setItem(RESERVATION_KEY, JSON.stringify(hint))
+    localStorage.setItem(RESERVATION_KEY, JSON.stringify({ rpId: rpId(), hint }))
   } catch {
     // Best-effort: without it the wallet just asks for the terms itself.
   }
@@ -83,7 +83,12 @@ export function rememberReservation(hint: ReservationHint): void {
 function storedReservation(handle: string): ReservationHint | null {
   try {
     const raw = localStorage.getItem(RESERVATION_KEY)
-    const hint = raw ? (JSON.parse(raw) as ReservationHint) : null
+    const stored = raw ? (JSON.parse(raw) as { rpId?: string; hint?: ReservationHint }) : null
+    if (stored?.rpId !== rpId()) {
+      localStorage.removeItem(RESERVATION_KEY)
+      return null
+    }
+    const hint = stored.hint
     return hint?.handle === handle ? hint : null
   } catch {
     return null
@@ -109,7 +114,7 @@ export function buildWalletHandoffUrl(
   passkey: PasskeyHint | null,
   tagEarned: boolean,
 ): string {
-  const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
+  const params = new URLSearchParams({ entry: "passkey", src: "campaign", rp: rpId() })
   if (tagEarned && reservation?.free) params.set("fee", "waived")
   const freeTerms = reservation?.terms?.fee === "0"
   if (reservation?.terms && (tagEarned || !freeTerms)) {
