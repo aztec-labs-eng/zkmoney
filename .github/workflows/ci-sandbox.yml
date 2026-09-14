@@ -806,6 +806,15 @@ jobs:
       - name: Check sandbox publisher isolation
         run: node --test scripts/dev-env/sandbox-publisher.test.mjs
 
+      - name: CRS cache before bring-up
+        run: |
+          echo "HOME=$HOME CRS_PATH=${CRS_PATH:-}"
+          ls -la --time-style=full-iso ~/.bb-crs || true
+          sha256sum ~/.bb-crs/* || true
+          mkdir -p /tmp/webwallet-sandbox-logs
+          nohup bash -c 'while true; do date -u +%FT%T.%3NZ; stat -c "%n inode=%i size=%s mtime=%y" ~/.bb-crs/* 2>/dev/null; lsof +D ~/.bb-crs 2>/dev/null | tail -n +2; sleep 1; done # bb-crs-watch' \
+            > /tmp/webwallet-sandbox-logs/bb-crs-watch.log 2>&1 &
+
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
       # it past UTC midnight, tripping the FPC's day-freshness check.
@@ -819,6 +828,13 @@ jobs:
         run: pnpm sandbox:up --no-ticker
         working-directory: packages/web-wallet
         timeout-minutes: 60
+
+      - name: CRS cache after bring-up
+        if: always()
+        run: |
+          pkill -f bb-crs-watch || true
+          { ls -la --time-style=full-iso ~/.bb-crs; sha256sum ~/.bb-crs/*; } > /tmp/webwallet-sandbox-logs/bb-crs.log 2>&1 || true
+          cat /tmp/webwallet-sandbox-logs/bb-crs.log
 
       - name: SDK paylink swap through relayer
         if: matrix.shard.sdk
