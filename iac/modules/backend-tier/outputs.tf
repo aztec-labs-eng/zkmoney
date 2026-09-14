@@ -161,6 +161,26 @@ output "web_wallet_preview_distribution_id" {
   value       = one(module.web_wallet[*].preview_distribution_id)
 }
 
+output "web_wallet_prod_preview_bucket" {
+  description = "Bucket of the prod-backed preview host — null when the tier hosts none."
+  value       = one(module.web_wallet_prod_previews[*].bucket_id)
+}
+
+output "web_wallet_prod_preview_distribution_id" {
+  description = "CloudFront distribution ID of the prod-backed preview host — null when the tier hosts none."
+  value       = one(module.web_wallet_prod_previews[*].distribution_id)
+}
+
+output "web_wallet_prod_preview_host_zone" {
+  description = "Zone prod-backed preview hosts sit under (wallet-pr-<n>.<zone>) — null when the tier hosts none."
+  value       = local.web_wallet_prod_previews_enabled ? var.web_wallet_prod_preview_zone : null
+}
+
+output "web_wallet_prod_preview_auth_kvs_arn" {
+  description = "KeyValueStore ARN holding the prod-backed preview host's preview-basic-auth credential (operator-written)."
+  value       = one(module.web_wallet_prod_previews[*].auth_kvs_arn)
+}
+
 output "web_wallet_proxy_function" {
   description = "svc-proxy Lambda name — the publish script's update-function-code target."
   value       = one(module.web_wallet[*].proxy_function_name)

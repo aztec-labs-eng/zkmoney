@@ -3,7 +3,7 @@
 import dotenv from "dotenv"
 dotenv.config()
 
-import { OidcKeyRegistryServer } from "../services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "@obsidion/sdk/backend"
 import { placeholder } from "./placeholder.js"
 
 async function main(): Promise<void> {

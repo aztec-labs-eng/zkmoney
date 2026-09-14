@@ -33,15 +33,20 @@ export function assertWebPasskeyBuild(
   },
 ): string {
   const rpId = selectWebPasskeyRpId(env)
+  // A prod-backed preview signs in against the production API, so its site origin is production's;
+  // the handoff pair still has to sit under the preview RP.
+  const prodBacked = env.VITE_PASSKEY_ENVIRONMENT === "prod-preview"
   for (const key of ["VITE_SITE_ORIGIN", "VITE_WALLET_URL", "VITE_CAMPAIGN_URL"] as const) {
     const value = env[key]
     if (!value) continue
     const url = new URL(value)
+    const productionOrigin = (WEB_PASSKEY_PRODUCTION_ORIGINS as readonly string[]).includes(url.origin)
     const allowed =
       rpId === WEB_PASSKEY_RP_IDS.production
-        ? (WEB_PASSKEY_PRODUCTION_ORIGINS as readonly string[]).includes(url.origin)
-        : isRpDomainSuffix(url.hostname, rpId) &&
-          (url.protocol === "https:" || (rpId === "localhost" && url.protocol === "http:"))
+        ? productionOrigin
+        : (isRpDomainSuffix(url.hostname, rpId) &&
+            (url.protocol === "https:" || (rpId === "localhost" && url.protocol === "http:"))) ||
+          (prodBacked && key === "VITE_SITE_ORIGIN" && productionOrigin)
     if (!allowed) throw new Error(`${key} (${url.origin}) cannot use the ${rpId} passkey RP`)
   }
   return rpId

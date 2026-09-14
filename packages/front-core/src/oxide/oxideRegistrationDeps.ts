@@ -199,7 +199,11 @@ export function createRegistrationSipaDeriver(deps: {
     const stealth = deriveStealthKey(input.masterSecret)
     const { day, nonce } = registrationDayNonce(input.nameHash)
     const selfResolver = new SipaSelfResolver(stealth.scalar, operator.resolverPublicKey)
-    const resolution = await selfResolver.resolve(AztecAddress.fromStringUnsafe(input.l2Address), day, nonce)
+    const resolution = await selfResolver.resolve(
+      AztecAddress.fromStringUnsafe(input.l2Address),
+      day,
+      nonce,
+    )
     const intent: RegistrationIntent = {
       owner: input.owner,
       nameHash: input.nameHash,
@@ -383,4 +387,13 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
 export async function resolveStoredR1Key(): Promise<R1PublicKeyArg | undefined> {
   const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
   return data ? pubkeyToR1KeyArg(data.pubkey) : undefined
+}
+
+/**
+ * The current account's passkey credential id — the install's `addAuthKey` metadata. Reads the
+ * STORED value only, so registration installs the first r1 key popup-free.
+ */
+export async function resolveStoredCredentialId(): Promise<string | undefined> {
+  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
+  return data?.credentialId
 }

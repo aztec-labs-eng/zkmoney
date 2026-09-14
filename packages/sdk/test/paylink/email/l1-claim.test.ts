@@ -51,7 +51,7 @@ import {
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { OidcKeyRegistryServer } from "../../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 

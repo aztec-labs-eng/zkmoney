@@ -26,14 +26,23 @@ export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Prom
 }
 
 /**
- * Where a sign-in lands after its one passkey prompt. The "approve again" sheet instead means the
- * account did not name its key and the passkey is being asked again — reported as that, not sat
- * out.
+ * Where a sign-in on a browser with no record of the passkey lands. Nothing local names the
+ * passkey's public key, so the sign-in holds at the "approve again" sheet and a second assertion
+ * recovers the key before the account is derived; landing without that sheet means the key came
+ * from somewhere this browser should not have.
  */
-export async function afterOnePrompt(page: Page, landed: Locator, timeout: number): Promise<void> {
+export async function afterApprovingAgain(
+  page: Page,
+  landed: Locator,
+  timeout: number,
+): Promise<void> {
   const again = page.getByTestId("approve-again")
   await expect(landed.or(again).first()).toBeVisible({ timeout })
-  expect(await again.isVisible(), "the sign-in asked for the passkey a second time").toBe(false)
+  expect(await again.isVisible(), "the sign-in settled the passkey key with no second prompt").toBe(
+    true,
+  )
+  await page.getByTestId("approve-again-continue").click()
+  await expect(landed).toBeVisible({ timeout })
 }
 
 /**

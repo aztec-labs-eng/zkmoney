@@ -37,7 +37,7 @@ import {
   SUPPORTED_OIDC_ISSUERS,
 } from "../../src/email/PublicKeyRegistry"
 import { processIssuer, processAud } from "../../src/email/utils"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 
 // pnpm test test/oidcKeyRegistry/oidcKeyRegistry.test.ts
 

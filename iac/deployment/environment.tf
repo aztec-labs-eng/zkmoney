@@ -92,11 +92,13 @@ module "backend_tier" {
     staging = true
     prod    = true
   }[var.environment]
-  # Preview hosts serve unreviewed PR bundles — never on prod.
-  enable_web_wallet_previews         = var.environment != "prod"
-  web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
-  web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
-  web_wallet_geo_enforce             = var.environment == "prod"
+  # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
+  enable_web_wallet_previews                  = var.environment != "prod"
+  web_wallet_prod_preview_zone                = var.environment == "prod" ? null : "preview.zk.money"
+  web_wallet_prod_preview_campaign_api_domain = var.environment == "prod" ? null : "api.launch.zk.money"
+  web_wallet_waf_count_mode                   = var.web_wallet_waf_count_mode
+  web_wallet_waf_rate_limit_per_5min          = var.web_wallet_waf_rate_limit_per_5min
+  web_wallet_geo_enforce                      = var.environment == "prod"
 
   # Both tiers feed account-service from the profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.

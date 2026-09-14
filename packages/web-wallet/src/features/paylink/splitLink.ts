@@ -35,7 +35,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { chainBinding, paylinkEscrowAddress, rosterTags } from "./potRoster"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import {
   failPaylinkRow,

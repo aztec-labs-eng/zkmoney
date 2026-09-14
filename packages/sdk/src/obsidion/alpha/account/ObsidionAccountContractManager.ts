@@ -1,7 +1,6 @@
 import {
   CompleteAddress,
   ContractInstanceWithAddress,
-  getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import {
@@ -19,6 +18,7 @@ import type {
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
+import { alphaKeyCommitment } from "./alphaKeyCommitment.js"
 
 export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
 
@@ -32,6 +32,9 @@ export interface AlphaContractManagerOptions {
  * Accepts an injected ContractArtifact and contractName, enabling the same
  * class to serve both production (WebAuthn) and test (K256) variants.
  * Uses ContractService for PXE registration.
+ *
+ * The address is a function of the master secret key and the signing key: the key's commitment
+ * is the instance's `immutables_hash`, so an account is bound to one key for its whole life.
  */
 export class ObsidionAccountContractManager {
   private contractService: ContractService = ContractService.getInstance()
@@ -39,15 +42,17 @@ export class ObsidionAccountContractManager {
   private instance: ContractInstanceWithAddress | null = null
   private completeAddress: CompleteAddress | null = null
   private readonly secretKey: Fr
+  private readonly pubkeyHex: string
   private readonly artifact: ContractArtifact
   private readonly contractName: ContractName
 
   public static async create(
     secretKey: Fr,
+    pubkeyHex: string,
     options: AlphaContractManagerOptions,
     register: boolean = false,
   ) {
-    const manager = new ObsidionAccountContractManager(secretKey, options)
+    const manager = new ObsidionAccountContractManager(secretKey, pubkeyHex, options)
     await manager.getContractInstance()
 
     if (register) {
@@ -59,28 +64,27 @@ export class ObsidionAccountContractManager {
     return manager
   }
 
+  /**
+   * Restore from a stored complete address. The complete address is re-derived from the secret
+   * and the key and must equal the stored one: a stored address the current derivation does not
+   * reproduce is an account this wallet cannot run, and it must not be registered or used. The
+   * derived preimage is what the manager keeps, so a stored copy with stale public keys behind a
+   * matching address never reaches encryption or spend metadata.
+   */
   public static async createFromCompleteAddress(
     secretKey: Fr,
+    pubkeyHex: string,
     completeAddress: CompleteAddress,
     options: AlphaContractManagerOptions,
     register: boolean = false,
   ) {
-    const manager = new ObsidionAccountContractManager(secretKey, options)
-    manager.completeAddress = completeAddress
-
-    const contractClass = await getContractClassFromArtifact(manager.artifact)
-
-    manager.instance = {
-      version: 2,
-      salt: DEFAULT_ACCOUNT_SALT,
-      deployer: AztecAddress.ZERO,
-      currentContractClassId: contractClass.id,
-      originalContractClassId: contractClass.id,
-      initializationHash: Fr.ZERO,
-      // v5 folds immutables into address derivation; accounts carry none.
-      immutablesHash: Fr.ZERO,
-      publicKeys: completeAddress.publicKeys,
-      address: completeAddress.address,
+    const manager = new ObsidionAccountContractManager(secretKey, pubkeyHex, options)
+    const derived = await manager.getCompleteAddress()
+    if (!derived.equals(completeAddress)) {
+      throw new Error(
+        `stored account ${completeAddress.address.toString()} is not the account this secret and ` +
+          `key derive (${derived.address.toString()}); this wallet needs re-onboarding`,
+      )
     }
 
     if (register) {
@@ -92,8 +96,9 @@ export class ObsidionAccountContractManager {
     return manager
   }
 
-  private constructor(secretKey: Fr, options: AlphaContractManagerOptions) {
+  private constructor(secretKey: Fr, pubkeyHex: string, options: AlphaContractManagerOptions) {
     this.secretKey = secretKey
+    this.pubkeyHex = pubkeyHex
     this.artifact = options.artifact
     this.contractName = options.contractName
   }
@@ -115,6 +120,7 @@ export class ObsidionAccountContractManager {
     this.instance = await getContractInstanceFromInstantiationParams(this.artifact, {
       salt: DEFAULT_ACCOUNT_SALT,
       publicKeys: (await deriveKeys(this.secretKey)).publicKeys,
+      immutablesHash: await alphaKeyCommitment(this.pubkeyHex),
     })
     return this.instance
   }

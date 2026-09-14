@@ -1,5 +1,8 @@
-import { OidcKeyRegistryServer } from "./OidcKeyRegistryServer.js"
-import { PublicKeyRegistry, SUPPORTED_OIDC_ISSUERS } from "@obsidion/sdk"
+import {
+  PublicKeyRegistry,
+  SUPPORTED_OIDC_ISSUERS,
+  type OidcKeyRegistryServer,
+} from "@obsidion/sdk/backend"
 import {
   SyncStateStore,
   fingerprintJwkIds,

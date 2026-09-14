@@ -48,6 +48,9 @@ export interface PendingRegistrationRecord {
   l2Address: Hex
   /** Present when the batch installs an r1 key; its qx/qy is also the confirmation match target. */
   r1Key?: PendingRegistrationR1Key
+  /** The passkey credential id (base64url) the install records as the r1 key's metadata — pinned so a
+   *  resumed rebuild is identical. */
+  credentialId?: string
   /** Chain the session started on; a tick under a different chain no-ops. */
   l1ChainId: number
 
@@ -108,7 +111,9 @@ export function isRegistrationEscalated(
   record: Pick<PendingRegistrationRecord, "retries" | "startTime">,
   nowMs: number = Date.now(),
 ): boolean {
-  return record.retries >= ESCALATION_MAX_RETRIES || nowMs - record.startTime > ESCALATION_MAX_AGE_MS
+  return (
+    record.retries >= ESCALATION_MAX_RETRIES || nowMs - record.startTime > ESCALATION_MAX_AGE_MS
+  )
 }
 
 /** The badge state a record projects to; failure states persist until the user re-enters claiming. */
@@ -244,7 +249,10 @@ export class PendingRegistrationStore {
     return this.store.setRecord(key, next)
   }
 
-  async close(account: string, phase: PendingRegistrationPhase): Promise<PendingRegistrationRecord> {
+  async close(
+    account: string,
+    phase: PendingRegistrationPhase,
+  ): Promise<PendingRegistrationRecord> {
     return this.upsert(account, { phase })
   }
 

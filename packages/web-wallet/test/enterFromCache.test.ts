@@ -49,23 +49,24 @@ const { enterWithPasskey } = await import("../src/features/onboarding/oxideOnboa
 
 const msk = Fr.random()
 const ADDR = `0x${"aa".repeat(32)}`
+const PUBKEY = "ab".repeat(64)
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
-const wallet = {
-  deriveAccountAddress: async (candidate: Fr) => ({
-    toString: () => (candidate.toString() === msk.toString() ? ADDR : "0xother"),
-  }),
-  createObsidionAccount: async () => account,
-} as never
+/** The address exists only under the held key's master key AND signing key. */
+const deriveAccountAddress = vi.fn(async (candidate: Fr, pubkeyHex: string) => ({
+  toString: () =>
+    candidate.toString() === msk.toString() && pubkeyHex === PUBKEY ? ADDR : "0xother",
+}))
+const wallet = { deriveAccountAddress, createObsidionAccount: async () => account } as never
 const config = { rpId: "localhost" } as never
 const gate = vi.fn(async () => undefined)
 
 const held: RecoverPasskeyResult = {
   authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] } as never,
   credentialId: "cred",
-  pubkey: "ab".repeat(64),
+  pubkey: PUBKEY,
   candidates: { first: msk },
   preferredSlot: "first",
   hasPersistedSlot: false,
@@ -93,6 +94,19 @@ describe("enterWithPasskey from the session's key", () => {
       expect.objectContaining({ secretKey: msk, authProvider: held.authProvider }),
     )
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
+    // The record's address is checked under the record's own signing key.
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, PUBKEY)
+  })
+
+  it("a held key recorded under another signing key derives no matching address: refused", async () => {
+    h.recoverFromCache.mockResolvedValue({ ...held, pubkey: "cd".repeat(64) })
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    await expect(enterWithPasskey(wallet, config, undefined, { gate, tiers: [] })).rejects.toThrow(
+      /does not match/,
+    )
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, "cd".repeat(64))
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 
   it("a Registry record whose name the claim link carries enters at once", async () => {

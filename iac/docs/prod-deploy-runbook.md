@@ -184,8 +184,35 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
   services.
 - **todo** — Smoke: `curl -fsS https://account.zk.money/health`.
 
+## Prod-backed PR previews
+
+`preview-prod` on a PR publishes its wallet bundle — built against THIS tier's backend — to
+`https://wallet-pr-<n>.preview.zk.money`, hosted in the STAGING account under its own passkey
+namespace, so no prod passkey is reachable from PR code (docs/deploy-runbook.md §3.7). This tier's
+only part is the delegation:
+
+- **todo** — Apply this root: `dns.tf` pins the `preview` NS delegation to the staging account's
+  zone.
+- **todo** — Campaign: run `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod so the
+  API and authorizer Lambdas receive the preview-host configuration and the authorizer cache keys on
+  `x-forwarded-host`. Because Terraform ignores code changes on existing Lambdas, follow the apply
+  with `pnpm deploy:backend prod` to upload this change to the API and authorizer. Then add a fresh
+  `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (distinct from both canonical origin stamps) and
+  `https://*.preview.zk.money` in `TRUSTED_ORIGINS` to the prod API secret, and run
+  `pnpm secrets:push prod`. Reset the HTTP API authorizer cache as documented in
+  `iac/launch-campaign/README.md` before setting the prod-preview KVS stamp. Everything else is the
+  staging runbook's "Prod-backed wallet previews" section.
+
 ## Incident controls
 
+- **A misbehaving prod-backed preview** — delete `previews/wallet-pr-<n>/` and
+  `campaign/previews/launch-pr-<n>/` from `obsidion-staging-web-wallet-prod-previews` in the
+  STAGING account (`aws s3 rm --recursive`; immediate, entrypoints are no-store), then remove its
+  `preview-prod` and `preview-keep` labels so it is not republished. Removing labels alone leaves
+  the bundle serving. Not FREEZE.
+- **A leaked preview campaign stamp** — delete `origin-secret` from the prod-preview KVS (every
+  preview's campaign API path 503s at once), then rotate `CAMPAIGN_PREVIEW_ORIGIN_SECRET` in the
+  API secret and `pnpm secrets:push prod`. The canonical `CAMPAIGN_ORIGIN_SECRET` is unaffected.
 - **FREEZE** — account-service's kill switch: set an ad-hoc SSM param
   `/obsidion/prod/account-service/FREEZE=true` and force a new deployment; every mutating handler
   503s while `/health` stays live. The domainOwner key is non-rotatable, so on a suspected leak

@@ -2308,7 +2308,6 @@ export class PaylinkService extends ServiceBase {
       this.contractService,
       user,
       intentHashes,
-      args.sponsor.subscribe?.setupPubkey,
     )
 
     // Note-only legs (setup, distribute) move no tokens, so there is nothing for the TEE

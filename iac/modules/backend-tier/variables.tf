@@ -227,7 +227,7 @@ variable "web_wallet_campaign_origin" {
 }
 
 variable "web_wallet_basic_auth_required" {
-  description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch."
+  description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch. Preview hosts stay gated on the preview-basic-auth key regardless."
   type        = bool
   default     = true
   nullable    = false
@@ -301,4 +301,16 @@ variable "observability_actions_enabled" {
   description = "Publish alarm and recovery transitions to the alert topic."
   type        = bool
   default     = false
+}
+
+variable "web_wallet_prod_preview_zone" {
+  description = "Delegated zone for prod-backed wallet previews hosted by this tier (e.g. `preview.zk.money`): a second preview host with its own bucket, distribution, wildcard certificate and KVS, whose /svc/* is this tier's svc-proxy. Null = none."
+  type        = string
+  default     = null
+}
+
+variable "web_wallet_prod_preview_campaign_api_domain" {
+  description = "Hostname of the prod campaign API (e.g. `api.launch.zk.money`), the /api/* origin for the prod-backed campaign previews (launch-pr-<n>) on the prod-preview host. Required with web_wallet_prod_preview_zone."
+  type        = string
+  default     = null
 }

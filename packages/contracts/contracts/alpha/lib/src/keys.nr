@@ -10,7 +10,9 @@ pub fn pack_bytes_to_field(bytes: [u8; 32], offset: u32) -> Field {
     acc
 }
 
-pub fn compute_key_id(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> Field {
+/// The account's `immutables_hash`: the commitment of the one signing key an account is bound to.
+/// Oxide's refund circuits recompute it from the same 64-byte x‖y key.
+pub fn compute_key_commitment(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> Field {
     poseidon2_hash_with_separator(
         [
             pack_bytes_to_field(pub_key_x, 0),
@@ -20,4 +22,29 @@ pub fn compute_key_id(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> Field {
         ],
         DOM_SEP__ALPHA_KEY_ID,
     )
+}
+
+// Shared with the SDK parity test (`alphaKeyCommitment.test.ts`): x[i] = i + 1, y[i] = 0xff - i.
+global KEY_COMMITMENT_VECTOR: Field =
+    0x2ec7aa3dafb41e9b61288d8d83d3e22f82b044ac7ad4ad606f1bf7a110e3dc49;
+
+#[test]
+fn test_key_commitment_vector() {
+    let mut x: [u8; 32] = [0; 32];
+    let mut y: [u8; 32] = [0; 32];
+    for i in 0..32 {
+        x[i] = i as u8 + 1;
+        y[i] = 0xff - i as u8;
+    }
+    assert(compute_key_commitment(x, y) == KEY_COMMITMENT_VECTOR, "key commitment vector drifted");
+}
+
+#[test]
+fn test_key_commitment_differs_by_key() {
+    let mut x: [u8; 32] = [0; 32];
+    let y: [u8; 32] = [0; 32];
+    let a = compute_key_commitment(x, y);
+    x[31] = 1;
+    let b = compute_key_commitment(x, y);
+    assert(a != b, "distinct keys must commit to distinct values");
 }

@@ -122,6 +122,7 @@ export const WEB_PASSKEY_RP_IDS = {
   production: "auth.zk.money",
   staging: "staging.zk.money",
   preview: "staging.zk.money",
+  "prod-preview": "preview.zk.money",
   local: "localhost",
 } as const
 
