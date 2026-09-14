@@ -80,6 +80,7 @@ import {
   padSplitSignerPubkeys,
   signPotProposal,
 } from "../../src/services/paylink/potSigning.js"
+import { MAX_SPLIT_MEMBERS } from "../../src/services/paylink/processors/SplitPaylinkProcessor.js"
 import {
   TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,
@@ -1817,6 +1818,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           ...roster,
           user.getAddress(),
           amounts,
+          // Only the user (slot 0) funded above.
+          [true, ...Array.from({ length: MAX_SPLIT_MEMBERS - 1 }, () => false)],
           await signedDistribute(linkA.instance.address),
           Fr.random(),
         ),

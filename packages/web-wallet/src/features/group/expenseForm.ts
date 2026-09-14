@@ -51,14 +51,19 @@ function parseWeights(input: ExpenseFormInput, between: string[]): bigint[] | st
       return input.splitKind === "shares" ? "Give everyone a share." : "Enter every amount."
     if (input.splitKind === "shares") {
       if (!WHOLE_NUMBER.test(text)) return "Shares are whole numbers."
+      if (BigInt(text) === 0n) return "Shares are at least 1. Leave out anyone who owes nothing."
       parsed.push(BigInt(text))
       continue
     }
+    let part: bigint
     try {
-      parsed.push(parseEscrowAmount(text, input.decimals).atomic)
+      part = parseEscrowAmount(text, input.decimals).atomic
     } catch {
       return "Enter valid amounts."
     }
+    // The wire refuses a zero weight: a member who owes nothing is left out of the split instead.
+    if (part === 0n) return "Every part is more than zero. Leave out anyone who owes nothing."
+    parsed.push(part)
   }
   return parsed
 }

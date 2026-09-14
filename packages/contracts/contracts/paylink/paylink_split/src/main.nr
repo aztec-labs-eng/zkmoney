@@ -21,7 +21,9 @@ pub contract PaylinkSplit {
             note_viewer_options::NoteViewerOptions,
         },
         protocol::{address::AztecAddress, traits::ToField},
-        state_vars::{Owned, PrivateSet, SinglePrivateImmutable, SinglePrivateMutable, StateVariable},
+        state_vars::{
+            Map, Owned, PrivateSet, SinglePrivateImmutable, SinglePrivateMutable, StateVariable,
+        },
         utils::comparison::Comparator,
     };
 
@@ -48,7 +50,10 @@ pub contract PaylinkSplit {
     #[storage]
     struct Storage<Context> {
         config: SinglePrivateImmutable<SplitConfigNote, Context>,
-        pot: SinglePrivateMutable<PotNote, Context>,
+        /// One running total per roster slot, so members' contributions never contend for one
+        /// note: a member only ever replaces their own. A slot exists from the member's first
+        /// contribution; `distribute` pops the slots the executor names.
+        pots: Map<Field, SinglePrivateMutable<PotNote, Context>, Context>,
         contributions: Owned<PrivateSet<ContributionNote, Context>, Context>,
         payouts: Owned<PrivateSet<PayoutNote, Context>, Context>,
     }
@@ -107,9 +112,6 @@ pub contract PaylinkSplit {
         self.storage.config.initialize(config).deliver(
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
-        self.storage.pot.initialize(PotNote { total: 0 }, self.address).deliver(
-            MessageDelivery::onchain_constrained().with_sender(self.address),
-        );
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -118,9 +120,9 @@ pub contract PaylinkSplit {
     // FUND
     // =============================================
 
-    /// Any member adds any amount, any number of times. The pot-note replace is the
-    /// serialization point: two concurrent contributions race on its nullifier and the loser
-    /// retries. Pure private — no public checks, so contributions stay cheap.
+    /// Any member adds any amount, any number of times. Replaces only the funder's own pot
+    /// slot, so two members contributing at once never race each other; a member racing
+    /// themselves retries. Pure private — no public checks, so contributions stay cheap.
     #[authorize_once("funder", "authwit_nonce")]
     #[external("private")]
     fn fund(
@@ -139,9 +141,14 @@ pub contract PaylinkSplit {
         let idx =
             checked_member_index(config, members, signer_pk_x, signer_pk_y, funder, member_count);
 
-        self.storage.pot.replace(|p| PotNote { total: p.total + amount }, self.address).deliver(
-            MessageDelivery::onchain_constrained().with_sender(self.address),
-        );
+        self.storage
+            .pots
+            .at(idx as Field)
+            .initialize_or_replace(
+                |p: Option<PotNote>| PotNote { total: p.unwrap_or(PotNote { total: 0 }).total + amount },
+                self.address,
+            )
+            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
         self.storage
             .contributions
             .at(self.address)
@@ -171,9 +178,12 @@ pub contract PaylinkSplit {
     /// zero when absent) over `compute_pot_approval_message(self, chain_id, version,
     /// proposal_hash)`. Every present signature must verify against the committed pubkey at its
     /// roster slot; multisig mode needs `threshold` of them, creator-only mode needs slot 0.
-    /// Distinct signers are structural (one slot per member). Then the pot note is consumed
-    /// terminally (the guard against a second payout and against post-payout refunds) and one
-    /// PayoutNote per member is minted for them to pull via `claim_payout`.
+    /// Distinct signers are structural (one slot per member). Then the pot slots the executor
+    /// names in `funded` are consumed terminally (the guard against post-payout refunds; the
+    /// settle nullifier guards a second payout) and one PayoutNote per member is minted for them
+    /// to pull via `claim_payout`. `funded` is a hint: naming an empty slot fails the proof, and
+    /// leaving a funded slot out only shrinks the total the signed amounts must match, so that
+    /// slot's money stays refundable to its member.
     #[authorize_once("executor", "authwit_nonce")]
     #[external("private")]
     fn distribute(
@@ -182,6 +192,7 @@ pub contract PaylinkSplit {
         signer_pk_y: [Field; MAX_MEMBERS],
         executor: AztecAddress,
         amounts: [u128; MAX_MEMBERS],
+        funded: [bool; MAX_MEMBERS],
         signatures: [[Field; 4]; MAX_MEMBERS],
         authwit_nonce: Field,
     ) {
@@ -237,14 +248,20 @@ pub contract PaylinkSplit {
             assert(count >= threshold, "not enough signatures");
         }
 
-        // Terminal pot pop: read + nullify with no replacement.
-        let confirmed_pot: ConfirmedNote<PotNote> = get_raw_note(
-            self.context,
-            Option::none(),
-            self.storage.pot.get_storage_slot(),
-        );
-        destroy_note(self.context, confirmed_pot);
-        let total = confirmed_pot.note.total;
+        // Terminal pot pop of the named slots: read + nullify with no replacement.
+        let mut total: u128 = 0;
+        for i in 0..MAX_MEMBERS {
+            if funded[i] {
+                assert(i < member_count, "funded slot outside roster");
+                let confirmed_pot: ConfirmedNote<PotNote> = get_raw_note(
+                    self.context,
+                    Option::none(),
+                    self.storage.pots.at(i as Field).get_storage_slot(),
+                );
+                destroy_note(self.context, confirmed_pot);
+                total += confirmed_pot.note.total;
+            }
+        }
         assert(total > 0, "empty pot");
 
         let mut payout_sum: u128 = 0;
@@ -310,9 +327,9 @@ pub contract PaylinkSplit {
     // =============================================
 
     /// Post-expiry only, in either payout mode: reclaims the caller's own contributions.
-    /// Decrementing the pot note keeps it honest as the running total and excludes refunds after
-    /// a payout (the pot note is gone). Pops at most REFUND_BATCH contribution notes — call again
-    /// for the rest.
+    /// Decrementing the member's pot slot keeps it honest as their running total and excludes
+    /// refunds after a payout (the slot is gone). Pops at most REFUND_BATCH contribution notes —
+    /// call again for the rest.
     #[authorize_once("member", "authwit_nonce")]
     #[external("private")]
     fn refund(
@@ -342,9 +359,11 @@ pub contract PaylinkSplit {
         }
         assert(refunded > 0, "nothing to refund");
 
-        self.storage.pot.replace(|p| PotNote { total: p.total - refunded }, self.address).deliver(
-            MessageDelivery::onchain_constrained().with_sender(self.address),
-        );
+        self.storage
+            .pots
+            .at(idx as Field)
+            .replace(|p| PotNote { total: p.total - refunded }, self.address)
+            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
 
         transfer(
             self.address,
@@ -366,11 +385,19 @@ pub contract PaylinkSplit {
         self.storage.config.view_note()
     }
 
-    /// Fails once the pot note is consumed by `distribute` — probe the settle nullifier first.
+    /// The sum of the live pot slots: zero before the first contribution and again once
+    /// `distribute` has consumed them — probe the settle nullifier to tell the two apart.
     #[external("utility")]
     unconstrained fn pot_total() -> pub u128 {
         assert_is_initialized_utility(self.context);
-        self.storage.pot.view_note().total
+        let mut total: u128 = 0;
+        for i in 0..MAX_MEMBERS {
+            let slot = self.storage.pots.at(i as Field);
+            if slot.is_initialized() {
+                total += slot.view_note().total;
+            }
+        }
+        total
     }
 
     #[external("utility")]

@@ -1974,6 +1974,23 @@ export class PaylinkService extends ServiceBase {
     )
   }
 
+  /**
+   * Which roster slots hold a pot note: every member with a contribution on the ledger. The
+   * executor passes this to `distribute`, which pops exactly those slots.
+   */
+  private async fundedSplitSlots(contract: Contract, account: Account): Promise<boolean[]> {
+    const funded: boolean[] = Array.from({ length: MAX_SPLIT_MEMBERS }, () => false)
+    const scopes = { from: account.getAddress(), additionalScopes: [contract.address] }
+    for (let page = 0; ; page++) {
+      const sim = await contract.methods.view_contributions!(page).simulate(scopes)
+      const [indices, values, limitReached] = sim.result as [bigint[], bigint[], boolean]
+      for (let i = 0; i < values.length; i++) {
+        if (BigInt(values[i] ?? 0n) !== 0n) funded[Number(indices[i])] = true
+      }
+      if (!limitReached) return funded
+    }
+  }
+
   /** Pads a payout-amounts list to the contract's fixed width, validating its shape. */
   private padSplitAmounts(members: AztecAddress[], amounts: bigint[]): bigint[] {
     assert(amounts.length === members.length, "one amount per member required")
@@ -2003,6 +2020,7 @@ export class PaylinkService extends ServiceBase {
       ...roster,
       this.sender.getAddress(),
       paddedAmounts,
+      await this.fundedSplitSlots(contract, this.sender),
       buildDistributeSignatures(members.length, signatures),
       0,
     )
@@ -2197,6 +2215,7 @@ export class PaylinkService extends ServiceBase {
         ...roster,
         user,
         this.padSplitAmounts(members, amounts),
+        await this.fundedSplitSlots(contract, this.asObsidionAccount()),
         buildDistributeSignatures(members.length, signatures),
         Fr.random(),
       ),

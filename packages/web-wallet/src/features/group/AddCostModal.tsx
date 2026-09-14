@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { sanitizeExpenseDescription, type GroupSplitKind } from "@obsidion/front-core"
+import type { GroupSplitKind } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
 import { PayModalChrome } from "../../ui/PayModalChrome"
@@ -89,7 +89,8 @@ export function AddCostModal({
           label="What was it for"
           placeholder="Dinner"
           value={description}
-          onChange={(next: string) => setDescription(sanitizeExpenseDescription(next))}
+          // Sanitized on submit (`composeExpense`); trimming per keystroke would eat the space just typed.
+          onChange={setDescription}
         />
         <TextField
           label="Amount"

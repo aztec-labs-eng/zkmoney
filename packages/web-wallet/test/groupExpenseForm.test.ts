@@ -90,7 +90,13 @@ describe("composeExpense", () => {
 
     it("refuses a split where nobody has a share", () => {
       expect(shares({ alice: "0", bob: "0", carol: "0" }).problem).toBe(
-        "Give at least one person a share.",
+        "Shares are at least 1. Leave out anyone who owes nothing.",
+      )
+    })
+
+    it("refuses a zero share for anyone included, since the wire refuses a zero weight", () => {
+      expect(shares({ alice: "2", bob: "0", carol: "1" }).problem).toBe(
+        "Shares are at least 1. Leave out anyone who owes nothing.",
       )
     })
   })
@@ -117,6 +123,12 @@ describe("composeExpense", () => {
 
     it("asks for every part before it will judge the total", () => {
       expect(exact({ alice: "30", bob: "20" }).problem).toBe("Enter every amount.")
+    })
+
+    it("refuses a zero part for anyone included, since the wire refuses a zero weight", () => {
+      expect(exact({ alice: "40", bob: "0", carol: "20" }).problem).toBe(
+        "Every part is more than zero. Leave out anyone who owes nothing.",
+      )
     })
   })
 })

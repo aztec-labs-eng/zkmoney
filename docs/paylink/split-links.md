@@ -27,7 +27,7 @@ nonce). The state generalizes from one note to three:
 | State           | Kind                           | Holds                                                                       |
 | --------------- | ------------------------------ | --------------------------------------------------------------------------- |
 | `config`        | `SinglePrivateImmutable`       | `members_hash`, packed `(mode, threshold, member_count, expires_at)`, token |
-| `pot`           | `SinglePrivateMutable`         | running `total` — the serialization point                                   |
+| `pots`          | `Map<slot, SinglePrivateMutable>` | one running `total` per roster slot, created by the first contribution, so members never contend for one note |
 | `contributions` | `PrivateSet<ContributionNote>` | `{member_index, amount}` per contribution (refund accounting)               |
 | `payouts`       | `PrivateSet<PayoutNote>`       | `{member_index, amount}` decided shares awaiting their pull                 |
 
@@ -61,7 +61,7 @@ proposal_hash = Poseidon2([4811, ...amounts[10]])
 The binding is deliberate: the pot address stops cross-pot replay (`proposal_hash` alone is
 amount-only and identical across pots), and `chain_id`/`version` stop cross-network replay (the same
 key material yields the same escrow address on testnet and mainnet). Within one pot a signature
-stays valid until the pot moves: a second `distribute` is impossible (the pot note is gone) and any
+stays valid until the pot moves: a second `distribute` is impossible (the pot slots are gone) and any
 further funding fails the exact-sum check, so members re-sign against the new total. **A signature
 cannot be retracted** before payout; a member who changes their mind can only fund the pot (which
 invalidates every outstanding signature) or wait for expiry.
@@ -83,13 +83,14 @@ honest.
    creator's seed contribution is a separate `fund` tx. Slot 0 is the creator (the SDK asserts the
    sender is `members[0]`).
 2. **`fund(members, pk_x, pk_y, funder, amount, authwit_nonce, transfer_nonce)`** — member-gated
-   (`#[authorize_once("funder", ...)]`), any amount, repeatable. Replaces the pot note with
-   `total + amount`, inserts a `ContributionNote`, and pulls the tokens (`transfer(funder → escrow)`
+   (`#[authorize_once("funder", ...)]`), any amount, repeatable. Creates or replaces the funder's
+   own pot slot with `total + amount`, inserts a `ContributionNote`, and pulls the tokens (`transfer(funder → escrow)`
    behind the standard token authwit, same staging as a deposit). The pull's authwit hashes over
    `transfer_nonce` — fresh per contribution, since `authwit_nonce` must be zero on a self-call and
    a fixed nonce would make two identical `(funder, amount)` pulls collide on the consumed-authwit
-   nullifier. Two concurrent contributions race the pot-note nullifier; the loser retries. Pure
-   private — no public checks, so contributions stay cheap.
+   nullifier. Each member replaces only their own slot, so two members contributing at once never
+   race each other; a member racing themselves retries. Pure private — no public checks, so
+   contributions stay cheap.
 3. **Sign (off-chain)** — a member computes `msg` for the proposed amounts and Schnorr-signs it
    (`signPotProposal`). No tx, no passkey prompt. The signature is stored locally and sent to every
    other member as a `pot-signature` message; the first signature doubles as the proposal.
@@ -97,8 +98,9 @@ honest.
    `signatures[i]` is member i's `(s, e)` in the FPC libs' four-limb layout, all zero when absent.
    Every present signature must verify against the committed pubkey at its slot (a present signature
    at a padding slot reverts); multisig needs `>= threshold` of them, creator-only needs slot 0.
-   Distinct signers are structural (one slot per member). Then the pot note is **terminally
-   popped**, `sum(amounts) == pot.total > 0` asserted, `now <= expires_at` checked, one
+   Distinct signers are structural (one slot per member). Then the pot slots the executor names in
+   `funded` (every member with a contribution on the ledger) are **terminally popped**,
+   `sum(amounts) == sum(popped slots) > 0` asserted, `now <= expires_at` checked, one
    `PayoutNote{member_index, amount}` minted per non-zero share, and a deterministic settle
    nullifier (`Poseidon2([SETTLE_SEP, escrow])`) pushed for off-chain status. The executor need not
    be a signer.
@@ -107,7 +109,7 @@ honest.
    claimable forever.
 6. **`refund(members, pk_x, pk_y, member, authwit_nonce)`** — post-expiry only (`now > expires_at`),
    in either payout mode. Pops up to 8 of the caller's own contribution notes per tx (call again for
-   more), decrements the pot note, and transfers the sum back.
+   more), decrements the member's own pot slot, and transfers the sum back.
 
 ## 4. Why payouts are pulled, not pushed
 
@@ -117,11 +119,14 @@ flat, and sidesteps zero-amount transfers for zero-share members.
 
 ## 5. Safety invariants
 
-- **One payout ever.** Distribute consumes the pot note; a second distribute has nothing to pop.
-- **Exact-sum payouts.** `sum(amounts) == pot.total` — a contribution landing after signatures
+- **One payout ever.** Distribute pushes the settle nullifier, so a second one collides; the popped
+  slots are gone too. `funded` is a hint: naming an empty slot fails the proof, and leaving a funded
+  slot out shrinks the total the signed amounts must match, so that slot's money stays refundable to
+  its member rather than paid out under a proposal that never counted it.
+- **Exact-sum payouts.** `sum(amounts) == sum(slots)` — a contribution landing after signatures
   reverts the payout, and members re-sign against the new total. Nothing is ever stranded or
   over-paid.
-- **Payout/refund exclusion.** Refund also needs the pot note (to decrement it) and is
+- **Payout/refund exclusion.** Refund also needs the member's pot slot (to decrement it) and is
   timestamp-gated to _after_ expiry while distribute is gated to _before_ — disjoint in both state
   and time. Funds reserved for unclaimed payout notes can never be refunded away.
 - **No vote double-counting.** One signature slot per roster member; a signature verifies only

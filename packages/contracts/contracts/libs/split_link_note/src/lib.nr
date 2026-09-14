@@ -39,8 +39,8 @@ pub struct SplitConfigNote {
     pub token_address: AztecAddress,
 }
 
-/// The running pot total. Single mutable note: every contribution replaces it, the payout
-/// consumes it terminally, so it doubles as the fund/distribute/refund serialization point.
+/// One roster slot's running total, created by the member's first contribution. A contribution
+/// replaces the funder's own slot, a refund decrements it, and the payout consumes it terminally.
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PotNote {

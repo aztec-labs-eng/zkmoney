@@ -68,12 +68,12 @@ export class PaylinkSplitContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'config' | 'pot' | 'contributions' | 'payouts'> {
+  public static get storage(): ContractStorageLayout<'config' | 'pots' | 'contributions' | 'payouts'> {
       return {
         config: {
       slot: new Fr(1n),
     },
-pot: {
+pots: {
       slot: new Fr(2n),
     },
 contributions: {
@@ -82,7 +82,7 @@ contributions: {
 payouts: {
       slot: new Fr(4n),
     }
-      } as ContractStorageLayout<'config' | 'pot' | 'contributions' | 'payouts'>;
+      } as ContractStorageLayout<'config' | 'pots' | 'contributions' | 'payouts'>;
     }
     
 
@@ -92,8 +92,8 @@ payouts: {
     /** claim_payout(members: array, signer_pk_x: array, signer_pk_y: array, member: struct, authwit_nonce: field) */
     claim_payout: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], member: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** distribute(members: array, signer_pk_x: array, signer_pk_y: array, executor: struct, amounts: array, signatures: array, authwit_nonce: field) */
-    distribute: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], executor: AztecAddressLike, amounts: (bigint | number)[], signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** distribute(members: array, signer_pk_x: array, signer_pk_y: array, executor: struct, amounts: array, funded: array, signatures: array, authwit_nonce: field) */
+    distribute: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], executor: AztecAddressLike, amounts: (bigint | number)[], funded: boolean[], signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** fund(members: array, signer_pk_x: array, signer_pk_y: array, funder: struct, amount: integer, authwit_nonce: field, transfer_nonce: field) */
     fund: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], funder: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike, transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
