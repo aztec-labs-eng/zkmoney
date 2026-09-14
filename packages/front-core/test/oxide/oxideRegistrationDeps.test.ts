@@ -16,6 +16,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 import { PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
 import {
+  createOxideL1Reader,
   fetchSignupResolverOperator,
   NO_NAME_PORTAL_RECIPIENT,
   oxideEnvFromTuple,
@@ -152,5 +153,48 @@ describe("resolveStoredR1Key", () => {
   it("returns undefined when no passkey is stored (k1-only onboarding)", async () => {
     stubStorage(null)
     expect(await resolveStoredR1Key()).toBeUndefined()
+  })
+})
+
+describe("createOxideL1Reader.readAuthKeys", () => {
+  const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
+  const entry = (n: number) => ({
+    key: { qx: `0x${n.toString(16).padStart(64, "0")}`, qy: `0x${"00".repeat(32)}` },
+    metadata: "0x",
+  })
+
+  function clientWith(count: number, all: unknown[]) {
+    const calls: { functionName: string; args?: unknown[] }[] = []
+    const readContract = vi.fn(async (params: { functionName: string; args?: unknown[] }) => {
+      calls.push({ functionName: params.functionName, args: params.args })
+      if (params.functionName === "authKeyCount") return BigInt(count)
+      if (params.functionName === "getAuthKeys") return all
+      if (params.functionName === "getAuthKey") return all[Number(params.args![0])]
+      throw new Error(`unexpected read: ${params.functionName}`)
+    })
+    return { client: { readContract } as never, calls }
+  }
+
+  it("no keys: one read, nothing fetched", async () => {
+    const { client, calls } = clientWith(0, [])
+    expect(await createOxideL1Reader(client).readAuthKeys(ACCOUNT, 8)).toEqual([])
+    expect(calls.map((c) => c.functionName)).toEqual(["authKeyCount"])
+  })
+
+  it("keys within the bound: the whole array in one read", async () => {
+    const all = [entry(1), entry(2)]
+    const { client, calls } = clientWith(2, all)
+    expect(await createOxideL1Reader(client).readAuthKeys(ACCOUNT, 8)).toEqual(all)
+    expect(calls.map((c) => c.functionName)).toEqual(["authKeyCount", "getAuthKeys"])
+  })
+
+  it("more keys than the bound: only the first `max`, by index", async () => {
+    const all = Array.from({ length: 12 }, (_, i) => entry(i + 1))
+    const { client, calls } = clientWith(12, all)
+    expect(await createOxideL1Reader(client).readAuthKeys(ACCOUNT, 8)).toEqual(all.slice(0, 8))
+    expect(calls.filter((c) => c.functionName === "getAuthKeys")).toHaveLength(0)
+    expect(calls.filter((c) => c.functionName === "getAuthKey").map((c) => c.args)).toEqual(
+      Array.from({ length: 8 }, (_, i) => [BigInt(i)]),
+    )
   })
 })

@@ -4,6 +4,7 @@
  * who enters; `enterWithPasskey`'s anchors do.
  */
 import {
+  MAX_PASSKEY_CANDIDATES,
   createOxideL1Reader,
   readPasskeyCredentialsByTag,
   type PasskeyCredentialCandidate,
@@ -30,7 +31,7 @@ export async function lookupPasskeyByTag(tag: string): Promise<PasskeyByTagLooku
   const l1 = createOxideL1Reader(l1PublicClient(getConfig()))
   const read = await readPasskeyCredentialsByTag(tag, {
     resolveTag: resolveTagForCommit,
-    readAuthKeys: l1.getAuthKeys,
+    readAuthKeys: (account) => l1.readAuthKeys(account, MAX_PASSKEY_CANDIDATES),
   })
   if (read.kind !== "resolved") return read
   return {

@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   service: undefined as unknown,
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
-  getAuthKeys: vi.fn(),
+  readAuthKeys: vi.fn(),
   awaitHandoffMaterial: vi.fn(),
   resolveTagForCommit: vi.fn(),
   storageIdFromSecret: vi.fn(),
@@ -58,7 +58,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createOxideL1Reader: () => ({
     predictAccountAddress: async () => `0x${"33".repeat(20)}`,
     readNameOf: h.readNameOf,
-    getAuthKeys: h.getAuthKeys,
+    readAuthKeys: h.readAuthKeys,
   }),
 }))
 
@@ -681,7 +681,7 @@ describe("lookupPasskeyByTag", () => {
 
   it("two keys on-chain: the first in order is the candidate, and more were there", async () => {
     resolved()
-    h.getAuthKeys.mockResolvedValue([
+    h.readAuthKeys.mockResolvedValue([
       { key: key(0x10), metadata: credentialIdToMetadata(id(1)) },
       { key: key(0x20), metadata: credentialIdToMetadata(id(2)) },
     ])
@@ -693,12 +693,12 @@ describe("lookupPasskeyByTag", () => {
       moreKeys: true,
     })
     expect(h.resolveTagForCommit).toHaveBeenCalledWith("alice")
-    expect(h.getAuthKeys).toHaveBeenCalledWith(ACCOUNT)
+    expect(h.readAuthKeys).toHaveBeenCalledWith(ACCOUNT, 8)
   })
 
   it("one key: no more keys", async () => {
     resolved()
-    h.getAuthKeys.mockResolvedValue([{ key: key(0x10), metadata: credentialIdToMetadata(id(1)) }])
+    h.readAuthKeys.mockResolvedValue([{ key: key(0x10), metadata: credentialIdToMetadata(id(1)) }])
     expect(await lookupPasskeyByTag("alice")).toMatchObject({ kind: "resolved", moreKeys: false })
   })
 
@@ -706,9 +706,9 @@ describe("lookupPasskeyByTag", () => {
     h.resolveTagForCommit.mockResolvedValue({ status: "notFound" })
     expect(await lookupPasskeyByTag("nobody")).toEqual({ kind: "notFound" })
     resolved()
-    h.getAuthKeys.mockResolvedValue([])
+    h.readAuthKeys.mockResolvedValue([])
     expect(await lookupPasskeyByTag("alice")).toEqual({ kind: "noKeyInstalled", account: ACCOUNT })
-    h.getAuthKeys.mockRejectedValue(new Error("rpc down"))
+    h.readAuthKeys.mockRejectedValue(new Error("rpc down"))
     await expect(lookupPasskeyByTag("alice")).rejects.toThrow(/rpc down/)
   })
 })

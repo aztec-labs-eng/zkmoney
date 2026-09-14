@@ -18,8 +18,8 @@ import {
 const MIN_CREDENTIAL_ID_BYTES = 16
 /** WebAuthn's ceiling on a credential id. */
 const MAX_CREDENTIAL_ID_BYTES = 1023
-/** Output cap; `getAuthKeys` still reads the whole array (bounding that is the per-key getter's job). */
-const MAX_CANDIDATES = 8
+/** Output cap, and the bound the caller's key read should honour. */
+export const MAX_PASSKEY_CANDIDATES = 8
 
 /** What the pinned assertion needs: the id to ask for and the key the answer must carry. */
 export interface PasskeyCredentialCandidate {
@@ -34,7 +34,7 @@ export type PasskeyCredentialsByTag =
       kind: "resolved"
       account: Address
       l2Address: string
-      /** In on-chain order, at most {@link MAX_CANDIDATES}. */
+      /** In on-chain order, at most {@link MAX_PASSKEY_CANDIDATES}. */
       candidates: PasskeyCredentialCandidate[]
     }
   /** Unregistered or invalid tag. */
@@ -48,7 +48,7 @@ export type PasskeyCredentialsByTag =
 
 export interface PasskeyCredentialsByTagDeps {
   resolveTag: (tag: string) => Promise<RegistryTagResolution>
-  /** The seam for the key read: `OxideAccount.getAuthKeys` today, a per-key getter later. */
+  /** The key read, expected to return at most {@link MAX_PASSKEY_CANDIDATES} entries. */
   readAuthKeys: (account: Address) => Promise<readonly AuthKeyEntry[]>
 }
 
@@ -88,7 +88,7 @@ export function authKeyToCandidate(entry: AuthKeyEntry): PasskeyCredentialCandid
 /**
  * Tag → the account's passkey candidates. A `TagValidationError` is `notFound`; transport failures
  * from either read propagate. Scans the returned keys in order, skipping ineligible entries, until
- * it holds {@link MAX_CANDIDATES} or the array ends.
+ * it holds {@link MAX_PASSKEY_CANDIDATES} or the array ends.
  */
 export async function readPasskeyCredentialsByTag(
   tag: string,
@@ -110,7 +110,7 @@ export async function readPasskeyCredentialsByTag(
 
   const candidates: PasskeyCredentialCandidate[] = []
   for (const entry of keys) {
-    if (candidates.length >= MAX_CANDIDATES) break
+    if (candidates.length >= MAX_PASSKEY_CANDIDATES) break
     const candidate = authKeyToCandidate(entry)
     if (candidate) candidates.push(candidate)
   }
