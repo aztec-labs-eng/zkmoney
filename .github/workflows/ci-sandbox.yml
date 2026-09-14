@@ -890,8 +890,9 @@ jobs:
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
       # it past UTC midnight, tripping the FPC's day-freshness check.
-      # Step-scoped timeout: a hang here must FAIL the step (flushing its log and reaching the
-      # always() artifact upload) — a job-level cancel destroys both.
+      # Successful bring-up takes about 5 minutes. Bound it below the 14-minute job budget
+      # so a stalled setup can fail the step and upload diagnostics before the job is cancelled.
+      # A runner that loses communication cannot execute the upload, regardless of this limit.
       - name: Bring up sandbox stack
         env:
           # "Build @obsidion packages" above already built the leaf; sandbox-up rebuilds it
@@ -899,11 +900,13 @@ jobs:
           SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD: "1"
         run: pnpm sandbox:up --no-ticker
         working-directory: packages/web-wallet
-        timeout-minutes: 60
+        timeout-minutes: 8
 
       - name: SDK paylink swap through relayer
         if: matrix.shard.name == 'paylink swap'
-        run: set -o pipefail; pnpm test:paylink-relayer 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
+        run: |
+          set -o pipefail
+          pnpm test:paylink-relayer 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
         working-directory: packages/sdk
         timeout-minutes: 10
 
