@@ -166,9 +166,11 @@ async function adoptRecoveredAccount(
   recovered: RecoverPasskeyResult,
   msk: Fr,
   slot: PrfSlot,
+  attempt: AbortSignal,
   beforeCommit?: () => Promise<void>,
 ): Promise<ObsidionAccount> {
   const auth = getAuthService()
+  throwIfCancelled(attempt)
   const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
   await auth.recordRecoveryMetadata({
     credentialId: recovered.credentialId,
@@ -179,6 +181,8 @@ async function adoptRecoveredAccount(
     authenticatorType: "platform",
   })
   await beforeCommit?.()
+  // The session switches here; a cancel that landed during the awaits above must not switch it.
+  throwIfCancelled(attempt)
   await auth.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })
   await persistAccount(account, recovered.credentialId, recovered.pubkey)
   return account
@@ -434,8 +438,7 @@ export async function reusePasskeyAccount(
     deriveAddressWith(wallet, settled.pubkey),
   )
   if (!picked) throw new PasskeyMismatchError()
-  throwIfCancelled(attemptFrom(attempt))
-  const account = await adoptRecoveredAccount(wallet, settled, picked.msk, picked.slot)
+  const account = await adoptRecoveredAccount(wallet, settled, picked.msk, picked.slot, attemptFrom(attempt))
   return keysFor(account, settled, picked.msk)
 }
 
@@ -510,8 +513,14 @@ export async function adoptHandoff(
   { recovered, msk, slot, attempt }: ResolvedHandoff,
   beforeCommit?: () => Promise<void>,
 ): Promise<OnboardingKeys> {
-  throwIfCancelled(attemptFrom(attempt))
-  const account = await adoptRecoveredAccount(wallet, recovered, msk, slot, beforeCommit)
+  const account = await adoptRecoveredAccount(
+    wallet,
+    recovered,
+    msk,
+    slot,
+    attemptFrom(attempt),
+    beforeCommit,
+  )
   return keysFor(account, recovered, msk)
 }
 
@@ -823,7 +832,7 @@ export async function enterWithPasskey(
   const nameHash = await l1.readNameOf(registry, predicted)
   throwIfCancelled(cancel)
   if (isAllZeroHex(nameHash)) {
-    const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk, slot)
+    const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel)
     return {
       entered: false,
       reason: "unclaimed",
@@ -832,7 +841,7 @@ export async function enterWithPasskey(
     }
   }
 
-  const account = await adoptRecoveredAccount(wallet, recovered, msk, slot)
+  const account = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel)
   const claim: EnteredClaim = {
     nameHash: nameHash.toLowerCase(),
     address: account.getAddress().toString(),

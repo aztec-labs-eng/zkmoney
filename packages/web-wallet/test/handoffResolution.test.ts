@@ -507,6 +507,21 @@ describe("adoptHandoff", () => {
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 
+  it("a cancel that lands while the account is being built commits nothing", async () => {
+    const controller = new AbortController()
+    const create = vi.fn(async () => {
+      controller.abort()
+      return account
+    })
+    const cancelledMidway = { ...(wallet as object), createObsidionAccount: create } as never
+    await expect(
+      adoptHandoff(cancelledMidway, { ...resolved(), attempt: controller.signal }),
+    ).rejects.toSatisfy(isGateCancelled)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
   it("a live attempt adopts as one with none", async () => {
     const controller = new AbortController()
     const keys = await adoptHandoff(building, { ...resolved(), attempt: controller.signal })

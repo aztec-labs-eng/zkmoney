@@ -9,6 +9,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
+import { CompleteAddress } from "@aztec/stdlib/contract"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { ContractService, DEFAULT_CONTRACTS } from "../../src/index.js"
 import { ObsidionAccountContractManager } from "../../src/obsidion/alpha/account/ObsidionAccountContractManager.js"
@@ -103,6 +104,18 @@ describe("the address binds the master key and the signing key", () => {
       ).rejects.toThrow(/re-onboarding/)
       await expect(
         wallet.getObsidionAccountWallet(Fr.random(), provider, { completeAddress: stored }),
+      ).rejects.toThrow(/re-onboarding/)
+
+      // The whole preimage must match, not only the address: stale public keys behind the right
+      // address would feed encryption and spend metadata.
+      const other = await wallet.createObsidionAccount(Fr.random(), provider)
+      const tampered = new CompleteAddress(
+        stored.address,
+        other.getCompleteAddress().publicKeys,
+        stored.partialAddress,
+      )
+      await expect(
+        wallet.getObsidionAccountWallet(secret, provider, { completeAddress: tampered }),
       ).rejects.toThrow(/re-onboarding/)
     },
     TIMEOUT,

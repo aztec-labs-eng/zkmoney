@@ -65,9 +65,11 @@ export class ObsidionAccountContractManager {
   }
 
   /**
-   * Restore from a stored complete address. The address is re-derived from the secret and the key
-   * and must equal the stored one: a stored address the current derivation does not reproduce is
-   * an account this wallet cannot run, and it must not be registered or used.
+   * Restore from a stored complete address. The complete address is re-derived from the secret
+   * and the key and must equal the stored one: a stored address the current derivation does not
+   * reproduce is an account this wallet cannot run, and it must not be registered or used. The
+   * derived preimage is what the manager keeps, so a stored copy with stale public keys behind a
+   * matching address never reaches encryption or spend metadata.
    */
   public static async createFromCompleteAddress(
     secretKey: Fr,
@@ -77,14 +79,13 @@ export class ObsidionAccountContractManager {
     register: boolean = false,
   ) {
     const manager = new ObsidionAccountContractManager(secretKey, pubkeyHex, options)
-    const derived = await manager.getContractInstance()
-    if (!derived.address.equals(completeAddress.address)) {
+    const derived = await manager.getCompleteAddress()
+    if (!derived.equals(completeAddress)) {
       throw new Error(
         `stored account ${completeAddress.address.toString()} is not the account this secret and ` +
           `key derive (${derived.address.toString()}); this wallet needs re-onboarding`,
       )
     }
-    manager.completeAddress = completeAddress
 
     if (register) {
       manager.contractRegistration = manager.registerAccount().catch((error) => {
