@@ -192,8 +192,11 @@ jobs:
         uses: ./.github/actions/setup-nargo-deps
         with:
           aztec-version: ${{ env.AZTEC_VERSION }}
+      # A circuit is not part of the contracts package's dist, and this class has no pnpm.
       - name: Build the circuit
         if: steps.circuit.outputs.cache-hit != 'true'
+        env:
+          SKIP_CONTRACTS_DIST_REBUILD: "1"
         run: bash scripts/build_contracts.sh -package ${{ matrix.package.dir }}
       - name: Assert the circuit compiled
         run: ls packages/contracts/src/artifacts/target/${{ matrix.package.name }}/*.json
