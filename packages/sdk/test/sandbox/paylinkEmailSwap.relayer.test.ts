@@ -61,7 +61,7 @@ import {
   toZkProofClaimInput,
 } from "../utils/zkJwtFixtureHelpers.js"
 import { fetchPublishedWithdrawals } from "@oxide/oxide-client/published_withdrawal.js"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url))

@@ -2,7 +2,7 @@
 import dotenv from "dotenv"
 dotenv.config()
 
-import { OidcKeyRegistryServer } from "../services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "@obsidion/sdk/backend"
 import { JWKSyncService } from "../services/JWKSyncService.js"
 import { placeholder } from "./placeholder.js"
 

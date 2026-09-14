@@ -46,7 +46,7 @@ import {
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../utils/zkJwtFixtureHelpers.js"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import type { PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
 import {
   type ClaimFPCFixture,
