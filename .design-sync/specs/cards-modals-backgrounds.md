@@ -147,29 +147,6 @@
   the custom floating overlay path; SheetSurface `.top` variant is for bottom-docked sheets.
   Cross-file deps: GlassCircleButton, TopRoundedRectangle, AppTheme, Typography.
 
-## CancelConfirmSheet
-
-- purpose: Cancel-pending-transaction disclosure sheet (fee warning + confirm/keep-waiting buttons).
-- anatomy: VStack(alignment leading, spacing 16){ SheetDragHandle() · title · fee line · disclaimer
-  · Spacer(min 8) · VStack(spacing 12){ DestructiveActionButton · PrimaryGradientButton(.dark) } },
-  maxWidth ∞ leading.
-- metrics: spacing 16; button stack spacing 12; padding horizontal 24, top 8, bottom 24; fee line
-  lineLimit 2, tail truncation.
-- colors: title primaryText #FDFDFD; fee + disclaimer secondaryText #BFC2D7; buttons cross-file
-  (DestructiveActionButton, PrimaryGradientButton style .dark — not specced here).
-- typography: title appSectionHead (Sen 18 semibold); fee + disclaimer appBody (Inter 14).
-- props/variants: estimatedFee: String (e.g. "$0.04"); flowKind: ActivityTxFlowKind = .send — copy
-  variants: .send "Cancel payment?"/"Cancel payment"/"Your payment may still go through.
-  Cancellation needs a few seconds to prove first."; .withdraw "Cancel withdrawal?"/"Cancel
-  withdrawal"/"Your withdrawal may still mine. The L1 redeem won't be attempted if the cancel
-  succeeds."; .paylinkCreate "Cancel paylink?"/"Cancel paylink"/"The paylink may still be created.
-  If the cancel succeeds, the link won't be valid."; onConfirm, onClose. Fee sentence: "Cancelling
-  costs ~<fee> in fees.".
-- states: none animated.
-- icons: none.
-- notes: cross-file deps: SheetDragHandle, DestructiveActionButton, PrimaryGradientButton,
-  ActivityTxFlowKind enum.
-
 ## RadialPurpleBackground
 
 - purpose: Full-screen dark background with a purple→cyan radial glow past one edge; file also
