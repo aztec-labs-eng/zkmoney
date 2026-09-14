@@ -25,6 +25,7 @@ import {
   useServerProver,
   writeProverConfig,
 } from "../prove/index"
+import { readWalletOrigin, WALLET_ORIGIN, WALLET_ORIGIN_PATTERNS, walletOriginAdmitted, writeWalletOrigin } from "../pay/handoffLink"
 import {
   NETWORK_NAMES,
   SANDBOX_NODE_URL,
@@ -190,6 +191,74 @@ function ProverSetting() {
           </span>
         </span>
       </label>
+      {error && <p className="mx-line mx-line--danger">{error}</p>}
+    </section>
+  )
+}
+
+/**
+ * Which wallet a payment opens in. The build names one; this points the pay page elsewhere, such as
+ * a wallet served locally. A wallet can only answer the extension from an origin the build admits.
+ */
+function WalletSetting() {
+  const [origin, setOrigin] = useState<string | null>(null)
+  const [draft, setDraft] = useState("")
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    void readWalletOrigin().then((current) => {
+      setOrigin(current)
+      setDraft(current)
+    })
+  }, [])
+
+  const save = (value: string | null) => {
+    setError(null)
+    writeWalletOrigin(value)
+      .then(() => readWalletOrigin())
+      .then((current) => {
+        setOrigin(current)
+        setDraft(current)
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+  }
+
+  if (origin === null) return null
+  const admitted = walletOriginAdmitted(origin)
+  return (
+    <section className="mx-section" aria-labelledby="wallet">
+      <h2 className="mx-section__title" id="wallet">
+        Wallet
+      </h2>
+      <form
+        className="mx-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save(draft)
+        }}
+      >
+        <input
+          className="mx-input"
+          type="url"
+          value={draft}
+          placeholder={WALLET_ORIGIN}
+          aria-label="Wallet address"
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button type="submit" className="mx-button" disabled={draft === origin}>
+          Save
+        </button>
+        {origin !== WALLET_ORIGIN && (
+          <button type="button" className="mx-button mx-button--quiet" onClick={() => save(null)}>
+            Default
+          </button>
+        )}
+      </form>
+      <span className="mx-section__meta">
+        {admitted
+          ? `Payments open at ${new URL(origin).host}`
+          : `This build only lets a wallet answer from ${WALLET_ORIGIN_PATTERNS.join(", ")}`}
+      </span>
       {error && <p className="mx-line mx-line--danger">{error}</p>}
     </section>
   )
@@ -375,6 +444,7 @@ function Status() {
         <NetworkSetting />
 
         <ProverSetting />
+      <WalletSetting />
 
         <Proving jobs={jobs} entries={entries} />
 

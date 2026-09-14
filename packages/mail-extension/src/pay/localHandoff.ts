@@ -1,5 +1,5 @@
 /** Chrome adapter: proofs stay in trusted extension session storage across tabs and worker restarts. */
-import { encodeClientHandoff, WALLET_ORIGIN, type ClientHandoffLink } from "./handoffLink"
+import { encodeClientHandoff, readWalletOrigin, type ClientHandoffLink } from "./handoffLink"
 import type { browserInvoiceWitness } from "./invoiceWitness"
 import type { PayoutProofBody } from "./service"
 
@@ -61,7 +61,7 @@ async function authorised(id: unknown, token: unknown, allowExpired = false): Pr
 
 /** Only the configured wallet origin gets this capability API; Gmail content scripts never do. */
 export async function serveLocalHandoff(message: unknown, sender: chrome.runtime.MessageSender): Promise<unknown> {
-  if (!sender.url || new URL(sender.url).origin !== WALLET_ORIGIN) throw new Error("Wallet origin refused")
+  if (!sender.url || new URL(sender.url).origin !== (await readWalletOrigin())) throw new Error("Wallet origin refused")
   const input = message as { type?: string; id?: string; token?: string; txHash?: string; escrowAddress?: string }
   if (input?.type !== "INVOICE_HANDOFF_READ" && input?.type !== "INVOICE_HANDOFF_SENT")
     throw new Error("Unknown handoff request")

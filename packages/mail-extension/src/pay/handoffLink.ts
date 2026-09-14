@@ -15,8 +15,57 @@
  * either side fails there rather than producing a link the wallet silently cannot read.
  */
 
-/** Where the wallet serves the landing page. */
+/** Where the wallet serves the landing page, unless `wallet.config` says otherwise. */
 export const WALLET_ORIGIN = new URL(import.meta.env.VITE_WALLET_ORIGIN ?? "http://localhost:5173").origin
+
+/**
+ * The origins the manifest lets a wallet page reach this extension from (`externally_connectable`),
+ * written at build time. A wallet outside them can open the link but cannot answer it.
+ */
+export const WALLET_ORIGIN_PATTERNS: readonly string[] = (
+  (import.meta.env.VITE_WALLET_ORIGINS as string | undefined) ?? `${WALLET_ORIGIN}/*`
+)
+  .split(",")
+  .map((pattern) => pattern.trim())
+  .filter(Boolean)
+
+export const WALLET_CONFIG_KEY = "wallet.config"
+
+export interface WalletConfig {
+  origin: string
+}
+
+/** The wallet a payment is handed to: the setting, or the build's default. */
+export async function readWalletOrigin(): Promise<string> {
+  const stored = await chrome.storage.local.get(WALLET_CONFIG_KEY)
+  const config = stored[WALLET_CONFIG_KEY] as WalletConfig | undefined
+  return config?.origin ? new URL(config.origin).origin : WALLET_ORIGIN
+}
+
+/** Sets the wallet, or clears the setting so the build's default applies. */
+export async function writeWalletOrigin(url: string | null): Promise<void> {
+  if (url === null) return chrome.storage.local.remove(WALLET_CONFIG_KEY)
+  const origin = new URL(url).origin
+  if (!/^https?:$/.test(new URL(origin).protocol)) throw new Error("The wallet address must be http or https")
+  await chrome.storage.local.set({ [WALLET_CONFIG_KEY]: { origin } })
+}
+
+/** Whether one of the manifest's match patterns, with a wildcard host or port or neither, admits the origin. */
+export function walletOriginAdmitted(origin: string, patterns: readonly string[] = WALLET_ORIGIN_PATTERNS): boolean {
+  const url = new URL(origin)
+  return patterns.some((pattern) => {
+    const m = /^(\*|https?):\/\/([^/]+)\/(.*)$/.exec(pattern)
+    if (!m) return false
+    const [, scheme, hostPort] = m
+    if (scheme !== "*" && `${scheme}:` !== url.protocol) return false
+    const [host, port] = hostPort!.split(":") as [string, string | undefined]
+    const hostOk = host === "*" || (host.startsWith("*.")
+      ? url.hostname === host.slice(2) || url.hostname.endsWith(host.slice(1))
+      : url.hostname === host)
+    const portOk = port === undefined ? url.port === "" : port === "*" || url.port === port
+    return hostOk && portOk
+  })
+}
 
 export const INVOICE_HANDOFF_PATH = "/invoice-pay"
 
@@ -65,8 +114,8 @@ export function encodeClientHandoff(link: ClientHandoffLink): string {
   return base64url(bytes)
 }
 
-export function clientHandoffUrl(link: ClientHandoffLink): string {
-  return `${WALLET_ORIGIN}${INVOICE_HANDOFF_PATH}#${encodeClientHandoff(link)}`
+export function clientHandoffUrl(link: ClientHandoffLink, walletOrigin = WALLET_ORIGIN): string {
+  return `${new URL(walletOrigin).origin}${INVOICE_HANDOFF_PATH}#${encodeClientHandoff(link)}`
 }
 
 function base64url(bytes: Uint8Array): string {

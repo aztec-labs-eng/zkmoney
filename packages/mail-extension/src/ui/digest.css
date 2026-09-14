@@ -546,3 +546,41 @@
   color: var(--accent-pink);
   white-space: normal;
 }
+
+/* A short form: one field and its buttons on a row. */
+.mx-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.mx-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--mx-border, #d0d4dc);
+  border-radius: 6px;
+  background: var(--mx-field, #fff);
+  color: inherit;
+  font: inherit;
+}
+.mx-button {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--mx-border, #d0d4dc);
+  border-radius: 6px;
+  background: var(--mx-accent, #1a56db);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.mx-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.mx-button--quiet {
+  background: transparent;
+  color: inherit;
+}

@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest"
 
+import { walletOriginAdmitted, clientHandoffUrl } from "./handoffLink"
 import {
   decodeInvoiceHandoff,
   INVOICE_HANDOFF_PATH,
@@ -72,5 +73,22 @@ describe("the handoff link", () => {
     const huge = link()
     huge.terms.intentId = "x".repeat(5000)
     expect(() => encodeHandoff(huge)).toThrow(/over what a link carries/)
+  })
+})
+
+describe("the wallet origin", () => {
+  it("is admitted by the manifest's match patterns, including wildcard hosts and ports", () => {
+    const patterns = ["http://localhost:5173/*", "http://localhost:*/*", "https://*.zk.money/*"]
+    expect(walletOriginAdmitted("http://localhost:5173", patterns)).toBe(true)
+    expect(walletOriginAdmitted("http://localhost:4173", patterns)).toBe(true)
+    expect(walletOriginAdmitted("https://wallet.zk.money", patterns)).toBe(true)
+    expect(walletOriginAdmitted("https://zk.money", patterns)).toBe(true)
+    expect(walletOriginAdmitted("https://localhost:4173", patterns)).toBe(false)
+    expect(walletOriginAdmitted("https://zk.money.example", patterns)).toBe(false)
+    expect(walletOriginAdmitted("http://127.0.0.1:5173", patterns)).toBe(false)
+  })
+  it("puts the payment link on the wallet it is given", () => {
+    const link = { v: 1, x: "y" } as unknown as Parameters<typeof clientHandoffUrl>[0]
+    expect(clientHandoffUrl(link, "https://wallet.example/some/path")).toMatch(/^https:\/\/wallet\.example\/invoice-pay#/)
   })
 })

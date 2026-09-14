@@ -41,9 +41,20 @@ function manifestWithService(env: Record<string, string>): string {
   }
   const pattern = `${new URL(env.VITE_INVOICE_SCANNER_ORIGIN ?? SERVICE_ORIGIN).origin}/*`
   if (!manifest.host_permissions.includes(pattern)) manifest.host_permissions.push(pattern)
-  const walletOrigin = new URL(env.VITE_WALLET_ORIGIN ?? "http://localhost:5173").origin
-  manifest.externally_connectable = { matches: [`${walletOrigin}/*`] }
+  manifest.externally_connectable = { matches: [...walletOriginPatterns(env)] }
   return `${JSON.stringify(manifest, null, 2)}\n`
+}
+
+/**
+ * The origins a wallet page may reach the extension from. `VITE_WALLET_ORIGINS` lists match
+ * patterns; absent, the build's wallet plus any local port, so the popup's wallet setting can point
+ * at a development wallet without a rebuild.
+ */
+function walletOriginPatterns(env: Record<string, string>): string[] {
+  const walletOrigin = new URL(env.VITE_WALLET_ORIGIN ?? "http://localhost:5173").origin
+  const listed = (env.VITE_WALLET_ORIGINS ?? "").split(",").map((p) => p.trim()).filter(Boolean)
+  const patterns = listed.length ? listed : [`${walletOrigin}/*`, "http://localhost:*/*", "http://127.0.0.1:*/*"]
+  return [...new Set(patterns)]
 }
 
 // The popup ships with the UI module. Making it a conditional input keeps the extension buildable
@@ -113,10 +124,14 @@ function extensionLayout(env: Record<string, string>): Plugin {
   }
 }
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "VITE_")
+  return {
   // Off, so the manifest is emitted rather than copied and public/index.html can be a build input.
   publicDir: false,
-  plugins: [react(), extensionLayout(loadEnv(mode, process.cwd(), "VITE_"))],
+  plugins: [react(), extensionLayout(env)],
+  // The wallet setting checks an origin against the same patterns the manifest admits.
+  define: { "import.meta.env.VITE_WALLET_ORIGINS": JSON.stringify(walletOriginPatterns(env).join(",")) },
   // bb.js and the two Noir modules ship their own wasm; pre-bundling them rewrites the
   // `new URL(..., import.meta.url)` the worker and wasm loaders depend on.
   optimizeDeps: {
@@ -146,4 +161,5 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-}))
+}
+})

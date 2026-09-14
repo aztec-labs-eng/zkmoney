@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { keepLocalHandoff, localHandoffStatus, serveLocalHandoff, type LocalHandoff } from "./localHandoff"
-import { WALLET_ORIGIN } from "./handoffLink"
+import { WALLET_ORIGIN, writeWalletOrigin } from "./handoffLink"
 
 const wallet = { url: `${WALLET_ORIGIN}/invoice-pay` }
 const draft = () => ({
@@ -29,7 +29,9 @@ const draft = () => ({
   payout: { publicInputs: ["4"], proofFields: ["5"], vk: { fields: ["6"], hash: "7" } },
 })
 
+let local: Record<string, unknown> = {}
 beforeEach(() => {
+  local = {}
   const values: Record<string, LocalHandoff> = {}
   vi.stubGlobal("chrome", {
     runtime: { id: "a".repeat(32) },
@@ -38,6 +40,11 @@ beforeEach(() => {
         get: async (key: string | null) => (key === null ? { ...values } : { [key]: values[key] }),
         set: async (patch: Record<string, LocalHandoff>) => Object.assign(values, structuredClone(patch)),
         remove: async (keys: string[]) => keys.forEach((key) => delete values[key]),
+      },
+      local: {
+        get: async (key: string) => ({ [key]: local[key] }),
+        set: async (patch: Record<string, unknown>) => Object.assign(local, patch),
+        remove: async (key: string) => { delete local[key] },
       },
     },
   })
@@ -77,5 +84,15 @@ describe("browser-held invoice proofs", () => {
     input.link.expiresAt = Date.now() - 1
     const link = await keepLocalHandoff(input)
     await expect(serveLocalHandoff({ type: "INVOICE_HANDOFF_READ", ...link.proofs }, wallet)).rejects.toThrow("expired")
+  })
+
+  it("serves the wallet the setting names, and no longer the build's default", async () => {
+    const link = await keepLocalHandoff(draft())
+    const request = { type: "INVOICE_HANDOFF_READ", ...link.proofs }
+    await writeWalletOrigin("http://localhost:4173/")
+    await expect(serveLocalHandoff(request, wallet)).rejects.toThrow("Wallet origin refused")
+    await expect(serveLocalHandoff(request, { url: "http://localhost:4173/invoice-pay#x" })).resolves.toBeTruthy()
+    await writeWalletOrigin(null)
+    await expect(serveLocalHandoff(request, wallet)).resolves.toBeTruthy()
   })
 })

@@ -44,7 +44,7 @@ import { legacyInvoiceProof } from "../pay/legacyInvoiceProof"
 import { pdfProofOpen } from "../pay/pdfProof"
 import { provedFigures, type SettledFigures } from "../pay/proved"
 import { browserInvoiceWitness } from "../pay/invoiceWitness"
-import { clientHandoffUrl, type ClientHandoffLink } from "../pay/handoffLink"
+import { clientHandoffUrl, readWalletOrigin, type ClientHandoffLink } from "../pay/handoffLink"
 import { formatMinorUnits, toMinorUnits } from "../pay/money"
 import {
   describeNetwork,
@@ -914,12 +914,7 @@ function showPayment(created: PayOutcome): void {
 
   // The link a supplier opens. On the bank route there is none, by design.
   if (created.claim) {
-    const url = created.claim.walletUrl
-    el("pay-service-url").textContent = url
-    ;(el("pay-service-open") as HTMLAnchorElement).href = url
-    const copy = el("pay-service-copy")
-    copy.onclick = () =>
-      void navigator.clipboard.writeText(url).then(() => (copy.textContent = "Copied"))
+    ;(el("pay-service-open") as HTMLAnchorElement).href = created.claim.walletUrl
     el("pay-service-link").hidden = false
   }
 }
@@ -1108,7 +1103,7 @@ async function handOffToWallet(
       payout: payout.proof,
     })
     run.handed = link
-    const url = clientHandoffUrl(link)
+    const url = clientHandoffUrl(link, await readWalletOrigin())
     run.linkUrl = url
     showHandoffLink(url)
     detailRow("Pays on", describeNetwork(network))
@@ -1164,11 +1159,7 @@ async function watchTransfer(intentId: string, transferId: string): Promise<void
 
 /** Open the payer's wallet on its own origin, where the passkey is available. */
 function showHandoffLink(url: string): void {
-  el("pay-service-url").textContent = url
   ;(el("pay-service-open") as HTMLAnchorElement).href = url
-  const copy = el("pay-service-copy")
-  copy.onclick = () =>
-    void navigator.clipboard.writeText(url).then(() => (copy.textContent = "Copied"))
   el("pay-service-link").hidden = false
 }
 
