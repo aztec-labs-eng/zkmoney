@@ -4,7 +4,7 @@
 // x-forwarded-host = launch-pr-<n>.<CAMPAIGN_PREVIEW_HOST_SUFFIX>; the gateway caches by both headers.
 import { ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { readSecretKeys } from "./aws/secrets"
-import { acceptedStamps, stampMatches } from "./originStamp"
+import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"
 
 export const SECRET_CACHE_MS = 60_000
 export const FORWARDED_HOST_HEADER = "x-forwarded-host"
@@ -13,7 +13,6 @@ const SECRET_KEYS = [
   "CAMPAIGN_ORIGIN_SECRET_PREVIOUS",
   "CAMPAIGN_PREVIEW_ORIGIN_SECRET",
 ] as const
-const PREVIEW_LABEL = /^launch-pr-\d+$/
 
 interface Stamps {
   canonical: string[]
@@ -41,6 +40,9 @@ async function stamps(): Promise<Stamps> {
       ),
       preview: acceptedStamps(values.CAMPAIGN_PREVIEW_ORIGIN_SECRET ?? ""),
     }
+    if (stampsOverlap(accepted.canonical, accepted.preview)) {
+      throw new Error("Preview and canonical origin stamps must be distinct")
+    }
     cached = { stamps: accepted, expiresAt: Date.now() + SECRET_CACHE_MS }
     return accepted
   })()
@@ -49,14 +51,6 @@ async function stamps(): Promise<Stamps> {
   } finally {
     refreshing = undefined
   }
-}
-
-/** True when the edge says the request arrived on a prod-backed campaign preview host. */
-export function isPreviewHost(host: string | undefined, suffix = process.env.CAMPAIGN_PREVIEW_HOST_SUFFIX): boolean {
-  const zone = suffix?.trim().toLowerCase()
-  const name = host?.trim().toLowerCase()
-  if (!zone || !name || !name.endsWith(`.${zone}`)) return false
-  return PREVIEW_LABEL.test(name.slice(0, -(zone.length + 1)))
 }
 
 export async function handler(event: {
@@ -72,10 +66,13 @@ export async function handler(event: {
     // a denial of the legitimate stamp or leaking SDK errors / malformed secret contents.
     throw new Error("Origin authorizer could not load valid credentials")
   }
-  if (stampMatches(header, accepted.canonical)) return { isAuthorized: true }
   return {
-    isAuthorized:
-      stampMatches(header, accepted.preview) &&
-      isPreviewHost(event.headers?.[FORWARDED_HOST_HEADER]),
+    isAuthorized: originStampMatches(
+      header,
+      event.headers?.[FORWARDED_HOST_HEADER],
+      accepted.canonical,
+      accepted.preview,
+      process.env.CAMPAIGN_PREVIEW_HOST_SUFFIX,
+    ),
   }
 }

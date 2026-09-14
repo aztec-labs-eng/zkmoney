@@ -34,7 +34,7 @@ resource "aws_iam_role_policy" "authorizer" {
       },
       {
         # Secrets Manager cannot grant access to individual JSON keys. Deliberately accepted:
-        # the role can read this document, but the handler picks only the two origin keys.
+        # the role can read this document, but the handler picks only the origin-stamp keys.
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
         Resource = aws_secretsmanager_secret.api.arn
