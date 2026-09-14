@@ -1273,11 +1273,13 @@ is already set, it skips deployment and only writes config from those supplied a
           ),
           // The controller itself reaches the service through the sandbox manifest; with one
           // present the standard SignedTerms schedule is required (no silent-free fallback) —
-          // quote the same min/fee the controller was deployed with.
+          // quote the same min/fee the controller was deployed with, and the reduced schedule at
+          // the sweep fee the RegistrationSIPA was deployed with.
           registrationTerms: outputs.registrationController
             ? {
                 min: String(registrationScheduleMin()),
                 fee: String(registrationScheduleFee()),
+                sweepFee: String(registrationSweepFee()),
               }
             : undefined,
         }),

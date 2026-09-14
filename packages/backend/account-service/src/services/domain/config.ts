@@ -16,7 +16,7 @@ export interface DomainConfig {
   /** Standard schedule SignedTerms quotes once the reduced cap is spent. */
   registrationFee: bigint
   registrationMin: bigint
-  /** Reduced schedule, issued only to a subject holding an entitlement (0/0 = fully free). */
+  /** Reduced schedule: the relayer fee plus a positive opening balance, for entitled subjects. */
   waivedFee: bigint
   waivedMin: bigint
   /** Total reduced-schedule grants ever issued ("first Y names free", env ACCOUNT_FREE_WAIVER_MAX). 0 disables the reduced schedule. */

@@ -52,6 +52,8 @@ export interface SignedTermsResponse {
   nonce: string
   deadline: string
   signature: Hex
+  /** The reduced (earned) schedule: the tag price is waived and `fee` is the relayer's sweep fee. */
+  reduced?: boolean
 }
 
 export interface NameClaimResponse {
@@ -373,12 +375,13 @@ export class AccountServiceClient {
    * Bootstrap-key gated (PR #1174): the bootstrap provider signs the request's `clientDataHash` and
    * the recovered address is both the header signer and the `keyId` the server binds the claim to,
    * so `keyId` is taken from the provider, not the caller. Under `testMode` (sandbox, the e2e) the
-   * gate is a pass-through and the caller's synthetic `keyId` is sent as-is.
+   * gate is a pass-through that takes the declared `keyId` as the subject: the provider's subject
+   * when one is set, else the caller's synthetic id.
    */
   async signDomain(req: {
     nameHash: Hex
     userAddress: Hex
-    /** Synthetic keyId for testMode only; ignored when a bootstrap provider is set. */
+    /** Synthetic keyId for testMode without a bootstrap provider; ignored when one is set. */
     keyId?: string
   }): Promise<NameClaimResponse> {
     if (this.readOnly) throw new ReadOnlyClientError("/domain/sign")
@@ -400,8 +403,9 @@ export class AccountServiceClient {
       )
     }
 
-    // testMode / legacy providers: keyId is the caller's synthetic id (or a placeholder).
-    const keyId = req.keyId ?? "test"
+    // testMode / legacy providers: the declared subject is unverified, so bind the claim to the
+    // real bootstrap key when there is one, else the caller's synthetic id (or a placeholder).
+    const keyId = this.bootstrapProvider?.subject ?? req.keyId ?? "test"
     return this.postGated("/domain/sign", keyId, preimage, {
       keyId,
       nameHash: req.nameHash,

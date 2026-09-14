@@ -183,12 +183,52 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
   })
 
   it("retries with a fresh nonce when the candidate collides with a DIFFERENT name's row", async () => {
-    expect((await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 2, true)).nonce).toBe(nonceA)
+    expect((await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 2, true)).nonce).toBe(
+      nonceA,
+    )
     // OTHER_NAME's first candidate collides with NAME's already-persisted nonce; the unique index
     // catches it and the store retries with a freshly-generated one rather than throwing.
     const result = await store.getOrCreateTerms(OTHER_NAME, nonceA, STANDARD, REDUCED, 2, true)
     expect(result.nonce).not.toBe(nonceA)
     expect(result.reduced).toBe(true)
+  })
+
+  it("repairs a historical reduced quote on concurrent retries, keeping its nonce and entitlement", async () => {
+    await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1, true)
+    const floor = { fee: 500n, minDeposit: 10_000n }
+    const retries = await Promise.all([
+      store.getOrCreateTerms(NAME, nonceB, STANDARD, floor, 0, false, floor),
+      store.getOrCreateTerms(NAME, 333n, STANDARD, floor, 0, false, floor),
+    ])
+    for (const grant of retries) {
+      expect(grant).toEqual({ nonce: nonceA, ...floor, reduced: true })
+    }
+    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, REDUCED, 0, false)).toEqual(
+      retries[0],
+    )
+  })
+
+  it("preserves a positive historical minimum and leaves usable quotes unchanged", async () => {
+    const original = { fee: 0n, minDeposit: 5_000n }
+    await store.getOrCreateTerms(NAME, nonceA, STANDARD, original, 1, true)
+    const floor = { fee: 500n, minDeposit: 10_000n }
+    const repaired = await store.getOrCreateTerms(NAME, nonceB, STANDARD, floor, 0, false, floor)
+    expect(repaired).toEqual({ nonce: nonceA, fee: 500n, minDeposit: 5_000n, reduced: true })
+    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, STANDARD, 0, false, floor)).toEqual(
+      repaired,
+    )
+  })
+
+  it("lowers an existing earned minimum to the current total without changing the fee or nonce", async () => {
+    const earlier = { fee: 500n, minDeposit: 5_000n }
+    await store.getOrCreateTerms(NAME, nonceA, STANDARD, earlier, 1, true)
+    const current = { fee: 500n, minDeposit: 4_500n }
+    const updated = await store.getOrCreateTerms(NAME, nonceB, STANDARD, current, 0, false, current)
+    expect(updated).toEqual({ nonce: nonceA, ...current, reduced: true })
+    // A more expensive future config never raises a valid minimum again.
+    expect(
+      await store.getOrCreateTerms(NAME, nonceB, STANDARD, earlier, 0, false, earlier),
+    ).toEqual(updated)
   })
 })
 

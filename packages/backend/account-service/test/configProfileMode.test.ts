@@ -32,7 +32,7 @@ beforeEach(() => {
   process.env.ALLOW_RAW_KEYS = "true"
   process.env.ENABLED_SERVICES = "domain"
   // A resolved controller makes the standard schedule mandatory.
-  process.env.ACCOUNT_REGISTRATION_FEE = "0"
+  process.env.ACCOUNT_REGISTRATION_FEE = "10000000000000000000"
   process.env.ACCOUNT_REGISTRATION_MIN = "0"
 })
 

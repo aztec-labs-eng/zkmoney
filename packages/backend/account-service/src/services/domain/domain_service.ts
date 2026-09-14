@@ -11,7 +11,11 @@
  */
 
 import { createHash, randomBytes } from "crypto"
-import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
+import {
+  buildNameClaimTypedData,
+  predictAccountAddressLocally,
+  REGISTRATION_SWEEP_FEE,
+} from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
 import { HttpError } from "../../httpError.js"
@@ -52,7 +56,15 @@ export interface SignNameOutput {
    * one otherwise); the caller passes it straight through. Absent, the contract's immutable
    * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint.
    */
-  terms?: { fee: string; minDeposit: string; nonce: string; deadline: string; signature: Hex }
+  terms?: {
+    fee: string
+    minDeposit: string
+    nonce: string
+    deadline: string
+    signature: Hex
+    /** The reduced (earned) schedule: the tag price is waived and `fee` is the relayer's sweep fee. */
+    reduced: boolean
+  }
 }
 
 export class DomainService {
@@ -310,7 +322,8 @@ export class DomainService {
    * entitlement and the campaign cap has room, the standard one otherwise. Degrades to "no terms" rather than failing the whole sign —
    * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
    * still lets the caller register. The signature binds the persisted nonce and amounts, so a
-   * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline.
+   * re-sign preserves the original schedule unless it was unusable (below the sweep fee or zero
+   * opening balance); those historical quotes are repaired without changing the nonce.
    */
   private async maybeSignTerms(
     nameHash: Hex,
@@ -329,7 +342,13 @@ export class DomainService {
         { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
         this.config.reducedTermsMax,
         earned,
+        { fee: REGISTRATION_SWEEP_FEE, minDeposit: this.config.waivedMin },
       )
+      if (grant.fee < REGISTRATION_SWEEP_FEE || grant.minDeposit <= 0n) {
+        throw new Error(
+          "refusing to sign registration terms below the sweep fee or with no opening balance",
+        )
+      }
       const typedData = buildSignedTermsTypedData({
         chainId: this.config.chainId,
         registrationController,
@@ -347,6 +366,7 @@ export class DomainService {
         nonce: grant.nonce.toString(),
         deadline: deadline.toString(),
         signature,
+        reduced: grant.reduced,
       }
     } catch (err) {
       console.error("[domain] terms issuance failed, continuing without terms:", err)

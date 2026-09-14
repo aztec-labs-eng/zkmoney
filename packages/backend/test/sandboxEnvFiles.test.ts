@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { accountServiceSandboxEnv, envFile } from "../scripts/sandboxEnvFiles.js"
+import {
+  accountServiceSandboxEnv,
+  envFile,
+  SANDBOX_ENTITLEMENTS_TOKEN,
+} from "../scripts/sandboxEnvFiles.js"
 
 describe("envFile", () => {
   it("serializes KEY=value lines and drops empty values", () => {
@@ -45,11 +49,22 @@ describe("accountServiceSandboxEnv", () => {
     expect(env.PORT).toBe("5060")
   })
 
-  it("writes the standard schedule only when the manifest carries a controller", () => {
+  it("writes both schedules only when the manifest carries a controller", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_REGISTRATION_MIN")
+    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_ENTITLEMENTS_TOKEN")
 
-    const env = accountServiceSandboxEnv({ ...values, registrationTerms: { min: "10", fee: "5" } })
+    const env = accountServiceSandboxEnv({
+      ...values,
+      registrationTerms: { min: "10", fee: "5", sweepFee: "1" },
+    })
     expect(env.ACCOUNT_REGISTRATION_MIN).toBe("10")
     expect(env.ACCOUNT_REGISTRATION_FEE).toBe("5")
+    // The reduced total includes the relayer fee, independently of the standard minimum.
+    expect(
+      BigInt(env.ACCOUNT_WAIVED_REGISTRATION_MIN) + BigInt(env.ACCOUNT_WAIVED_REGISTRATION_FEE),
+    ).toBe(5_000_000_000_000_000_000n)
+    expect(env.ACCOUNT_WAIVED_REGISTRATION_FEE).toBe("1")
+    expect(env.ACCOUNT_FREE_WAIVER_MAX).toBe("500")
+    expect(env.ACCOUNT_ENTITLEMENTS_TOKEN).toBe(SANDBOX_ENTITLEMENTS_TOKEN)
   })
 })

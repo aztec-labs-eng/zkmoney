@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import express from "express"
 import type { AddressInfo } from "node:net"
 import type { Address, Hex } from "viem"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally, REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 
 import { DomainService } from "../src/services/domain/domain_service.js"
 import type { DomainConfig } from "../src/services/domain/config.js"
@@ -27,10 +27,10 @@ const CONFIG: DomainConfig = {
   reservationLeaseSeconds: 120,
   reservationHoldSeconds: 1_296_000,
   maxClaimAttempts: 5,
-  registrationFee: 1_000n,
+  registrationFee: 2n * REGISTRATION_SWEEP_FEE,
   registrationMin: 10_000n,
-  waivedFee: 0n,
-  waivedMin: 0n,
+  waivedFee: REGISTRATION_SWEEP_FEE,
+  waivedMin: 10_000n,
   reducedTermsMax: 0,
 }
 
@@ -75,7 +75,12 @@ function makeService(
   )
   const getOrCreateTerms = vi.fn(
     async (): Promise<TermsGrant> =>
-      opts?.getOrCreateTerms ?? { nonce: 999n, fee: 1_000n, minDeposit: 10_000n, reduced: false },
+      opts?.getOrCreateTerms ?? {
+        nonce: 999n,
+        fee: CONFIG.registrationFee,
+        minDeposit: 10_000n,
+        reduced: false,
+      },
   )
   const checkAvailability = vi.fn(
     async (): Promise<AvailabilityStatus> => opts?.checkAvailability ?? "available",
@@ -314,9 +319,14 @@ describe("DomainService — signed registration terms", () => {
     expect(getOrCreateTerms).not.toHaveBeenCalled()
   })
 
-  it("attaches signed terms carrying the store's persisted schedule and nonce", async () => {
+  it("attaches signed terms carrying the store's persisted schedule, nonce and which schedule it is", async () => {
     const { service } = makeService(undefined, undefined, {
-      getOrCreateTerms: { nonce: 999n, fee: 0n, minDeposit: 0n, reduced: true },
+      getOrCreateTerms: {
+        nonce: 999n,
+        fee: REGISTRATION_SWEEP_FEE,
+        minDeposit: 10_000n,
+        reduced: true,
+      },
       config: TERMS_CONFIG,
     })
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
@@ -324,22 +334,31 @@ describe("DomainService — signed registration terms", () => {
     expect(out.terms?.signature).toBe(SIG)
     // Amounts and nonce come from the durable grant, passed straight through for the caller to
     // submit on-chain — not re-derived from config at sign time.
-    expect(out.terms?.fee).toBe("0")
-    expect(out.terms?.minDeposit).toBe("0")
+    expect(out.terms?.fee).toBe(String(REGISTRATION_SWEEP_FEE))
+    expect(out.terms?.minDeposit).toBe("10000")
     expect(out.terms?.nonce).toBe("999")
+    // The wallet reads "free tag" off this flag, never off the fee: a reduced fee is still the
+    // relayer's cut, not zero.
+    expect(out.terms?.reduced).toBe(true)
     // The terms ride the SAME deadline as the NameClaim they accompany.
     expect(out.terms?.deadline).toBe(out.deadline)
   })
 
   it("quotes the standard schedule once the reduced cap is spent, still signed", async () => {
     const { service } = makeService(undefined, undefined, {
-      getOrCreateTerms: { nonce: 7n, fee: 1_000n, minDeposit: 10_000n, reduced: false },
+      getOrCreateTerms: {
+        nonce: 7n,
+        fee: CONFIG.registrationFee,
+        minDeposit: 10_000n,
+        reduced: false,
+      },
       config: TERMS_CONFIG,
     })
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
     expect(out.signature).toBe(SIG)
-    expect(out.terms?.fee).toBe("1000")
+    expect(out.terms?.fee).toBe(String(CONFIG.registrationFee))
     expect(out.terms?.minDeposit).toBe("10000")
+    expect(out.terms?.reduced).toBe(false)
   })
 
   it("passes both schedules and the cap to the store, which decides", async () => {
@@ -354,7 +373,21 @@ describe("DomainService — signed registration terms", () => {
       { fee: TERMS_CONFIG.waivedFee, minDeposit: TERMS_CONFIG.waivedMin },
       TERMS_CONFIG.reducedTermsMax,
       false,
+      { fee: REGISTRATION_SWEEP_FEE, minDeposit: TERMS_CONFIG.waivedMin },
     )
+  })
+
+  it.each([
+    { fee: REGISTRATION_SWEEP_FEE - 1n, minDeposit: 10_000n },
+    { fee: REGISTRATION_SWEEP_FEE, minDeposit: 0n },
+  ])("never signs an invalid persisted schedule: %o", async (schedule) => {
+    const { service } = makeService(undefined, undefined, {
+      config: TERMS_CONFIG,
+      getOrCreateTerms: { nonce: 999n, reduced: true, ...schedule },
+    })
+    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(out.signature).toBe(SIG)
+    expect(out.terms).toBeUndefined()
   })
 
   it("degrades to no terms, without failing the claim, when the terms store errors", async () => {
