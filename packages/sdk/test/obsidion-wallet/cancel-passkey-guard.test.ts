@@ -57,7 +57,6 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
 
   const gasSettings = stubGasSettingsFallback({ maxFeesPerGas: new GasFees(100n, 200n) })
   const baseOptions = {
-    cancellable: true,
     txNonce: new Fr(0x1234n),
     feePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
   }
@@ -93,7 +92,7 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
     expect(createAuthWit).toHaveBeenCalledTimes(1)
   })
 
-  it("is inert (reaches the sign) when isCancelled is absent — setup / cancel callers", async () => {
+  it("is inert (reaches the sign) when isCancelled is absent", async () => {
     const { entrypoint, createAuthWit } = makeEntrypoint()
     await expect(
       entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, {} as any, { ...baseOptions }),
