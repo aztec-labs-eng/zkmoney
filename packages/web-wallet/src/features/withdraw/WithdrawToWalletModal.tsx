@@ -12,6 +12,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
@@ -201,7 +202,7 @@ export function WithdrawToWalletModal({
       if (handedOff.current) return
       onDone(record)
     } catch (e) {
-      if (e === cancellation) {
+      if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return

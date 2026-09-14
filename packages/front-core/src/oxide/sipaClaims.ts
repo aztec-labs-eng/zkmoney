@@ -46,6 +46,7 @@ import {
   fetchSipaNotes,
   readDepositFee,
   readDepositMessageKey,
+  readFpcFundingCut,
   readFundingTransfers,
   readSipaFundingStatus,
   readSweepEvents,
@@ -67,6 +68,7 @@ import {
   type SIPADepositRecord,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
+import { globalEventEmitter } from "../core/services/GlobalEventEmitter"
 
 /** Node surface for the settlement check — the union of the v4 (`getBlock`) and
  * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */
@@ -264,40 +266,57 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       tuple.sipaFactory as Address,
       tuple.pool as Address,
     ).then((address) => EthAddress.fromString(address))
-  const run: SyncRunContext = { head, now, feeFor, registrationImplementation, localBySalt }
-
-  for (const note of notes) {
-    const secretHex = note.sharedSecretSalt.toString()
-    if (seen.has(secretHex)) continue
-    seen.add(secretHex)
-    try {
-      await syncOneNote(deps, note, depositImplementation, result, run)
-    } catch (err) {
-      result.failed += 1
-      logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
-    }
+  let cut: Promise<bigint> | undefined
+  const fpcCut = () => (cut ??= readFpcFundingCut(deps.publicClient, tuple.portal as Address))
+  const run: SyncRunContext = {
+    head,
+    now,
+    feeFor,
+    fpcCut,
+    registrationImplementation,
+    localBySalt,
   }
 
-  // Records are the authoritative list of self-initiated SIPAs, so one whose note is absent
-  // (discovery raced the broadcast, PXE reset) still syncs — synthesized into the same pipeline,
-  // where `localBySalt` pins it to its recorded address.
-  for (const r of deps.store.list()) {
-    if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
-    if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
-    const secretHex = r.messageSecret.toLowerCase()
-    if (seen.has(secretHex)) continue
-    seen.add(secretHex)
-    try {
-      const pseudo: SipaNote = {
-        sharedSecretSalt: Fr.fromString(r.messageSecret),
-        resweepable: false,
-        intentHash: NO_NOTE_INTENT,
+  // Records written here join an in-progress chain catch-up so they land behind the activity skeleton.
+  const end = globalEventEmitter.isSyncCatchingUp()
+    ? globalEventEmitter.beginSyncCatchUp()
+    : undefined
+  try {
+    for (const note of notes) {
+      const secretHex = note.sharedSecretSalt.toString()
+      if (seen.has(secretHex)) continue
+      seen.add(secretHex)
+      try {
+        await syncOneNote(deps, note, depositImplementation, result, run)
+      } catch (err) {
+        result.failed += 1
+        logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
       }
-      await syncOneNote(deps, pseudo, depositImplementation, result, run)
-    } catch (err) {
-      result.failed += 1
-      logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
     }
+
+    // Records are the authoritative list of self-initiated SIPAs, so one whose note is absent
+    // (discovery raced the broadcast, PXE reset) still syncs — synthesized into the same pipeline,
+    // where `localBySalt` pins it to its recorded address.
+    for (const r of deps.store.list()) {
+      if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
+      if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
+      const secretHex = r.messageSecret.toLowerCase()
+      if (seen.has(secretHex)) continue
+      seen.add(secretHex)
+      try {
+        const pseudo: SipaNote = {
+          sharedSecretSalt: Fr.fromString(r.messageSecret),
+          resweepable: false,
+          intentHash: NO_NOTE_INTENT,
+        }
+        await syncOneNote(deps, pseudo, depositImplementation, result, run)
+      } catch (err) {
+        result.failed += 1
+        logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
+      }
+    }
+  } finally {
+    end?.()
   }
 
   // TODO: a deposit whose discovery note never arrives (resolver or broadcaster failed) has no
@@ -372,6 +391,8 @@ interface SyncRunContext {
   head: bigint
   now: number
   feeFor: (implementation: EthAddress) => Promise<bigint>
+  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
+  fpcCut: () => Promise<bigint>
   registrationImplementation: () => Promise<EthAddress>
   /** salt -> recorded address of locally-initiated SIPAs; overrides the deposit-intent derivation. */
   localBySalt: Map<string, Address>
@@ -498,7 +519,9 @@ async function syncOneNote(
     // sweep overwrites `amount` with the net.
     const funded = {
       amount: formatUnits(funding.balance, deps.token.decimals),
-      fee: funding.fee.toString(),
+      fee: (
+        bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)) + (await run.fpcCut())
+      ).toString(),
     }
     const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
     if (funding.balance > 0n && !funding.sweepable) {
@@ -626,4 +649,8 @@ async function syncOneNote(
     lastScannedBlock: (cursor < 0n ? 0n : cursor).toString(),
     lastScanAt: run.now,
   })
+}
+
+function bigMax(a: bigint, b: bigint): bigint {
+  return a > b ? a : b
 }

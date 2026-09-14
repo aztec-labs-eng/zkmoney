@@ -5,6 +5,7 @@ import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAd
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 import { rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
+import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
 import { swapEscrowTarget } from "../../../src/core/services/bridge/swapEscrowArgs"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
 
@@ -73,6 +74,26 @@ async function newStore(): Promise<WithdrawalStorage> {
 }
 
 describe("rebuildWithdrawals", () => {
+  it("joins an in-progress chain catch-up until its rows are written", async () => {
+    const store = await newStore()
+    let open!: () => void
+    const gate = new Promise<number>((resolve) => (open = () => resolve(1_000)))
+    const source = makeSource()
+    source.blockTimestampMs.mockImplementation(() => gate)
+    const endScan = globalEventEmitter.beginSyncCatchUp()
+    const rebuild = rebuildWithdrawals({ source, store, tokenSymbol: "DAI" })
+    await vi.waitFor(() => expect(source.blockTimestampMs).toHaveBeenCalled())
+    endScan()
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(true) // the rescan still holds it
+    open()
+    await rebuild
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
+
+    // Without a catch-up in progress the rescan never starts one.
+    await rebuildWithdrawals({ source: makeSource(), store: await newStore(), tokenSymbol: "DAI" })
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
+  })
+
   beforeEach(() => {
     resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
   })

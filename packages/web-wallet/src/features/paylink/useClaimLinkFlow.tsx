@@ -5,6 +5,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
@@ -227,6 +228,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onDone()
       },
       (e: unknown) => {
+        if (isPasskeyCancelled(e)) {
+          progress.cancel()
+          if (live()) setClaiming(false)
+          return
+        }
         progress.fail(claimFailureMessage(e))
         // Failed before the hand-off: the reopened prompt is the retry.
         if (!live()) return

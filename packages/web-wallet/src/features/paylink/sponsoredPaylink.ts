@@ -64,6 +64,7 @@ import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboar
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -230,7 +231,17 @@ export async function finishPaylinkRow(
   lifecycle.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
 }
 
-export function failPaylinkRow(queueId: string, error: unknown): void {
+export async function failPaylinkRow(queueId: string, error: unknown): Promise<void> {
+  if (isPasskeyCancelled(error)) {
+    // Completion clears queueId, so remove the pre-submit row before releasing its tracking.
+    const removed = await TransactionStorage.get(webStorage)
+      .removeTransaction((tx) => tx.queueId === queueId && !tx.txHash)
+      .catch(console.warn)
+    if (removed) {
+      TxLifecycleService.getInstance().completeTransaction(queueId, QueueStatus.CANCELLED)
+      return
+    }
+  }
   TxLifecycleService.getInstance().completeTransaction(
     queueId,
     QueueStatus.FAILED,
@@ -539,7 +550,7 @@ async function createSponsoredLinkFlow(
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
     await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
   } catch (e) {
-    failPaylinkRow(queueId, e)
+    await failPaylinkRow(queueId, e)
     throw e
   }
   emitPaylinkStage("created", flavor, deps, params.secret, amount, decimals)
@@ -607,7 +618,7 @@ async function claimSponsoredLinkFlow(
       deps.account.getAddress().toString(),
     )
   } catch (e) {
-    failPaylinkRow(queueId, e)
+    await failPaylinkRow(queueId, e)
     throw e
   }
   emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
@@ -759,7 +770,8 @@ async function claimLinkToL1Flow(
     const message = err instanceof Error ? err.message : "Withdrawal failed"
     // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
     // rather than leaving a failed row behind. A known broadcast hash is preserved above.
-    if (message === "Cancelled") await store.remove(localId).catch(() => {})
+    if (message === "Cancelled" || isPasskeyCancelled(err))
+      await store.remove(localId).catch(() => {})
     else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   } finally {
@@ -899,7 +911,7 @@ async function recoverSponsoredLinkFlow(
       txHash,
     )
   } catch (e) {
-    failPaylinkRow(queueId, e)
+    await failPaylinkRow(queueId, e)
     throw e
   }
   emitPaylinkStage(
