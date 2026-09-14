@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest"
 
-import { walletOriginAdmitted, clientHandoffUrl } from "./handoffLink"
+import { walletOriginAdmitted, clientHandoffUrl, onWallet } from "./handoffLink"
 import {
   decodeInvoiceHandoff,
   INVOICE_HANDOFF_PATH,
@@ -90,5 +90,10 @@ describe("the wallet origin", () => {
   it("puts the payment link on the wallet it is given", () => {
     const link = { v: 1, x: "y" } as unknown as Parameters<typeof clientHandoffUrl>[0]
     expect(clientHandoffUrl(link, "https://wallet.example/some/path")).toMatch(/^https:\/\/wallet\.example\/invoice-pay#/)
+  })
+  it("moves a service-minted link onto the configured wallet, keeping its path and fragment", () => {
+    expect(onWallet("https://service-wallet.example/invoice-pay#abc", "http://localhost:4173")).toBe(
+      "http://localhost:4173/invoice-pay#abc",
+    )
   })
 })

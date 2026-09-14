@@ -50,6 +50,15 @@ export async function writeWalletOrigin(url: string | null): Promise<void> {
   await chrome.storage.local.set({ [WALLET_CONFIG_KEY]: { origin } })
 }
 
+/** The same link on the configured wallet: the service mints one for its own wallet, the setting decides. */
+export function onWallet(url: string, walletOrigin: string): string {
+  const target = new URL(url)
+  const wallet = new URL(walletOrigin)
+  target.protocol = wallet.protocol
+  target.host = wallet.host
+  return target.toString()
+}
+
 /** Whether one of the manifest's match patterns, with a wildcard host or port or neither, admits the origin. */
 export function walletOriginAdmitted(origin: string, patterns: readonly string[] = WALLET_ORIGIN_PATTERNS): boolean {
   const url = new URL(origin)

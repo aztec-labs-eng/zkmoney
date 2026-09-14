@@ -148,7 +148,9 @@ body[data-state="failed"] h1 {
   justify-items: start;
   gap: 2px;
   margin: 0 0 var(--space-24);
-  padding: 0;
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
   list-style: none;
 }
 .missing li {
@@ -201,20 +203,31 @@ button[disabled] {
   color: rgba(255, 255, 255, 0.4);
   cursor: default;
 }
-/* The one gradient on the page, on the press it exists for. */
+/* The one gradient on the page, on the press it exists for. Disabled, it is plainly not a press. */
 #pay-service {
   display: block;
   width: 100%;
-  height: 52px;
+  height: 56px;
   padding: 0 var(--space-24);
   background: var(--gradient-brand);
   color: #fff;
   font-size: 16px;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 28px rgba(120, 60, 255, 0.35);
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, opacity 0.2s ease;
+}
+#pay-service:hover:not([disabled]) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 36px rgba(120, 60, 255, 0.5);
+}
+#pay-service:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
 }
 #pay-service[disabled] {
-  background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
-    #1a1a1a;
-  color: rgba(255, 255, 255, 0.5);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  color: rgba(255, 255, 255, 0.45);
 }
 
 /* Where the proof runs, and the one way to run it again. The switch itself is in the popup. */
@@ -224,9 +237,75 @@ button[disabled] {
   align-items: center;
   justify-content: center;
   gap: 0 var(--space-12);
-  margin-top: var(--space-8);
+  margin-top: var(--space-12);
   color: var(--text-secondary);
   font-size: 13px;
+}
+.secondary:empty,
+.secondary:not(:has(:not([hidden]))) {
+  display: none;
+}
+
+/* Which chain the payment is minted on. The sandbox's node is assumed; another names its own. */
+.network {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8) var(--space-12);
+  margin-top: var(--space-12);
+  font-size: 13px;
+}
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-secondary);
+}
+.field-name {
+  font-weight: 500;
+}
+.network select,
+.network input {
+  height: 32px;
+  padding: 0 var(--space-12);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: 600 13px var(--font-body);
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.network select {
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%),
+    linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 13px, calc(100% - 10px) 13px;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+.network input {
+  width: 16rem;
+  max-width: 100%;
+  font-weight: 500;
+}
+.network select:focus-visible,
+.network input:focus-visible {
+  border-color: var(--text-secondary);
+}
+.field[hidden] {
+  display: none;
+}
+.network-note {
+  flex-basis: 100%;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.network-note:empty {
+  display: none;
 }
 #prove-where:has(+ .quiet:not([hidden]))::after {
   content: "\00b7";
@@ -245,28 +324,33 @@ button[disabled] {
   text-underline-offset: 3px;
 }
 
+/* The payment, once created, is one link out to the wallet that sends it. */
 .link {
-  display: flex;
-  gap: var(--space-8);
-  align-items: center;
-  margin-top: var(--space-12);
-}
-.link code {
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-8) var(--space-12);
-  overflow-wrap: anywhere;
-}
-.link button {
-  flex: none;
-  height: 36px;
-  padding: 0 var(--space-16);
-  font-size: 13px;
+  margin-top: var(--space-16);
 }
 .link a {
-  flex: none;
-  color: inherit;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  height: 48px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.link a::after {
+  content: "\2197";
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.link a:hover {
+  border-color: rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 /* The payment's state machine. A filled dot is a step that happened. */
@@ -481,6 +565,13 @@ code {
   .step {
     grid-template-columns: 1fr;
     padding-bottom: 6px;
+  }
+  .network input {
+    width: 100%;
+  }
+  .field--node {
+    flex-basis: 100%;
+    justify-content: center;
   }
   dl {
     grid-template-columns: 6.75rem minmax(0, 1fr);

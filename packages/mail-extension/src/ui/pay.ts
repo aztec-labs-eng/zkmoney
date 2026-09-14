@@ -44,7 +44,7 @@ import { legacyInvoiceProof } from "../pay/legacyInvoiceProof"
 import { pdfProofOpen } from "../pay/pdfProof"
 import { provedFigures, type SettledFigures } from "../pay/proved"
 import { browserInvoiceWitness } from "../pay/invoiceWitness"
-import { clientHandoffUrl, readWalletOrigin, type ClientHandoffLink } from "../pay/handoffLink"
+import { clientHandoffUrl, onWallet, readWalletOrigin, type ClientHandoffLink } from "../pay/handoffLink"
 import { formatMinorUnits, toMinorUnits } from "../pay/money"
 import {
   describeNetwork,
@@ -914,8 +914,8 @@ function showPayment(created: PayOutcome): void {
 
   // The link a supplier opens. On the bank route there is none, by design.
   if (created.claim) {
-    ;(el("pay-service-open") as HTMLAnchorElement).href = created.claim.walletUrl
-    el("pay-service-link").hidden = false
+    const walletUrl = created.claim.walletUrl
+    void readWalletOrigin().then((origin) => showHandoffLink(onWallet(walletUrl, origin)))
   }
 }
 
@@ -1203,9 +1203,13 @@ function wireNetwork(): void {
   const node = el("network-node") as HTMLInputElement
   const note = el("network-note")
 
+  const nodeField = node.closest("label") as HTMLElement
+  // The node field shows where a network needs naming; the sandbox's is assumed and only described.
   const paint = (choice: { name: NetworkName; nodeUrl: string }) => {
+    const assumed = choice.name === "sandbox" && choice.nodeUrl === SANDBOX_NODE_URL
+    nodeField.hidden = assumed
     try {
-      note.textContent = describeNetwork(choice)
+      note.textContent = assumed ? "" : describeNetwork(choice)
     } catch {
       note.textContent = "Name the node this network answers on"
     }
@@ -1227,6 +1231,7 @@ function wireNetwork(): void {
 
   name.onchange = () => {
     if (name.value === "sandbox") node.value = SANDBOX_NODE_URL
+    nodeField.hidden = name.value === "sandbox"
     // A network with no node of its own is not saved until one is named, so a half-set choice
     // never reaches a link.
     if (node.value.trim()) save()

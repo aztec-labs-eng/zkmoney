@@ -27,21 +27,26 @@
         <span id="prove-where" hidden></span>
         <button id="prove-again" type="button" class="quiet" hidden>Retry proof</button>
       </div>
-      <div class="secondary network" id="network-row">
-        <label for="network-name">Pay on</label>
-        <select id="network-name">
-          <option value="sandbox">sandbox</option>
-          <option value="testnet">testnet</option>
-          <option value="mainnet">mainnet</option>
-        </select>
-        <input
-          id="network-node"
-          type="url"
-          spellcheck="false"
-          autocapitalize="off"
-          placeholder="https://node.example"
-        />
-        <span id="network-note"></span>
+      <div class="network" id="network-row">
+        <label class="field" for="network-name">
+          <span class="field-name">Pay on</span>
+          <select id="network-name">
+            <option value="sandbox">sandbox</option>
+            <option value="testnet">testnet</option>
+            <option value="mainnet">mainnet</option>
+          </select>
+        </label>
+        <label class="field field--node" for="network-node" hidden>
+          <span class="field-name">Node</span>
+          <input
+            id="network-node"
+            type="url"
+            spellcheck="false"
+            autocapitalize="off"
+            placeholder="https://node.example"
+          />
+        </label>
+        <span class="network-note" id="network-note"></span>
       </div>
       <div class="link" id="pay-service-link" hidden>
         <a id="pay-service-open" target="_blank" rel="noopener noreferrer">Open in your wallet</a>
