@@ -45,6 +45,13 @@ const OXIDE_FLAG_PKGS = new Set(['oxide_token_contract', 'sipa_broadcaster_contr
 // inventorying them would miss on every restore and hold all-hit false forever.
 const NEVER_BUILT = new Set(['obsidion_fpc', 'app_attest_chain']);
 
+// Mirrors build_contracts.sh EXTENSION_CIRCUIT_DIRS: the mail extension's proving circuits take
+// ~30 GB each to compile, so a default build leaves them out and NOIR_SCOPE=circuits inventories
+// only them, into a store of their own, for the job that has the memory.
+const EXTENSION_CIRCUIT_DIRS = ['invoiceTree', 'pdfText', 'inflate', 'payoutAttest', 'duePayoutAttest'];
+const CIRCUITS_SCOPE = process.env.NOIR_SCOPE === 'circuits';
+const isExtensionCircuit = (p) => EXTENSION_CIRCUIT_DIRS.some((d) => `${p}/`.includes(`/${d}/`));
+
 const ARTIFACT_TARGET = 'packages/contracts/src/artifacts/target';
 
 const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
@@ -144,7 +151,10 @@ function findPackages() {
 
 function compilablePackages() {
   const pkgs = findPackages().filter(
-    (p) => ['contract', 'bin'].includes(packageType(p)) && !NEVER_BUILT.has(path.basename(p)),
+    (p) =>
+      ['contract', 'bin'].includes(packageType(p))
+      && !NEVER_BUILT.has(path.basename(p))
+      && isExtensionCircuit(p) === CIRCUITS_SCOPE,
   );
   if (pkgs.length === 0) {
     throw new Error('no compilable Noir packages found — is the oxide submodule initialised?');
@@ -270,9 +280,10 @@ function save(store) {
 function storeKey() {
   const h = createHash('sha256');
   for (const e of inventory()) h.update(`${e.name}=${e.key}|`);
-  return `noir-store-${KEY_SCHEMA}-${h.digest('hex').slice(0, 32)}`;
+  return `${STORE_NAME.slice(1)}-${KEY_SCHEMA}-${h.digest('hex').slice(0, 32)}`;
 }
 
+const STORE_NAME = CIRCUITS_SCOPE ? '.noir-circuits' : '.noir-store';
 const [cmd, ...rest] = process.argv.slice(2);
 const sf = rest.indexOf('--store');
 // Inside the checkout on CI, so the cache archive holds workspace-relative paths. Anchored on a
@@ -282,7 +293,7 @@ const sf = rest.indexOf('--store');
 const store = sf >= 0
   ? path.resolve(rest[sf + 1])
   : process.env.GITHUB_WORKSPACE
-    ? path.join(process.env.GITHUB_WORKSPACE, '.noir-store')
+    ? path.join(process.env.GITHUB_WORKSPACE, STORE_NAME)
     : path.join(homedir(), '.cache', 'obsidion-noir');
 
 try {

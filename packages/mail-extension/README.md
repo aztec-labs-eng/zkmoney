@@ -87,7 +87,7 @@ pnpm build-contracts -c paylink_invoice
 pnpm build:backend
 ```
 
-Choose the actual Bridge funding currency and rail in `ESCROW_FUNDING`. The effective cut is the portal's `FPC_FUNDING_CUT`, or zero while its `$frozen()` flag is set, matching the wallet's calculation. The wallet bundle and deployment profile must come from these same artifacts. Circuit archive changes also require `pnpm escrow:keys` in this package before compiling the escrow. PDF payment still depends on the PDF proof lanes being admitted by that build.
+Choose the actual Bridge funding currency and rail in `ESCROW_FUNDING`. The effective cut is the portal's `FPC_FUNDING_CUT`, or zero while its `$frozen()` flag is set, matching the wallet's calculation. The wallet bundle and deployment profile must come from these same artifacts. Circuit archive changes also require `pnpm escrow:keys` in this package before compiling the escrow. PDF payment still depends on the PDF proof lanes being admitted by that build. A plain `pnpm build-contracts` leaves this extension's proving circuits out, since each takes about 30 GB to compile; `EXTENSION_CIRCUITS=only pnpm build-contracts` builds them and nothing else, which is also how CI builds them, on a runner of their own.
 
 ## Getting the delivered bytes
 

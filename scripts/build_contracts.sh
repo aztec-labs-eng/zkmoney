@@ -31,6 +31,11 @@ echo "Using version: $VERSION"
 #   pnpm build-contracts -e identity                     # Exclude contracts containing "identity"
 #   pnpm build-contracts -exclude identity               # Exclude contracts containing "identity"
 #   pnpm build-contracts -exclude identity token escrow  # Exclude multiple contracts
+#   EXTENSION_CIRCUITS=only pnpm build-contracts         # Only the mail extension's proving circuits
+#
+# The mail extension's proving circuits (EXTENSION_CIRCUIT_DIRS) take ~30 GB each to compile, so a
+# build with no target leaves them out and EXTENSION_CIRCUITS=only builds nothing else; CI gives them
+# a runner of their own. A -contract_name target builds what it names either way.
 #
 # It will:
 #   1) Find each directory containing Nargo.toml under packages/contracts/contracts
@@ -49,6 +54,7 @@ echo "Using version: $VERSION"
 # Parse command line arguments - more flexible parsing
 TARGET_CONTRACT=""
 EXCLUDE_CONTRACTS=()
+EXTENSION_CIRCUIT_DIRS=("invoiceTree" "pdfText" "inflate" "payoutAttest" "duePayoutAttest")
 
 # Contracts a default (untargeted) build skips. Applied only when no -contract target is set, so
 # an explicit `-c <name>` still builds them. See docs/fees/fpc.md section 1 for obsidion_fpc.
@@ -183,6 +189,24 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
   # Skip if we're targeting a specific contract and this isn't it
   if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
     continue
+  fi
+
+  # An untargeted build is one side of the extension-circuit split or the other.
+  if [[ -z "$TARGET_CONTRACT" ]]; then
+    is_extension_circuit=false
+    for ext_dir in "${EXTENSION_CIRCUIT_DIRS[@]}"; do
+      if [[ "/$CONTRACT_DIR/" == *"/$ext_dir/"* ]]; then
+        is_extension_circuit=true
+        break
+      fi
+    done
+    if [[ "${EXTENSION_CIRCUITS:-}" == "only" && "$is_extension_circuit" == false ]]; then
+      continue
+    fi
+    if [[ "${EXTENSION_CIRCUITS:-}" != "only" && "$is_extension_circuit" == true ]]; then
+      echo "Skipping extension circuit: $CONTRACT_DIR (EXTENSION_CIRCUITS=only builds these)"
+      continue
+    fi
   fi
 
   # Skip if we're excluding contracts and this matches any exclude pattern.

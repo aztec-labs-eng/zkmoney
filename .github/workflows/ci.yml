@@ -118,7 +118,8 @@ jobs:
       needs.detect.outputs.sbx_front_core == 'true' ||
       needs.detect.outputs.sbx_profile_consumers == 'true' ||
       needs.detect.outputs.sbx_web_wallet == 'true' ||
-      needs.detect.outputs.sbx_e2e == 'true'
+      needs.detect.outputs.sbx_e2e == 'true' ||
+      needs.detect.outputs.contracts == 'true'
     uses: ./.github/workflows/ci-sandbox.yml
     with:
       run_contracts_unit: ${{ needs.detect.outputs.sbx_contracts_unit == 'true' }}
@@ -128,6 +129,7 @@ jobs:
       run_profile_consumers: ${{ needs.detect.outputs.sbx_profile_consumers == 'true' }}
       run_web_wallet:     ${{ needs.detect.outputs.sbx_web_wallet == 'true' }}
       run_e2e:            ${{ needs.detect.outputs.sbx_e2e == 'true' }}
+      run_invoice_circuits: ${{ needs.detect.outputs.contracts == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 

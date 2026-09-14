@@ -35,6 +35,9 @@ on:
       run_e2e:
         type: boolean
         default: true
+      run_invoice_circuits:
+        type: boolean
+        default: true
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
@@ -126,6 +129,53 @@ jobs:
           path: packages/contracts/src/artifacts/target
           if-no-files-found: error
           retention-days: 1
+
+  # The mail extension's proving circuits take ~30 GB each to compile, past the 2xlarge class the
+  # contracts build runs on, so they get a 4xlarge and a store of their own (NOIR_SCOPE=circuits).
+  # Nothing downstream consumes the output: the job proves they still compile and keeps their
+  # cache warm, and the contracts build above never sees them.
+  build-invoice-circuits:
+    name: Build Invoice Circuits
+    if: github.event_name == 'workflow_dispatch' || inputs.run_invoice_circuits
+    runs-on: [self-hosted, gantry-x64-16cpu]
+    timeout-minutes: 240
+    env:
+      NOIR_SCOPE: circuits
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compute Noir circuit store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+      - name: Cache Noir circuit store
+        uses: actions/cache@v4
+        with:
+          path: .noir-circuits
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-circuits-v2-
+      - name: Restore compiled circuits
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+      - name: Seed nargo dependencies
+        if: steps.noir.outputs.all-hit != 'true'
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+      - name: Build circuits
+        if: steps.noir.outputs.all-hit != 'true'
+        env:
+          EXTENSION_CIRCUITS: only
+        run: bash scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
+      - name: Save compiled circuits
+        run: node .github/scripts/noir-cache.mjs save
 
   contracts-unit:
     name: Contracts Unit Tests
