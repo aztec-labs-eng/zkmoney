@@ -53,7 +53,9 @@ export function parseMaintenanceArgs(args: string[]): {
 
 export async function runMaintenance(args: string[]) {
   const { command, execute, environment, values } = parseMaintenanceArgs(args)
-  const tier = process.env.OBSIDION_TIER ?? (environment === "production" ? "prod" : "staging")
+  const tier = process.env.OBSIDION_TIER
+  if (!tier)
+    throw new MaintenanceUsageError("OBSIDION_TIER must be explicitly set to dev, staging, or prod")
   let deploymentEnvironment: "staging" | "production"
   try {
     deploymentEnvironment = metricsEnvironment({ OBSIDION_TIER: tier })

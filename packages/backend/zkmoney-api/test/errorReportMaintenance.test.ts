@@ -228,7 +228,6 @@ describe("maintenance CLI", () => {
     ["dev", "staging", "dev"],
     ["staging", "staging", "staging"],
     ["prod", "production", "prod"],
-    [undefined, "production", "prod"],
   ])(
     "uses the %s secrets tier for %s and counts remaining expired rows",
     async (tier, environment, expectedTier) => {
@@ -276,6 +275,29 @@ describe("maintenance CLI", () => {
     )
     expect(loadSecretsIntoEnv).not.toHaveBeenCalled()
   })
+
+  it.each([undefined, "", "unknown"])(
+    "rejects absent or invalid deployment tier %s for every maintenance operation",
+    async (tier) => {
+      vi.stubEnv("OBSIDION_TIER", tier)
+      for (const environment of ["staging", "production"]) {
+        for (const command of ["purge", "classify"]) {
+          for (const execute of [false, true]) {
+            await expect(
+              runMaintenance([
+                command,
+                "--environment",
+                environment,
+                ...(execute ? ["--execute"] : []),
+              ]),
+            ).rejects.toThrow(/OBSIDION_TIER/)
+          }
+        }
+      }
+      expect(loadSecretsIntoEnv).not.toHaveBeenCalled()
+      expect(createPool).not.toHaveBeenCalled()
+    },
+  )
 
   it("keeps a database provenance mismatch as a fixed usage diagnostic", async () => {
     vi.stubEnv("OBSIDION_TIER", "staging")

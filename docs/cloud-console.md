@@ -36,7 +36,7 @@ The purge also deletes unclassified legacy rows older than 90 days. Record legac
 
 Each run deletes at most ten batches of 500 expired rows, with a 30-second budget for starting batches and the ingest pool's five-second statement timeout. Each batch is one short statement and skips rows locked by other work. Monitor remaining backlog and ingestion latency; repeat bounded runs for a large initial backlog. Expired rows remain stored until an operator deletes them; read expiry applies even if no purge runs.
 
-Preview and manually execute a bounded purge from the ingest image using its maintenance credentials:
+Preview and manually execute a bounded purge from the ingest image using its maintenance credentials. The deployment or operator session must independently set `OBSIDION_TIER` to `dev`, `staging`, or `prod` before invoking the CLI. The command rejects a missing tier or a mismatch with `--environment` before loading secrets or connecting to PostgreSQL; it never derives the tier from the requested target:
 
 ```sh
 pnpm reports:maintenance purge --environment staging
