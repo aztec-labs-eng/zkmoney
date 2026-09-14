@@ -30,11 +30,11 @@ Rotate one environment's reader secret at a time and verify the affected pool re
 
 ## Retention and legacy classification
 
-Active read retention is 90 days. The backend owner must approve the physical purge policy and record backup retention separately before enabling `ERROR_REPORT_RETENTION_ENABLED=true` in the ingest service's SSM parameters. Each enabled process starts its first maintenance run after one minute, then once every 24 hours after the previous run finishes. An advisory lock prevents concurrent purge runs across replicas. Shutdown waits for an active run.
+The read view limits report visibility to 90 days on every query. The ingest service does not schedule report deletion. Physical cleanup requires an explicit maintenance CLI invocation. The backend owner must approve physical deletion and record backup retention before an operator executes a purge. An advisory lock prevents concurrent manual purge runs.
 
-The purge also deletes unclassified legacy rows older than 90 days. Record legacy preview counts and provenance before enabling `ERROR_REPORT_RETENTION_ENABLED` or executing a manual purge. Complete any evidence-backed classification and record its before/after counts first. Classification does not preserve expired rows: the purge deletes expired reports regardless of classification.
+The purge also deletes unclassified legacy rows older than 90 days. Record legacy preview counts and provenance before executing a purge. Complete any evidence-backed classification and record its before/after counts first. Classification does not preserve expired rows: the purge deletes expired reports regardless of classification.
 
-Each run deletes at most ten batches of 500 expired rows, with a 30-second scheduling budget and the ingest pool's five-second statement timeout. Each batch is one short statement and skips rows locked by other work. Monitor remaining backlog and ingestion latency; repeat bounded runs for a large initial backlog. Read expiry continues to apply when purge is disabled, delayed or failing.
+Each run deletes at most ten batches of 500 expired rows, with a 30-second budget for starting batches and the ingest pool's five-second statement timeout. Each batch is one short statement and skips rows locked by other work. Monitor remaining backlog and ingestion latency; repeat bounded runs for a large initial backlog. Expired rows remain stored until an operator deletes them; read expiry applies even if no purge runs.
 
 Preview and manually execute a bounded purge from the ingest image using its maintenance credentials:
 
@@ -53,7 +53,7 @@ Execution additionally requires `--execute --evidence /secure/path/provenance.js
 
 Classification updates NULL rows only, in bounded batches. It is safe to rerun within the recorded scope and does not touch delivery state or export anything. Save preview counts, evidence, result counts and remaining counts in the change record. No physical forwarding-column cleanup is included: first introduce a migration ledger with verified baseline and fresh-install coverage, then remove only obsolete state.
 
-Maintenance emits `error_report_retention` or `error_report_classification`, fixed outcome, rows, batches, duration and `exhausted`. A successful run with `exhausted: true` reached its batch or time budget before observing an empty batch; rows may remain, but this flag is not a remaining-row count. Alert on exhausted runs and inspect the backlog with the purge preview. Manual `purge --execute` also emits `error_report_retention_remaining` with an `expired` count after the run; track these counts to detect a growing backlog. Failures emit `maintenance_failed` and a validated PostgreSQL SQLSTATE in `pgCode` when available, without SQL parameters, credentials or raw report text. CLI usage errors print fixed validation messages; other CLI failures include `pgCode` when a validated SQLSTATE is available. Alert on failed runs and missing daily successful runs. Keep database slow-query/statement logging from recording search parameters or original report content.
+Maintenance emits `error_report_retention` or `error_report_classification`, fixed outcome, rows, batches, duration and `exhausted`. A successful run with `exhausted: true` reached its batch or time budget before observing an empty batch; rows may remain, but this flag is not a remaining-row count. Alert on exhausted runs and inspect the backlog with the purge preview. Manual `purge --execute` also emits `error_report_retention_remaining` with an `expired` count after the run; track these counts to detect a growing backlog. Failures emit `maintenance_failed` and a validated PostgreSQL SQLSTATE in `pgCode` when available, without SQL parameters, credentials or raw report text. CLI usage errors print fixed validation messages; other CLI failures include `pgCode` when a validated SQLSTATE is available. Review the result of each requested invocation. Keep database slow-query/statement logging from recording search parameters or original report content.
 
 ## Cutover, PostHog history and recovery
 
@@ -61,7 +61,7 @@ Maintenance emits `error_report_retention` or `error_report_classification`, fix
 2. Enable production only after equivalent independent checks. Exercise same-ID fixtures, switching during pending requests, separate tabs, one database outage, source recovery and credential rotation.
 3. Deploy the ingest build with report forwarding removed only after that environment's read path passes readiness. Keep shared PostHog keys configured for ordinary events and delayed paylink exports.
 4. Confirm every old worker-enabled ECS task has stopped. Record the final old task's exit time, a subsequent test submission and zero report captures, while ordinary analytics remain healthy. Already-sent events may appear in PostHog later.
-5. Enable approved physical retention, observe a scheduled bounded run, and confirm expired direct details remain inaccessible even with delayed purge.
+5. Confirm expired direct details remain inaccessible without running a purge. If physical deletion is approved, preview and execute a bounded manual purge and record its result.
 
 Use the exact report-specific seeded names and ownership markers documented in [analytics dashboards](analytics/dashboards.md). Before retiring any insights, inspect the full seeder `--prune --dry` result: it can select unrelated orphans and does not delete dashboards. Resolve exact project/insight/dashboard IDs and retire only the reviewed report items. Preserve usage and paylink dashboards.
 
@@ -77,7 +77,7 @@ Agree named owners rather than assigning implementation staff implicitly. These 
 | --- | --- | --- |
 | Infrastructure | Pending | Console URL, central VPC/routes, per-environment destination/provenance, SSM/IAM, certificates and Google client/callback |
 | Workspace access | Pending | Exact hosted domain, Internal consent where applicable, app access and MFA policy |
-| Backend operations | Pending | 90-day physical retention approval, backup retention, schedule, pool budget and monitoring |
+| Backend operations | Pending | Physical purge approval, backup retention, manual maintenance procedure, pool budget and monitoring |
 | PostHog history | Pending | Exact retirement IDs, reviewed prune output and retain/delete decision covering downstream copies |
 
 | Environment | Read readiness | Forwarding cutover | Maintenance and recovery |

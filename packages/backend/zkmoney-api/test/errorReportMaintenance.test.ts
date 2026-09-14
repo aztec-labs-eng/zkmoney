@@ -6,7 +6,6 @@ import { createPool } from "../src/db/pool.js"
 import {
   MaintenanceUsageError,
   purgeErrorReports,
-  startErrorReportRetentionJob,
   validateClassificationEvidence,
 } from "../src/maintenance/errorReports.js"
 import {
@@ -113,20 +112,6 @@ describe("bounded report maintenance", () => {
       rows: 0,
     })
     expect(client.query).toHaveBeenCalledTimes(1)
-  })
-  it("schedules the approved job and stops future runs on shutdown", async () => {
-    vi.useFakeTimers()
-    const { pool, client } = fakePool()
-    const stop = startErrorReportRetentionJob(pool, {
-      enabled: true,
-      intervalMs: 60_000,
-      log: vi.fn(),
-    })
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(client.release).toHaveBeenCalledTimes(1)
-    await stop()
-    await vi.advanceTimersByTimeAsync(180_000)
-    expect(client.release).toHaveBeenCalledTimes(1)
   })
   it("requires evidence for the exact classification scope", () => {
     const scope = {

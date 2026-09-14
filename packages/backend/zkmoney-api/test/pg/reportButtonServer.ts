@@ -79,7 +79,6 @@ export async function reportButtonServer() {
     setEnv("POSTHOG_PRODUCTION_API_KEY", "local-production-capture-key")
     setEnv("POSTHOG_STAGING_HOST", captureUrl)
     setEnv("POSTHOG_PRODUCTION_HOST", captureUrl)
-    setEnv("ERROR_REPORT_RETENTION_ENABLED", "false")
     const admin = new pg.Pool({ connectionString: disposableUrl })
     cleanup.push(() => admin.end())
     await admin.query("CREATE DATABASE zkmoney_api_report_production")

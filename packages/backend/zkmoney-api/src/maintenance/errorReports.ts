@@ -144,39 +144,6 @@ export async function purgeErrorReports(
   )
 }
 
-export function startErrorReportRetentionJob(
-  pool: Pool,
-  options: { enabled?: boolean; intervalMs?: number; log?: MaintenanceLog } = {},
-) {
-  const enabled = options.enabled ?? process.env.ERROR_REPORT_RETENTION_ENABLED === "true"
-  if (!enabled) return async () => {}
-  const intervalMs = options.intervalMs ?? 86_400_000
-  if (!Number.isFinite(intervalMs) || intervalMs < 60_000)
-    throw new MaintenanceUsageError("Invalid retention schedule")
-  let stopped = false
-  let active: Promise<unknown> | undefined
-  let timer: ReturnType<typeof setTimeout>
-  const tick = () => {
-    if (stopped) return
-    active = purgeErrorReports(pool, { log: options.log })
-      .catch(() => undefined)
-      .finally(() => {
-        active = undefined
-        if (!stopped) {
-          timer = setTimeout(tick, intervalMs)
-          timer.unref()
-        }
-      })
-  }
-  timer = setTimeout(tick, 60_000)
-  timer.unref()
-  return async () => {
-    stopped = true
-    clearTimeout(timer)
-    await active
-  }
-}
-
 export interface ClassificationScope {
   environment: "staging" | "production"
   from: string
