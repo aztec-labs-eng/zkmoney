@@ -63,11 +63,10 @@ export interface PreparedDepositSubmit {
  *     `refundPaylink`). Closes the post-prep / pre-dispatch window — the last
  *     seam before sim + TEE sign + prove start inside `wallet.sendTx`.
  *
- * A cancel arriving after gate #2 is still honored up to the passkey sign:
- * `isCancelled` threads through `sendAndWait` into `wallet.sendTx`, whose
- * pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two narrow
- * residuals remain, both inherent and pre-existing: a tiny post-sign,
- * pre-proving-scope window, and the un-abortable OS sheet once it is up.
+ * A cancel arriving after gate #2 is still honored up to the passkey sign by
+ * the wallet's own gate before `createAuthWit`. Two narrow residuals remain,
+ * both inherent: a tiny post-sign, pre-prove window, and the un-abortable OS
+ * sheet once it is up.
  *
  * The nullified note belongs to the SENDER (deposit transfers
  * `sender -> paylink`), so the spend-metadata resolver is the caller-

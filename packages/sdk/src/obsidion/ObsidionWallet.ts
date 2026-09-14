@@ -623,8 +623,6 @@ export class ObsidionWallet extends BaseWallet {
        * blocks on it. Reject with an AbortError to abort before signing.
        */
       confirmGate?: Promise<unknown>
-      /** Read right before the passkey sign in the entrypoint, so a late cancel aborts before the OS sheet. */
-      isCancelled?: () => boolean
     },
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.

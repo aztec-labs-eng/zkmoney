@@ -60,12 +60,7 @@ export {
   type PendingTxStoreListener,
 } from "./pending/index.js"
 // The off-chain abort: one operation context per user flow, one gate, one error.
-export {
-  makeAbortError,
-  throwIfAborted,
-  makePaylinkPreDispatchAbortError,
-  isPaylinkPreDispatchAbortError,
-} from "./cancel/abort.js"
+export { makeAbortError, throwIfAborted } from "./cancel/abort.js"
 export {
   cancelCurrent,
   currentOperation,

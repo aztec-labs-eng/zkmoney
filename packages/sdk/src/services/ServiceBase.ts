@@ -24,10 +24,7 @@ import { createAsyncTransaction } from "../utils/helper.js"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import type { OriginalFlowKind } from "@obsidion/proving-progress"
 import { type TeeSigner } from "@oxide/oxide-lib/types.js"
-import {
-  type BuildTeeOperationSendOpts,
-  dedupeByAddressString,
-} from "./teeOperation.js"
+import { type BuildTeeOperationSendOpts, dedupeByAddressString } from "./teeOperation.js"
 
 /**
  * Base options for all service methods that interact with contracts
@@ -38,31 +35,16 @@ export interface BaseServiceMethodOptions {
   /** If true, profile the transaction before sending (logs gate counts) */
   profile?: boolean
   /**
-   * Caller-supplied operation id. When
-   * the React-side `usePaymentFlow` mints a fresh op id at Confirm tap, it
-   * threads the id through here so `wallet.sendTx` sees it on the merged
-   * send options. The wallet's `withProvingScope` then registers the
-   * provided id instead of generating one — keeping the synth row's op id
-   * in sync with proving-progress events.
+   * Caller-supplied operation id. Names the live operation `wallet.sendTx` joins, so the
+   * activity row and the proving-progress events share one id.
    */
   operationId?: string
   /**
-   * Original-flow kind. Threaded through
-   * `wallet.sendTx`'s `opts.kind` so withdraw / paylink-create flows route
-   * their proving-progress events, persisted record, and `cancelled-local`
-   * emission with the right discriminator. Defaults to `"send"` at the
-   * wallet boundary when omitted.
+   * Original-flow kind. Threaded through `wallet.sendTx`'s `opts.kind` so withdraw / paylink flows
+   * route their proving-progress events and persisted record with the right discriminator.
+   * Defaults to `"send"` at the wallet boundary when omitted.
    */
   kind?: OriginalFlowKind
-  /**
-   * Optional cancellation predicate. Routers (PaylinkService.claimPaylink,
-   * refundPaylink) check this AFTER consumeNote and BEFORE leaf dispatch;
-   * if true, throw `makePaylinkPreDispatchAbortError`. Leaves do not consume it
-   * themselves, but they forward it through their `sendAndWait` bag (into
-   * `mergedSendOptions` below) so it reaches `wallet.sendTx`'s pre-sign guard —
-   * do not drop the forward as "dead."
-   */
-  isCancelled?: () => boolean
   /**
    * When true, `sendAndWait` suppresses ALL of its own progress/status
    * emissions for this call: the service status events
@@ -367,9 +349,6 @@ export class ServiceBase extends EventEmitter {
             // signing/prove/submit until the user confirms. (`silent` is NOT put
             // here — it is consumed by sendAndWait itself, above, not by sendTx.)
             confirmGate: options.confirmGate,
-            // Forward the cancel predicate to wallet.sendTx's pre-sign guard so a
-            // confirm→sign-window cancel aborts before the passkey sheet.
-            isCancelled: options.isCancelled,
           }
 
           // Send with NO_WAIT to get txHash immediately

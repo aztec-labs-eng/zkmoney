@@ -176,7 +176,7 @@ export interface BuildTeeOperationSendOpts {
  * capture + gas estimation + the TEE-attestation source, all in the same
  * pass) and invokes `sendOpts.finalize` with the result, then proves and
  * submits the finalized payload. The full pipeline (proving-progress emits,
- * withProvingScope, pendingTxStore, cancel) fires as for any other send.
+ * the operation's abort signal, pendingTxStore) fires as for any other send.
  */
 export interface BuildTeeOperationResult {
   batchCall: BatchCall

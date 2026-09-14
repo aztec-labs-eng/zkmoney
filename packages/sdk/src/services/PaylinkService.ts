@@ -316,7 +316,8 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     args: PaylinkInitParams,
     meta: Fr[] = this.depositMeta(paylinkType, args),
-  ): DepositArg[] {    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
+  ): DepositArg[] {
+    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
     // with the paylink type as a key
     // Validate input parameters
     assert(typeof args.amount === "bigint", "amount must be a bigint")
@@ -468,13 +469,7 @@ export class PaylinkService extends ServiceBase {
       depositTxHash,
     } = await this.reconstructPaylinkContract(claimParams)
 
-    // Pre-leaf cancel gate. Closes the seconds-long window between
-    // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
-    // `withProvingScope` finally opens. An ids-first Back during this window
-    // calls `useInFlowCancel.cancel()` → `'no-active-prove'`; without this
-    // gate the hook silent-no-ops while the leaf continues and submits.
-    // Throws the MARKED variant so the hook catch can distinguish
-    // hook-owned terminalize from orchestrator-owned terminalize.
+    // Gate after the node RPCs and the PXE simulation, before the leaf dispatches.
     throwIfAborted()
 
     // Prepare the proof data using the processor
@@ -550,7 +545,6 @@ export class PaylinkService extends ServiceBase {
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
-      isCancelled: options?.isCancelled,
     })
   }
 
@@ -617,7 +611,12 @@ export class PaylinkService extends ServiceBase {
     assertLinkClass(params, instance)
     assertLinkChain(params, await linkChainInfo(this.wallet))
 
-    await registerPaylinkContractWithKeys({ wallet: this.wallet, instance, artifact, keyMaterial: keys })
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: keys,
+    })
     // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
     // makes that tag scannable here. PXE skips it when the escrow is already a local account.
     await this.wallet.registerSender(instance.address)
@@ -634,7 +633,6 @@ export class PaylinkService extends ServiceBase {
     const deposit = await findEscrowDepositTx(this.wallet.node, instance)
     return { contract, instance, keys, depositTxHash: deposit?.txHash }
   }
-
 
   /** The link a create or a recovery hands out for this escrow. */
   private async linkParams(
@@ -711,9 +709,6 @@ export class PaylinkService extends ServiceBase {
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
-      // Forward the cancel predicate so a confirm→sign-window cancel on refund
-      // aborts before the passkey sheet (mirrors createPaylinkContract / send).
-      isCancelled: options?.isCancelled,
     })
   }
 
@@ -802,17 +797,8 @@ export class PaylinkService extends ServiceBase {
       },
     })
 
-    // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-`sendAndWait` window — the last seam before
-    // sim + TEE sign + prove start inside `wallet.sendTx`. Mirrors the gate
-    // in every other TEE dispatch path. Gate #1 fires inside
-    // `prepareDepositSubmit` before the staged batch is assembled.
-    //
-    // A cancel arriving AFTER this gate is still honored up to the passkey sign:
-    // `isCancelled` is forwarded through `sendAndWait` into `wallet.sendTx`, where
-    // the pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two
-    // narrow residuals remain, both inherent and pre-existing: a tiny post-sign,
-    // pre-proving-scope window, and the un-abortable OS sheet once it is up.
+    // Last gate before sim + TEE sign + prove start inside `wallet.sendTx`. A later abort is
+    // still honored up to the passkey sign by the wallet's own gate.
     throwIfAborted()
 
     // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
@@ -853,9 +839,6 @@ export class PaylinkService extends ServiceBase {
         // sign/prove/submit until the UI resolves it. Already on
         // `BaseServiceMethodOptions`; behavior-neutral when absent.
         confirmGate: options?.confirmGate,
-        // Forward the cancel predicate to `wallet.sendTx`'s pre-sign guard so a
-        // confirm→sign-window cancel aborts before the passkey sheet.
-        isCancelled: options?.isCancelled,
       },
     )
 

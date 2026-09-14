@@ -26,15 +26,7 @@ const INTENT_HASHES_LEN = 4
 
 type EntrypointType = "entrypoint" | "entrypoint_with_intent"
 
-export interface AlphaEntrypointOptions extends DefaultAccountEntrypointOptions {
-  /**
-   * Cancel predicate, threaded from `ObsidionWallet.sendTx` via `executionOptions`.
-   * Checked immediately before the passkey sign so an off-chain cancel in the
-   * confirm→sign window aborts before the OS sheet. Undefined for callers that
-   * don't wire cancellation — the guard is then a no-op.
-   */
-  isCancelled?: () => boolean
-}
+export type AlphaEntrypointOptions = DefaultAccountEntrypointOptions
 
 export class ObsidionAccountEntrypoint implements EntrypointInterface {
   constructor(

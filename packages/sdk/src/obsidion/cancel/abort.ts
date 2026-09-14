@@ -23,22 +23,3 @@ export function awaitUnlessAborted<T>(promise: Promise<T>, signal: AbortSignal):
     promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
   })
 }
-
-export function makePaylinkPreDispatchAbortError(): Error {
-  const e = new Error("AbortError")
-  e.name = "AbortError"
-  Object.defineProperty(e, "__paylinkPreDispatch", {
-    value: true,
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  })
-  return e
-}
-
-export function isPaylinkPreDispatchAbortError(err: unknown): boolean {
-  return (
-    err instanceof Error &&
-    (err as { __paylinkPreDispatch?: boolean }).__paylinkPreDispatch === true
-  )
-}
