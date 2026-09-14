@@ -6,7 +6,6 @@ import {
   ObsidionAlphaTestWallet,
   Network,
   type IPendingTxStore,
-  type MasterKeyProvider,
   createNode,
 } from "@obsidion/sdk"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
@@ -29,21 +28,17 @@ import type { CircuitSimulator } from "@aztec/simulator/client"
 import { logger } from "src/utils/logger"
 
 /**
- * Options bundle for {@link AztecContextProps.initializePXE}. The two
- * cancel wallet hooks (C1 + C2 from the cancel-tx review):
+ * Options bundle for {@link AztecContextProps.initializePXE}.
  *
- *   - `pendingTxStore`     — encrypted persistent `PendingTxStore` constructed
- *     in mobile boot. When omitted, the wallet falls back to its
- *     `InMemoryPendingTxStore` default (the prior behaviour).
- *   - `masterKeyProvider`  — required by `wallet.proveCancel`. Mobile wires a
- *     `MobileAlphaAuthService`-backed provider; tests + non-mobile pass undefined.
+ * `pendingTxStore` is the encrypted persistent `PendingTxStore` constructed in
+ * mobile boot. When omitted, the wallet falls back to its
+ * `InMemoryPendingTxStore` default.
  */
 export interface InitializePXEOptions {
   prover?: PrivateKernelProver
   store?: AztecAsyncKVStore
   simulator?: CircuitSimulator
   pendingTxStore?: IPendingTxStore
-  masterKeyProvider?: MasterKeyProvider
   /**
    * Pre-built wallet to adopt instead of constructing one here. The generation
    * seam: when the canonical generation's `stack` is "v4", the platform layer
@@ -71,8 +66,8 @@ interface AztecContextProps {
   // setPXE: (pxe: PXE | null) => void
   /**
    * Backward-compatible signature: positional args remain (prover, store,
-   * simulator) so existing callers continue to compile. New cancel
-   * wiring should use the options-bag form: pass an
+   * simulator) so existing callers continue to compile. Callers that inject
+   * a store or wallet use the options-bag form: pass an
    * {@link InitializePXEOptions} as the single argument.
    */
   initializePXE: (
@@ -121,7 +116,7 @@ export const AztecProvider = ({
   // Create a separate function to initialize PXE that can be called directly
   // For mobile:
   // - Pass an InitializePXEOptions bag with prover, store, simulator,
-  //   pendingTxStore, masterKeyProvider.
+  //   pendingTxStore.
   //
   // Backward compat: legacy callers may pass `(prover, store, simulator)`
   // positionally. Detect the shape on entry and normalize.
@@ -137,7 +132,6 @@ export const AztecProvider = ({
         "store" in proverOrOptions ||
         "simulator" in proverOrOptions ||
         "pendingTxStore" in proverOrOptions ||
-        "masterKeyProvider" in proverOrOptions ||
         "wallet" in proverOrOptions)
     const opts: InitializePXEOptions = isOptionsBag
       ? (proverOrOptions as InitializePXEOptions)
@@ -150,7 +144,6 @@ export const AztecProvider = ({
     const customStore = opts.store
     const customSimulator = opts.simulator
     const customPendingTxStore = opts.pendingTxStore
-    const customMasterKeyProvider = opts.masterKeyProvider
     // if (pxe) return // Already initialized
 
     if (obsidionWallet) return // Already initialized
@@ -218,10 +211,8 @@ export const AztecProvider = ({
         // - customProver should be BBRNPrivateKernelProver from @obsidion/aztec-react-native-prover
         // - customStore should be OPSqliteKVStore from @obsidion/aztec-sqlite-store
         const WalletClass = isTestAccount ? ObsidionAlphaTestWallet : ObsidionWallet
-        // C1 + C2 (cancel-tx review): forward the persistent pendingTxStore
-        // and the masterKeyProvider (when supplied) into the wallet so
-        // `sendTx` writes records into the same store the
-        // `TxLifecycleService` reads, and `proveCancel` can derive ovsk / tsk.
+        // Forward the persistent pendingTxStore into the wallet so `sendTx`
+        // writes records into the same store the `TxLifecycleService` reads.
         const obsidionWallet = await WalletClass.create(
           node,
           pxeConfig,
@@ -235,10 +226,7 @@ export const AztecProvider = ({
             store: customStore,
             simulator: customSimulator,
           },
-          {
-            pendingTxStore: customPendingTxStore,
-            masterKeyProvider: customMasterKeyProvider,
-          },
+          { pendingTxStore: customPendingTxStore },
         )
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)

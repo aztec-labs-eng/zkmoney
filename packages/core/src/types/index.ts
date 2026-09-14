@@ -338,6 +338,21 @@ export type AccountTransactionResult = {
   txHash: Promise<string>
 }
 
+// ── Pending tx record ────────────────────────────────────────────────
+
+/**
+ * The lifecycle's receipt probe. The wallet writes one right after a successful node submit so the
+ * activity row can flip to mined or dropped, and it survives restarts. Evicted at
+ * `min(expiresAtMs, submittedAt + MAX_TX_LIFETIME_MS)` plus the read-side clock-skew margin.
+ */
+export interface PendingTxRecord {
+  readonly txHash: string
+  /** Kernel `expirationTimestamp` in ms, capped at `MAX_TX_LIFETIME_MS` past submit. */
+  readonly expiresAtMs: number
+  /** Wall-clock at submission. */
+  readonly submittedAt: number
+}
+
 // ── Pure-data paylink commitment / claim types ─
 // Types whose import chains stay clean (only @aztec/* in type position) live
 // here. Types carrying SDK-local runtime references stay in @obsidion/sdk's

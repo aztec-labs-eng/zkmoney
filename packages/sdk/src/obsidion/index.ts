@@ -56,16 +56,11 @@ export {
   CLOCK_SKEW_MARGIN_MS,
   InMemoryPendingTxStore,
   MAX_TX_LIFETIME_MS,
-  type EncodedExecutionPayload,
-  type EncodedFeeOptions,
   type IPendingTxStore,
   type PendingTxListListener,
   type PendingTxRecord,
   type PendingTxStoreListener,
 } from "./pending/index.js"
-// MasterKeyProvider DI surface — needed by mobile boot to wire a
-// MobileAlphaAuthService-backed provider into the wallet.
-export { type MasterKeyProvider } from "./cancel/buildCancelTxRequest.js"
 // Cancel pre-dispatch AbortError helpers. The MARKED variant is thrown
 // inside `PaylinkService.claimPaylink` / `refundPaylink` when the caller's
 // `options.isCancelled()` returns true after `consumeNote` and before leaf

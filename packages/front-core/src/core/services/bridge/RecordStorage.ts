@@ -146,6 +146,11 @@ export class RecordStorage<TRecord> {
     return this.records.get(key) ?? null
   }
 
+  /** Stored key-record pairs, for dropping an entry whose key cannot be derived from its contents. */
+  entries(): [string, TRecord][] {
+    return Array.from(this.records.entries())
+  }
+
   list(): TRecord[] {
     const arr = Array.from(this.records.values())
     if (this.sortBy) {
