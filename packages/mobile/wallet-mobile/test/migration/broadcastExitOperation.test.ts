@@ -25,10 +25,15 @@ vi.mock("@aztec/aztec.js/addresses", () => ({
   AztecAddress: { fromStringUnsafe: (s: string) => ({ toString: () => s }) },
 }))
 vi.mock("@aztec/foundation/eth-address", () => ({
-  EthAddress: { fromString: (s: string) => ({ toString: () => s }) },
+  EthAddress: {
+    fromString: (s: string) => ({ toString: () => s }),
+    ZERO: { toString: () => `0x${"00".repeat(20)}` },
+  },
 }))
-// Tier selection keyed on calldata size: anything over 10k bytes picks the bigger tier.
-vi.mock("@oxide/oxide-lib/l1_operation_calldata.js", () => ({
+// Tier selection keyed on calldata size: anything over 10k bytes picks the bigger tier. The
+// condition is the real one, so the broadcast call carries what the contract expects.
+vi.mock("@oxide/oxide-lib/l1_operation_calldata.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@oxide/oxide-lib/l1_operation_calldata.js")>()),
   encodeL1OperationCalldata: (calldata: Buffer) =>
     calldata.length > 10_000
       ? { tier: { method: "broadcast_l1_operation_128k" }, bytesLen: calldata.length, fields: [] }
@@ -56,6 +61,10 @@ vi.mock("@/platform/generationToolchain", () => ({
 }))
 
 import { MAX_EXIT_CALLS_PER_TX } from "@obsidion/core/constants"
+import {
+  L1OperationCondition,
+  L1OperationConditionKind,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
 import {
   broadcastExitOperations,
   type BroadcastExitOperationDeps,
@@ -102,6 +111,13 @@ describe("broadcastExitOperations", () => {
     expect(h.batchInstances[0].calls).toHaveLength(4)
     expect(h.sendMock).toHaveBeenCalledTimes(1)
     expect(h.sendMock).toHaveBeenCalledWith({ fee: "sponsor-zk", wait: "no-wait" })
+
+    // Each broadcast rides with the condition the refund needs: the broadcast block proven.
+    for (const call of h.batchInstances[0].calls as { __interaction: unknown[] }[]) {
+      const condition = call.__interaction[4] as L1OperationCondition
+      expect(condition).toBeInstanceOf(L1OperationCondition)
+      expect(condition.kind).toBe(L1OperationConditionKind.BroadcastBlockProven)
+    }
 
     expect(out).toHaveLength(4)
     expect(out.map((o) => o.unitKey)).toEqual(["a", "b", "c", "d"])
