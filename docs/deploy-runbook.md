@@ -186,8 +186,8 @@ Two failure modes stop a deploy by design:
 ## Part 3 — Web wallet (AWS host + publish)
 
 The web wallet is served from the tier's S3 + CloudFront host
-(`iac/modules/backend-tier/modules/web-wallet`, behind the `enable_web_wallet` flag in
-`iac/deployment/environment.tf`). There is no other hosting (the Vercel deployment is retired).
+(`iac/modules/app-tier/modules/web-wallet`, behind the `enable_web_wallet` flag in
+`iac/zkmoney-app/environment.tf`). There is no other hosting (the Vercel deployment is retired).
 A merge to `next` publishes staging; production publishes only from a protected release tag; PR
 previews (§3.7) publish per-PR bundles to gated, staging-hosted preview hosts against either
 backend. Staging (`wallet.staging.zk.money`) is the rehearsal tier; iterate there first.
@@ -244,7 +244,7 @@ equal the origin of the `VITE_CAMPAIGN_URL` the wallet build bakes; §3.4 checks
 against it. Staging additionally stands up the prod-backed preview host (§3.7): its own bucket,
 distribution, `*.preview.zk.money` certificate, viewer function and KVS, plus the
 `web-wallet/prod-preview/{bucket,distribution-id,host-zone}` facts and a previews/*-only publish
-role (`iac/deployment/web-wallet-preview-role.tf`).
+role (`iac/zkmoney-app/web-wallet-preview-role.tf`).
 
 **The deployment environment selects the passkey RP: production uses `auth.zk.money`, staging and previews use `staging.zk.money`, and local development uses `localhost`.** Production authorizes the wallet and campaign through the auth domain's related-origins document. Follow the [browser passkey deployment order](account/web-passkey-rps.md#deployment-order) before publishing the wallet, campaign or desktop launcher.
 

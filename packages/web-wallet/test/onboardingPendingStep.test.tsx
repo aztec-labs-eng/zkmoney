@@ -1386,7 +1386,15 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
 })
 
 describe("buildRetrySignDeps — re-broadcast half", () => {
+  // The install's credential id is read from the stored passkey record.
+  const storedCredential = () =>
+    vi.spyOn(AccountStorage, "get").mockReturnValue({
+      getWebAuthnDataForCurrentAccount: async () => ({ credentialId: "cred-alice" }),
+    } as never)
+  afterEach(() => vi.restoreAllMocks())
+
   it("arms on any deployment (bootstrap-key gated), with the deriver + broadcast wired", async () => {
+    storedCredential()
     const deps = await realOxideOnboarding.buildRetrySignDeps(
       "alice",
       fakeKeys as never,
@@ -1395,9 +1403,11 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
     expect(typeof deps.deriveRegistrationSipa).toBe("function")
     expect(typeof deps.broadcast).toBe("function")
     expect(deps.accountService).toBeDefined()
+    expect(deps.credentialId).toBe("cred-alice")
   })
 
   it("builds against a test-mode account-service too", async () => {
+    storedCredential()
     const deps = await realOxideOnboarding.buildRetrySignDeps(
       "alice",
       fakeKeys as never,
