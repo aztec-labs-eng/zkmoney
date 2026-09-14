@@ -47,10 +47,6 @@ import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsid
 import type { ContractServiceOptions, OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
 import { resolveWithdrawalWiring } from "@obsidion/front-core"
-import {
-  handleWithdrawRaceTerminal,
-  replayTerminalRaceRecords,
-} from "../src/wallet/withdrawRaceHandlers"
 
 import {
   AppNotificationStore,
@@ -648,8 +644,8 @@ function BootOverlay() {
  *   3. Construct `TxLifecycleService.get({ pendingTxStore, raceStorage, node })`
  *      which attaches `pendingTxStore.onUpdated` synchronously BEFORE
  *      returning so any subsequent wallet write fires the listener.
- *   4. Call `txLifecycleService.resumeAll()` to walk both storages and
- *      reconcile any record that landed before the listener attached.
+ *   4. Call `txLifecycleService.resumeAll()` to reconcile any record that
+ *      landed before the listener attached.
  *   5. Re-invoke `resumeAll()` on `AppState.change → 'active'`.
  */
 function TxLifecycleBoot() {
@@ -668,7 +664,6 @@ function TxLifecycleBoot() {
     // proving-progress bridge wires inside TxLifecycleService.attach()
     // (driven by the get(opts) call below) for both modes.
     let cancelled = false
-    let raceTerminalUnsub: (() => void) | undefined
     ;(async () => {
       try {
         const pendingTxStore = PendingTxStore.get()
@@ -702,75 +697,9 @@ function TxLifecycleBoot() {
         })
         lifecycleRef.current = lifecycle
 
-        // 4. Walk both storages once to catch boot-race writes. Sends and
-        //    paylinks consume race terminality through the lifecycle
-        //    service's own writeback; withdraw rows need the dedicated
-        //    race-terminal subscriber registered in step 5 below.
+        // 4. Walk the pending store once to catch boot-race writes.
+        if (cancelled) return
         await lifecycle.resumeAll()
-
-        if (cancelled) return
-
-        // 5. Race-terminal subscriber for withdraw rows. Boot-only
-        //    registration site: a component-mount registration would (a)
-        //    miss the activity-tab cold-launch case where the WithdrawFlow
-        //    page isn't mounted, and (b) double-fire branches if both boot
-        //    and the component register subscribers concurrently. Single
-        //    registration site = boot. Dependencies (storage + tracker) are
-        //    resolved via `.get()` at handler-fire time — NOT captured here —
-        //    so a mid-session wallet-identity change never leaves a handler
-        //    pointing at a stale instance, and the handler always sees the
-        //    tracker `WithdrawalTrackingBoot` boot-wires from the oxide
-        //    manifest tuple (which can apply after this subscriber attaches).
-        //    The tracker's no-arg `.get()` throws until it is bootstrapped;
-        //    on sandbox it never is, but no withdraw rows exist there either
-        //    (withdrawals are oxide-rails only), so the guard skips cleanly.
-        if (cancelled) return
-
-        raceTerminalUnsub = lifecycle.subscribe((event) => {
-          if (event.type !== "race-terminal") return
-          void (async () => {
-            let tracker: WithdrawalTrackingService
-            try {
-              tracker = WithdrawalTrackingService.get()
-            } catch {
-              // Tracker not bootstrapped (sandbox / pre-manifest). Any race
-              // here is a send/paylink the withdraw handler would no-op on,
-              // so skipping is safe.
-              return
-            }
-            await handleWithdrawRaceTerminal(event, {
-              storage: WithdrawalStorage.get(asyncStorageAdapter),
-              tracker,
-            })
-          })().catch((err) => {
-            logger.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
-          })
-        })
-
-        // Replay any already-terminal race records persisted from a prior
-        // session through the handler. The polling loop only emits
-        // race-terminal events on FRESH terminalizations; a record that
-        // terminalized in a prior session (whose writeback didn't land
-        // before the app died) needs an explicit replay or it stays stuck.
-        // The handler is idempotent (cancelByLocalId/tracker.watch/patch all
-        // guard against re-fire), so replay is safe. Wrapped so a
-        // not-yet-bootstrapped tracker (cold manifest cache) throws into the
-        // catch rather than the boot path — the next foreground resume
-        // replays once `WithdrawalTrackingBoot` has wired the tracker.
-        if (cancelled) return
-        try {
-          const terminalRaces = raceStorage.list().filter((r) => r.terminalState !== undefined)
-          await replayTerminalRaceRecords(
-            terminalRaces,
-            {
-              storage: WithdrawalStorage.get(asyncStorageAdapter),
-              tracker: WithdrawalTrackingService.get(),
-            },
-            () => cancelled,
-          )
-        } catch (err) {
-          logger.warn("[_layout.tsx] terminal-race replay skipped:", err)
-        }
       } catch (err) {
         logger.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
       }
@@ -778,11 +707,10 @@ function TxLifecycleBoot() {
 
     return () => {
       cancelled = true
-      raceTerminalUnsub?.()
     }
   }, [obsidionWallet])
 
-  // 5. Foreground re-invocation: every `AppState.change → 'active'` triggers
+  // Foreground re-invocation: every `AppState.change → 'active'` triggers
   // another `resumeAll()` to pick up any record that arrived while the app
   // was backgrounded. Idempotent — `resumeAll` dedupes via `activeProbes`.
   // Also fires a single-flight oxide-manifest refresh: the enclave may have
