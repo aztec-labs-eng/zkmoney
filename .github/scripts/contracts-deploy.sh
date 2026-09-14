@@ -109,7 +109,7 @@ if [ "${dry_run}" != true ]; then
   # `s3 cp` HeadObjects first, and a missing BUCKET is the same 404 as a missing key — assert the
   # bucket so only a genuinely absent key can read as a fresh tier.
   aws s3api head-bucket --bucket "${STATE_BUCKET}" >/dev/null ||
-    { echo "Deploy-state bucket s3://${STATE_BUCKET} is unreadable — iac/deployment not applied?" >&2; exit 1; }
+    { echo "Deploy-state bucket s3://${STATE_BUCKET} is unreadable — iac/zkmoney-app not applied?" >&2; exit 1; }
   for f in "${STATE_FILES[@]}"; do
     key="${STATE_PREFIX}/${f}"
     # Only a confirmed absence may continue. Treating a 403, an expired credential or a transient

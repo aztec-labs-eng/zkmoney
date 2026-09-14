@@ -29,7 +29,7 @@ case "${3:-}" in
   *) echo "unknown argument '${3}' (only --prod-backed is accepted after the handle)" >&2; exit 1 ;;
 esac
 DIST="packages/web-wallet/dist"
-LAMBDA_SRC="iac/modules/backend-tier/modules/web-wallet/lambda"
+LAMBDA_SRC="iac/modules/app-tier/modules/web-wallet/lambda"
 
 if [ -n "${PREVIEW}" ]; then
   [[ "${PREVIEW}" =~ ^wallet-pr-[0-9]+$ ]] || {
@@ -76,7 +76,7 @@ if [ "${PROD_BACKED}" = true ]; then
   )
   for fact in "${BUCKET}" "${DIST_ID}"; do
     [ "${fact}" != NONE ] || {
-      echo "web-wallet/prod-preview facts are NONE — set web_wallet_prod_preview_zone and apply iac/deployment first" >&2
+      echo "web-wallet/prod-preview facts are NONE — set web_wallet_prod_preview_zone and apply iac/zkmoney-app first" >&2
       exit 1
     }
   done
@@ -87,7 +87,7 @@ else
   )
   for fact in "${BUCKET}" "${DIST_ID}" "${PROXY_FN}"; do
     [ "${fact}" != NONE ] || {
-      echo "web-wallet facts are NONE — enable_web_wallet and apply iac/deployment first" >&2
+      echo "web-wallet facts are NONE — enable_web_wallet and apply iac/zkmoney-app first" >&2
       exit 1
     }
   done
@@ -95,7 +95,7 @@ else
   if [ -n "${PREVIEW}" ]; then
     DIST_ID="$(.github/scripts/read-ssm-facts.sh "${TARGET}" web-wallet/preview-distribution-id)"
     [ "${DIST_ID}" != NONE ] || {
-      echo "web-wallet preview distribution fact is NONE — enable_web_wallet_previews and apply iac/deployment first" >&2
+      echo "web-wallet preview distribution fact is NONE — enable_web_wallet_previews and apply iac/zkmoney-app first" >&2
       exit 1
     }
   fi

@@ -16,18 +16,18 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.setConfig({ testTimeout: 30_000 })
 
-/** A wallet whose derivation depends on `this`, like the real one. */
+/** A wallet whose derivation depends on `this` and takes the signing key, like the real one. */
 class FakeWallet {
   readonly tag = "wallet"
-  async deriveAccountAddress(msk: { toString(): string }) {
-    return { toString: () => `${this.tag}:${msk.toString()}` }
+  async deriveAccountAddress(msk: { toString(): string }, pubkeyHex: string) {
+    return { toString: () => `${this.tag}:${msk.toString()}:${pubkeyHex}` }
   }
 }
 
-type Derive = (msk: { toString(): string }) => Promise<string>
+type Derive = (msk: { toString(): string }, pubkeyHex: string) => Promise<string>
 
 const h = vi.hoisted(() => ({
-  unlock: vi.fn(async (_derive: (msk: { toString(): string }) => Promise<string>) => {}),
+  unlock: vi.fn(async (_derive: Derive) => {}),
   probePhoneReach: vi.fn(async () => "unknown"),
   clear: vi.fn(),
   retryUnlock: vi.fn(async () => {}),
@@ -178,8 +178,8 @@ describe("UnlockGate under the phone policy", () => {
     await clickContinue()
     expect(h.unlock).toHaveBeenCalledTimes(1)
     const derive: Derive = h.unlock.mock.calls[0]![0]
-    // Called detached from the wallet, the way `selectRecoveredMsk` calls it.
-    await expect(derive({ toString: () => "msk" })).resolves.toBe("wallet:msk")
+    // Called detached from the wallet, the way the service calls it, with the record's key.
+    await expect(derive({ toString: () => "msk" }, "ab")).resolves.toBe("wallet:msk:ab")
     expect(h.retryUnlock).toHaveBeenCalledTimes(1)
   })
 

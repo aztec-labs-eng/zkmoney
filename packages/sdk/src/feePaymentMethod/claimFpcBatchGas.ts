@@ -64,7 +64,6 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
  * operation's entry budgets the leg (matching the zero `max_fee` such a policy commits for it).
  */
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
-  entrypoint_setup_intents_only: "mSetup",
   authorize_intents: "mAuth",
   gift_voucher: "mGift",
   // Every broadcast payload tier, all on one budget: they meter the same shape
@@ -89,7 +88,7 @@ const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])
  * pricing a batch needs no contract artifact. `claimFpcGasInventory.test.ts` pins them against the
  * artifact and the measured table.
  *
- * A subscribe's shape names its gate as its first leg (`subscribe[registration,account_setup]`),
+ * A subscribe's shape names its gate as its first leg (`subscribe[registration,authorize_intents]`),
  * which is how the declaration prices the gate that actually runs.
  */
 const GATE_MARGINAL: Record<ClaimFpcGateKind, ClaimFpcMeasuredTx> = {

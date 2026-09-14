@@ -9,7 +9,10 @@ import {
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
-import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import {
+  encodeL1OperationCalldata,
+  L1OperationCondition,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
@@ -215,9 +218,10 @@ export async function readFpcFundingCut(
 
 /**
  * The L1-operation broadcast completing a swap plan: `SwapEscrowFactory` is the target, the
- * withdrawn token is the relayer's payout, the escrow `deployAndExecute` calldata is the payload. The
- * encoder owns the tier→method mapping; dispatching on `tier.method` is the same call
- * oxide-client's `broadcastL1Operation` makes.
+ * withdrawn token is the relayer's payout, the escrow `deployAndExecute` calldata is the payload,
+ * executable once the broadcast block is proven and the withdrawal sits in the Outbox. The encoder
+ * owns the tier→method mapping; dispatching on `tier.method` is the same call oxide-client's
+ * `broadcastL1Operation` makes.
  */
 export function swapBroadcastCall(
   broadcaster: SIPABroadcasterContract,
@@ -233,5 +237,6 @@ export function swapBroadcastCall(
     EthAddress.fromString(addresses.dai),
     bytesLen,
     fields,
+    L1OperationCondition.broadcastBlockProven(),
   ) as ContractFunctionInteraction
 }
