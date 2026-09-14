@@ -1,9 +1,8 @@
 /**
- * Local-pipeline cancel tests for `ObsidionWallet`.
+ * Local-pipeline abort tests for `ObsidionWallet.sendTx`.
  *
- * These exercise the wallet boundary using mock PXE / mock node — no sandbox
- * required. The mock `proveTx` resolves on a controllable trigger so we can
- * inject `requestLocalCancel` mid-prove and observe the resulting state machine.
+ * Mock PXE / mock node, no sandbox. The mock `proveTx` resolves on a controllable trigger so a
+ * cancel can land at a known seam and the resulting state can be observed.
  */
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
@@ -14,20 +13,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubNodeInfo } from "../utils/obsidionWalletStubs.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
-import {
-  InMemoryPendingTxStore,
-  type IPendingTxStore,
-  type PendingTxRecord,
-} from "../../src/obsidion/pending/index.js"
+import { InMemoryPendingTxStore, type IPendingTxStore } from "../../src/obsidion/pending/index.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import {
+  cancelCurrent,
+  currentOperation,
+  startOperation,
+} from "../../src/obsidion/cancel/operation.js"
 import { provingProgress } from "@obsidion/proving-progress"
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-/**
- * Returns a deferred whose resolve/reject are callable from outside the
- * promise constructor. Used to control mock `pxe.proveTx` settling.
- */
 function deferred<T>(): {
   promise: Promise<T>
   resolve: (v: T) => void
@@ -42,11 +38,6 @@ function deferred<T>(): {
   return { promise, resolve, reject }
 }
 
-/**
- * Drain microtasks until `predicate()` returns truthy or `maxTicks` is reached.
- * Used to wait for the wallet's `sendTx` to reach a known synchronous seam
- * (e.g. `pxe.proveTx` having been called) without artificial timing.
- */
 async function settleUntil(predicate: () => boolean, maxTicks = 20): Promise<void> {
   for (let i = 0; i < maxTicks; i++) {
     if (predicate()) return
@@ -59,27 +50,15 @@ interface StubBuild {
   stubPxe: any
   stubNode: any
   proveTxDeferreds: ReturnType<typeof deferred<any>>[]
-  proveTxCallCount: () => number
   store: IPendingTxStore
   txHash: string
 }
 
-/**
- * Build a wallet with controllable `pxe.proveTx`. Each call returns a fresh
- * deferred whose `.resolve(provenTx)` or `.reject(err)` lets the test drive
- * timing.
- */
-function buildStubWallet(opts?: {
-  txHash?: string
-  pendingTxStore?: IPendingTxStore
-  proveTxThrowsSync?: unknown
-}): StubBuild {
+function buildStubWallet(opts?: { txHash?: string; pendingTxStore?: IPendingTxStore }): StubBuild {
   const txHash = opts?.txHash ?? "0x" + "ab".repeat(32)
   const proveTxDeferreds: ReturnType<typeof deferred<any>>[] = []
 
-  const stubTx = {
-    getTxHash: () => ({ toString: () => txHash }),
-  }
+  const stubTx = { getTxHash: () => ({ toString: () => txHash }) }
   const stubProvenTx = {
     getOffchainEffects: () => [],
     publicInputs: {
@@ -90,20 +69,11 @@ function buildStubWallet(opts?: {
   }
 
   const stubPxe: any = {
-    // Manual-sync discipline: wallet sync points call `pxe.sync()`. Stubs
-    // provide a no-op so wallet methods can run.
     sync: vi.fn(async () => {}),
     proveTx: vi.fn(async () => {
-      if (opts?.proveTxThrowsSync) throw opts.proveTxThrowsSync
       const d = deferred<any>()
       proveTxDeferreds.push(d)
-      // Default: resolve to stubProvenTx unless the test rejects it.
-      return await d.promise.then(
-        (v) => v ?? stubProvenTx,
-        (e) => {
-          throw e
-        },
-      )
+      return await d.promise.then((v) => v ?? stubProvenTx)
     }),
   }
   const stubNode: any = {
@@ -132,23 +102,12 @@ function buildStubWallet(opts?: {
     version: new Fr(1),
   }))
   ;(wallet as any).aztecNode = stubNode
-  ;(wallet as any).log = {
-    debug: () => {},
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-  }
+  ;(wallet as any).log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
 
-  return {
-    wallet,
-    stubPxe,
-    stubNode,
-    proveTxDeferreds,
-    proveTxCallCount: () => (stubPxe.proveTx as any).mock.calls.length,
-    store,
-    txHash,
-  }
+  return { wallet, stubPxe, stubNode, proveTxDeferreds, store, txHash }
 }
+
+const payload = () => new ExecutionPayload([], [], [], [])
 
 beforeEach(() => {
   provingProgress.removeAllListeners()
@@ -161,120 +120,181 @@ afterEach(() => {
 
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
-describe("ObsidionWallet — local-pipeline cancel", () => {
-  it("happy path: sendTx with no cancel completes normally and persists the record", async () => {
+describe("ObsidionWallet.sendTx — operation lifetime", () => {
+  it("opens its own operation when none is live and ends it on return", async () => {
     const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
-    const sendPromise = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
+    expect(currentOperation()).toBeDefined()
     proveTxDeferreds[0]!.resolve(undefined)
-    const result = (await sendPromise) as any
+    await p
     expect(stubNode.sendTx).toHaveBeenCalledTimes(1)
-    const list = await store.list()
-    expect(list.length).toBe(1)
-    void result
+    expect((await store.list()).length).toBe(1)
+    expect(currentOperation()).toBeUndefined()
   })
 
-  it("requestLocalCancel returns 'no-active-prove' when no scope is in-flight", () => {
-    const { wallet } = buildStubWallet()
-    expect(wallet.requestLocalCancel().phase).toBe("no-active-prove")
-  })
-
-  it("requestLocalCancel during pre-prove → throws AbortError, never calls node.sendTx", async () => {
-    const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
+  it("joins the live operation by id and leaves it live after returning", async () => {
+    const { wallet, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
-
-    // Drive the cancel via the first stage-start event — fires when scope opens.
-    let cancelInvoked = false
-    provingProgress.on("stage-start", () => {
-      // Fired by proveTxWithProgress before pxe.proveTx — perfect cancel seam.
-      if (cancelInvoked) return
-      cancelInvoked = true
-      const phase = wallet.requestLocalCancel().phase
-      expect(phase).toBe("aborted-local")
+    const op = startOperation("send")
+    const seen: string[] = []
+    provingProgress.on("stage-start", (e: { operationId?: string }) => {
+      if (e.operationId) seen.push(e.operationId)
     })
-
-    const p = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
-
-    await expect(p).rejects.toThrow(/AbortError/)
-    expect(stubNode.sendTx).not.toHaveBeenCalled()
-    // No record should have been written.
-    expect((await store.list()).length).toBe(0)
-    // proveTxDeferreds may or may not have been pushed depending on whether
-    // the abort fired pre- or post-pxe.proveTx. Tolerate both: the key
-    // invariants are that node.sendTx wasn't called and the call rejected.
-    void proveTxDeferreds
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT, operationId: op.operationId } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+    await p
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((id) => id === op.operationId)).toBe(true)
+    expect(currentOperation()).toBe(op.context)
+    expect(op.context.submitStarted).toBe(true)
   })
 
-  it("requestLocalCancel during prove (post-prove abort seam) throws AbortError", async () => {
+  it("refuses an id-less send while an operation is live, before the entry sync", async () => {
+    const { wallet, stubPxe } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const op = startOperation("send")
+    await expect(wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toMatchObject({
+      name: "LocalProvingInFlight",
+    })
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+    expect(currentOperation()).toBe(op.context)
+    expect(op.context.abortController.signal.aborted).toBe(false)
+  })
+
+  it("refuses a send naming a different operation", async () => {
+    const { wallet, stubPxe } = buildStubWallet()
+    const from = await AztecAddress.random()
+    startOperation("send", "op-a")
+    await expect(
+      wallet.sendTx(payload(), { from, wait: NO_WAIT, operationId: "op-b" } as any),
+    ).rejects.toMatchObject({ name: "LocalProvingInFlight" })
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+    expect(currentOperation()?.operationId).toBe("op-a")
+  })
+
+  it("sets submittedTxHash on the context once the node accepted the tx", async () => {
+    const { wallet, proveTxDeferreds, txHash } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const op = startOperation("send")
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT, operationId: op.operationId } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    expect(op.context.submittedTxHash).toBeUndefined()
+    proveTxDeferreds[0]!.resolve(undefined)
+    await p
+    expect(op.context.submittedTxHash).toBe(txHash)
+  })
+
+  it("leaves submittedTxHash unset and rethrows when the node rejects the tx", async () => {
+    const { wallet, stubNode, proveTxDeferreds } = buildStubWallet()
+    stubNode.sendTx = vi.fn(async () => {
+      throw new Error("Existing nullifier")
+    })
+    const from = await AztecAddress.random()
+    const op = startOperation("send")
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT, operationId: op.operationId } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+    await expect(p).rejects.toThrow(/Existing nullifier/)
+    expect(op.context.submittedTxHash).toBeUndefined()
+    expect(op.context.submitStarted).toBe(true)
+  })
+})
+
+describe("ObsidionWallet.sendTx — cancel", () => {
+  it("cancel before prove rejects with AbortError and never submits", async () => {
+    const { wallet, stubNode, store } = buildStubWallet()
+    const from = await AztecAddress.random()
+    let fired = false
+    provingProgress.on("stage-start", () => {
+      if (fired) return
+      fired = true
+      expect(cancelCurrent()).toBe("aborted")
+    })
+    await expect(wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toThrow(
+      /AbortError/,
+    )
+    expect(stubNode.sendTx).not.toHaveBeenCalled()
+    expect((await store.list()).length).toBe(0)
+    expect(currentOperation()).toBeUndefined()
+  })
+
+  it("cancel during prove lands at the post-prove seam", async () => {
     const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
-    const p = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
-    // Fire the cancel BEFORE resolving the prove — the post-prove
-    // throwIfCancelled seam must catch it.
-    expect(wallet.requestLocalCancel().phase).toBe("aborted-local")
+    expect(cancelCurrent()).toBe("aborted")
     proveTxDeferreds[0]!.resolve(undefined)
     await expect(p).rejects.toThrow(/AbortError/)
     expect(stubNode.sendTx).not.toHaveBeenCalled()
     expect((await store.list()).length).toBe(0)
   })
 
-  it("requestLocalCancel after node.sendTx is too-late → call resolves OK", async () => {
+  it("cancel during node.sendTx answers too-late and the record persists", async () => {
     const { wallet, store, proveTxDeferreds, stubNode } = buildStubWallet()
     const from = await AztecAddress.random()
-
-    // Have node.sendTx flip a flag we can observe to time the cancel.
-    let sendTxResolve!: () => void
-    const sendTxBlocker = new Promise<void>((res) => {
-      sendTxResolve = res
-    })
-    let cancelObservedPhase: string | undefined
+    let outcome: string | undefined
     stubNode.sendTx = vi.fn(async () => {
-      // Cancel arrives mid-submit — `requestLocalCancel` must NOT abort here.
-      // Either `'too-late'` if we tightened the timing, or whatever the
-      // wallet returns once `ctx.submitStarted` is true. We assert the
-      // important invariant: it does NOT return 'aborted-local'.
-      cancelObservedPhase = wallet.requestLocalCancel().phase
-      await sendTxBlocker
+      outcome = cancelCurrent()
     })
-
-    const p = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
     proveTxDeferreds[0]!.resolve(undefined)
-    // Let the wallet enter sendTx; then unblock.
-    await settleUntil(() => (stubNode.sendTx as any).mock.calls.length === 1)
-    sendTxResolve()
-
     await expect(p).resolves.toBeDefined()
+    expect(outcome).toBe("too-late")
     expect((await store.list()).length).toBe(1)
-    // The cancel landed mid-submit — it must NOT have aborted (we're past the seam).
-    expect(cancelObservedPhase).not.toBe("aborted-local")
   })
 
+  it("cancel while parked on a never-settled confirm gate releases everything", async () => {
+    const { wallet, stubNode, stubPxe, proveTxDeferreds } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const gate = deferred<void>()
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT, confirmGate: gate.promise } as any)
+    await settleUntil(() => stubPxe.sync.mock.calls.length === 1)
+    await settleUntil(() => currentOperation() !== undefined)
+    // Let the prelude reach the gate before cancelling.
+    for (let i = 0; i < 50; i++) await Promise.resolve()
+    expect(cancelCurrent()).toBe("aborted")
+    await expect(p).rejects.toMatchObject({ name: "AbortError" })
+    expect(stubNode.sendTx).not.toHaveBeenCalled()
+    expect(proveTxDeferreds.length).toBe(0)
+    expect(currentOperation()).toBeUndefined()
+    // The next send starts cleanly without the test clearing anything.
+    const p2 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+    await expect(p2).resolves.toBeDefined()
+  })
+
+  it("an already-aborted operation rejects at the confirm gate without waiting", async () => {
+    const { wallet, stubNode } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const op = startOperation("send")
+    const gate = new Promise<void>(() => {})
+    const p = wallet.sendTx(payload(), {
+      from,
+      wait: NO_WAIT,
+      operationId: op.operationId,
+      confirmGate: gate,
+    } as any)
+    cancelCurrent()
+    await expect(p).rejects.toMatchObject({ name: "AbortError" })
+    expect(stubNode.sendTx).not.toHaveBeenCalled()
+  })
+})
+
+describe("ObsidionWallet.sendTx — cleanup", () => {
   it("second send while the first proves throws LocalProvingInFlight", async () => {
     const { wallet, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
+    const p1 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
-    await expect(
-      wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any),
-    ).rejects.toMatchObject({ name: "LocalProvingInFlight" })
+    await expect(wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toMatchObject({
+      name: "LocalProvingInFlight",
+    })
     proveTxDeferreds[0]!.resolve(undefined)
     await p1
   })
@@ -284,11 +304,11 @@ describe("ObsidionWallet — local-pipeline cancel", () => {
     const from = await AztecAddress.random()
     const sync = deferred<void>()
     stubPxe.sync.mockImplementationOnce(() => sync.promise)
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any)
+    const p1 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => stubPxe.sync.mock.calls.length === 1)
-    await expect(
-      wallet.sendTx(new ExecutionPayload([], [], [], []), { from, wait: NO_WAIT } as any),
-    ).rejects.toMatchObject({ name: "LocalProvingInFlight" })
+    await expect(wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toMatchObject({
+      name: "LocalProvingInFlight",
+    })
     expect(stubPxe.sync).toHaveBeenCalledTimes(1)
     sync.resolve()
     await settleUntil(() => proveTxDeferreds.length === 1)
@@ -296,44 +316,126 @@ describe("ObsidionWallet — local-pipeline cancel", () => {
     await expect(p1).resolves.toBeDefined()
   })
 
-  it("sequential sends: tx A completes, tx B succeeds (regression)", async () => {
-    const { wallet, proveTxDeferreds } = buildStubWallet()
+  it("entry-sync rejection releases the pin and the operation; the next send succeeds", async () => {
+    const { wallet, stubPxe, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
+    stubPxe.sync.mockImplementationOnce(async () => {
+      throw new Error("sync down")
+    })
+    await expect(wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toThrow(
+      /sync down/,
+    )
+    expect(currentOperation()).toBeUndefined()
+    const p2 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
     proveTxDeferreds[0]!.resolve(undefined)
-    await p1
-    // Now tx B starts fresh.
-    const p2 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
+    await expect(p2).resolves.toBeDefined()
+  })
+
+  it("a prove failure ends the wallet's own operation; the next send starts fresh", async () => {
+    const { wallet, proveTxDeferreds } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const p1 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.reject(new Error("circuit failed"))
+    await expect(p1).rejects.toThrow(/circuit failed/)
+    expect(currentOperation()).toBeUndefined()
+    const p2 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
+    await settleUntil(() => proveTxDeferreds.length >= 2)
+    proveTxDeferreds[1]!.resolve(undefined)
+    await expect(p2).resolves.toBeDefined()
+  })
+
+  it("a prove failure inside a joined operation leaves that operation live", async () => {
+    const { wallet, proveTxDeferreds } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const op = startOperation("send")
+    const p1 = wallet.sendTx(payload(), { from, wait: NO_WAIT, operationId: op.operationId } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.reject(new Error("circuit failed"))
+    await expect(p1).rejects.toThrow(/circuit failed/)
+    expect(currentOperation()).toBe(op.context)
+  })
+
+  it("a change listener that throws only on clear does not leak the pin", async () => {
+    const { wallet, proveTxDeferreds } = buildStubWallet()
+    const from = await AztecAddress.random()
+    provingProgress.on("operation-context-change", (ev: { context: unknown }) => {
+      if (ev.context === undefined) throw new Error("clear-bomb")
+    })
+    const p1 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+    await expect(p1).resolves.toBeDefined()
+    expect(currentOperation()).toBeUndefined()
+    const p2 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 2)
     proveTxDeferreds[1]!.resolve(undefined)
     await expect(p2).resolves.toBeDefined()
   })
 
-  it("stale-signal: prove throws generic error → context cleared, B can start fresh", async () => {
+  it("a change listener that throws on register releases the pin; the next send succeeds", async () => {
     const { wallet, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
-    const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
-      from,
-      wait: NO_WAIT,
-    } as any)
+    let bombed = false
+    provingProgress.on("operation-context-change", (ev: { context: unknown }) => {
+      if (ev.context !== undefined && !bombed) {
+        bombed = true
+        throw new Error("register-bomb")
+      }
+    })
+    await expect(wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toThrow(
+      /register-bomb/,
+    )
+    expect(currentOperation()).toBeUndefined()
+    const p2 = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
-    proveTxDeferreds[0]!.reject(new Error("circuit failed"))
-    await expect(p1).rejects.toThrow(/circuit failed/)
-    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
-    // Tx B can now start.
-    const p2 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
+    proveTxDeferreds[0]!.resolve(undefined)
+    await expect(p2).resolves.toBeDefined()
+  })
+
+  it("two wallets: B is refused while A is parked in its entry sync, and A completes", async () => {
+    const a = buildStubWallet()
+    const b = buildStubWallet({ txHash: "0x" + "cd".repeat(32) })
+    const from = await AztecAddress.random()
+    const sync = deferred<void>()
+    a.stubPxe.sync.mockImplementationOnce(() => sync.promise)
+    const pa = a.wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
+    await settleUntil(() => a.stubPxe.sync.mock.calls.length === 1)
+    const live = currentOperation()
+    expect(live).toBeDefined()
+    await expect(b.wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toMatchObject({
+      name: "LocalProvingInFlight",
+    })
+    expect(currentOperation()).toBe(live)
+    expect(live!.abortController.signal.aborted).toBe(false)
+    sync.resolve()
+    await settleUntil(() => a.proveTxDeferreds.length === 1)
+    a.proveTxDeferreds[0]!.resolve(undefined)
+    await expect(pa).resolves.toBeDefined()
+    expect(currentOperation()).toBeUndefined()
+  })
+
+  it("two wallets: B is refused while A's caller still holds the operation after the send", async () => {
+    const a = buildStubWallet()
+    const b = buildStubWallet({ txHash: "0x" + "cd".repeat(32) })
+    const from = await AztecAddress.random()
+    const op = startOperation("send")
+    const pa = a.wallet.sendTx(payload(), {
       from,
       wait: NO_WAIT,
+      operationId: op.operationId,
     } as any)
-    await settleUntil(() => proveTxDeferreds.length >= 2)
-    proveTxDeferreds[1]!.resolve(undefined)
-    await expect(p2).resolves.toBeDefined()
+    await settleUntil(() => a.proveTxDeferreds.length === 1)
+    a.proveTxDeferreds[0]!.resolve(undefined)
+    await pa
+    await expect(b.wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toMatchObject({
+      name: "LocalProvingInFlight",
+    })
+    op.end()
+    const pb = b.wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
+    await settleUntil(() => b.proveTxDeferreds.length === 1)
+    b.proveTxDeferreds[0]!.resolve(undefined)
+    await expect(pb).resolves.toBeDefined()
   })
 })

@@ -70,7 +70,7 @@ import {
 } from "./paylink/paylinkInlineCodec.js"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkDirectClaimService, PaylinkEmailClaimService } from "./index.js"
-import { assertNotCancelled } from "../obsidion/cancel/abort.js"
+import { throwIfAborted } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
@@ -475,7 +475,7 @@ export class PaylinkService extends ServiceBase {
     // gate the hook silent-no-ops while the leaf continues and submits.
     // Throws the MARKED variant so the hook catch can distinguish
     // hook-owned terminalize from orchestrator-owned terminalize.
-    assertNotCancelled(options)
+    throwIfAborted()
 
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
@@ -528,7 +528,7 @@ export class PaylinkService extends ServiceBase {
       keys,
       depositTxHash,
     } = await this.reconstructPaylinkContract(claimParams)
-    assertNotCancelled(options)
+    throwIfAborted()
 
     const interaction = await this.buildClaimToL1Interaction(escrow, paylinkType, args)
     const submitContext = this.buildClaimSubmitContext({
@@ -681,7 +681,7 @@ export class PaylinkService extends ServiceBase {
     // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
     // throw the MARKED AbortError so the hook catch routes the
     // terminalize through the hook-owned path.
-    assertNotCancelled(options)
+    throwIfAborted()
 
     // Both flavors take an explicit sender + authwit nonce (sponsorable treatment);
     // a self-refund on the fee-paying path authorizes itself, so the nonce is 0.
@@ -813,7 +813,7 @@ export class PaylinkService extends ServiceBase {
     // the pre-sign guard (before `createAuthWit`) aborts before the OS sheet. Two
     // narrow residuals remain, both inherent and pre-existing: a tiny post-sign,
     // pre-proving-scope window, and the un-abortable OS sheet once it is up.
-    assertNotCancelled(options)
+    throwIfAborted()
 
     // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
     // carries the TEE pipeline) through the shared `sendAndWait` seam

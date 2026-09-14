@@ -8,23 +8,7 @@ import {
   type ProvingProgressEvent,
 } from "@obsidion/proving-progress"
 
-import { makeAbortError } from "./cancel/abort.js"
-
-/**
- * Defensive abort-check helper used by the wallet's `withProvingScope` body
- * and by `proveTxWithProgress` at the pre/post `pxe.proveTx` seams.
- *
- * If the registered `ProvingOperationContext`'s abort signal fired, throws an
- * `AbortError` (via {@link makeAbortError}). The wallet's outer `sendTx` catch
- * recognizes this by `(err as Error).name === "AbortError"` and emits
- * `terminal-state: cancelled-local` for the `send` kind.
- */
-export function throwIfCancelled(): void {
-  const ctx = provingProgress.getCurrentOperationContext()
-  if (ctx?.abortController.signal.aborted) {
-    throw makeAbortError()
-  }
-}
+import { throwIfAborted } from "./cancel/abort.js"
 
 /**
  * Wraps a PXE proveTx call to emit proving progress. PXE reports no progress
@@ -70,7 +54,7 @@ export async function proveTxWithProgress(
     // Pre-prove abort seam. Must run AFTER the stage emit so a UI that
     // briefly shows "Simulating…" before cancel detection still clears via
     // the catch-block's `emitReset`.
-    throwIfCancelled()
+    throwIfAborted()
     if (opts?.sync) {
       // Inside the try so a failure (or a cancel that lands during the sync
       // wait) clears the Simulating stage via the catch-block's `emitReset`.
@@ -79,7 +63,7 @@ export async function proveTxWithProgress(
     const result = await pxe.proveTx(txRequest, proveOpts)
     // Post-prove abort seam. The native prover may have already thrown
     // its own AbortError; if not, the cooperative-cancel path lands here.
-    throwIfCancelled()
+    throwIfAborted()
     return result
   } catch (err) {
     provingProgress.emitReset()

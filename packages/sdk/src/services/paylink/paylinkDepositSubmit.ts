@@ -6,7 +6,7 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { assertNotCancelled } from "../../obsidion/cancel/abort.js"
+import { throwIfAborted } from "../../obsidion/cancel/abort.js"
 import { type MethodOptions } from "../ServiceBase.js"
 import {
   type BuildTeeOperationSendOpts,
@@ -104,7 +104,7 @@ export async function prepareDepositSubmit(args: {
 
   // Gate #1: cancel before assembling the staged batch (sim + TEE sign now
   // happen later, inside `wallet.sendTx`).
-  assertNotCancelled(options)
+  throwIfAborted()
 
   const feePaymentMethod = await resolveFeePaymentMethod(options, undefined, wallet, sender)
   const resolveSpendMetadata = requireSpendMetadataResolver(

@@ -30,7 +30,7 @@ import {
   WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { assertNotCancelled } from "../obsidion/cancel/abort.js"
+import { throwIfAborted } from "../obsidion/cancel/abort.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
   DepositSpendMetadataResolver,
@@ -404,7 +404,7 @@ export class TokenService extends ServiceContractBase {
     // (`useTokenAction.sendToken` → `usePaymentFlow.handleConfirmSend`)
     // discriminates the resulting AbortError via `isPaylinkPreDispatchAbortError`
     // and owns the synth-row terminalize. Fires before `buildTeeOperation` runs.
-    assertNotCancelled(options)
+    throwIfAborted()
 
     const resolveSpendMetadata = requireSpendMetadataResolver(
       options ?? {},
@@ -632,7 +632,7 @@ export class TokenService extends ServiceContractBase {
     // resulting AbortError via `isPaylinkPreDispatchAbortError` and owns the
     // seed-record teardown. Fires before `buildTeeOperation` runs so a tap
     // during simulate/sign is still honored at the boundary.
-    assertNotCancelled(options)
+    throwIfAborted()
 
     const resolveSpendMetadata = requireSpendMetadataResolver(
       options ?? {},
@@ -775,7 +775,7 @@ export class TokenService extends ServiceContractBase {
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
-    assertNotCancelled(options)
+    throwIfAborted()
 
     const resolveSpendMetadata =
       options?.resolveSpendMetadata ?? (await userAccount.makeSpendMetadataResolver())
@@ -904,7 +904,7 @@ export class TokenService extends ServiceContractBase {
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
-    assertNotCancelled(options)
+    throwIfAborted()
 
     const resolveSpendMetadata =
       options?.resolveSpendMetadata ?? (await userAccount.makeSpendMetadataResolver())

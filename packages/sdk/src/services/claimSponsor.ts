@@ -23,6 +23,7 @@ import {
   padIntentHashes,
 } from "../feePaymentMethod/sponsoredCall.js"
 import type { AlphaAuthProvider } from "../obsidion/alpha/auth/AlphaAuthProvider.js"
+import { throwIfAborted } from "../obsidion/cancel/abort.js"
 import {
   KIND_BY_ADDRESS,
   parseClaimFpcPolicyManifest,
@@ -169,10 +170,11 @@ export async function authorizeSponsoredBatch(
   combinedAuthWitness: AuthWitness
 }> {
   // The signature first: on the web it is a passkey assertion that has to land inside the click's
-  // user-activation window, before anything slow.
-  const combinedAuthWitness = await authProvider.createAuthWit(
-    await computeIntentsOnlySignatureHash(ownIntents),
-  )
+  // user-activation window, before anything slow. The abort gate sits after the hash so a cancel
+  // that lands during it never opens the sheet.
+  const signatureHash = await computeIntentsOnlySignatureHash(ownIntents)
+  throwIfAborted()
+  const combinedAuthWitness = await authProvider.createAuthWit(signatureHash)
   const accountCall = await buildAccountBatchCall(wallet, contractService, user, ownIntents)
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
 }

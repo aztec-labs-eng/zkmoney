@@ -14,7 +14,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
 import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
-import { assertNotCancelled } from "../../cancel/abort.js"
+import { throwIfAborted } from "../../cancel/abort.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { DomainSeparator } from "@aztec/constants"
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
@@ -111,13 +111,10 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       payloadHash = appEncodedCallsHash
     }
 
-    // Last cancel checkpoint before the passkey sign. Every awaited pre-sign step
-    // (node round-trips, account checks, and the native hashing above — which can
-    // init Barretenberg on mobile) sits behind this line; the sign itself is the OS
-    // sheet inside `createAuthWit`, un-abortable once up. A cancel landing in the
-    // confirm→sign window throws the marked pre-dispatch AbortError here, so no
-    // sheet appears for an already-cancelled tx.
-    assertNotCancelled({ isCancelled: options.isCancelled })
+    // Last abort gate before the passkey sign. Every awaited pre-sign step (node round-trips,
+    // account checks, the native hashing above) sits behind this line; the sign itself is the OS
+    // sheet inside `createAuthWit`, un-abortable once up.
+    throwIfAborted()
 
     const combinedPayloadAuthWitness = await this.authProvider.createAuthWit(payloadHash)
 
@@ -211,11 +208,10 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         [appEncodedCallsHash, ...intentHashes],
         DomainSeparator.SIGNATURE_PAYLOAD,
       )
-      intentCapsule = new Capsule(
-        this.address,
-        new Fr(CAPSULE_SLOT),
-        [appEncodedCallsHash, ...intentHashes],
-      )
+      intentCapsule = new Capsule(this.address, new Fr(CAPSULE_SLOT), [
+        appEncodedCallsHash,
+        ...intentHashes,
+      ])
     } else {
       abi = this.getEntrypointAbi(entrypointType)
       args = this.buildArgs(encodedCalls, feePaymentMethodOptions)
@@ -224,6 +220,8 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     const encodedArgs = encodeArguments(abi, args)
     const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
+    // Same last gate before the passkey sign as `createTxExecutionRequest`.
+    throwIfAborted()
     const payloadAuthWitness = await this.authProvider.createAuthWit(payloadHash)
 
     return { encodedCalls, abi, encodedArgs, functionSelector, payloadAuthWitness, intentCapsule }
@@ -245,10 +243,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
    * unrelated contracts (e.g. a sponsor FPC) or by the same contract at a
    * different slot must pass through untouched.
    */
-  private withEntrypointIntentCapsule(
-    capsules: Capsule[],
-    intentCapsule?: Capsule,
-  ): Capsule[] {
+  private withEntrypointIntentCapsule(capsules: Capsule[], intentCapsule?: Capsule): Capsule[] {
     if (!intentCapsule) {
       return [...capsules]
     }

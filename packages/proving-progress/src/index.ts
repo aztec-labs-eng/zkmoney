@@ -67,6 +67,8 @@ export interface ProvingOperationContext {
   operationId: string
   kind: TxKind
   submitStarted: boolean
+  /** Set once `node.sendTx` accepted the tx: the boundary between a pre-submit failure and a submitted one. */
+  submittedTxHash?: string
 }
 
 /** Payload for the `operation-context-change` event. `context: undefined` signals the registry was cleared. */
@@ -345,7 +347,9 @@ export const provingProgress: ProvingProgressEmitter =
 
 // Best-effort hot-reload safety. `module.hot` is only present under bundlers
 // that expose the HMR API (Metro / webpack dev); production builds skip this.
-const maybeModule = (globalThis as unknown as { module?: { hot?: { dispose?: (cb: () => void) => void } } }).module
+const maybeModule = (
+  globalThis as unknown as { module?: { hot?: { dispose?: (cb: () => void) => void } } }
+).module
 if (maybeModule?.hot?.dispose) {
   maybeModule.hot.dispose(() => {
     provingProgress.clearOperationContext()

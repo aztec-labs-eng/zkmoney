@@ -70,20 +70,15 @@ import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExec
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
 import { ClientFeeService } from "../services/ClientFeeService.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
-import {
-  ProvingStage,
-  provingProgress,
-  type OriginalFlowKind,
-  type ProvingOperationContext,
-  type TxKind,
-} from "@obsidion/proving-progress"
+import { ProvingStage, provingProgress, type OriginalFlowKind } from "@obsidion/proving-progress"
 import {
   PerfBucketAccumulator,
   proveTxWithProgress,
   readPerfLogFlag,
   readTimingBenchFlag,
-  throwIfCancelled,
 } from "./proving-progress-helpers.js"
+import { awaitUnlessAborted, throwIfAborted } from "./cancel/abort.js"
+import { currentOperation, startOperation, type OperationHandle } from "./cancel/operation.js"
 import { benchmarkRegistry } from "./benchmark/benchmarkRegistry.js"
 import { benchNow, extractProveTimings } from "./benchmark/proveTimingExtract.js"
 import { extractSimFunctions } from "./benchmark/simFunctionExtract.js"
@@ -125,9 +120,6 @@ export interface ObsidionWalletOptions {
   pendingTxStore?: IPendingTxStore
 }
 
-/** Request-local-cancel return shape. */
-export type RequestLocalCancelPhase = "aborted-local" | "too-late" | "no-active-prove"
-
 /**
  * `aztecNode.sendTx` succeeded but the pending record did not persist. Carries `txHash` so the
  * caller can show "submitted, tracking failed" rather than a generic send failure.
@@ -139,16 +131,10 @@ export class SubmittedPendingRecordPersistError extends Error {
   }
 }
 
-/** Monotonically increasing counter for `operationId`s — survives hot reload. */
-let _operationCounter = 0
-const _nextOperationId = (kind: TxKind) => `${kind}_${++_operationCounter}_${Date.now()}`
-
-/**
- * Lets the UI mint the op id at Confirm and pass it through `sendTx` opts, so its row and the
- * wallet's `provingProgress` events share one id.
- */
-export function nextOperationId(kind: TxKind): string {
-  return _nextOperationId(kind)
+function localProvingInFlight(): Error {
+  const err = new Error("Another transaction is still in progress")
+  err.name = "LocalProvingInFlight"
+  return err
 }
 
 /**
@@ -614,8 +600,9 @@ export class ObsidionWallet extends BaseWallet {
    * Witgen/Proving come from the mobile prover, or not at all on web/backend); Mining after
    * `toTx()` and right before `aztecNode.sendTx`.
    *
-   * Builds, proves and submits inside `withProvingScope`. Persist happens after a successful
-   * submit, so a submit error has nothing to clean up.
+   * Runs inside the live operation when the caller named it (`operationId`), otherwise inside one
+   * of its own that ends with the send. Every abort gate reads that operation's signal. Persist
+   * happens after a successful submit, so a submit error has nothing to clean up.
    */
   override async sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
@@ -643,15 +630,14 @@ export class ObsidionWallet extends BaseWallet {
     // Read before the entry sync: the sync is the first timed phase.
     const timingBench = readTimingBenchFlag()
 
+    // A send joins the live operation only by naming it; an unnamed send while one is live is a
+    // second transaction, not part of the first.
+    const live = currentOperation()
+    if (live && opts.operationId !== live.operationId) throw localProvingInFlight()
+
     // Single-flight for the pin's whole lifetime. A second send that starts here re-selects the
     // notes the first is spending; the chain then rejects it with "Existing nullifier".
-    // withProvingScope cannot close that window — it is entered only after sync, simulation,
-    // finalize, and confirmGate.
-    if (this.anchorPinDepth > 0) {
-      const err = new Error("Another transaction is still in progress")
-      err.name = "LocalProvingInFlight"
-      throw err
-    }
+    if (this.anchorPinDepth > 0) throw localProvingInFlight()
 
     // Pin before the entry sync so no unpinned await exists in the send. Released exactly once on
     // every exit path.
@@ -664,447 +650,371 @@ export class ObsidionWallet extends BaseWallet {
       }
     }
 
-    // THE sync for the whole send: pre-simulation, finalize (TEE attestation) and proving all
-    // execute at this anchor.
-    let entrySyncMs = 0
-    try {
-      const t_entrySync = timingBench ? benchNow() : 0
-      await this.pxe.sync()
-      entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
-    } catch (err) {
-      releaseAnchorPin()
-      throw err
-    }
-
     // NO_FROM sends (FPC-sponsored batches, signerless deploys) ride the same pipeline: both
     // `simulateTxAssumingSynced` and `buildSendRequest` dispatch to upstream's DefaultEntrypoint.
     // Only pending-record persistence is skipped for them.
 
     const proveTxPerfLogs = readPerfLogFlag()
+    let entrySyncMs = 0
     let simulationMs = 0
     let simFunctions: ReturnType<typeof extractSimFunctions>
 
     const buckets = proveTxPerfLogs ? new PerfBucketAccumulator() : null
-    buckets?.subscribe()
     const t_total_start = Date.now()
 
-    // Resolved outside withProvingScope so the AbortError catch has it after the scope cleared
-    // its context. A caller-supplied id wins so the UI row and the wallet emit the same id.
     const flowKind: OriginalFlowKind = opts.kind ?? "send"
-    const opId: string = opts.operationId ?? _nextOperationId(flowKind)
-    // A prelude AbortError (before withProvingScope) has nothing to terminalize.
-    let provingScopeEntered = false
+    // The operation this send runs in: the caller's, or one of its own that ends with the send.
+    let own: OperationHandle | undefined
 
     try {
-      // Inside the try: a throwing listener must not leak the pin.
-      provingProgress.emitReset()
+      own = live ? undefined : startOperation(flowKind, opts.operationId)
+      const ctx = live ?? own!.context
+      const opId = ctx.operationId
+      try {
+        throwIfAborted()
+        buckets?.subscribe()
 
-      if (timingBench) {
-        // Bench-only anchor-drift probe; compared against the proven anchor below.
-        let simAnchorBlock = "?"
-        try {
-          const h = await this.pxe.getSyncedBlockHeader()
-          simAnchorBlock = h.globalVariables.blockNumber.toString()
-        } catch {
-          /* bench-only; ignore */
-        }
-        this.log.info(
-          `[LazySim] sendTx entry op=${opId} confirmGate=${
-            opts.confirmGate !== undefined
-          } simAnchorBlock=${simAnchorBlock}`,
-        )
-      }
+        // THE sync for the whole send: pre-simulation, finalize (TEE attestation) and proving all
+        // execute at this anchor.
+        const t_entrySync = timingBench ? benchNow() : 0
+        await this.pxe.sync()
+        entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
 
-      let feeOptions = await this.completeFeeOptions({
-        from: opts.from,
-        feePayer: executionPayload.feePayer,
-        gasSettings: opts.fee?.gasSettings,
-      })
-
-      // ─── (0) Kernelless pre-simulation ──────────────────────────────────
-      // Yields the authwits contract code requested via `emit_offchain_effect` and the exact gas
-      // the prove will use (padding 0: gas is deterministic per call). Caller-supplied limits still
-      // win.
-      const t_simulation = timingBench ? benchNow() : 0
-      const simResult = await this.simulateTxAssumingSynced(
-        executionPayload,
-        {
-          from: opts.from,
-          additionalScopes: opts.additionalScopes,
-          sendMessagesAs: opts.sendMessagesAs,
-          skipTxValidation: true,
-          skipFeeEnforcement: true,
-          // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
-          // defaults, which sit an order of magnitude above any real tx.
-          fee: opts.fee,
-        },
-        // Estimation pass: completeFeeOptions loosens gas for the sim.
-        true,
-      )
-      if (timingBench) {
-        simulationMs = benchNow() - t_simulation
-        try {
-          simFunctions = extractSimFunctions(simResult.stats?.timings)
-        } catch {
-          simFunctions = undefined
-        }
-      }
-
-      const offchainEffects = collectOffchainEffects(simResult.privateExecutionResult)
-      const capturedWitnesses = await Promise.all(
-        offchainEffects.map(async (effect) => {
-          try {
-            const req = await CallAuthorizationRequest.fromFields(effect.data)
-            return await this.createAuthWit(req.onBehalfOf, {
-              consumer: effect.contractAddress,
-              innerHash: req.innerHash,
-            })
-          } catch {
-            // Other offchain effects (e.g. paylink ciphertexts) fail `fromFields`; not ours.
-            return undefined
-          }
-        }),
-      )
-      // ─── (0b) Staged finalize ───────────────────────────────────────────
-      // Runs outside `withProvingScope`: a throw here is a plain rejection with no terminal emit.
-      let effectivePayload = executionPayload
-      let declaredDeltaGas = Gas.empty()
-      if (opts.finalize) {
-        const finalized = await opts.finalize(simResult)
-        // Fee options were derived from the simulated feePayer and are not recomputed.
-        const simFeePayer = executionPayload.feePayer
-        const finalFeePayer = finalized.payload.feePayer
-        const feePayerMatches =
-          simFeePayer === undefined || finalFeePayer === undefined
-            ? simFeePayer === finalFeePayer
-            : simFeePayer.equals(finalFeePayer)
-        if (!feePayerMatches) {
-          throw new Error(
-            `sendTx finalize: finalized payload feePayer (${
-              finalFeePayer?.toString() ?? "none"
-            }) ` + `differs from the simulated payload's (${simFeePayer?.toString() ?? "none"})`,
-          )
-        }
-        effectivePayload = finalized.payload
-        if (finalized.gasDelta) {
-          const { daGas, l2Gas } = finalized.gasDelta
-          // Sanity only; the kernel tail and the pre-submit guard enforce correctness.
-          if (
-            !Number.isSafeInteger(daGas) ||
-            !Number.isSafeInteger(l2Gas) ||
-            daGas < 0 ||
-            l2Gas < 0
-          ) {
-            throw new Error(
-              `sendTx finalize: invalid gasDelta (da=${daGas}, l2=${l2Gas}) — must be non-negative integers`,
-            )
-          }
-          declaredDeltaGas = finalized.gasDelta
-        }
-      }
-
-      // Dedupe by requestHash: the same payload is reused across retries, and a duplicate authwit
-      // shifts `intentHashes` out of step with the entrypoint capsule. On the staged path the
-      // witnesses came from the preparatory payload but belong to the finalized one; the emitting
-      // calls are identical in both.
-      for (const aw of capturedWitnesses) {
-        if (
-          aw &&
-          !effectivePayload.authWitnesses.some((existing) =>
-            existing.requestHash.equals(aw.requestHash),
-          )
-        ) {
-          effectivePayload.authWitnesses.push(aw)
-        }
-      }
-
-      // Limits = simulation estimate + finalizer-declared delta (the finalized payload's extra
-      // consumption was never simulated). Caller-supplied limits win wholesale.
-      const { txsLimits } = await this.node.getNodeInfo()
-      const estimated = getGasLimits(simResult.gasUsed, Gas.from(txsLimits.gas), 0)
-      const accurateGasSettings = GasSettings.from({
-        ...feeOptions.gasSettings,
-        gasLimits: opts.fee?.gasSettings?.gasLimits ?? estimated.gasLimits.add(declaredDeltaGas),
-        teardownGasLimits: opts.fee?.gasSettings?.teardownGasLimits ?? estimated.teardownGasLimits,
-      })
-      feeOptions = { ...feeOptions, gasSettings: accurateGasSettings }
-
-      // ─── Confirm gate ──────────────────────────────────────────────────
-      // Nothing below (passkey sign, prove, submit) runs until it resolves.
-      if (opts.confirmGate) {
-        const t_gate = timingBench ? benchNow() : 0
-        if (timingBench) {
-          this.log.info(
-            `[LazySim] gate reached op=${opId} preConfirmMs=${Math.round(
-              entrySyncMs + simulationMs,
-            )} (sync+sim; awaiting user confirm before sign/prove/submit)`,
-          )
-        }
-        try {
-          await opts.confirmGate
-        } catch (gateErr) {
-          if (timingBench) {
-            this.log.info(
-              `[LazySim] gate rejected op=${opId} gateWaitMs=${Math.round(
-                benchNow() - t_gate,
-              )} reason=${(gateErr as Error)?.name ?? "unknown"}`,
-            )
-          }
-          throw gateErr
-        }
-        if (timingBench) {
-          this.log.info(
-            `[LazySim] gate resolved op=${opId} gateWaitMs=${Math.round(
-              benchNow() - t_gate,
-            )} — proceeding to sign/prove/submit`,
-          )
-        }
-      }
-
-      // ─── Sign, prove, submit ────────────────────────────────────────────
-      const t_pre_prove_start = Date.now()
-      const txNonce = Fr.random()
-      const txRequest = await this.buildSendRequest(
-        effectivePayload,
-        opts.from,
-        feeOptions,
-        txNonce,
-        opts.isCancelled,
-      )
-      const pre_prove_ms = Date.now() - t_pre_prove_start
-
-      const scopeResult = await this.withProvingScope(
-        async (ctx) => {
-          throwIfCancelled()
-
-          const provenTx = await proveTxWithProgress(
-            this.pxe,
-            txRequest,
-            {
-              scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
-              senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
-            },
-            { perfLog: proveTxPerfLogs, logger: this.log },
-          )
-          // Prove-side benchmark scalars, read+cached in-process BEFORE
-          // `toTx()` so a benchmarked sample never depends on post-prove
-          // transforms; contributed to the registry after a successful submit.
-          // Defensive: extraction must never throw into the send path — a
-          // malformed/unexpected stats shape degrades to `null` (incomplete).
-          let benchProveScalars: ReturnType<typeof extractProveTimings> = null
-          if (timingBench) {
-            try {
-              benchProveScalars = extractProveTimings(provenTx.stats?.timings)
-            } catch {
-              benchProveScalars = null
-            }
-          }
-
-          // Submit + persist stay inside the scope so `ctx.submitStarted` is visible to
-          // `requestLocalCancel`: a tap during submit is 'too-late', not 'no-active-prove'.
-
-          // The sequencer would reject an over-limit tx anyway; failing here is free and the
-          // message says whether to suspect the finalizer or estimation drift.
-          assertProvenGasWithinLimits(
-            provenTx.publicInputs.gasUsed,
-            feeOptions.gasSettings.gasLimits,
-            opts.finalize
-              ? "Staged send: the finalizer's gasDelta likely under-declares what the finalized payload consumes."
-              : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
-          )
-
-          if (timingBench) {
-            // Bench-only probes. Anchor: with autoSync off the proven anchor always equals the sim
-            // anchor, so chainTip (a plain RPC read) is the witness that a block crossed the window
-            // and the pin held. Nullifiers: index 0 is poseidon2([tx_nonce]) and always differs;
-            // matching spent-note nullifiers across runs mean same-note re-selection.
-            let chainTip = "?"
-            try {
-              chainTip = (await this.aztecNode.getBlockNumber()).toString()
-            } catch {
-              /* bench-only; ignore */
-            }
-            this.log.info(
-              `[LazySim] proven anchor op=${opId} provenAnchorBlock=${provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.blockNumber.toString()} chainTip=${chainTip}`,
-            )
-
-            try {
-              const nullifiers = provenTx.publicInputs
-                .getNonEmptyNullifiers()
-                .map((n) => n.toString())
-              this.log.info(
-                `[LazySim] proven nullifiers op=${opId} count=${
-                  nullifiers.length
-                } [${nullifiers.join(", ")}]`,
-              )
-            } catch {
-              /* bench-only; ignore */
-            }
-          }
-
-          const offchainOutput = extractOffchainOutput(
-            provenTx.getOffchainEffects(),
-            provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
-          )
-          const tx = await provenTx.toTx()
-          const txHash = tx.getTxHash()
-          if (await this.aztecNode.getTxEffect(txHash)) {
-            throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
-          }
-
-          // Last abort seam; after this `requestLocalCancel` returns 'too-late'.
-          throwIfCancelled()
-
-          // Set before `aztecNode.sendTx`: nothing below checks the abort signal, so a cancel must
-          // return 'too-late' rather than fire it.
-          ctx.submitStarted = true
-
-          // The op id and the client-side txHash let `TxLifecycleService` flip the row to MINING
-          // and stamp the real hash before submit, giving the cancel router a clean pre/post-submit
-          // boundary without waiting for the caller's post-mining patch.
-          provingProgress.emitStageStart(ProvingStage.Mining, opId, txHash.toString())
-          this.log.debug(`Sending transaction ${txHash}`)
-
-          await this.aztecNode.sendTx(tx).catch((err) => {
-            throw this.contextualizeError(err, inspect(tx))
-          })
-          this.log.info(`Sent transaction ${txHash}`)
-
-          // Only after a successful submit (a persist-error tx is still on-chain, so before the
-          // persist). Gated on staged sends with a caller id, symmetric with the finalizer's
-          // `contributeTee`: anything else would mint a never-finalizable orphan.
-          if (timingBench && opts.finalize && opts.operationId) {
-            benchmarkRegistry.contributeProve(opId, {
-              flow: flowKind,
-              sync: entrySyncMs + (benchProveScalars?.sync ?? 0),
-              simulation: simulationMs,
-              userWitgen: benchProveScalars?.userWitgen ?? 0,
-              kernelWitgen: benchProveScalars?.kernelWitgen ?? 0,
-              proving: benchProveScalars?.proving ?? 0,
-              unaccounted: benchProveScalars?.unaccounted ?? 0,
-              incomplete: benchProveScalars === null,
-              simFunctions,
-            })
-          }
-
-          // The record is what lets the lifecycle flip the activity row to mined or dropped. NO_FROM
-          // (sponsored batches, signerless deploys) has no activity row to flip.
-          if (opts.from !== NO_FROM) {
-            try {
-              await this.persistPendingRecord(
-                txHash.toString(),
-                provenTx.publicInputs.expirationTimestamp,
-              )
-            } catch (persistErr) {
-              throw new SubmittedPendingRecordPersistError(
-                txHash.toString(),
-                persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
-              )
-            }
-          }
-
-          return { txHash, offchainOutput }
-        },
-        flowKind,
-        {
-          operationId: opId,
-          onScopeEntered: () => {
-            provingScopeEntered = true
-          },
-        },
-      )
-
-      const { txHash, offchainOutput } = scopeResult
-
-      if (proveTxPerfLogs && buckets) {
-        const { sim, witgen, prove } = buckets.snapshot()
-        const t_total_ms = Date.now() - t_total_start
-        this.log.info(
-          `[Perf][ProveTx] pre_prove=${pre_prove_ms}ms sim=${sim}ms witgen=${witgen}ms prove=${prove}ms total=${t_total_ms}ms`,
-        )
-      }
-
-      if (opts.wait === NO_WAIT) {
-        return { txHash, ...offchainOutput } as SendReturn<W>
-      }
-
-      const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(this.aztecNode, txHash, {
-        ...this.defaultWaitOpts,
-        ...waitOpts,
-      })
-      provingProgress.emitStageComplete(ProvingStage.Mining, opId)
-
-      if (receipt.isMined() && receipt.debugLogs?.length) {
-        await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
-      }
-
-      return { receipt, ...offchainOutput } as SendReturn<W>
-    } catch (err) {
-      // A prelude AbortError has no context to terminalize.
-      if ((err as Error)?.name === "AbortError") {
-        if (provingScopeEntered) {
-          provingProgress.emitTerminalState({
-            state: "cancelled-local",
-            kind: flowKind,
-            operationId: opId,
-          })
-        }
-      } else {
         provingProgress.emitReset()
+
+        if (timingBench) {
+          // Bench-only anchor-drift probe; compared against the proven anchor below.
+          let simAnchorBlock = "?"
+          try {
+            const h = await this.pxe.getSyncedBlockHeader()
+            simAnchorBlock = h.globalVariables.blockNumber.toString()
+          } catch {
+            /* bench-only; ignore */
+          }
+          this.log.info(
+            `[LazySim] sendTx entry op=${opId} confirmGate=${
+              opts.confirmGate !== undefined
+            } simAnchorBlock=${simAnchorBlock}`,
+          )
+        }
+
+        let feeOptions = await this.completeFeeOptions({
+          from: opts.from,
+          feePayer: executionPayload.feePayer,
+          gasSettings: opts.fee?.gasSettings,
+        })
+
+        // ─── (0) Kernelless pre-simulation ──────────────────────────────────
+        // Yields the authwits contract code requested via `emit_offchain_effect` and the exact gas
+        // the prove will use (padding 0: gas is deterministic per call). Caller-supplied limits still
+        // win.
+        const t_simulation = timingBench ? benchNow() : 0
+        const simResult = await this.simulateTxAssumingSynced(
+          executionPayload,
+          {
+            from: opts.from,
+            additionalScopes: opts.additionalScopes,
+            sendMessagesAs: opts.sendMessagesAs,
+            skipTxValidation: true,
+            skipFeeEnforcement: true,
+            // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
+            // defaults, which sit an order of magnitude above any real tx.
+            fee: opts.fee,
+          },
+          // Estimation pass: completeFeeOptions loosens gas for the sim.
+          true,
+        )
+        if (timingBench) {
+          simulationMs = benchNow() - t_simulation
+          try {
+            simFunctions = extractSimFunctions(simResult.stats?.timings)
+          } catch {
+            simFunctions = undefined
+          }
+        }
+
+        const offchainEffects = collectOffchainEffects(simResult.privateExecutionResult)
+        const capturedWitnesses = await Promise.all(
+          offchainEffects.map(async (effect) => {
+            try {
+              const req = await CallAuthorizationRequest.fromFields(effect.data)
+              return await this.createAuthWit(req.onBehalfOf, {
+                consumer: effect.contractAddress,
+                innerHash: req.innerHash,
+              })
+            } catch {
+              // Other offchain effects (e.g. paylink ciphertexts) fail `fromFields`; not ours.
+              return undefined
+            }
+          }),
+        )
+        // ─── (0b) Staged finalize ───────────────────────────────────────────
+        let effectivePayload = executionPayload
+        let declaredDeltaGas = Gas.empty()
+        if (opts.finalize) {
+          const finalized = await opts.finalize(simResult)
+          // Fee options were derived from the simulated feePayer and are not recomputed.
+          const simFeePayer = executionPayload.feePayer
+          const finalFeePayer = finalized.payload.feePayer
+          const feePayerMatches =
+            simFeePayer === undefined || finalFeePayer === undefined
+              ? simFeePayer === finalFeePayer
+              : simFeePayer.equals(finalFeePayer)
+          if (!feePayerMatches) {
+            throw new Error(
+              `sendTx finalize: finalized payload feePayer (${
+                finalFeePayer?.toString() ?? "none"
+              }) ` + `differs from the simulated payload's (${simFeePayer?.toString() ?? "none"})`,
+            )
+          }
+          effectivePayload = finalized.payload
+          if (finalized.gasDelta) {
+            const { daGas, l2Gas } = finalized.gasDelta
+            // Sanity only; the kernel tail and the pre-submit guard enforce correctness.
+            if (
+              !Number.isSafeInteger(daGas) ||
+              !Number.isSafeInteger(l2Gas) ||
+              daGas < 0 ||
+              l2Gas < 0
+            ) {
+              throw new Error(
+                `sendTx finalize: invalid gasDelta (da=${daGas}, l2=${l2Gas}) — must be non-negative integers`,
+              )
+            }
+            declaredDeltaGas = finalized.gasDelta
+          }
+        }
+
+        // Dedupe by requestHash: the same payload is reused across retries, and a duplicate authwit
+        // shifts `intentHashes` out of step with the entrypoint capsule. On the staged path the
+        // witnesses came from the preparatory payload but belong to the finalized one; the emitting
+        // calls are identical in both.
+        for (const aw of capturedWitnesses) {
+          if (
+            aw &&
+            !effectivePayload.authWitnesses.some((existing) =>
+              existing.requestHash.equals(aw.requestHash),
+            )
+          ) {
+            effectivePayload.authWitnesses.push(aw)
+          }
+        }
+
+        // Limits = simulation estimate + finalizer-declared delta (the finalized payload's extra
+        // consumption was never simulated). Caller-supplied limits win wholesale.
+        const { txsLimits } = await this.node.getNodeInfo()
+        const estimated = getGasLimits(simResult.gasUsed, Gas.from(txsLimits.gas), 0)
+        const accurateGasSettings = GasSettings.from({
+          ...feeOptions.gasSettings,
+          gasLimits: opts.fee?.gasSettings?.gasLimits ?? estimated.gasLimits.add(declaredDeltaGas),
+          teardownGasLimits:
+            opts.fee?.gasSettings?.teardownGasLimits ?? estimated.teardownGasLimits,
+        })
+        feeOptions = { ...feeOptions, gasSettings: accurateGasSettings }
+
+        // ─── Confirm gate ──────────────────────────────────────────────────
+        // Nothing below (passkey sign, prove, submit) runs until it resolves.
+        if (opts.confirmGate) {
+          const t_gate = timingBench ? benchNow() : 0
+          if (timingBench) {
+            this.log.info(
+              `[LazySim] gate reached op=${opId} preConfirmMs=${Math.round(
+                entrySyncMs + simulationMs,
+              )} (sync+sim; awaiting user confirm before sign/prove/submit)`,
+            )
+          }
+          try {
+            await awaitUnlessAborted(opts.confirmGate, ctx.abortController.signal)
+          } catch (gateErr) {
+            if (timingBench) {
+              this.log.info(
+                `[LazySim] gate rejected op=${opId} gateWaitMs=${Math.round(
+                  benchNow() - t_gate,
+                )} reason=${(gateErr as Error)?.name ?? "unknown"}`,
+              )
+            }
+            throw gateErr
+          }
+          if (timingBench) {
+            this.log.info(
+              `[LazySim] gate resolved op=${opId} gateWaitMs=${Math.round(
+                benchNow() - t_gate,
+              )} — proceeding to sign/prove/submit`,
+            )
+          }
+        }
+
+        // ─── Sign, prove, submit ────────────────────────────────────────────
+        const t_pre_prove_start = Date.now()
+        const txNonce = Fr.random()
+        const txRequest = await this.buildSendRequest(
+          effectivePayload,
+          opts.from,
+          feeOptions,
+          txNonce,
+        )
+        const pre_prove_ms = Date.now() - t_pre_prove_start
+
+        throwIfAborted()
+
+        const provenTx = await proveTxWithProgress(
+          this.pxe,
+          txRequest,
+          {
+            scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
+            senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
+          },
+          { perfLog: proveTxPerfLogs, logger: this.log },
+        )
+        // Prove-side benchmark scalars, read+cached in-process BEFORE
+        // `toTx()` so a benchmarked sample never depends on post-prove
+        // transforms; contributed to the registry after a successful submit.
+        // Defensive: extraction must never throw into the send path — a
+        // malformed/unexpected stats shape degrades to `null` (incomplete).
+        let benchProveScalars: ReturnType<typeof extractProveTimings> = null
+        if (timingBench) {
+          try {
+            benchProveScalars = extractProveTimings(provenTx.stats?.timings)
+          } catch {
+            benchProveScalars = null
+          }
+        }
+
+        // The sequencer would reject an over-limit tx anyway; failing here is free and the
+        // message says whether to suspect the finalizer or estimation drift.
+        assertProvenGasWithinLimits(
+          provenTx.publicInputs.gasUsed,
+          feeOptions.gasSettings.gasLimits,
+          opts.finalize
+            ? "Staged send: the finalizer's gasDelta likely under-declares what the finalized payload consumes."
+            : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
+        )
+
+        if (timingBench) {
+          // Bench-only probes. Anchor: with autoSync off the proven anchor always equals the sim
+          // anchor, so chainTip (a plain RPC read) is the witness that a block crossed the window
+          // and the pin held. Nullifiers: index 0 is poseidon2([tx_nonce]) and always differs;
+          // matching spent-note nullifiers across runs mean same-note re-selection.
+          let chainTip = "?"
+          try {
+            chainTip = (await this.aztecNode.getBlockNumber()).toString()
+          } catch {
+            /* bench-only; ignore */
+          }
+          this.log.info(
+            `[LazySim] proven anchor op=${opId} provenAnchorBlock=${provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.blockNumber.toString()} chainTip=${chainTip}`,
+          )
+
+          try {
+            const nullifiers = provenTx.publicInputs
+              .getNonEmptyNullifiers()
+              .map((n) => n.toString())
+            this.log.info(
+              `[LazySim] proven nullifiers op=${opId} count=${nullifiers.length} [${nullifiers.join(
+                ", ",
+              )}]`,
+            )
+          } catch {
+            /* bench-only; ignore */
+          }
+        }
+
+        const offchainOutput = extractOffchainOutput(
+          provenTx.getOffchainEffects(),
+          provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
+        )
+        const tx = await provenTx.toTx()
+        const txHash = tx.getTxHash()
+        if (await this.aztecNode.getTxEffect(txHash)) {
+          throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
+        }
+
+        // Last abort seam; after this `cancelCurrent` answers "too-late".
+        throwIfAborted()
+
+        // Set before `aztecNode.sendTx`: nothing below checks the abort signal, so a cancel must
+        // answer "too-late" rather than fire it.
+        ctx.submitStarted = true
+
+        // The op id and the client-side txHash let the activity row flip to MINING and carry the
+        // real hash before submit, without waiting for the caller's post-mining patch.
+        provingProgress.emitStageStart(ProvingStage.Mining, opId, txHash.toString())
+        this.log.debug(`Sending transaction ${txHash}`)
+
+        await this.aztecNode.sendTx(tx).catch((err) => {
+          throw this.contextualizeError(err, inspect(tx))
+        })
+        this.log.info(`Sent transaction ${txHash}`)
+        ctx.submittedTxHash = txHash.toString()
+
+        // Only after a successful submit (a persist-error tx is still on-chain, so before the
+        // persist). Gated on staged sends with a caller id, symmetric with the finalizer's
+        // `contributeTee`: anything else would mint a never-finalizable orphan.
+        if (timingBench && opts.finalize && opts.operationId) {
+          benchmarkRegistry.contributeProve(opId, {
+            flow: flowKind,
+            sync: entrySyncMs + (benchProveScalars?.sync ?? 0),
+            simulation: simulationMs,
+            userWitgen: benchProveScalars?.userWitgen ?? 0,
+            kernelWitgen: benchProveScalars?.kernelWitgen ?? 0,
+            proving: benchProveScalars?.proving ?? 0,
+            unaccounted: benchProveScalars?.unaccounted ?? 0,
+            incomplete: benchProveScalars === null,
+            simFunctions,
+          })
+        }
+
+        // The record is what lets the lifecycle flip the activity row to mined or dropped. NO_FROM
+        // (sponsored batches, signerless deploys) has no activity row to flip.
+        if (opts.from !== NO_FROM) {
+          try {
+            await this.persistPendingRecord(
+              txHash.toString(),
+              provenTx.publicInputs.expirationTimestamp,
+            )
+          } catch (persistErr) {
+            throw new SubmittedPendingRecordPersistError(
+              txHash.toString(),
+              persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
+            )
+          }
+        }
+
+        if (proveTxPerfLogs && buckets) {
+          const { sim, witgen, prove } = buckets.snapshot()
+          const t_total_ms = Date.now() - t_total_start
+          this.log.info(
+            `[Perf][ProveTx] pre_prove=${pre_prove_ms}ms sim=${sim}ms witgen=${witgen}ms prove=${prove}ms total=${t_total_ms}ms`,
+          )
+        }
+
+        if (opts.wait === NO_WAIT) {
+          return { txHash, ...offchainOutput } as SendReturn<W>
+        }
+
+        const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
+        const receipt = await waitForTx(this.aztecNode, txHash, {
+          ...this.defaultWaitOpts,
+          ...waitOpts,
+        })
+        provingProgress.emitStageComplete(ProvingStage.Mining, opId)
+
+        if (receipt.isMined() && receipt.debugLogs?.length) {
+          await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
+        }
+
+        return { receipt, ...offchainOutput } as SendReturn<W>
+      } catch (err) {
+        provingProgress.emitReset()
+        throw err
+      } finally {
+        own?.end()
+        buckets?.unsubscribe()
       }
-      throw err
     } finally {
       // Also covers a `wait`-ful caller's `waitForTx`; mobile sends NO_WAIT.
       releaseAnchorPin()
-      buckets?.unsubscribe()
     }
-  }
-
-  // ────────────────────────────────────────────────────────────────────────
-  // Local-abort scope: one registered proving operation at a time, abortable until submit starts
-  // ────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Run `fn` in a fresh `ProvingOperationContext`. Throws `LocalProvingInFlight` if one is already
-   * registered. The context is cleared on exit.
-   */
-  public async withProvingScope<T>(
-    fn: (ctx: ProvingOperationContext) => Promise<T>,
-    kind: TxKind,
-    opts?: { operationId?: string; onScopeEntered?: () => void },
-  ): Promise<T> {
-    const ctx: ProvingOperationContext = {
-      abortController: new AbortController(),
-      operationId: opts?.operationId ?? _nextOperationId(kind),
-      kind,
-      submitStarted: false,
-    }
-    provingProgress.registerOperationContext(ctx)
-    // Before `fn`: an AbortError from the registered-but-not-running window is scope-entered too.
-    opts?.onScopeEntered?.()
-    try {
-      return await fn(ctx)
-    } finally {
-      const live = provingProgress.getCurrentOperationContext()
-      if (live && live.operationId === ctx.operationId) {
-        provingProgress.clearOperationContext()
-      }
-    }
-  }
-
-  /**
-   * Hard-abort the active local prove (in-flow modal Cancel). Once `submitStarted`, returns
-   * 'too-late' without firing: nothing between `aztecNode.sendTx` and `persistPendingRecord`
-   * checks the signal, and the caller must skip its CANCELLED writeback.
-   */
-  public requestLocalCancel(): { phase: RequestLocalCancelPhase } {
-    const ctx = provingProgress.getCurrentOperationContext()
-    if (!ctx) return { phase: "no-active-prove" }
-    if (ctx.submitStarted) return { phase: "too-late" }
-    provingProgress.emitCancelRequested(ctx.operationId)
-    ctx.abortController.abort()
-    return { phase: "aborted-local" }
   }
 
   // ────────────────────────────────────────────────────────────────────────
@@ -1114,15 +1024,13 @@ export class ObsidionWallet extends BaseWallet {
   /**
    * Builds the tx request for `sendTx`. NO_FROM (FPC-sponsored batches, signerless deploys)
    * delegates to upstream: no account means no txNonce option. The account path mirrors upstream
-   * with an explicit `txNonce` (upstream hard-codes `Fr.random()`) and the pre-sign `isCancelled`
-   * guard.
+   * with an explicit `txNonce` (upstream hard-codes `Fr.random()`).
    */
   private async buildSendRequest(
     executionPayload: ExecutionPayload,
     from: AztecAddress | typeof NO_FROM,
     feeOptions: FeeOptions,
     txNonce: Fr,
-    isCancelled?: () => boolean,
   ): Promise<TxExecutionRequest> {
     if (from === NO_FROM) {
       const txRequest = await super.createTxExecutionRequestFromPayloadAndFee(
@@ -1140,12 +1048,10 @@ export class ObsidionWallet extends BaseWallet {
     const chainInfo = await this.getChainInfo()
 
     const fromAccount = await this.getAccountFromAddress(from)
-    // `isCancelled` is a runtime field `ObsidionAccountEntrypoint` reads via `AlphaEntrypointOptions`.
-    const executionOptions: DefaultAccountEntrypointOptions & { isCancelled?: () => boolean } = {
+    const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
-      isCancelled,
     }
     return await fromAccount.createTxExecutionRequest(
       finalExecutionPayload,
