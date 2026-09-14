@@ -22,7 +22,6 @@ import {
   WithdrawalStorage,
   WithdrawalTrackingService,
   TxLifecycleService,
-  TxRaceStorage,
   EncryptedStorageAdapter,
   PendingTxStore,
   ZkJwtStorage,
@@ -254,10 +253,10 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
           const store = await createStore("pxe_data", { dataDirectory: genPrefix }, storeLogger)
 
-          // Construct the encrypted PendingTxStore + TxRaceStorage
-          // singletons BEFORE wallet construction so the wallet's
-          // `pendingTxStore` write path lands on the same instance the
-          // lifecycle service later observes. Both modes wire derived
+          // Construct the encrypted PendingTxStore singleton BEFORE wallet
+          // construction so the wallet's `pendingTxStore` write path lands
+          // on the same instance the lifecycle service later observes. Both
+          // modes wire derived
           // keys through the auth service's `getDerivedKey`, so the
           // encrypted-store wiring works identically.
           //
@@ -331,9 +330,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           const cryptoProvider = new MskDerivedCryptoProvider(authService)
           const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
           const pendingTxStore = PendingTxStore.get(encryptedAdapter)
-          // Side effect: also construct the TxRaceStorage singleton so
-          // TxLifecycleBoot picks up the same instance.
-          TxRaceStorage.get(encryptedAdapter)
           // Prime the ZkJwtStorage singleton so createZkJwtService (lazily
           // built in the claim screen) encrypts the proof cache at rest with
           // this same mode-resolved crypto provider.
@@ -623,13 +619,13 @@ function BootOverlay() {
 /**
  * Wires the `TxLifecycleService` once the wallet is available.
  *
- * The encrypted `PendingTxStore` and `TxRaceStorage` singletons are
- * constructed during PXE init in `PXEInitializer` so the wallet is built
- * with the same `pendingTxStore` instance this lifecycle service later
- * observes. By the time `TxLifecycleBoot` runs, both singletons already
- * exist — we just re-acquire them via the no-arg getter.
+ * The encrypted `PendingTxStore` singleton is constructed during PXE init
+ * in `PXEInitializer` so the wallet is built with the same `pendingTxStore`
+ * instance this lifecycle service later observes. By the time
+ * `TxLifecycleBoot` runs, the singleton already exists — we just re-acquire
+ * it via the no-arg getter.
  *
- * BOTH modes (test + production) construct the encrypted singletons;
+ * BOTH modes (test + production) construct the encrypted singleton;
  * the test path uses `TestAlphaAuthService` with
  * `TestModeAsyncStorageMasterKeyVault` (plain AsyncStorage), and the
  * production path uses `MobileAlphaAuthService` directly (calls
@@ -639,9 +635,8 @@ function BootOverlay() {
  *
  * Boot ordering:
  *   1. Wait for `obsidionWallet` (PXE init done).
- *   2. Acquire the already-constructed encrypted `PendingTxStore` +
- *      `TxRaceStorage` singletons.
- *   3. Construct `TxLifecycleService.get({ pendingTxStore, raceStorage, node })`
+ *   2. Acquire the already-constructed encrypted `PendingTxStore` singleton.
+ *   3. Construct `TxLifecycleService.get({ pendingTxStore, node })`
  *      which attaches `pendingTxStore.onUpdated` synchronously BEFORE
  *      returning so any subsequent wallet write fires the listener.
  *   4. Call `txLifecycleService.resumeAll()` to reconcile any record that
@@ -655,19 +650,16 @@ function TxLifecycleBoot() {
   useEffect(() => {
     if (!obsidionWallet) return
 
-    // PXEInitializer constructs the encrypted
-    // PendingTxStore + TxRaceStorage singletons in BOTH modes (test and
-    // production), so the no-singleton branch is no longer reachable.
-    // Children of PXEInitializer only mount after `pxeReady`, which
-    // means PendingTxStore.get() / TxRaceStorage.get() are guaranteed
-    // to resolve to the singletons constructed above. The
+    // PXEInitializer constructs the encrypted PendingTxStore singleton in
+    // BOTH modes (test and production). Children of PXEInitializer only
+    // mount after `pxeReady`, which means PendingTxStore.get() is
+    // guaranteed to resolve to the singleton constructed above. The
     // proving-progress bridge wires inside TxLifecycleService.attach()
     // (driven by the get(opts) call below) for both modes.
     let cancelled = false
     ;(async () => {
       try {
         const pendingTxStore = PendingTxStore.get()
-        const raceStorage = TxRaceStorage.get()
 
         // 3. Construct the lifecycle service. `get(...)` attaches
         //    `pendingTxStore.onUpdated` BEFORE returning — any subsequent
@@ -687,7 +679,6 @@ function TxLifecycleBoot() {
         // wallet). Mid-session wallet swap is a rare path.
         const lifecycle = TxLifecycleService.get({
           pendingTxStore,
-          raceStorage,
           node: {
             getTxReceipt: async (txHash: string) => {
               const { TxHash } = await import("@aztec/stdlib/tx")

@@ -22,7 +22,7 @@ import {
 import { logger } from "src/utils/logger"
 
 const LOG_PREFIX = "[WalletSyncCoordinator]"
-/** Collapses race terminalisations (original + replacement leg) into one refresh. */
+/** Collapses a burst of refresh requests (e.g. several terminal writes) into one refresh. */
 const REFRESH_DEBOUNCE_MS = 500
 /** Longest a `refresh()` issued before any coordinator started will wait for one. */
 const REFRESH_WAIT_MS = 60_000
