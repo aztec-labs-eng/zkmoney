@@ -11,7 +11,8 @@
 #
 # preview-wallet or preview-full builds against STAGING (environment `Preview`); preview-prod against
 # PROD's backend (environment `preview-prod`: mainnet, admission gate on), hosted on staging under
-# preview.zk.money so no prod passkey is reachable from PR code; the two cannot be combined. Both
+# preview.zk.money so no prod passkey is reachable from PR code; it cannot coexist with any staging
+# preview label, including preview-campaign. Both
 # build environments hold variables only — a pull_request job could mint an OIDC token from any
 # environment attached here; the publish roles live in default-branch-only environments.
 #
@@ -35,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
+  group: ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-campaign", "preview-wallet", "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
   cancel-in-progress: true
 
 jobs:
@@ -71,7 +72,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action != 'edited' || github.event.changes.base != null) &&
       (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
-      contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'), github.event.label.name)) &&
+      contains(fromJSON('["preview-full", "preview-campaign", "preview-wallet", "preview-prod"]'), github.event.label.name)) &&
       (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
       contains(github.event.pull_request.labels.*.name, 'preview-wallet') ||
       contains(github.event.pull_request.labels.*.name, 'preview-prod'))
@@ -91,9 +92,10 @@ jobs:
         if: >-
           env.TARGET == 'prod-preview' &&
           (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
+          contains(github.event.pull_request.labels.*.name, 'preview-campaign') ||
           contains(github.event.pull_request.labels.*.name, 'preview-wallet'))
         run: |
-          echo "::error::preview-prod cannot be combined with preview-full or preview-wallet — pick one backend"
+          echo "::error::preview-prod cannot be combined with a staging preview label — pick one backend"
           exit 1
 
       # The L1 RPC prefers the secret: a key in a variable would be unmasked in logs.
