@@ -11,7 +11,8 @@ module "waf_cloudfront" {
   description = var.waf_description
   scope       = "CLOUDFRONT"
 
-  count_mode = var.backend_waf_count_mode
+  count_mode               = var.backend_waf_count_mode
+  trusted_proxy_ip_set_arn = aws_wafv2_ip_set.tier_egress.arn
   # CCIP-Read traffic is heavier per IP than direct ALB.
   rate_limit_per_5min   = var.backend_waf_rate_limit_per_5min
   geo_blocked_countries = module.geo_policy.countries
@@ -31,6 +32,18 @@ module "waf_cloudfront" {
     "x-obsidion-viewer-ip",
   ]
   sampled_requests_enabled = false # Log redaction does not protect request samples.
+}
+
+# The tier's own services reach api.zk.money through the public edge, so this ACL sees their NAT
+# address, not the viewer's. Geo-blocking that address blocks every viewer behind it.
+resource "aws_wafv2_ip_set" "tier_egress" {
+  provider = aws.us_east_1
+
+  name               = "${local.name_prefix}-tier-egress"
+  description        = "NAT egress of ${local.name_prefix}. Our own callers, never viewers."
+  scope              = "CLOUDFRONT"
+  ip_address_version = "IPV4"
+  addresses          = [for ip in module.core.nat_public_ips : "${ip}/32"]
 }
 
 module "geo_policy" {

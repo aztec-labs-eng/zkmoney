@@ -134,7 +134,7 @@ describe("buildChatMessages", () => {
     const tx = tokenTx({ action: "send", status: "pending", to: MARIA_ADDRESS, txHash: "" })
     const result = buildChatMessages(maria, { transactions: [tx] })
     expect(result[0].role).toBe("sent-proving")
-    expect(result[0].timeLabel).toBe("Pending")
+    expect(result[0].timeLabel).toBe("Proving")
   })
 
   it("maps an incoming receive (success) to received-confirmed with positive amount", () => {

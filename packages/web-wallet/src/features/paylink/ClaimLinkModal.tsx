@@ -11,6 +11,7 @@ import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
+import { useUserFlowActive } from "../provingGate"
 import { formatClaimCountdown } from "./claimWindow"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
@@ -47,11 +48,12 @@ export function ClaimLinkModal({
   onClose: () => void
   onClaim: () => void
   onClaimApple: () => void
-  /** Open the withdraw-to-Ethereum prompt instead of claiming into the wallet. */
+  /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
   const config = getConfig()
   const claimed = link.status === "claimed"
+  const busy = useUserFlowActive()
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
@@ -111,13 +113,18 @@ export function ClaimLinkModal({
         ) : link.flavor === "email" ? (
           <div className="ww-claim-modal__brand-actions">
             {onClaimToL1 && (
-              <button type="button" className="zkm-btn-reset ww-claim-modal__alt" onClick={onClaimToL1}>
-                Withdraw to Ethereum instead
+              <button
+                type="button"
+                className="zkm-btn-reset ww-claim-modal__alt"
+                onClick={onClaimToL1}
+              >
+                Claim to an external wallet instead
               </button>
             )}
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
+              disabled={busy}
               onClick={onClaim}
             >
               <img src={googleLogo} alt="" width={20} height={20} />
@@ -127,6 +134,7 @@ export function ClaimLinkModal({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
+              disabled={busy}
               onClick={onClaimApple}
             >
               <img src={appleLogo} alt="" width={16} height={20} />
@@ -137,7 +145,11 @@ export function ClaimLinkModal({
           <>
             <div className="ww-claim-modal__actions">
               <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
-              <PrimaryGradientButton title="Accept" onClick={onClaim} />
+              <PrimaryGradientButton
+                title={busy ? "Another transaction in progress…" : "Accept"}
+                isDisabled={busy}
+                onClick={onClaim}
+              />
             </div>
             {onClaimToL1 && (
               <button
@@ -145,7 +157,7 @@ export function ClaimLinkModal({
                 className="zkm-btn-reset ww-claim-modal__alt"
                 onClick={onClaimToL1}
               >
-                Withdraw to Ethereum instead
+                Claim to an external wallet instead
               </button>
             )}
           </>

@@ -1,4 +1,5 @@
 import { createRequire } from "node:module"
+import { fileURLToPath } from "node:url"
 import { defineConfig } from "vitest/config"
 import base from "./vitest.config"
 
@@ -25,6 +26,9 @@ export default defineConfig({
       "express": backendRequire.resolve("express"),
       "express-rate-limit": backendRequire.resolve("express-rate-limit"),
       "zod": backendRequire.resolve("zod"),
+      "@obsidion/service-runtime/logging": fileURLToPath(
+        new URL("../service-runtime/src/logging/index.ts", import.meta.url),
+      ),
     },
   },
 })

@@ -40,8 +40,7 @@ import {
 } from "@obsidion/sdk"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
-import { getDeployAdminAccount } from "../src/adminAccount.js"
-import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import dotenv from "dotenv"
 dotenv.config()
 

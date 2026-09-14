@@ -974,11 +974,11 @@ export function SendFundsLinkNative({
     const txLifecycleService = TxLifecycleService.getInstance()
     // Refund AbortError cleanup helper. When
     // `refundAwaitingPreDispatchAbortRef.current` is STILL true at AbortError
-    // time, `requestLocalCancel` returned `'no-active-prove'` /
-    // `'suspended-no-op'` — neither `onCleaningUp` nor
-    // `onPreDispatchAbortTerminalized` fired. Without this cleanup the synth
-    // row is orphaned in PROVING and the refund refs stay stuck, silently
-    // blocking the next "Cancel paylink" tap via the entry guard at line 705.
+    // time, `requestLocalCancel` returned `'no-active-prove'` — neither
+    // `onCleaningUp` nor `onPreDispatchAbortTerminalized` fired. Without this
+    // cleanup the synth row is orphaned in PROVING and the refund refs stay
+    // stuck, silently blocking the next "Cancel paylink" tap via the entry
+    // guard at line 705.
     // No-op when the flag is already false (the happy and aborted-local
     // paths). linkStep is already "success" from handleRefundCancel/handleBack.
     const stuckRefundCleanupIfNoOpCancel = (
@@ -1054,10 +1054,9 @@ export function SendFundsLinkNative({
           // = true before calling the hook. For the `'aborted-local'` path,
           // the hook's `onCleaningUp` cleared it. For the SDK pre-dispatch
           // terminalize path, `onPreDispatchAbortTerminalized` cleared it.
-          // If it's STILL true here, the wallet
-          // returned `'no-active-prove'` / `'suspended-no-op'` and neither
-          // callback fired — refs would otherwise be stranded, silently
-          // blocking the next Cancel paylink tap via the entry guard.
+          // If it's STILL true here, the wallet returned `'no-active-prove'`
+          // and neither callback fired — refs would otherwise be stranded,
+          // silently blocking the next Cancel paylink tap via the entry guard.
           // Terminalize the synth row and clear refs so the user can retry.
           stuckRefundCleanupIfNoOpCancel(txLifecycleService)
           return
@@ -1139,16 +1138,14 @@ export function SendFundsLinkNative({
   // branch below.
   //
   // The wrapper-level `setLinkStep("success")` is load-bearing for the
-  // `'no-active-prove'` / `'suspended-no-op'` paths. When
-  // `requestLocalCancel` returns `'no-active-prove'`
-  // (e.g., a Cancel during the `startTrackingTx` await, before
-  // `withProvingScope` registered a context), the hook's `onCleaningUp`
-  // does NOT fire — the 4-branch state machine treats no-active /
-  // suspended as defensive no-ops. Setting step to `"success"`
-  // synchronously in the wrapper covers BOTH paths: when cancel returns
-  // `'aborted-local'`, the hook's onCleaningUp also sets `"success"`
-  // (idempotent), and when cancel is a no-op, the wrapper has already
-  // moved the user back.
+  // `'no-active-prove'` path. When `requestLocalCancel` returns
+  // `'no-active-prove'` (e.g., a Cancel during the `startTrackingTx` await,
+  // before `withProvingScope` registered a context), the hook's `onCleaningUp`
+  // does NOT fire — the 3-branch state machine treats no-active as a defensive
+  // no-op. Setting step to `"success"` synchronously in the wrapper covers
+  // BOTH paths: when cancel returns `'aborted-local'`, the hook's
+  // onCleaningUp also sets `"success"` (idempotent), and when cancel is a
+  // no-op, the wrapper has already moved the user back.
   const handleRefundCancel = useCallback(() => {
     if (linkStep !== "refunding") return
     if (refundIdsRef.current !== null) {
@@ -1182,10 +1179,9 @@ export function SendFundsLinkNative({
     if (linkStep === "refunding") {
       // (a) Post-dispatch window — ids have landed; delegate to the hook.
       // setLinkStep("success") synchronously here matches handleRefundCancel
-      // (see comment there): covers both
-      // 'aborted-local' (where onCleaningUp also sets success, idempotent)
-      // and 'no-active-prove' / 'suspended-no-op' paths where the hook
-      // would otherwise leave the modal stranded on "refunding".
+      // (see comment there): covers both 'aborted-local' (where onCleaningUp
+      // also sets success, idempotent) and the 'no-active-prove' path where
+      // the hook would otherwise leave the modal stranded on "refunding".
       if (refundIdsRef.current !== null) {
         refundCancelRequestedRef.current = true
         refundAwaitingPreDispatchAbortRef.current = true

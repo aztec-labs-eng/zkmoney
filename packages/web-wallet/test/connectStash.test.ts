@@ -10,7 +10,6 @@ import {
 } from "@obsidion/front-core"
 import {
   CONNECT_STASH_KEY,
-  autoAddsOnOpen,
   captureConnectStash,
   confirmConnect,
   hasConnectStash,
@@ -195,30 +194,6 @@ describe("previewConnect", () => {
   })
 })
 
-/* ------------------------------ auto-add gate ------------------------------ */
-
-describe("autoAddsOnOpen", () => {
-  it("only a registry-verified, routable sharer skips the confirm", async () => {
-    const verified = await previewOf(stashToPayload({ hash: `#${packet()}` }), {
-      verifyTag: async () => ({ l2Address: PEER_L2, xmtpAddress: PEER_XMTP }),
-    })
-    expect(autoAddsOnOpen(verified)).toBe(true)
-
-    const unverified = await previewOf(stashToPayload({ hash: `#${packet()}` }), {
-      verifyTag: async () => null,
-    })
-    expect(autoAddsOnOpen(unverified)).toBe(false)
-
-    const pending = await previewOf(
-      stashToPayload({ hash: `#${packet({ l2Address: undefined })}` }),
-      {
-        verifyTag: async () => null,
-      },
-    )
-    expect(autoAddsOnOpen(pending)).toBe(false)
-  })
-})
-
 /* ------------------------------ confirm (AE10) ------------------------------ */
 
 describe("confirmConnect", () => {
@@ -264,6 +239,30 @@ describe("confirmConnect", () => {
     expect(queued).toMatchObject([{ uuid: UUID, content: { version: 1, uuid: UUID } }])
     // The codec re-checksums the EVM address; the send target is the same account.
     expect(queued[0].peerXmtp.toLowerCase()).toBe(PEER_XMTP)
+  })
+
+  it("a live sender delivers the connect-back; only an undeliverable send is queued", async () => {
+    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
+    const sent: string[] = []
+    await confirmConnect(
+      preview,
+      confirmDeps({
+        sendConnectBack: async (peer: string) => {
+          sent.push(peer)
+          return { ok: true }
+        },
+      }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(sent.map((p) => p.toLowerCase())).toEqual([PEER_XMTP])
+    expect(await queue.list()).toEqual([])
+
+    await confirmConnect(
+      preview,
+      confirmDeps({ sendConnectBack: async () => ({ ok: false, reason: "recipient-not-reachable" }) }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(await queue.list()).toMatchObject([{ uuid: UUID }])
   })
 
   it("confirm stamps the scanner's ownTag onto the queued connect-back", async () => {
