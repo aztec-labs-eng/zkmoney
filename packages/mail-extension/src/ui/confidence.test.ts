@@ -11,14 +11,22 @@ import {
 } from "./confidence"
 
 const NAMES = Object.keys(WEIGHTS) as CheckName[]
-const STATES: CheckState[] = ["proved", "verified", "read", "pending", "standin", "failed"]
+const STATES: CheckState[] = [
+  "proved",
+  "verified",
+  "read",
+  "pending",
+  "standin",
+  "failed",
+  "absent",
+]
 
 const proved = (names: readonly CheckName[] = NAMES): Check[] =>
   names.map((name) => ({ name, state: "proved" }))
 
 const best: Evidence = {
   signed: true,
-  invoice: { bound: true, sender: true, amount: true, account: "same" },
+  invoice: { bound: true, sender: true, amount: "same", currency: "same", account: "same" },
   bank: true,
   payout: { signedBy: "Bridge", join: { agrees: true } },
 }
@@ -65,6 +73,7 @@ describe("confidence", () => {
     expect(one("pending")).toBe(0)
     expect(one("standin")).toBe(0)
     expect(one("failed")).toBe(0)
+    expect(one("absent")).toBe(0)
   })
 
   it("is zero with nothing to check", () => {
@@ -96,25 +105,25 @@ describe("checks", () => {
     expect(confidence(set).score).toBe(10)
   })
 
-  it("never proves the signature or the currency on this page", () => {
+  it("never proves the signature on this page; the currency is the proof's pick", () => {
     const set = checks(best)
     expect(set.find((c) => c.name === "signature")?.state).toBe("verified")
-    expect(set.find((c) => c.name === "currency")?.state).toBe("read")
+    expect(set.find((c) => c.name === "currency")?.state).toBe("proved")
     expect(confidence(set)).toEqual({
-      score: 80,
-      missing: ["Signature: checked by this browser, not proven", "Currency: read, not proven"],
+      score: 90,
+      missing: ["Signature: checked by this browser, not proven"],
     })
   })
 
   it("never counts a stand-in delivery as proved", () => {
     const set = checks({ ...best, payout: { signedBy: "this browser", join: { agrees: true } } })
     expect(set.find((c) => c.name === "payout")?.state).toBe("standin")
-    expect(confidence(set).score).toBe(60)
+    expect(confidence(set).score).toBe(70)
   })
 
   it("proves nothing from a proof that misses the signed body", () => {
     const set = checks({ ...best, invoice: { ...best.invoice!, bound: false } })
-    for (const name of ["sender", "amount", "account"] as const) {
+    for (const name of ["sender", "amount", "currency", "account"] as const) {
       expect(set.find((c) => c.name === name)?.state).not.toBe("proved")
     }
   })
@@ -122,7 +131,7 @@ describe("checks", () => {
   it("marks a contradiction as failed", () => {
     const set = checks({
       ...best,
-      invoice: { bound: true, sender: false, amount: false, account: "other" },
+      invoice: { bound: true, sender: false, amount: "other", currency: "other", account: "other" },
       payout: {
         signedBy: "Bridge",
         join: { agrees: false, on: "amount", invoice: "101.95 EUR", payout: "100.00 EUR" },
@@ -131,17 +140,52 @@ describe("checks", () => {
     expect(confidence(set).missing).toEqual([
       "Signature: checked by this browser, not proven",
       "Sender on invoice: not on the invoice",
-      "Amount: proof found a different figure",
-      "Currency: read, not proven",
-      "Account: proof names another account",
+      "Amount: the proof found a different figure",
+      "Currency: the proof found a different currency",
+      "Account: the proof names another account",
       "Payout: differs on amount",
     ])
+  })
+
+  it("names the proof's own figure when the invoice gives one", () => {
+    const set = checks({
+      ...best,
+      invoice: {
+        ...best.invoice!,
+        amount: "other",
+        currency: "other",
+        note: "the proof found 12.00 EUR",
+      },
+    })
+    expect(confidence(set).missing).toContain("Amount: the proof found 12.00 EUR")
+  })
+
+  it("says what a closed proof did not find", () => {
+    const set = checks({
+      ...best,
+      invoice: { bound: true, sender: true, amount: "none", currency: "none", account: "none" },
+    })
+    expect(confidence(set).missing).toEqual([
+      "Signature: checked by this browser, not proven",
+      "Amount: no figure in the proof",
+      "Currency: no currency in the proof",
+      "Account: no account in the proof",
+    ])
+  })
+
+  it("fails a total the escrow would call ambiguous", () => {
+    const set = checks({
+      ...best,
+      invoice: { ...best.invoice!, amount: "ambiguous", currency: null },
+    })
+    expect(confidence(set).missing).toContain("Amount: the proof cannot pick one total")
+    expect(set.find((c) => c.name === "currency")?.state).toBe("read")
   })
 
   it("drops the account and payout on a wallet payment and rescales", () => {
     const set = checks({ ...best, bank: false, payout: null })
     expect(set.map((c) => c.name)).toEqual(["signature", "sender", "amount", "currency"])
-    expect(confidence(set).score).toBe(66)
+    expect(confidence(set).score).toBe(83)
   })
 
   it("says a stopped payout proof stopped", () => {

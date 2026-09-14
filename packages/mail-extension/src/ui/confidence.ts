@@ -3,12 +3,23 @@
  *
  * Only a proof on this page earns full credit. A fact another party checked earns half; a fact only
  * read earns nothing. 100 means every check is proved, and nothing less reaches it.
+ *
+ * The invoice checks compare what the proof settled with what the reader read. The proof's figure
+ * is the one that is paid; the reader's is what the payer was shown first, so a disagreement is
+ * named rather than resolved.
  */
 
 import type { Join } from "../pay/join"
 
 export type CheckName = "signature" | "sender" | "account" | "amount" | "currency" | "payout"
-export type CheckState = "proved" | "verified" | "read" | "pending" | "standin" | "failed"
+export type CheckState =
+  | "proved"
+  | "verified"
+  | "read"
+  | "pending"
+  | "standin"
+  | "failed"
+  | "absent"
 
 export interface Check {
   name: CheckName
@@ -34,6 +45,7 @@ const CREDIT: Record<CheckState, number> = {
   pending: 0,
   standin: 0,
   failed: 0,
+  absent: 0,
 }
 
 export const LABEL: Record<CheckName, string> = {
@@ -67,10 +79,18 @@ export function missingLine(check: Check): string {
       return `${label}: stand-in delivery, not Bridge`
     case "failed":
       return `${label}: ${check.note ?? "does not match"}`
+    case "absent":
+      return `${label}: ${check.note ?? "not in the proof"}`
     case "proved":
       return label
   }
 }
+
+/**
+ * The proof's answer held to the reader's. `same` and `other` compare the two; `none` is a proof
+ * that closed and found nothing; null is a proof that has not settled the question.
+ */
+export type Settled = "same" | "other" | "none" | null
 
 /** What the page's own proofs, and the browser's DKIM check, have settled. */
 export interface Evidence {
@@ -82,12 +102,29 @@ export interface Evidence {
     bound: boolean
     /** Null where the proof did not settle it, e.g. a PDF whose pages did not close. */
     sender: boolean | null
-    amount: boolean | null
-    account: "same" | "other" | null
+    /** The escrow's pick against the reader's total. `ambiguous` is a pick the escrow refuses. */
+    amount: Settled | "ambiguous"
+    currency: Settled
+    account: Settled
+    /** The proof's own wording of the amount, for a line that names both figures. */
+    note?: string
   } | null
   /** A bank payout applies: the invoice names an account and the route is not the wallet. */
   bank: boolean
   payout: { stopped: true } | { signedBy: "Bridge" | "this browser"; join: Join } | null
+}
+
+function settled(name: CheckName, state: Settled, words: { other: string; none: string }): Check {
+  switch (state) {
+    case "same":
+      return { name, state: "proved" }
+    case "other":
+      return { name, state: "failed", note: words.other }
+    case "none":
+      return { name, state: "absent", note: words.none }
+    case null:
+      return { name, state: "read" }
+  }
 }
 
 export function checks(evidence: Evidence): Check[] {
@@ -101,22 +138,24 @@ export function checks(evidence: Evidence): Check[] {
       : invoice?.sender === false
       ? { name: "sender", state: "failed", note: "not on the invoice" }
       : { name: "sender", state: "pending" },
-    invoice?.amount === true
-      ? { name: "amount", state: "proved" }
-      : invoice?.amount === false
-      ? { name: "amount", state: "failed", note: "proof found a different figure" }
-      : { name: "amount", state: "read" },
-    // No proof on this page publishes the invoice's currency; the escrow does, at deposit.
-    { name: "currency", state: "read" },
+    invoice?.amount === "ambiguous"
+      ? { name: "amount", state: "failed", note: invoice.note ?? "the proof cannot pick one total" }
+      : settled("amount", invoice?.amount ?? null, {
+          other: invoice?.note ?? "the proof found a different figure",
+          none: "no figure in the proof",
+        }),
+    settled("currency", invoice?.currency ?? null, {
+      other: invoice?.note ?? "the proof found a different currency",
+      none: "no currency in the proof",
+    }),
   ]
   if (!evidence.bank) return out
 
   out.push(
-    invoice?.account === "same"
-      ? { name: "account", state: "proved" }
-      : invoice?.account === "other"
-      ? { name: "account", state: "failed", note: "proof names another account" }
-      : { name: "account", state: "read" },
+    settled("account", invoice?.account ?? null, {
+      other: "the proof names another account",
+      none: "no account in the proof",
+    }),
   )
   const payout = evidence.payout
   if (payout === null) out.push({ name: "payout", state: "pending" })

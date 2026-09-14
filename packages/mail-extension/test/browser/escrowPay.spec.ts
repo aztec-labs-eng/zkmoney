@@ -154,8 +154,9 @@ test("the pay page pays an invoice to its bank account, in one transaction", asy
 
     const pressed = Date.now()
     await page.locator("#pay-service").click()
-    // The transfer first, then the payout proof in this browser, then the one transaction.
-    await settle(page, "#pay-service-status", /Transfer created/, 5 * 60_000)
+    // The invoice proof first, then the transfer for its figures, then the payout proof in this
+    // browser, then the one transaction.
+    await settle(page, "#pay-service-status", /Transfer created/, 25 * 60_000)
     await settle(page, "#payout-status", /Payout proved/, 25 * 60_000)
     await settle(page, "#step-funded .step-line", /Sent, tx 0x[0-9a-f]+/i, 25 * 60_000)
     const payMs = Date.now() - pressed

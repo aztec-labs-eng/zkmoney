@@ -94,6 +94,24 @@ h1 {
 .amount:empty {
   display: none;
 }
+/* Where the figure came from, and whether the proof agrees with it. */
+.amount-source {
+  margin: var(--space-4) 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.amount-source:empty {
+  display: none;
+}
+.amount-source[data-state="proved"] {
+  color: var(--accent-green);
+}
+.amount-source[data-state="failed"] {
+  color: var(--accent-pink);
+}
+.amount-source[data-state="absent"] {
+  color: var(--accent-gold);
+}
 body[data-state="failed"] h1 {
   color: var(--accent-pink);
 }
@@ -396,6 +414,9 @@ dd.warn .value {
 }
 .mark[data-mark="failed"] {
   color: var(--accent-pink);
+}
+.mark[data-mark="absent"] {
+  color: var(--accent-gold);
 }
 
 /* What an operator acts on, folded away. */

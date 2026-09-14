@@ -90,7 +90,8 @@ test("the pay page pays a bank account through the service", async () => {
     await expect(page.locator("#pay-service")).toBeVisible({ timeout: 60_000 })
 
     await page.locator("#pay-service").click()
-    await settle(page, "#pay-service-status", /^Transfer created/, 5 * 60_000)
+    // The press waits for the invoice proof before the transfer is created for its figures.
+    await settle(page, "#pay-service-status", /^Transfer created/, 25 * 60_000)
 
     const details = await rows(page, "details-rows")
     const card = await rows(page, "rows")

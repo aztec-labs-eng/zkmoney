@@ -11,23 +11,21 @@
  * the invoice's currency: under a fixed output the payee receives exactly what the destination
  * names, whatever funded it.
  *
- * Which side of each is proven is the caller's to say. The payout side is always the proof's. The
- * invoice's account and amount are the leaves' where they published them, and the currency rides
- * in the candidate records until the escrow's scorer publishes it at deposit, so here it is what
- * the reader offered.
+ * Both sides are proofs' own. The payout side is the attestation's public inputs; the invoice side
+ * is the destination the leaves published and the escrow's pick over the candidate records their
+ * chain opens to (`proved.ts`), which is what `assert_settles` will hold the terms to.
  */
 
 import type { PayoutStatement } from "./payoutProof"
 import { formatMinorUnits } from "./money"
 
 export interface InvoiceSide {
-  /** `invoice_destination::finalize` over what the leaves read, or the printed account hashed. */
+  /** `invoice_destination::finalize` over what the leaves read. */
   ibanHash: bigint
   /** `payoutCommitment` over this intent and that account, computed here. */
   commitment: bigint
-  /** The leaves' `max_minor`, the page proof's largest figure, or the total as read. */
+  /** The escrow's pick over the chain-bound candidate records: minor units and its ISO-4217 code. */
   minorUnits: bigint
-  /** The invoice's currency as read; no proof on this side publishes one. */
   currency: string
 }
 

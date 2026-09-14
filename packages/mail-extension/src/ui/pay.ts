@@ -4,9 +4,12 @@
  * It re-verifies rather than taking anything from the card: only the message id crosses, and an id
  * is not content.
  *
- * One press files, quotes and pays through the service and makes sure the invoice proof is queued.
- * Once both have landed it proves the payout over the deposit the service created. A wallet payment
- * has no deposit, so the payout is skipped and the claim link shown.
+ * The proof is the source of what is paid. The reader's figures are shown first, marked as read;
+ * once the invoice proof closes, the escrow's own pick over its candidate records and the account
+ * its destination state reduces to are held against them, and every row says which it has. A press
+ * waits for that proof, creates the payment through the service for the proved figures alone,
+ * proves the payout over the deposit the service created, and hands the wallet the proved figures
+ * beside the proof material. A figure the reader saw and the proof did not is never paid.
  *
  * The stepper is the status. The score and the table's marks come from one set of checks
  * (`confidence.ts`), so they cannot disagree.
@@ -17,10 +20,9 @@
 
 import { foldClaims } from "../prove/tree/claim"
 import { readBoundClaim } from "../prove/tree/bound"
-import { ZERO_FIELD } from "../prove/tree/field"
 import { payeeDomainHash } from "../prove/tree/sender"
 import { attachmentOpen, type AttachmentProof, type PagesProof } from "../prove/attachment"
-import { finalizeDestination, type Destination } from "../pay/destination"
+import { decodeBody } from "../prove/offscreen/protocol"
 import {
   deliveriesSource,
   ServiceRefused,
@@ -40,13 +42,33 @@ import { keepLocalHandoff, localHandoffStatus } from "../pay/localHandoff"
 import { prepareHandoffTransfer, TransferExpired } from "../pay/handoff"
 import { legacyInvoiceProof } from "../pay/legacyInvoiceProof"
 import { pdfProofOpen } from "../pay/pdfProof"
+import { provedFigures, type SettledFigures } from "../pay/proved"
 import { browserInvoiceWitness } from "../pay/invoiceWitness"
 import { clientHandoffUrl, type ClientHandoffLink } from "../pay/handoffLink"
-import { toMinorUnits } from "../pay/money"
-import { describeNetwork, readNetwork, writeNetwork, SANDBOX_NODE_URL, type NetworkName } from "../pay/network"
+import { formatMinorUnits, toMinorUnits } from "../pay/money"
+import {
+  describeNetwork,
+  readNetwork,
+  writeNetwork,
+  SANDBOX_NODE_URL,
+  type NetworkName,
+} from "../pay/network"
 import { payoutDestinationHash, type PayoutDestination } from "../pay/bridgeWebhook"
-import { runPayout, type DeliverySource, type PayoutOutcome, type PayoutStage } from "./payout"
-import { needsProofRefresh, PDF_PROOF_REVISION, readEnv, readResult, type ProofJob, type StoredProof } from "../prove/queue/store"
+import {
+  runPayout,
+  type DeliverySource,
+  type PayoutOutcome,
+  type PayoutStage,
+  type ProvedInvoice,
+} from "./payout"
+import {
+  needsProofRefresh,
+  PDF_PROOF_REVISION,
+  readEnv,
+  readResult,
+  type ProofJob,
+  type StoredProof,
+} from "../prove/queue/store"
 import { CONFIG_KEY, readProverConfig, writeProverConfig, type ProverConfig } from "../prove/index"
 import { behindAnother, proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
@@ -58,6 +80,7 @@ import {
   type CheckName,
   type CheckState,
   type Evidence,
+  type Settled,
 } from "./confidence"
 import "./pay.css"
 
@@ -107,6 +130,9 @@ const run: {
   linkUrl: null,
 }
 
+/** The verdict the page is showing, for the parts of the status that run without one in hand. */
+let shown: MessageVerdict | null = null
+
 /** The table cells each check marks. */
 const cells: Partial<Record<CheckName, HTMLElement[]>> = {}
 
@@ -126,6 +152,7 @@ async function main(): Promise<void> {
     }
     step("scanned", "done", "Signature verified")
     if (!verdict.amount) return fail("extracted", "This invoice cannot be paid", "No total read")
+    shown = verdict
     showInvoice(verdict)
     step("extracted", "done", extractedLine(verdict))
     render(verdict)
@@ -136,7 +163,9 @@ async function main(): Promise<void> {
   // Its own try: a proving surface that fails to wire is not a message that failed to read.
   try {
     if (verdict.provability?.level === "none") {
-      proofUnavailable = verdict.provability.reasons.join("; ") || "this invoice is outside the supported proof profile"
+      proofUnavailable =
+        verdict.provability.reasons.join("; ") ||
+        "this invoice is outside the supported proof profile"
       invoiceLane("stopped", `Invoice proof unavailable: ${proofUnavailable}`)
       render(verdict)
     } else watchProof(id, verdict)
@@ -196,6 +225,7 @@ const MARK: Record<CheckState, Mark> = {
   pending: "pending",
   standin: "stand-in",
   failed: "failed",
+  absent: "absent",
 }
 
 /** The score, the missing lines, the table's marks and the Proved step, from one set of checks. */
@@ -218,6 +248,7 @@ function render(verdict: MessageVerdict): void {
   }
   const payout = set.find((c) => c.name === "payout")
   if (payout && cells.payout) setValue(cells.payout[0]!, payoutValue(payout))
+  paintAmountSource(verdict, evidence.invoice)
 
   const lane = el("payout-status")
   lane.hidden = !evidence.bank
@@ -231,6 +262,23 @@ function missingItem(check: Check): HTMLElement {
   li.dataset.state = check.state
   if (check.state === "standin") li.id = "standin"
   return li
+}
+
+/** Under the figure: where it came from, and whether the proof agrees. */
+function paintAmountSource(verdict: MessageVerdict, invoice: Evidence["invoice"]): void {
+  const line = el("amount-source")
+  const settled = invoice?.bound ? invoice : null
+  const from = verdict.amount!.source === "pdf" ? "the PDF" : "the email"
+  const [state, text] =
+    settled === null
+      ? ["read", `Read from ${from}, not proved yet`]
+      : settled.amount === "same" && settled.currency === "same"
+      ? ["proved", `Proved from ${from}`]
+      : settled.amount === "none"
+      ? ["absent", "The proof found no total"]
+      : ["failed", sentence(settled.note ?? "the proof found another total")]
+  line.dataset.state = state
+  line.textContent = text
 }
 
 function payoutValue(check: Check): string {
@@ -257,18 +305,43 @@ function evidenceOf(verdict: MessageVerdict): Evidence {
   }
 }
 
-/** What the leaves, and the page proof over a PDF, settled about the invoice as read. */
+/** The proof's figures held to the reader's. Everything is null until the proof has settled them. */
 function invoiceEvidence(proof: InvoiceProof, verdict: MessageVerdict): Evidence["invoice"] {
-  const pages = closedPages(proof)
-  const pdf = verdict.amount?.source === "pdf" || verdict.payoutSource === "pdf"
-  // Everything the sender could be printed in was read by a proof.
-  const covered = pages !== null || (!proof.attachment && !pdf)
-  const minor = provenMinor(proof)
+  const figures = proof.figures
+  const bound = proofClosed(proof)
+  if (!figures) return { bound, sender: null, amount: null, currency: null, account: null }
+
+  const read = minorOf(verdict)
+  const readCurrency = verdict.amount!.currency.toUpperCase()
+  const printed = destinationOf(verdict)
+  const { amount, destination } = figures
   return {
-    bound: proof.coversSignedBody && proof.open.length === 0,
-    sender: namesSender(proof, verdict) ? true : covered ? false : null,
-    amount: minor === null ? null : minor === minorOf(verdict),
-    account: accountEvidence(proof, pages, destinationOf(verdict)),
+    bound,
+    sender: namesSender(figures, verdict),
+    amount:
+      amount.state === "picked"
+        ? read !== null && amount.minor === read
+          ? "same"
+          : "other"
+        : amount.state,
+    currency:
+      amount.state === "picked"
+        ? amount.currency === readCurrency
+          ? "same"
+          : "other"
+        : amount.state === "none"
+        ? "none"
+        : null,
+    account: !destination.named
+      ? "none"
+      : printed !== null && payoutDestinationHash(printed) === destination.hash
+      ? "same"
+      : "other",
+    ...(amount.state === "picked"
+      ? { note: `the proof found ${formatMinorUnits(amount.minor, amount.currency)}` }
+      : amount.state === "ambiguous"
+      ? { note: "the proof cannot pick one total" }
+      : {}),
   }
 }
 
@@ -280,32 +353,15 @@ function minorOf(verdict: MessageVerdict): bigint | null {
   }
 }
 
-/** Whether an account a proof named is the one printed, reduced the way the escrow reduces it. */
-function accountEvidence(
-  proof: InvoiceProof,
-  pages: PagesProof | null,
-  printed: PayoutDestination | null,
-): "same" | "other" | null {
-  if (!printed) return null
-  const named = [proof.destination, pages ? finalizeDestination(pages.dest) : null].filter(
-    (d): d is Extract<Destination, { named: true }> => d?.named === true,
-  )
-  if (named.length === 0) return null
-  const want = payoutDestinationHash(printed)
-  return named.some((d) => d.hash === want) ? "same" : "other"
-}
-
-/** Whether the leaves, or the closed page proof, bound `@` and the From domain in the invoice. */
-function namesSender(proof: InvoiceProof, verdict: MessageVerdict): boolean {
+/** Whether the proof published `@` and the From domain, in the signed text or on a page. */
+function namesSender(figures: SettledFigures, verdict: MessageVerdict): boolean {
   if (!verdict.payeeDomain) return false
-  let want: bigint
   try {
-    want = payeeDomainHash(verdict.payeeDomain)
+    const want = payeeDomainHash(verdict.payeeDomain)
+    return figures.senderCommits.some((commit) => commit === want)
   } catch {
     return false
   }
-  const onPage = closedPages(proof)?.senderCommit
-  return BigInt(proof.senderCommit) === want || (onPage !== undefined && BigInt(onPage) === want)
 }
 
 // ---- the invoice proof --------------------------------------------------------------------------
@@ -316,14 +372,9 @@ interface InvoiceProof {
   open: string[]
   /** The leaves' finished digest is the `bh=` the signature covers. */
   coversSignedBody: boolean
-  /** What the leaves read as the payout account, reduced the way the escrow reduces it. */
-  destination: Destination
-  /** `invoice_dkim::payee_field` over a domain the leaves found printed after an '@', or zero. */
-  senderCommit: string
-  candidates: number
-  /** The largest figure the sweep found, in minor units. */
-  minorUnits: string
   attachment: AttachmentProof | null
+  /** The escrow's reading of a closed proof. Null until it closed and the records were opened. */
+  figures: SettledFigures | null
 }
 
 /** The page proof, where it ran, every seam closed and the roots within the escrow's budget. */
@@ -336,6 +387,12 @@ function closedPages(proof: InvoiceProof): PagesProof | null {
   return attachment.pages.proof
 }
 
+/** Every seam closed and the digest the signature's: what the escrow would take. */
+function proofClosed(proof: InvoiceProof): boolean {
+  if (proof.open.length || !proof.coversSignedBody) return false
+  return proof.attachment === null || closedPages(proof) !== null
+}
+
 /** `bh=` is base64 as the sender wrote it; a claim carries the same 32 bytes as two halves. */
 function hex(base64: string): string {
   return Array.from(atob(base64), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")
@@ -346,31 +403,38 @@ const digestHex = (digest: readonly [string, string]): string =>
 
 function summarise(proof: StoredProof, bh: string | null, pdf: boolean): InvoiceProof {
   const open = pdf || proof.attachment || proof.boundBody || proof.format ? pdfProofOpen(proof) : []
-  const claim = proof.boundBody && open.length === 0
-    ? readBoundClaim(proof.boundBody.root.publicInputs).range
-    : foldClaims(proof.leaves.map((leaf) => leaf.claim))
+  const claim =
+    proof.boundBody && open.length === 0
+      ? readBoundClaim(proof.boundBody.root.publicInputs).range
+      : foldClaims(proof.leaves.map((leaf) => leaf.claim))
   return {
     open,
     coversSignedBody: bh !== null && digestHex(claim.bodyDigest) === hex(bh),
-    destination: finalizeDestination(claim.dest),
-    senderCommit: claim.senderCommit ?? ZERO_FIELD,
-    candidates: claim.candCount,
-    minorUnits: claim.maxMinor,
     attachment: proof.attachment ?? null,
+    figures: null,
   }
 }
 
-/** The largest figure a proof published: the leaves' own, else the page proof's over a PDF. */
-function provenMinor(proof: InvoiceProof): bigint | null {
-  if (proof.candidates > 0) return BigInt(proof.minorUnits)
-  const pages = closedPages(proof)
-  return pages && pages.figures > 0 ? BigInt(pages.largest) : null
+/**
+ * Open the closed proof's records and score them as the escrow will. A list the escrow would
+ * refuse is an open seam, so the proof stays unpayable and the lane says why.
+ */
+async function settleFigures(id: string, stored: StoredProof, proof: InvoiceProof): Promise<void> {
+  const figures = await provedFigures(stored, async () =>
+    decodeBody((await request({ type: "SIGNED_BODY", id })).base64),
+  )
+  const { amount } = figures
+  if (amount.state === "refused") proof.open.push(`Candidates: ${amount.refusal}`)
+  else proof.figures = { ...figures, amount }
 }
 
-const RELOAD_PROVER = "Reload the extension in chrome://extensions, then reopen this pay page to use the updated PDF prover."
+const RELOAD_PROVER =
+  "Reload the extension in chrome://extensions, then reopen this pay page to use the updated PDF prover."
 let proverReloadRequired = false
 /** A deterministic preflight refusal cannot be repaired by changing proving transport. */
 let proofUnavailable: string | null = null
+/** The job finished but its result was pruned, so nothing arrives without a fresh run. */
+let proofDropped = false
 
 /** A newly opened tab can load this bundle while Chrome still holds the previous background worker. */
 async function requestCurrentProof(id: string, again = false): Promise<void> {
@@ -411,7 +475,8 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     paintProverWhere()
     // Asked for again once asked for at all, and not while it runs.
     again.hidden = job === null
-    again.disabled = proverReloadRequired || (job !== null && job.status !== "done" && job.status !== "failed")
+    again.disabled =
+      proverReloadRequired || (job !== null && job.status !== "done" && job.status !== "failed")
     if (proverReloadRequired) return invoiceLane("stopped", RELOAD_PROVER)
     if (job === null) return invoiceLane("pending", await ready())
     const pdf = verdict.amount?.source === "pdf" || verdict.payoutSource === "pdf"
@@ -431,6 +496,7 @@ function watchProof(id: string, verdict: MessageVerdict): void {
 
     const stored = await readResult(id)
     if (version !== renderVersion) return
+    proofDropped = stored === null
     if (stored === null) return invoiceLane("pending", "Invoice proof dropped, prove again")
     if (pdf && needsProofRefresh(job, stored)) {
       await refreshProof()
@@ -442,21 +508,50 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     } catch (error) {
       return invoiceLane("stopped", `Invoice proof stopped: ${why(error)}`)
     }
+    if (proofClosed(proof)) {
+      invoiceLane("running", "Reading the proof")
+      try {
+        await settleFigures(id, stored, proof)
+      } catch (error) {
+        proof.open.push(why(error))
+      }
+      if (version !== renderVersion) return
+    }
     run.proof = proof
-    if (proof.open.length)
-      invoiceLane("stopped", `PDF proof incomplete. ${proof.open.join("; ")}`)
-    else if (!proof.coversSignedBody)
-      invoiceLane("stopped", "Invoice proof stopped: not the signed body")
-    else if (pdf && !proof.attachment) {
-      invoiceLane("stopped", "Invoice proof stopped: the PDF proof is missing")
-    } else if (proof.attachment && attachmentOpen(proof.attachment).length > 0) {
-      invoiceLane("stopped", `PDF proof incomplete. ${attachmentOpen(proof.attachment).join("; ")}`)
-    } else invoiceLane("proved", `Invoice proved in ${took(job)}`)
+    paintInvoiceLane(proof, job, pdf)
     timings()
-    maybePayout(id, verdict)
   }
 
   watchJob(id, (job) => void renderJob(job).finally(() => render(verdict)))
+}
+
+/** The lane's one line for a finished job, from what the proof settled. */
+function paintInvoiceLane(proof: InvoiceProof, job: ProofJob, pdf: boolean): void {
+  if (proof.open.length) {
+    return invoiceLane(
+      "stopped",
+      pdf
+        ? `PDF proof incomplete. ${proof.open.join("; ")}`
+        : `Invoice proof stopped: ${proof.open.join("; ")}`,
+    )
+  }
+  if (!proof.coversSignedBody)
+    return invoiceLane("stopped", "Invoice proof stopped: not the signed body")
+  if (pdf && !proof.attachment)
+    return invoiceLane("stopped", "Invoice proof stopped: the PDF proof is missing")
+  if (proof.attachment && attachmentOpen(proof.attachment).length > 0) {
+    return invoiceLane(
+      "stopped",
+      `PDF proof incomplete. ${attachmentOpen(proof.attachment).join("; ")}`,
+    )
+  }
+  const amount = proof.figures?.amount
+  if (amount?.state === "none")
+    return invoiceLane("stopped", "Invoice proved, but it names no total")
+  if (amount?.state === "ambiguous") {
+    return invoiceLane("stopped", "Invoice proved, but the total is ambiguous")
+  }
+  invoiceLane("proved", `Invoice proved in ${took(job)}`)
 }
 
 const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)
@@ -522,11 +617,84 @@ function wireProveAgain(id: string): void {
   }
 }
 
+// ---- what is payable ----------------------------------------------------------------------------
+
+/** The figures a payment is made for: the proof's, with the printed account they hash to. */
+interface Payable extends ProvedInvoice {
+  payeeDomain: string
+}
+
+/**
+ * The proof's figures where the reader agrees with every one of them, else null. The disagreement
+ * itself is on the rows: this only decides whether there is anything to pay.
+ */
+function payableOf(verdict: MessageVerdict): Payable | null {
+  const figures = run.proof?.figures
+  const printed = destinationOf(verdict)
+  if (!figures || !run.proof || !proofClosed(run.proof) || !printed || !verdict.payeeDomain)
+    return null
+  const invoice = invoiceEvidence(run.proof, verdict)
+  const agrees = (state: Settled | "ambiguous") => state === "same"
+  if (
+    !invoice?.sender ||
+    !agrees(invoice.amount) ||
+    !agrees(invoice.currency) ||
+    !agrees(invoice.account) ||
+    figures.amount.state !== "picked" ||
+    !figures.destination.named
+  )
+    return null
+  return {
+    destination: printed,
+    ibanHash: figures.destination.hash,
+    minor: figures.amount.minor,
+    value: figures.amount.value,
+    currency: figures.amount.currency,
+    payeeDomain: verdict.payeeDomain,
+  }
+}
+
+/** The first invoice check that keeps the payment from being offered, in the score's words. */
+function unpayable(verdict: MessageVerdict): string {
+  const failed = checks(evidenceOf(verdict)).find(
+    (check) => check.name !== "payout" && check.name !== "signature" && check.state !== "proved",
+  )
+  return failed ? lower(missingLine(failed)) : "the proof and the reading do not agree"
+}
+
+/** Why the press is not on offer: the proof stopped, or it disagrees with what was read. */
+function paymentBlocked(): boolean {
+  if (invoiceStopped()) return true
+  const proof = run.proof
+  return proof !== null && proof.figures !== null && shown !== null && payableOf(shown) === null
+}
+
+/**
+ * Waits for the proof to close and settle its figures. The invoice lane is the signal: it stops
+ * for every refusal, and a finished job with nothing to read is not going to change on its own.
+ */
+async function closedPayable(verdict: MessageVerdict): Promise<Payable> {
+  step("created", "active", "Waiting on the invoice proof")
+  for (;;) {
+    const lane = el("prove-status")
+    if (lane.dataset.lane === "stopped")
+      throw new Error(lower(lane.textContent ?? "invoice proof stopped"))
+    if (run.proof?.figures) {
+      const payable = payableOf(verdict)
+      if (!payable) throw new Error(`not payable: ${unpayable(verdict)}`)
+      return payable
+    }
+    if (proofDropped) throw new Error("the invoice proof was dropped; prove it again")
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+  }
+}
+
 // ---- the press ----------------------------------------------------------------------------------
 
 /**
- * The service and the proof run together; the payout waits on both. A service that is not there
- * is not a refusal: the payout is then proved over a delivery the page signs itself.
+ * One press: read the message, wait for the invoice proof, create the payment for the proved
+ * figures, prove the payout over it, hand the wallet the result. A service that is not there is
+ * not a refusal: the payout is then proved over a delivery the page signs itself.
  */
 function wirePay(id: string, verdict: MessageVerdict): void {
   const button = el("pay-service") as HTMLButtonElement
@@ -538,12 +706,16 @@ function wirePay(id: string, verdict: MessageVerdict): void {
   renderProvedStep()
 
   button.onclick = () => {
-    if (invoiceStopped() || run.paying) return
+    if (paymentBlocked() || run.paying) return
     run.pressed = true
     run.paying = true
     button.disabled = true
     button.textContent = "Paying…"
     void (async () => {
+      if (!run.raw) {
+        step("created", "active", "Reading the message")
+        run.raw = (await request({ type: "RAW_MESSAGE", id })).base64
+      }
       try {
         await ensureProof(id)
       } catch (error) {
@@ -551,15 +723,22 @@ function wirePay(id: string, verdict: MessageVerdict): void {
         renderProvedStep()
         throw error
       }
-      if (!run.route) await payThroughService(id, verdict)
-      if (run.payout) {
-        await handOffToWallet(id, run.payout, verdict)
-        render(verdict)
-      } else maybePayout(id, verdict)
-    })().catch(retry).finally(() => {
-      run.paying = false
-      renderProvedStep()
-    })
+      let payable: Payable
+      try {
+        payable = await closedPayable(verdict)
+      } catch (error) {
+        step("created", "failed", `Stopped: ${why(error)}`)
+        throw error
+      }
+      if (!run.route) await payThroughService(id, verdict, payable)
+      if (run.payout) await handOffToWallet(id, run.payout, verdict, payable)
+      else await payoutHalf(id, verdict, payable)
+    })()
+      .catch(retry)
+      .finally(() => {
+        run.paying = false
+        renderProvedStep()
+      })
   }
 }
 
@@ -567,7 +746,7 @@ function wirePay(id: string, verdict: MessageVerdict): void {
 function retry(): void {
   const button = el("pay-service") as HTMLButtonElement
   button.hidden = false
-  button.disabled = invoiceStopped() || run.paying
+  button.disabled = paymentBlocked() || run.paying
   button.textContent = "Try again"
 }
 
@@ -577,8 +756,12 @@ function settle(): void {
 }
 
 /** File the message, quote it, and pay at the quoted ceiling. Every failure is stepped here. */
-async function payThroughService(id: string, verdict: MessageVerdict): Promise<void> {
-  const amount = verdict.amount!
+async function payThroughService(
+  id: string,
+  verdict: MessageVerdict,
+  payable: Payable,
+): Promise<void> {
+  const invoiced = { value: payable.value, currency: payable.currency }
   el("pay-service-link").hidden = true
   const say = (line: string) => step("created", "active", line)
 
@@ -588,19 +771,17 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
   detailRow("Network", describeNetwork(network))
 
   try {
-    say("Reading the message")
-    const raw = await request({ type: "RAW_MESSAGE", id })
-    run.raw = raw.base64
-
+    const raw = run.raw!
     say("Filing")
     await fileInvoice({
       messageId: id,
-      raw: raw.base64,
+      raw,
       extraction: {
-        amount: { value: amount.value, currency: amount.currency },
+        amount: invoiced,
         ...(verdict.reference ? { reference: verdict.reference } : {}),
-        ...(verdict.iban ? { iban: verdict.iban } : {}),
-        ...(verdict.ukAccount ? { ukAccount: verdict.ukAccount } : {}),
+        ...("iban" in payable.destination
+          ? { iban: payable.destination.iban }
+          : { ukAccount: payable.destination.ukAccount }),
         // The block names its holder, or the payee over it is the holder.
         ...(verdict.accountName ?? verdict.payee?.name
           ? { accountName: verdict.accountName ?? verdict.payee!.name }
@@ -614,19 +795,21 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
     })
 
     say("Quoting")
-    const quote = await quotePayment({
-      messageId: id,
-      invoiced: { value: amount.value, currency: amount.currency },
-    })
+    const quote = await quotePayment({ messageId: id, invoiced })
 
     say(`Creating the payment, up to ${quote.debit.maxDisplay}`)
-    const invoiceProof = quote.route === "wallet" ? await escrowProof(id, raw.base64) : undefined
+    const invoiceProof = quote.route === "wallet" ? await escrowProof(id, raw) : undefined
     const created = await payInvoice({
       messageId: id,
-      invoiced: { value: amount.value, currency: amount.currency },
+      invoiced,
       approvedMaxInput: quote.debit.max,
       ...(invoiceProof ? { invoiceProof } : {}),
     })
+    if (!sameFigure(created.invoiced, payable)) {
+      throw new Error(
+        `the service created a payment for ${created.invoiced.value} ${created.invoiced.currency}`,
+      )
+    }
 
     run.created = created
     run.route = created.route === "bank" ? "bank" : "wallet"
@@ -635,7 +818,8 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
       step("created", "done", "Escrow opened")
       // The service's own deposit funds the escrow in one tx, and answers once it has landed.
       const block = created.escrowTx?.block
-      if (created.txHash) step("funded", "done", block ? `Escrow funded in block ${block}` : "Escrow funded")
+      if (created.txHash)
+        step("funded", "done", block ? `Escrow funded in block ${block}` : "Escrow funded")
       else step("funded", "active", "Deposit not reported")
     }
     showPayment(created)
@@ -669,6 +853,18 @@ async function payThroughService(id: string, verdict: MessageVerdict): Promise<v
   }
 }
 
+/** The service echoes the figure it created the payment for; it has to be the proof's. */
+function sameFigure(echoed: { value: string; currency: string }, payable: Payable): boolean {
+  try {
+    return (
+      echoed.currency.toUpperCase() === payable.currency &&
+      toMinorUnits(echoed.value, echoed.currency) === payable.minor
+    )
+  } catch {
+    return false
+  }
+}
+
 /**
  * The invoice proof, for an escrow that opens only against it: the leaves as the prover published
  * them and the message they were made over. Waits for a proof still running.
@@ -681,7 +877,8 @@ async function escrowProof(id: string, raw: string): Promise<InvoiceProofBody> {
       step("funded", "active", "Proving the deposit")
       return legacyInvoiceProof(raw, stored)
     }
-    if (run.job?.status === "failed") throw new Error(`invoice proof stopped: ${run.job.error ?? "no reason given"}`)
+    if (run.job?.status === "failed")
+      throw new Error(`invoice proof stopped: ${run.job.error ?? "no reason given"}`)
     await new Promise((resolve) => setTimeout(resolve, 2_000))
   }
 }
@@ -702,7 +899,9 @@ function showPayment(created: PayOutcome): void {
   } else detailRow("Debit", `${created.debit.quotedDisplay}, up to ${created.debit.maxDisplay}`)
   if (created.txHash) detailRow("Escrow tx", created.txHash)
   if (created.accountChanged) {
-    row(el("rows"), "Previous account", created.accountChanged.from.join(", ")).classList.add("warn")
+    row(el("rows"), "Previous account", created.accountChanged.from.join(", ")).classList.add(
+      "warn",
+    )
   }
   if (created.funding) watchFunding(created)
 
@@ -770,20 +969,13 @@ const FUNDING_POLL_MS = 4_000
 // ---- the payout proof ---------------------------------------------------------------------------
 
 /**
- * The payout half, once the service has answered and the invoice proof has landed. It needs an
- * account on the invoice, because the commitment binds one.
+ * The payout half, once the service has answered: Bridge's delivery for the proved figures, proved
+ * here and joined to them, then handed to the wallet. Throws where it stopped, with the lane and
+ * the rows already saying why.
  */
-function maybePayout(id: string, verdict: MessageVerdict): void {
+async function payoutHalf(id: string, verdict: MessageVerdict, payable: Payable): Promise<void> {
   render(verdict)
-  if (run.route === null || run.route === "wallet" || !run.proof || run.payoutStarted) return
-  if (run.proof.open.length || !run.proof.coversSignedBody) {
-    step("funded", "failed", `Not sent: ${run.proof.open.join("; ") || "the proof does not cover the signed body"}`)
-    return settle()
-  }
-  const destination = destinationOf(verdict)
-  if (!destination || !verdict.amount) return settle()
-  const proof = run.proof
-  const amount = verdict.amount
+  if (run.route === null || run.route === "wallet" || run.payoutStarted) return
   run.payoutStarted = true
   run.payoutError = null
   settle()
@@ -794,58 +986,67 @@ function maybePayout(id: string, verdict: MessageVerdict): void {
   let stage: PayoutStage | null = null
   // Proving runs in bb.js's workers, so the clock keeps moving; solving does not.
   const say = () =>
-    payoutLane("running", `Payout ${stage ? STAGES[stage] : "starting"}, ${elapsed(Date.now() - started)}`)
+    payoutLane(
+      "running",
+      `Payout ${stage ? STAGES[stage] : "starting"}, ${elapsed(Date.now() - started)}`,
+    )
   say()
   render(verdict)
   const ticking = setInterval(say, 1000)
 
-  void runPayout(
-    {
-      destination,
-      amount: amount.value,
-      currency: amount.currency,
-      provenIbanHash: proof.destination.named ? proof.destination.hash : null,
-      provenMinor: provenMinor(proof),
-      source,
-      ...(PINNED_THREADS !== undefined ? { threads: PINNED_THREADS } : {}),
-    },
-    async (next) => {
-      stage = next
-      say()
-      await paint()
-    },
-  ).then(
-    (result) => {
-      clearInterval(ticking)
-      run.payout = result
-      payoutLane("proved", `Payout proved in ${elapsed(result.totalMs)}`)
-      timings()
-      render(verdict)
-      void handOffToWallet(id, result, verdict).finally(() => render(verdict))
-    },
-    (error: unknown) => {
-      clearInterval(ticking)
-      run.payoutStarted = false
-      run.payoutError = why(error)
-      payoutLane("stopped", `Payout proof stopped: ${why(error)}`)
-      render(verdict)
-      retry()
-    },
-  )
+  let result: PayoutOutcome
+  try {
+    result = await runPayout(
+      {
+        invoice: payable,
+        source,
+        ...(PINNED_THREADS !== undefined ? { threads: PINNED_THREADS } : {}),
+      },
+      async (next) => {
+        stage = next
+        say()
+        await paint()
+      },
+    )
+  } catch (error) {
+    clearInterval(ticking)
+    run.payoutStarted = false
+    run.payoutError = why(error)
+    payoutLane("stopped", `Payout proof stopped: ${why(error)}`)
+    render(verdict)
+    throw error
+  }
+  clearInterval(ticking)
+  run.payout = result
+  payoutLane("proved", `Payout proved in ${elapsed(result.totalMs)}`)
+  timings()
+  render(verdict)
+  try {
+    await handOffToWallet(id, result, verdict, payable)
+  } finally {
+    render(verdict)
+  }
 }
 
-/** Prepare the whole witness locally and keep it in the extension for the payer's wallet. */
-async function handOffToWallet(id: string, payout: PayoutOutcome, verdict: MessageVerdict): Promise<void> {
+/**
+ * Prepare the whole witness locally and keep it in the extension for the payer's wallet. The link
+ * shows the proved figures and nothing the reader alone supplied.
+ */
+async function handOffToWallet(
+  id: string,
+  payout: PayoutOutcome,
+  verdict: MessageVerdict,
+  payable: Payable,
+): Promise<void> {
   const created = run.created
   const deposit = created?.deposit
   if (!created || !deposit || !run.raw) return
   try {
-    if (!payout.join.agrees) throw new Error(`The invoice and transfer disagree on the ${payout.join.on}`)
-    if (payout.signedBy !== "Bridge") throw new Error("A bank payment needs Bridge's signed transfer")
+    if (!payout.join.agrees)
+      throw new Error(`The invoice and transfer disagree on the ${payout.join.on}`)
+    if (payout.signedBy !== "Bridge")
+      throw new Error("A bank payment needs Bridge's signed transfer")
     if (!payout.transfer) throw new Error("The payout proof has no verified transfer details")
-    const destination = destinationOf(verdict)
-    if (!destination || !verdict.amount || !verdict.payeeDomain)
-      throw new Error("The invoice names no account or supplier to pay")
     step("funded", "active", "Preparing the payment for your wallet")
     const prepared = await prepareHandoffTransfer({
       intentId: created.intentId,
@@ -857,7 +1058,7 @@ async function handOffToWallet(id: string, payout: PayoutOutcome, verdict: Messa
     const invoice = await browserInvoiceWitness({
       raw: run.raw,
       proof: stored,
-      payeeDomain: verdict.payeeDomain,
+      payeeDomain: payable.payeeDomain,
       readAttachmentKeys: async () => {
         const [{ createBbPort }, { bundledArtifacts }, { readAttachmentKeys }] = await Promise.all([
           import("../prove/tree/bbPort"),
@@ -885,9 +1086,9 @@ async function handOffToWallet(id: string, payout: PayoutOutcome, verdict: Messa
         transferId: deposit.transferId,
         expiresAt: prepared.expiresAt,
         show: {
-          payeeDomain: verdict.payeeDomain,
-          destination,
-          invoiced: { value: verdict.amount.value, currency: verdict.amount.currency.toUpperCase() },
+          payeeDomain: payable.payeeDomain,
+          destination: payable.destination,
+          invoiced: { value: payable.value, currency: payable.currency },
           deposit: {
             toAddress: prepared.deposit.toAddress,
             amount: prepared.deposit.amount,
@@ -918,7 +1119,7 @@ async function handOffToWallet(id: string, payout: PayoutOutcome, verdict: Messa
       el("pay-service-link").hidden = true
     }
     step("funded", "failed", `Not sent: ${why(error)}`)
-    retry()
+    throw error
   }
 }
 
@@ -943,7 +1144,11 @@ async function watchTransfer(intentId: string, transferId: string): Promise<void
     if (status.shortfall) {
       const { amount, currency, chain } = status.shortfall
       detailRow("Short by", `${amount} ${currency.toUpperCase()} on ${chain}`)
-      step("funded", "failed", `Bridge is short ${amount} ${currency.toUpperCase()}, so it has not paid yet`)
+      step(
+        "funded",
+        "failed",
+        `Bridge is short ${amount} ${currency.toUpperCase()}, so it has not paid yet`,
+      )
       return
     }
     if (!status.awaitingFunds) return
@@ -1140,7 +1345,7 @@ function renderProvedStep(): void {
       payoutLane("pending", "Payout pending")
     }
   }
-  ;(el("pay-service") as HTMLButtonElement).disabled = stopped || run.paying
+  ;(el("pay-service") as HTMLButtonElement).disabled = paymentBlocked() || run.paying
   const lanes = [el("prove-status"), el("payout-status")]
     .filter((span) => !span.hidden)
     .map((span) => span.dataset.lane ?? "pending")
@@ -1161,13 +1366,14 @@ function fail(at: Step, title: string, line: string): void {
   step(at, "failed", line)
   el("title").textContent = title
   el("amount").textContent = ""
+  el("amount-source").textContent = ""
   el("score").hidden = true
   el("missing").hidden = true
 }
 
 // ---- rows ---------------------------------------------------------------------------------------
 
-type Mark = "proved" | "verified" | "read" | "pending" | "stand-in" | "failed"
+type Mark = "proved" | "verified" | "read" | "pending" | "stand-in" | "failed" | "absent"
 
 function row(list: HTMLElement, label: string, value: string, kind?: Mark): HTMLElement {
   const dt = document.createElement("dt")

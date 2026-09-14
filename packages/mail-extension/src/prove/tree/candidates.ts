@@ -16,7 +16,7 @@
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 import { CAND_CHAIN_SEED, CAND_RECORD_FIELDS, MAX_CANDIDATES } from "./constants"
-import { toField } from "./field"
+import { fieldToBool, fieldToU32, toField } from "./field"
 import type { ChunkPlan, LeafPlan } from "./plan"
 import { type CandidateRecord, seal, sweepChunk } from "./sweep"
 import { leafWindow } from "./window"
@@ -105,6 +105,55 @@ export function flattenCandidates(records: readonly CandidateRecord[]): string[]
     flat[at + 4] = toField(record.emph ? 1 : 0)
   })
   return flat
+}
+
+/** `flattenCandidates` read back: the first `count` records of the escrow's flat list. */
+export function unflattenCandidates(flat: readonly string[], count: number): CandidateRecord[] {
+  if (flat.length !== MAX_CANDIDATES * CAND_RECORD_FIELDS) {
+    throw new CandidatesRefused("the candidate list is not the escrow's width")
+  }
+  if (count > MAX_CANDIDATES) throw new CandidatesRefused(`more than ${MAX_CANDIDATES} candidates`)
+  return Array.from({ length: count }, (_, i) => {
+    const at = i * CAND_RECORD_FIELDS
+    return {
+      offset: fieldToU32(flat[at]!),
+      minor: BigInt(flat[at + 1]!),
+      currency: fieldToU32(flat[at + 2]!),
+      labelBiased: fieldToU32(flat[at + 3]!),
+      emph: fieldToBool(flat[at + 4]!),
+    }
+  })
+}
+
+/** What a page root publishes about its records: `invoice_escrow::pdf::PdfPage`'s chain fields. */
+export interface PageChain {
+  candChainIn: bigint
+  candChainOut: bigint
+  candCount: number
+}
+
+/**
+ * `invoice_escrow::pdf::replay_candidates`: the flat list partitioned by each page root's count, each
+ * partition replayed from that root's chain in and held to its chain out. Offsets restart on every
+ * page, so the strict ordering is per page and the roots' order is the document's.
+ */
+export function pageCandidateList(
+  pages: readonly PageChain[],
+  flat: readonly string[],
+): CandidateRecord[] {
+  const count = pages.reduce((n, page) => n + page.candCount, 0)
+  const records = unflattenCandidates(flat, count)
+  let chain = CAND_CHAIN_SEED
+  let cursor = 0
+  for (const page of pages) {
+    if (page.candChainIn !== chain) throw new CandidatesRefused("PDF candidate chain does not join")
+    chain = replay(chain, records.slice(cursor, cursor + page.candCount))
+    if (chain !== page.candChainOut) {
+      throw new CandidatesRefused("candidate list does not open the PDF page's chain")
+    }
+    cursor += page.candCount
+  }
+  return records
 }
 
 export interface CandidateList {

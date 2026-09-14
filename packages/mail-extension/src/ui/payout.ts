@@ -14,7 +14,6 @@
 
 import {
   payoutCommitment,
-  payoutDestinationHash,
   pollBridgeWebhook,
   readBridgeWebhook,
   bridgeTransfer,
@@ -23,7 +22,6 @@ import {
   type PayoutDestination,
 } from "../pay/bridgeWebhook"
 import { join, type Join } from "../pay/join"
-import { toMinorUnits } from "../pay/money"
 import { provePayout, type ProvingStage } from "../pay/payoutProof"
 import { signStandInDelivery } from "../pay/standInDelivery"
 import { bundledPayoutArtifact } from "../prove/artifacts"
@@ -43,16 +41,20 @@ export type DeliverySource =
       fetch?: typeof fetch
     }
 
-export interface PayoutRequest {
-  /** The account the invoice printed. The commitment binds it, and the circuit publishes its hash. */
+/** The invoice side of the join, every figure the proof's own. */
+export interface ProvedInvoice {
+  /** The printed account, which hashes to `ibanHash`. The commitment binds it. */
   destination: PayoutDestination
-  /** The invoice's own total as read. The stand-in writes it into the body. */
-  amount: string
+  /** `invoice_destination::finalize` over what the proof read. */
+  ibanHash: bigint
+  /** The escrow's pick, in minor units and as a decimal. The stand-in writes it into its body. */
+  minor: bigint
+  value: string
   currency: string
-  /** `invoice_destination::finalize` over what the leaves read, or null: the printed account stands in. */
-  provenIbanHash: bigint | null
-  /** The largest figure a proof on the invoice side published, or null: the total as read stands in. */
-  provenMinor: bigint | null
+}
+
+export interface PayoutRequest {
+  invoice: ProvedInvoice
   source: DeliverySource
   threads?: number
 }
@@ -98,10 +100,10 @@ export async function runPayout(
   })
 
   const invoice = {
-    ibanHash: request.provenIbanHash ?? payoutDestinationHash(request.destination),
-    commitment: payoutCommitment(witness.intentId, request.destination),
-    minorUnits: request.provenMinor ?? toMinorUnits(request.amount, request.currency),
-    currency: request.currency.toUpperCase(),
+    ibanHash: request.invoice.ibanHash,
+    commitment: payoutCommitment(witness.intentId, request.invoice.destination),
+    minorUnits: request.invoice.minor,
+    currency: request.invoice.currency.toUpperCase(),
   }
 
   return {
@@ -118,6 +120,7 @@ async function deliver(
   request: PayoutRequest,
   onStage: (stage: PayoutStage) => Promise<void> | void,
 ): Promise<BridgePayoutWitness> {
+  const { destination } = request.invoice
   if (request.source.kind === "sink") {
     await onStage("polling")
     return pollBridgeWebhook({
@@ -125,7 +128,7 @@ async function deliver(
       transferId: request.source.transferId,
       publicKeyPem: request.source.publicKeyPem,
       intentId: request.source.intentId,
-      destination: request.destination,
+      destination,
       ...(request.source.fetch ? { fetch: request.source.fetch } : {}),
     })
   }
@@ -134,9 +137,9 @@ async function deliver(
   const intentId = `standin-${randomId()}`
   const delivery = await signStandInDelivery({
     intentId,
-    destination: request.destination,
-    amount: request.amount,
-    currency: request.currency,
+    destination,
+    amount: request.invoice.value,
+    currency: request.invoice.currency,
   })
 
   // The same reader the circuit mirrors, run before proving: a body this refuses is a body the
@@ -146,6 +149,6 @@ async function deliver(
     webhook: { rawBody: delivery.rawBody, signature: delivery.signature },
     publicKeyPem: delivery.publicKeyPem,
     intentId,
-    destination: request.destination,
+    destination,
   })
 }

@@ -30,14 +30,18 @@ export function toMinorUnits(decimal: string, currency: string): bigint {
   return BigInt(whole + fraction.slice(0, exponent).padEnd(exponent, "0"))
 }
 
+/** `50000n` in EUR to `"500.00"`: the inverse of `toMinorUnits`. */
+export function toDecimal(amount: bigint, currency: string): string {
+  const exponent = currencyExponent(currency.trim().toUpperCase())
+  if (exponent === 0) return amount.toString()
+  const scale = 10n ** BigInt(exponent)
+  return `${amount / scale}.${(amount % scale).toString().padStart(exponent, "0")}`
+}
+
 /** `50000n` in EUR to `"500.00 EUR"`. */
 export function formatMinorUnits(amount: bigint, currency: string): string {
   const code = currency.trim().toUpperCase()
-  const exponent = currencyExponent(code)
-  if (exponent === 0) return `${amount} ${code}`
-
-  const scale = 10n ** BigInt(exponent)
-  return `${amount / scale}.${(amount % scale).toString().padStart(exponent, "0")} ${code}`
+  return `${toDecimal(amount, code)} ${code}`
 }
 
 /** The three codes the invoice leaves read, packed big-endian: `invoice_leaf::sweep`'s constants. */

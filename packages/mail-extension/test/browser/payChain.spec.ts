@@ -129,9 +129,10 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
     expect(card["Pays to"]?.replace(/\s/g, "")).toBe(INVOICE.iban)
 
     // ---- the press ----------------------------------------------------------------------------
-    // One button. No invoice service answers here, so the page says so and carries on: the read
-    // has already queued the leaves, and the payout is proved over a delivery the page signs.
+    // One button. The press waits for the leaves, then finds no invoice service, says so and
+    // carries on: the payout is proved over a delivery the page signs for the proved figures.
     await page.locator("#pay-service").click()
+    await expect(page.locator("#pay-service-status")).toHaveText("Waiting on the invoice proof")
 
     // ---- the leaves ---------------------------------------------------------------------------
     // The lane is the done signal. It reads "proved" only when the leaves end at the signed body.
@@ -179,9 +180,11 @@ test("the pay page verifies, reads, proves both halves and joins them", async ()
     console.log(`  score: ${score}, missing: ${JSON.stringify(missing, null, 2)}`)
     expect(score).not.toBe("100%")
     expect(missing).toContain("Signature: checked by this browser, not proven")
-    expect(missing).toContain("Currency: read, not proven")
     expect(missing).toContain("Payout: stand-in delivery, not Bridge")
-    expect(missing.some((line) => /^(Account|Amount):/.test(line))).toBe(false)
+    // The amount, its currency and the account are the escrow's own reading of the proof.
+    expect(missing.some((line) => /^(Account|Amount|Currency):/.test(line))).toBe(false)
+    expect(proved["Currency"]?.mark).toBe("proved")
+    await expect(page.locator("#amount-source")).toHaveText("Proved from the email")
   } finally {
     await ext.close()
   }
