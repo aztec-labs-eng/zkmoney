@@ -41,14 +41,8 @@ export {
   normalizeFunctionName,
   NON_ALLOWLISTED,
 } from "./benchmark/simFunctionExtract.js"
-// Flow-kind and terminal-state types — re-exported from proving-progress where
-// the emit boundary owns them. See packages/proving-progress/src/race.ts.
-export type {
-  OriginalFlowKind,
-  TxKind,
-  TxRaceTerminalState,
-  TerminalStateEvent,
-} from "@obsidion/proving-progress"
+// Flow-kind types — re-exported from proving-progress where the emit boundary owns them.
+export type { OriginalFlowKind, TxKind } from "@obsidion/proving-progress"
 // Pending-tx store interface + in-memory default.
 export {
   CLOCK_SKEW_MARGIN_MS,

@@ -4,15 +4,13 @@ import {
   ProvingStage,
   provingProgress,
   type ProvingProgressEvent,
-  type TerminalStateEvent,
 } from "./index.js"
 
 afterEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
-  // Snapshot map and dedupe table are reset by emitReset (also clears all
-  // listeners for stage events; we ran removeAllListeners above to flush
-  // test-installed listeners regardless).
+  // The snapshot map is reset by emitReset; removeAllListeners above flushed the
+  // test-installed listeners first.
   provingProgress.emitReset()
 })
 
@@ -83,9 +81,7 @@ describe("provingProgress singleton", () => {
 
 // ─── Additions ──────────────────────────────────────────────────────────────
 
-const newCtx = (
-  overrides: Partial<ProvingOperationContext> = {},
-): ProvingOperationContext => ({
+const newCtx = (overrides: Partial<ProvingOperationContext> = {}): ProvingOperationContext => ({
   abortController: new AbortController(),
   operationId: "send_test",
   kind: "send",
@@ -109,175 +105,6 @@ describe("provingProgress operation-context registry", () => {
       provingProgress.registerOperationContext(newCtx({ operationId: "second" })),
     ).toThrow("LocalProvingInFlight")
     expect(provingProgress.getCurrentOperationContext()).toBe(original)
-  })
-})
-
-describe("provingProgress terminal-state event", () => {
-  it("accepts cancelled-local with kind 'send' and required operationId", () => {
-    const events: TerminalStateEvent[] = []
-    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "send",
-      operationId: "send_1_1000",
-    })
-    expect(events).toEqual([
-      { state: "cancelled-local", kind: "send", operationId: "send_1_1000" },
-    ])
-  })
-
-  it("rejects cancelled-local missing operationId", () => {
-    expect(() =>
-      provingProgress.emitTerminalState({
-        state: "cancelled-local",
-        kind: "send",
-      } as unknown as TerminalStateEvent),
-    ).toThrow(/operationId/)
-  })
-
-  it("dedupes cancelled-local emissions with the same operationId", () => {
-    const events: TerminalStateEvent[] = []
-    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "send",
-      operationId: "send_dedupe_1",
-      phase: "pre-submit",
-    })
-    // Second emission for the same op id (e.g. wallet catch firing later)
-    // is dropped — first emission with phase: "pre-submit" wins.
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "send",
-      operationId: "send_dedupe_1",
-    })
-    expect(events).toHaveLength(1)
-    expect(events[0]).toMatchObject({
-      state: "cancelled-local",
-      operationId: "send_dedupe_1",
-      phase: "pre-submit",
-    })
-  })
-
-  it("accepts cancelled-local with each OriginalFlowKind (send | withdraw | paylink-create | paylink-claim | paylink-refund)", () => {
-    const events: TerminalStateEvent[] = []
-    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "send",
-      operationId: "send_orig_1",
-    })
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "withdraw",
-      operationId: "withdraw_orig_1",
-    })
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "paylink-create",
-      operationId: "paylink_orig_1",
-    })
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "paylink-claim",
-      operationId: "paylink_claim_orig_1",
-    })
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "paylink-refund",
-      operationId: "paylink_refund_orig_1",
-    })
-    expect(events).toHaveLength(5)
-    expect(events.map((e) => (e.state === "cancelled-local" ? e.kind : undefined))).toEqual([
-      "send",
-      "withdraw",
-      "paylink-create",
-      "paylink-claim",
-      "paylink-refund",
-    ])
-  })
-
-  it("dedupes cancelled-local for paylink-claim and paylink-refund by (kind, operationId)", () => {
-    const events: TerminalStateEvent[] = []
-    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
-    // First emission per (kind, opId) wins; second is dropped.
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "paylink-claim",
-      operationId: "paylink_claim_dedupe_1",
-      phase: "pre-submit",
-    })
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "paylink-claim",
-      operationId: "paylink_claim_dedupe_1",
-    })
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "paylink-refund",
-      operationId: "paylink_refund_dedupe_1",
-      phase: "pre-submit",
-    })
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "paylink-refund",
-      operationId: "paylink_refund_dedupe_1",
-    })
-    expect(events).toHaveLength(2)
-    expect(events.map((e) => (e.state === "cancelled-local" ? e.kind : undefined))).toEqual([
-      "paylink-claim",
-      "paylink-refund",
-    ])
-    expect(events.every((e) => e.state === "cancelled-local" && e.phase === "pre-submit")).toBe(true)
-  })
-
-  it("error message for an unknown kind enumerates paylink-claim and paylink-refund", () => {
-    expect(() =>
-      provingProgress.emitTerminalState({
-        state: "cancelled-local",
-        kind: "bogus",
-      } as unknown as TerminalStateEvent),
-    ).toThrow(/paylink-claim/)
-    expect(() =>
-      provingProgress.emitTerminalState({
-        state: "cancelled-local",
-        kind: "bogus",
-      } as unknown as TerminalStateEvent),
-    ).toThrow(/paylink-refund/)
-  })
-
-  it("does NOT dedupe cancelled-local across different kinds (compound key includes kind)", () => {
-    const events: TerminalStateEvent[] = []
-    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
-    // Same operationId, different kinds — both must pass through. The
-    // compound dedupe key `cancelled-local:${kind}:${opId}` keeps these
-    // disjoint so a future cross-kind bug can't silently swallow events.
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "send",
-      operationId: "shared_1",
-    })
-    provingProgress.emitTerminalState({
-      state: "cancelled-local",
-      kind: "withdraw",
-      operationId: "shared_1",
-    })
-    expect(events).toHaveLength(2)
-    expect(events.map((e) => (e.state === "cancelled-local" ? e.kind : undefined))).toEqual([
-      "send",
-      "withdraw",
-    ])
-  })
-
-  it("runtime guard rejects cancelled-local with an unknown kind", () => {
-    expect(() =>
-      // Cast bypasses the TS narrowing — the wallet code can't construct this
-      // shape via the typed API, but JS callers / hand-rolled callers might.
-      provingProgress.emitTerminalState({
-        state: "cancelled-local",
-        kind: "bogus",
-      } as unknown as TerminalStateEvent),
-    ).toThrow(/cancelled-local is only valid for original-flow kinds/)
   })
 })
 
@@ -316,9 +143,7 @@ describe("provingProgress getCurrentStageSnapshot", () => {
     provingProgress.registerOperationContext(ctx)
     provingProgress.emitStageStart(ProvingStage.Proving, "snap_op_clear")
     provingProgress.clearOperationContext()
-    // Normal-path withProvingScope clears the registry context BEFORE submit
-    // completes. The snapshot must NOT be cleared with it — the user-visible
-    // stage history is still in flight.
+    // The stage history outlives the operation: the detail sheet still reads it.
     const snap = provingProgress.getCurrentStageSnapshot("snap_op_clear")
     expect(snap?.stage).toBe(ProvingStage.Proving)
   })
@@ -339,14 +164,18 @@ describe("provingProgress getCurrentStageSnapshot", () => {
     expect(provingProgress.getCurrentStageSnapshot("snap_op_reuse")).toBeNull()
   })
 
+  it("emitReset clears every snapshot", () => {
+    provingProgress.emitStageStart(ProvingStage.Simulating, "snap_op_reset")
+    provingProgress.emitReset()
+    expect(provingProgress.getCurrentStageSnapshot("snap_op_reset")).toBeNull()
+  })
+
   it("does not cross-contaminate snapshots across op ids", () => {
     provingProgress.emitStageStart(ProvingStage.Simulating, "snap_op_a")
     provingProgress.emitStageStart(ProvingStage.Mining, "snap_op_b")
     expect(provingProgress.getCurrentStageSnapshot("snap_op_a")?.stage).toBe(
       ProvingStage.Simulating,
     )
-    expect(provingProgress.getCurrentStageSnapshot("snap_op_b")?.stage).toBe(
-      ProvingStage.Mining,
-    )
+    expect(provingProgress.getCurrentStageSnapshot("snap_op_b")?.stage).toBe(ProvingStage.Mining)
   })
 })

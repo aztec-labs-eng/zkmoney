@@ -18,8 +18,9 @@ invokes. On web the upstream WASM prover emits nothing, so `witgen`/`proving` ar
 
 The `ProvingStage` const + type union is exposed from `@obsidion/proving-progress` so consumers
 reference `ProvingStage.Simulating | Witgen | Proving | Mining` instead of bare strings. The emitter
-also carries non-stage events (`emitTerminalState`, `emitSigningStart`/`emitSigningEnd`,
-`emitCancelRequested`); the table above covers only the stage events.
+also carries the signing events (`emitSigningStart`/`emitSigningEnd`) and the operation-context
+registry (`registerOperationContext`/`clearOperationContext`, `operation-context-change`); the table
+above covers only the stage events.
 
 `proveTxPerfLogs` is implemented as a wallet-level option (`PerfBucketAccumulator` in
 `packages/sdk/src/obsidion/proving-progress-helpers.ts`) gated by an env flag
@@ -41,7 +42,7 @@ Consumers import from `@obsidion/proving-progress` directly. In `wallet-mobile` 
 `app/(tabs)/activity.tsx`, the paylink components (`ClaimPaylinkNative`, `SendFundsLinkNative`,
 `PaylinkRefundController`, `RefundFlowProvider`), the flow hooks (`usePaymentFlow`,
 `useWithdrawFlow`, `useInFlowCancel`), and `MobileAlphaAuthService`
-(signing events); in `front-core` it is `TxLifecycleService`.
+(signing events); in `front-core` it is `TxLifecycleService` and `runTrackedOperation`.
 
 ---
 
