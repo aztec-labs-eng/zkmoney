@@ -180,11 +180,6 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   // unmounted there too.
   const entitlementsToken = env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? ""
 
-  // The SAME variable account-service reads: one secret, one name, so it cannot be set on one
-  // side and forgotten on the other. Unset skips the write, and account-service leaves the route
-  // unmounted there too.
-  const entitlementsToken = env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? ""
-
   // The client's own `VITE_ENS_DOMAIN` (visible to the server via process.env), so one value feeds
   // both the reserve hash and the availability hash; same default as Register.tsx.
   const ensDomain = env.VITE_ENS_DOMAIN?.trim() || "oxidestaging.eth"

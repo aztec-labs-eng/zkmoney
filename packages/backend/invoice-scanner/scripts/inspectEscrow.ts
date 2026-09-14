@@ -1,11 +1,12 @@
 /**
  * What the chain says about one escrow, from its payment link alone.
  *
- *   pnpm sandbox:inspect <paylink-url>
+ *   pnpm sandbox:inspect <paylink-url> [deposit-tx-hash]
  *
  * Prints one JSON line: the escrow address the link reconstructs, whether its deposit is on chain
  * (the initialization nullifier), whether it has been claimed (the note nullifier), the deposit
  * tx's receipt, and the escrow note itself (amount, token, window) synced into a throwaway PXE.
+ * The link no longer names its deposit tx; it is found from the note once synced, or given.
  * Read-only. The browser spec asserts on this output.
  */
 
@@ -44,7 +45,8 @@ export interface EscrowInspection {
   initialized: boolean
   /** The note's nullifier is in the tree: the payee took the money (or the payer took it back). */
   claimed: boolean
-  deposit: { txHash: string; status: string | null }
+  /** Null when neither the note nor the caller named the deposit tx. */
+  deposit: { txHash: string; status: string | null } | null
   /** The sandbox token's decimals, so a caller can scale a human total to `note.amount`. */
   tokenDecimals: number
   note: {
@@ -61,16 +63,10 @@ export interface EscrowInspection {
 
 async function main(): Promise<void> {
   const url = process.argv[2]
-  if (!url) throw new Error("usage: inspectEscrow.ts <paylink-url>")
+  if (!url) throw new Error("usage: inspectEscrow.ts <paylink-url> [deposit-tx-hash]")
 
-  const {
-    ContractService,
-    DEFAULT_CONTRACTS,
-    NodeContractServiceStorage,
-    PaylinkService,
-    TokenService,
-    createNode,
-  } = await import("@obsidion/sdk")
+  const { ContractService, NodeContractServiceStorage, PaylinkService, TokenService, createNode } =
+    await import("@obsidion/sdk")
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
 
   const profile = assertSandboxProfile(
@@ -104,47 +100,30 @@ async function main(): Promise<void> {
     const paylink = new PaylinkService(wallet, account, tokenService, contractService)
 
     const params = await PaylinkService.parsePaylinkUrl(url)
-    const flavor = params.paylinkType as (typeof DEFAULT_CONTRACTS)[keyof typeof DEFAULT_CONTRACTS]
-    const address = await paylink.getContractAddress(
-      flavor,
-      params.initHash,
-      params.secret,
-      params.taggingPublicKey,
-    )
+    const { instance, depositTxHash } = await paylink.reconstructPaylinkContract(params)
+    const address = instance.address
     const initNullifier = await computeSiloedPrivateInitializationNullifier(
       address,
-      params.initHash,
+      instance.initializationHash,
     )
     const [initLeaf] = await node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
       initNullifier,
     ])
-    const claimed = await paylink.isPaylinkClaimed(
-      flavor,
-      params.initHash,
-      params.secret,
-      params.taggingPublicKey,
-    )
-    const depositTxHash = params.txHash
-    if (!depositTxHash) throw new Error("the paylink carries no deposit tx hash to inspect")
-    const receipt = await node.getTxReceipt(TxHash.fromString(depositTxHash))
+    const claimed = await paylink.isPaylinkClaimed(params)
+    const txHash = depositTxHash?.toString() ?? process.argv[3] ?? null
+    const receipt = txHash ? await node.getTxReceipt(TxHash.fromString(txHash)) : null
 
     const inspection: EscrowInspection = {
       escrowAddress: address.toString(),
       initialized: initLeaf?.data !== undefined,
       claimed,
-      deposit: { txHash: depositTxHash, status: receipt?.status ?? null },
+      deposit: txHash ? { txHash, status: receipt?.status ?? null } : null,
       tokenDecimals: tokenDecimalsForNetwork(Network.SANDBOX),
       note: null,
       noteError: null,
     }
     try {
-      const view = await paylink.sync_note(
-        flavor,
-        params.secret,
-        params.initHash,
-        params.taggingPublicKey,
-        account,
-      )
+      const view = await paylink.sync_note(params, account)
       inspection.note = {
         amount: view.amount.toString(),
         tokenAddress: view.tokenAddress.toString(),
