@@ -94,7 +94,8 @@ jobs:
             const labels = (full.labels || []).map((label) => label.name);
             const prod = labels.includes('preview-prod');
             const staging = labels.includes('preview-full') || labels.includes('preview-campaign');
-            if (prod && staging) {
+            const anyStaging = staging || labels.includes('preview-wallet');
+            if (prod && anyStaging) {
               return core.setFailed('PR #' + pr.number + ' carries preview-prod with a staging preview label — pick one backend');
             }
             if (!prod && !staging) {

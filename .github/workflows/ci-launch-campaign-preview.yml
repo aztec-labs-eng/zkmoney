@@ -7,7 +7,8 @@ name: CI — Launch Campaign Preview
 #
 # preview-campaign or preview-full builds against STAGING (environment `Preview`); preview-prod against
 # PROD's campaign API (environment `preview-prod`), hosted on staging at launch-pr-<n>.preview.zk.money
-# and paired with the PR's wallet preview under the same RP; it cannot be combined with the other two.
+# and paired with the PR's wallet preview under the same RP; it cannot coexist with any staging
+# preview label, including preview-wallet.
 # Both environments hold only public LAUNCH_CAMPAIGN_PREVIEW_* variables mirroring the tier's VITE_*.
 
 on:
@@ -19,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-launch-campaign-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-campaign", "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
+  group: ci-launch-campaign-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && !contains(fromJSON('["preview-full", "preview-campaign", "preview-wallet", "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' && github.event.changes.base == null)) && github.run_id || 'selected' }}
   cancel-in-progress: true
 
 jobs:
@@ -29,7 +30,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action != 'edited' || github.event.changes.base != null) &&
       (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
-      contains(fromJSON('["preview-full", "preview-campaign", "preview-prod"]'), github.event.label.name)) &&
+      contains(fromJSON('["preview-full", "preview-campaign", "preview-wallet", "preview-prod"]'), github.event.label.name)) &&
       (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
       contains(github.event.pull_request.labels.*.name, 'preview-campaign') ||
       contains(github.event.pull_request.labels.*.name, 'preview-prod'))
@@ -63,9 +64,10 @@ jobs:
         if: >-
           env.TARGET == 'prod-preview' &&
           (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
-          contains(github.event.pull_request.labels.*.name, 'preview-campaign'))
+          contains(github.event.pull_request.labels.*.name, 'preview-campaign') ||
+          contains(github.event.pull_request.labels.*.name, 'preview-wallet'))
         run: |
-          echo "::error::preview-prod cannot be combined with preview-full or preview-campaign — pick one backend"
+          echo "::error::preview-prod cannot be combined with a staging preview label — pick one backend"
           exit 1
 
       # Prod-backed: canonical prod identity, but the preview RP (the wallet preview's zone), never prod's.
