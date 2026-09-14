@@ -143,10 +143,11 @@ jobs:
       NOIR_SCOPE: circuits
     steps:
       - uses: actions/checkout@v4
+      # This class has no baked toolchain, and the Aztec installer wants Node 24.
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
       - name: Setup Aztec toolchain
         uses: ./.github/actions/setup-aztec
         with:
