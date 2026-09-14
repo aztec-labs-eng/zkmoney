@@ -194,10 +194,7 @@ describe("PaylinkDirect: deposit flows", () => {
 
     // The claimer reads the memo and the creator's tag off the escrow's funding Transfer event,
     // whose `from` is the creator.
-    const deposit = await receiverPaylinkService.readDepositMeta(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      paylinkParams,
-    )
+    const deposit = await receiverPaylinkService.readDepositMeta(paylinkParams)
     expect(deposit?.memo).toBe(memo)
     expect(deposit?.senderTag).toBe("creator-tag")
     expect(deposit?.from.toLowerCase()).toBe(senderAccount.getAddress().toString().toLowerCase())
