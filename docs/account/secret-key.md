@@ -13,8 +13,9 @@ the secret-key half of the account model; the contract / signing / recovery mach
 
 **Audience:** internal engineers working on the web wallet. Assumes the account-model basics in
 [`README.md`](./README.md#the-secret-key-msk) (MSK → `deriveKeys` → address; the MSK _is_ your
-identity and private state, the passkey only signs). The mobile app derives the same key from the
-same salts under its own provider rule; that rule is not covered here.
+identity and private state, the passkey only signs). The mobile app sends the same two salts but
+binds a slot by provider AAGUID, so which slot it binds differs from the web's; that rule is not
+covered here.
 
 **Source of truth this summarizes:** the [`prf-compat`](https://github.com/obsidionlabs/prf-compat)
 research harness (`prf-compat/docs/*`) and its second study,
@@ -127,8 +128,11 @@ PRF_output = HMAC-SHA256( CredRandom, contextualized(salt) )
 
 ```
 C   = SHA-256( utf8("obsidion.wallet.msk.prf.salt.v1") )   // the canonical 32-byte salt, frozen
-MSK = reduce_mod_r( PRF(credential, C) )                    // reduce 32 PRF bytes into the BN254 field
+MSK = reduce_mod_r( PRF(credential, salt_slot) )            // reduce 32 PRF bytes into the BN254 field
 ```
+
+`salt_slot` is `C` or `K(C)`, whichever slot the creating route bound (below); the provider may hash
+it again before its HMAC sees it. The wallet never computes the MSK from `C` directly.
 
 - The salt is **pre-hashed to exactly 32 bytes** (`MSK_PRF_SALT`). WebAuthn-L3 says PRF inputs
   SHOULD be 32 bytes, and implementations normalize shorter inputs differently (hash vs pad vs
@@ -137,18 +141,19 @@ MSK = reduce_mod_r( PRF(credential, C) )                    // reduce 32 PRF byt
   silently derives a _different_ wallet for the same passkey. A unit test pins `MSK_PRF_SALT` to
   `SHA-256(MSK_PRF_SALT_LABEL)`. If a new scheme is ever needed, add a `v2` salt alongside and keep
   `v1` for existing credentials.
-- The reduction maps the 32 uniform PRF bytes into the field; the modulo bias is cryptographically
-  negligible. The MSK path requires **exactly 32 bytes** — a shorter or malformed value is rejected
-  rather than silently reduced.
+- The reduction maps the 32 uniform PRF bytes into the field by a plain modulo. That is not uniform
+  (a 256-bit value into a ~254-bit field), but it loses well under a bit of min-entropy, which is
+  irrelevant for a secret key. The MSK path requires **exactly 32 bytes** — a shorter or malformed
+  value is rejected rather than silently reduced.
 
 The wallet defines the label, the salt bytes, and the accepted-provider AAGUIDs once, in
 [`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), with the salt
-pinned by core's own test. The web fronts (the wallet and the launch campaign) run the ceremony,
-the contextualization and an Aztec-free MSK reduction from
-[`@obsidion/passkey-web`](../../packages/passkey-web/README.md); the SDK keeps the `Fr`-typed
-derivation the rest of the wallet consumes, and a shared fixture
-([`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json)) pins the two
-reductions to the same vectors.
+pinned by core's own test. The web fronts (the wallet and the launch campaign) run the ceremony
+and the contextualization from [`@obsidion/passkey-web`](../../packages/passkey-web/README.md).
+The reduction exists twice: the SDK's `Fr`-typed `deriveMskFromPrfOutput`, which the wallet uses,
+and the package's Aztec-free `deriveMskFromPrf`, which the campaign uses; a shared fixture
+([`mskPrfParity.json`](../../packages/sdk/scripts/fixtures/mskPrfParity.json)) pins the two to
+the same vectors.
 
 ---
 
@@ -221,10 +226,12 @@ What the table says:
   one cell every provider reproduces on the other route.
 
 This is **one passkey, one `CredRandom`, evaluated at two inputs** — not two passkeys. Both PRF
-outputs are spoken for by this design: neither slot is a spare secret. On one route a slot is the
-MSK itself; on the other it is a value the other route can never reproduce. Any other key that has
-to be re-derived from the passkey later needs its own salt pair in its own ceremony, and the same
-both-candidates check.
+outputs are spoken for by this design: neither slot is a spare secret. For a third-party manager,
+on one route a slot is the MSK itself and on the other it is a value the other route can never
+reproduce (iCloud and security keys return both values everywhere, but the wallet cannot tell which
+provider answered). Any other key that has to be re-derived from the passkey independently of the
+MSK needs its own salt pair in its own ceremony, and the same both-candidates check. Keys derived
+_from_ the MSK (`deriveKeyFromSecret`) are a different matter and need none of this.
 
 ---
 
@@ -245,10 +252,11 @@ slot = slotForAttachment(attachment):
 Read across the table above: `second` on the platform route and `first` on the cross-device route
 are the two cells every provider reproduces in one of its slots on the other route. For 1Password
 and GPM the two bound cells are the **same input** (`K(C)` and `K²(C)` respectively), so an account
-made on either route is the same key on the other. For iCloud Keychain and security keys the two
-bound cells differ (`K²(C)` when made on the phone, `K(C)` when made over QR), so a phone-made and a
-QR-made account are **two accounts** — each still opens on both routes, because those providers
-return both values everywhere.
+made on either route is the same key on the other. For iCloud Keychain the two bound cells differ
+(`K²(C)` when made in the phone's browser, `K(C)` when made over QR), so a phone-made and a QR-made
+iCloud account are **two accounts** — each still opens on both routes, because iCloud returns both
+values everywhere. A security key is always a cross-device answer, on a phone too, so it always
+binds `first` = `K(C)` and is one account wherever it was made.
 
 - **Fail closed is the safety property.** A route the browser declined to name, or a provider whose
   contextualization is unmeasured, would risk a wallet no browser can ever reproduce — silent,
@@ -263,10 +271,13 @@ return both values everywhere.
   candidate tried first; the route's slot is the fallback when there is no record; and both
   candidates are always derived (below).
 
-**Route rules.** A laptop asks for a `cross-platform` authenticator at creation and refuses a
-local answer on every ceremony, including sign-in — a synced copy of the passkey will reach the
-laptop and the browser will offer it, so the refusal is the wallet's own check on the response, not
-something WebAuthn enforces. A phone asks for nothing at creation, so its sheet can offer its own
+**Route rules.** These apply to every **PRF-reading** ceremony — creation, its chained assertion,
+and the sign-in that derives the key. A ceremony that reads no PRF (the public-key resolution
+assertion, transaction signing) sends no salts and carries no route check; a laptop's synced copy
+may answer those. A laptop asks for a `cross-platform` authenticator at creation and refuses a
+local answer on every PRF-reading ceremony, including sign-in — a synced copy of the passkey will
+reach the laptop and the browser will offer it, so the refusal is the wallet's own check on the
+response, not something WebAuthn enforces. A phone asks for nothing at creation, so its sheet can offer its own
 passkey or a security key held against it, and refuses another device's answer at creation (a phone
 user who picks "use another device" in the sheet gets a loud refusal rather than a wrong slot); on a
 read, a phone accepts whichever route answered and lets the anchor decide. The device guess (user
@@ -275,11 +286,14 @@ picks the slot.
 
 What the browser can attest is the attachment, the backup-eligible flag and the transports the
 authenticator supports, so what the wallet enforces on a laptop is "an authenticator that is not
-this device, and either backed up or a security key". It cannot prove a phone answered. Laptop
-requests carry no UI hint at creation: both routes the policy accepts — a phone over QR, a security
-key over USB — are offered by the browser's own sheet, and a hint opens it past whichever route it
-does not name. At sign-in a laptop names both (`hybrid`, `security-key`), since the local copy the
-sheet would otherwise list first is one the wallet cannot use.
+this device, and either backup-eligible or a security key". It cannot prove a phone answered, and
+it checks eligibility, not whether a backup has happened. By default laptop requests carry no UI
+hint at creation: both routes the policy accepts — a phone over QR, a security key over USB — are
+offered by the browser's own sheet, and a hint opens it past whichever route it does not name; when
+the user picked a route in the steps, that route is sent as the hint. At sign-in a laptop names
+both (`hybrid`, `security-key`) by default, since the local copy the sheet would otherwise list
+first is one the wallet cannot use. A phone's creation names its own passkey and a security key
+(`client-device`, `security-key`), never `hybrid`.
 
 A security key is told from a phone at creation by those transports: another device's answer listing
 only physical transports (USB, NFC, Bluetooth, smart card) is a key, skips the backup gate because
@@ -312,7 +326,8 @@ private and never publicly deployed, so nothing on L2 can be looked up, and the 
 passkey list is empty for a normally registered account (nothing installs one), so it cannot anchor
 either. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
 answer aborts. In every non-answer nothing is committed and nothing is written. A nameless account
-has no Registry record and therefore opens only on a browser that already holds its record.
+has no Registry record and therefore opens only on a browser that already holds its record, or,
+where a campaign is configured, through the campaign's record below.
 
 A campaign hand-off (`/claim/:handle?entry=passkey`) arrives before the deposit has registered the
 name, so the Registry has no record for either candidate. Its second anchor is the campaign's own
@@ -330,9 +345,9 @@ a candidate per PRF slot and anchors the sign-in on its own admission record, si
 candidate it has seen and refusing a passkey it has never seen — a wallet-created passkey enters the
 campaign only once the campaign holds a Registry anchor for it.
 
-The hand-off names the passkey with `cred` and `pk` and, once the campaign follows the same slot rule,
-adds `l2` (the L2 address it derived, `0x`-prefixed) and `pv=phone-v1` (the version of this slot rule).
-When `pv` matches and `l2` names one candidate, that candidate is probed first and alone; a hint naming
+The hand-off names the passkey with `cred` and `pk`. The wallet also accepts two optional hints the
+campaign does not send yet: `l2` (the L2 address it derived, `0x`-prefixed) and `pv=phone-v1` (the
+version of this slot rule). When `pv` matches and `l2` names one candidate, that candidate is probed first and alone; a hint naming
 neither, or a browser that already holds its own record for the passkey, leaves the set whole, and a
 narrowed pass that anchors nothing is retried over both candidates. The hint orders and narrows; it
 never anchors on its own.
@@ -351,8 +366,8 @@ wallet refuses if it fails.
 
 Also to record: the prompt count on the laptop creation route (whether hybrid `create()` returns PRF
 or the chained assertion runs), a physical YubiKey 5 creating on a laptop and reopening on another
-laptop, and that an iPhone in "request desktop site" mode and an Android tablet are refused at
-creation.
+laptop, and that an iPhone in "request desktop site" mode and an Android tablet are classed as
+laptops (their own passkey is refused; another device or a security key is accepted).
 
 ---
 
@@ -514,10 +529,11 @@ on).
   after create, chains one assertion when the slot or the backup flag is missing (some authenticators
   only return PRF on assertion, some evaluate one salt at creation), and refuses if the output is
   still missing. A value in the other slot only is refused as a one-salt provider, not accepted.
-- Every refusal on the create path is a typed error from `@obsidion/passkey-web`
+- Every policy refusal on the create path is a typed error from `@obsidion/passkey-web`
   (`UnsupportedProviderError`, `NoPrfError`, `SecurityKeyNoPrfError`, `SingleSaltProviderError`,
   `DeviceBoundPasskeyError`, `PhoneRequiredError`, `LocalPasskeyRequiredError`,
-  `SecurityKeyRequiredError`) with its own copy, so raw provider strings never reach the screen.
+  `SecurityKeyRequiredError`) with its own copy; the wallet adds `PhoneUnreachableError` before the
+  ceremony. An unsupported public-key algorithm from the ceremony wrapper is still a plain error.
 - A refused create leaves an **orphan passkey** for the wallet's RP id in the user's manager. It is
   harmless, removable by the user (in their password manager, or with YubiKey Manager / a FIDO2 tool
   for a hardware key), and recoverable-from by simply retrying. The refusal copy says so. De-duping
@@ -534,10 +550,11 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
 1. One PRF-reading assertion returns **both** slot candidates (`candidatesFrom`): each slot is
    judged on its own, a malformed slot is dropped and a valid sibling kept, and an answer with
    neither is a hard stop.
-2. The preferred candidate is the record's slot when this browser holds a record for the credential,
-   else the route's slot, else `first`. The wallet derives the **account address** for it (a pure,
-   side-effect-free `deriveAccountAddress`) and asks the anchors ([above](#anchors-on-the-web)),
-   falling back to the other slot when the preferred one is not the account.
+2. The wallet derives the **account address** for each candidate (a pure, side-effect-free
+   `deriveAccountAddress`). When this browser holds a record for the credential, the record's
+   address is the anchor: the record's slot is tried first and the other slot on mismatch. Without
+   a record, both candidates are probed together against each anchor tier
+   ([above](#anchors-on-the-web)); the route's slot, else `first`, only orders the result.
 3. Only a candidate an anchor **names** is committed (the identity map written, the key cached). If
    neither is named — or no anchor can answer — recovery **fails closed** rather than bind a wrong
    key. This is the "store a verifier, self-test before trusting" pattern that PRF-as-solo-root
@@ -568,8 +585,8 @@ time, so tabs open in turn). What bounds it:
   this tab is bound to, the credential has a breadcrumb with an address, the key re-derives the
   storage id, and, through a deriver and an account reader the wallet injects, the derived address
   equals both the breadcrumb's and the stored account's, whose passkey key and credential must also
-  match the breadcrumb. A cache that fails a check is removed with the pointers and the service
-  stays locked, so front-core never registers a key for a cross-wired blob; a check the wallet
+  match the breadcrumb. A cache that fails a check is removed (with the pointers, when it named the
+  active session) and the service stays locked, so front-core never registers a key for a cross-wired blob; a check the wallet
   cannot run yet (the deriver or the account store threw) leaves the cache for the next read.
 - Logout, the wizard's log-out, and a failed proof remove it. There is no browser-wide forget
   action, and no per-tab binding: `WebStorageAdapter` reads the active pointer on every operation,
@@ -596,11 +613,11 @@ time, so tabs open in turn). What bounds it:
 - **Layer-2 cross-device divergence is outside our control** — an Apple sync bug, mitigated (not
   fixed) by verify-before-commit and by never reading a laptop's synced copy.
 - **Layer-1 route dependence is handled by binding the slot to the reported route** and anchoring
-  every read; a nameless account, which has no Registry record, is the case with no anchor on a
-  fresh browser and stays openable only where its record is.
+  every read; a nameless account, which has no Registry record, has no chain anchor on a fresh
+  browser and stays openable only where its record is, or through a configured campaign's record.
 - **Both PRF slots are consumed by the MSK design.** Neither output is a spare, route-stable secret
-  for another purpose; a second key derived from the passkey needs its own salt pair, its own
-  ceremony, and its own anchor.
+  for another purpose; a second key that must be independent of the MSK needs its own salt pair,
+  its own ceremony, and its own anchor.
 - **Some providers return no PRF at all** (1Password's desktop browser extension, every measured
   ceremony). The wallet must treat absence as a hard stop and steer to another provider, never as a
   value to derive from.
@@ -629,7 +646,7 @@ time, so tabs open in turn). What bounds it:
 | Wallet: anchors, identity map, plain-text MSK cache, proved restore                             | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`WebPasskeyIdentityMap.ts`](../../packages/web-wallet/src/platform/auth/WebPasskeyIdentityMap.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
 | Verify-before-commit selection over two candidates                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |
 | `AlphaAuthService` contract, pure `deriveAccountAddress`                                       | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
-| Campaign: re-export of the core salt, its own slot-rule sign-in                                | [`campaignKeys.ts`](../../packages/launch-campaign-web/src/registration/campaignKeys.ts)                                                                                                                                                                                                                              |
+| Campaign: creation and slot-rule sign-in over the shared drivers, Aztec-free reduction         | [`campaignAccount.ts`](../../packages/launch-campaign-web/src/registration/campaignAccount.ts)                                                                                                                                                                                                                        |
 
 ---
 
