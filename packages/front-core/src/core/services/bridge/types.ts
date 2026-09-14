@@ -21,10 +21,8 @@ import type { Address, Hash, Hex } from "viem"
  *
  * - `before-signing`     — user tapped Cancel before the L2 burn was submitted;
  *                          off-chain prove was aborted via `requestLocalCancel`.
- * - `via-on-chain-race`  — on-chain Cancel race won (`mined-as-replacement`); the
- *                          original L2 burn was fenced via nullifier collision.
  */
-export type WithdrawalCancelReason = "before-signing" | "via-on-chain-race"
+export type WithdrawalCancelReason = "before-signing"
 
 // Defined in the DTO leaf so sdk services share the vocabulary.
 export type { WithdrawalPhase }

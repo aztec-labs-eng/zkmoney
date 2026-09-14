@@ -122,19 +122,3 @@ replace-by-fee. With the priority-fee fix in
 `proveCancel` (priority pinned to bumped max when
 original was empty), the replacement evicts the original deterministically.
 
-## Updating `error-shapes.ts` after a capture
-
-`duplicate-nullifier-shape.testnet.test.ts` runs the matcher locally
-against the captured shape and emits a `console.warn` if the matcher
-misses. After a capture:
-
-1. Read the logged err shape from
-   `test-results/testnet/duplicate-nullifier-shape.json`.
-2. Add a regex for the new shape to
-   `DUPLICATE_NULLIFIER_MESSAGE_PATTERNS` in
-   `packages/front-core/src/core/services/transactions/error-shapes.ts`.
-3. Add a positive case to `error-shapes.test.ts` (front-core) so a
-   future regression is caught at unit-test time.
-
-If sandbox + testnet shapes diverge, the matcher must accept BOTH —
-extend the pattern list, don't replace it.
