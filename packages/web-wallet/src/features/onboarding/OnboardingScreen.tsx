@@ -25,7 +25,7 @@ import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../ident
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
-import { PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import {
@@ -65,7 +65,7 @@ import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
-import { passkeysSupported } from "@obsidion/passkey-web"
+import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
@@ -154,7 +154,8 @@ export function OnboardingScreen({
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
-  const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle)
+  const handoffRpMatches = params.get("rp") === getConfig().rpId
+  const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle) && handoffRpMatches
   // `?resume=1`: arrived from a signup already begun (the queue card's exit), so the tag they are
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
@@ -168,12 +169,14 @@ export function OnboardingScreen({
   const entryCohort =
     params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
   const untilHint = Number(params.get("until")) || undefined
-  const passkeyHints = {
-    credentialId: params.get("cred") ?? undefined,
-    pubkeyHex: params.get("pk") ?? undefined,
-    expectedL2Address: params.get("l2") ?? undefined,
-    policyVersion: params.get("pv") ?? undefined,
-  }
+  const passkeyHints = handoffRpMatches
+    ? {
+        credentialId: params.get("cred") ?? undefined,
+        pubkeyHex: params.get("pk") ?? undefined,
+        expectedL2Address: params.get("l2") ?? undefined,
+        policyVersion: params.get("pv") ?? undefined,
+      }
+    : {}
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -219,7 +222,7 @@ export function OnboardingScreen({
   // A policy refusal renders as its own state with a retry; anything else is `modalError` text.
   const [modalRefusal, setModalRefusal] = useState<RefusalState>()
   const retryRef = useRef<(() => void) | undefined>(undefined)
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
@@ -451,7 +454,7 @@ export function OnboardingScreen({
         const hints: PasskeyHints = getActiveStorageId()
           ? credentialId
             ? { credentialId }
-            : { discover: true }
+            : { discover: true, chooser: true }
           : { credentialId: await getAuthService()?.rootCredentialId?.() }
         const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate)
         if (gen === opGen.current) setObsidionAccount(keys.account)
@@ -1019,8 +1022,9 @@ export function OnboardingScreen({
         record.sweptAt - (record.fundedAt ?? record.startTime),
       )
     }
-    // A record that closed while the retry waited at the phone steps needs no ceremony any more.
-    if (record.phase !== "awaiting_deposit") cancelGate()
+    // A record that closed while the retry waited at the phone steps needs no ceremony any more; a
+    // retry past its prompt finishes, and its keys reach the wallet the record now enters.
+    if (record.phase !== "awaiting_deposit") dismissGate()
     if (record.phase === "failed_taken") {
       restartAfterLoss(record.tag)
       return
@@ -1331,28 +1335,14 @@ export function OnboardingScreen({
               )}
               {!passkeysSupported() && (
                 <p className="ww-invite-modal-error" role="alert">
-                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> This browser
-                  doesn&apos;t support passkeys, or the browser features the wallet needs with them.
-                  Use a recent version of Chrome, Safari, Edge or Firefox to create your account.
+                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> {UNSUPPORTED_BROWSER_MESSAGE}
                 </p>
               )}
             </>
           }
           actions={
             termsBusy && gateState.kind === "awaiting-action" ? (
-              passkeyEntry ? (
-                <PhoneSteps
-                  onContinue={() => gateState.proceed()}
-                  onCancel={cancelModalOp}
-                  reach={gateState.reach}
-                />
-              ) : (
-                <PhoneSteps
-                  onChoose={gateState.proceed}
-                  onCancel={cancelModalOp}
-                  reach={gateState.reach}
-                />
-              )
+              <GateStep state={gateState} onCancel={cancelModalOp} choose={!passkeyEntry} />
             ) : termsBusy ? (
               <OnboardingSpinnerBody
                 label={
@@ -1434,11 +1424,7 @@ export function OnboardingScreen({
           notices={
             <>
               {gateState.kind === "awaiting-action" && (
-                <PhoneSteps
-                  onContinue={() => gateState.proceed()}
-                  onCancel={cancelGate}
-                  reach={gateState.reach}
-                />
+                <GateStep state={gateState} onCancel={cancelGate} />
               )}
               {pendingRefusal && (
                 <PasskeyRefusal

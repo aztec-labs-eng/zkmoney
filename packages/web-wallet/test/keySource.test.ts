@@ -59,10 +59,27 @@ describe("resolveKeySource", () => {
 
   it("the chooser is always a ceremony, even with a held key", async () => {
     h.recoverFromCache.mockResolvedValue(held)
-    expect(await resolveKeySource({ discover: true })).toEqual({
+    expect(await resolveKeySource({ chooser: true })).toEqual({
       kind: "ceremony-required",
-      request: { discover: true },
+      request: { chooser: true },
     })
+    expect(h.recoverFromCache).not.toHaveBeenCalled()
+  })
+
+  it("a discoverable request without the chooser still lets the held key answer", async () => {
+    h.recoverFromCache.mockResolvedValue(held)
+    expect(await resolveKeySource({ discover: true })).toEqual({ kind: "cache", result: held })
+    expect(h.recoverFromCache).toHaveBeenCalled()
+  })
+
+  it("the chooser bypasses the hand-off material too, not only the cache", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromCache.mockResolvedValue(held)
+    expect(
+      (await resolveKeySource({ credentialId: "cred", handoff: true, chooser: true })).kind,
+    ).toBe("ceremony-required")
+    expect(h.awaitHandoffMaterial).not.toHaveBeenCalled()
     expect(h.recoverFromCache).not.toHaveBeenCalled()
   })
 

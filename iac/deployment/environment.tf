@@ -59,7 +59,9 @@ module "backend_tier" {
   backend_waf_count_mode          = var.backend_waf_count_mode
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
-  backend_geo_enforce             = var.environment == "prod"
+  # Temporarily off on prod: the shared ACL sees the /svc proxy's egress, not the viewer's, so
+  # enforcing geo here 403s every proxied request. Revert when #1632 lands.
+  backend_geo_enforce = false
 
   # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.
@@ -82,6 +84,14 @@ module "backend_tier" {
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
+  # This checked-in per-tier switch is the launch control. Changing one entry to false does not
+  # itself open the site while its KVS key remains; the launch operator removes that key only after
+  # the updated function is live. An accidental deletion while true therefore fails closed.
+  web_wallet_basic_auth_required = {
+    dev     = true
+    staging = true
+    prod    = true
+  }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod.
   enable_web_wallet_previews         = var.environment != "prod"
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode

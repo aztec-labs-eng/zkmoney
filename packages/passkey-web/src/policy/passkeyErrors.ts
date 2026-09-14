@@ -6,6 +6,18 @@
 /** Every refusal the passkey policy raises; a screen stays put and offers a retry on one. */
 export class PasskeyPolicyError extends Error {}
 
+/**
+ * A ceremony that began on a security key was answered by something else. Sending this user to a
+ * phone or a QR code would be wrong twice over: they are holding the right device, and on a phone
+ * that route is refused anyway.
+ */
+export class SecurityKeyRequiredError extends PasskeyPolicyError {
+  constructor() {
+    super("Use the same security key you started with, and keep it in place until it finishes.")
+    this.name = "SecurityKeyRequiredError"
+  }
+}
+
 /** A laptop ceremony answered from the laptop's own passkey instead of another device. */
 export class PhoneRequiredError extends PasskeyPolicyError {
   constructor() {
@@ -14,10 +26,14 @@ export class PhoneRequiredError extends PasskeyPolicyError {
   }
 }
 
-/** A phone ceremony was answered by another device instead of this phone's own passkey. */
+/** A phone creation was handed to another phone over QR instead of answering on this device. */
 export class LocalPasskeyRequiredError extends PasskeyPolicyError {
   constructor() {
-    super("Use this phone's own passkey, not another device.")
+    super(
+      "Use this phone's own passkey, or a security key you can plug in or tap — not another " +
+        "phone. Whatever answered may have made a passkey: delete it on that phone, or remove " +
+        "it from a security key with YubiKey Manager or another FIDO2 tool.",
+    )
     this.name = "LocalPasskeyRequiredError"
   }
 }
@@ -33,6 +49,24 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
   }
 }
 
+/**
+ * A security key answered but returned no key material, on either ceremony. Its own refusal rather
+ * than `NoPrfError`, whose advice — pick a different provider in the sheet — means nothing to
+ * someone holding a key. Known causes: iOS below 26.4, where a key's key material is unavailable
+ * to the browser at all; a YubiKey Bio, which returns nothing; and an Android below the Play
+ * Services floor. None is detectable before the credential is written.
+ */
+export class SecurityKeyNoPrfError extends PasskeyPolicyError {
+  constructor() {
+    super(
+      "Your security key answered, but this device couldn't get the key material a wallet needs. " +
+        "On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet. The " +
+        "passkey it just made can be removed with YubiKey Manager or another FIDO2 tool.",
+    )
+    this.name = "SecurityKeyNoPrfError"
+  }
+}
+
 /** The provider returned no PRF output at creation nor on the follow-up assertion. */
 export class NoPrfError extends PasskeyPolicyError {
   constructor() {
@@ -45,9 +79,8 @@ export class NoPrfError extends PasskeyPolicyError {
 }
 
 /**
- * The creation response reported a provider outside the measured set. `keyOfferable` keeps the
- * suggestion honest: a phone's sheet only ever offers its own passkey, so naming a security key
- * there would send the user after something they cannot pick.
+ * The creation response reported a provider outside the measured set. `keyOfferable` names a
+ * security key among the alternatives; every sheet the wallet opens can offer one.
  */
 export class UnsupportedProviderError extends PasskeyPolicyError {
   readonly providerName?: string
@@ -124,4 +157,13 @@ export class AmbiguousPasskeyError extends PasskeyPolicyError {
 
 export function isPasskeyPolicyError(err: unknown): err is PasskeyPolicyError {
   return err instanceof PasskeyPolicyError
+}
+
+export class RelatedOriginPasskeyError extends PasskeyPolicyError {
+  constructor(rpId: string) {
+    super(
+      `This browser could not authorize passkeys for ${rpId} on this site. Update your browser and try again. If it still fails, contact support.`,
+    )
+    this.name = "RelatedOriginPasskeyError"
+  }
 }

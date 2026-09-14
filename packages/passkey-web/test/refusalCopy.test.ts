@@ -41,6 +41,9 @@ describe("refusalFor", () => {
     const names = [
       ...POLICY_ERRORS.map((Ctor) => new Ctor().name),
       new errors.UnsupportedProviderError("manager").name,
+      new errors.SecurityKeyNoPrfError().name,
+      new errors.SecurityKeyRequiredError().name,
+      new errors.RelatedOriginPasskeyError("auth.zk.money").name,
     ]
     expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(names.sort())
   })
@@ -69,13 +72,22 @@ describe("refusalFor", () => {
 
 describe("copy", () => {
   it("carries the two steps, a caption and a cancel, naming both routes", () => {
-    expect(PHONE_STEPS_COPY.steps).toHaveLength(2)
     expect(PHONE_STEPS_COPY.caption).toContain("passkey")
     expect(PHONE_STEPS_COPY.cancelLabel).toBe("Cancel")
-    // A laptop cannot tell where the passkey lives, so neither route may be the only one offered.
-    const shown = [...PHONE_STEPS_COPY.steps, PHONE_STEPS_COPY.caption].join(" ")
-    expect(shown).toMatch(/phone/i)
-    expect(shown).toMatch(/security key/i)
+    for (const steps of [PHONE_STEPS_COPY.signInSteps, PHONE_STEPS_COPY.createSteps]) {
+      expect(steps).toHaveLength(2)
+      // A laptop cannot tell where the passkey lives, so neither route may be the only one offered.
+      const shown = [...steps, PHONE_STEPS_COPY.caption].join(" ")
+      expect(shown).toMatch(/phone/i)
+      expect(shown).toMatch(/security key/i)
+    }
+  })
+
+  it("never asks a user who is signing up for the passkey they signed up with", () => {
+    const { createSteps, noPhone } = PHONE_STEPS_COPY
+    expect([...createSteps, ...noPhone.createSteps].join(" ")).not.toMatch(
+      /signed up with|holds your passkey/i,
+    )
   })
 
   it("offers one button per route a laptop may take, each with the hint that opens it", () => {
@@ -92,12 +104,14 @@ describe("copy", () => {
 
   it("offers security-key steps where no phone can be reached", () => {
     const { noPhone } = PHONE_STEPS_COPY
-    expect(noPhone.steps).toHaveLength(2)
+    expect(noPhone.signInSteps).toHaveLength(2)
+    expect(noPhone.createSteps).toHaveLength(2)
     // What the user is told to do may not name a route this browser lacks; the caption may still
     // explain why the phone is out.
     const todo = [
       noPhone.hero.title,
-      ...noPhone.steps,
+      ...noPhone.signInSteps,
+      ...noPhone.createSteps,
       ...noPhone.routes.map((route) => route.label),
     ].join(" ")
     expect(todo).toMatch(/security key/i)
@@ -140,9 +154,9 @@ describe("copy", () => {
     expect(manager.message).toMatch(/^Bitwarden/)
     expect(manager.message).toMatch(/security key/)
     expect(manager.providerName).toBe("Bitwarden")
-    // On a phone no key can be picked, so none is offered.
-    const onPhone = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
-    expect(onPhone.message).toMatch(/^This passkey manager/)
-    expect(onPhone.message).not.toMatch(/security key/)
+    // A caller that says a key cannot be offered gets no mention of one.
+    const noKey = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
+    expect(noKey.message).toMatch(/^This passkey manager/)
+    expect(noKey.message).not.toMatch(/security key/)
   })
 })

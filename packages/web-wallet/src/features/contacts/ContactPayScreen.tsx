@@ -28,17 +28,19 @@ import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { trackSendProgress } from "../notifications/txProgress"
 import { runContactPay, type PayStage } from "./contactPay"
+import { useUserFlowActive } from "../provingGate"
 import { findContactEntry } from "./contactsView"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking, type PayWorkingBeat } from "./PayWorking"
+import { ContactDetailScreen } from "./ContactDetailScreen"
 import { SendScreen } from "./SendScreen"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
- *  link via `/request`); `from` marks entry from the contact detail so the success exit pops
- *  instead of pushing a duplicate. Link requests add: `source:"link"` (no local row — the fulfilled
- *  signal must not require one), the packet's `requesterAddress` pin, and the note. amount 0 =
- *  any-amount link (starts on the amount phase). */
+ *  link via `/request`); `from` marks entry from the contact detail, which stays as the backdrop
+ *  and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
+ *  (no local row — the fulfilled signal must not require one), the packet's `requesterAddress`
+ *  pin, and the note. amount 0 = any-amount link (starts on the amount phase). */
 interface PayScreenState {
   request?: {
     id: string
@@ -53,8 +55,8 @@ interface PayScreenState {
 
 type Phase = "amount" | "confirm" | "working" | "sent"
 
-/** Send to / request from a saved contact as a modal over the Send page: amount → confirm →
- *  progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
+/** Send to / request from a saved contact as a modal over the page it was opened from: amount →
+ *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
  *  incoming request) also works for an unsaved requester tag — the send rail registry-resolves the
  *  tag itself — starts on confirm with the requested amount, and on success fulfills the request
  *  and saves the requester as a contact (mobile parity). */
@@ -112,6 +114,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const ready = isSend
     ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
     : !!tokenService
+  const busy = useUserFlowActive()
   // Abandoning the flow: pop history so the close returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/send")
   // Finishing the flow: replace so the next back reaches the true origin, not the finished flow.
@@ -263,7 +266,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   return (
     <>
-      <SendScreen />
+      {routerState?.from === "detail" ? <ContactDetailScreen /> : <SendScreen />}
       <Modal variant="bare" label={title} className="ww-pay" onClose={phase === "working" || phase === "sent" ? undefined : () => (phase === "confirm" && !request ? setPhase("amount") : back())}>
         {phase === "sent" ? (
           <div className="ww-pay__working">
@@ -319,6 +322,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                 amount={parsed}
                 note={note}
                 ready={ready}
+                busy={busy}
                 overspent={overspent}
                 isSend={isSend}
                 onConfirm={submit}

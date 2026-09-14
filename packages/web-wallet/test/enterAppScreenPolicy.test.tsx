@@ -127,7 +127,7 @@ async function render(path: string | Entry = "/enter") {
   await flush()
 }
 
-type EnterOptions = { gate: () => Promise<void>; discover?: boolean }
+type EnterOptions = { gate: () => Promise<AbortSignal | undefined>; chooser?: boolean }
 /** An entry that waits at the gate the way the real one does, then answers `result`. */
 const gatedEntry = (result: unknown) =>
   h.enterWithPasskey.mockImplementationOnce(
@@ -359,7 +359,7 @@ describe("EnterAppScreen refusals", () => {
       expect.anything(),
       expect.anything(),
       undefined,
-      expect.objectContaining({ discover: true }),
+      expect.objectContaining({ chooser: true }),
     )
   })
 
@@ -381,14 +381,32 @@ describe("EnterAppScreen refusals", () => {
     // would navigate to "/claim[object Object]".
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
   })
+
+  it("Cancel sign-in past the prompt ends the attempt as well as the screen", async () => {
+    let attempt: AbortSignal | undefined
+    h.enterWithPasskey.mockImplementationOnce(
+      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+        attempt = await options.gate()
+        await new Promise(() => {})
+      },
+    )
+    await render()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(attempt?.aborted).toBe(false)
+    await act(async () => byTestId("spinner-cancel")!.click())
+    await flush()
+    expect(attempt?.aborted).toBe(true)
+    expect(navigatedToClaim()).toBe(true)
+  })
 })
 
 /** The confirmation the entry screen offers, and the way out of it to the browser's own list. */
 describe("EnterAppScreen chooser", () => {
   const dismissed = () => new DOMException("closed", "NotAllowedError")
-  const lastDiscover = () => {
+  const lastChooser = () => {
     const calls = h.enterWithPasskey.mock.calls
-    return (calls[calls.length - 1][3] as { discover?: boolean }).discover
+    return (calls[calls.length - 1][3] as { chooser?: boolean }).chooser
   }
   /** An entry that recovers an account and asks the user to confirm its tag. */
   const confirms = () =>
@@ -402,12 +420,12 @@ describe("EnterAppScreen chooser", () => {
   it("asks the browser for the list even though the URL did not, and a dismissal exits", async () => {
     confirms()
     await render()
-    expect(lastDiscover()).toBe(false)
+    expect(lastChooser()).toBe(false)
 
     h.enterWithPasskey.mockRejectedValueOnce(dismissed())
     await act(async () => byTestId("show-passkeys")!.click())
     await flush()
-    expect(lastDiscover()).toBe(true)
+    expect(lastChooser()).toBe(true)
     // Newly reachable: before this there was no chooser to dismiss.
     expect(refused()).toBeNull()
     expect(navigatedToClaim()).toBe(true)
@@ -427,7 +445,7 @@ describe("EnterAppScreen chooser", () => {
     await act(async () => retry().click())
     await flush()
     // The retry inherits the intent: resolving the cache would land back on the confirmation.
-    expect(lastDiscover()).toBe(true)
+    expect(lastChooser()).toBe(true)
   })
 })
 

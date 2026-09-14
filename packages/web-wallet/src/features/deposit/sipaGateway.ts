@@ -42,8 +42,11 @@ import {
   buildClaimSubscribePayload,
   buildSipaBroadcast,
   chainEpochDay,
+  DEFAULT_CONTRACTS,
   claimFpcSponsoredFee,
+  type ClaimSponsorContext,
   ContractService,
+  fetchSipaNotes,
   fetchSipaResolverOperators,
   getSipaBroadcasterArtifact,
   type ObsidionAccount,
@@ -52,6 +55,7 @@ import {
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   SELF_BROADCAST_RESWEEPABLE,
+  selfSipaNonce,
   type SelfResolvedSipa,
   SIPABroadcasterContract,
   type SipaResolverOperatorRecord,
@@ -213,6 +217,30 @@ export function appendToSipaPool(cacheKey: string, entry: CachedSipa): void {
   writeSipaPool(cacheKey, [...readSipaPool(cacheKey), entry])
 }
 
+/**
+ * The next self-resolution nonce for this account today. Slots are handed out in order; the local
+ * counter covers what this device derived, `floor` is what the chain already shows broadcast today
+ * (another device, or this one before its storage was cleared), and the higher of the two wins. One
+ * key per scope, reset when the day rolls. Scope is the account, not the view: every view derives
+ * from the same stealth key, so they share one nonce space.
+ */
+export function nextSelfSipaNonce(scope: string, day: number, floor = 0): number {
+  const key = `${scope}.slot`
+  let slot = floor
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) ?? "null")
+    if (stored?.day === day && Number.isInteger(stored.next)) slot = Math.max(slot, stored.next)
+  } catch {
+    // corrupt entry: the chain-derived floor still applies
+  }
+  localStorage.setItem(key, JSON.stringify({ day, next: slot + 1 }))
+  return selfSipaNonce(slot)
+}
+
+export function selfSipaScope(network: string, account: string): string {
+  return `webwallet.sipa.${network}.${account}`
+}
+
 export type SipaCacheDecision = "republish" | "derive"
 
 /**
@@ -264,6 +292,8 @@ export interface SipaDepositGateway {
     walletName?: string
     /** Symbol of the token the user sent (the record otherwise carries the bridged token's). */
     tokenSymbol?: string
+    /** ERC-20 to transfer instead of the manifest token (mainnet USDC/USDT, swapped by the pool). */
+    token?: { address: Address; decimals: number }
     mint?: boolean
     onStage?: (stage: DepositStage) => void
     /** Fires with the L1 hash once the wallet has broadcast the transfer, before confirmation. */
@@ -284,6 +314,8 @@ export interface SipaDepositGateway {
    * Publish a SIPA the caller already self-resolved (intra-rollup migrate). Same ClaimFPC-sponsored
    * `broadcast_sipa` as Receive; re-derives from `(day, nonce)` and refuses if the address moved.
    */
+  /** The nonce for this wallet's next self-resolution on `day`; see `nextSelfSipaNonce`. */
+  nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number>
   broadcastResolvedSipa(
     wallet: ObsidionWallet,
     contractService: ContractService,
@@ -405,12 +437,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    */
   private async ensureDiscovery(wallet: ObsidionWallet, tuple: OxideEnvTuple): Promise<void> {
     if (this.discoveryDone) return
+    const { address: sponsorFpc } = await ContractService.getInstance().getContractRecord(
+      DEFAULT_CONTRACTS.claimFpc,
+    )
     await setupSipaDiscovery({
       pxe: wallet.pxe as never,
       node: wallet.node as never,
       publicClient: this.publicClient,
       tuple,
       network: this.config.network,
+      sponsorFpc,
     })
     this.discoveryDone = true
   }
@@ -425,6 +461,60 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const account = loadWalletIdentity()?.address ?? "unknown"
     const pool = requireTupleField(tuple, "pool")
     return `webwallet.sipa.address.${this.config.network}.${pool}.${account}.${tag}`
+  }
+
+  async nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number> {
+    const keys = await this.unlockedKeys(wallet)
+    if (!keys) throw new Error("no account for this session — enter with your passkey first")
+    return this.nextNonce(wallet, await getOxideTuple(this.config), keys, day)
+  }
+
+  /**
+   * The local counter alone would let a fresh device re-derive a slot another device already
+   * broadcast today, so the floor is read off the chain: this wallet's own broadcast notes carry
+   * the shared secret, and slot k is used when its secret is among them. Pure derivation per slot,
+   * no L1 read. A broadcast still in flight elsewhere is invisible here — a duplicate broadcast of
+   * the same address, never lost funds.
+   */
+  private async nextNonce(
+    wallet: ObsidionWallet,
+    tuple: OxideEnvTuple,
+    keys: { account: ObsidionAccount; msk: Fr },
+    day: number,
+  ): Promise<number> {
+    await this.ensureDiscovery(wallet, tuple)
+    const user = keys.account.getAddress()
+    const notes = await fetchSipaNotes(await this.broadcasterFor(wallet, tuple), user)
+    const salts = new Set(notes.map((note) => note.sharedSecretSalt.toString()))
+    const resolver = await this.getResolverRecord(tuple)
+    const selfResolver = new SipaSelfResolver(
+      deriveStealthKey(keys.msk).scalar,
+      resolver.resolverPublicKey,
+    )
+    let used = 0
+    while (
+      salts.has(
+        (await selfResolver.resolve(user, day, selfSipaNonce(used))).messageSecret.toString(),
+      )
+    ) {
+      used++
+    }
+    console.debug(`[sipaGateway] slot floor ${used} from ${notes.length} notes`)
+    return nextSelfSipaNonce(selfSipaScope(this.config.network, user.toString()), day, used)
+  }
+
+  // Cached: `.at()` re-registers the contract in the PXE, so rebuilding it every call spams
+  // "Added contract SIPABroadcaster".
+  private async broadcasterFor(
+    wallet: ObsidionWallet,
+    tuple: OxideEnvTuple,
+  ): Promise<SIPABroadcasterContract> {
+    this.broadcaster ??= SIPABroadcasterContract.at(
+      AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
+      await getSipaBroadcasterArtifact(),
+      wallet as never,
+    )
+    return this.broadcaster
   }
 
   async depositAddress(
@@ -467,7 +557,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
       opts?.onStage?.("resolving")
       const day = await chainEpochDay(wallet)
-      const { address, nonce } = await this.deriveSipa(wallet, tuple, keys, day)
+      const { address, nonce } = await this.deriveSipa(
+        wallet,
+        tuple,
+        keys,
+        day,
+        await this.nextNonce(wallet, tuple, keys, day),
+      )
       const entry: CachedSipa = { address, day, nonce, published: false }
       writeCachedSipa(cacheKey, entry)
       // The address is fully determined by the derivation — the proof and broadcast only tell the
@@ -555,13 +651,25 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       if (await accountNeedsInit(keys.account)) return
       while (this.publishing.size === 0 && !userFlowActive()) {
         if (readSipaPool(cacheKey).length >= SIPA_POOL_TARGET) return
+        // The sponsor leg first: a registration the rollup has not imported yet throws here, before
+        // a slot is taken for an address that could not be broadcast.
+        const sponsor = await claimSponsorContext(
+          { wallet, account: keys.account, contractService },
+          RAIL_REGISTERED,
+        )
         const day = await chainEpochDay(wallet)
-        const { address, nonce } = await this.deriveSipa(wallet, tuple, keys, day)
+        const { address, nonce } = await this.deriveSipa(
+          wallet,
+          tuple,
+          keys,
+          day,
+          await this.nextNonce(wallet, tuple, keys, day),
+        )
         const entry: CachedSipa = { address, day, nonce, published: false }
         // Same synchronous block as the publish below — a user flow starting during the derive
         // above bails here, before a proof is committed to.
         if (userFlowActive()) return
-        await this.publish(wallet, contractService, tuple, entry, cacheKey)
+        await this.publish(wallet, contractService, tuple, entry, cacheKey, undefined, sponsor)
         appendToSipaPool(cacheKey, { ...entry, published: true })
       }
     } catch (err) {
@@ -588,7 +696,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     tuple: OxideEnvTuple,
     keys: { account: ObsidionAccount; msk: Fr },
     day: number,
-    nonce?: number,
+    nonce: number,
   ) {
     await this.ensureDiscovery(wallet, tuple)
     const resolver = await this.getResolverRecord(tuple)
@@ -637,6 +745,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     entry: CachedSipa,
     cacheKey: string,
     onStage?: (stage: DepositStage) => void,
+    sponsor?: ClaimSponsorContext,
   ): Promise<void> {
     const key = publishKey(cacheKey, entry)
     const inflight = this.publishing.get(key)
@@ -644,8 +753,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Every publish — user-facing or refill — registers as a background proof so a send/withdraw
     // starting mid-broadcast waits it out instead of dying on the proving single-flight.
     const run = trackBackgroundProve(() =>
-      this.runPublish(wallet, contractService, tuple, entry, cacheKey, onStage).finally(() =>
-        this.publishing.delete(key),
+      this.runPublish(wallet, contractService, tuple, entry, cacheKey, onStage, sponsor).finally(
+        () => this.publishing.delete(key),
       ),
     )
     this.publishing.set(key, run)
@@ -659,10 +768,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     entry: CachedSipa,
     cacheKey: string,
     onStage?: (stage: DepositStage) => void,
+    sponsor?: ClaimSponsorContext,
   ): Promise<void> {
     const keys = await this.unlockedKeys(wallet)
     if (!keys) throw new Error("no account for this session — enter with your passkey first")
-    await this.broadcastSipa(wallet, contractService, tuple, keys, entry, onStage)
+    await this.broadcastSipa(wallet, contractService, tuple, keys, entry, onStage, sponsor)
     // Only stamp the entry this publish actually broadcast. A slower publish finishing after a
     // newer derivation replaced it would otherwise mark the NEW address published without ever
     // having told the relayer about it.
@@ -685,6 +795,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     keys: { account: ObsidionAccount; msk: Fr },
     entry: CachedSipa,
     onStage?: (stage: DepositStage) => void,
+    prebuiltSponsor?: ClaimSponsorContext,
   ): Promise<void> {
     const { day } = entry
     const { address, resolution, user, intent, implementation } = await this.deriveSipa(
@@ -703,10 +814,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // The account call's WebAuthn assertion has to happen while the click that started this is
     // still recent — browsers only honour `credentials.get()` inside a live user-activation window —
     // so the subscribe leg is collected before anything slow.
-    const sponsor = await claimSponsorContext(
-      { wallet, account: keys.account, contractService },
-      RAIL_REGISTERED,
-    )
+    const sponsor =
+      prebuiltSponsor ??
+      (await claimSponsorContext(
+        { wallet, account: keys.account, contractService },
+        RAIL_REGISTERED,
+      ))
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
     // A broadcast that also initializes the account carries the account call. Only the account's
     // own passkey can enable itself — the lone signature the SIPA rail ever needs, on the first
@@ -802,8 +915,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // the user never saw — and, since each derivation is single-use, burn a second proof.
     const { address, name, published } = params.target
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    const token = requireTupleField(tuple, "token") as Address
-    const amount = parseUnits(params.amountDisplay, meta.decimals)
+    const token = params.token?.address ?? (requireTupleField(tuple, "token") as Address)
+    const decimals = params.token?.decimals ?? meta.decimals
+    const amount = parseUnits(params.amountDisplay, decimals)
 
     // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
     // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
@@ -812,16 +926,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       await readDepositFee(this.publicClient, await this.depositImplementation(tuple)),
       this.config.network,
     )
-    if (amount <= fee) {
-      throw new Error(
-        `Amount must exceed the deposit fee (${formatUnits(fee, meta.decimals)} ${meta.symbol})`,
-      )
+    // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
+    const feeDisplay = formatUnits(fee, meta.decimals)
+    if (amount <= parseUnits(feeDisplay, decimals)) {
+      throw new Error(`Amount must exceed the deposit fee (${feeDisplay} ${meta.symbol})`)
     }
 
     // Form gate should have stopped a known shortfall. Re-check before waiting on publish / mint so
     // an overspend never burns a long prove-and-broadcast wait then a reportable modal.
     if (params.from && !params.mint) {
-      const balance = await readL1DepositTokenBalance(params.from)
+      const balance = await readL1DepositTokenBalance(params.from, token)
       if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
     }
 
@@ -854,7 +968,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         display: {
           title: "Fund your zk.money deposit",
           lines: [
-            ["Amount", `${params.amountDisplay} ${meta.symbol}`],
+            ["Amount", `${params.amountDisplay} ${params.tokenSymbol ?? meta.symbol}`],
             ["Deposit address", address],
             ["Token contract", token],
             ["Network", l1ChainFor(this.config.l1ChainId).name],
@@ -890,7 +1004,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
 
     // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
-    const balance = await readL1DepositTokenBalance(account)
+    const balance = await readL1DepositTokenBalance(account, token)
     if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
 
     onStage("sending")
@@ -941,18 +1055,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await this.ensureDiscovery(wallet, tuple)
 
     const meta = await this.tokenMeta()
-    // Cached: `.at()` re-registers the contract in the PXE, so rebuilding it
-    // every sync tick spams "Added contract SIPABroadcaster".
-    this.broadcaster ??= SIPABroadcasterContract.at(
-      AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
-      await getSipaBroadcasterArtifact(),
-      wallet as never,
-    )
+    const broadcaster = await this.broadcasterFor(wallet, tuple)
 
     const result = await syncSipaDeposits({
       publicClient: this.publicClient,
       node: wallet.node as never,
-      broadcaster: this.broadcaster as never,
+      broadcaster: broadcaster as never,
       tokenService,
       store: this.store,
       tuple,

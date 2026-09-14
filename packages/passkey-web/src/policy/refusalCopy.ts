@@ -1,6 +1,10 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
 
+export const UNSUPPORTED_BROWSER_MESSAGE =
+  "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
+  "Use a recent version of Chrome, Safari, Edge or Firefox to create your account."
+
 /**
  * The words a screen shows for a refusal, the phone steps, and the iOS floor notice. Data only:
  * each consumer renders it with its own components, so both web fronts say the same thing.
@@ -13,10 +17,13 @@ export type RefusalRow = { title: string; retry: boolean; message?: string }
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
   // about reaching a phone is no longer at hand, and both routes are open on every laptop.
+  RelatedOriginPasskeyError: { title: "Passkeys unavailable on this site", retry: false },
   PhoneRequiredError: { title: "Use your phone or a security key", retry: true },
-  LocalPasskeyRequiredError: { title: "Use this phone's own passkey", retry: true },
+  LocalPasskeyRequiredError: { title: "Use this phone or a security key", retry: true },
+  SecurityKeyRequiredError: { title: "Keep using the same security key", retry: true },
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
   NoPrfError: { title: "Try a different passkey manager", retry: true },
+  SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
   UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
   PhoneUnreachableError: { title: "This browser can't reach your phone", retry: true },
@@ -57,16 +64,18 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
  */
 export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
-  steps: [
+  signInSteps: [
     "Get the passkey you signed up with: your phone, or your security key.",
-    "Choose it in the browser's sheet when it opens.",
+    "Choose it in your browser's prompt when it opens.",
   ],
   /**
-   * Replaces the second step wherever the routes are offered. Only a creation can be steered — it
-   * asks for a cross-device authenticator outright — so only there does the sheet open on the route
-   * the user named, and only there is it honest to say so.
+   * Shown where the routes are offered, which is only a creation: it asks for a cross-device
+   * authenticator outright, so the prompt opens on the route the user picks.
    */
-  routeStep: "Say below which one will answer, then follow the browser's sheet.",
+  createSteps: [
+    "Your new passkey will be saved on your phone or a security key.",
+    "Choose one below, then follow your browser's prompts.",
+  ],
   continueLabel: "Continue",
   routes: [
     { hint: "hybrid", label: "Scan a QR code with my phone" },
@@ -82,11 +91,14 @@ export const PHONE_STEPS_COPY = {
    */
   noPhone: {
     hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
-    steps: [
+    signInSteps: [
       "Plug in the security key that holds your passkey.",
-      "Choose it in the browser's passkey sheet.",
+      "Choose it in your browser's prompt.",
     ],
-    routeStep: "Say below once it is in, and the browser's sheet opens on it.",
+    createSteps: [
+      "Plug in the security key that will hold your new passkey.",
+      "Tap below, then follow your browser's prompts.",
+    ],
     routes: [
       { hint: "security-key", label: "Continue with my security key" },
     ] as readonly StepsRoute[],
@@ -95,6 +107,18 @@ export const PHONE_STEPS_COPY = {
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
       "computer that can reach it.",
   },
+} as const
+
+/**
+ * A phone's one-tap step before a sign-in's second prompt. The first approval could not settle
+ * which key the passkey holds, and a prompt that opens seconds after the last tap may be refused
+ * by the browser, so the tap is asked for rather than assumed.
+ */
+export const APPROVE_AGAIN_COPY = {
+  title: "One more approval",
+  body: "On a new browser, your passkey has to approve twice so the wallet can be sure it has the right key. Approve once more to finish signing in.",
+  continueLabel: "Continue",
+  cancelLabel: "Cancel",
 } as const
 
 /**

@@ -374,9 +374,8 @@ export interface QRHandshakeCommitDeps {
   addOrMergeContact: QRHandshakeScanDeps["addOrMergeContact"]
   connectBackVersion: number
   /**
-   * Optional live send (mobile). When absent (web has no XMTP client at
-   * confirm time), EVERY commit goes straight to `enqueueFailedConnectBack`
-   * for a later flush.
+   * Optional live send. When absent (no client on this device or tab), EVERY
+   * commit goes straight to `enqueueFailedConnectBack` for a later flush.
    */
   sendConnectBack?: QRHandshakeScanDeps["sendConnectBack"]
   enqueueFailedConnectBack?: QRHandshakeScanDeps["enqueueFailedConnectBack"]

@@ -1,19 +1,71 @@
-# Promotes next to prod: fast-forwards main to the tip of next with a GitHub App token (the only
-# identity allowed to move main). Checks out the dispatched ref, not main — the script operates on
-# origin refs, so the run never depends on main already containing it.
+# Creates an immutable production release tag at the exact next commit the operator approved.
+# The GitHub App token is the only identity allowed to create release tags; the tag push starts
+# the production deployment, and no branch moves as part of a release.
 
 name: Release Prod
 
+# The approver sees only this line before clicking, so it has to name the commit.
+run-name: Release v${{ inputs.version }} @ ${{ inputs.commit || github.sha }}
+
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, no prefix (e.g. 1.2.0)"
+        required: true
+        type: string
+      commit:
+        description: "Commit to release (blank = next's tip at dispatch)"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-prod
+  cancel-in-progress: false
+
 jobs:
-  promote:
+  validate:
+    name: Validate release
     runs-on: ubuntu-latest
-    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Require next
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/next ]; then
+            echo "::error::Release Prod must be dispatched from next, not $REF"
+            exit 1
+          fi
+
+      # Full commit history, no blobs: the script ancestry-checks the target commit, and the one
+      # file it reads out of that commit's tree is fetched on demand.
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+
+      # Every check the release job runs, under the default token and no environment. A duplicate
+      # version or an unreleasable commit fails here rather than after an approval is spent.
+      - name: Validate release
+        env:
+          VALIDATE_ONLY: "true"
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+          EXPECTED_NEXT_SHA: ${{ github.sha }}
+        run: .github/scripts/release-prod.sh
+
+  release:
+    name: Create release tag
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: release-production
+    timeout-minutes: 10
     steps:
       - name: Generate GitHub App token
         id: app-token
@@ -25,8 +77,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          filter: blob:none
           token: ${{ steps.app-token.outputs.token }}
 
-      - name: Promote main (FF only)
-        run: .github/scripts/release-ff-main.sh
+      - name: Run production release
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+          EXPECTED_NEXT_SHA: ${{ github.sha }}
+        run: .github/scripts/release-prod.sh

@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useEffect, useRef, useState } from "react"
+import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import { ContactStorage, PendingConnectBackStorage, decodeInline } from "@obsidion/front-core"
 import {
-  Card,
   GradientInitialAvatar,
+  GradientText,
   PrimaryGradientButton,
-  ScreenNavBar,
+  Spinner,
   avatarColors,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
+import { Modal } from "../../ui/Modal"
+import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { addressKindLabel } from "./contactsView"
+import { ContactsScreen } from "./ContactsScreen"
 import {
-  autoAddsOnOpen,
   confirmConnect,
   previewConnect,
   stashInboundConnect,
@@ -29,35 +30,21 @@ type ViewState =
   | { kind: "self-scan" }
   | { kind: "error"; message: string }
 
-/** Post-unlock landing for an inbound connect link: decode + verify the stashed packet. A
- *  registry-verified sharer is added on open; an unverified or pending one needs an explicit
- *  "Add contact" before anything is written or queued. */
+/** Post-unlock landing for an inbound connect link: decode + verify the stashed packet, then
+ *  require an explicit "Add contact" before anything is written or queued (AE10). Rendered as a
+ *  sheet over the contacts directory, which is where a dismiss lands. */
 export function ConnectReceiveScreen() {
   const navigate = useNavigate()
   const [state, setState] = useState<ViewState>({ kind: "loading" })
   const [adding, setAdding] = useState(false)
   // The stash is consume-once; StrictMode's dev double-effect must not take it twice.
   const consumed = useRef(false)
+  const mounted = useRef(false)
 
-  const add = useCallback(
-    async (preview: ConnectPreview) => {
-      setAdding(true)
-      const result = await confirmConnect(preview, {
-        addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
-        queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
-        connectBackVersion: CONNECT_BACK_VERSION,
-        ownTag: loadWalletIdentity()?.handle,
-      })
-      setAdding(false)
-      if (result.kind === "added") {
-        navigate(`/contacts/${encodeURIComponent(result.navigateId)}`, { replace: true })
-      } else {
-        showReportableError(new Error(result.message), "contacts:connect-confirm")
-        setState(result)
-      }
-    },
-    [navigate],
-  )
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     if (consumed.current) return
@@ -78,97 +65,102 @@ export function ConnectReceiveScreen() {
       ownL2Address: identity?.address,
     })
       .then((result) => {
+        if (!mounted.current) return
         if (result.kind === "error") {
           showReportableError(new Error(result.message), "contacts:connect-preview")
         }
-        if (result.kind === "confirm" && autoAddsOnOpen(result.preview)) return add(result.preview)
         setState(result.kind === "confirm" ? { kind: "confirm", preview: result.preview } : result)
       })
       .catch((error) => {
+        if (!mounted.current) return
         showReportableError(error, "contacts:connect-preview", {
           message: "Couldn't read this code",
         })
         setState({ kind: "error", message: "Couldn't read this code" })
       })
-  }, [navigate, add])
+  }, [navigate])
 
-  const body = () => {
+  const dismiss = () => navigate("/contacts", { replace: true })
+
+  const add = async (preview: ConnectPreview) => {
+    setAdding(true)
+    const sender = getXmtpSender()
+    const result = await confirmConnect(preview, {
+      addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
+      sendConnectBack: sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined,
+      queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
+      connectBackVersion: CONNECT_BACK_VERSION,
+      ownTag: loadWalletIdentity()?.handle,
+    })
+    setAdding(false)
+    if (result.kind === "added") {
+      navigate(`/contacts/${encodeURIComponent(result.navigateId)}`, { replace: true })
+    } else {
+      showReportableError(new Error(result.message), "contacts:connect-confirm")
+      setState(result)
+    }
+  }
+
+  const sheet = () => {
     switch (state.kind) {
       case "loading":
         return (
-          <Card style={{ marginTop: 24 }}>
-            <div
-              style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}
-            >
+          <Modal variant="create" label="Add contact" onClose={dismiss}>
+            <div className="ww-connect__status">
+              <Spinner size={20} />
               Verifying code…
             </div>
-          </Card>
+          </Modal>
         )
       case "self-scan":
         return (
-          <Card style={{ marginTop: 24 }}>
-            <div style={{ textAlign: "center", padding: "18px 8px" }}>This is your own code.</div>
-          </Card>
+          <Modal variant="create" label="Add contact" onClose={dismiss}>
+            <div className="ww-connect__status">This is your own code.</div>
+          </Modal>
         )
       case "error":
-        return null
+        // The reportable-error sheet already carries the message.
+        return <Navigate to="/contacts" replace />
       case "confirm": {
-        const { contact, verified, pending } = state.preview
+        const { contact } = state.preview
         const handle = contact.tag ? `@${contact.tag}` : contact.name
+        const avatarKey = contact.tag ?? contact.name
         return (
-          <>
-            <section style={{ textAlign: "center", padding: "24px 0 8px" }}>
-              <GradientInitialAvatar
-                name={contact.tag ?? contact.name}
-                colors={avatarColors(contact.tag ?? contact.name)}
-                size={72}
-                style={{ margin: "0 auto" }}
-              />
-              <div className="ww-connect__identity" style={{ fontSize: 22, fontWeight: 700, marginTop: 12 }}>{handle}</div>
-              <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 2 }}>
-                {verified ? "Verified on zk.money" : "Unverified"}
+          <Modal variant="create" label="Add contact" onClose={adding ? undefined : dismiss}>
+            <div className="ww-create-modal__body">
+              <div className="ww-create-modal__head">
+                <GradientInitialAvatar name={avatarKey} colors={avatarColors(avatarKey)} size={64} />
+                <div className="ww-share-modal__title">
+                  <GradientText size={24} weight={700} className="ww-connect__identity">
+                    {handle}
+                  </GradientText>
+                  <span className="ww-connect__sub">Wants to connect</span>
+                </div>
               </div>
-            </section>
-            {pending && (
-              <div
-                style={{
-                  marginTop: 16,
-                  textAlign: "center",
-                  color: "var(--text-secondary)",
-                  fontSize: 13,
-                }}
-              >
-                {addressKindLabel(contact)}
+              <div className="ww-connect__actions">
+                <PrimaryGradientButton
+                  title="Add contact"
+                  isLoading={adding}
+                  onClick={() => void add(state.preview)}
+                />
+                <PrimaryGradientButton
+                  title="Decline"
+                  buttonStyle="dark"
+                  isDisabled={adding}
+                  onClick={dismiss}
+                />
               </div>
-            )}
-            <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 12 }}>
-              <PrimaryGradientButton
-                title="Add contact"
-                isLoading={adding}
-                onClick={() => void add(state.preview)}
-              />
-              <PrimaryGradientButton
-                title="Dismiss"
-                buttonStyle="dark"
-                isDisabled={adding}
-                onClick={() => navigate("/contacts", { replace: true })}
-              />
             </div>
-          </>
+          </Modal>
         )
       }
     }
   }
 
   return (
-    <div className="ww-flow">
-      <ScreenNavBar title="Add contact" onLeading={() => navigate("/contacts")} />
-      {body()}
-      {(state.kind === "self-scan" || state.kind === "error") && (
-        <div style={{ marginTop: 24 }}>
-          <PrimaryGradientButton title="Back to contacts" onClick={() => navigate("/contacts")} />
-        </div>
-      )}
-    </div>
+    <>
+      <ContactsScreen />
+      {sheet()}
+    </>
   )
 }

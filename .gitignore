@@ -58,6 +58,7 @@ packages/wallet-web/public/*.wasm
 # web-wallet-desktop: served bundle + build meta produced by scripts/build-web.sh
 packages/web-wallet-desktop/web/
 packages/web-wallet-desktop/build-meta.json
+packages/web-wallet-desktop/config/generated.json
 
 coverage/
 

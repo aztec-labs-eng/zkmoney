@@ -116,6 +116,20 @@ export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
 /** Default relying-party display name in the passkey sheet; the web wallet allows an environment override. */
 export const PASSKEY_RP_NAME = "zk.money"
 
+export const WEB_PASSKEY_RP_IDS = {
+  production: "auth.zk.money",
+  staging: "staging.zk.money",
+  preview: "staging.zk.money",
+  local: "localhost",
+} as const
+
+export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
+  "https://auth.zk.money",
+  "https://recovery.zk.money",
+  "https://wallet.zk.money",
+  "https://launch.zk.money",
+] as const
+
 /** All-zeros AAGUID; iCloud Keychain reports it on iOS native. */
 export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 /** Apple iCloud Keychain, when a non-zero AAGUID is surfaced. */
@@ -210,7 +224,6 @@ export enum QueueStatus {
   SUCCESS = "success",
   FAILED = "failed",
   CANCELLED = "cancelled",
-  REPLACED = "replaced",
 }
 
 export enum TransactionProgress {

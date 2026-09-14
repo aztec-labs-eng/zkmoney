@@ -219,10 +219,8 @@ const DemoEmptyBalance = import.meta.env.DEV
  */
 function AssetGate({
   assetOptions,
-  screener,
 }: {
   assetOptions: ReturnType<typeof createAppServices>["assetOptions"]
-  screener: ReturnType<typeof createAppServices>["screener"]
 }) {
   return (
     <AssetProvider assetOptions={assetOptions}>
@@ -231,10 +229,7 @@ function AssetGate({
           <DemoEmptyBalance />
         </Suspense>
       )}
-      {/* L1 address screening for the surfaces below it (withdraw recipient, deposit EOA). */}
-      <ScreeningProvider screener={screener}>
-        <Outlet />
-      </ScreeningProvider>
+      <Outlet />
     </AssetProvider>
   )
 }
@@ -295,7 +290,17 @@ export function NameGate() {
   const registrationPending = useSponsoredRailPending()
   if (identity && !identity.handle) return <NameRequiredScreen />
   // Demo mode never creates the wallet services needed to check registration.
-  if (registrationPending && !isDemoMode()) return <NameRequiredScreen pending />
+  if (!isDemoMode()) {
+    // Not yet known: the services are booting or the first L1 read is in flight. A registered
+    // account spends a few seconds here on every cold load, so it reads as loading, not pending.
+    if (registrationPending === undefined)
+      return (
+        <div style={{ padding: 24 }}>
+          <BootSplash />
+        </div>
+      )
+    if (registrationPending) return <NameRequiredScreen pending />
+  }
   return <Outlet />
 }
 
@@ -346,7 +351,8 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 )}
                 <PxeBootProvider>
                   <BrowserRouter>
-                    <ScanNavigationProvider><Routes>
+                    {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
+                    <ScanNavigationProvider><ScreeningProvider screener={services.screener}><Routes>
                       {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
                   PXE gate on purpose: it renders in a popup that only relays the token to its
                   opener, so booting a PXE there would be a multi-second stall for a window about to
@@ -380,15 +386,12 @@ export function App({ boot }: { boot: WebBootConfig }) {
                           {/* Wallet + paylink surfaces additionally mount the asset layer. */}
                           <Route
                             element={
-                              <AssetGate
-                                assetOptions={services.assetOptions}
-                                screener={services.screener}
-                              />
+                              <AssetGate assetOptions={services.assetOptions} />
                             }
                           >
                             {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
                           unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                            <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts"]} enablePhoneScan />}>
+                            <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts", "/connect"]} enablePhoneScan />}>
                               <Route element={<WalletGate />}>
                                 <Route index element={<HomeScreen />} />
                                 <Route path="activity" element={<ActivityScreen />} />
@@ -419,7 +422,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                           <Route path="*" element={<NotFoundScreen />} />
                         </Route>
                       </Route>
-                    </Routes></ScanNavigationProvider>
+                    </Routes></ScreeningProvider></ScanNavigationProvider>
                   </BrowserRouter>
                   {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
                   <ErrorModalHost />

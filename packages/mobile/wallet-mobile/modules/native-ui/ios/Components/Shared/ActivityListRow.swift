@@ -79,7 +79,6 @@ struct ActivityListRow: View {
             switch label {
             case "Failed": return ("Failed", .failed)
             case "Cancelled": return ("Cancelled", .cancelled)
-            case "Replaced": return ("Replaced", .replaced)
             case "Owes you", "You owe": return (label, .request)
             case "Pending": return ("Pending", .pending)
             case "Unclaimed": return ("Unclaimed", .awaitingClaim)
@@ -203,7 +202,6 @@ extension ActivityListRow {
         case request
         case failed
         case cancelled
-        case replaced
         case paid
     }
 }
@@ -234,7 +232,7 @@ struct StatusBadgeView: View {
     private var showsClock: Bool {
         switch style {
         case .pending, .awaitingClaim, .request: return true
-        case .failed, .cancelled, .replaced, .paid: return false
+        case .failed, .cancelled, .paid: return false
         }
     }
 
@@ -243,7 +241,7 @@ struct StatusBadgeView: View {
         case .pending: return Color(hex: "#EE9B4E")
         case .awaitingClaim, .request: return AppTheme.accentGold
         case .failed: return AppTheme.accentPink
-        case .cancelled, .replaced: return AppTheme.secondaryText
+        case .cancelled: return AppTheme.secondaryText
         case .paid: return AppTheme.accentGreen
         }
     }

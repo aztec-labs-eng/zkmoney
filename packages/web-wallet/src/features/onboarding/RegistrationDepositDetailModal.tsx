@@ -24,12 +24,12 @@ import type { L1ExitStage } from "../deposit/sipaRecovery"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
-import { PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms } from "./registrationTerms"
-import { DepositAddressRow, DepositQrBlock } from "./steps/DepositAddress"
+import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -169,7 +169,7 @@ export function RegistrationDepositDetailModal({
       {pay && (
         <div style={{ marginTop: 16 }}>
           <DepositAddressRow address={record.sipaAddress as Address} />
-          <DepositQrBlock
+          <DepositPayBlock
             address={record.sipaAddress as Address}
             token={pay.token}
             chainId={pay.chainId}
@@ -199,6 +199,8 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to sweep.
+  useEffect(() => cancelGate, [cancelGate])
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
@@ -245,13 +247,7 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   }
 
   if (gateState.kind === "awaiting-action") {
-    return (
-      <PhoneSteps
-        onContinue={() => gateState.proceed()}
-        onCancel={cancelGate}
-        reach={gateState.reach}
-      />
-    )
+    return <GateStep state={gateState} onCancel={cancelGate} />
   }
 
   return (

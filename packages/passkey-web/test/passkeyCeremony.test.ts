@@ -4,6 +4,7 @@ import { hexToBytes } from "../src/ceremony/bytes.js"
 import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
+  DEFAULT_CEREMONY_TIMING,
   decodePrfSlot,
   passkeysSupported,
 } from "../src/ceremony/passkeyCeremony.js"
@@ -139,6 +140,95 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(get).toHaveBeenCalledTimes(timing.pendingRetryDelaysMs.length + 1)
   })
 
+  it("keeps retrying long enough for a phone session to be released", () => {
+    // A sign-in's second assertion can follow the first by seconds while Chromium still holds the
+    // first (hybrid) request; the backoff has to outlast that teardown.
+    const total = DEFAULT_CEREMONY_TIMING.pendingRetryDelaysMs.reduce((a, b) => a + b, 0)
+    expect(total).toBeGreaterThanOrEqual(9_000)
+    expect(total).toBeLessThanOrEqual(12_000)
+  })
+
+  it("the caller's signal ends the retries between attempts", async () => {
+    const controller = new AbortController()
+    get.mockImplementation(() => {
+      if (get.mock.calls.length === 2) controller.abort()
+      return Promise.reject(pendingError())
+    })
+
+    await expect(
+      new BrowserPasskeyCeremony(timing).assert({ ...request, signal: controller.signal }),
+    ).rejects.toThrow(/abort/i)
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it("the caller's signal closes an issued sheet", async () => {
+    const controller = new AbortController()
+    get.mockImplementation(wedged())
+
+    const asserting = new BrowserPasskeyCeremony(timing).assert({
+      ...request,
+      signal: controller.signal,
+    })
+    await new Promise((r) => setTimeout(r, 5))
+    controller.abort(new DOMException("the user cancelled", "AbortError"))
+    await expect(asserting).rejects.toThrow(/the user cancelled/)
+  })
+
+  it("a cancelled waiter evicts nobody and keeps its place for the ceremonies behind it", async () => {
+    let abortedFirst = false
+    get.mockImplementationOnce(
+      (options: CredentialRequestOptions) =>
+        new Promise((_, reject) => {
+          options.signal!.addEventListener("abort", () => {
+            abortedFirst = true
+            reject(options.signal!.reason)
+          })
+        }),
+    )
+    get.mockResolvedValue(fakeAssertionCredential())
+
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    const first = ceremony.assert(request).catch(() => {})
+    const cancel = new AbortController()
+    const second = ceremony.assert({ ...request, signal: cancel.signal })
+    await new Promise((r) => setTimeout(r, 5))
+    cancel.abort(new DOMException("the user cancelled", "AbortError"))
+    await expect(second).rejects.toThrow(/the user cancelled/)
+
+    // Past the cancelled waiter's would-be deadline, the holder is untouched.
+    await new Promise((r) => setTimeout(r, timing.handoffWaitMs + timing.teardownWaitMs + 10))
+    expect(abortedFirst).toBe(false)
+    expect(get).toHaveBeenCalledTimes(1)
+
+    // The next ceremony still queues behind the holder and evicts it on its own deadline.
+    expect((await ceremony.assert(request)).credentialId).toBe("cred-1")
+    expect(abortedFirst).toBe(true)
+    expect(get).toHaveBeenCalledTimes(2)
+    await first
+  })
+
+  it("a cancel during the focus wait ends the ceremony without issuing", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    const cancel = new AbortController()
+    const pending = new BrowserPasskeyCeremony(timing).assert({
+      ...request,
+      signal: cancel.signal,
+    })
+    await new Promise((r) => setTimeout(r, 2))
+    cancel.abort(new DOMException("the user cancelled", "AbortError"))
+    await expect(pending).rejects.toThrow(/the user cancelled/)
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it("a signal already aborted issues nothing", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      new BrowserPasskeyCeremony(timing).assert({ ...request, signal: controller.signal }),
+    ).rejects.toThrow(/abort/i)
+    expect(get).not.toHaveBeenCalled()
+  })
+
   it("does not retry other errors", async () => {
     get.mockRejectedValueOnce(new DOMException("The operation was aborted.", "NotAllowedError"))
 
@@ -177,10 +267,19 @@ describe("decodePrfSlot", () => {
       expect(decodePrfSlot({ first: bytes(n), second: bytes(n) }, "second")).toBeUndefined()
     }
   })
+
+  it("treats an explicit null as an absent slot, which is what a key with no PRF returns", () => {
+    // The shape iOS reports for a fingerprint key: the slot is present and empty.
+    expect(decodePrfSlot({ first: null, second: null }, "first")).toBeUndefined()
+    expect(decodePrfSlot({ first: null }, "first")).toBeUndefined()
+    expect(decodePrfSlot({ first: null, second: bytes(32) }, "second")).toHaveLength(32)
+  })
 })
 
 describe("BrowserPasskeyCeremony create", () => {
   const create = vi.fn()
+  /** The x||y point the last stub minted, so a recovered key can be checked against it. */
+  let lastPoint: Uint8Array
 
   beforeEach(() => {
     create.mockReset()
@@ -192,34 +291,59 @@ describe("BrowserPasskeyCeremony create", () => {
   })
 
   /** A credential whose response carries the extras a case needs (transports, or none). */
-  async function stubCreate(response: Record<string, unknown> = {}) {
+  /** A COSE EC2 key for a P-256 point, and a `none` attestation object wrapping an authData. */
+  function coseP256(x: Uint8Array, y: Uint8Array): Uint8Array {
+    // {1: 2, 3: -7, -1: 1, -2: x, -3: y}
+    return new Uint8Array([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20, ...x, 0x22, 0x58, 0x20, ...y])
+  }
+  function attestationOf(authData: Uint8Array): Uint8Array {
+    // {"fmt": "none", "attStmt": {}, "authData": <bytes>} — authData placed last on purpose,
+    // so a parser that assumes it comes first is caught.
+    const fmt = [0x63, 0x66, 0x6d, 0x74, 0x64, 0x6e, 0x6f, 0x6e, 0x65]
+    const attStmt = [0x67, 0x61, 0x74, 0x74, 0x53, 0x74, 0x6d, 0x74, 0xa0]
+    const key = [0x68, 0x61, 0x75, 0x74, 0x68, 0x44, 0x61, 0x74, 0x61, 0x58, authData.length]
+    return new Uint8Array([0xa3, ...fmt, ...attStmt, ...key, ...authData])
+  }
+
+  async function stubCreate(
+    response: Record<string, unknown> = {},
+    request: Record<string, unknown> = {},
+    getClientExtensionResults: () => Record<string, unknown> = () => ({}),
+  ) {
     const { p256 } = await import("@noble/curves/p256")
     const raw = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
     const spkiHeader = hexToBytes("3059301306072a8648ce3d020106082a8648ce3d030107034200")
     const spki = new Uint8Array(spkiHeader.length + raw.length)
     spki.set(spkiHeader)
     spki.set(raw, spkiHeader.length)
-    // rpIdHash(32) + flags(1) + counter(4) + AAGUID(16) + credential id length(2).
-    const authData = new Uint8Array(37 + 16 + 2)
+    // rpIdHash(32) + flags(1) + counter(4) + AAGUID(16) + id length(2) + id(1) + COSE key.
+    const cose = coseP256(raw.slice(1, 33), raw.slice(33, 65))
+    const authData = new Uint8Array(37 + 16 + 2 + 1 + cose.length)
     authData[32] = 0x40 | 0x08 // attested credential data present, backup eligible
     authData.set(hexToBytes("fbfc3007154e4ecc8c0b6e020557d7bd"), 37)
+    authData[54] = 1 // one-byte credential id
+    authData[55] = 0xaa
+    authData.set(cose, 56)
     create.mockResolvedValue({
       id: "cred-1",
       authenticatorAttachment: "cross-platform",
-      getClientExtensionResults: () => ({}),
+      getClientExtensionResults,
       response: {
+        attestationObject: attestationOf(authData).buffer,
         getPublicKeyAlgorithm: () => -7,
         getPublicKey: () => spki.buffer,
         getAuthenticatorData: () => authData.buffer,
         ...response,
       },
     })
+    lastPoint = raw.slice(1)
     return new BrowserPasskeyCeremony(timing).create({
       rpId: "localhost",
       rpName: "zk.money",
       userName: "@alice",
       prfFirstSalt: new Uint8Array(32),
       prfSecondSalt: new Uint8Array(32),
+      ...request,
     })
   }
 
@@ -229,11 +353,88 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(sent.pubKeyCredParams).toEqual([{ type: "public-key", alg: -7 }])
   })
 
+  it("takes the key from the SPKI, and the browser's algorithm report does not get a veto", async () => {
+    // A browser that cannot parse an attestation answers getPublicKeyAlgorithm() with a default
+    // such as 0. The bytes decide, not the report.
+    const result = await stubCreate({ getPublicKeyAlgorithm: () => 0 })
+    expect(result.pubkey).toEqual(lastPoint)
+  })
+
+  it("recovers the key from the raw attestation when every accessor is missing or empty", async () => {
+    const result = await stubCreate({
+      getPublicKeyAlgorithm: () => 0,
+      getPublicKey: () => null,
+      getAuthenticatorData: undefined,
+    })
+    expect(result.pubkey).toEqual(lastPoint)
+    // The provider id and backup flag come from the same raw authData.
+    expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
+    expect(result.backupEligible).toBe(true)
+  })
+
+  it("refuses a key that is not P-256 by its bytes, naming what the browser reported", async () => {
+    // A COSE key on another curve, and no SPKI to say otherwise.
+    const notP256 = await (async () => {
+      const bad = new Uint8Array([0xa4, 0x01, 0x02, 0x03, 0x26, 0x20, 0x02, 0x21, 0x40])
+      const authData = new Uint8Array(37 + 16 + 2 + 1 + bad.length)
+      authData[32] = 0x40 | 0x08
+      authData.set(hexToBytes("fbfc3007154e4ecc8c0b6e020557d7bd"), 37)
+      authData[54] = 1
+      authData[55] = 0xaa
+      authData.set(bad, 56)
+      return authData
+    })()
+    await expect(
+      stubCreate({
+        attestationObject: attestationOf(notP256).buffer,
+        getPublicKeyAlgorithm: () => -257,
+        getPublicKey: () => null,
+        getAuthenticatorData: () => notP256.buffer,
+      }),
+    ).rejects.toThrow(/algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/)
+  })
+
+  it("names an unreported algorithm and an unknown provider when nothing can be read", async () => {
+    const empty = attestationOf(new Uint8Array(37)).buffer
+    await expect(
+      stubCreate({
+        attestationObject: empty,
+        getPublicKeyAlgorithm: undefined,
+        getPublicKey: undefined,
+        getAuthenticatorData: undefined,
+      }),
+    ).rejects.toThrow(/algorithm unreported by unknown provider/)
+  })
+
   it("reads the manager id and the backup flag from the authenticator data", async () => {
     const result = await stubCreate()
     expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
     expect(result.backupEligible).toBe(true)
     expect(result.authenticatorAttachment).toBe("cross-platform")
+  })
+
+  it("passes the hints and the attachment filter through to the browser as given", async () => {
+    // The driver decides these; this is the only place that proves what the browser receives.
+    await stubCreate({}, { hints: ["client-device", "security-key"] })
+    const sent = create.mock.calls.at(-1)![0].publicKey
+    expect(sent.hints).toEqual(["client-device", "security-key"])
+    expect(sent.authenticatorSelection.authenticatorAttachment).toBeUndefined()
+
+    await stubCreate({}, { authenticatorAttachment: "cross-platform", hints: ["hybrid"] })
+    const laptop = create.mock.calls.at(-1)![0].publicKey
+    expect(laptop.hints).toEqual(["hybrid"])
+    expect(laptop.authenticatorSelection.authenticatorAttachment).toBe("cross-platform")
+
+    await stubCreate()
+    const bare = create.mock.calls.at(-1)![0].publicKey
+    expect(bare.hints).toBeUndefined()
+    expect(bare.authenticatorSelection.authenticatorAttachment).toBeUndefined()
+  })
+
+  it("reads a key that answered with an empty slot as having answered with nothing", async () => {
+    const result = await stubCreate({}, {}, () => ({ prf: { results: { first: null } } }))
+    expect(result.prfFirst).toBeUndefined()
+    expect(result.prfSecond).toBeUndefined()
   })
 
   it("reports the transports the browser lists", async () => {
@@ -254,5 +455,33 @@ describe("BrowserPasskeyCeremony create", () => {
       },
     })
     expect(threw.transports).toBeUndefined()
+  })
+})
+
+describe("related-origin failures", () => {
+  it.each(["create", "assert"] as const)("explains %s rejection without changing RP", async (operation) => {
+    const browserRequest = vi.fn().mockRejectedValue(new DOMException("RP not authorized", "SecurityError"))
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create: browserRequest, get: browserRequest },
+    })
+    vi.spyOn(document, "hasFocus").mockReturnValue(true)
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    const result =
+      operation === "create"
+        ? ceremony.create({
+            rpId: "auth.zk.money",
+            rpName: "zk.money",
+            userName: "alice",
+            prfFirstSalt: new Uint8Array(32),
+          })
+        : ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
+    await expect(result).rejects.toMatchObject({
+      name: "RelatedOriginPasskeyError",
+      message: expect.stringContaining("auth.zk.money"),
+    })
+    expect(browserRequest).toHaveBeenCalledTimes(1)
+    const options = browserRequest.mock.calls[0]![0].publicKey
+    expect(operation === "create" ? options.rp.id : options.rpId).toBe("auth.zk.money")
   })
 })

@@ -97,7 +97,16 @@ describe("BalanceStorage (record store)", () => {
     it("lists persisted records after load", async () => {
       const { balances } = setup()
       await balances.updateBalance(SCOPE, TOKEN_A, 100n)
-      expect(balances.list()).toEqual([{ scope: SCOPE, tokenAddress: TOKEN_A, balance: "100" }])
+      expect(balances.list()).toEqual([
+        { scope: SCOPE, tokenAddress: TOKEN_A, balance: "100", updatedAt: expect.any(Number) },
+      ])
+    })
+
+    it("stamps the anchor the balance was read at, so a session can tell live from cached", async () => {
+      const { balances } = setup()
+      await balances.updateBalance(SCOPE, TOKEN_A, 100n, 42)
+      expect(balances.list()[0]).toMatchObject({ balance: "100", anchorBlock: 42 })
+      expect(balances.list()[0].updatedAt).toBeLessThanOrEqual(Date.now())
     })
 
     it("notifies list subscribers on every balance write", async () => {
@@ -106,7 +115,7 @@ describe("BalanceStorage (record store)", () => {
       balances.onListChanged(listener)
       await balances.updateBalance(SCOPE, TOKEN_A, 100n)
       expect(listener).toHaveBeenCalledWith([
-        { scope: SCOPE, tokenAddress: TOKEN_A, balance: "100" },
+        { scope: SCOPE, tokenAddress: TOKEN_A, balance: "100", updatedAt: expect.any(Number) },
       ])
     })
 
@@ -116,7 +125,9 @@ describe("BalanceStorage (record store)", () => {
       resetSingletons()
       const revived = BalanceStorage.get(adapter)
       await revived.load()
-      expect(revived.list()).toEqual([{ scope: SCOPE, tokenAddress: TOKEN_A, balance: "42" }])
+      expect(revived.list()).toEqual([
+        { scope: SCOPE, tokenAddress: TOKEN_A, balance: "42", updatedAt: expect.any(Number) },
+      ])
     })
   })
 

@@ -1,5 +1,5 @@
 import type { PublicKeyRegistry } from "@obsidion/sdk"
-import { retryWithBackoff } from "./retry.js"
+import { retryWithBackoff } from "@obsidion/service-runtime/retry"
 
 /** Resolve the issuer keys before any deployment writes; never seed an unavailable issuer as empty. */
 export async function loadDeploymentJwks(
