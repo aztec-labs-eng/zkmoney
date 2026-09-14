@@ -16,6 +16,7 @@ import { type ContractName, type ContractService, DEFAULT_CONTRACTS } from "@obs
 import { DOM_SEP__GOLDEN_TICKET } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { PaylinkParams } from "../PaylinkService.js"
+import { unpackPaylinkData } from "./paylinkNoteData.js"
 import { registerEscrow } from "./paylinkVoucher.js"
 
 /** Both escrows keep the note in their first storage slot. */
@@ -54,6 +55,8 @@ export interface GoldenTicketWitness {
   inputs: Record<string, unknown>
   publicInputs: GoldenTicketPublicInputs
   nullifier: Fr
+  /** What the note holds; below `threshold` the proof can only fail. */
+  amount: bigint
 }
 
 const hex = (f: { toString(): string }) => f.toString()
@@ -164,7 +167,12 @@ export async function buildGoldenTicketWitness(
     },
     class_id: hex(classId),
   }
-  return { inputs, publicInputs, nullifier: await goldenTicketNullifier(unique) }
+  return {
+    inputs,
+    publicInputs,
+    nullifier: await goldenTicketNullifier(unique),
+    amount: unpackPaylinkData(dao.note.items[2]!).amount,
+  }
 }
 
 /** Packed `PaylinkNote` items in declaration order. */

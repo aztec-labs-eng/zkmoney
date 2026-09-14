@@ -24,16 +24,13 @@ export async function redeemGoldenTicketForLink(args: {
   const info = await args.accountService.domainInfo()
   if (!info.goldenTicket) return "unavailable"
   const threshold = BigInt(info.goldenTicket.threshold)
-  const params = decodePaylinkInline(args.fragment)
-  // The link's own amount is unauthenticated, but proving below it can only fail in-circuit.
-  if (params.amount < threshold) return "below_threshold"
-
   const owner = EthAddress.fromString(deriveBootstrapKey(args.secretKey).address)
   const ticket = await buildGoldenTicketWitness(
     { wallet: args.wallet, contractService: ContractService.getInstance() },
-    params,
+    decodePaylinkInline(args.fragment),
     { threshold, owner },
   )
+  if (ticket.amount < threshold) return "below_threshold"
   const { proof } = await proveGoldenTicketInBrowser(ticket.inputs)
   const { status } = await args.accountService.redeemGoldenTicket({
     proof: `0x${Buffer.from(proof).toString("hex")}`,
