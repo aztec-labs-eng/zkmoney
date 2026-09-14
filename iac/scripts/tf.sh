@@ -6,7 +6,7 @@
 # script.
 #
 # Usage:
-#   iac/scripts/tf.sh <dev|staging|prod> <launch-campaign|deployment> <terraform args...>
+#   iac/scripts/tf.sh <dev|staging|prod> <launch-campaign|zkmoney-app> <terraform args...>
 #
 #   iac/scripts/tf.sh staging launch-campaign init      # once per env per root
 #   iac/scripts/tf.sh staging launch-campaign apply
@@ -19,7 +19,7 @@ set -euo pipefail
 ENV="${1:-}"
 ROOT="${2:-}"
 shift 2 2>/dev/null || {
-  echo "usage: tf.sh <dev|staging|prod> <launch-campaign|deployment> <terraform args...>" >&2
+  echo "usage: tf.sh <dev|staging|prod> <launch-campaign|zkmoney-app> <terraform args...>" >&2
   exit 1
 }
 
@@ -37,12 +37,12 @@ case "$ROOT" in
     DIR="$REPO_ROOT/iac/$ROOT"
     KEY="iac/envs/$ENV/$ROOT/terraform.tfstate"
     ;;
-  deployment)
-    DIR="$REPO_ROOT/iac/deployment"
+  zkmoney-app)
+    DIR="$REPO_ROOT/iac/zkmoney-app"
     KEY="iac/envs/$ENV/app/terraform.tfstate"
     ;;
   *)
-    echo "unknown root: $ROOT (launch-campaign|deployment)" >&2
+    echo "unknown root: $ROOT (launch-campaign|zkmoney-app)" >&2
     exit 1
     ;;
 esac

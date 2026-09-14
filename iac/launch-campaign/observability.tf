@@ -304,7 +304,7 @@ locals {
   )
 
   # CloudFront metrics exist only in us-east-1. Staging and prod run there, so the alarm joins the regional
-  # set; any other region gets its own us-east-1 alarm set below, as backend-tier does for the web wallet.
+  # set; any other region gets its own us-east-1 alarm set below, as app-tier does for the web wallet.
   campaign_edge_alarms = {
     cloudfront-5xx-rate = {
       description         = "Campaign CloudFront 5xx rate exceeded two percent with at least twenty requests."
