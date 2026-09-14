@@ -84,11 +84,15 @@ OxideAccount R1 keys:
 
 ### Paylinks (L2)
 
-TODO
+- secrets are derived deterministically from msk, (day, n)
+- fallback keys also derived deterministically from msk (known only to creator), links contain the
+  hash of the fallback key for address derivation.
 
 ### Paylink refunds (L1, during migration)
 
-TODO
+- same as above
+- creators can only claim as they only have knowledge of the fallback secret key, so only they can
+  migrate
 
 ## Operator
 
