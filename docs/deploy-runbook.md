@@ -375,10 +375,11 @@ preview. Not knobs:
   `launch-pr-<n>.preview.zk.money`; both headers key the gateway cache. Revocable alone. Prod's
   `TRUSTED_ORIGINS` carries `https://*.preview.zk.money`. API redirects still target the canonical
   `launch.zk.money` (exact-origin matching, as for staging previews).
-- **Prod's edges still apply.** `account.zk.money`, the node gateway and the campaign API keep
-  prod's WAF, geo policy and rate limits.
-- **The host has its own ACL.** `waf_web_wallet_prod_previews` blocks on the per-IP rate rule only;
-  managed groups and geo count (testers sit in blocked geos).
+- **Prod's edges apply to prod hosts only.** `account.zk.money` and the node gateway keep prod's
+  WAF, geo policy and rate limits. Campaign API calls leave this host for `api.launch.zk.money`
+  directly, so prod's campaign edge ACL never sees them.
+- **The host has its own ACL.** `waf_web_wallet_prod_previews` blocks on the per-IP rate rule over
+  `/svc/*`, `/api/*` and `/invite/*` only; managed groups and geo count (testers sit in blocked geos).
 
 The hand-off works: the wallet preview's `/bridge.html` is ungated and answers `frame-ancestors
 https://*.preview.zk.money`. Google and X sign-in complete only on the one long-lived preview PR
