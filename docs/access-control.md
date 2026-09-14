@@ -58,7 +58,11 @@ TODO
 
 ### Swap-on-withdraw
 
-TODO
+Recovery address of SwapEscrow:
+
+- trust: allows getting the funds back while they aren't swapped
+- verification: signature approving the recovery
+- derivation: from a public withdrawal nonce and the MSK
 
 ### Frozen refunds (L1, during migration)
 
