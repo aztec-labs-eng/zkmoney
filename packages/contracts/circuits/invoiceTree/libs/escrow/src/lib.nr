@@ -160,11 +160,16 @@ pub fn finalize_pdf(
 ) -> InvoiceClaim {
     let (_, file_commit, file_len) = invoice_claim::bound::assert_root(body);
     let verified = verify_dkim(dkim, now);
+    dkim_seam::assert_pdf_mime(dkim, body.mime_boundary_commit);
     assert(body.range.body_digest == pack_digest(verified.body_hash), "body hash does not match bh=");
     let pages = pdf::join(attachment, file_commit, file_len);
     let records = unpack_candidates(candidates);
     pdf::replay_candidates(attachment, records);
-    finalize_page_records(body.range, verified, records, pages)
+    let mut invoice = finalize_page_records(body.range, verified, records, pages);
+    // Profile 3 treats every non-PDF MIME part as transport only. No cover reference can become
+    // an economic field; a future PDF reference lane must authenticate its own page evidence.
+    invoice.reference = 0;
+    invoice
 }
 
 fn finalize_pages(

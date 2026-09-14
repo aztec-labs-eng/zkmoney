@@ -1,4 +1,4 @@
-//! PDF v2 capsules: a folded body, one stream/root per page, and the authenticated objects root.
+//! PDF v3 capsules: a folded body, one stream/root per page, and the authenticated objects root.
 
 use aztec::{oracle::capsules, protocol::address::AztecAddress};
 use crate::{

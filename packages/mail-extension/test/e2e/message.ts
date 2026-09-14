@@ -1,9 +1,9 @@
 /**
  * The two signed messages the chain is driven over, and where a real one comes from instead.
  *
- * `attached` is the target: the text body is EMPTY and the whole invoice is a base64 PDF part. It
- * is the shape a supplier's accounting package actually sends, and the shape every text-reading
- * step has to survive.
+ * `attached` is a minimal synthetic baseline: an empty text part and a base64 PDF. The v3 proof
+ * regression below also exercises nested alternatives, nonempty covers, opaque siblings and
+ * epilogue, with economic evidence supplied exclusively by the PDF.
  *
  * `printed` is the same invoice written into the body. It is not a softer version of the target -
  * it is the shape the recursion tree can read TODAY, because a leaf sweeps the signed bytes as they
@@ -85,14 +85,14 @@ const base64Lines = (bytes: Uint8Array): string =>
       .match(/.{1,76}/g) ?? []
   ).join("\r\n")
 
-function signed(message: Message): Uint8Array {
+function signed(message: Message, signContentType = true): Uint8Array {
   const field = signMessage(message, {
     privateKeyPem: keys().privateKeyPem,
     domain: INVOICE.domain,
     selector: INVOICE.selector,
     // Content-Type is signed because the part boundary is what a reader cuts the body on, and an
     // unsigned boundary is a boundary anyone may move.
-    headers: ["from", "to", "subject", "date", "message-id", "mime-version", "content-type"],
+    headers: ["from", "to", "subject", "date", "message-id", "mime-version", ...(signContentType ? ["content-type"] : [])],
     headerCanon: "relaxed",
     bodyCanon: "relaxed",
     signedAt: SIGNED_AT,
@@ -120,7 +120,7 @@ function envelope(contentType: string, body: string, id: string): Message {
 }
 
 /** A locally generated PDF in the canonical single-attachment proof profile. */
-export function attachedBytesMessage(pdf: Uint8Array, id = "invoice-pdf-v2"): DemoMessage {
+export function attachedBytesMessage(pdf: Uint8Array, id = "invoice-pdf-v3"): DemoMessage {
   const filename = "invoice.pdf"
   const body = [
     `--${BOUNDARY}`,
@@ -136,6 +136,47 @@ export function attachedBytesMessage(pdf: Uint8Array, id = "invoice-pdf-v2"): De
     name: "supplied",
     shape: "synthetic PDF with complete attachment binding",
     raw: signed(envelope(`multipart/mixed; boundary="${BOUNDARY}"`, body, id)),
+    lookupKey: staticLookup(keys().records),
+    pdf,
+  }
+}
+
+/** A normal MIME wrapper whose deliberately conflicting cover details must never select payment. */
+export function coveredPdfMessage(pdf: Uint8Array, id = "covered-invoice-pdf-v3", signContentType = true): DemoMessage {
+  const alternative = "invoice-alternatives"
+  const body = [
+    "This message contains a PDF invoice.",
+    `--${BOUNDARY}`,
+    `Content-Type: multipart/alternative; boundary=\"${alternative}\"`, "",
+    `--${alternative}`,
+    "Content-Type: text/plain; charset=utf-8", "",
+    "Please see the attached invoice. This cover is not invoice evidence.",
+    "Total Due GBP 999999.99", "IBAN: GB82 WEST 1234 5698 7654 32",
+    "Payment reference: COVER-ONLY",
+    ...Array.from({ length: 12 }, () => "This cover paragraph is carried across proof chunks and cannot supply payment fields."),
+    `--${alternative}`,
+    "Content-Transfer-Encoding: quoted-printable",
+    "Content-Type: text/html; charset=utf-8", "",
+    "<html><body><p>Total Due USD 777777.77</p><p>Please open the invoice PDF.</p></body></html>",
+    `--${alternative}--`,
+    `--${BOUNDARY}`,
+    "Content-Type: image/png", "Content-Transfer-Encoding: base64", "",
+    "aW1hZ2U=",
+    `--${BOUNDARY}`,
+    "Content-Transfer-Encoding: BASE64",
+    "Content-Disposition: attachment;", " filename=\"invoice.pdf\"",
+    "cOnTeNt-TyPe: application/pdf;", " name=\"invoice.pdf\"", "",
+    base64Lines(pdf),
+    `--${BOUNDARY}`,
+    "Content-Type: text/plain", "",
+    "Questions about this message? Contact the sender. Total Due EUR 888888.88",
+    `--${BOUNDARY}--`,
+    "End of message. This epilogue is authenticated transport, not invoice evidence.", "",
+  ].join("\r\n")
+  return {
+    name: "supplied",
+    shape: "synthetic PDF with nested alternatives, conflicting cover amounts, image and epilogue",
+    raw: signed(envelope(`multipart/mixed; boundary=\"${BOUNDARY}\"`, body, id), signContentType),
     lookupKey: staticLookup(keys().records),
     pdf,
   }

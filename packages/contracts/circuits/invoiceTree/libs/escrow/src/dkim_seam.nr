@@ -13,6 +13,7 @@
 //! Packed 31 bytes to a field it is 34, and the whole witness fits in `DKIM_WITNESS_FIELDS`.
 
 use invoice_dkim::{DkimWitnessOf, key::EitherKey, verify_dkim as verify_signature};
+use invoice_leaf_lib::bound::mime::{empty_header, header_step, finish_header_block};
 use zkemail::{KEY_LIMBS_2048, Sequence};
 
 /// Largest canonicalised signed header block. Matches `zkEmail`.
@@ -54,6 +55,31 @@ pub use invoice_dkim::VerifiedDkim;
 /// the From domain — all of it `invoice_dkim`'s, over the witness decoded here.
 pub fn verify_dkim(flat: [Field; DKIM_WITNESS_FIELDS], now: u64) -> VerifiedDkim {
     verify_signature(decode(flat), now)
+}
+
+/// The body's outer delimiter must come from a Content-Type field inside the RSA preimage.
+/// Parsing delivered headers alone would let an unsigned header edit select another attachment.
+/// This checks the very same packed bytes passed to verify_dkim, not a second header witness.
+pub fn assert_pdf_mime(flat: [Field; DKIM_WITNESS_FIELDS], boundary_commit: Field) {
+    let signed_header = header(flat, flat[HEADER_LEN_AT] as u32);
+    let bytes = signed_header.storage();
+    let mut state = empty_header();
+    for i in 0..HEADER_MAX_LEN {
+        if i < signed_header.len() {
+            let (next, done) = header_step(state, bytes[i]);
+            assert(!done, "signed MIME headers contain a premature blank line");
+            state = next;
+        }
+    }
+    state = finish_header_block(state);
+    assert((state.seen & 1) != 0, "PDF Content-Type is not signed");
+    assert((state.media == 1) | (state.media == 2), "signed PDF envelope is not multipart");
+    assert(state.has_boundary, "signed PDF envelope has no boundary");
+    assert(state.encoding <= 3, "signed multipart envelope has a nonidentity encoding");
+    assert(
+        invoice_commit::window_commit(0x6d696d6562, state.boundary, state.boundary_len) == boundary_commit,
+        "PDF MIME boundary differs from the signed Content-Type",
+    );
 }
 
 /// The flat witness as `invoice_dkim` takes it.
@@ -108,4 +134,57 @@ fn limbs(flat: [Field; DKIM_WITNESS_FIELDS], at: u32) -> [Field; KEY_LIMBS_2048]
 /// An `(index, length)` pair, in the order the layout above lists them.
 fn sequence(flat: [Field; DKIM_WITNESS_FIELDS], at: u32) -> Sequence {
     Sequence { index: flat[at] as u32, length: flat[at + 1] as u32 }
+}
+
+mod mime_tests {
+    use super::{assert_pdf_mime, DKIM_WITNESS_FIELDS, HEADER_LEN_AT};
+
+    fn witness<let N: u32>(text: str<N>) -> [Field; DKIM_WITNESS_FIELDS] {
+        let mut out = [0; DKIM_WITNESS_FIELDS];
+        for i in 0..N {
+            let f = i / 31;
+            let mut scale: Field = 1;
+            for k in 0..31 { if k < 30 - i % 31 { scale *= 256; } }
+            out[f] += text.as_bytes()[i] as Field * scale;
+        }
+        out[HEADER_LEN_AT] = N as Field;
+        out
+    }
+
+    fn boundary_commit() -> Field {
+        let mut boundary = [0; 70];
+        boundary[0] = 97; boundary[1] = 98; boundary[2] = 99;
+        invoice_commit::window_commit(0x6d696d6562, boundary, 3)
+    }
+
+    #[test]
+    fn signed_outer_boundary_uses_the_authenticated_header_grammar() {
+        assert_pdf_mime(witness("from:billing@example.com\r\ncontent-type: Multipart/Mixed; boundary=\"abc\"\r\ndkim-signature:v=1; b="), boundary_commit());
+        assert_pdf_mime(witness("Content-Transfer-Encoding: 8bit\r\nContent-Type: multipart/alternative;\r\n boundary=abc"), boundary_commit());
+    }
+
+    #[test(should_fail_with = "PDF Content-Type is not signed")]
+    fn unsigned_content_type_is_not_an_anchor() {
+        assert_pdf_mime(witness("from:billing@example.com\r\ndkim-signature:v=1; h=from:content-type; b="), boundary_commit());
+    }
+
+    #[test(should_fail_with = "PDF MIME boundary differs from the signed Content-Type")]
+    fn another_signed_boundary_is_refused() {
+        assert_pdf_mime(witness("content-type:multipart/mixed; boundary=def"), boundary_commit());
+    }
+
+    #[test(should_fail_with = "duplicate MIME structural header")]
+    fn duplicate_signed_content_type_is_refused() {
+        assert_pdf_mime(witness("content-type:multipart/mixed; boundary=abc\r\nContent-Type:multipart/mixed; boundary=abc"), boundary_commit());
+    }
+
+    #[test(should_fail_with = "signed multipart envelope has a nonidentity encoding")]
+    fn encoded_outer_multipart_is_refused() {
+        assert_pdf_mime(witness("content-type:multipart/mixed; boundary=abc\r\ncontent-transfer-encoding:base64"), boundary_commit());
+    }
+
+    #[test(should_fail_with = "signed MIME headers contain a premature blank line")]
+    fn structural_text_after_header_separator_is_not_a_header() {
+        assert_pdf_mime(witness("from:billing@example.com\r\n\r\ncontent-type:multipart/mixed; boundary=abc"), boundary_commit());
+    }
 }

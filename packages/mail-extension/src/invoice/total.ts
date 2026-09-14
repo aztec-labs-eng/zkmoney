@@ -1,11 +1,7 @@
 /**
- * The payable total of a signed message, from the text parts first and an attached PDF second.
- *
- * Text first because that is where the referent is: the signed bytes decode to it under tables
- * fixed by standards, so the figure is a function of what the sender signed. A PDF's
- * glyph-to-character mapping is data the producer chose, so a figure read off a page says what the
- * document claims it prints. Weaker, and the only figure an invoice carrying its total on the
- * document alone ever offers.
+ * Read one invoice artifact. A sole PDF attachment is the invoice; cover text and HTML authenticate
+ * its delivery but never supply missing payment fields. Without a PDF, the signed text is read.
+ * Multiple PDFs are ambiguous and yield no payment fields.
  */
 
 import {
@@ -79,19 +75,12 @@ function signedParts(headers: string, signedBody: string) {
 const READABLE_GLYPHS = 0.9
 
 export async function totalOf(headers: string, signedBody: string): Promise<Total | null> {
-  const text = readableText(headers, signedBody)
-  const fromText = classify(text)
-  if (fromText && !ambiguous(fromText)) {
-    return { ...fromText, source: "text", figures: figuresIn(text) }
-  }
-
-  for (const pdf of pdfParts(headers, signedBody)) {
-    const read = await readPdfText(pdf)
-    if (read.unmapped > (read.text.length + read.unmapped) * (1 - READABLE_GLYPHS)) continue
-    const pick = classify(read.text)
-    if (pick && !ambiguous(pick)) return { ...pick, source: "pdf", figures: figuresIn(read.text) }
-  }
-  return null
+  const artifact = await invoiceArtifact(headers, signedBody)
+  if (!artifact) return null
+  const pick = classify(artifact.text)
+  return pick && !ambiguous(pick)
+    ? { ...pick, source: artifact.source, figures: figuresIn(artifact.text) }
+    : null
 }
 
 /** The sweep's own set, deduplicated and largest first. The same figure twice is one figure. */
@@ -115,36 +104,36 @@ export interface Payout extends PayoutHints {
   source: "text" | "pdf"
 }
 
-/**
- * Where the invoice says to pay, from the text parts first and an attached PDF second.
- *
- * A UK invoice usually prints its remittance block on the document and not in the covering mail,
- * so the PDF is the ordinary case here rather than the fallback it is for the total.
- */
-/** Who the document says to pay, read the way `payoutOf` reads where: the text, then any PDF. */
+/** The sole PDF, or the signed text when there is no PDF. Never mix their fields. */
+async function invoiceArtifact(
+  headers: string,
+  signedBody: string,
+): Promise<{ text: string; source: "text" | "pdf" } | null> {
+  const pdfs = pdfParts(headers, signedBody)
+  if (pdfs.length > 1) return null
+  if (pdfs.length === 0) return { text: readableText(headers, signedBody), source: "text" }
+  const read = await readPdfText(pdfs[0]!)
+  if (read.unmapped > (read.text.length + read.unmapped) * (1 - READABLE_GLYPHS)) return null
+  return { text: read.text, source: "pdf" }
+}
+
+/** Who the selected invoice says to pay; a cover signature cannot fill a missing PDF payee. */
 export async function payeeOf(
   headers: string,
   signedBody: string,
 ): Promise<(Payee & { source: "text" | "pdf" }) | null> {
-  const fromText = findPayee(readableText(headers, signedBody))
-  if (fromText?.address) return { ...fromText, source: "text" }
-  // A signature names the supplier and seldom its address; the invoice prints both.
-  for (const pdf of pdfParts(headers, signedBody)) {
-    const found = findPayee((await readPdfText(pdf)).text)
-    if (found && (found.address || !fromText)) return { ...found, source: "pdf" }
-  }
-  return fromText ? { ...fromText, source: "text" } : null
+  const artifact = await invoiceArtifact(headers, signedBody)
+  if (!artifact) return null
+  const found = findPayee(artifact.text)
+  return found ? { ...found, source: artifact.source } : null
 }
 
+/** Where the selected invoice says to pay. */
 export async function payoutOf(headers: string, signedBody: string): Promise<Payout | null> {
-  const fromText = payoutInBody(readableText(headers, signedBody))
-  if (fromText) return { ...fromText, source: "text" }
-
-  for (const pdf of pdfParts(headers, signedBody)) {
-    const found = payoutInBody((await readPdfText(pdf)).text)
-    if (found) return { ...found, source: "pdf" }
-  }
-  return null
+  const artifact = await invoiceArtifact(headers, signedBody)
+  if (!artifact) return null
+  const found = payoutInBody(artifact.text)
+  return found ? { ...found, source: artifact.source } : null
 }
 
 /**
@@ -202,18 +191,22 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
   if (parts.length === 0) out.push("no parts: the body did not split into any")
 
   const text = readableText(headers, signedBody)
-  out.push(`readable text ${text.length} chars`)
+  const pdfs = pdfParts(headers, signedBody)
+  out.push(`readable text ${text.length} chars${pdfs.length ? "; cover text excluded from invoice fields" : ""}`)
+  if (pdfs.length > 1) out.push("no selected invoice: multiple PDF attachments")
 
-  out.push(figureLine(text))
-  out.push(...scores(text))
-  const pick = classify(text)
+  if (pdfs.length === 0) {
+    out.push(figureLine(text))
+    out.push(...scores(text))
+  }
+  const pick = pdfs.length === 0 ? classify(text) : null
   out.push(
     pick
       ? `picked ${pick.currency} ${decimal(pick.cents)} by ${decimalScore(pick.margin)}`
       : "no pick",
   )
 
-  for (const pdf of pdfParts(headers, signedBody)) {
+  for (const pdf of pdfs) {
     const read = await readPdfText(pdf)
     const pdfPick = classify(read.text)
     out.push(
@@ -236,7 +229,7 @@ export async function parseTrace(headers: string, signedBody: string): Promise<s
     )
   }
 
-  const hints = payoutInBody(text)
+  const hints = pdfs.length === 0 ? payoutInBody(text) : null
   out.push(
     hints
       ? `payout: ${hints.iban ? hints.iban.value : ""}${

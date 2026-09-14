@@ -8,6 +8,7 @@
  */
 
 import {
+  binaryToBytes,
   classify,
   coversHeader,
   decimal,
@@ -49,6 +50,7 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
     canonicalization:
       parseCanonicalization(winner?.tags?.canonicalization ?? null)?.body ?? "simple",
     signingKey: verification.preimage?.publicKey ?? null,
+    signedHeader: verification.preimage?.header,
   })
 
   const verdict: MessageVerdict = {
@@ -84,7 +86,9 @@ export async function verdictFor(id: string): Promise<MessageVerdict> {
   if (!aligned || !verification.signedBody) return kept(verdict)
   const parse = message ? await parseTrace(message.headers, verification.signedBody) : []
 
-  const invoice = await extractInvoice(raw)
+  const invoice = message
+    ? await extractInvoice(binaryToBytes(`${message.headers}\r\n\r\n${verification.signedBody}`))
+    : null
   const payout = message ? await payoutOf(message.headers, verification.signedBody) : null
   const payee = message ? await payeeOf(message.headers, verification.signedBody) : null
   const total = message ? await totalOf(message.headers, verification.signedBody) : null

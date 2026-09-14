@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { extractInvoice } from "../extract"
+import { pdfInvoice } from "../../../test/e2e/pdf"
 import { isStructuredInvoice } from "../types"
 import { buildMail, buildPdf, ciiXml, toBytes, ublXml } from "./fixtures"
 
@@ -140,7 +141,7 @@ describe("extractInvoice", () => {
     expect(await extractInvoice(mail)).toMatchObject({ reference: "A-12", totalAmount: "20.00" })
   })
 
-  it("falls back to the body when a PDF carries no invoice XML", async () => {
+  it("does not fall back to the body when a PDF carries no invoice fields", async () => {
     const pdf = await buildPdf({ attachments: [{ name: "terms.xml", content: "<terms/>" }] })
     const mail = buildMail({
       subject: "Invoice",
@@ -149,7 +150,39 @@ describe("extractInvoice", () => {
         { mediaType: "application/pdf", filename: "a.pdf", body: pdf },
       ],
     })
-    expect(await extractInvoice(mail)).toMatchObject({ method: "heuristic" })
+    expect(await extractInvoice(mail)).toBeNull()
+  })
+
+  it("reads PDF reference and dates without borrowing from its subject or cover", async () => {
+    const mail = buildMail({
+      subject: "Invoice COVER-999 due 2026-09-30",
+      from: "Cover Supplier Ltd <cover@example.test>",
+      parts: [
+        { mediaType: "text/plain", body: CHASING_BODY },
+        { mediaType: "application/pdf", filename: "invoice.pdf", body: pdfInvoice([
+          "Invoice PDF-2026-42", "Total due EUR 20.00", "Due date 2026-10-15",
+        ]) },
+        { mediaType: "application/xml", filename: "invoice.xml", body: ublXml() },
+      ],
+    })
+    expect(await extractInvoice(mail)).toMatchObject({
+      method: "heuristic", reference: "PDF-2026-42", totalAmount: "20.00", currency: "EUR",
+      dueDate: "2026-10-15", issuer: null,
+      origin: { filename: "invoice.pdf", mediaType: "application/pdf" },
+    })
+  })
+
+  it("refuses multiple PDFs before selecting structured or cover metadata", async () => {
+    const pdf = pdfInvoice(["Invoice PDF-2026-42", "Total due EUR 20.00"])
+    const mail = buildMail({
+      subject: "Invoice COVER-999",
+      parts: [
+        { mediaType: "text/plain", body: CHASING_BODY },
+        { mediaType: "application/pdf", filename: "first.pdf", body: pdf },
+        { mediaType: "application/pdf", filename: "second.pdf", body: pdf },
+      ],
+    })
+    expect(await extractInvoice(mail)).toBeNull()
   })
 
   it("returns nothing for mail that is not an invoice", async () => {

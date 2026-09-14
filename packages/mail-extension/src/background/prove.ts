@@ -17,7 +17,9 @@ import {
 } from "@obsidion/mail-core"
 
 import { getRawMessage } from "../gmail/client"
-import { encodeBody } from "../prove/offscreen/protocol"
+import { decodeBody, encodeBody } from "../prove/offscreen/protocol"
+import { pdfPayload } from "../prove/tree/payload"
+import { assertSignedPdfMime } from "../prove/tree/mimeAnchor"
 import type { SignedBody } from "./messages"
 
 /** Outcomes where a signature verified, and so where `bh=` is the sender's own. */
@@ -25,11 +27,12 @@ const VERIFIED = new Set(["verified-and-aligned", "verified-but-unaligned"])
 
 export async function signedBodyFor(id: string): Promise<SignedBody> {
   const raw = await getRawMessage(id)
-  return signedBodyOf(
-    id,
-    await verifyMessage(raw, { allowExpired: true }),
-    split(raw)?.headers ?? "",
-  )
+  const verification = await verifyMessage(raw, { allowExpired: true })
+  const signed = signedBodyOf(id, verification, split(raw)?.headers ?? "")
+  if (pdfPayload(signed.headers, decodeBody(signed.base64))) {
+    assertSignedPdfMime(verification.preimage?.header ?? "", signed.headers)
+  }
+  return signed
 }
 
 /** The same bytes, for a caller holding a verification already — a scan verifies every message. */

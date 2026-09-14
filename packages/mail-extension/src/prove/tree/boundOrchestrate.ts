@@ -11,33 +11,58 @@ import {
   type BoundBodyClaim,
   type BoundBodyProof,
   type BoundBodyRoot,
+  MIME_TRANSPORT_PROFILE,
+  assertTransportRange,
 } from "./bound"
 import { CLAIM_FIELDS, HALO_BACK, KIND_BASE64, KIND_FINAL, KIND_INTERIOR } from "./constants"
 import { toField, ZERO_FIELD } from "./field"
 import type { LeafKeys, LeafStep } from "./orchestrate"
 import { pdfEnvelope, type PdfPayload } from "./payload"
 import { windowCommit } from "../inflate/claim"
-import { planLeaves } from "./plan"
+import type { ChunkPlan, LeafPlan } from "./plan"
 import type { CircuitId, ProvingPort } from "./port"
 import { findSender } from "./sender"
 import { compressBlocks, digest, packDigest, SHA256_IV } from "./sha256"
 import { CHAIN_START, leafInputMap, type LeafProof } from "./witness"
 import { chunkBytes, leafWindow } from "./window"
+import { advanceMime, advancePdfMime, mimeStateCommit, mimeStateInputs } from "./mime"
 
 /** Client resource cap, independent of the settlement transaction's constant one-root budget. */
 export const MAX_BOUND_BODY_LEAVES = 1024
-export function planBoundLeaves(body: Uint8Array) {
-  const planned = planLeaves(body, MAX_BOUND_BODY_LEAVES)
-  const chunks = planned.chunks
-    .flatMap((chunk) => {
-      const pieces: typeof planned.chunks = []
-      for (let at = 0; at < chunk.len; at += 5120)
-        pieces.push({ ...chunk, start: chunk.start + at, len: Math.min(5120, chunk.len - at) })
-      return pieces
-    })
-    .map((chunk, index) => ({ ...chunk, index }))
-  if (chunks.length > MAX_BOUND_BODY_LEAVES)
-    throw new Error("signed body exceeds the local proving resource limit")
+export const MIME_CHUNK_BYTES = 512
+export const PDF_BASE64_CHUNK_BYTES = 5120
+
+/** Only an authenticated PDF interval can use the larger decoder-only circuit. */
+export function planBoundLeaves(body: Uint8Array, payload?: PdfPayload): LeafPlan {
+  if (body.length === 0) throw new Error("signed body is empty")
+  if (
+    payload &&
+    (!Number.isSafeInteger(payload.start) ||
+      !Number.isSafeInteger(payload.end) ||
+      payload.start < 0 ||
+      payload.end <= payload.start ||
+      payload.end >= body.length)
+  )
+    throw new Error("the PDF payload has no complete signed byte interval")
+  const fastStart = payload ? Math.ceil(payload.start / 64) * 64 : body.length
+  const fastEnd = payload ? Math.floor(payload.end / 64) * 64 : 0
+  const chunks: ChunkPlan[] = []
+  let start = 0
+  while (start < body.length) {
+    let len = Math.min(MIME_CHUNK_BYTES, body.length - start)
+    let kind: ChunkPlan["kind"] = start + len === body.length ? "final" : "sweep"
+    if (start >= fastStart && fastEnd - start >= MIME_CHUNK_BYTES) {
+      len = Math.min(PDF_BASE64_CHUNK_BYTES, fastEnd - start)
+      kind = "base64"
+    } else if (start < fastStart && fastStart < start + len && fastEnd - fastStart >= MIME_CHUNK_BYTES) {
+      len = fastStart - start
+      kind = "sweep"
+    }
+    chunks.push({ index: chunks.length, start, len, kind })
+    if (chunks.length > MAX_BOUND_BODY_LEAVES)
+      throw new Error("signed body exceeds the local proving resource limit")
+    start += len
+  }
   return { bodyLen: body.length, chunks }
 }
 export interface BoundBodyReport {
@@ -60,13 +85,16 @@ export async function proveBoundBody(
   options: BoundBodyOptions = {},
 ): Promise<BoundBodyReport> {
   const started = Date.now()
-  const plan = planBoundLeaves(body)
+  const plan = planBoundLeaves(body, payload)
   const keys = await Promise.all(BOUND_CIRCUITS.map((circuit) => port.vk(circuit)))
   const keyHashes = keys.map((key) => key.hash)
   let sha = Array.from(SHA256_IV)
   const envelope = pdfEnvelope(body, payload)
+  let mime = envelope.initial
   let binding = {
-    ...envelope,
+    boundary: envelope.boundary,
+    boundary_len: envelope.boundary_len,
+    mime_in: mimeStateInputs(mime),
     payload_start: payload.start,
     payload_end: payload.end,
     decode_in: { phase: 0, sextet: 0, padding: 0 },
@@ -93,6 +121,9 @@ export async function proveBoundBody(
       kind: chunk.kind === "base64" ? ("sweep" as const) : chunk.kind,
     }
     const window = leafWindow(body, witnessChunk)
+    const nextMime = chunk.kind === "base64"
+      ? advancePdfMime(mime, chunkBytes(body, chunk), chunk.start)
+      : advanceMime(mime, chunkBytes(body, chunk), chunk.start, { start: payload.start, end: payload.end })
     const inputs = leafInputMap({
       chunk: witnessChunk,
       window,
@@ -122,6 +153,11 @@ export async function proveBoundBody(
       windowCommit(0x6d696d6562n, Uint8Array.from(envelope.boundary), 70, envelope.boundary_len)
     )
       throw new Error("bound leaf names another MIME boundary")
+    if (
+      BigInt(claim.mimeStateInCommit) !== BigInt(mimeStateCommit(mime)) ||
+      BigInt(claim.mimeStateOutCommit) !== BigInt(mimeStateCommit(nextMime))
+    )
+      throw new Error("bound leaf disagrees with the complete MIME parser continuation")
     if (prior) foldBoundClaims(prior, claim)
     const verifyStarted = Date.now()
     if (!(await port.verify(circuit, proved)))
@@ -154,7 +190,9 @@ export async function proveBoundBody(
       state_in: claim.stateOut,
       carry_in: claim.carryOut,
       count_in: claim.countOut,
+      mime_in: mimeStateInputs(nextMime),
     }
+    mime = nextMime
     prior = claim
   }
 
@@ -215,6 +253,18 @@ export function assertBoundBody(
   leafCount: number,
 ): void {
   const range = claim.range
+  assertTransportRange(range)
+  if (claim.transportProfile !== MIME_TRANSPORT_PROFILE)
+    throw new Error("bound root uses another MIME transport profile")
+  if (
+    !payload.mime ||
+    BigInt(claim.mimeBoundaryCommit) !== windowCommit(
+      0x6d696d6562n, Uint8Array.from(payload.mime.boundary), 70, payload.mime.boundary_len,
+    ) ||
+    BigInt(claim.mimeStateInCommit) !== BigInt(mimeStateCommit(payload.mime.initial)) ||
+    BigInt(claim.mimeStateOutCommit) !== BigInt(mimeStateCommit(payload.mime.final))
+  )
+    throw new Error("bound root does not bind the complete MIME traversal")
   if (
     range.firstIndex !== 0 ||
     range.startOffset !== 0 ||

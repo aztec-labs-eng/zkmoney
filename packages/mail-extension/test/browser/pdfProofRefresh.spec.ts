@@ -12,7 +12,8 @@ const RECORDS = JSON.parse(
   readFileSync(new URL("../fixtures/corpus/keys.json", import.meta.url), "utf8"),
 ).records
 
-test("refreshes an older PDF refusal once and retries a service result in the browser", async () => {
+for (const savedStatus of ["done", "failed"] as const)
+  test(`refreshes an older PDF ${savedStatus} refusal once and retries a service result in the browser`, async () => {
   const ext = await loadExtension()
   try {
     await stubGmailSession(ext, [{ id: ID, raw: attachedMessage().raw }], RECORDS)
@@ -30,7 +31,7 @@ test("refreshes an older PDF refusal once and retries a service result in the br
       },
     }
     await ext.worker.evaluate(
-      async ({ id, proof }) => {
+      async ({ id, proof, savedStatus }) => {
         // Hold execution at the queue boundary: this test checks the real page and keeper, not ZK cost.
         chrome.offscreen.hasDocument = async () => true
         await chrome.storage.local.clear()
@@ -38,7 +39,8 @@ test("refreshes an older PDF refusal once and retries a service result in the br
           "prove.index": [id],
           [`prove.job.${id}`]: {
             id,
-            status: "done",
+            status: savedStatus,
+            error: savedStatus === "failed" ? "the PDF proof requires one empty text part" : null,
             resultBytes: 100,
             startedAt: 1,
             finishedAt: 60001,
@@ -46,7 +48,7 @@ test("refreshes an older PDF refusal once and retries a service result in the br
           [`prove.result.${id}`]: proof,
         })
       },
-      { id: ID, proof },
+      { id: ID, proof, savedStatus },
     )
 
     const page = await ext.context.newPage()

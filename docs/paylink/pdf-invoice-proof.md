@@ -4,17 +4,17 @@ title: Proving a PDF invoice
 
 # Proving a PDF invoice
 
-The browser proves payment evidence from every byte of a signed PDF attachment. The existing invoice scorer and settlement equalities select or reject the payment fields. Updated 2026-09-13. Compiling a circuit, obtaining a planner result or pinning its verification key does not establish a successful settlement transaction.
+The browser proves payment evidence from every byte of a signed PDF attachment. The existing invoice scorer and settlement equalities select or reject the payment fields. Updated 2026-09-14. Compiling a circuit, obtaining a planner result or pinning its verification key does not establish a successful settlement transaction.
 
 ## Where it stands
 
-The `pdf-bound-v2` source path now includes continuous base64 decoding, a recursive body fold, authenticated compressed streams for every page, complete page folds, versioned capsules and the `PaylinkInvoice::claim_pdf` caller. The browser-wallet handoff and SDK use this format. Legacy PDF caches require re-proving; the older backend payment route refuses this format and directs the payer to the browser-wallet handoff.
+The `pdf-bound-v3` source path uses a bounded streaming MIME parser to bind one complete PDF inside the DKIM-signed email. Only PDF pages supply economic evidence. Nonempty cover text, HTML alternatives and permitted sibling parts are authenticated transport; their amounts, accounts and references never enter the PDF candidate set. The parser feeds the existing continuous base64 decoder, recursive body fold, authenticated compressed streams, complete page folds and `PaylinkInvoice::claim_pdf` caller. The browser-wallet handoff and SDK require this format. Earlier PDF caches require re-proving, including failed jobs made under an older revision; current-revision failures stay stopped. The older backend payment route directs PDF requests to the browser-wallet handoff.
 
-The supported synthetic flow now passes real local settlement for both one- and two-page invoices. The Node runs verify all 18 and 22 constituent proofs respectively and execute finalization to obtain EUR 101.95 and the expected IBAN commitment. The two-page case splits monetary evidence across pages. Both requests then pass the actual `fund → claim_pdf → _settle → withdraw` transaction on the local Aztec/Anvil sandbox. Each debits exactly 1.1 synthetic token units at 18 decimals and emits one L2-to-L1 message. Neither withdrawal is finalized on L1, and no live Bridge transfer is requested.
+The previously validated v2 synthetic flow passed real local settlement for both one- and two-page invoices. The Node runs verify all 18 and 22 constituent proofs respectively and execute finalization to obtain EUR 101.95 and the expected IBAN commitment. The two-page case splits monetary evidence across pages. Both requests then pass the actual `fund → claim_pdf → _settle → withdraw` transaction on the local Aztec/Anvil sandbox. Each debits exactly 1.1 synthetic token units at 18 decimals and emits one L2-to-L1 message. Neither withdrawal is finalized on L1, and no live Bridge transfer is requested.
 
 Both settlement cases reject page kind `2`. Replacing the body's proof with the other invoice's valid proof, while retaining the original public inputs, reaches the real PXE prover and fails cryptographic verification. This tests proof-to-statement binding without relying on a malformed curve encoding or an unrelated preflight error. Private generated messages, signatures, proof inputs, receipts and sandbox accounts stay outside the checkout.
 
-Supporting checks: 81 claim tests, 78 unique leaf tests, 55 objects parser/state/xref tests, 54 escrow tests, and 664 default extension tests pass. All four bound body circuits compile with all checks enabled; compiled final-bound witnesses execute for all three base64 padding lengths. All 19 archives pass current source/ABI checks, all six objects child keys and thirteen escrow keys match independent derivations, and the compiled root's admission test passes. The extension, contract, SDK and web-wallet builds pass. The complete browser measurement is recorded below. These results cover the stated profile and synthetic cases, not arbitrary PDF compatibility or real fiat delivery.
+Recorded v2 supporting checks: 81 claim tests, 78 unique leaf tests, 55 objects parser/state/xref tests, 54 escrow tests, and 664 default extension tests pass. All four bound body circuits compile with all checks enabled; compiled final-bound witnesses execute for all three base64 padding lengths. All 19 archives pass current source/ABI checks, all six objects child keys and thirteen escrow keys match independent derivations, and the compiled root's admission test passes. The extension, contract, SDK and web-wallet builds pass. The complete browser measurement is recorded below. These results cover the stated profile and synthetic cases, not arbitrary PDF compatibility or real fiat delivery.
 
 **The learned classifier remains advisory.** It may classify the complete deterministic candidate set for a readout or a refusal. It cannot supply authoritative labels or scores to these proofs. `invoiceTree/libs/leaf/src/features.nr` derives labels and emphasis from invoice bytes; `invoiceTree/libs/escrow/src/score.nr` applies the existing fixed integer scorer to committed candidate records. Finalization replays that set and checks the resulting margin. A learned replacement needs circuit-compatible features and scoring bound to this evidence; accepting predicted labels from the browser would break the trust boundary.
 
@@ -34,7 +34,7 @@ flowchart TD
   E --> W[Consume nullifier and withdraw]
 ```
 
-Every bound leaf owns at most 5,120 signed body bytes. Its `BoundBodyClaim` preserves the 59-field range claim and adds the exact payload interval, MIME boundary commitment, decoder state, file sponge/carry/count and four body key commitments, for 80 public fields. Only owned payload bytes advance the decoder; halos never count twice. A quartet may cross any body seam, and canonical padding and the final tail are checked. The root starts at `FILE_SEED`, flushes the remaining pack and closes both the signed body hash and decoded byte count.
+A generic MIME leaf owns at most 512 signed body bytes; a fast base64 leaf owns at most 5,120 bytes wholly inside the authenticated PDF payload. Its `BoundBodyClaim` preserves the 59-field range claim and the prior 21 attachment fields, then appends transport profile `3` and incoming/outgoing MIME state commitments, for 83 public fields. Joins require matching parser states. The first leaf starts from the outer boundary; the last requires the root multipart closed and exactly one complete PDF. The escrow parses the actual RSA-authenticated header preimage and requires its unique Content-Type boundary to match the body commitment. A delivered but unsigned Content-Type cannot establish this link. Only owned payload bytes advance the decoder; halos never count twice. A quartet may cross any body seam, and canonical padding and the final tail are checked. The root starts at `FILE_SEED`, flushes the remaining pack and closes both the signed body hash and decoded byte count.
 
 The objects file step authenticates the whole decoded PDF, not a selected content window. `objects_open` reads the final classic xref and trailer and commits the active offset map into the walk's state. Every referenced catalog, page, resource, font, content and CMap object must be read at that active offset. The walk refuses incomplete stacks. Its root pins six step keys and publishes exactly `[fonts_commit, pages_commit, file_commit, file_len]`.
 
@@ -54,8 +54,9 @@ The page scanner authenticates textual glyph evidence and its complete candidate
 
 The first complete binding path deliberately admits a bounded profile. Unsupported input fails closed before payment:
 
-- Exactly two canonical MIME parts: an empty `text/plain; charset=utf-8` part using `7bit`, followed by one `application/pdf` attachment using base64. The quoted filename must agree between its two headers. Extra parts, nested multipart bodies, nonempty text alternatives and epilogues are refused.
-- MIME boundary at most 70 bytes, quoted filename at most 128 bytes and prefix at most 768 bytes. Prefix checks use the existing monetary and destination scanners; monetary or banking evidence in the envelope cannot compete with the PDF unnoticed.
+- One `application/pdf` part, base64 encoded, inside a signed `multipart/mixed` or `multipart/alternative` root. The PDF may occur at any position. Nested mixed/alternative containers, nonempty plain/HTML covers, opaque non-message siblings, preambles and epilogues are supported. Other multipart subtypes, embedded messages and multiple PDFs are refused.
+- At most three active multipart boundaries and sixteen parts; boundaries have 1–70 bytes, a boundary is decided at its own length, and a delimiter line that satisfies two active boundaries is refused. Each part header block has at most 16,384 bytes, 64 fields and 998 bytes per physical line. Header names and structural tokens are case-insensitive; ordinary reordering, folding and quoted parameter escapes are supported. Duplicate structural headers or boundary parameters, missing closures and a parent delimiter before its child closes are refused. Multipart transfer encoding must be absent or identity (`7bit`, `8bit`, `binary`).
+- The PDF media type determines evidence scope; a filename ending in `.pdf` alone does not. Cover data never fills a missing PDF total, currency, account, payee or metadata field. The proof currently returns reference zero; authenticating a PDF reference needs its own page evidence lane. This explicit attachment policy also applies when a cover contains a different amount or account.
 - A PDF beginning with `%PDF-`, ending at its final `startxref`/`%%EOF`, with one classic xref subsection starting at object zero and at most 256 objects. Active objects must have generation zero. Incremental updates, hybrid/xref streams, object streams and encryption are refused.
 - One through four pages, with exactly one Flate content stream per page. `/Contents` arrays and `/DecodeParms` are unsupported. Each compressed stream is at most 4,096 bytes and each inflated stream at most 24,576 bytes.
 - The current object-window, font-table, CMap, file-size and page-scanner bounds also apply. The file bound is 163,840 bytes; this is a proving bound, not the parser's advertised capacity.
@@ -81,19 +82,19 @@ A read-only objects-planner run on 2026-09-13 covered the 258 PDFs in `test/corp
 
 Reproduce the two runs with `pnpm exec tsx test/objects/corpus.ts test/corpus/web` and `pnpm exec tsx test/objects/corpus.ts test/corpus/invoices` from `packages/mail-extension`. The corpus is local and gitignored; its membership can change. Broader document coverage remains work even after the supported synthetic flow settles successfully.
 
-Unsupported PDF MIME envelopes are now terminal preflight refusals, including automatic/manual queue admission. The payment UI disables payment and marks payout blocked instead of leaving it pending. This avoids futile proving attempts; it does not widen the MIME grammar admitted by the circuit.
+Unsupported PDF MIME envelopes are now terminal preflight refusals, including automatic/manual queue admission. The payment UI disables payment and marks payout blocked instead of leaving it pending. The preflight follows the same bounded MIME profile as the circuit and checks the signed outer header before queuing work.
 
 ## Browser and transaction budgets
 
 The measured browser limit on the recorded bb.js 5.2 toolchain is between 1,800,718 gates, which proved, and 2,001,453, which exhausted wasm memory. Gate count is a sizing guide; each changed circuit still needs a real browser proof and memory measurement.
 
-The current two-page Chromium run completed all **24 constituent proofs in 646.5 seconds** with 16 prover threads and one attempt. It verified four body leaves, three body nodes, two inflate proofs, three page leaves, one page node and the complete objects tree, including the forced current root. Peak resident memory was **8,941 MiB for the browser/driver process tree** and **7,852 MiB for its largest process**, with no allocation failure. The 1,790,743-gate page circuit proved successfully. The persisted result was 450,989 bytes; amount and bank evidence remained proved after storage, while currency stayed a readout pending escrow scoring. This synthetic browser fixture puts monetary evidence on page one; the separate Node fixture splits monetary evidence across pages to exercise finalization. These are host measurements, not a guarantee of fit on an 8 GB laptop.
+The recorded v2 two-page Chromium run completed all **24 constituent proofs in 646.5 seconds** with 16 prover threads and one attempt. It verified four body leaves, three body nodes, two inflate proofs, three page leaves, one page node and the complete objects tree, including the forced current root. Peak resident memory was **8,941 MiB for the browser/driver process tree** and **7,852 MiB for its largest process**, with no allocation failure. The 1,790,743-gate page circuit proved successfully. The persisted result was 450,989 bytes; amount and bank evidence remained proved after storage, while currency stayed a readout pending escrow scoring. This synthetic browser fixture puts monetary evidence on page one; the separate Node fixture splits monetary evidence across pages to exercise finalization. These are host measurements, not a guarantee of fit on an 8 GB laptop.
 
-| New body circuit | Gates |
+| Body circuit (measured 2026-09-14, generic MIME leaves at 512 bytes) | Gates |
 | --- | ---: |
-| `invoice_leaf_bound` | 1,519,532 |
-| `invoice_leaf_final_bound` | 1,538,974 |
-| `invoice_leaf_b64_bound_v2` | 1,478,800 |
+| `invoice_leaf_bound` | 1,546,672 |
+| `invoice_leaf_final_bound` | 1,556,657 |
+| `invoice_leaf_b64_bound_v2` | 1,368,290 |
 | `invoice_body_node` | 1,445,504 |
 
 An `N`-leaf PDF body costs `N` leaf proofs and `N - 1` browser node proofs, leaving one body root for the escrow. Each page likewise folds completely to one root; nodes never join different pages. The transaction has one body verification, four fixed stream slots, four fixed page slots, one objects verification and one payout verification: eleven recursive slots. Page leaves do not consume the legacy body's eighteen-leaf allowance.
@@ -102,12 +103,12 @@ The historical transaction measurement in `circuits/invoiceTree/ECCVM.md` found 
 
 ## Capsule and caller interface
 
-`claim_pdf(terms, now, page_count, dkim, candidates, payout)` takes six arguments. `page_count` is one through four. Text invoices keep their existing `claim` path. The transport uses `format: "pdf-bound-v2"`, retains `leafCount` for diagnostics and requires `pageRootCount == page_count`.
+`claim_pdf(terms, now, page_count, dkim, candidates, payout)` takes six arguments. `page_count` is one through four. Text invoices keep their existing `claim` path. The transport uses `format: "pdf-bound-v3"`, retains `leafCount` for diagnostics and requires `pageRootCount == page_count`.
 
 | Capsule slot | Contents |
 | --- | --- |
 | `0x30000` | Eight 115-field keys: bound interior, bound final, bound base64, body node, inflate, page, objects, page node |
-| `0x30001` | Body kind, 80 public fields, 410 proof fields |
+| `0x30001` | Body kind, 83 public fields, 410 proof fields |
 | `0x30010 + i` | Stream's five public fields and 410 proof fields |
 | `0x30020 + i` | Page kind, 80 public fields, 410 proof fields |
 | `0x30030` | Objects root's four public fields and 410 proof fields |
@@ -140,7 +141,7 @@ The browser equivalent is `pnpm test:browser test/browser/pdfProof.spec.ts` from
 
 ## Follow-up scope
 
-Broader PDF/MIME coverage, lower browser memory use and proving latency, and replacing the fixed scorer with a circuit-bound learned model remain separate work. The current model remains advisory. Public deployment, live Bridge integration and L1 withdrawal finalization require their own release validation; the completed transaction tests use synthetic evidence and local chains. Continue reporting corpus refusals separately from extraction/model accuracy.
+Broader PDF syntax and MIME subtype coverage, lower browser memory use and proving latency, and replacing the fixed scorer with a circuit-bound learned model remain separate work. The current model remains advisory. Public deployment, live Bridge integration and L1 withdrawal finalization require their own release validation; the completed transaction tests use synthetic evidence and local chains. Continue reporting corpus refusals separately from extraction/model accuracy.
 
 ## The payout's amount
 

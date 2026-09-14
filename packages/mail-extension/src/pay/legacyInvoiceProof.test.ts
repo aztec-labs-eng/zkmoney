@@ -19,7 +19,7 @@ describe("legacy service proof transport", () => {
     "refuses PDF %s before legacy public inputs are emitted",
     (field) => {
       const stored = fixture()
-      Object.assign(stored, { [field]: field === "format" ? "pdf-bound-v2" : {} })
+      Object.assign(stored, { [field]: field === "format" ? "pdf-bound-v3" : {} })
       expect(() => legacyInvoiceProof("raw", stored)).toThrow(/browser wallet handoff/)
     },
   )

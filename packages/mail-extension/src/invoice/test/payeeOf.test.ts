@@ -29,7 +29,7 @@ function message(text: string[], pdf: Uint8Array): string {
 }
 
 describe("the payee of a message", () => {
-  it("takes the address off the PDF when the signature names the supplier without one", async () => {
+  it("takes the name and address off the PDF even when the cover names another payee", async () => {
     const pdf = pdfInvoice([
       "Harbour Freight Ltd",
       "Unit 4, Quay Road",
@@ -40,7 +40,7 @@ describe("the payee of a message", () => {
     ])
     const found = await payeeOf(
       HEADERS,
-      message(["Please find your invoice attached.", "Harbour Freight Ltd"], pdf),
+      message(["Please find your invoice attached.", "Different Supplier Ltd", "10 Other Road", "London", "SW1A 1AA"], pdf),
     )
     expect(found).toEqual({
       name: "Harbour Freight Ltd",
@@ -56,14 +56,22 @@ describe("the payee of a message", () => {
     })
   })
 
-  it("keeps the signature's name when the PDF prints no address either", async () => {
+  it("does not borrow the signature's name when the PDF names no payee", async () => {
     const pdf = pdfInvoice(["Invoice INV-2026-0002", "Total due GBP 10.00"])
     const found = await payeeOf(HEADERS, message(["Regards,", "Harbour Freight Ltd"], pdf))
-    expect(found).toEqual({
-      name: "Harbour Freight Ltd",
-      at: "letterhead",
-      kind: "business",
-      source: "text",
-    })
+    expect(found).toBeNull()
   })
+
+  it("does not choose a payee between multiple PDFs", async () => {
+    const pdf = pdfInvoice(["Harbour Freight Ltd", "Invoice INV-2026-0003", "Total due GBP 10.00"])
+    const body = message(["Different Supplier Ltd"], pdf)
+    const part = body.slice(body.indexOf("--b1\r\nContent-Type: application/pdf"), body.lastIndexOf("--b1--"))
+    expect(await payeeOf(HEADERS, body.replace("--b1--\r\n", `${part}--b1--\r\n`))).toBeNull()
+  })
+
+  it("still reads the signed text payee when no PDF is attached", async () => {
+    const found = await payeeOf("Content-Type: text/plain", "Harbour Freight Ltd\r\nInvoice INV-2026-0004\r\n")
+    expect(found).toMatchObject({ name: "Harbour Freight Ltd", source: "text" })
+  })
+
 })

@@ -157,21 +157,20 @@ describe("PDF envelope admission, even when a caller bypasses preflight", () => 
     signedBody,
   })
   const unsupported = [
-    { name: "a nonempty cover", body: () => body("Your invoice is attached."), reason: /one empty text part/ },
     {
-      name: "an HTML cover",
-      body: () => body("<p>Invoice attached</p>").replace("text/plain", "text/html"),
-      reason: /one empty text part/,
+      name: "a missing closing boundary",
+      body: () => body().replace("--b--\r\n", ""),
+      reason: /MIME|boundary/i,
     },
     {
-      name: "an additional MIME part",
-      body: () => body().replace("--b--\r\n", "--b\r\nContent-Type: text/plain\r\n\r\nTerms\r\n--b--\r\n"),
-      reason: /one empty text part/,
+      name: "conflicting attachment headers",
+      body: () => body().replace("Content-Transfer-Encoding: base64", "Content-Transfer-Encoding: base64\r\nContent-Transfer-Encoding: 7bit"),
+      reason: /MIME|header|encoding/i,
     },
     {
       name: "multiple PDFs",
       body: () => body().replace("--b--\r\n", `${part}--b--\r\n`),
-      reason: /multiple PDF attachments/,
+      reason: /multiple PDF parts/,
     },
     {
       name: "an unsupported PDF encoding",
@@ -202,8 +201,13 @@ describe("PDF envelope admission, even when a caller bypasses preflight", () => 
     expect(await readJobs()).toEqual([])
   })
 
-  it("still admits the exact supported empty-cover envelope through both paths", async () => {
-    const verification = await verificationOf(body())
+  it.each([
+    body(),
+    body("Your invoice is attached."),
+    body("<p>Invoice attached</p>").replace("text/plain", "text/html"),
+    body().replace("--b--\r\n", "--b\r\nContent-Type: text/plain\r\n\r\nTerms\r\n--b--\r\n"),
+  ])("admits a supported envelope through automatic and manual paths", async (supported) => {
+    const verification = await verificationOf(supported)
     expect((await queueReadInvoice("automatic", verification, true, headers))?.status).toBe("queued")
     vi.mocked(signedBodyFor).mockResolvedValueOnce(signedBodyOf("manual", verification, headers))
     expect((await enqueueProof("manual")).status).toBe("queued")
@@ -214,11 +218,11 @@ describe("PDF envelope admission, even when a caller bypasses preflight", () => 
     const accepted = signedBodyOf("one", await verificationOf(body()), headers)
     vi.mocked(signedBodyFor).mockResolvedValueOnce(accepted)
     const existing = await enqueueProof("one")
-    const refused = signedBodyOf("one", await verificationOf(body("Your invoice is attached.")), headers)
+    const refused = signedBodyOf("one", await verificationOf(body().replace("--b--\r\n", `${part}--b--\r\n`)), headers)
     await enqueueJob({ ...existing, status }, refused.base64, refused.headers)
     vi.clearAllMocks()
 
-    await expect(enqueueProof("one")).rejects.toThrow(/one empty text part/)
+    await expect(enqueueProof("one")).rejects.toThrow(/multiple PDF parts/)
     expect(signedBodyFor).not.toHaveBeenCalled()
     expectNoWritesOrWake()
     expect((await readJobs())[0]?.status).toBe(status)
@@ -231,10 +235,10 @@ describe("PDF envelope admission, even when a caller bypasses preflight", () => 
     await enqueueJob({ ...existing, status: "running" }, accepted.base64, accepted.headers)
     vi.clearAllMocks()
     vi.mocked(signedBodyFor).mockResolvedValueOnce(
-      signedBodyOf("one", await verificationOf(body("Your invoice is attached.")), headers),
+      signedBodyOf("one", await verificationOf(body().replace("--b--\r\n", `${part}--b--\r\n`)), headers),
     )
 
-    await expect(enqueueProof("one", true)).rejects.toThrow(/one empty text part/)
+    await expect(enqueueProof("one", true)).rejects.toThrow(/multiple PDF parts/)
     expectNoWritesOrWake()
     expect((await readJobs())[0]?.status).toBe("running")
   })

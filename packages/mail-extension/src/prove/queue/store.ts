@@ -16,7 +16,7 @@ import type { InvoiceProof } from "../pipeline"
 import type { ProbeResult } from "../offscreen/protocol"
 
 /** Bump when PDF planning or admitted circuits change. This is cache policy, not proof evidence. */
-export const PDF_PROOF_REVISION = 2
+export const PDF_PROOF_REVISION = 3
 
 export const INDEX_KEY = "prove.index"
 export const ENV_KEY = "prove.env"
@@ -80,7 +80,10 @@ export type StoredProof = Omit<InvoiceProof, "attachment"> & {
 /** Older PDF runs, including saved refusals, are replaced once after a proof update. */
 export function needsProofRefresh(job: ProofJob, proof: StoredProof | null): boolean {
   if (job.status !== "done" || proof === null) return false
-  return proof.attachment !== null && job.pdfRevision !== PDF_PROOF_REVISION
+  return proof.attachment !== null && (
+    job.pdfRevision !== PDF_PROOF_REVISION ||
+    (proof.format !== undefined && proof.format !== "pdf-bound-v3")
+  )
 }
 
 export async function readIndex(): Promise<string[]> {

@@ -36,10 +36,11 @@ const bodyWith = (html: string, attachment: Uint8Array | null): string =>
   "--b--\r\n"
 
 describe("finding the payable total", () => {
-  it("reads it from the HTML when the HTML carries it", async () => {
-    const html = "<p>Total due <b>&pound;744.00</b></p>"
+  it("uses the PDF amount and currency even when the cover names another total", async () => {
+    const html = "<p>Total due <b>USD 744.00</b></p>"
     const total = await totalOf(HEADERS, bodyWith(html, pdf("Total due \\2432,231.46")))
-    expect(total).toMatchObject({ cents: 74400n, currency: "GBP", source: "text" })
+    expect(total).toMatchObject({ cents: 223146n, currency: "GBP", source: "pdf" })
+    expect(total?.figures).toEqual([{ cents: 223146n, currency: "GBP" }])
   })
 
   // An entity carries no 0xa3 byte. Handed over raw the body scores nothing at all.
@@ -49,7 +50,7 @@ describe("finding the payable total", () => {
   })
 
   // The case the PDF path exists for: the figure is only on the document.
-  it("falls back to the attached PDF", async () => {
+  it("reads the attached PDF", async () => {
     const html = "<p>Your invoice is attached.</p>"
     const total = await totalOf(HEADERS, bodyWith(html, pdf("Total due \\2432,231.46")))
     expect(total).toMatchObject({ cents: 223146n, currency: "GBP", source: "pdf" })
@@ -78,11 +79,12 @@ describe("finding where to pay", () => {
     })
   })
 
-  it("prefers the covering mail when it names a destination", async () => {
+  it("ignores a different destination in the covering mail", async () => {
     const html = "<p>Account name: Elevate Ltd<br>IBAN: GB33BUKB20201555555555</p>"
     const found = await payoutOf(HEADERS, bodyWith(html, pdfLines(REMIT)))
-    expect(found?.iban?.value).toBe("GB33BUKB20201555555555")
-    expect(found?.source).toBe("text")
+    expect(found?.iban).toBeUndefined()
+    expect(found?.ukAccount).toEqual({ accountNumber: "12345678", sortCode: "20-00-00" })
+    expect(found?.source).toBe("pdf")
   })
 
   it("finds nothing when neither names one", async () => {
@@ -124,5 +126,28 @@ describe("a forwarded invoice", () => {
       "Content-Transfer-Encoding: quoted-printable\r\n\r\n" +
       "<p>Total due =C2=A32,231.46</p>\r\n--b--\r\n"
     expect(await totalOf(HEADERS, qp)).toMatchObject({ cents: 223146n, currency: "GBP" })
+  })
+})
+
+
+describe("one invoice artifact", () => {
+  it("does not borrow a missing total or destination from the cover", async () => {
+    const body = bodyWith(
+      "<p>Total due GBP 744.00<br>IBAN GB33BUKB20201555555555</p>",
+      pdf("Invoice INV-2026-01"),
+    )
+    expect(await totalOf(HEADERS, body)).toBeNull()
+    expect(await payoutOf(HEADERS, body)).toBeNull()
+  })
+
+  it("refuses all fields when two PDFs compete, including identical attachments", async () => {
+    const body = bodyWith("<p>Total due GBP 744.00</p>", pdfLines([
+      "Total due GBP 10.00", "IBAN GB33BUKB20201555555555",
+    ]))
+    const start = body.indexOf("--b\r\nContent-Type: application/pdf")
+    const part = body.slice(start, body.lastIndexOf("--b--"))
+    const multiple = body.replace("--b--\r\n", `${part}--b--\r\n`)
+    expect(await totalOf(HEADERS, multiple)).toBeNull()
+    expect(await payoutOf(HEADERS, multiple)).toBeNull()
   })
 })

@@ -9,6 +9,7 @@ fn bound(range: crate::RangeClaim) -> BoundBodyClaim {
         state_in: FILE_SEED, carry_in: NO_CARRY, count_in: 0,
         state_out: FILE_SEED, carry_out: NO_CARRY, count_out: 0,
         key_hashes: [11, 12, 13, 14],
+        transport_profile: super::BOUND_TRANSPORT_PROFILE, mime_state_in_commit: 0, mime_state_out_commit: 0,
     }
 }
 
@@ -59,8 +60,8 @@ fn root() -> BoundBodyClaim {
     let mut r = chunk(0, 0, 128);
     r.sha_state_in = crate::SHA256_IV; r.kind = crate::KIND_FINAL;
     r.back_halo_commit = crate::boundary::zero_back_halo(); r.fwd_halo_commit = crate::boundary::zero_fwd_halo();
-    r.cand_chain_in = crate::candidate::CAND_CHAIN_SEED;
-    r.ref_state_in = crate::refscan::REF_STATE_START; r.inflate_bit_in = crate::inflate::INFLATE_BIT_START;
+    r.cand_chain_in = crate::candidate::CAND_CHAIN_SEED; r.cand_chain_out = r.cand_chain_in;
+    r.ref_state_in = crate::refscan::REF_STATE_START; r.ref_state_out = r.ref_state_in; r.inflate_bit_in = crate::inflate::INFLATE_BIT_START; r.inflate_bit_out = r.inflate_bit_in;
     let mut c = bound(r); c.count_out = 1; c.carry_out = Carry { value: 65, len: 1 }; c
 }
 #[test]
@@ -81,3 +82,8 @@ fn cannot_replace_the_closing_mime_boundary() {
     let (left, mut right) = pair(); right.mime_boundary_commit += 1;
     let _ = join(left, right);
 }
+
+#[test(should_fail_with = "MIME parser state does not chain")]
+fn cannot_skip_or_replace_mime_parser_state() { let (l, mut r) = pair(); r.mime_state_in_commit += 1; let _ = join(l, r); }
+#[test(should_fail_with = "body transport profile is not version3")]
+fn cannot_reinterpret_legacy_semantic_body_as_pdf_transport() { let mut c = root(); c.transport_profile = 2; let _ = assert_root(c); }

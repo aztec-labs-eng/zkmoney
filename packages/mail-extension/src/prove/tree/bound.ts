@@ -1,10 +1,11 @@
 /** Bound-body public inputs and joins, mirrored from invoice_claim::bound. */
-import { CLAIM_FIELDS, KIND_FINAL } from "./constants"
+import { CAND_CHAIN_SEED, CLAIM_FIELDS } from "./constants"
 import { assertRoundTrip, foldClaims, foldFailure, toPublicInputs, type RangeClaim } from "./claim"
 import { fieldToU32, toField } from "./field"
 import type { VerificationKey } from "./port"
 
-export const BOUND_FIELDS = CLAIM_FIELDS + 21
+export const BOUND_FIELDS = CLAIM_FIELDS + 24
+export const MIME_TRANSPORT_PROFILE = 3
 export const BOUND_CIRCUITS = ["leafBound", "leafFinalBound", "leafB64BoundV2", "bodyNode"] as const
 export interface DecodeState {
   phase: number
@@ -29,6 +30,9 @@ export interface BoundBodyClaim {
   carryOut: FileCarry
   countOut: number
   keyHashes: string[]
+  transportProfile: number
+  mimeStateInCommit: string
+  mimeStateOutCommit: string
 }
 export interface BoundBodyRoot {
   claim: BoundBodyClaim
@@ -65,6 +69,9 @@ export function boundFields(c: BoundBodyClaim): string[] {
       c.carryOut.len,
       c.countOut,
       ...c.keyHashes,
+      c.transportProfile,
+      c.mimeStateInCommit,
+      c.mimeStateOutCommit,
     ].map(toField),
   ]
 }
@@ -107,10 +114,31 @@ export function readBoundClaim(fields: readonly string[]): BoundBodyClaim {
     stateOut: toField(tail[13]!),
     carryOut: carry(14),
     countOut: uint(16),
-    keyHashes: tail.slice(17).map(toField),
+    keyHashes: tail.slice(17, 21).map(toField),
+    transportProfile: uint(21),
+    mimeStateInCommit: toField(tail[22]!),
+    mimeStateOutCommit: toField(tail[23]!),
   }
+  if (c.transportProfile !== MIME_TRANSPORT_PROFILE)
+    throw new Error("bound body uses an unsupported MIME transport profile")
+  assertTransportRange(c.range)
   if (!sameFields(boundFields(c), fields)) throw new Error("bound body claim does not round trip")
   return c
+}
+
+/** Version3 wrappers carry no economic or sender evidence; only the PDF page lane can supply it. */
+export function assertTransportRange(range: RangeClaim): void {
+  const none = (value: string) => BigInt(value) === 0n
+  if (
+    range.candCount !== 0 || !none(range.maxMinor) ||
+    BigInt(range.candChainIn) !== CAND_CHAIN_SEED || BigInt(range.candChainOut) !== CAND_CHAIN_SEED ||
+    !range.refStateIn.every(none) || !range.refStateOut.every(none) ||
+    !none(range.dest.iban) || !none(range.dest.sort) || !none(range.dest.account) ||
+    range.dest.ibanSplit || range.dest.sortSplit || range.dest.accountSplit ||
+    range.inflateBitIn !== 0 || range.inflateBitOut !== 0 ||
+    !none(range.senderCommit) || !none(range.decodedCommit) || range.decodedOffset !== 0 || range.decodedLen !== 0
+  )
+    throw new Error("MIME transport publishes economic, sender or legacy decoded evidence")
 }
 export const sameFields = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((v, i) => BigInt(v) === BigInt(b[i]!))
@@ -124,6 +152,13 @@ export function boundJoinFailure(left: BoundBodyClaim, right: BoundBodyClaim): s
     return "attachment payload interval does not chain"
   if (BigInt(left.mimeBoundaryCommit) !== BigInt(right.mimeBoundaryCommit))
     return "MIME boundary does not chain"
+  if (
+    left.transportProfile !== MIME_TRANSPORT_PROFILE ||
+    right.transportProfile !== MIME_TRANSPORT_PROFILE
+  )
+    return "MIME transport profile does not chain"
+  if (BigInt(left.mimeStateOutCommit) !== BigInt(right.mimeStateInCommit))
+    return "MIME parser state does not chain"
   if (!sameFields(left.keyHashes, right.keyHashes)) return "body verification keys do not chain"
   if (!sameDecode(left.decodeOut, right.decodeIn)) return "base64 decoder state does not chain"
   if (BigInt(left.stateOut) !== BigInt(right.stateIn)) return "decoded file state does not chain"
@@ -145,6 +180,7 @@ export function foldBoundClaims(left: BoundBodyClaim, right: BoundBodyClaim): Bo
     stateOut: right.stateOut,
     carryOut: right.carryOut,
     countOut: right.countOut,
+    mimeStateOutCommit: right.mimeStateOutCommit,
   }
 }
 

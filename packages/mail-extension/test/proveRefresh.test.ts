@@ -62,6 +62,14 @@ describe("saved PDF proof refresh", () => {
     expect(signedBodyFor).toHaveBeenCalledTimes(1)
   })
 
+  it("refreshes a v2 proof even when the stored revision was relabelled as current", async () => {
+    const legacy = { ...partial, format: "pdf-bound-v2" } as unknown as StoredProof
+    const old = await saved(PDF_PROOF_REVISION, legacy)
+    expect(needsProofRefresh(old, legacy)).toBe(true)
+    expect((await enqueueProof("invoice")).status).toBe("queued")
+    expect(await readResult("invoice")).toBeNull()
+  })
+
   it("coalesces two pages refreshing the same saved result", async () => {
     await saved()
     const [a, b] = await Promise.all([enqueueProof("invoice"), enqueueProof("invoice")])

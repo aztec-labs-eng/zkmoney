@@ -390,6 +390,20 @@ function watchProof(id: string, verdict: MessageVerdict): void {
   let refreshing = false
   let renderVersion = 0
 
+  const refreshProof = async (): Promise<void> => {
+    invoiceLane("running", "Refreshing the saved PDF proof")
+    if (refreshing) return
+    refreshing = true
+    try {
+      await requestCurrentProof(id)
+    } catch (error) {
+      again.disabled = proverReloadRequired
+      invoiceLane("stopped", `Could not refresh the PDF proof: ${why(error)}`)
+    } finally {
+      refreshing = false
+    }
+  }
+
   const renderJob = async (job: ProofJob | null): Promise<void> => {
     const version = ++renderVersion
     run.job = job
@@ -400,6 +414,11 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     again.disabled = proverReloadRequired || (job !== null && job.status !== "done" && job.status !== "failed")
     if (proverReloadRequired) return invoiceLane("stopped", RELOAD_PROVER)
     if (job === null) return invoiceLane("pending", await ready())
+    const pdf = verdict.amount?.source === "pdf" || verdict.payoutSource === "pdf"
+    if (job.status === "failed" && pdf && job.pdfRevision !== PDF_PROOF_REVISION) {
+      await refreshProof()
+      return
+    }
     if (job.status === "failed") {
       invoiceLane("stopped", `Invoice proof stopped: ${job.error ?? "no reason given"}`)
       if (run.pressed) retry()
@@ -413,20 +432,8 @@ function watchProof(id: string, verdict: MessageVerdict): void {
     const stored = await readResult(id)
     if (version !== renderVersion) return
     if (stored === null) return invoiceLane("pending", "Invoice proof dropped, prove again")
-    const pdf = verdict.amount?.source === "pdf" || verdict.payoutSource === "pdf"
     if (pdf && needsProofRefresh(job, stored)) {
-      invoiceLane("running", "Refreshing the saved PDF proof")
-      if (!refreshing) {
-        refreshing = true
-        try {
-          await requestCurrentProof(id)
-        } catch (error) {
-          again.disabled = proverReloadRequired
-          invoiceLane("stopped", `Could not refresh the PDF proof: ${why(error)}`)
-        } finally {
-          refreshing = false
-        }
-      }
+      await refreshProof()
       return
     }
     let proof: InvoiceProof

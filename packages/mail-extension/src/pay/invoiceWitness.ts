@@ -7,15 +7,15 @@ import {
   verifyMessage,
 } from "@obsidion/mail-core"
 import { attachmentOpen, attachmentProofs, planPages } from "../prove/attachment"
-import { pdfParts } from "../invoice/total"
 import { flattenCandidates } from "../prove/tree/candidates"
 import { foldClaims } from "../prove/tree/claim"
-import { dkimKeyHashOf, modulusOf } from "../prove/tree/dkim"
+import { dkimKeyHashOf, dkimWitnessFields, modulusOf } from "../prove/tree/dkim"
 import { planLeaves } from "../prove/tree/plan"
 import { pdfPayload, pdfEnvelope } from "../prove/tree/payload"
 import { assertBoundBody, planBoundLeaves } from "../prove/tree/boundOrchestrate"
 import { readBoundClaim } from "../prove/tree/bound"
-import { pdfV2Capsules } from "../prove/tree/pdfCapsules"
+import { pdfV3Capsules } from "../prove/tree/pdfCapsules"
+import { assertSignedPdfMime } from "../prove/tree/mimeAnchor"
 import { payeeDomainHash } from "../prove/tree/sender"
 import { invoiceCapsules, invoiceExtras, type AttachmentKeys } from "../prove/tree/witness"
 import type { StoredProof } from "../prove/queue/store"
@@ -48,9 +48,10 @@ export async function browserInvoiceWitness(args: {
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", body)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("")
-  const payload = pdfPayload(split(raw)?.headers ?? "", body)
+  const rootHeaders = split(raw)?.headers ?? ""
+  const payload = pdfPayload(rootHeaders, body)
   const bound = args.proof.boundBody
-  if (payload && (!bound || args.proof.format !== "pdf-bound-v2" || !args.proof.attachment))
+  if (payload && (!bound || args.proof.format !== "pdf-bound-v3" || !args.proof.attachment))
     throw new Error("The PDF proof needs to be regenerated with complete file binding")
   if (!payload && (bound || args.proof.attachment || args.proof.format))
     throw new Error("The proof claims a PDF absent from the signed message")
@@ -58,6 +59,7 @@ export async function browserInvoiceWitness(args: {
     ? readBoundClaim(bound.root.publicInputs).range
     : foldClaims(args.proof.leaves.map((leaf) => leaf.claim))
   if (bound && payload) {
+    assertSignedPdfMime(verification.preimage.header, rootHeaders)
     pdfEnvelope(body, payload)
     assertBoundBody(
       readBoundClaim(bound.root.publicInputs),
@@ -72,15 +74,20 @@ export async function browserInvoiceWitness(args: {
     .join("")
   if (digest !== provedDigest || digest !== args.proof.bodyDigest)
     throw new Error("The proof covers another email body")
-  const plan = bound ? planBoundLeaves(body) : planLeaves(body)
+  const plan = bound ? planBoundLeaves(body, payload ?? undefined) : planLeaves(body)
   if (plan.chunks.length !== args.proof.leaves.length)
     throw new Error("The proof has missing email leaves")
-  const extras = await invoiceExtras(
+  const now = Math.floor(Date.now() / 1000)
+  const extras = bound ? {
+    now,
+    dkim: await dkimWitnessFields(verification.preimage),
+    candidates: [] as string[],
+  } : await invoiceExtras(
     verification.preimage,
     body,
     plan,
     whole,
-    Math.floor(Date.now() / 1000),
+    now,
   )
   const pdf = args.proof.attachment ? attachmentProofs(args.proof.attachment) : null
   if (args.proof.attachment && !pdf)
@@ -105,10 +112,10 @@ export async function browserInvoiceWitness(args: {
     candidates,
     leafCount: args.proof.leaves.length,
     ...(pdf ? { pageRootCount: pdf.roots.length } : {}),
-    ...(pdf ? { format: "pdf-bound-v2" as const } : {}),
+    ...(pdf ? { format: "pdf-bound-v3" as const } : {}),
     capsules:
       pdf && bound && keys
-        ? pdfV2Capsules(bound, pdf, keys)
+        ? pdfV3Capsules(bound, pdf, keys)
         : invoiceCapsules(args.proof.leaves, args.proof.keys),
     dkimKeyHash: dkimKeyHashOf(
       winner.signingDomain,
@@ -117,12 +124,8 @@ export async function browserInvoiceWitness(args: {
   }
 
   async function recoverPageCandidates(): Promise<string[]> {
-    let binary = ""
-    for (let i = 0; i < body.length; i += 0x8000)
-      binary += String.fromCharCode(...body.subarray(i, i + 0x8000))
-    const attachment = pdfParts(split(raw)?.headers ?? "", binary)[0]
-    if (!attachment) throw new Error("The proved PDF is missing from the signed message")
-    const planned = await planPages(attachment, args.payeeDomain)
+    if (!payload) throw new Error("The proved PDF is missing from the signed message")
+    const planned = await planPages(payload.bytes, args.payeeDomain)
     return flattenCandidates(
       planned.pages.flatMap((page) => page.leaves.flatMap((leaf) => leaf.candidates)),
     )

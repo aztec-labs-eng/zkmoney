@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs"
 import { expect, test, type Page } from "@playwright/test"
 
-import { attachedBytesMessage } from "../e2e/message.ts"
+import { coveredPdfMessage } from "../e2e/message.ts"
 import { pdfInvoicePages } from "../e2e/pdf.ts"
 import { INVOICE_LINES } from "../e2e/invoice.ts"
 import {
@@ -58,7 +58,7 @@ async function settle(page: Page, selector: string, done: RegExp, timeoutMs: num
 }
 
 test("the pay page proves the PDF's amount and account", async () => {
-  const message = attachedBytesMessage(
+  const message = coveredPdfMessage(
     pdfInvoicePages(
       [
         [...INVOICE_LINES, "Queries: billing@acme.com"],
@@ -135,7 +135,7 @@ test("the pay page proves the PDF's amount and account", async () => {
         pageNodes: result?.attachment?.pages?.proof?.roots?.filter((root) => root.isNode).length,
       }
     }, ID)
-    expect(shape.format).toBe("pdf-bound-v2")
+    expect(shape.format).toBe("pdf-bound-v3")
     expect(shape.bodyLeaves).toBeGreaterThan(1)
     expect(shape.bodyNodes).toBe((shape.bodyLeaves ?? 0) - 1)
     expect(shape.streams).toBe(2)
@@ -149,7 +149,7 @@ test("the pay page proves the PDF's amount and account", async () => {
   } finally {
     memory.stop()
     console.log(
-      `  PDF v2 memory: ${memory.peakTotalMiB.toFixed(
+      `  PDF v3 memory: ${memory.peakTotalMiB.toFixed(
         0,
       )} MiB browser/driver total; ${memory.peakProcessMiB.toFixed(0)} MiB largest process`,
     )

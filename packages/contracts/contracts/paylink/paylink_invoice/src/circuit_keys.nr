@@ -10,13 +10,13 @@ pub global LEAF_FINAL_VKEY_HASH: Field = 0x06bf6737b0e1eabe31489904a29f1cf5b8d86
 /// leafB64, archive sha256 bb95b2e6808f89baef5ab9df3f2e5b8f53685c8ffe1d4bc2af747fc6344fbe4d
 pub global LEAF_B64_VKEY_HASH: Field = 0x23d579f14fc406d15c3b2b6d9b24f0489c5fd42d44eee3ed18922a5e3f271d34;
 
-/// inflate, archive sha256 51af088e375e880cab307947a0c6136b0221bddfa6da2dba377d9881e8c03418
+/// inflate, archive sha256 95249cc918edc9072ce691a88fef31462eeb45b62047689c15503c8216d7c830
 pub global INFLATE_VKEY_HASH: Field = 0x0ad0e37be8ce4b814e4995bc05cd682d6d8db3d988afcbc491b9e848b6104f72;
 
 /// pageFigures, archive sha256 c77e82cb779d7ffe50f85d94ed3c65b98b754d4d6d0530f9ca67108c4046a914
 pub global PAGE_VKEY_HASH: Field = 0x2fc1341bd1b38dc8ed1ed6bf3383a36300f243a2b654131bfa2c9ebd3069e64b;
 
-/// pageNode, archive sha256 653b9bc83f5923015ebe22c0c0a334d87feed94d0bcc5e7c7e954c5f0800c487
+/// pageNode, archive sha256 a23c7eed62e4dc815f0033710ea165f29e1c3bb136407358daf9fae4da56324c
 pub global PAGE_NODE_VKEY_HASH: Field = 0x1536369dc29baa58bed8bf75772856dfe6a86d14e1c9b6300f01fb204c8d67a6;
 
 /// leafB64Bound, archive sha256 abfda0a042c0034ca1cdc336296ebf7f43f522325dda728fb6ed6d52d462d7f3
@@ -25,17 +25,17 @@ pub global LEAF_B64_BOUND_VKEY_HASH: Field = 0x147e22a95b1eceaabb3ddf3cb57a95cab
 /// objects, archive sha256 9ee2e4637b9fb59727d80db13b7c74ffaa171feb989727580ffa9e2e0bfcf271
 pub global OBJECTS_VKEY_HASH: Field = 0x25b90ef9c521fb3e0d0f12428a1717617d9996becc82a83d88edaf56c64586ec;
 
-/// payout, archive sha256 30d6163207b95ca385d202843b49e216f9698baa35b70019ef0e406236364350
+/// payout, archive sha256 ce4c7272bace6241dfe8e0cc5dafb0a4e4f270879c2a9eab8aecca858c4e7c40
 pub global PAYOUT_VKEY_HASH: Field = 0x20b7e5cc99cd8cd11d38d3fc44f69d2a5081a59d0e08c3002b57d6475483896c;
 
-/// leafBound, archive sha256 5d8c15fdbc12aa4076535c715851862d1ba142cabf1b3b5549de61264bd2ab0f
-pub global PDF_LEAF_VKEY_HASH: Field = 0x1f42b9240e37043eab949a8380b9d01bb563aad14f0f31429af7c410466307bf;
+/// leafBound, archive sha256 ebe536142ddd2074c8b4afb751c312af41701aac32de3a92240bcd50d306eae9
+pub global PDF_LEAF_VKEY_HASH: Field = 0x1cc186c838afe34bc1504ee0d56080b810e91b721285e718a41783969bfb71e9;
 
-/// leafFinalBound, archive sha256 35e22ecb5362c29eb485e331ea4924fd9a6f0b58e0f3d2bb9a92729cf6d407a3
-pub global PDF_FINAL_VKEY_HASH: Field = 0x1d5e1e2f7b9ac5a88965d0c79957e64f9658e92b8c6dc02b2be3af70ece6d38c;
+/// leafFinalBound, archive sha256 9e32c504d8c64439c80b07fa79053a6f62cf3df102ff94d050ba12ac8c008a3e
+pub global PDF_FINAL_VKEY_HASH: Field = 0x2b7d408b3920af0e35790f9f308d49a8afc4445a620cb8e6e7c5be0e764959f0;
 
-/// leafB64BoundV2, archive sha256 928b38c2bff3d111bbdc573b952d092f18c48abc36e5b30269137474abb7aeab
-pub global PDF_BASE64_VKEY_HASH: Field = 0x123d218da52dfc0502f0331c9192d8e66c89817f047c7d22a5a7781c18f5c5e5;
+/// leafB64BoundV2, archive sha256 5ac8bf8d6221669ff5826610a65fb9023c6cd96561fd4661f567cf6722e1323f
+pub global PDF_BASE64_VKEY_HASH: Field = 0x2b90adc7b058187d990c167552c1f72a965d74263e086ebc1249c1cb0179e780;
 
-/// bodyNode, archive sha256 f706a3475a89a71bfb1fb9e6a6f5d801ea23b5d2785d2c5d0ab6b777d07e2146
-pub global PDF_BODY_NODE_VKEY_HASH: Field = 0x2b7e446faca1d4f3859601b08f2a3d82784cb4dd458c0b17c3a2eba9db52b994;
+/// bodyNode, archive sha256 612070db9da4ae563ebd6ad884c9ace098d6d1236bbc9429cbecb2f903a20070
+pub global PDF_BODY_NODE_VKEY_HASH: Field = 0x3042a02b5222680ef02f726fba415d3cafb221bc1e3807ea82dd52685ddc1973;

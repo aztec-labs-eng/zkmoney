@@ -1,10 +1,9 @@
 /**
  * Turns raw RFC 822 bytes into one invoice, or nothing.
  *
- * Structured attachments are tried first and in preference order, because they are deterministic
- * and, under the EU e-invoicing mandates, increasingly the normal case: a standalone EN 16931 XML
- * attachment, then XML embedded in a PDF/A-3 (ZUGFeRD / Factur-X). The subject-and-body heuristic
- * only runs when no such document is present, and its results are marked as guesses.
+ * A sole PDF is the invoice artifact, including any invoice XML embedded inside it. Its missing
+ * fields never fall back to the cover, subject or a sibling attachment. With no PDF, standalone
+ * EN 16931 XML is preferred to the subject-and-body heuristic. Heuristic results remain guesses.
  */
 
 import {
@@ -16,6 +15,8 @@ import {
   type MimePart,
 } from "./mime"
 import { readEmbeddedFiles } from "./pdfEmbedded"
+import { readPdfText } from "./pdfText"
+import { findPayee } from "./payee"
 import { readEInvoice, type EInvoiceFields } from "./einvoice"
 import { extractHeuristic } from "./heuristic"
 import { decodeXmlEntities, parseXml } from "./xml"
@@ -33,17 +34,34 @@ const KNOWN_XML_NAMES = [
 export async function extractInvoice(raw: Uint8Array): Promise<ExtractedInvoice | null> {
   const message = parseMessage(raw)
   const leaves = leafParts(message)
+  const pdfs = leaves.filter(isPdfPart)
+  if (pdfs.length > 1) return null
+  if (pdfs.length === 1) {
+    const part = pdfs[0]!
+    const structured = await extractFromPdfPart(part)
+    if (structured) return structured
+    const read = await readPdfText(part.body)
+    if (read.unmapped > (read.text.length + read.unmapped) * 0.1) return null
+    const guess = extractHeuristic({ subject: null, from: null, body: read.text })
+    return guess ? {
+      method: "heuristic",
+      confidence: "low",
+      issuer: findPayee(read.text)?.name ?? null,
+      reference: guess.reference,
+      totalAmount: guess.totalAmount,
+      currency: guess.currency,
+      dueDate: guess.dueDate,
+      issueDate: null,
+      origin: { filename: part.filename, mediaType: part.mediaType },
+      warnings: guess.warnings,
+    } : null
+  }
 
   for (const part of sortByKnownName(leaves.filter(isXmlPart))) {
     const fields = readEInvoice(parseXml(part.body))
     if (fields) {
       return toResult(fields, false, { filename: part.filename, mediaType: part.mediaType }, [])
     }
-  }
-
-  for (const part of leaves.filter(isPdfPart)) {
-    const found = await extractFromPdfPart(part)
-    if (found) return found
   }
 
   return heuristicResult(message, leaves)
@@ -126,9 +144,7 @@ function isXmlFile(filename: string | null, mediaType: string | null): boolean {
 }
 
 function isPdfPart(part: MimePart): boolean {
-  return (
-    part.mediaType === "application/pdf" || Boolean(part.filename?.toLowerCase().endsWith(".pdf"))
-  )
+  return part.mediaType === "application/pdf"
 }
 
 function sortByKnownName(parts: MimePart[]): MimePart[] {

@@ -6,25 +6,28 @@ import { fileFlush } from "../prove/objects/state"
 import { toField } from "../prove/tree/field"
 import { PAGE_LEAF_FIELDS } from "../prove/tree/witness"
 import {
-  PDF_V2_KEYS_SLOT,
-  PDF_V2_BODY_SLOT,
-  PDF_V2_STREAM_BASE,
-  PDF_V2_PAGE_BASE,
-  PDF_V2_OBJECTS_SLOT,
+  PDF_V3_KEYS_SLOT,
+  PDF_V3_BODY_SLOT,
+  PDF_V3_STREAM_BASE,
+  PDF_V3_PAGE_BASE,
+  PDF_V3_OBJECTS_SLOT,
 } from "../prove/tree/pdfCapsules"
 import type { StoredProof } from "../prove/queue/store"
-const seams = vi.hoisted(() => ({ pdf: null as any, signedBody: "" }))
+const seams = vi.hoisted(() => ({ pdf: null as any, signedBody: "", signedHeader: "" }))
 vi.mock("@obsidion/mail-core", async (original) => ({
   ...(await original<typeof import("@obsidion/mail-core")>()),
   verifyMessage: async () => ({
     outcome: "verified-and-aligned",
     fromDomain: "supplier.example",
     signedBody: seams.signedBody,
-    preimage: { publicKey: "key" },
+    preimage: { publicKey: "key", header: seams.signedHeader },
     signatures: [{ outcome: "verified-and-aligned", signingDomain: "supplier.example" }],
   }),
 }))
-vi.mock("../prove/tree/dkim", () => ({ dkimKeyHashOf: () => 42n, modulusOf: async () => 1n }))
+vi.mock("../prove/tree/dkim", () => ({
+  HEADER_MAX_LEN: 1024, dkimKeyHashOf: () => 42n, modulusOf: async () => 1n,
+  dkimWitnessFields: async () => ["1"],
+}))
 vi.mock("../prove/tree/sender", async (original) => ({
   ...(await original<typeof import("../prove/tree/sender")>()),
   payeeDomainHash: () => 7n,
@@ -43,6 +46,7 @@ const keys = { inflate: key, page: key, objects: key, node: key }
 beforeEach(() => {
   const fixture = boundFixture()
   seams.signedBody = fixture.bodyText
+  seams.signedHeader = fixture.headers
   raw = btoa(`${fixture.headers}\r\n\r\n${fixture.bodyText}`)
   const lane = { publicInputs: Array(5).fill("1"), proofFields: proofFields() }
   seams.pdf = {
@@ -79,7 +83,7 @@ beforeEach(() => {
     attachment: { pages: { proved: true, proof: { senderCommit: "7" } } },
     attachmentKeys: keys,
     attachmentCandidates: ["0x123"],
-    format: "pdf-bound-v2",
+    format: "pdf-bound-v3",
     boundBody: fixture.proof,
   } as StoredProof
 })
@@ -90,23 +94,23 @@ describe("complete client PDF witness", () => {
     payeeDomain: "supplier.example",
     readAttachmentKeys: vi.fn(async () => keys),
   })
-  it("hands off one authenticated body and every page/stream through the v2 capsule ABI", async () => {
+  it("hands off one authenticated body and every page/stream through the v3 capsule ABI", async () => {
     const args = input(),
       result = await browserInvoiceWitness(args)
     expect(result.pageRootCount).toBe(1)
-    expect(result.format).toBe("pdf-bound-v2")
+    expect(result.format).toBe("pdf-bound-v3")
     expect(result.candidates).toEqual(["0x123"])
     expect(result.capsules.map((c) => c.slot)).toEqual([
-      PDF_V2_KEYS_SLOT,
-      PDF_V2_BODY_SLOT,
-      PDF_V2_STREAM_BASE,
-      PDF_V2_PAGE_BASE,
-      PDF_V2_OBJECTS_SLOT,
+      PDF_V3_KEYS_SLOT,
+      PDF_V3_BODY_SLOT,
+      PDF_V3_STREAM_BASE,
+      PDF_V3_PAGE_BASE,
+      PDF_V3_OBJECTS_SLOT,
     ])
     expect(result.dkimKeyHash).toBe("42")
     expect(args.readAttachmentKeys).not.toHaveBeenCalled()
   })
-  it("recovers keys for a v2 proof with uncached attachment keys", async () => {
+  it("recovers keys for a v3 proof with uncached attachment keys", async () => {
     delete proof.attachmentKeys
     const args = input()
     await browserInvoiceWitness(args)
@@ -124,6 +128,19 @@ describe("complete client PDF witness", () => {
     await expect(browserInvoiceWitness(input())).rejects.toThrow(
       /regenerated with complete file binding/,
     )
+  })
+  it("refuses v2 data even if all attachment fields are present", async () => {
+    Object.assign(proof, { format: "pdf-bound-v2" })
+    expect(pdfProofOpen(proof).join("; ")).toContain("Regenerate the PDF proof")
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(/regenerated with complete file binding/)
+  })
+  it("refuses a PDF whose MIME boundary is absent from the authenticated headers", async () => {
+    seams.signedHeader = "from:billing@supplier.example"
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(/MIME/)
+  })
+  it("refuses an authenticated outer boundary different from the delivered one", async () => {
+    seams.signedHeader = seams.signedHeader.replace(/boundary="[^"]+"/, 'boundary="other"')
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(/MIME boundary differs/)
   })
   it("refuses a PDF with an open proof seam", async () => {
     seams.pdf = null

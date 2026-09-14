@@ -1,19 +1,17 @@
-//! Decode the exact owned intersection with one authenticated MIME payload. The same decoder runs
-//! in swept prefix/final leaves and fast base64 leaves, so no byte relies on a planner's head skip.
-
+//! Authenticate the signed MIME transport and continuously decode its sole PDF economic document.
+pub mod mime;
 use crate::LeafWitness;
 use crate::absorb::file_absorb_carried;
 use invoice_claim::{RangeClaim, CHUNK_BYTES, KIND_INTERIOR, KIND_FINAL, KIND_BASE64, pack_digest};
-use invoice_claim::boundary::{HALO_BACK, HALO_FWD, LEAF_WINDOW, back_halo_commit, fwd_halo_commit, head_commit, tail_commit};
+use invoice_claim::boundary::{HALO_FWD, LEAF_WINDOW, back_halo_commit, fwd_halo_commit, head_commit, tail_commit};
 use zkemail::partial_hash::{partial_sha256_var_end, partial_sha256_var_interstitial};
-use invoice_claim::bound::{BoundBodyClaim, DecodeState, assert_decode_state, assert_decode_finished};
+use invoice_claim::bound::{BoundBodyClaim, DecodeState, BOUND_TRANSPORT_PROFILE, assert_decode_state, assert_decode_finished};
 use invoice_commit::Carry;
 
-/// All bound leaf kinds own at most this many bytes; the continuous decoder is the binding cost.
+/// Generic MIME structure is parsed in smaller chunks; pure PDF payload retains the fast width.
 pub global BOUND_CHUNK_BYTES: u32 = CHUNK_BYTES;
-pub global MIME_PREFIX_MAX: u32 = 768;
+pub global MIME_CHUNK_BYTES: u32 = 512;
 pub global MIME_BOUNDARY_MAX: u32 = 70;
-pub global MIME_FILENAME_MAX: u32 = 128;
 pub global MIME_BOUNDARY_TAG: Field = 0x6d696d6562;
 
 pub struct BindingWitness {
@@ -26,8 +24,7 @@ pub struct BindingWitness {
     pub key_hashes: [Field; 4],
     pub boundary: [u8; MIME_BOUNDARY_MAX],
     pub boundary_len: u32,
-    pub filename: [u8; MIME_FILENAME_MAX],
-    pub filename_len: u32,
+    pub mime_in: mime::MimeState,
 }
 
 pub struct Decoded<let N: u32> {
@@ -94,84 +91,20 @@ pub fn decode<let N: u32>(chars: [u8; N], from: u32, to: u32, initial: DecodeSta
     Decoded { bytes, count, state }
 }
 
-/// MIME framing is checked by the leaf owning each delimiter. The payload begins immediately
-/// after the part's blank header line and ends at the next boundary's '--', including its CRLF.
-/// These fixed seams disallow a caller selecting only a convenient prefix or suffix of a part.
-fn assert_framing<let N: u32>(window: [u8; N], range: RangeClaim, binding: BindingWitness) {
+
+fn bind<let N: u32>(range: RangeClaim, chars: [u8; N], binding: BindingWitness, fast: bool) -> BoundBodyClaim {
     assert(binding.payload_start >= 4, "payload has no MIME header separator");
     assert(binding.payload_start < binding.payload_end, "the attachment payload is empty");
-    let end = range.start_offset + range.byte_len;
-    let owns_start = (binding.payload_start >= range.start_offset) & (binding.payload_start < end);
-    let owns_end = (binding.payload_end >= range.start_offset) & (binding.payload_end < end);
-    let start_at = if owns_start { HALO_BACK + binding.payload_start - range.start_offset } else { 4 };
-    let end_at = if owns_end { HALO_BACK + binding.payload_end - range.start_offset } else { 2 };
-    assert(!owns_start | ((window[start_at - 4] == 13) & (window[start_at - 3] == 10) & (window[start_at - 2] == 13) & (window[start_at - 1] == 10)), "payload does not follow a MIME header separator");
-    assert(!owns_end | ((window[end_at - 2] == 13) & (window[end_at - 1] == 10) & (window[end_at] == 45) & (window[end_at + 1] == 45)), "payload does not end at a MIME boundary");
-}
-
-fn literal<let N: u32, let M: u32>(window: [u8; N], at: u32, expected: str<M>) -> u32 {
-    let bytes = expected.as_bytes();
-    for i in 0..M { assert(window[at + i] == bytes[i], "unsupported canonical MIME envelope"); }
-    at + M
-}
-
-fn variable<let N: u32, let M: u32>(window: [u8; N], at: u32, expected: [u8; M], len: u32) -> u32 {
-    for i in 0..M {
-        let live = i < len;
-        let index = if live { at + i } else { 0 };
-        assert(!live | (window[index] == expected[i]), "MIME boundary or filename differs");
-    }
-    at + len
-}
-
-/// A deliberately narrow, complete MIME grammar. No header is skipped and no preamble, extra
-/// part, nonempty text alternative, nested multipart or epilogue is admitted. General MIME is a
-/// separate parser profile, not a witness-controlled relaxation of these checks.
-fn canonical_mime<let N: u32>(window: [u8; N], range: RangeClaim, binding: BindingWitness) -> Field {
-    assert((binding.boundary_len != 0) & (binding.boundary_len <= MIME_BOUNDARY_MAX), "unsupported MIME boundary length");
-    for i in 0..MIME_BOUNDARY_MAX {
-        let c = binding.boundary[i];
-        let safe = ((c >= 65) & (c <= 90)) | ((c >= 97) & (c <= 122)) | ((c >= 48) & (c <= 57)) | (c == 45) | (c == 95) | (c == 61);
-        assert(if i < binding.boundary_len { safe } else { c == 0 }, "unsupported MIME boundary character or padding");
-    }
+    let mime_boundary_commit = invoice_commit::window_commit(MIME_BOUNDARY_TAG, binding.boundary, binding.boundary_len);
     if range.first_index == 0 {
-        assert(range.start_offset == 0, "MIME envelope does not start at signed byte zero");
-        assert(binding.payload_start <= range.byte_len, "the first leaf must own the complete MIME prefix");
-        assert(binding.payload_start <= MIME_PREFIX_MAX, "MIME prefix exceeds the supported profile");
-        assert((binding.filename_len != 0) & (binding.filename_len <= MIME_FILENAME_MAX), "unsupported MIME filename length");
-        for i in 0..MIME_FILENAME_MAX {
-            let c = binding.filename[i];
-            let safe = (c >= 32) & (c <= 126) & (c != 34) & (c != 92);
-            assert(if i < binding.filename_len { safe } else { c == 0 }, "unsupported MIME filename character or padding");
-        }
-        let mut at = literal(window, HALO_BACK, "--");
-        at = variable(window, at, binding.boundary, binding.boundary_len);
-        at = literal(window, at, "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n\r\n--");
-        at = variable(window, at, binding.boundary, binding.boundary_len);
-        at = literal(window, at, "\r\nContent-Type: application/pdf; name=\"");
-        at = variable(window, at, binding.filename, binding.filename_len);
-        at = literal(window, at, "\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"");
-        at = variable(window, at, binding.filename, binding.filename_len);
-        at = literal(window, at, "\"\r\n\r\n");
-        assert(at == HALO_BACK + binding.payload_start, "MIME prefix does not end at the payload start");
+        assert(binding.mime_in == mime::initial(binding.boundary, binding.boundary_len), "MIME parser does not start at the root boundary");
     }
-    // The leaf owning the first '-' authenticates the entire closing delimiter through its own
-    // bytes and forward halo; the final leaf pins its end to the end of the SHA-256 preimage.
-    let body_end = range.start_offset + range.byte_len;
-    if (binding.payload_end >= range.start_offset) & (binding.payload_end < body_end) {
-        let mut at = literal(window, HALO_BACK + binding.payload_end - range.start_offset, "--");
-        at = variable(window, at, binding.boundary, binding.boundary_len);
-        let _ = literal(window, at, "--\r\n");
-    }
-    if range.kind == invoice_claim::KIND_FINAL {
-        assert(body_end == binding.payload_end + binding.boundary_len + 6, "MIME closing boundary is not the signed body's end");
-    }
-    invoice_commit::window_commit(MIME_BOUNDARY_TAG, binding.boundary, binding.boundary_len)
-}
-
-fn bind<let N: u32, let W: u32>(range: RangeClaim, chars: [u8; N], window: [u8; W], binding: BindingWitness) -> BoundBodyClaim {
-    assert_framing(window, range, binding);
-    let mime_boundary_commit = canonical_mime(window, range, binding);
+    let mime_out = if fast {
+        mime::fast_payload(chars, range.byte_len, range.start_offset, binding.mime_in)
+    } else {
+        mime::parse(chars, range.byte_len, range.start_offset, binding.mime_in, binding.payload_start, binding.payload_end)
+    };
+    if range.kind == KIND_FINAL { mime::assert_complete(mime_out); }
     let end = range.start_offset + range.byte_len;
     let start_at = if binding.payload_start > range.start_offset { binding.payload_start } else { range.start_offset };
     let end_at = if binding.payload_end < end { binding.payload_end } else { end };
@@ -180,46 +113,31 @@ fn bind<let N: u32, let W: u32>(range: RangeClaim, chars: [u8; N], window: [u8; 
     let to = if have { end_at - range.start_offset } else { 0 };
     assert(binding.carry_in.len == binding.count_in % 31, "decoded input count disagrees with the carry");
     let decoded = decode(chars, from, to, binding.decode_in);
-    if (binding.payload_end >= range.start_offset) & (binding.payload_end <= end) {
-        assert_decode_finished(decoded.state);
-    }
+    if (binding.payload_end >= range.start_offset) & (binding.payload_end <= end) { assert_decode_finished(decoded.state); }
     let (state_out, carry_out) = file_absorb_carried(binding.state_in, binding.carry_in, decoded.bytes, decoded.count);
     BoundBodyClaim {
         range, payload_start: binding.payload_start, payload_end: binding.payload_end, mime_boundary_commit,
         decode_in: binding.decode_in, decode_out: decoded.state,
         state_in: binding.state_in, carry_in: binding.carry_in, count_in: binding.count_in,
         state_out, carry_out, count_out: binding.count_in + decoded.count,
-        key_hashes: binding.key_hashes,
+        key_hashes: binding.key_hashes, transport_profile: BOUND_TRANSPORT_PROFILE,
+        mime_state_in_commit: mime::commit(binding.mime_in), mime_state_out_commit: mime::commit(mime_out),
     }
 }
 
-/// The owned prefix is read by the existing candidate and destination scanners, with bounds sized
-/// for a refusal proof: even one candidate is rejected, and a prefix exceeding the probe budget
-/// fails closed. No model or alternate interpretation supplies the empty semantic result.
-fn assert_empty_prefix(window: [u8; LEAF_WINDOW], range: RangeClaim, binding: BindingWitness) {
-    if range.first_index == 0 {
-        let mut prefix = [0; HALO_BACK + MIME_PREFIX_MAX + HALO_FWD];
-        for i in 0..HALO_BACK + MIME_PREFIX_MAX + HALO_FWD { prefix[i] = window[i]; }
-        let (_, count) = crate::sweep::sweep_window::<HALO_BACK + MIME_PREFIX_MAX + HALO_FWD, MIME_PREFIX_MAX, 32, 1>(prefix, 0, binding.payload_start);
-        assert(count == 0, "MIME prefix carries a currency figure");
-        let dest = invoice_destination::scan::scan_upto::<HALO_BACK + MIME_PREFIX_MAX + HALO_FWD, HALO_BACK, HALO_BACK + MIME_PREFIX_MAX, 8>(prefix, HALO_BACK + binding.payload_start);
-        assert(invoice_destination::pack(dest) == invoice_destination::pack(invoice_destination::DEST_NONE), "MIME prefix carries a payout destination");
-    }
-}
-
-/// The MIME prefix was exhaustively scanned; the decoder admits no amount separator. A payload
-/// '=' can only be followed by its required padding, CR/LF, then the closing boundary, never an
-/// introduced bank value. The closing boundary is the same one scanned twice in the prefix and
-/// contains no dot, comma, whitespace or currency symbol. Thus every remaining owned offset has
-/// the empty verdict of the existing sweep. References preserve the existing scanner's current
-/// pass-through semantics; they require a corresponding update if that scanner changes.
-fn body_range(witness: LeafWitness, kind: u32) -> (RangeClaim, [u8; LEAF_WINDOW]) {
+/// RangeClaim is reused for SHA/halo adjacency only. Version3 explicitly carries inert economic
+/// placeholders; nonempty cover text, HTML, filenames and other attachments are not the invoice.
+fn body_range<let N: u32>(witness: LeafWitness, kind: u32) -> (RangeClaim, [u8; N]) {
     assert(witness.byte_len != 0, "a bound body leaf covers no byte");
-    assert(witness.byte_len <= BOUND_CHUNK_BYTES, "chunk longer than BOUND_CHUNK_BYTES");
+    assert(witness.byte_len <= N, "chunk exceeds the bound leaf kind width");
     assert((kind == KIND_FINAL) | (witness.byte_len % 64 == 0), "an interior chunk is not a whole block run");
-    assert((witness.sender_at == 0) & (witness.sender_len == 0), "bound MIME body cannot publish a sender hint");
+    assert((witness.sender_at == 0) & (witness.sender_len == 0), "transport-only MIME body cannot publish a sender hint");
+    assert(witness.cand_chain_in == invoice_claim::candidate::CAND_CHAIN_SEED, "transport-only candidate placeholder is not canonical");
+    assert(witness.ref_state_in == invoice_claim::refscan::REF_STATE_START, "transport-only reference placeholder is not canonical");
+    assert(witness.inflate_bit_in == invoice_claim::inflate::INFLATE_BIT_START, "transport-only inflate placeholder is not canonical");
     let sealed = crate::seal(witness.window, witness.byte_len + if kind == KIND_FINAL { 0 } else { HALO_FWD });
-    let chars = crate::chunk_of(sealed);
+    let mut chars = [0; N];
+    for i in 0..N { chars[i] = sealed[invoice_claim::boundary::HALO_BACK + i]; }
     let sha_state_out = if kind == KIND_FINAL { [0; 8] } else {
         partial_sha256_var_interstitial(witness.sha_state_in, chars, witness.byte_len)
     };
@@ -234,31 +152,26 @@ fn body_range(witness: LeafWitness, kind: u32) -> (RangeClaim, [u8; LEAF_WINDOW]
         tail_commit: tail_commit(sealed, witness.byte_len), back_halo_commit: back_halo_commit(sealed),
         cand_chain_in: witness.cand_chain_in, cand_chain_out: witness.cand_chain_in,
         cand_count: 0, max_minor: 0,
-        ref_state_in: witness.ref_state_in, ref_state_out: crate::sweep::scan_reference(sealed, witness.byte_len, witness.ref_state_in),
+        ref_state_in: witness.ref_state_in, ref_state_out: witness.ref_state_in,
         dest: invoice_destination::DEST_NONE,
-        inflate_bit_in: witness.inflate_bit_in, inflate_bit_out: crate::sweep::inflate_bits(sealed, witness.byte_len, witness.inflate_bit_in),
+        inflate_bit_in: witness.inflate_bit_in, inflate_bit_out: witness.inflate_bit_in,
         decoded_commit: 0, decoded_offset: 0, decoded_len: 0, sender_commit: 0,
-    }, sealed)
-}
-
-fn prove_body(witness: LeafWitness, binding: BindingWitness, kind: u32) -> BoundBodyClaim {
-    let (range, sealed) = body_range(witness, kind);
-    assert_empty_prefix(sealed, range, binding);
-    bind(range, crate::chunk_of(sealed), sealed, binding)
+    }, chars)
 }
 
 pub fn prove_bound_interior(witness: LeafWitness, binding: BindingWitness) -> BoundBodyClaim {
-    prove_body(witness, binding, KIND_INTERIOR)
+    let (range, chars) = body_range::<MIME_CHUNK_BYTES>(witness, KIND_INTERIOR);
+    bind(range, chars, binding, false)
 }
-
 pub fn prove_bound_final(witness: LeafWitness, binding: BindingWitness) -> BoundBodyClaim {
-    prove_body(witness, binding, KIND_FINAL)
+    let (range, chars) = body_range::<MIME_CHUNK_BYTES>(witness, KIND_FINAL);
+    bind(range, chars, binding, false)
 }
-
 pub fn prove_bound_base64(witness: LeafWitness, binding: BindingWitness) -> BoundBodyClaim {
     assert(witness.start_offset >= binding.payload_start, "base64 leaf begins before the payload");
     assert(witness.start_offset + witness.byte_len <= binding.payload_end, "base64 leaf ends after the payload");
-    prove_body(witness, binding, KIND_BASE64)
+    let (range, chars) = body_range::<BOUND_CHUNK_BYTES>(witness, KIND_BASE64);
+    bind(range, chars, binding, true)
 }
 
 mod tests;

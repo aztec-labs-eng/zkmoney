@@ -8,7 +8,7 @@ import {
   readBoundClaim,
   BOUND_FIELDS,
 } from "../../src/prove/tree/bound"
-import { assertBoundBody, planBoundLeaves } from "../../src/prove/tree/boundOrchestrate"
+import { assertBoundBody, planBoundLeaves, MIME_CHUNK_BYTES } from "../../src/prove/tree/boundOrchestrate"
 import { digest } from "../../src/prove/tree/sha256"
 import { planLeaves } from "../../src/prove/tree/plan"
 import { toField } from "../../src/prove/tree/field"
@@ -27,6 +27,7 @@ const pair = () => {
   right.stateIn = left.stateOut
   right.carryIn = structuredClone(left.carryOut)
   right.countIn = left.countOut
+  right.mimeStateInCommit = left.mimeStateOutCommit
   return { left, right }
 }
 describe("bound body ABI and continuity", () => {
@@ -39,7 +40,7 @@ describe("bound body ABI and continuity", () => {
     expect(inputs.range.sha_state_in).toEqual(claim.range.shaStateIn)
     expect(inputs.carry_out.value).toBe(claim.carryOut.value)
   })
-  it.each(["payloadStart", "payloadEnd", "mimeBoundaryCommit", "stateIn", "countIn"] as const)(
+  it.each(["payloadStart", "payloadEnd", "mimeBoundaryCommit", "mimeStateInCommit", "transportProfile", "stateIn", "countIn"] as const)(
     "rejects a changed %s at a join",
     (field) => {
       const { left, right } = pair()
@@ -68,6 +69,23 @@ describe("bound body ABI and continuity", () => {
     claim.carryOut = { value: "256", len: 1 }
     expect(() => readBoundClaim(boundFields(claim))).toThrow(/carry/)
   })
+  it("rejects economic and sender evidence in every transport-only placeholder", () => {
+    for (const edit of [
+      (c: ReturnType<typeof boundFixture>["claim"]) => c.range.candCount++,
+      (c: ReturnType<typeof boundFixture>["claim"]) => (c.range.maxMinor = "1"),
+      (c: ReturnType<typeof boundFixture>["claim"]) => (c.range.candChainOut = "1"),
+      (c: ReturnType<typeof boundFixture>["claim"]) => (c.range.refStateOut[0] = "1"),
+      (c: ReturnType<typeof boundFixture>["claim"]) => (c.range.dest.iban = "1"),
+      (c: ReturnType<typeof boundFixture>["claim"]) => (c.range.dest.sortSplit = true),
+      (c: ReturnType<typeof boundFixture>["claim"]) => c.range.inflateBitOut++,
+      (c: ReturnType<typeof boundFixture>["claim"]) => (c.range.senderCommit = "1"),
+      (c: ReturnType<typeof boundFixture>["claim"]) => (c.range.decodedCommit = "1"),
+    ]) {
+      const { claim } = boundFixture()
+      edit(claim)
+      expect(() => readBoundClaim(boundFields(claim))).toThrow(/transport publishes/)
+    }
+  })
   it("closes the entire signed PDF and rejects prefix, tail and file substitution", () => {
     const { claim, payload, body } = boundFixture()
     expect(() => assertBoundBody(claim, payload, body.length, digest(body), 1)).not.toThrow()
@@ -76,6 +94,10 @@ describe("bound body ABI and continuity", () => {
       (c: typeof claim) => c.payloadStart++,
       (c: typeof claim) => c.range.byteLen--,
       (c: typeof claim) => (c.stateOut = "1"),
+      (c: typeof claim) => (c.mimeBoundaryCommit = "1"),
+      (c: typeof claim) => (c.mimeStateInCommit = "1"),
+      (c: typeof claim) => (c.mimeStateOutCommit = "1"),
+      (c: typeof claim) => (c.transportProfile = 2),
     ]) {
       const altered = structuredClone(claim)
       edit(altered)
@@ -85,18 +107,20 @@ describe("bound body ABI and continuity", () => {
   it("allows a body larger than the legacy transaction leaf budget for recursive folding", () => {
     const body = new TextEncoder().encode("!".repeat(5120 * 20 + 20))
     expect(() => planLeaves(body)).toThrow(/needs 21 leaves/)
-    expect(planBoundLeaves(body).chunks).toHaveLength(21)
+    expect(planBoundLeaves(body).chunks).toHaveLength(Math.ceil(body.length / MIME_CHUNK_BYTES))
   })
-  it("refuses additional MIME parts, altered filename and trailing epilogue", () => {
+  it("authenticates opaque epilogue and filename metadata while refusing incomplete framing", () => {
     const { body, payload } = boundFixture()
     expect(() => pdfEnvelope(body, payload)).not.toThrow()
     const extra = new Uint8Array(body.length + 1)
     extra.set(body)
     extra[body.length] = 65
-    expect(() => pdfEnvelope(extra, payload)).toThrow(/epilogue/)
+    expect(() => pdfEnvelope(extra, payload)).not.toThrow()
     const altered = new TextDecoder()
       .decode(body)
       .replace('filename="synthetic.pdf"', 'filename="different.pdf"')
-    expect(() => pdfEnvelope(new TextEncoder().encode(altered), payload)).toThrow()
+    expect(() => pdfEnvelope(new TextEncoder().encode(altered), payload)).not.toThrow()
+    const incomplete = new TextDecoder().decode(body).replace("--proof_boundary--", "--wrong_boundary--")
+    expect(() => pdfEnvelope(new TextEncoder().encode(incomplete), payload)).toThrow(/closes/)
   })
 })

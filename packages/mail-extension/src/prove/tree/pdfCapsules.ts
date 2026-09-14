@@ -1,4 +1,4 @@
-/** The dedicated pdf-bound-v2 escrow ABI. Legacy body/attachment capsules cannot enter this lane. */
+/** The dedicated pdf-bound-v3 escrow ABI. Legacy body/attachment capsules cannot enter this lane. */
 import { fileFlush } from "../objects/state"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { BOUND_FIELDS, boundFields, readBoundClaim, sameFields, type BoundBodyProof } from "./bound"
@@ -8,13 +8,13 @@ import { PAGE_LEAF_FIELDS } from "../page/constants"
 import type { AttachmentKeys, AttachmentProofs, InvoiceCapsule, LaneProof } from "./witness"
 import { MAX_PAGE_ROOTS } from "./witness"
 
-export const PDF_V2_KEYS_SLOT = 0x30000
-export const PDF_V2_BODY_SLOT = 0x30001
-export const PDF_V2_STREAM_BASE = 0x30010
-export const PDF_V2_PAGE_BASE = 0x30020
-export const PDF_V2_OBJECTS_SLOT = 0x30030
+export const PDF_V3_KEYS_SLOT = 0x30000
+export const PDF_V3_BODY_SLOT = 0x30001
+export const PDF_V3_STREAM_BASE = 0x30010
+export const PDF_V3_PAGE_BASE = 0x30020
+export const PDF_V3_OBJECTS_SLOT = 0x30030
 
-export function pdfV2Capsules(
+export function pdfV3Capsules(
   body: BoundBodyProof,
   attachment: AttachmentProofs,
   keys: AttachmentKeys,
@@ -65,12 +65,12 @@ export function pdfV2Capsules(
     return { slot, fields: [...lead, ...proof.publicInputs, ...proof.proofFields] }
   }
   return [
-    { slot: PDF_V2_KEYS_SLOT, fields: allKeys.flatMap((key) => key.fields) },
-    capsule(PDF_V2_BODY_SLOT, root, BOUND_FIELDS, [toField(root.isNode ? 3 : claim.range.kind)]),
-    ...attachment.streams.map((stream, i) => capsule(PDF_V2_STREAM_BASE + i, stream, 5)),
+    { slot: PDF_V3_KEYS_SLOT, fields: allKeys.flatMap((key) => key.fields) },
+    capsule(PDF_V3_BODY_SLOT, root, BOUND_FIELDS, [toField(root.isNode ? 3 : claim.range.kind)]),
+    ...attachment.streams.map((stream, i) => capsule(PDF_V3_STREAM_BASE + i, stream, 5)),
     ...attachment.roots.map((page, i) =>
-      capsule(PDF_V2_PAGE_BASE + i, page, PAGE_LEAF_FIELDS, [toField(page.isNode ? 1 : 0)]),
+      capsule(PDF_V3_PAGE_BASE + i, page, PAGE_LEAF_FIELDS, [toField(page.isNode ? 1 : 0)]),
     ),
-    capsule(PDF_V2_OBJECTS_SLOT, attachment.objects, 4),
+    capsule(PDF_V3_OBJECTS_SLOT, attachment.objects, 4),
   ]
 }

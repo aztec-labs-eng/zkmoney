@@ -1,4 +1,4 @@
-/** The local proving pipeline. PDF evidence enters settlement only through the complete v2 binding. */
+/** The local proving pipeline. PDF evidence enters settlement only through the complete v3 binding. */
 import {
   type PagePlan,
   planPages,
@@ -25,7 +25,7 @@ import { MAX_PAGE_ROOTS, type AttachmentKeys, type LeafProof } from "./tree/witn
 export interface InvoiceProof {
   bodyDigest: string
   bytes: number
-  /** Kept for local inspection; PDF v2 settlement consumes only boundBody.root. */
+  /** Kept for local inspection; PDF v3 settlement consumes only boundBody.root. */
   leaves: LeafProof[]
   keys: LeafKeys
   timings: Omit<LeafStep, "claim">[]
@@ -34,7 +34,7 @@ export interface InvoiceProof {
   attachment: AttachmentProof | null
   attachmentKeys?: AttachmentKeys
   attachmentCandidates?: string[]
-  format?: "pdf-bound-v2"
+  format?: "pdf-bound-v3"
   boundBody?: BoundBodyProof
 }
 export interface InvoiceProgress {
@@ -78,7 +78,7 @@ export async function proveInvoice(
 
   // Every plan must cover the same complete PDF before any expensive proving starts.
   pdfEnvelope(body, payload)
-  const plan = planBoundLeaves(body)
+  const plan = planBoundLeaves(body, payload)
   const [streams, pages, objects] = await Promise.all([
     planBoundStreams(payload.bytes),
     planPages(payload.bytes, senderDomain),
@@ -159,7 +159,7 @@ export async function proveInvoice(
     attachment,
     attachmentKeys: await readAttachmentKeys(port),
     attachmentCandidates: candidates,
-    format: "pdf-bound-v2",
+    format: "pdf-bound-v3",
     boundBody: bound.body,
   }
 }

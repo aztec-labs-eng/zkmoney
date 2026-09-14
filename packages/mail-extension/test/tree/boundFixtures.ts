@@ -16,6 +16,8 @@ import { toField } from "../../src/prove/tree/field"
 import { pdfPayload, pdfEnvelope } from "../../src/prove/tree/payload"
 import { digest, packDigest, SHA256_IV } from "../../src/prove/tree/sha256"
 import { zeroBackHalo, zeroFwdHalo } from "../../src/prove/page/commit"
+import { MIME_TRANSPORT_PROFILE } from "../../src/prove/tree/bound"
+import { mimeStateCommit } from "../../src/prove/tree/mime"
 export function canonicalPdfMessage(
   pdf = new TextEncoder().encode("%PDF-1.4\nsynthetic fixture\n%%EOF"),
 ) {
@@ -70,6 +72,9 @@ export function boundFixture() {
     carryOut: { value: toField(carry.value), len: carry.len },
     countOut: payload.bytes.length,
     keyHashes: keys.map((key) => key.hash),
+    transportProfile: MIME_TRANSPORT_PROFILE,
+    mimeStateInCommit: mimeStateCommit(envelope.initial),
+    mimeStateOutCommit: mimeStateCommit(envelope.final),
   }
   const proof: BoundBodyProof = {
     root: { claim, publicInputs: boundFields(claim), proofFields: proofFields(), isNode: false },

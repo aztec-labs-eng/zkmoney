@@ -110,7 +110,7 @@ for (const savedFailure of [false, true])
   test(`a MIME preflight refusal blocks payment and retries (${savedFailure ? "saved failure" : "no job"})`, async () => {
     const ext = await loadExtension()
     const id = "unsupported-pdf-envelope"
-    const reason = "the PDF proof requires one empty text part and one PDF, with no additional MIME parts or epilogue"
+    const reason = "MIME message carries multiple PDF parts"
     try {
       await ext.worker.evaluate(async ({ id, reason, savedFailure }) => {
         await chrome.storage.local.clear()

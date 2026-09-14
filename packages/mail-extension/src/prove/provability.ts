@@ -31,7 +31,8 @@ import { MAX_CANDIDATES, MAX_INVOICE_LEAVES } from "./tree/constants"
 import { modulusOf } from "./tree/dkim"
 import { planLeaves, type LeafPlan } from "./tree/plan"
 import { planBoundLeaves } from "./tree/boundOrchestrate"
-import { pdfPayload, pdfEnvelope } from "./tree/payload"
+import { pdfPayload, pdfEnvelope, type PdfPayload } from "./tree/payload"
+import { assertSignedPdfMime } from "./tree/mimeAnchor"
 import { parseDeflate } from "./inflate/parse"
 import { inflateInputs } from "./inflate/witness"
 import { findSender, senderDomainOf } from "./tree/sender"
@@ -53,6 +54,8 @@ export interface ProvabilityInput {
   aligned: boolean
   /** The header block as delivered. */
   headers: string
+  /** The winning DKIM signature's actual canonical header preimage, including outer MIME type. */
+  signedHeader?: string
   /** The bytes `bh=` covers, one character per byte, as the verifier reproduced them. */
   signedBody: string | null
   /** The body half of the winning signature's `c=`: the leaves hash the canonical bytes. */
@@ -117,12 +120,12 @@ export async function triageProvability(input: ProvabilityInput): Promise<Provab
   const body = binaryToBytes(canonical)
   // First, because it bounds everything after it: a body the leaves cannot hold is refused before
   // its PDF is read, so no scan below runs over more than `MAX_BODY_BYTES`.
-  let boundPdf = false
+  let payload: PdfPayload | null = null
   try {
-    const payload = pdfPayload(input.headers, body)
+    payload = pdfPayload(input.headers, body)
     if (payload) {
-      boundPdf = true
       pdfEnvelope(body, payload)
+      assertSignedPdfMime(input.signedHeader ?? "", input.headers)
     }
   } catch (error) {
     // There is no signed-body proof for an envelope outside the bound PDF profile. Continuing
@@ -130,7 +133,7 @@ export async function triageProvability(input: ProvabilityInput): Promise<Provab
     out.say("none", text(error))
     return out.done()
   }
-  const plan = planBody(body, out, boundPdf)
+  const plan = planBody(body, out, payload)
   if (!plan) return out.done()
 
   const total = await totalOf(input.headers, canonical)
@@ -162,8 +165,8 @@ export async function triageProvability(input: ProvabilityInput): Promise<Provab
 }
 
 /**
- * The escrow holds the signed body, or a page of its PDF, to print the From domain after an '@'.
- * A document that names no sender funds nothing, so it is refused here rather than at deposit.
+ * The selected invoice prints the From domain after an '@'. PDF transport claims publish no
+ * sender, so cover text cannot fill a missing PDF identity. Text-only invoices use their body.
  */
 async function checkSender(
   headers: string,
@@ -178,7 +181,7 @@ async function checkSender(
     out.say("none", "the From header names no domain the escrow can bind")
     return
   }
-  const inBody = plan.chunks.some(
+  const inBody = !pdf && plan.chunks.some(
     (chunk) =>
       chunk.kind !== "base64" &&
       findSender(leafWindow(body, chunk), HALO_BACK + chunk.len, domain) !== null,
@@ -197,9 +200,9 @@ async function checkSender(
 }
 
 /** The leaves the body takes, or why it takes none the escrow verifies. */
-function planBody(body: Uint8Array, out: Triage, boundPdf = false): LeafPlan | null {
+function planBody(body: Uint8Array, out: Triage, payload: PdfPayload | null = null): LeafPlan | null {
   try {
-    return boundPdf ? planBoundLeaves(body) : planLeaves(body)
+    return payload ? planBoundLeaves(body, payload) : planLeaves(body)
   } catch (error) {
     const needs = /needs (\d+) leaves/.exec(text(error))?.[1]
     out.say(
@@ -215,12 +218,12 @@ function planBody(body: Uint8Array, out: Triage, boundPdf = false): LeafPlan | n
 /** The reader's own refusal, in its words. Mirrors the gates `totalOf` applies. */
 async function whyNoTotal(headers: string, body: string): Promise<string> {
   const rival = "the reader could not separate the total from a rival figure"
-  const fromText = classify(readableText(headers, body))
   const pdfs = pdfParts(headers, body)
+  const fromText = pdfs.length === 0 ? classify(readableText(headers, body)) : null
   if (pdfs.length === 0) {
     return fromText && ambiguous(fromText) ? rival : "the message names no payable total"
   }
-  let reason = "the message and its PDF name no payable total"
+  let reason = "the PDF names no payable total"
   for (const pdf of pdfs) {
     const read = await readPdfText(pdf)
     const glyphs = read.text.length + read.unmapped
