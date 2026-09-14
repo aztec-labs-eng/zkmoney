@@ -58,8 +58,6 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
   guard:
     # Label opt-in + one-time-setup preflight.
@@ -137,8 +135,6 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-web-wallet-preview-deps
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Resolve the paired campaign preview
         env:
