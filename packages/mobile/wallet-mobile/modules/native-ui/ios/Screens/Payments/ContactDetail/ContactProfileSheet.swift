@@ -69,9 +69,9 @@ struct ContactProfileSheet: View {
     }
 }
 
-/// Two-stage delete confirmation. Same pattern as `CancelConfirmSheet` — a
-/// short copy block + a destructive primary and a soft secondary, so an
-/// accidental tap on "Delete contact" doesn't immediately wipe the entry.
+/// Two-stage delete confirmation — a short copy block + a destructive primary
+/// and a soft secondary, so an accidental tap on "Delete contact" doesn't
+/// immediately wipe the entry.
 struct ContactDeleteConfirmSheet: View {
     let contactName: String
     let onConfirm: () -> Void
