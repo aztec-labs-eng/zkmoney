@@ -71,7 +71,7 @@ test("retrying the PDF proof cannot duplicate an in-flight payment request", asy
     }, { id, job })
     await expect(page.locator("#prove-status")).toHaveAttribute("data-lane", "stopped")
     await expect(page.locator("#pay-service")).toBeDisabled()
-    await page.getByRole("button", { name: "Prove again in this browser" }).click()
+    await page.getByRole("button", { name: "Retry proof" }).click()
     await expect.poll(requests).toEqual(["VERIFY_MESSAGE", "RAW_MESSAGE", "PROVE_START"])
     await expect(page.locator("#prove-status")).toHaveAttribute("data-lane", "running")
     await expect(page.locator("#payout-status")).toHaveText("Payout pending")

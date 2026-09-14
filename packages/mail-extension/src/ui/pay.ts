@@ -69,7 +69,7 @@ import {
   type ProofJob,
   type StoredProof,
 } from "../prove/queue/store"
-import { CONFIG_KEY, readProverConfig, writeProverConfig, type ProverConfig } from "../prove/index"
+import { CONFIG_KEY, readProverConfig, type ProverConfig } from "../prove/index"
 import { behindAnother, proofLine, watchJob } from "../prove/queue/watch"
 import { request, type MessageVerdict } from "../background/messages"
 import {
@@ -595,7 +595,7 @@ function paintProverWhere(): void {
   line.hidden = false
 }
 
-/** Retry with the circuits bundled in this extension, including when a service produced the old result. */
+/** Retry through the prover the extension is set to: the proving service, or this browser. */
 function wireProveAgain(id: string): void {
   const button = el("prove-again") as HTMLButtonElement
   if (proofUnavailable) {
@@ -606,9 +606,16 @@ function wireProveAgain(id: string): void {
   button.onclick = () => {
     button.disabled = true
     run.proof = null
-    invoiceLane("running", "Invoice proving again in this browser")
-    void writeProverConfig({ where: "local" })
-      .then(() => requestCurrentProof(id, true))
+    void readProverConfig()
+      .then((config) => {
+        invoiceLane(
+          "running",
+          config?.where === "remote"
+            ? "Invoice proving again on the proving service"
+            : "Invoice proving again in this browser",
+        )
+        return requestCurrentProof(id, true)
+      })
       .catch((error: unknown) => {
         invoiceLane("stopped", `Invoice proof stopped: ${why(error)}`)
         button.disabled = proverReloadRequired

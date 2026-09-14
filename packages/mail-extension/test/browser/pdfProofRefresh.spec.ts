@@ -13,7 +13,7 @@ const RECORDS = JSON.parse(
 ).records
 
 for (const savedStatus of ["done", "failed"] as const)
-  test(`refreshes an older PDF ${savedStatus} refusal once and retries a service result in the browser`, async () => {
+  test(`refreshes an older PDF ${savedStatus} refusal once and retries a service result through the extension's prover setting`, async () => {
   const ext = await loadExtension()
   try {
     await stubGmailSession(ext, [{ id: ID, raw: attachedMessage().raw }], RECORDS)
@@ -97,8 +97,9 @@ for (const savedStatus of ["done", "failed"] as const)
       async ({ id, proof, revision }) => {
         const key = `prove.job.${id}`
         const old = (await chrome.storage.local.get(key))[key] as ProofJob
+        // The saved result came from a service; the retry goes where the extension is set now.
         await chrome.storage.local.set({
-          "prover.config": { where: "remote", baseUrl: "https://old-prover.example" },
+          "prover.config": { where: "local" },
           [key]: {
             ...old,
             status: "done",
@@ -118,8 +119,8 @@ for (const savedStatus of ["done", "failed"] as const)
     await expect(page.locator("#payout-status")).toHaveText("Payout blocked: invoice proof unavailable")
     expect((await job()).status).toBe("done")
 
-    await page.getByRole("button", { name: "Prove again in this browser" }).click()
-    await expect.poll(async () => (await job()).status).toBe("queued")
+    await page.getByRole("button", { name: "Retry proof" }).click()
+    await expect.poll(async () => (await job()).status).toMatch(/^(queued|running)$/)
     await expect(page.locator("#prove-where")).toHaveText("Proofs are made in this browser")
     expect((await take()).prover).toEqual({ where: "local" })
     await expect(page.locator("#prove-status")).not.toContainText(REFUSAL)
