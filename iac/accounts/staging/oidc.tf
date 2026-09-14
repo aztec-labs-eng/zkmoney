@@ -219,10 +219,19 @@ data "aws_iam_policy_document" "plan" {
     ]
   }
 
-  # logs:DescribeLogGroups has no resource-level permission support.
+  # These describe calls have no resource-level permission support.
   statement {
-    sid       = "LogsDescribeLogGroups"
-    actions   = ["logs:DescribeLogGroups"]
+    sid       = "LogsDescribe"
+    actions   = ["logs:DescribeLogGroups", "logs:DescribeMetricFilters"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ObservabilityRead"
+    actions = [
+      "cloudwatch:DescribeAlarms", "cloudwatch:GetDashboard", "cloudwatch:ListDashboards", "cloudwatch:ListTagsForResource",
+      "sns:GetTopicAttributes", "sns:ListSubscriptionsByTopic", "sns:ListTagsForResource",
+    ]
     resources = ["*"]
   }
 
