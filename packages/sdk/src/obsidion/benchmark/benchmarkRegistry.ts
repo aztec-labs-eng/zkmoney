@@ -148,9 +148,9 @@ class BenchmarkRegistry {
 
   /**
    * Drop `operationId`'s partial. A single-leg orphan (the other leg never
-   * arrived — e.g. a parked prove or a pre-submit error) is surfaced as an
-   * `incomplete` sample so the driver can fail loud; a fully-finalized op is a
-   * no-op (its entry was already deleted on finalize).
+   * arrived — e.g. a pre-submit error) is surfaced as an `incomplete` sample
+   * so the driver can fail loud; a fully-finalized op is a no-op (its entry
+   * was already deleted on finalize).
    */
   abandon(operationId: string): void {
     try {

@@ -20,7 +20,7 @@ import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
 import type { TxKind } from "@obsidion/proving-progress"
 
 /**
- * The full request inputs needed to rebuild a Cancel or Speed Up tx after the
+ * The full request inputs needed to rebuild a cancel tx after the
  * original was submitted. Persisted at submit-time, removed on terminal
  * receipt evidence by `TxLifecycleService` (post-submit lifecycle owner).
  */
@@ -34,10 +34,10 @@ export interface PendingTxRecord {
   /** Sender address — needed to rebuild the request envelope. */
   readonly from: AztecAddress
 
-  /** Full execution payload of the original tx. Replayed for Speed Up; not for Cancel. */
+  /** Full execution payload of the original tx. */
   readonly executionPayload: ExecutionPayload
 
-  /** Fee options of the original tx. Cancel bumps the multiplier 2.5x; Speed Up uses user pick. */
+  /** Fee options of the original tx. Cancel bumps the multiplier 2.5x. */
   readonly feeOptions: FeeOptions
 
   /** Per-tx expiry anchor (kernel `expirationTimestamp`) — passive eviction hard stop. */
@@ -48,8 +48,8 @@ export interface PendingTxRecord {
 
   /**
    * Discriminator across the full `TxKind` union: original-flow kinds
-   * (`'send'`, `'withdraw'`, `'paylink-create'`) and replacement-leg kinds
-   * (`'cancel'`, `'speedup'`).
+   * (`'send'`, `'withdraw'`, `'paylink-create'`) and the replacement-leg
+   * kind (`'cancel'`).
    */
   readonly kind: TxKind
 
@@ -58,9 +58,9 @@ export interface PendingTxRecord {
    * `feeOptions.walletFeePaymentMethod.getExecutionPayload()` at submit
    * time. Captured here because the runtime `walletFeePaymentMethod`
    * instance is dropped on encode (see `encoding.ts`'s
-   * `encodeFeeOptions`), and `proveCancel` / `proveSpeedUp` need to
-   * rebuild the on-chain `entrypoint_cancel(fee_call, ...)` arg AFTER
-   * the record has round-tripped through encrypted storage.
+   * `encodeFeeOptions`), and `proveCancel` needs to rebuild the on-chain
+   * `entrypoint_cancel(fee_call, ...)` arg AFTER the record has round-tripped
+   * through encrypted storage.
    *
    * Undefined when the original tx had no FPC fee call (e.g. a tx that
    * bypassed `walletFeePaymentMethod` entirely). In that case the cancel
@@ -92,7 +92,7 @@ export interface EncodedExecutionPayload {
 /**
  * Encoded form of `FeeOptions`. The runtime `paymentMethod` instance does NOT
  * survive a round-trip — it's reconstructed from `paymentMethodKind` plus
- * any kind-specific encoded data on rebuild. See `wallet.proveCancel`/`proveSpeedUp`.
+ * any kind-specific encoded data on rebuild. See `wallet.proveCancel`.
  */
 export interface EncodedFeeOptions {
   readonly paymentMethodKind: "zkapp-attest" | "sponsored" | "native"

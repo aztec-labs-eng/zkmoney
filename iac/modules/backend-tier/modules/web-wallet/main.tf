@@ -61,21 +61,27 @@ resource "aws_cloudfront_origin_access_control" "this" {
 
 # Credential lives in the KeyValueStore (key "basic-auth", value "Basic <base64(user:pass)>"),
 # written out-of-band via `aws cloudfront-keyvaluestore update-keys` — never in tfstate or the
-# committed function code. Absent key = gate off (public launch).
+# committed function code. A missing key fails closed while basic_auth_required is true. Public
+# launch changes that explicit setting first, then removes the obsolete key. Preview hosts read a
+# second key, "preview-basic-auth", that launch never removes: they fall back to "basic-auth" only
+# while it exists and 503 with neither, whatever basic_auth_required says.
 resource "aws_cloudfront_key_value_store" "auth" {
   name    = "${var.bucket_name}-auth"
   comment = "basic-auth credential for ${var.bucket_name}"
 }
 
-# Rendered with the canonical hostname so the one basic-auth exemption (/bridge.html for the
-# campaign's frame) applies on that host alone; with no campaign origin the hostname is empty and
-# nothing is exempt. function/viewer-request.test.mjs exercises the rendered function.
+# Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
+# root) and the canonical hostname for the one basic-auth exemption (/bridge.html for the
+# campaign's frame); with no campaign origin the latter is empty and nothing is exempt.
+# function/viewer-request.test.mjs exercises the rendered function.
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${var.bucket_name}-viewer-request"
   runtime = "cloudfront-js-2.0"
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js", {
-    canonical_hostname = local.canonical_hostname
+    wallet_hostname     = length(var.aliases) > 0 ? var.aliases[0] : ""
+    canonical_hostname  = local.canonical_hostname
+    basic_auth_required = var.basic_auth_required
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
 

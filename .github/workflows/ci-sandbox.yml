@@ -72,7 +72,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Compute Noir package store key
         id: store-key
@@ -176,12 +175,12 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # Eight suites over four runners, balanced by measured duration, so wall time is
+          # Nine suites over four runners, balanced by measured duration, so wall time is
           # the slowest group rather than the sum. Each `groups` token gates its step below
           # via contains(), so tokens have to stay collision-free substrings.
           - { name: "alpha-account + handshake", groups: "alpha-account handshake" }
           - { name: "oidc + token + sipa-recovery", groups: "oidc token sipa-recovery" }
-          - { name: "paylink-email", groups: "paylink-email" }
+          - { name: "paylink-email + obsidion-wallet", groups: "paylink-email obsidion-wallet" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
     steps:
@@ -201,7 +200,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -269,6 +267,12 @@ jobs:
         if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
 
+      # Sandbox-free (stub PXE/node); here for the contract artifacts and sdk dist chain that
+      # ci-unit's sdk lane lacks.
+      - name: Run ObsidionWallet Unit Tests
+        if: contains(matrix.shard.groups, 'obsidion-wallet')
+        run: cd packages/sdk && pnpm test -- obsidion-wallet/
+
       - name: Stop background processes
         if: always()
         run: |
@@ -320,7 +324,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -468,7 +471,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -511,12 +513,11 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          # `always`, not the default `on-cache-miss`: that keys on the AZTEC cache, while the SDK
+          # `required`, not the default `on-cache-miss`: that keys on the AZTEC cache, while the SDK
           # build below is gated on a different one. Warm Aztec + cold SDK cache would run
           # build-oxide-tee.mjs, which shells out to `forge`, with no Foundry installed. This stack
           # touches pnpm-lock.yaml, so that combination is likely on the first run.
-          foundry: always
+          foundry: required
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -571,7 +572,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -667,10 +667,9 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
           # anvil serves the P256 precompile the e2e stack needs, so Foundry has to
           # land even when the Aztec cache hits.
-          foundry: always
+          foundry: required
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -822,7 +821,9 @@ jobs:
 
       - name: SDK paylink swap through relayer
         if: matrix.shard.sdk
-        run: set -o pipefail; pnpm test:paylink-relayer -- ${{ matrix.shard.sdk }} 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
+        # pnpm passes `--` through to colon-named scripts; Vitest then stops parsing file filters
+        # and runs both suites from vitest.relayer.config.ts, overflowing this job's 14-minute cap.
+        run: set -o pipefail; pnpm test:paylink-relayer ${{ matrix.shard.sdk }} 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
         working-directory: packages/sdk
         timeout-minutes: 10
 

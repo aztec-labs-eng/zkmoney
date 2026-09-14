@@ -149,7 +149,7 @@ pub fn verify_master_key_ownership(
 // TESTS
 // =============================================
 //
-// The load-bearing protocol invariant for the cancel/speed-up feature is
+// The load-bearing protocol invariant for the cancel feature is
 // that `entrypoint_cancel` and a regular `entrypoint{,_with_intent}` call
 // with `cancellable=true` push a *bit-identical* tx nullifier whenever
 // they share a `tx_nonce`. Both code paths funnel through
@@ -174,7 +174,7 @@ fn test_cancellation_nullifier_matches_tx_nonce_domain() {
 fn test_cancellation_nullifier_collides_for_same_tx_nonce() {
     // Same tx_nonce -> same nullifier, regardless of which entrypoint
     // pushed it. This is the cross-entrypoint collision invariant that
-    // makes Cancel and Speed Up exclusive on chain.
+    // makes a cancel and its original tx exclusive on chain.
     let tx_nonce: Field = 42;
     let from_entrypoint = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
     let from_entrypoint_cancel = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);

@@ -3,7 +3,7 @@ name: CD — Launch Campaign App
 # Canonical AWS code deployments only — the CD half:
 #   push next -> deploy staging Lambdas, migrate, then build and publish the staging front end
 #
-# Staging only. Prod ships from deploy-new-campaign.yml, behind its guard and required reviewers.
+# Staging only. Prod ships from deploy-new-campaign.yml when called from a protected release tag.
 #
 # Both layers are the reusable campaign-backend.yml / campaign-frontend.yml, shared with the
 # dispatch-driven deploy. Terraform is not here: it is deploy-launch-campaign-infra.yml, split on

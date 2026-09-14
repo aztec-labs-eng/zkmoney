@@ -9,7 +9,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Buffer } from "buffer"
-import { Point } from "@aztec/foundation/curves/grumpkin"
+import { Fr } from "@aztec/aztec.js/fields"
 import {
   amountBucket,
   ANALYTICS_CONSENT_COPY,
@@ -52,64 +52,53 @@ describe("amountBucket", () => {
 const ROLLUP = "0x" + "ab".repeat(20)
 const OTHER_ROLLUP = "0x" + "cd".repeat(20)
 
-// paylinkPh treats the key as opaque 64 bytes, and Point.fromBuffer is a plain 2×Fr read (no
-// curve check — same as the codec's decode), so fixed canonical field bytes suffice. Point.random
-// needs the bb.js WASM runtime, which this suite doesn't boot.
-const pointFromSeed = (seed: number) => Point.fromBuffer(Buffer.alloc(64, seed))
-const KEY = pointFromSeed(0x11)
-const OTHER_KEY = pointFromSeed(0x22)
+// paylinkPh treats the secret as opaque 32 bytes, so fixed canonical field bytes suffice.
+const KEY = new Fr(0x11)
+const OTHER_KEY = new Fr(0x22)
 
 describe("paylinkPh", () => {
-  it("matches between the creator's key and the claimant's decoded copy", async () => {
-    const decoded = Point.fromBuffer(Buffer.from(KEY.toBuffer()))
-    const created = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
-    const claimed = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: decoded })
+  it("matches between the creator's secret and the claimant's decoded copy", async () => {
+    const decoded = Fr.fromBuffer(Buffer.from(KEY.toBuffer()))
+    const created = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
+    const claimed = await paylinkPh({ rollupAddress: ROLLUP, secret: decoded })
     expect(claimed).toBe(created)
     expect(created).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  // Distinct keys are what separates one link from another, flavors included: flavor is an input
-  // to the deterministic derivation, so a direct and an email link never share a tagging key
+  // Distinct secrets are what separates one link from another, flavors included: flavor is an
+  // input to the deterministic derivation, so a direct and an email link never share a secret
   // (pinned by the sdk's paylinkKeys test).
-  it("differs across tagging keys", async () => {
-    const a = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
-    const b = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: OTHER_KEY })
+  it("differs across secrets", async () => {
+    const a = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
+    const b = await paylinkPh({ rollupAddress: ROLLUP, secret: OTHER_KEY })
     expect(a).not.toBe(b)
   })
 
-  it("separates networks for one tagging key", async () => {
-    const a = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
-    const b = await paylinkPh({ rollupAddress: OTHER_ROLLUP, taggingPublicKey: KEY })
+  it("separates networks for one secret", async () => {
+    const a = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
+    const b = await paylinkPh({ rollupAddress: OTHER_ROLLUP, secret: KEY })
     expect(a).not.toBe(b)
     // Address parsing canonicalizes case, so a checksummed and a lowercase spelling still join.
-    const mixed = await paylinkPh({ rollupAddress: "0x" + "AB".repeat(20), taggingPublicKey: KEY })
+    const mixed = await paylinkPh({ rollupAddress: "0x" + "AB".repeat(20), secret: KEY })
     expect(mixed).toBe(a)
   })
 
-  it("takes no initHash input — links differing only there hash identically", async () => {
-    // The derivation's whole input set: rollup address and tagging key. Two links sharing those
-    // but differing in initHash (always zero on initializerless paylinks anyway) can't produce
-    // different hashes because nothing else enters the digest.
-    const ph = () => paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
-    expect(await ph()).toBe(await ph())
-  })
-
   it("is domain-separated from a bare SHA-256 of the same payload bytes", async () => {
-    const bytes = new Uint8Array(20 + 64)
+    const bytes = new Uint8Array(20 + 32)
     for (let i = 0; i < 20; i++) bytes[i] = parseInt(ROLLUP.slice(2 + 2 * i, 4 + 2 * i), 16)
     bytes.set(KEY.toBuffer(), 20)
     const bare = await crypto.subtle.digest("SHA-256", bytes)
     const bareHex = [...new Uint8Array(bare)].map((b) => b.toString(16).padStart(2, "0")).join("")
-    const domained = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
+    const domained = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
     expect(domained).not.toBe(bareHex)
   })
 
   it("fails closed on malformed inputs", async () => {
-    const good = { rollupAddress: ROLLUP, taggingPublicKey: KEY }
+    const good = { rollupAddress: ROLLUP, secret: KEY }
     await expect(paylinkPh({ ...good, rollupAddress: "not-an-address" })).rejects.toThrow()
     await expect(paylinkPh({ ...good, rollupAddress: "0x" + "ab".repeat(19) })).rejects.toThrow()
     await expect(
-      paylinkPh({ ...good, taggingPublicKey: { toBuffer: () => new Uint8Array(32) } }),
+      paylinkPh({ ...good, secret: { toBuffer: () => new Uint8Array(64) } }),
     ).rejects.toThrow()
   })
 })
@@ -172,7 +161,7 @@ describe("firePaylinkEvent", () => {
     expect(body.paylink_ph).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it("sends only the hash — never the tagging key or rollup address", async () => {
+  it("sends only the hash — never the secret or rollup address", async () => {
     const fetchSpy = vi.fn().mockResolvedValue(new Response())
     vi.stubGlobal("fetch", fetchSpy)
     vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
@@ -180,7 +169,7 @@ describe("firePaylinkEvent", () => {
     const a = await import("../src/lib/analytics")
     a.bindAnalyticsConsent(() => true)
 
-    const ph = await a.paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
+    const ph = await a.paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
     a.firePaylinkEvent({ stage: "created", flavor: "direct", amount_bucket: "<10", paylink_ph: ph })
 
     const [, init] = fetchSpy.mock.calls[0]

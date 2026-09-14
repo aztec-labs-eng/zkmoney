@@ -9,6 +9,7 @@ vi.mock("src/contexts", () => ({
 }))
 
 const { useBalance } = await import("../../src/hooks/useBalance")
+const { globalEventEmitter } = await import("../../src/core/services/GlobalEventEmitter")
 
 const asset = (over: Partial<Asset>): Asset => ({
   name: "DAI",
@@ -32,6 +33,15 @@ function render(ctx: Record<string, unknown>) {
 }
 
 describe("useBalance", () => {
+  it("holds the placeholder while a fresh device's first sync pass runs", () => {
+    const live = asset({ address: "0xlive", balance: 12 })
+    const ctx = { assets: [live], liveAssetsLoaded: true, activeTokenAddress: "0xlive" }
+    const end = globalEventEmitter.beginSyncCatchUp()
+    expect(render(ctx).balanceKnown).toBe(false)
+    end()
+    expect(render(ctx).balanceKnown).toBe(true)
+  })
+
   it("reports the balance at the active token address", () => {
     const stale = asset({ address: "0xstale", balance: 999 })
     const live = asset({ address: "0xlive", balance: 12 })

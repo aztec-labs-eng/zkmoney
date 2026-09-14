@@ -2,8 +2,7 @@
 /**
  * zkJWT standalone circuit: compile, witness, and (optionally) UltraHonk proof + VK.
  *
- * Inputs: uses existing Prover.toml in packages/contracts/circuits/zkJWT/
- *         (populate from tests / JSON.stringify(encodeJwtInput(...)) + BoundedVec layout).
+ * Inputs: uses existing Prover.toml in packages/contracts/circuits/zkJWT/.
  *
  * Usage (from repo root or packages/sdk):
  *   node packages/sdk/scripts/jwt/generate-zkjwt-proof.mjs

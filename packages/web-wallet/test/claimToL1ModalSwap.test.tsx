@@ -209,21 +209,23 @@ describe("ClaimToL1Modal email swap", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300)
     })
-    expect(planSwap).toHaveBeenLastCalledWith(recipient, "ETH", {
-      relayerTip: 99n,
-      amountOut: 123n,
-      decimals: 18,
-    })
+    expect(planSwap).toHaveBeenLastCalledWith(
+      recipient,
+      "ETH",
+      { relayerTip: 99n, amountOut: 123n, decimals: 18 },
+      25_000_000_000_000_000_000n,
+    )
     expect(button("Verify email with Google").disabled).toBe(false)
   })
 
   it("plans the leg before the popup and binds the proof to its escrow", async () => {
     await confirmSheet("25", "email", "USDC")
-    expect(planSwap).toHaveBeenCalledWith(recipient, "USDC", {
-      relayerTip: 5n,
-      amountOut: 123n,
-      decimals: 6,
-    })
+    expect(planSwap).toHaveBeenCalledWith(
+      recipient,
+      "USDC",
+      { relayerTip: 5n, amountOut: 123n, decimals: 6 },
+      25_000_000_000_000_000_000n,
+    )
     await click("Verify email with Google")
     expect(verify.mock.calls[0]![0]).toBe(escrow)
     await click("Confirm and claim $25")

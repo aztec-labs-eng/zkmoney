@@ -12,6 +12,8 @@
 import { createHash } from "crypto"
 import type { Request, RequestHandler } from "express"
 
+import { safeErrorDetail } from "@obsidion/service-runtime/logging"
+
 import { BOOTSTRAP_SIGNATURE_HEADER } from "./bootstrapKeyCredential.js"
 import { CredentialStoreUnavailable } from "../stores/storeUnavailable.js"
 
@@ -96,12 +98,12 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
       // would tell the caller its identity is invalid, and would leave the two rates — outage and
       // forgery — as one number no operator can act on.
       if (err instanceof CredentialStoreUnavailable) {
-        console.error(`[credential:${verifier.kind}] store unavailable:`, err)
+        console.error(`[credential:${verifier.kind}] store unavailable:`, safeErrorDetail(err))
         res.setHeader("Retry-After", String(STORE_UNAVAILABLE_RETRY_SEC))
         res.status(503).json({ error: "credential store unavailable" })
         return
       }
-      console.error(`[credential:${verifier.kind}] verification failed:`, err)
+      console.error(`[credential:${verifier.kind}] verification failed:`, safeErrorDetail(err))
       res.status(401).json({ error: "credential verification failed" })
     }
   }

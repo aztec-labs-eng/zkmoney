@@ -146,7 +146,6 @@ const newCtx = (
   abortController: new AbortController(),
   operationId: "send_test",
   kind: "send",
-  state: "active",
   ...overrides,
 })
 

@@ -68,8 +68,10 @@ export interface SIPADepositRecord {
   claimedInboxIndexes?: string[]
   /** Net amount forwarded to the portal (gross − fee), raw token units. */
   netAmount?: string
-  /** Protocol deposit fee at funding time, raw token units. Stamped alongside the gross `amount`. */
+  /** Deductions between the gross and L2 credit, raw token units. */
   fee?: string
+  /** Registration fee paid to the beneficiary, raw token units. */
+  registrationFee?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
   /** L2 claim (store_deposit consumer) tx hash, once one exists. */

@@ -3,7 +3,7 @@ import { paylinkRefundEligibility } from "../../src/core/services/paylink/refund
 import type { PaylinkTransaction } from "../../src/types"
 
 // A complete, refundable PAY row: PAY action, unclaimed/unrefunded, with the
-// link-borne `paylink`, the creator-only `taggingSecret`, and the window
+// link-borne `paylink`, the creator-only `fallbackSecret`, and the window
 // timestamps. Claim window is [1000, 2000]; refund window is [creation, 1500].
 const baseRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
   ({
@@ -14,7 +14,7 @@ const baseRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransactio
     status: "success",
     txHash: "0xrow",
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     fromClaimable: 1000,
     untilClaimable: 2000,
     refundableUntil: 1500,
@@ -112,8 +112,8 @@ describe("paylinkRefundEligibility", () => {
     })
   })
 
-  it("not eligible for a legacy row missing taggingSecret", () => {
-    expect(paylinkRefundEligibility(baseRow({ taggingSecret: undefined }), 3000)).toEqual({
+  it("not eligible for a legacy row missing fallbackSecret", () => {
+    expect(paylinkRefundEligibility(baseRow({ fallbackSecret: undefined }), 3000)).toEqual({
       eligible: false,
       reason: "unavailable",
     })
