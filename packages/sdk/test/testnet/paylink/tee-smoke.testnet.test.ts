@@ -211,12 +211,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       await waitForPaylinkDepositMined(node, params)
 
       // Pre-claim: escrow note exists and is unspent.
-      const claimedBefore = await claimerPaylink.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkDirect,
-        params.initHash,
-        params.secret,
-        params.taggingPublicKey,
-      )
+      const claimedBefore = await claimerPaylink.isPaylinkClaimed(params)
       console.log("claimedBefore", claimedBefore)
       expect(claimedBefore).toBe(false)
 
@@ -229,13 +224,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       // Cold sync_notes — reconstruct escrow + utility read before claim.
       const syncTimer = new PhaseTimer()
       const syncedNote = await syncTimer.time("sync_notes", () =>
-        claimerPaylink.sync_note(
-          DEFAULT_CONTRACTS.paylinkDirect,
-          params.secret,
-          params.initHash,
-          params.taggingPublicKey,
-          claimer.account,
-        ),
+        claimerPaylink.sync_note(params, claimer.account),
       )
       const syncNotesPhases = syncTimer.result()
       console.log("[tee-smoke] sync_notes phases (ms):", JSON.stringify(syncNotesPhases))
@@ -305,12 +294,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       const balanceAfter = await claimerToken.getBalance(claimer.account)
       expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
-      const claimedAfter = await claimerPaylink.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkDirect,
-        params.initHash,
-        params.secret,
-        params.taggingPublicKey,
-      )
+      const claimedAfter = await claimerPaylink.isPaylinkClaimed(params)
       expect(claimedAfter).toBe(true)
     },
     TEN_MINUTES,

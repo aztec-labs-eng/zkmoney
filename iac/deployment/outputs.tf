@@ -121,3 +121,8 @@ output "edge_alert_topic_arn" {
   description = "Encrypted us-east-1 SNS topic for CloudFront edge alarms."
   value       = module.backend_tier.edge_alert_topic_arn
 }
+
+output "web_wallet_prod_preview_auth_kvs_arn" {
+  description = "KeyValueStore of the prod-backed preview host: write its preview-basic-auth key here (a credential distinct from the tier's). Null on prod."
+  value       = module.backend_tier.web_wallet_prod_preview_auth_kvs_arn
+}

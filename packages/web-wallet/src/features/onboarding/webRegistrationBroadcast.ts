@@ -129,6 +129,7 @@ export function createWebRegistrationBroadcaster(
             consentSig: payload.consentSig,
             domainAuth: payload.domainAuth,
             signedTerms: payload.signedTerms,
+            r1Install: payload.r1Install,
           }),
         },
       }).request()

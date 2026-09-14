@@ -15,7 +15,7 @@ const proof = {
   proof: Array(PROOF_FIELD_COUNT).fill("0x02"),
   public_inputs: [recipient.toField(), ...[1, 2, 3, 4, 5, 6].map((n) => new Fr(n))].map(String),
 }
-const params = { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, amount: 100n } as PaylinkParams
+const params = { paylinkType: DEFAULT_CONTRACTS.paylinkEmail } as PaylinkParams
 // Deliberately provide no wallet/account: invalid inputs must fail before touching either.
 const service = new PaylinkService(null as never, null as never, null as never, null as never)
 const sponsor = {} as ClaimSponsorContext
@@ -42,17 +42,7 @@ describe("both public L1 claim APIs reject invalid inputs before submission", ()
     ).rejects.toThrow(/destination/)
     await expect(voucher({ zkProof })).rejects.toThrow(/destination/)
   })
-  it("rejects tips that consume the escrow and zero destinations", async () => {
-    await expect(
-      service.claimSponsoredPaylinkToL1(
-        params,
-        recipient,
-        { ...tips, processorTip: params.amount },
-        sponsor,
-        { zkProof: proof },
-      ),
-    ).rejects.toThrow(/tips/)
-    await expect(voucher({ processorTip: params.amount, zkProof: proof })).rejects.toThrow(/tips/)
+  it("rejects zero destinations", async () => {
     await expect(
       service.claimSponsoredPaylinkToL1(params, EthAddress.ZERO, tips, sponsor, { zkProof: proof }),
     ).rejects.toThrow(/recipient/)

@@ -201,12 +201,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       .toBe(quote.amountOut)
     expect(await balance(token, plan.escrow)).toBe(0n)
     expect(
-      await recipient.paylink.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkDirect,
-        link.initHash,
-        link.secret,
-        link.taggingPublicKey,
-      ),
+      await recipient.paylink.isPaylinkClaimed(link),
     ).toBe(true)
   } finally {
     await wallet.stop()

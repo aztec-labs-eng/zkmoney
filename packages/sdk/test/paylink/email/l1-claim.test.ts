@@ -51,7 +51,7 @@ import {
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/PaylinkService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { OidcKeyRegistryServer } from "../../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
@@ -222,11 +222,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
-    const instance = await escrowInstance(
-      receiverPaylinkService,
-      DEFAULT_CONTRACTS.paylinkEmail,
-      params,
-    )
+    const instance = await escrowInstance(receiverPaylinkService, params)
     const result = await receiverPaylinkService.claimPaylinkToL1(params, {
       l1Recipient,
       ...tips,
@@ -241,12 +237,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
   }
 
   async function isClaimed(params: PaylinkParams) {
-    return receiverPaylinkService.isPaylinkClaimed(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      params.initHash,
-      params.secret,
-      params.taggingPublicKey,
-    )
+    return receiverPaylinkService.isPaylinkClaimed(params)
   }
 
   it("burns the escrow to the L1 address bound in the proof", async () => {

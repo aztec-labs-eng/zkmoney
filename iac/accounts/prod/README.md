@@ -1,6 +1,6 @@
 # Production account infrastructure
 
-This Terraform root owns the `zk.money` public hosted zone, DNSSEC, and the production deployment role. Apply it from a workstation with access to the existing zone and the S3 state configured in `main.tf`. CI validates this root but does not plan or apply it.
+This Terraform root owns the `zk.money` public hosted zone, DNSSEC, its subzone delegations (`staging`, `oxide`, and `preview` for the staging-hosted prod-backed wallet previews, name servers pinned in `dns.tf` like the others), and the production deployment role. Apply it from a workstation with access to the existing zone and the S3 state configured in `main.tf`. CI validates this root but does not plan or apply it.
 
 ## Mailgun DNS
 

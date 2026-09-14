@@ -247,6 +247,32 @@ struct StatusBadgeView: View {
     }
 }
 
+/// Placeholder shaped like `ActivityListRow`, shown while rows are still loading.
+struct ActivityListRowSkeleton: View {
+    var body: some View {
+        HStack(spacing: 16) {
+            Circle()
+                .fill(Color.white.opacity(0.1))
+                .frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 7) {
+                Capsule().fill(Color.white.opacity(0.1)).frame(width: 101, height: 13)
+                Capsule().fill(Color.white.opacity(0.1)).frame(width: 82, height: 13)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white.opacity(0.05))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                )
+        )
+    }
+}
+
 // MARK: - Preview
 
 #Preview("Received, no actions") {

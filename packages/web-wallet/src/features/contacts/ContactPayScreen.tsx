@@ -12,6 +12,7 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import {
@@ -240,9 +241,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       if (isSend) handOff()
       else setPhase("sent")
     } catch (e) {
-      if (e === cancellation) {
+      if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
-        progress?.fail("Cancelled")
+        progress?.cancel()
         setPhase("confirm")
         return
       }

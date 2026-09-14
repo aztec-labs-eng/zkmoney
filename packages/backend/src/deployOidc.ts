@@ -1,4 +1,4 @@
-import type { PublicKeyRegistry } from "@obsidion/sdk"
+import type { PublicKeyRegistry } from "@obsidion/sdk/backend"
 import { retryWithBackoff } from "@obsidion/service-runtime/retry"
 
 /** Resolve the issuer keys before any deployment writes; never seed an unavailable issuer as empty. */

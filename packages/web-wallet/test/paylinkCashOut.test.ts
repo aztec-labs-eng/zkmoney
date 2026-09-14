@@ -11,7 +11,6 @@ import { TxStatus } from "@aztec/stdlib/tx"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-const INIT_HASH = "0xescrow-init-hash"
 /** The escrow's whole balance; the burn takes all of it and the portal pays the tip out of it. */
 const ESCROW = parseUnits("25", 18)
 
@@ -59,26 +58,31 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   planSwapLeg,
 }))
 
-const { exitPaylinkWithVoucher, paylinkVoucherUses } = vi.hoisted(() => ({
-  exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
-    txHash: L2_TX,
-    blockNumber: 42,
-    amount: ESCROW,
-    l1Recipient: RECIPIENT,
-  })),
-  paylinkVoucherUses: vi.fn(async () => 1),
-}))
+const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(
+  () => ({
+    exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
+      txHash: L2_TX,
+      blockNumber: 42,
+      amount: ESCROW,
+      l1Recipient: RECIPIENT,
+    })),
+    paylinkVoucherUses: vi.fn(async () => 1),
+    // The escrow note the burn spends; the link itself carries no amount.
+    readPaylinkEscrowNote: vi.fn(async () => ({ amount: ESCROW })),
+  }),
+)
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
-    amount: ESCROW,
-    initHash: { toString: () => INIT_HASH },
     secret: { toString: () => "test-secret" },
-    taggingPublicKey: { toString: () => "test-public-key" },
     paylinkType: "paylink_direct",
+    classId: { toString: () => "0xclass" },
+    chainId: 31337,
+    rollupVersion: 1,
   }),
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
+  readPaylinkEscrowNote,
 }))
 
 const { cashOutLink, cashOutNet, linkVoucherUses } = await import(
@@ -176,7 +180,7 @@ describe("cashOutLink", () => {
     expect(record.source).toBe("paylink")
     expect(record.recipientProvenance).toBe("saved-recipient")
     // The escrow the burn spent — how the link page finds this record again.
-    expect(record.paylinkInitHash).toBe(INIT_HASH)
+    expect(record.paylinkId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(record.l2TxHash).toBe(L2_TX)
     // Gross is the escrow; the display amount is what lands after the portal pays the finalizer.
     expect(record.rawAmount).toBe(ESCROW.toString())

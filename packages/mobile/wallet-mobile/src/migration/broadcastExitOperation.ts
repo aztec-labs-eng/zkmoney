@@ -10,7 +10,10 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { encodePacked, keccak256, type Hex } from "viem"
 import { BatchCall, NO_WAIT } from "@aztec/aztec.js/contracts"
-import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import {
+  encodeL1OperationCalldata,
+  L1OperationCondition,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import { ContractService, DEFAULT_CONTRACTS, SIPABroadcasterContract } from "@obsidion/sdk"
 
@@ -112,7 +115,9 @@ async function registerBroadcaster(
 ): Promise<SIPABroadcasterContract> {
   const instance = await deps.node.getContract(address)
   if (!instance) {
-    throw new Error(`v4 exit: SIPABroadcaster not found on the canonical node at ${address.toString()}`)
+    throw new Error(
+      `v4 exit: SIPABroadcaster not found on the canonical node at ${address.toString()}`,
+    )
   }
   const artifact = await getGenerationSipaBroadcasterArtifact()
   await deps.wallet.registerContract(instance, artifact)
@@ -164,13 +169,14 @@ export async function broadcastExitOperations(
     )
     // `broadcastL1Operation` is typed over the structural `L1OperationBroadcaster`, so the wallet's
     // own codegen'd bindings satisfy it — no `@oxide/noir-contracts.js` in the import chain.
+    // The refund reads the Outbox, which holds the L2→L1 message once the broadcast block is proven.
     const interactions = encoded.map(({ payload, calldata }) =>
-      broadcastL1Operation(
-        broadcaster,
-        EthAddress.fromString(payload.target),
-        EthAddress.fromString(payload.payoutToken),
+      broadcastL1Operation(broadcaster, {
+        target: EthAddress.fromString(payload.target),
+        payoutToken: EthAddress.fromString(payload.payoutToken),
         calldata,
-      ),
+        condition: L1OperationCondition.broadcastBlockProven(),
+      }),
     )
     // One entrypoint transaction: the fee call plus these calls fill the 5-slot payload. All
     // operations land atomically or not at all.

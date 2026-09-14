@@ -72,7 +72,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Compute Noir package store key
         id: store-key
@@ -201,7 +200,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -326,7 +324,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -474,7 +471,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -517,12 +513,11 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          # `always`, not the default `on-cache-miss`: that keys on the AZTEC cache, while the SDK
+          # `required`, not the default `on-cache-miss`: that keys on the AZTEC cache, while the SDK
           # build below is gated on a different one. Warm Aztec + cold SDK cache would run
           # build-oxide-tee.mjs, which shells out to `forge`, with no Foundry installed. This stack
           # touches pnpm-lock.yaml, so that combination is likely on the first run.
-          foundry: always
+          foundry: required
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -577,7 +572,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -673,10 +667,9 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
           # anvil serves the P256 precompile the e2e stack needs, so Foundry has to
           # land even when the Aztec cache hits.
-          foundry: always
+          foundry: required
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4

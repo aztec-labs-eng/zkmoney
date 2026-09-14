@@ -8,7 +8,6 @@
  * ONE tx: subscribe → [authorize_intents(pull), deposit, publish_da]. The
  * account is unsubscribed until this very tx.
  */
-import { emptyTransferMeta } from "@obsidion/core/constants"
 import { beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -115,10 +114,7 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
       const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
 
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,
@@ -126,7 +122,7 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
         untilClaimable,
         tokenContract.address,
         userAddr,
-        0,
+        emptyTransferMeta(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),

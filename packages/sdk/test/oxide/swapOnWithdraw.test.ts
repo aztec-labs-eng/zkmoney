@@ -12,6 +12,10 @@ import {
   SwapEscrowFactoryAbi,
   SwapRoute,
 } from "@oxide/l1-contracts"
+import {
+  type L1OperationCondition,
+  L1OperationConditionKind,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import {
@@ -166,10 +170,10 @@ describe("swap escrow self-execution and recovery calls", () => {
 })
 
 describe("swapBroadcastCall", () => {
-  it("dispatches the smallest tier with (factory, dai, bytesLen, fields)", () => {
-    const broadcast16k = vi.fn(() => "interaction")
+  it("dispatches the smallest tier with (factory, dai, bytesLen, fields, condition)", () => {
+    const broadcast2k = vi.fn(() => "interaction")
     const broadcaster = {
-      methods: { broadcast_l1_operation_16k: broadcast16k },
+      methods: { broadcast_l1_operation_2k: broadcast2k },
     } as unknown as SIPABroadcasterContract
     const result = plan({ nonce: NONCE })
 
@@ -179,12 +183,17 @@ describe("swapBroadcastCall", () => {
     })
 
     expect(interaction).toBe("interaction")
-    expect(broadcast16k).toHaveBeenCalledTimes(1)
-    const [target, payoutToken, bytesLen, fields] = broadcast16k.mock.calls[0]! as unknown[]
+    expect(broadcast2k).toHaveBeenCalledTimes(1)
+    const [target, payoutToken, bytesLen, fields, condition] = broadcast2k.mock
+      .calls[0]! as unknown[]
     expect(String(target)).toBe(FACTORY)
     expect(String(payoutToken)).toBe(DAI)
     // The deploy call is selector + (uint8, address, address, uint256, bytes32) head/tuple encoding.
     expect(bytesLen).toBe((result.deployCalldata.length - 2) / 2)
     expect(Array.isArray(fields)).toBe(true)
+    // The escrow deploy spends the withdrawn funds, which reach L1 only once the block is proven.
+    expect((condition as L1OperationCondition).kind).toBe(
+      L1OperationConditionKind.BroadcastBlockProven,
+    )
   })
 })

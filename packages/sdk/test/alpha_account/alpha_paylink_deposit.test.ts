@@ -46,7 +46,7 @@ import {
   getChainTimestamp,
 } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
 
 describe("Alpha Account + PaylinkEmail deposit", () => {

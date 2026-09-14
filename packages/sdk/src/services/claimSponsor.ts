@@ -286,6 +286,14 @@ export async function claimFpcSubscriptionUses(
   return Number(sim.result)
 }
 
+/** The rollup a link is stamped with (`PaylinkParams.chainId` / `rollupVersion`), as plain numbers. */
+export async function linkChainInfo(
+  wallet: ObsidionWallet,
+): Promise<{ chainId: number; rollupVersion: number }> {
+  const info = await wallet.node.getNodeInfo()
+  return { chainId: Number(info.l1ChainId), rollupVersion: Number(info.rollupVersion) }
+}
+
 /** Chain binding fields for authwit intent hashes. */
 export async function chainInfoFields(
   wallet: ObsidionWallet,

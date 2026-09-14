@@ -185,10 +185,9 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 
 `.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's
 S3 + CloudFront host (`iac/modules/backend-tier/modules/web-wallet`, stood up behind the
-`enable_web_wallet` tier flag). **Dispatch-only** — no merge-triggered publishes and no PR
-previews. The wallet ships when an operator dispatches that workflow (wallet-only), dispatches
-`Deploy zkMoney` with `web_wallet: true`, or runs `scripts/deployctl all deploy --web` /
-`scripts/deployctl web deploy` from a workstation. The build always runs on GitHub runners or a
+`enable_web_wallet` tier flag). A merge to `next` publishes staging; production ships only from a
+release tag through `Deploy zkMoney` with `web_wallet: true`, or `scripts/deployctl all deploy --web`
+/ `scripts/deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
 the Aztec/Foundry toolchains the statically-imported contract artifacts need).
 
@@ -314,7 +313,7 @@ Adding `preview-wallet` or `preview-full` to a same-repo PR targeting `next` or 
 it at `https://wallet-pr-<n>.staging.zk.money` — one shared preview distribution routes each host
 to the staging wallet bucket's `previews/wallet-pr-<n>/` prefix, sharing staging's backend,
 deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml` builds,
-`deploy-web-wallet-preview.yml` publishes over `workflow_run`). `cleanup-previews.yml` runs daily at 23:55 UTC and removes entire wallet and campaign preview prefixes whose newest S3 object is older than three days, regardless of PR state or labels. It waits behind an active publish for the same preview and rechecks the age before deleting. Rebuilding refreshes the three-day window; the existing 14-day S3 lifecycle remains a fallback. The RP ID is the preview zone (`staging.zk.money`), a
+`deploy-web-wallet-preview.yml` publishes over `workflow_run`). `cleanup-previews.yml` runs daily at 23:55 UTC and removes entire wallet and campaign preview prefixes whose newest S3 object is older than three days, regardless of PR state — except a preview whose PR is still open and labelled `preview-keep`. It waits behind an active publish for the same preview and rechecks the age before deleting. Rebuilding refreshes the three-day window; the existing 14-day S3 lifecycle remains a fallback. The RP ID is the preview zone (`staging.zk.money`), a
 registrable-domain suffix of every preview host, so one passkey and its account work across all
 previews (WebAuthn's suffix rule — no related-origins file needed). The canonical staging wallet
 uses the same `staging.zk.money` (the shared deployment policy), so a passkey made on staging, on a
@@ -327,6 +326,8 @@ PR that changes Noir contracts or the backend API previews against staging's dep
 label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
 therefore produce a broken preview by design.
+
+**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money`, `launch.zk.money`'s admission gate — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. The host requires its own `preview-basic-auth` KVS key and never disarms; its `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `next`); the PR build reads its variables from `preview-prod`, which holds no role. Google/X sign-in complete only on the one long-lived preview PR registered on the prod Google client (docs/deploy-runbook.md §3.7); other prod-backed previews are passkey-only. That PR carries `preview-keep`: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
 
 Draft and ready PRs use the same explicit opt-in. `preview-full` builds both wallet and campaign; `preview-wallet` and `preview-campaign` select each app independently. With no preview labels, neither app previews. Selected apps rebuild on pushes regardless of changed paths. Changes to an app’s specific label or `preview-full` rebuild it while selected. Removing labels, closing a PR, or changing its base stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
 
@@ -345,7 +346,8 @@ One-time setup, two halves:
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
    `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
    `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
-   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. Also copy `WEB_WALLET_GOOGLE_CLIENT_ID` under that exact name (no `PREVIEW_` infix); it is the public Google OAuth **Web** client ID. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The shared preview policy uses `staging.zk.money` as the RP; the host zone does not override it. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard; the build also checks that the Google client ID reached the bundle.
+   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money` and `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE` = `launch.staging.zk.money` (the paired campaign preview's zone). Also copy `WEB_WALLET_GOOGLE_CLIENT_ID` under that exact name (no `PREVIEW_` infix); it is the public Google OAuth **Web** client ID. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The shared preview policy uses `staging.zk.money` as the RP; the host zone does not override it. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard; the build also checks that the Google client ID reached the bundle.
+3. Prod-backed previews: the `preview.zk.money` zone, its NS delegation, the staging-hosted preview host, the `preview-basic-auth` key, and the `preview-prod` / `web-wallet-preview-prod` environments — step list in iac/docs/staging-deploy-runbook.md ("Prod-backed wallet previews").
 
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
 all live on Sepolia, and nothing proxies them. The load is small enough for a free tier: the wallet
@@ -425,6 +427,6 @@ withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the re
 
 ## Passkey RP policy
 
-`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet and its separately built `bridge.html`: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `local` → `localhost`. Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
+`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet and its separately built `bridge.html`: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`. Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
 
 The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID`. Production uses its configured `WEB_WALLET_CAMPAIGN_URL=https://launch.zk.money`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers, cached keys and handoff material are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.

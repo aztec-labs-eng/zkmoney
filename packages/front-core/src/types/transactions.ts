@@ -118,8 +118,10 @@ export type PaylinkTransaction = BaseTransaction & {
   payToEmailSecret?: string
   obsidionAccountAddress?: string
   partialAddress?: string
-  // Tagging secret, creator only for refunds and escape door. Not in the link
-  // (link carries only the tagging public key), so it must persist here.
+  // The escrow's fallback secret, stamped once the create has its keys: the creator's migration
+  // factor, never in the link.
+  fallbackSecret?: string
+  /** v4-era rows only; the frozen v4 exit runtime reads it. */
   taggingSecret?: string
   /**
    * Claim-window timestamps (unix seconds). Not encoded in the link, persisted here.

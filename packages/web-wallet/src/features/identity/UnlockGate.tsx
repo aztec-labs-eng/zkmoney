@@ -5,7 +5,7 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { hasRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
@@ -62,8 +62,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         )
       } catch (e) {
         if (isGateCancelled(e)) return
-        if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError"))
-          return
+        if (isPasskeyCancelled(e)) return
         if (e instanceof Error && e.name === "NoPasskeySessionError") {
           setToEnter(true)
           return

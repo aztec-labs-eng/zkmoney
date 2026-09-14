@@ -21,6 +21,7 @@ import {
   readSIPAImplementation,
   SipaIntent as OxideSipaIntent,
   type DomainAuthArg,
+  type R1InstallArg,
   type RegistrationIntent,
   type SignedTermsArg,
 } from "@oxide/l1-contracts"
@@ -94,9 +95,17 @@ export interface SipaIntent {
  * The deposit intent: forward the whole balance to an L2 recipient, no fee, no side effect.
  * `implementation` is the pool's `SIPAFactory.implementationFor`.
  */
-export function buildDepositIntent(params: { implementation: Address; recipientCommitment: Hex }): SipaIntent {
+export function buildDepositIntent(params: {
+  implementation: Address
+  recipientCommitment: Hex
+}): SipaIntent {
   const intentData = encodeDepositIntentData(params.recipientCommitment)
-  return { implementation: params.implementation, intentHash: keccak256(intentData), intentData, proofs: "0x" }
+  return {
+    implementation: params.implementation,
+    intentHash: keccak256(intentData),
+    intentData,
+    proofs: "0x",
+  }
 }
 
 /**
@@ -109,14 +118,21 @@ export function buildRegistrationIntent(params: {
   consentSig: Hex
   domainAuth: DomainAuthArg
   signedTerms: SignedTermsArg
+  r1Install: R1InstallArg
 }): SipaIntent {
   const intentData = encodeRegistrationIntentData(params.intent)
   const proofs = encodeRegistrationProofs({
     consentSig: params.consentSig,
     domainAuth: params.domainAuth,
     signedTerms: params.signedTerms,
+    r1Install: params.r1Install,
   })
-  return { implementation: params.implementation, intentHash: keccak256(intentData), intentData, proofs }
+  return {
+    implementation: params.implementation,
+    intentHash: keccak256(intentData),
+    intentData,
+    proofs,
+  }
 }
 
 /** Split a `bytes32` intentHash into the two big-endian u128 limbs the `SIPANote` carries. */
@@ -160,7 +176,10 @@ export function buildSipaBroadcast(
   params: SipaBroadcastParams,
 ): ContractFunctionInteraction {
   const { hi, lo } = splitIntentHash(params.intent.intentHash)
-  const payload = Buffer.from(encodeIntentPayload(params.intent.intentData, params.intent.proofs).slice(2), "hex")
+  const payload = Buffer.from(
+    encodeIntentPayload(params.intent.intentData, params.intent.proofs).slice(2),
+    "hex",
+  )
   const { tier, bytesLen, fields } = packIntentPayload(payload)
   return broadcaster.methods[tier.method](
     params.recipient,
@@ -178,7 +197,7 @@ export function buildSipaBroadcast(
 
 /** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
 export type { RegistrationIntent, DomainAuthArg }
-export type { RegistrationProofs, K1PointArg } from "@oxide/l1-contracts"
+export type { RegistrationProofs, R1InstallArg, K1PointArg } from "@oxide/l1-contracts"
 /** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
  *  registration intent's `proofs` without importing the vendored package directly. */
 export { encodeRegistrationProofs } from "@oxide/l1-contracts"

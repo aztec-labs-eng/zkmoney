@@ -1,4 +1,5 @@
 import { QueueStatus, TokenActionEnum, createNode } from "@obsidion/sdk"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { getActiveGenerationNode } from "../activeGenerationNode.js"
 import { getNodeApiKey } from "../nodeApiKey.js"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
@@ -339,6 +340,19 @@ export class TransactionStorage {
         const idx = transactions.findIndex(predicate)
         if (idx < 0) return false
         updater(transactions[idx])
+        return true
+      },
+      (changed) => changed,
+    )
+  }
+
+  /** Drop the first transaction matching `predicate`. Returns whether one was removed. */
+  public async removeTransaction(predicate: (tx: Transaction) => boolean): Promise<boolean> {
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const idx = transactions.findIndex(predicate)
+        if (idx < 0) return false
+        transactions.splice(idx, 1)
         return true
       },
       (changed) => changed,
@@ -755,7 +769,7 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) => tx.action === action && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) => normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
@@ -791,6 +805,55 @@ export class TransactionStorage {
     }
 
     return result
+  }
+
+  /**
+   * A creator PAY row rebuilt from the funding transfer's own Transfer copy (see `rebuildPaylinks`):
+   * mined, unclaimed, and carrying the refund material. Upgrades a scanner's plain send row;
+   * a link this device created (or already rebuilt) is left as it is.
+   */
+  public async addRecoveredPaylinkTransaction(input: {
+    txHash: string
+    flavor: "direct" | "email"
+    token: TokenInTxService
+    timestamp: number
+    blockNumber: number
+    to?: string
+    payToEmailSecret: string
+    obsidionAccountAddress: string
+    tokenAddress: string
+    paylink: string
+    fallbackSecret: string
+    fromClaimable: number
+    untilClaimable: number
+    refundableUntil: number
+    memo?: string
+    networkId: string
+  }): Promise<{ tx: PaylinkTransaction; inserted: boolean }> {
+    const txHash = normalizeTxHash(input.txHash)
+    return this.withSerializedTransactions<{ tx: PaylinkTransaction; inserted: boolean }>(
+      (transactions) => {
+        const index = transactions.findIndex((tx) => normalizeTxHash(tx.txHash ?? "") === txHash)
+        const existing = transactions[index]
+        if (existing && existing.action !== TokenActionEnum.SEND) {
+          return { tx: existing as PaylinkTransaction, inserted: false }
+        }
+        const { networkId, ...row } = input
+        const transaction: PaylinkTransaction = {
+          ...row,
+          txHash,
+          action: PaylinkActionEnum.PAY,
+          emailPaymentAction: PaylinkActionEnum.PAY,
+          status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
+          networkId,
+          isClaimed: false,
+        }
+        if (existing) transactions[index] = transaction
+        else transactions.push(transaction)
+        return { tx: transaction, inserted: true }
+      },
+      (r) => r.inserted,
+    )
   }
 
   /**
@@ -911,7 +974,7 @@ export class TransactionStorage {
       paylink?: string
       partialAddress?: string
       tokenAddress?: string
-      taggingSecret?: string
+      fallbackSecret?: string
       fromClaimable?: number
       untilClaimable?: number
       memo?: string
@@ -926,7 +989,7 @@ export class TransactionStorage {
         if (fields.paylink !== undefined) ptx.paylink = fields.paylink
         if (fields.partialAddress !== undefined) ptx.partialAddress = fields.partialAddress
         if (fields.tokenAddress !== undefined) ptx.tokenAddress = fields.tokenAddress
-        if (fields.taggingSecret !== undefined) ptx.taggingSecret = fields.taggingSecret
+        if (fields.fallbackSecret !== undefined) ptx.fallbackSecret = fields.fallbackSecret
         if (fields.fromClaimable !== undefined) ptx.fromClaimable = fields.fromClaimable
         if (fields.untilClaimable !== undefined) ptx.untilClaimable = fields.untilClaimable
         if (fields.memo !== undefined) ptx.memo = fields.memo
@@ -1099,7 +1162,7 @@ export class TransactionStorage {
     tokenAddress?: string,
     paylink?: string,
     refundFields?: {
-      taggingSecret?: string
+      fallbackSecret?: string
       fromClaimable?: number
       untilClaimable?: number
       refundableUntil?: number
@@ -1130,7 +1193,7 @@ export class TransactionStorage {
       partialAddress,
       tokenAddress,
       paylink,
-      taggingSecret: refundFields?.taggingSecret,
+      fallbackSecret: refundFields?.fallbackSecret,
       fromClaimable: refundFields?.fromClaimable,
       untilClaimable: refundFields?.untilClaimable,
       refundableUntil: refundFields?.refundableUntil,
