@@ -613,8 +613,7 @@ passkey namespace (docs/deploy-runbook.md §3.7 has the model). In order:
 5. **GitHub.** Environment `web-wallet-preview-prod`: deployment branch policy **`next` only**,
    one variable `AWS_PREVIEW_ROLE_ARN` = the role above; nothing PR-triggered may ever be attached
    to it. Environment `preview-prod` (same branch policy as `Preview`, variables only, no role):
-   `WEB_WALLET_PREVIEW_{NETWORK=mainnet, HOST_ZONE=preview.zk.money, PASSKEY_RP_ID=preview.zk.money,
-   ADMISSION_GATE=true, CAMPAIGN_URL=https://launch.zk.money,
+   `WEB_WALLET_PREVIEW_{NETWORK=mainnet, HOST_ZONE=preview.zk.money, ADMISSION_GATE=true, CAMPAIGN_URL=https://launch.zk.money,
    CONFIG_PROFILE_URL=https://cdn.zk.money/profiles/prod-v5.json, CONFIG_EXPECTED_PROFILE_ID=prod-v5,
    ACCOUNT_SERVICE_URL=https://account.zk.money, NODE_URL, NODE_API_KEY, L1_RPC_URL,
    PREDICATE_VERIFICATION_HASH, PREDICATE_CHAIN}` copied from `production`, plus
