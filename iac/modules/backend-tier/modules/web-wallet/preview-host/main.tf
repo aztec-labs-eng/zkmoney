@@ -17,10 +17,11 @@ resource "aws_s3_bucket_public_access_block" "this" {
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 
+  # Every prefix in this bucket is a preview.
   rule {
     id     = "expire-previews"
     status = "Enabled"
-    filter { prefix = "previews/" }
+    filter {}
     expiration { days = 14 }
   }
 }
@@ -106,6 +107,7 @@ resource "aws_cloudfront_distribution" "this" {
   aliases             = [var.wildcard_alias]
   price_class         = "PriceClass_100"
   default_root_object = "index.html"
+  web_acl_id          = var.web_acl_arn
 
   origin {
     domain_name              = aws_s3_bucket.this.bucket_regional_domain_name

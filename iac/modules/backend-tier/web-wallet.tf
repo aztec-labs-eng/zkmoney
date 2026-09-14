@@ -130,6 +130,7 @@ module "web_wallet_prod_previews" {
   acm_certificate_arn     = aws_acm_certificate_validation.web_wallet_prod_previews[0].certificate_arn
   svc_proxy_origin_domain = module.web_wallet[0].svc_proxy_origin_domain
   svc_proxy_origin_verify = module.web_wallet[0].svc_proxy_origin_verify
+  web_acl_arn             = module.waf_web_wallet_prod_previews[0].web_acl_arn
 }
 
 resource "aws_route53_record" "web_wallet_prod_previews" {

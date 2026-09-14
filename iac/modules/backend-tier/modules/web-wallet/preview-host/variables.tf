@@ -29,3 +29,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "web_acl_arn" {
+  description = "CLOUDFRONT-scope WAF ACL ARN attached to the distribution; null = none."
+  type        = string
+  default     = null
+}
