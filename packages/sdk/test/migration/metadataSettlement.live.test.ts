@@ -34,12 +34,10 @@ import {
 } from "@oxide/l1-contracts"
 import { replaceMetadataRegistry } from "./metadataRegistryFixture.js"
 import { MetadataMigrationService } from "../../src/services/MetadataMigrationService.js"
-import { FrozenMetadataMigrationSource } from "../../src/services/FrozenMetadataMigrationSource.js"
 import { LiveMetadataMigrationSource } from "../../src/services/LiveMetadataMigrationSource.js"
 import { hasClaimFpcSubscription } from "../../src/services/claimSponsor.js"
 import { prepareLiveMetadataSource } from "./liveMetadataFixture.js"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { startV4SourceFixture } from "./v4SourceFixture.js"
 import { SipaSelfResolver } from "../../src/services/sipaSelfResolve.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import {
@@ -81,7 +79,6 @@ import { METADATA_DOMAIN_KEY, registerMigrationIdentity } from "./metadataMigrat
 
 const TIMEOUT = 900_000
 const RUN = process.env.METADATA_MIGRATION_E2E === "1"
-const SOURCE_CHECKOUT = process.env.MIGRATION_V4_CHECKOUT
 const LIVE_SOURCE = process.env.METADATA_LIVE_SOURCE === "1"
 
 async function until<T>(read: () => Promise<T | undefined>, timeout = 90_000): Promise<T> {
@@ -97,14 +94,9 @@ async function until<T>(read: () => Promise<T | undefined>, timeout = 90_000): P
 describe.skipIf(!RUN)("funded metadata migration through the real relayer", () => {
   let sandbox: OxideTokenSandbox
   let worker: ChildProcess | undefined
-  let frozenSource: Awaited<ReturnType<typeof startV4SourceFixture>> | undefined
   beforeAll(async () => {
-    if (SOURCE_CHECKOUT && LIVE_SOURCE)
-      throw new Error("Choose either MIGRATION_V4_CHECKOUT or METADATA_LIVE_SOURCE for this run")
-    if (SOURCE_CHECKOUT) frozenSource = await startV4SourceFixture(SOURCE_CHECKOUT)
     const domainOwner = privateKeyToAccount(METADATA_DOMAIN_KEY).address
     sandbox = await setupOxideTokenSandbox({
-      existingTestToken: frozenSource?.asset,
       registration: {
         domainOwner,
         feeBeneficiary: domainOwner,
@@ -116,7 +108,6 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
   afterAll(async () => {
     worker?.kill("SIGTERM")
     await sandbox?.wallet.stop()
-    await frozenSource?.stop()
   })
 
   afterEach(async () => {
@@ -131,8 +122,6 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
   it.each(
     LIVE_SOURCE
       ? (["live-source"] as const)
-      : SOURCE_CHECKOUT
-      ? (["inter-rollup"] as const)
       : (["compatible", "absent", "legacy-layout", "legacy-passkey"] as const),
   )(
     "resumes %s migration and executes a recurring sponsored transaction",
@@ -140,7 +129,7 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
       const layout =
         mode === "live-source"
           ? "compatible"
-          : mode === "legacy-passkey" || mode === "inter-rollup"
+          : mode === "legacy-passkey"
           ? "legacy-layout"
           : mode
       const { wallet, node, accounts, sponsoredFeePaymentMethod, oxideStack } = sandbox
@@ -251,38 +240,7 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
       const savedBatches = new Map<string, MigrationFundingBatch>()
       const liveSource =
         mode === "live-source" ? await prepareLiveMetadataSource(sandbox, user) : undefined
-      let migrationSource: FrozenMetadataMigrationSource | LiveMetadataMigrationSource | undefined =
-        mode === "inter-rollup"
-          ? new FrozenMetadataMigrationSource({
-              runtime: frozenSource!.runtime,
-              destinationAsset: d.testToken,
-              client: publicClient,
-              wallet,
-              destination: {
-                portal: d.tokenPortal,
-                pool: d.pool,
-                factory: d.sipaFactory,
-                rollupVersion: sandbox.rollupVersion,
-                tokenService: sandbox.tokenService,
-              },
-              selfResolver: resolver,
-              broadcaster,
-              registered: {
-                ...commonFpc,
-                railId: registeredRail.railId,
-                policy: registeredRail.policy,
-              },
-              // A 0.2-token source tip covers local execution at the relayer's Anvil gas policy.
-              // The actual executor simulation and its profitability gate must still accept it.
-              quoteProcessorTip: async () => 2n * 10n ** 17n,
-              batches: {
-                get: async (id) => savedBatches.get(id),
-                set: async (id, batch) => {
-                  savedBatches.set(id, structuredClone(batch))
-                },
-              },
-            })
-          : undefined
+      let migrationSource: LiveMetadataMigrationSource | undefined
       if (liveSource) {
         expect(await liveSource.portal.isFrozen()).toBe(false)
         const sourceFpc = await setupClaimFPC(
@@ -342,12 +300,6 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
               : { gate: nameClaimGate(witness) },
           }),
         })
-      }
-      if (frozenSource) {
-        expect(frozenSource.rollup.toLowerCase()).not.toBe(
-          (await node.getNodeInfo()).l1ContractAddresses.rollupAddress.toString().toLowerCase(),
-        )
-        expect(d.testToken.toLowerCase()).toBe(frozenSource.asset.toLowerCase())
       }
       const service = new MetadataMigrationService({
         client: publicClient,
@@ -570,7 +522,7 @@ describe.skipIf(!RUN)("funded metadata migration through the real relayer", () =
           await readDepositSIPAImplementation(publicClient, d.sipaFactory, d.pool),
         )
         expect(await sandbox.tokenService.getBalance(user)).toBe(
-          (liveSource?.total ?? frozenSource!.total) - 4n * 10n ** 17n - funding.fee - ordinaryFee,
+          liveSource!.total - 4n * 10n ** 17n - funding.fee - ordinaryFee,
         )
         if (liveSource) expect(await liveSource.portal.isFrozen()).toBe(false)
       }
