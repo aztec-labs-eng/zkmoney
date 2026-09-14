@@ -61,23 +61,12 @@ mod tests;
 ///
 /// # What a page costs
 ///
-/// Measured with `bb gates` on 2026-09-09: 373,421 gates at 128 bytes, 704,515 at 256 and
-/// 1,035,610 at 384. Exactly linear, at 2,587 gates a content byte over 42,328 fixed. A 1.5M
-/// working ceiling therefore holds under 563 bytes, and the three corpus invoices carry 7,763,
-/// 22,536 and 49,575 inflated content bytes, so one page is hundreds of leaves rather than tens.
-/// That is not a tree worth building, and the number is here so the next lane does not measure it
-/// again.
+/// Measured with `bb gates` at nargo 1.0.0-beta.25 and bb 5.2.0-nightly.20260807, over a wrapper
+/// that reads one page and commits to it, at 128, 256 and 384 content bytes. Exactly linear at all
+/// three, so the slope is the byte and the rest is the commitments and the font table:
 ///
-/// Where it goes, taken as the change in that slope with the piece ablated. The pen's arithmetic -
-/// every displacement, the gap threshold and the range bound together - is 301 gates a byte, of
-/// which 76 is taking `Td`, `TD` and `TL` through the text matrix. The glyph table lookup is 378.
-/// The text lockstep against the witness is 8 and the hint reads are 33: both are table reads and
-/// cost nothing. Carrying the state is 2.7 gates per field per byte, so all of `Scan` is about
-/// 120 - a rate that holds only for a field written once, since a field
-/// written at several sites costs a conditional update at each. The rest, which is most of the
-/// total, is the automaton's own dispatch - the mode comparisons and the byte predicates, each of
-/// which is a field equality with an inverse, and there are on the order of two hundred of them on
-/// every byte.
+///   `scan::show_text`, with the pen        2,071 gates a byte over 92,418 fixed
+///   `figures::show_figures`, without it      915 gates a byte over 96,330 fixed
 ///
 /// and `page_figures`, the leaf the page lane actually proves, with the body's two sweeps sized to
 /// the text it draws: 1,081 gates an owned byte over 426,752 fixed. Under the 1,800,718-gate

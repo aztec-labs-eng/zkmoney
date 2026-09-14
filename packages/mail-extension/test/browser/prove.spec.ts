@@ -54,7 +54,7 @@ async function runTree(body: Uint8Array, label: string) {
     sampler.stop()
 
     const result = report as {
-      claim: { chunkCount: number; startOffset: number; byteLen: number; isFinal: boolean }
+      claim: { chunkCount: number; startOffset: number; byteLen: number; kind: number }
       chunks: number
       bodyDigest: string
       timings: {
@@ -92,7 +92,7 @@ async function runTree(body: Uint8Array, label: string) {
     // leaves publish and is what the signature's `bh=` is held against.
     expect(result.chunks).toBe(chunks)
     expect(result.timings).toHaveLength(chunks)
-    expect(result.claim.isFinal).toBe(true)
+    expect(result.claim.kind).toBe(KIND_FINAL)
     expect(result.claim.startOffset + result.claim.byteLen).toBe(body.length)
     expect(result.bodyDigest).toBe(createHash("sha256").update(body).digest("hex"))
     return { ...result, peakProcessMiB: sampler.peakProcessMiB, wallMs }

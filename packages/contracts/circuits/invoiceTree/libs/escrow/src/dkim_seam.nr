@@ -1,9 +1,9 @@
 //! The escrow's DKIM witness, and the decode into the one verifier.
 //!
-//! `zkEmail/src/dkim.nr` already does this work and measures 184,961 gates standalone. It cannot be
-//! imported: it lives inside a `bin` crate, and nargo does not let one binary depend on another. So
-//! the shape is declared here and the lane closes the gap by promoting that module into a lib crate
-//! both circuits depend on.
+//! `invoice_dkim::verify_dkim` does the work, in a lib crate `zkEmail` also depends on, so the two
+//! circuits check the same signature rather than two shapes that happen to agree. What is here is
+//! the decode: the escrow takes the witness FLAT, as fields, and this turns it into an
+//! `invoice_dkim::DkimWitness`.
 //!
 //! # Why the witness is flat
 //!

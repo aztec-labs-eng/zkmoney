@@ -1,12 +1,16 @@
 /**
  * Split the body, prove every leaf, and hand the escrow the set.
  *
- * The whole reason this exists is memory. The monolithic invoice circuit is 8,976,643 gates and
- * ~1.8M is the wasm32 ceiling, so it can never prove in a browser however fast the machine is. The
- * tree's circuits all sit under it — `bb gates`: an interior leaf is 1,622,178, a final leaf
- * 1,685,584, an aggregation node 1,430,157 and the root 691,756 — so a body of any length
- * proves in the memory the largest of them costs, a bound that does not move with the body.
- * Measured in Chromium at 16 threads: two chunks peaked at 4,679 MiB and five at 4,685 MiB.
+ * The reason the body is split at all is memory. The monolithic invoice circuit is 11,131,635 gates
+ * and ~1.8M is the wasm32 ceiling, so it can never prove in a browser however fast the machine is.
+ * Every leaf sits under it — measured with `bb gates`, an interior leaf is 1,465,522 and a final
+ * leaf 1,579,557 — so a body of any length proves in the memory the larger of them costs, a bound
+ * that barely moves with the body: measured in Chromium at 16 threads, a two-chunk body peaks at
+ * 7,450 MiB and a five-chunk one at 8,383 MiB, so 3.9x the bytes costs 7% more memory and 2.4x the
+ * wall time. Bounded by the largest single circuit rather than constant.
+ *
+ * Nothing above the leaves. `PaylinkEmail::deposit_with_invoice` verifies all of them itself and
+ * does the joins in its own circuit, so `n` chunks cost `n` proofs.
  *
  * Nothing here trusts anything. Each claim comes back out of its own proof's public inputs, and
  * `foldFailure` re-checks each seam under `fold`'s own rules: the escrow is still the authority,

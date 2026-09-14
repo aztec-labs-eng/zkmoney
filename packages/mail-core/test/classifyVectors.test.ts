@@ -178,6 +178,7 @@ ${cases.join("\n")}
  */
 const tokens = (source: string): string => source.replace(/,\s*([)\]])/g, "$1").replace(/\s+/g, "")
 
+// The committed file is what the reference produces, and the circuit's own `nargo test` replays it.
 describe("the vectors the circuit replays", () => {
   it("is what the reference produces today", () => {
     const wanted = generate()

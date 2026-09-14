@@ -16,10 +16,23 @@ import {
   CLAIM_FIELDS,
   HALO_BACK,
   HALO_FWD,
-  INVOICE_BATCH,
+  FOLD_WIDTHS,
+  KIND_FINAL,
+  LEAF_PROOF_SIZE,
   LEAF_WINDOW,
+  MAX_BODY_BYTES,
+  MAX_INVOICE_LEAVES,
+  VKEY_SIZE,
 } from "../../src/prove/tree/constants"
-import { batchCount, planLeaves, proofCount } from "../../src/prove/tree/plan"
+import {
+  admitted,
+  HEAD_SKIP_MAX,
+  BASE64_PAD,
+  foldCallCount,
+  planLeaves,
+  proofCount,
+  headSkipAt,
+} from "../../src/prove/tree/plan"
 import {
   ATTACHMENT_CAPSULE_BASE,
   attachmentCapsules,
@@ -68,18 +81,27 @@ describe("planLeaves", () => {
   })
 
   it("costs one proof a chunk and nothing above them", () => {
-    for (const count of [1, 2, 3, 5, 7, INVOICE_BATCH]) {
-      const plan = planLeaves(CHUNK_BYTES * (count - 1) + 1)
+    for (const count of [1, 2, 3, 5, 7, MAX_INVOICE_LEAVES]) {
+      const plan = planLeaves(bytes(CHUNK_BYTES * (count - 1) + 1))
       expect(plan.chunks).toHaveLength(count)
       expect(proofCount(plan)).toBe(count)
     }
   })
 
-  it("bounds an 85 KiB body at 17 leaves and 16 folds", () => {
-    const plan = planTree(87_040)
-    expect(plan.chunks).toHaveLength(17)
-    expect(plan.tasks.filter((t) => t.kind === "node")).toHaveLength(16)
-    expect(proofCount(plan)).toBe(34)
+  // The ECCVM holds about nineteen verifications (ECCVM.md), so a body past the budget is refused
+  // here rather than failing after proving. The fold calls are the set bits of the count.
+  it("folds in one call per set bit of the count, and refuses a body past the budget", () => {
+    expect(FOLD_WIDTHS).toEqual([16, 8, 4, 2, 1])
+    expect(foldCallCount(planLeaves(bytes(CHUNK_BYTES)))).toBe(1)
+    expect(foldCallCount(planLeaves(bytes(CHUNK_BYTES * 4 + 1)))).toBe(2)
+
+    const full = planLeaves(bytes(CHUNK_BYTES * MAX_INVOICE_LEAVES))
+    expect(full.chunks).toHaveLength(MAX_INVOICE_LEAVES)
+    expect(proofCount(full)).toBe(MAX_INVOICE_LEAVES)
+    expect(foldCallCount(full)).toBe(2)
+    expect(() => planLeaves(bytes(CHUNK_BYTES * MAX_INVOICE_LEAVES + 1))).toThrow(
+      new RegExp(`the escrow verifies ${MAX_INVOICE_LEAVES}`),
+    )
   })
 
   it("refuses an empty body", () => {
@@ -130,8 +152,9 @@ describe("planLeaves over an attachment", () => {
   })
 
   it("reaches a body the sweep alone could not", () => {
-    // Eleven sweep leaves cover 45,056 bytes. This body is nearly three times that and still fits.
-    const body = attachmentBody(CHUNK_BYTES, B64_CHUNK_BYTES * 8, 1000)
+    // Sweep leaves alone cover MAX_INVOICE_LEAVES * CHUNK_BYTES. A base64 slot holds 3.2 times the
+    // bytes of a swept one, so a body well past that still fits in the same slot count.
+    const body = attachmentBody(CHUNK_BYTES, B64_CHUNK_BYTES * 14, 1000)
     const plan = planLeaves(body)
     expect(body.length).toBeGreaterThan(CHUNK_BYTES * MAX_INVOICE_LEAVES)
     expect(plan.chunks.length).toBeLessThanOrEqual(MAX_INVOICE_LEAVES)
@@ -546,13 +569,17 @@ describe("invoiceCapsules", () => {
   const keys = {
     leaf: { fields: ["0xaa", "0xab"], hash: "0xa0" },
     leafFinal: { fields: ["0xbb", "0xbc"], hash: "0xb0" },
+    leafB64: { fields: ["0xcc", "0xcd"], hash: "0xc0" },
   }
   const at = (capsules: ReturnType<typeof invoiceCapsules>, slot: number) =>
     capsules.find((c) => c.slot === slot)
 
   it("carries the leaf keys in the order LeafKeys names them, then four zero attachment keys", () => {
     const capsules = invoiceCapsules([leafOf(0)], keys)
-    expect(at(capsules, KEYS_CAPSULE_SLOT)?.fields).toEqual(["0xaa", "0xab", "0xbb", "0xbc"])
+    const fields = at(capsules, KEYS_CAPSULE_SLOT)?.fields ?? []
+    expect(fields.slice(0, 6)).toEqual(["0xaa", "0xab", "0xbb", "0xbc", "0xcc", "0xcd"])
+    expect(fields).toHaveLength(6 + 4 * VKEY_SIZE)
+    expect(fields.slice(6).every((f) => BigInt(f) === 0n)).toBe(true)
   })
 
   // The fold calls' widths are the set bits of the count, so every slot is a leaf: one capsule a

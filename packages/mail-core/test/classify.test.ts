@@ -27,20 +27,37 @@ import {
   MAX_GROUPS,
   MAX_WHOLE_DIGITS,
   MIN_MARGIN,
-  NAMED_FLOOR,
-  NAMES_THE_PAYABLE,
   reference,
   REPEATS_CAP,
   score,
   WEIGHTS,
-  weightsAreSound,
   type Features,
 } from "../src/classify"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CIRCUIT = resolve(HERE, "../../contracts/circuits/zkEmail/src")
 
+const CLAIM = resolve(HERE, "../../contracts/circuits/invoiceTree/libs/claim/src")
+const ESCROW = resolve(HERE, "../../contracts/circuits/invoiceTree/libs/escrow/src")
+
 const source = (file: string): string => readFileSync(resolve(CIRCUIT, file), "utf8")
+
+/** The claim library's own constants, which the chain carries rather than the classifier. */
+const claimSource = (file: string): string => readFileSync(resolve(CLAIM, file), "utf8")
+
+function claimGlobal(file: string, name: string): string {
+  const found = claimSource(file).match(new RegExp(`global ${name}\\s*:[^=]+=\\s*([\\s\\S]*?);`))
+  if (!found) throw new Error(`${name} is no longer declared in ${file}`)
+  return found[1]!.trim()
+}
+
+/** The escrow's own scoring constants. It cannot import the monolith's: `zkEmail` is a bin crate. */
+function escrowGlobal(name: string): string {
+  const source = readFileSync(resolve(ESCROW, "score.nr"), "utf8")
+  const found = source.match(new RegExp(`global ${name}\\s*:[^=]+=\\s*([^;]*);`))
+  if (!found) throw new Error(`${name} is no longer declared in score.nr`)
+  return found[1]!.trim()
+}
 
 function globalValue(file: string, name: string): string {
   const found = source(file).match(new RegExp(`global ${name}\\s*:[^=]+=\\s*([\\s\\S]*?);`))
@@ -65,27 +82,43 @@ function packedLabels(declared: string): string[] {
 
 const LEAF = resolve(HERE, "../../contracts/circuits/invoiceTree/libs/leaf/src")
 
+/**
+ * What the LEAF has not caught up with.
+ *
+ * There are two Noir tables. `zkEmail/src/classify.nr`, the monolith's, carries this file's
+ * table and is held to it below. `invoiceTree/libs/leaf/src/features.nr` carries 16 labels of its
+ * own and is held to the extension's mirror of it (`mail-extension/test/tree/leafMirror.test.ts`),
+ * because that mirror is what lets the escrow's candidate chain open at all.
+ *
+ * Porting this table into the leaf is measured and does not fit: 67 labels put the final leaf at
+ * 2,171,087 gates against the 1.8M wasm32 wall, 371,087 over, and the interior leaf at 2,218,102;
+ * that is 8,109 gates a label, so five would fit under the wall and the rest would not.
+ * `invoice_claim`'s `CHUNK_BYTES` carries the numbers and what would have to change. Asserted
+ * here as the gap it is, so closing it is what breaks this and drifting further breaks it sooner.
+ */
+const LEAF_PORT = { labels: 16 }
+
 describe("the constants the circuit mirrors", () => {
   it("pins the weights, which the circuit hashes", () => {
-    expect(numbers(globalValue("classify.nr", "WEIGHTS"))).toEqual(PENDING_PORT.weights)
-    expect(Object.values(WEIGHTS)).toEqual([...PENDING_PORT.weights, WEIGHTS.named])
+    expect(numbers(globalValue("classify.nr", "WEIGHTS"))).toEqual(Object.values(WEIGHTS))
   })
 
-  it("pins the label list, its lengths and its order", () => {
-    const packed = [
-      ...globalValue("classify.nr", "LABEL_PACKED").matchAll(/pack_str\("([^"]*)"\)/g),
-    ]
-    expect(packed.map((m) => m[1])).toEqual(LABELS.map(([label]) => label))
-    expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(LABELS.map(byteLength))
-    expect(numbers(globalValue("classify.nr", "LABEL_WEIGHT"))).toEqual(
-      ported.map(([, weight]) => weight),
+  it("carries the reference's label table, in its order", () => {
+    expect(packedLabels(globalValue("classify.nr", "LABEL_PACKED"))).toEqual(
+      LABELS.map(([label]) => label),
     )
+    expect(numbers(globalValue("classify.nr", "LABEL_WEIGHT"))).toEqual(
+      LABELS.map(([, weight]) => weight),
+    )
+    expect(numbers(globalValue("classify.nr", "LABEL_LEN"))).toEqual(LABELS.map(byteLength))
+    expect(Number(globalValue("classify.nr", "NUM_LABELS"))).toBe(LABELS.length)
   })
 
-  // The reference only ever appends, so what the circuit holds stays a prefix and porting is
-  // adding rows rather than reconciling two orders.
-  it("keeps the circuit's labels a prefix of the reference's", () => {
-    expect(LABELS.length).toBeGreaterThanOrEqual(PENDING_PORT.labels)
+  // The circuit reads Latin-1, so a label is only portable when every character has a byte.
+  it("sizes the circuit's window for the longest label, and spells every label in Latin-1", () => {
+    expect(Number(globalValue("classify.nr", "LABEL_MAX_LEN"))).toBe(
+      Math.max(...LABELS.map(byteLength)),
+    )
     expect(new Set(LABELS.map(([label]) => label)).size).toBe(LABELS.length)
     for (const [label] of LABELS)
       expect(Math.max(...[...label].map((c) => c.charCodeAt(0)))).toBeLessThan(256)
@@ -98,14 +131,15 @@ describe("the constants the circuit mirrors", () => {
     expect(packedLabels(declared[1]!)).toHaveLength(LEAF_PORT.labels)
   })
 
-  it("pins the windows the features are read over", () => {
-    expect(Number(globalValue("classify.nr", "LABEL_WINDOW"))).toBe(LABEL_WINDOW)
-    expect(Number(globalValue("classify.nr", "LABEL_GAP"))).toBe(LABEL_GAP)
-    expect(Number(globalValue("classify.nr", "EMPH_WINDOW"))).toBe(EMPH_WINDOW)
-    expect(Number(globalValue("classify.nr", "REPEATS_CAP"))).toBe(REPEATS_CAP)
-    expect(Number(globalValue("classify.nr", "LABEL_MAX_LEN"))).toBe(
-      Math.max(...LABELS.map(byteLength)),
-    )
+  /**
+   * `absorb` carries a label weight as `LABEL_BIAS + weight` in a u8 and range-checks it against
+   * `LABEL_WEIGHT_MAX`, so a reference weight above that would have no witness: the leaf could not
+   * report the figure the document names as the payable.
+   */
+  it("lets the candidate chain carry every weight the reference uses", () => {
+    const chainMax = Number(claimGlobal("candidate.nr", "LABEL_WEIGHT_MAX"))
+    expect(Math.max(...LABELS.map(([, weight]) => weight))).toBeLessThanOrEqual(chainMax)
+    expect(Math.min(...LABELS.map(([, weight]) => weight))).toBeGreaterThanOrEqual(-chainMax)
   })
 
   /**
@@ -128,11 +162,7 @@ describe("the constants the circuit mirrors", () => {
   })
 })
 
-/**
- * Every feature vector the model can reach: the ranges each feature is constrained to.
- *
- * `named` is not a free axis among them: it is what a top-weight label means.
- */
+/** Every feature vector the model can reach: the ranges each feature is constrained to. */
 function reachable(): Features[] {
   const out: Features[] = []
   const labels = [...new Set([...LABELS.map(([, weight]) => weight), 0])].sort((a, b) => a - b)
@@ -141,16 +171,7 @@ function reachable(): Features[] {
       for (const isMax of [0, 1])
         for (const pairSum of [0, 1])
           for (const allSum of [0, 1])
-            for (const emph of [0, 1])
-              out.push({
-                repeats,
-                label,
-                isMax,
-                pairSum,
-                allSum,
-                emph,
-                named: label >= NAMES_THE_PAYABLE ? 1 : 0,
-              })
+            for (const emph of [0, 1]) out.push({ repeats, label, isMax, pairSum, allSum, emph })
   return out
 }
 
@@ -165,15 +186,7 @@ describe("scoring in the circuit's units", () => {
   // The weights admit exact relations, so the same score is reached by different vectors. Under decimal weights those groups split into
   // values an epsilon apart and the sort settles them by rounding error instead of by offset.
   it("ties where decimal weights would have separated by an epsilon", () => {
-    const decimals = {
-      repeats: 1.6,
-      label: 1.4,
-      isMax: 1.2,
-      pairSum: 4.0,
-      allSum: 0.6,
-      emph: 0.5,
-      named: 8.6,
-    }
+    const decimals = { repeats: 1.6, label: 1.4, isMax: 1.2, pairSum: 4.0, allSum: 0.6, emph: 0.5 }
     const keys = Object.keys(WEIGHTS) as (keyof Features)[]
     const asDecimal = (f: Features) => keys.reduce((s, k) => s + decimals[k] * f[k], 0)
 
@@ -221,15 +234,7 @@ describe("agreeing with the circuit's argmax", () => {
 
   // The regression itself: decimal weights pick the other amount off the same feature vectors.
   it("would have picked the other amount under decimal weights", () => {
-    const decimals = {
-      repeats: 1.6,
-      label: 1.4,
-      isMax: 1.2,
-      pairSum: 4.0,
-      allSum: 0.6,
-      emph: 0.5,
-      named: 8.6,
-    }
+    const decimals = { repeats: 1.6, label: 1.4, isMax: 1.2, pairSum: 4.0, allSum: 0.6, emph: 0.5 }
     const keys = Object.keys(WEIGHTS) as (keyof Features)[]
     const ranked = found
       .map((c, i) => {
@@ -607,5 +612,21 @@ describe("the invoice reference", () => {
   it("takes nothing from a token with no digit in it", () => {
     expect(reference("Invoice reference attached")).toBeNull()
     expect(reference(null)).toBeNull()
+  })
+})
+
+// The property both classifier lanes existed to deliver, kept implementation-independent so it
+// survives a re-tuning of the weights: an invoice with a prepayment prints a gross the sums point
+// at and a remainder only its own words name, and the payer owes the remainder.
+describe("what the document names beats what it adds up to", () => {
+  it("picks the figure the body names over the figure it adds up to", () => {
+    const pick = classify("Amount due £50.00\nNet 300.00\nVAT 60.00\n360.00\n")!
+    expect(decimal(pick.cents)).toBe("50.00")
+    expect(ambiguous(pick)).toBe(false)
+  })
+
+  // Sums still rank the figures the document says nothing about.
+  it("still picks the summing maximum when no figure is named", () => {
+    expect(decimal(classify("Net £300.00\nVAT 60.00\nTotal 360.00\n")!.cents)).toBe("360.00")
   })
 })

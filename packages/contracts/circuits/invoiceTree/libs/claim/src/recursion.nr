@@ -99,6 +99,7 @@ pub fn assert_admitted(keys: LeafKeys) {
         commit(keys.final_leaf) == keys.final_leaf_hash,
         "the final leaf key is not the admitted one",
     );
+    assert(commit(keys.base64) == keys.base64_hash, "the base64 leaf key is not the admitted one");
 }
 
 /// Verify one leaf claim against the key its `kind` selects.
@@ -108,14 +109,18 @@ pub fn assert_admitted(keys: LeafKeys) {
 pub fn verify_leaf(claim: RangeClaim, proof: [Field; LEAF_PROOF_SIZE], keys: LeafKeys) {
     let mut vkey: [Field; VKEY_SIZE] = [0; VKEY_SIZE];
     for i in 0..VKEY_SIZE {
-        vkey[i] = if claim.is_final {
+        vkey[i] = if claim.kind == KIND_FINAL {
             keys.final_leaf[i]
+        } else if claim.kind == KIND_BASE64 {
+            keys.base64[i]
         } else {
             keys.interior[i]
         };
     }
-    let vkey_hash = if claim.is_final {
+    let vkey_hash = if claim.kind == KIND_FINAL {
         keys.final_leaf_hash
+    } else if claim.kind == KIND_BASE64 {
+        keys.base64_hash
     } else {
         keys.interior_hash
     };

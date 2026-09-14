@@ -42,12 +42,31 @@ export async function readWalletOrigin(): Promise<string> {
   return config?.origin ? new URL(config.origin).origin : WALLET_ORIGIN
 }
 
+/**
+ * The wallet's origin, from what a person typed. Only a bare address is taken: a path, a query or
+ * text run into an existing value ("http://localhosthttps://…") still parses as a URL, with a
+ * host nobody meant, so anything beyond scheme, host and port is refused rather than kept.
+ */
+export function walletOriginOf(text: string): string {
+  const trimmed = text.trim()
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    throw new Error("Enter the wallet's address, like https://wallet.example")
+  }
+  if (!/^https?:$/.test(url.protocol)) throw new Error("The wallet address must start with http:// or https://")
+  const bare = url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password
+  if (!bare || !/^[a-z0-9.-]+$/i.test(url.hostname)) {
+    throw new Error(`Enter just the wallet's address, like ${url.origin}`)
+  }
+  return url.origin
+}
+
 /** Sets the wallet, or clears the setting so the build's default applies. */
 export async function writeWalletOrigin(url: string | null): Promise<void> {
   if (url === null) return chrome.storage.local.remove(WALLET_CONFIG_KEY)
-  const origin = new URL(url).origin
-  if (!/^https?:$/.test(new URL(origin).protocol)) throw new Error("The wallet address must be http or https")
-  await chrome.storage.local.set({ [WALLET_CONFIG_KEY]: { origin } })
+  await chrome.storage.local.set({ [WALLET_CONFIG_KEY]: { origin: walletOriginOf(url) } })
 }
 
 /** The same link on the configured wallet: the service mints one for its own wallet, the setting decides. */

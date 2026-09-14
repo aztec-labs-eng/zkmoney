@@ -4,17 +4,18 @@ Timings measured on a 192-core host, node build, over a body of three chunks —
 
 ## Where the gates go
 
-An invoice costs one leaf proof per 5,120 bytes of signed body, and two private functions on the escrow: one that verifies a batch of leaves and folds them, and one that decides what the folded body claims. Measured with `bb gates`, and with `bb gates -s chonk` for the contract functions, which are MEGA:
+An invoice costs one leaf proof per chunk of signed body, and two private functions on the escrow: one that verifies a batch of leaves and folds them, and one that decides what the folded body claims. There are three leaf circuits and a chunk goes to whichever one its bytes admit: a base64 chunk is 13,184 bytes because the only per-byte work over it is the hash and an alphabet test, where a swept chunk is 5,120. Measured with `bb gates`, and with `bb gates -s chonk` for the contract functions, which are MEGA:
 
-| | gates |
-| --- | --- |
-| interior leaf | 1,622,188 |
-| final leaf | 1,685,594 |
-| `PaylinkEmail::deposit`, no proof in it at all | 42,692 |
-| `PaylinkEmail::deposit_with_invoice`, no leaves in it at all | 52,704 |
-| `PaylinkEmail::fold_invoice_leaves`, one leaf slot | 22,804 |
-| four slots | 55,015 |
-| eleven slots | 130,111 |
+| | bytes owned | gates |
+| --- | --- | --- |
+| interior leaf | 5,120 | 1,808,059 |
+| final leaf | 5,120 | 1,761,044 |
+| base64 leaf | 13,184 | 1,378,447 |
+| `PaylinkEmail::deposit`, no proof in it at all | | 42,692 |
+| `PaylinkEmail::deposit_with_invoice`, no leaves in it at all | | 356,294 |
+| `PaylinkEmail::fold_invoice_leaves`, one leaf slot | | 22,804 |
+| four slots | | 55,015 |
+| eleven slots | | 130,111 |
 
 Linear to within 36 gates across those three counts: **12,067 fixed a fold call and 10,730 a slot.**
 
@@ -40,7 +41,7 @@ So the budget is spent by the transaction and not by the call, and **batching do
 
 **Measured since, and it binds first.** The ECCVM is fixed at 32,768 rows for the whole transaction, and on real client-proved deposits it costs 6,816 rows fixed plus 1,276 ± 12 per recursive verification (`circuits/invoiceTree/ECCVM.md`): one batch of eleven proves at 21,356 rows and a second batch does not, at 35,832. The op queue admits three batches and was never the limit. So the transaction holds about nineteen verifications (twenty is a coin toss, twenty-one never), and a slot under a predicate pays the same as a filled one, which is why the widths are chosen by the invoice rather than fixed: a five-leaf body pays five verifications and two calls. `MAX_INVOICE_LEAVES` is eighteen for the margin, refused at plan time past it.
 
-At 5,120 bytes a chunk, thirty-three leaves is 168,960 bytes of signed body. The other half of the reach is the leaf kind rather than the slot count: a base64 leaf owns 13,184 bytes for 1,493,307 gates, because a region provably in the base64 alphabet contains no candidate at all. The batching lifts how many slots a body may use; the cheaper leaf lifts how many bytes a slot covers.
+At 5,120 bytes a chunk, eighteen leaves is 92,160 bytes of swept body, and at 13,184 a base64 leaf, 237,312 of attachment. The other half of the reach is the leaf kind rather than the slot count: a base64 leaf owns 13,184 bytes for 1,378,447 gates, because a region provably in the base64 alphabet contains no candidate at all. The cheaper leaf is what lifts how many bytes a slot covers, and with one fold call it is the only lever left on this side. A sweep chunk ends where a base64 run worth a leaf begins, rounded up to the next SHA block, so the attachment's first bytes sit in a leaf that decodes them: an interior leaf owns any whole number of blocks up to 5,120 bytes, and the chunk after a short one is always base64. That length being a runtime value rather than the constant it was is what the interior leaf's 110,500 extra gates buy: the sweep's end, the halo reads and the block count no longer fold, and the window past the forward halo is sealed so a short chunk reads nothing the proof does not bind.
 
 ## The proofs ride in capsules, not in arguments
 
@@ -54,17 +55,27 @@ This cuts cost and not the ceiling — the `ecc_op` block is unchanged by it. `d
 
 What it costs, and it is worth naming: the account's passkey signature over `args_hash` no longer covers which proof set was proved against. That is a determinism property, not a soundness one — a substituted proof is a different witness for a bit-identical statement. `claim` must not get the same treatment, because it is `#[authorize_once]` and its `args_hash` IS the authwit inner hash.
 
+## What a slot is worth, and to which invoice
+
+`MAX_INVOICE_LEAVES` bounds PROOFS, so what decides whether an invoice fits is bytes per slot. Measured through `planLeaves` over MIME bodies of the shape a real invoice mail has — a text part, a base64 attachment wrapped at 76 characters, a closing delimiter — at the signed-body sizes of the three corpus invoices. The slot counts below were measured at the 4,096-byte chunk this branch has since widened to 5,120, so the swept counts are upper bounds:
+
+| body | bytes | swept only | with base64 leaves |
+| --- | --- | --- | --- |
+| Harbour Freight | 43,520 | 11 slots | **5** — 3 base64, 1 sweep, 1 final |
+| German | 80,589 | 20 slots | **8** — 6 base64, 1 sweep, 1 final |
+| Xero | 208,486 | 51 slots | **18** |
+
+The corpus PDFs are local and never committed, so these are synthesised at the reported sizes rather than read off the real files; the text/payload split moves a slot either way and nothing else.
+
+**Xero fits, with nothing to spare.** The base64 leaf brings it from 51 slots to 18, which is exactly the one fold call the measured ECCVM allows. Widening the leaf is what makes 18 possible; the batch at eighteen is what makes it payable, and a body one leaf longer is refused at plan time.
+
+What is still out of reach is a body whose bulk is NOT base64. At 5,120 bytes a swept chunk, eighteen slots is 92,160 bytes, and a document that prints its total in the signed text rather than in an attachment gets no help from the cheap leaf.
+
 ## The wall, and what it forecloses
 
-An interior leaf is 1,622,178 gates, a final leaf 1,685,584 and a fold 1,430,157, against a ceiling near 1.8M — the wasm32 address space, not the machine. The final leaf is the binding circuit and sits at 94% of it.
+A leaf is 1,622,188 gates against a working ceiling near 1.8M — the wasm32 address space, not the machine — and the final leaf is 1,685,594.
 
-**Wider chunks are spent, not open.** `CHUNK_BYTES` is the one lever that pays twice, because a leaf avoided is a leaf proof and the fold above it. It is set at 5,120, the widest the final leaf fits with room to spare: 5,632 — the width at which an eleven-leaf body becomes eight — measures 1,786,934, which is 13,066 under the wall and therefore refused. Widening further means finding gates elsewhere first, and there is a claim on those gates already: classify-parity is costed at 90,858 on the final leaf, which this width does not have room for. `invoice_claim::CHUNK_BYTES` carries the slopes and the trade.
-
-**A bigger `MAX_INVOICE_LEAVES`.** The 1.8M wasm32 wall is not what bounds the escrow — it is two orders of magnitude under it — but a MEGA circuit has a different ceiling. ClientIVC proves against a structured trace whose per-block capacities are fixed ahead of time, and `AZTEC_TRACE_STRUCTURE`, the one bb's own client-IVC entry point uses, sums to 242,024 rows. Eleven slots at 231,759 sit just inside that sum; twenty-two at 407,783 are outside it outright. Which block fills first is what actually decides, and `bb gates` does not break the count down by block, so eleven is a budget rather than a proven maximum.
-
-So the folding fraction is not addressable by re-shaping the tree. It moves when a leaf or a fold gets cheaper, or when there are fewer of them — which is what the chunk width buys.
-
-The lever, before the trace is: **stop paying for the proofs twice.** A private function hashes every argument into its own `args_hash`, and a slot's arguments are 465 fields — a 410-field proof and a 55-field claim. At the measured ~30 gates a Poseidon2 permutation that is about 4,700 of the 16,002, and the proof is three quarters of it. A proof is a prover-chosen witness whether it arrives as an argument or as an unconstrained oracle hint, and nothing downstream reads it out of the args hash — so fetching it as a hint would take the slope to roughly 11,900 and eleven slots to about 186,000, without weakening anything.
+**Wider chunks.** `partial_sha256_var_interstitial` costs 72.8 gates a byte, so doubling `CHUNK_BYTES` adds ~373,000 gates to hash the extra bytes before a single one is scanned — more than the headroom. `boundary.nr`'s own table has the compiled numbers: 4,096 bytes of chunk with 32 KiB of halo is already 2,026,571, over the wall on halo alone, and a 32 KiB chunk is 7,656,735, four times it.
 
 **The classifier's own vocabulary.** `features.nr` carries 16 labels and `@obsidion/mail-core` carries 61, so the escrow scores an invoice under a table that is not the one the payer was shown. Porting the reference table in was estimated at 90,858 gates and measured at **361,516** — the final leaf goes to 2,047,181, which is 246,463 over the wall:
 

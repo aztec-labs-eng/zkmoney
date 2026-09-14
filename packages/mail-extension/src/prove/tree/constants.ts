@@ -12,7 +12,7 @@
  * They fail as an assertion inside a proof, which is slower but still loud.
  */
 
-/** `invoice_claim::CHUNK_BYTES` — body bytes one leaf owns. */
+/** `invoice_claim::CHUNK_BYTES` — body bytes one sweep leaf owns. */
 export const CHUNK_BYTES = 5120
 
 /** `invoice_claim::B64_CHUNK_BYTES` — body bytes one base64 leaf owns. */
@@ -69,19 +69,11 @@ export const INFLATE_BIT_START = 0
 /**
  * `PaylinkEmail::fold_invoice_leaves_*` — the widths the escrow folds a body in, widest first.
  *
- * Not a ceiling on the body. `fold_invoice_leaves` calls itself for the next batch, and each call is
- * a separate MEGA circuit with its own ClientIVC trace, so a long invoice is folded by a line of
- * calls inside one transaction. What bounds this number is one circuit's trace; what bounds the line
- * is how many circuits a transaction accumulates.
- *
- * Every slot in a batch costs a recursive verification whether the invoice fills it or not, so a
- * short last batch repeats a leaf that already proved.
+ * One call per set bit of the leaf count, so every slot is a leaf: a five-leaf body pays five
+ * verifications and two calls. Every slot costs a verification whether or not it is counted, which
+ * is why there is no one wide call (`circuits/invoiceTree/ECCVM.md`).
  */
-export const ROOT_ADMITS = {
-  leaf: "0x1eba3760c99249ed0fc1b82c1e48920590d54ac088cc5b3efbd02eeb3e8e5da1",
-  leafFinal: "0x02477236f31fb88ea32e543d401bb5665e14de7f003b5d3e7a59039d403c2001",
-  node: "0x1483cc6dd2de0f3c6577253cd65ef8b461e936b64f15c197f22723acb640d57a",
-} as const
+export const FOLD_WIDTHS = [16, 8, 4, 2, 1] as const
 
 /** `invoice_claim::recursion::LEAF_PROOF_SIZE` — the `noir-recursive-no-zk` proof length. */
 export const LEAF_PROOF_SIZE = 410
@@ -107,7 +99,15 @@ export const LEAF_TARGET = "noir-recursive-no-zk" as const
  */
 export const SRS_POINTS = 2 ** 21
 
-/** Bytes the escrow can reach when every slot but the last holds a base64 leaf. */
+/**
+ * Leaves ONE TRANSACTION can verify. The ECCVM holds about nineteen recursive verifications
+ * (6,816 rows fixed plus about 500 a fold call plus 1,276 each against 32,768, measured in
+ * `circuits/invoiceTree/ECCVM.md`); eighteen leaves and two fold calls sit inside it with a
+ * margin. A body needing more is refused at plan time rather than failing at proving.
+ */
+export const MAX_INVOICE_LEAVES = 18
+
+/** Longest signed body that fits, which is every slot but the last holding base64. */
 export const MAX_BODY_BYTES = (MAX_INVOICE_LEAVES - 1) * B64_CHUNK_BYTES + CHUNK_BYTES
 
 interface AbiShape {

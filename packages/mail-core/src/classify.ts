@@ -254,9 +254,6 @@ export const LABELS: readonly (readonly [string, number])[] = [
   ["remise", -3],
 ]
 
-/** The label weight that means "the document called this figure the payable". */
-export const NAMES_THE_PAYABLE = 3
-
 /**
  * The weight of the label this figure carries, or zero.
  *
@@ -314,8 +311,6 @@ export interface Features {
   /** Every other distinct amount adds up to this one. */
   allSum: number
   emph: number
-  /** The document does not describe this figure, it names it as the one still owed. */
-  named: number
 }
 
 export const REPEATS_CAP = 4
@@ -341,26 +336,7 @@ export const WEIGHTS: Readonly<Features> = {
   pairSum: 400,
   allSum: 60,
   emph: 50,
-  named: 860,
 }
-
-/**
- * Smallest `named` weight that puts a named payable above any rival's arithmetic.
- *
- * The most a figure can score without being named is every arithmetic feature at once; a named one
- * already carries `NAMES_THE_PAYABLE` label weight towards that. `weightsAreSound` holds the
- * relation against the table above, so re-tuning any other weight fails a test rather than quietly
- * handing the ranking back to the sums.
- */
-export const NAMED_FLOOR =
-  WEIGHTS.repeats * REPEATS_CAP +
-  WEIGHTS.isMax +
-  WEIGHTS.pairSum +
-  WEIGHTS.allSum +
-  WEIGHTS.emph -
-  WEIGHTS.label * NAMES_THE_PAYABLE
-
-export const weightsAreSound = (): boolean => WEIGHTS.named > NAMED_FLOOR
 
 const FEATURE_KEYS = Object.keys(WEIGHTS) as (keyof Features)[]
 
@@ -391,18 +367,16 @@ function shared(found: Candidate[]): Shared {
 function featuresWith(body: string, found: Candidate[], index: number, set: Shared): Features {
   const me = found[index]!
   const others = set.distinct.filter((v) => v !== me.cents)
-  // Subtotal + tax = total, which a fraudster cannot dodge without making the invoice fail to add
-  // up. It identifies the gross, so it ranks the figures no label speaks for.
+  // Subtotal + tax = total is the sharpest signal here, and a fraudster cannot dodge it
+  // without making the invoice fail to add up.
   const pairSum = others.some((a, i) => others.slice(i + 1).some((b) => a + b === me.cents))
-  const label = labelScore(body, me.offset, found[index - 1]?.offset ?? -1)
   return {
     repeats: Math.min(set.counts.get(me.cents) ?? 1, REPEATS_CAP),
-    label,
+    label: labelScore(body, me.offset, found[index - 1]?.offset ?? -1),
     isMax: me.cents === set.max ? 1 : 0,
     pairSum: pairSum ? 1 : 0,
     allSum: others.reduce((a, b) => a + b, 0n) === me.cents ? 1 : 0,
     emph: emphasised(body, me.offset),
-    named: label >= NAMES_THE_PAYABLE ? 1 : 0,
   }
 }
 

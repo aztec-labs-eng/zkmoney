@@ -243,6 +243,7 @@ function WalletSetting() {
           value={draft}
           placeholder={WALLET_ORIGIN}
           aria-label="Wallet address"
+          onFocus={(e) => e.target.select()}
           onChange={(e) => setDraft(e.target.value)}
         />
         <button type="submit" className="mx-button" disabled={draft === origin}>

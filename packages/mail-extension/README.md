@@ -184,9 +184,15 @@ The monolithic invoice circuit is 11,131,635 gates, measured on today's sources.
 
 That 11.1M is 18% BELOW the same circuit a day earlier, because promoting the DKIM verifier into a lib crate and narrowing the classifier's label table both cut it. It still cannot be run: `zkEmail/Prover.toml` lists a `[return]` block from before `InvoiceClaim` gained `iban_hash`, and its input values no longer satisfy the circuit, so the monolith compiles and neither executes nor proves. Nothing in the repo regenerates that fixture. Any native comparison against it is therefore a historical figure rather than one this tree can reproduce.
 
-A body of `n` chunks costs `n` leaf proofs, `n - 1` folds and one root — 34 proofs for 85 KiB. Peak
-memory is the cost of the largest single circuit and does not move with the body, which is the
-property the whole design buys.
+A text body of `n` chunks costs `n` leaf proofs. A bound PDF body additionally folds through `n - 1` browser nodes to one root, keeping the transaction's body-verification cost fixed. Peak wasm memory is governed by the largest single circuit; total process memory also includes cached artifacts and witnesses.
+
+### The escrow verifies the evidence
+
+Text invoices use the existing body leaf folds. PDF invoices use `claim_pdf` and one complete bound body root plus the authenticated objects, per-page stream and page roots. Every PDF page folds to one root before the handoff. The caller replays the committed candidate set, applies the existing fixed scorer and ambiguity margin, checks the DKIM body hash and joins the chosen fields to the signed payout. Learned labels remain advisory.
+
+The pay page runs the same replay and scorer before any payment exists (`src/pay/proved.ts` over `src/prove/tree/score.ts`, a mirror of `invoice_escrow::score::pick` pinned to the circuit's own vectors). Once a proof closes, the page opens its candidate records against the published chain, picks the total and currency the escrow will, and reduces the published destination state to the account hash. Those are the figures the transfer is created for, the payout is proved against and the wallet is handed; what the reader extracted is shown beside them as read, and a disagreement blocks the press rather than being resolved either way.
+
+The measured transaction limit is ECCVM capacity, not the older estimate based on the goblin op queue. The PDF caller has eleven fixed recursive slots including payout. The [PDF proof document](../../docs/paylink/pdf-invoice-proof.md#browser-and-transaction-budgets) separates these slots from browser leaf counts and records what has actually been proved.
 
 ### Where proving can run, measured
 
@@ -206,10 +212,8 @@ extension page. Three manifest keys make it possible and all three are load-bear
 
 ### What a browser run costs
 
-Chromium 149, 16 threads, one proof at a time. The run was taken against circuits measuring leaf
-1,108,446, leaf_final 1,220,932, node 1,429,541 and root 691,313; they now measure 1,622,178,
-1,685,584, 1,430,157 and 691,756, and proving time tracks the gate count closely enough to scale
-these by eye:
+Chromium 149, 16 threads, one proof at a time, against the circuits as compiled on 2026-09-09
+(`bb gates`: leaf 1,465,522, leaf_final 1,579,557):
 
 ```
 leaf        execute 10.2s   prove 17.9s   verify 7.7s

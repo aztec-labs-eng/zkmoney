@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest"
 
-import { walletOriginAdmitted, clientHandoffUrl, onWallet } from "./handoffLink"
+import { walletOriginAdmitted, clientHandoffUrl, onWallet, walletOriginOf } from "./handoffLink"
 import {
   decodeInvoiceHandoff,
   INVOICE_HANDOFF_PATH,
@@ -95,5 +95,14 @@ describe("the wallet origin", () => {
     expect(onWallet("https://service-wallet.example/invoice-pay#abc", "http://localhost:4173")).toBe(
       "http://localhost:4173/invoice-pay#abc",
     )
+  })
+  it("takes a bare wallet address and refuses one with anything after it", () => {
+    expect(walletOriginOf(" https://wallet.staging.example/ ")).toBe("https://wallet.staging.example")
+    expect(walletOriginOf("http://localhost:4173")).toBe("http://localhost:4173")
+    // A new address pasted into the middle of the old one still parses as a URL, with the wrong host.
+    expect(() => walletOriginOf("http://localhosthttps://wallet.staging.example:5173")).toThrow(/just the wallet's address/)
+    expect(() => walletOriginOf("https://wallet.example/app")).toThrow(/just the wallet's address/)
+    expect(() => walletOriginOf("wallet.example")).toThrow(/like https:/)
+    expect(() => walletOriginOf("ftp://wallet.example")).toThrow(/http/)
   })
 })

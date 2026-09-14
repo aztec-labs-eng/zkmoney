@@ -47,20 +47,26 @@ use refscan::{REF_STATE_FIELDS, REF_STATE_START};
 /// a byte dearer than the interstitial. Sizing against the interior leaf overstates what fits by
 /// about 63,000 gates.
 ///
-/// The chunk moves the final leaf 197.95 gates a byte and the interior leaf 187.84, and a fold does
-/// not move with it at all: `invoice_node` is 1,430,157 and the root 691,756 at either width. So the
-/// whole gain of a wider chunk is the leaves and folds it deletes.
+/// The chunk moves the final leaf 197.95 gates a byte and the interior leaf 187.84.
 ///
 /// 5,632 is where an eleven-leaf body would become an eight-leaf one, and it is measured rather than
 /// projected: 13,066 gates under the wall is not margin, so it is refused. 5,120 makes the same body
 /// nine leaves and keeps 114,416.
 ///
-/// THIS WIDTH AND CLASSIFY-PARITY DO NOT BOTH FIT. Bringing the sweep level with `mail-core`'s
-/// classifier is costed at 90,858 gates on the final leaf, which would leave 23,558 here — thinner
-/// than anything else in this tree runs on. Whichever lands second owns the arithmetic, and it is
-/// 197.95 gates a chunk byte: paying parity out of the chunk means about 4,672 bytes, which is ten
-/// leaves for the same body rather than nine, and 4,096 would leave 226,258. Nothing here is broken
-/// by parity landing — 1,776,442 still proves — but the margin stops being one.
+/// CLASSIFY-PARITY DOES NOT FIT, AT THIS WIDTH OR ANY OTHER. Porting `mail-core`'s 61-label table
+/// into `features.nr` was estimated at 90,858 gates and MEASURED at 361,516, on both leaves alike:
+/// the final leaf goes to 2,047,181, which is 246,463 OVER the 1.8M wall rather than under it.
+///
+/// The chunk cannot pay for it. Label extraction scales with `MAX_CHUNK_CANDIDATES`, not with
+/// `CHUNK_BYTES`, so narrowing the chunk buys only its own 197.95 gates a byte — 3,840 bytes would
+/// land at about 1,794,000, six thousand under the wall, which is not a margin. Nor does the window
+/// narrowing help: `LABEL_SPAN` falls from 140 to 136 because the longest reference label is 16
+/// bytes rather than 20, but the scan compares at `LABEL_GAP + 1` positions either way, so the
+/// dominant term does not move.
+///
+/// What costs is the fan-out: one Field equality per label per position per candidate, 121 x 61 x 16
+/// against 121 x 16 x 16, and a Field equality is about 4.3 gates rather than the 1 the estimate
+/// assumed. Landing parity means restructuring that comparison, not finding the gates elsewhere.
 ///
 /// A multiple of 64 because `partial_sha256_var_interstitial` compresses whole blocks and refuses a
 /// length that is not a run of them.
@@ -69,9 +75,31 @@ use refscan::{REF_STATE_FIELDS, REF_STATE_START};
 /// a chunk this wide, which does not fit in what is left. It did not fit at 4,096 either. Landing it
 /// means finding those gates elsewhere, not narrowing this back.
 ///
-/// An 85 KiB body is 87,040 bytes: 17 chunks exactly, so 17 leaves, 16 aggregation nodes, depth 5,
-/// and 34 proofs including the root.
+/// An 85 KiB body is 87,040 bytes: 17 chunks exactly, so 17 leaf proofs and nothing else.
 pub global CHUNK_BYTES: u32 = 5120;
+
+/// Body bytes one BASE64 leaf owns.
+///
+/// Wider than `CHUNK_BYTES` because the only per-byte work is the hash and an alphabet membership
+/// test. Measured with `bb gates` on bb 5.2.0, at two widths so slope and fixed cost are separated:
+///
+///     B64_CHUNK_BYTES   invoice_leaf_b64
+///          4,096            472,114
+///          8,192            932,370
+///         13,184          1,493,307      the shipped width
+///
+/// 112.37 gates per owned byte and 11,847 fixed, which reproduces all three rows to eleven gates. Of
+/// the slope, 72.8 is `partial_sha256_var_interstitial` and 39.6 the alphabet test over the chunk and
+/// its forward halo. Against a sweep leaf's 197.95, so one slot holds 3.2 times the bytes.
+///
+/// The width is what puts the leaf just inside the 1.5M working ceiling — the same discipline that put
+/// `CHUNK_BYTES` where it is — and 306,693 under the 1.8M wasm32 wall. The wall alone would allow 15,872,
+/// which leaves 4,617 gates of headroom and is not worth 2,688 bytes.
+///
+/// A multiple of 64, for `partial_sha256_var_interstitial`'s whole blocks. Every chunk but the body's
+/// last is, so every start offset is block-aligned too, and the alphabet's span and the hash's cannot
+/// drift apart.
+pub global B64_CHUNK_BYTES: u32 = 13184;
 
 /// Currency figures one leaf may own. A chunk holding more has no valid witness, so such a body is
 /// refused rather than scored over a truncated set: a liveness bound, never a soundness one.
@@ -107,10 +135,9 @@ pub global MAX_CHUNK_CANDIDATES: u32 = 16;
 ///     32 candidates     159,144 gates    root totals 1,041,938
 ///     24 candidates      73,982 gates    root totals   956,776
 ///
-/// So 64 is not provable in a browser however the body is split: the tree bounds the per-byte cost
-/// and does nothing about the per-candidate one. 32 leaves the root ~460k under the working
-/// ceiling, which is the same margin the leaves carry. A body with more figures than this is
-/// unprovable rather than scored over a truncated set — `zkEmail`'s rule, at a lower number.
+/// So 64 is not provable in a browser however the body is split: splitting bounds the per-byte cost
+/// and does nothing about the per-candidate one. A body with more figures than this is unprovable
+/// rather than scored over a truncated set — `zkEmail`'s rule, at a lower number.
 ///
 /// ALREADY SHORT, AND MUCH SHORTER ONCE THE SWEEP CATCHES UP. As `sweep.nr` stands — a figure needs
 /// a symbol lead or a trailing ISO code — 8 of the 526 corpus bodies carry more than 32 figures and
@@ -131,6 +158,22 @@ pub global SHA256_IV: [u32; 8] =
 
 /// Payout labels one chunk may hold. A chunk naming more makes the body unprovable rather than
 /// scanned in part, so this is liveness, never soundness.
+/// Which circuit proved a leaf, and therefore which key the escrow verifies it against.
+///
+/// One discriminant rather than a flag per kind: `recursion::verify_leaf` selects a key from it, so
+/// a claim that could name two kinds at once, or none, would be a claim with no key or a choice of
+/// them. `deserialize` holds it to this range and every leaf circuit hard-codes its own value, so it
+/// is never the prover's to pick.
+///
+/// A join carries its RIGHT operand's kind, which is what makes `KIND_FINAL` mean "this range ends
+/// at the body's last byte" on a joined claim as well as on a leaf. Nothing above `fold` reads the
+/// other two.
+pub global KIND_INTERIOR: u32 = 0;
+pub global KIND_FINAL: u32 = 1;
+pub global KIND_BASE64: u32 = 2;
+pub global LEAF_KINDS: u32 = 3;
+
+/// Payout labels one chunk may hold.
 ///
 /// The one bound with no body-wide cap above it, so it is the one that genuinely scales with
 /// `CHUNK_BYTES` and the one to re-measure before widening the chunk again. Over the corpus bodies

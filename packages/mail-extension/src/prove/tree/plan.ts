@@ -16,7 +16,17 @@
  * batch, so the body's length costs calls rather than refusing to fit.
  */
 
-import { CHUNK_BYTES, chunkCount, INVOICE_BATCH } from "./constants"
+import { STREAM_WINDOW } from "../inflate/claim"
+import {
+  B64_CHUNK_BYTES,
+  CHUNK_BYTES,
+  HALO_FWD,
+  MAX_BODY_BYTES,
+  MAX_INVOICE_LEAVES,
+} from "./constants"
+
+/** Which leaf circuit owns a chunk. `final` is the sweep leaf that also finishes the hash. */
+export type ChunkKind = "sweep" | "final" | "base64"
 
 export interface ChunkPlan {
   /** Position in the leaf sequence. The claim's `first_index`. */
@@ -92,8 +102,117 @@ export interface LeafPlan {
   chunks: ChunkPlan[]
 }
 
-export function planLeaves(bodyLen: number): LeafPlan {
-  const count = chunkCount(bodyLen)
+/** `invoice_leaf_lib::base64::admitted`, mirrored. */
+export function admitted(c: number): boolean {
+  return (
+    (c >= 65 && c <= 90) ||
+    (c >= 97 && c <= 122) ||
+    (c >= 48 && c <= 57) ||
+    c === 43 ||
+    c === 47 ||
+    c === 13 ||
+    c === 10
+  )
+}
+
+/** The byte a base64 window's unread tail is filled with. Any admitted byte would do. */
+export const BASE64_PAD = 65 // 'A'
+
+/**
+ * Bytes a base64 leaf starting at `from` may own, or 0 where one is not worth a slot.
+ *
+ * Two bites out of the run it finds. `HALO_FWD`, because the leaf proves its forward halo is in the
+ * alphabet too — that is what stops a figure whose digits are the run's last bytes and whose decimal
+ * point is the MIME boundary's first. And the remainder past a whole number of SHA blocks, because
+ * `partial_sha256_var_interstitial` drops a trailing partial block.
+ *
+ * Below `CHUNK_BYTES` a base64 leaf buys nothing: it would spend the same slot a sweep leaf spends
+ * and cover no more of the body, so the run is left to the sweep.
+ */
+function base64Run(body: Uint8Array, from: number): number {
+  let end = from
+  while (end < body.length && admitted(body[end])) end++
+  const usable = Math.min(end - HALO_FWD - from, B64_CHUNK_BYTES)
+  if (usable < CHUNK_BYTES) return 0
+  return usable - (usable % 64)
+}
+
+/**
+ * Where a sweep chunk starting at `start` ends when a base64 payload worth a leaf begins inside it.
+ *
+ * The payload's bytes are the attachment, and the leaf after this one decodes from where it starts,
+ * so the sweep stops there instead of swallowing the attachment's first thousands of bytes into a
+ * leaf that reads them as text. An interior chunk hashes whole blocks, so the cut rounds up to the
+ * next block: the base64 leaf then begins up to 63 characters into the payload and `headSkipAt`
+ * sets its phase. The cut is never short of the payload, so a leaf never starts inside the part
+ * header's own `base64`. `Infinity` where no payload starts in the chunk.
+ */
+function sweepEnd(body: Uint8Array, start: number): number {
+  const limit = Math.min(start + CHUNK_BYTES, body.length)
+  const heads: number[] = []
+  if (admitted(body[start]) && start > 0 && admitted(body[start - 1])) {
+    heads.push(payloadOrigin(body, start))
+  }
+  for (let p = start + 1; p < limit; p++) {
+    if (admitted(body[p]) && !admitted(body[p - 1])) heads.push(payloadOrigin(body, p))
+  }
+  for (const head of heads) {
+    if (head <= start || head >= limit) continue
+    const cut = Math.min(start + Math.ceil((head - start) / 64) * 64, limit)
+    if (cut < limit && base64Run(body, cut) > 0 && payloadOrigin(body, cut) <= cut) return cut
+  }
+  return Infinity
+}
+
+interface Span {
+  start: number
+  end: number
+}
+
+/**
+ * Body byte spans of the content streams in the PDF a base64 run carries, so no chunk cut falls
+ * inside one that fits a chunk: one leaf publishes one decoded window, and a stream across two
+ * leaves has none. Empty where the run is not a PDF. The streams are found by their `stream`
+ * keyword under a dictionary naming no `/Type` or `/Subtype`, which is what a page's content
+ * stream looks like and what a font, an image, an object stream or the xref does not.
+ */
+function streamSpans(body: Uint8Array, origin: number): Span[] {
+  let end = origin
+  while (end < body.length && admitted(body[end])) end++
+  const at: number[] = []
+  for (let i = origin; i < end; i++) if (!isBreak(body[i])) at.push(i)
+  const chars = at.length - (at.length % 4)
+  let text = ""
+  for (let i = 0; i < chars; i++) text += String.fromCharCode(body[at[i]])
+  let decoded: string
+  try {
+    decoded = atob(text)
+  } catch {
+    return []
+  }
+  if (!decoded.startsWith("%PDF")) return []
+
+  const spans: Span[] = []
+  const keyword = /(?:^|\s|>>)stream\r?\n/g
+  let found: RegExpExecArray | null
+  while ((found = keyword.exec(decoded)) !== null) {
+    const dataStart = found.index + found[0].length
+    const dataEnd = decoded.indexOf("endstream", dataStart)
+    if (dataEnd < 0) break
+    const dict = decoded.slice(Math.max(0, decoded.lastIndexOf("obj", found.index)), found.index)
+    keyword.lastIndex = dataEnd
+    if (/\/Type|\/Subtype/.test(dict) || dataEnd - dataStart > STREAM_WINDOW) continue
+    const firstChar = Math.floor(dataStart / 3) * 4
+    const lastChar = Math.min(chars, Math.ceil(dataEnd / 3) * 4)
+    spans.push({ start: at[firstChar], end: lastChar < at.length ? at[lastChar] : end })
+  }
+  return spans
+}
+
+export function planLeaves(body: Uint8Array, maxLeaves = MAX_INVOICE_LEAVES): LeafPlan {
+  if (!Number.isInteger(maxLeaves) || maxLeaves < 1) throw new Error("invalid body leaf budget")
+  if (body.length === 0) throw new Error("body is empty")
+
   const chunks: ChunkPlan[] = []
   let start = 0
   let keep = null as { origin: number; spans: Span[] } | null

@@ -211,7 +211,8 @@ export interface InvoiceCapsule {
  */
 export function invoiceCapsules(
   leaves: LeafProof[],
-  keys: { leaf: VerificationKey; leafFinal: VerificationKey },
+  keys: LeafKeys,
+  attachment?: AttachmentKeys,
 ): InvoiceCapsule[] {
   if (leaves.length === 0) throw new Error("an invoice has no leaf")
 
@@ -219,7 +220,22 @@ export function invoiceCapsules(
   // where the body has no attachment.
   const none = new Array<string>(VKEY_SIZE).fill(ZERO_FIELD)
   const out: InvoiceCapsule[] = [
-    { slot: KEYS_CAPSULE_SLOT, fields: [...keys.leaf.fields, ...keys.leafFinal.fields] },
+    {
+      slot: KEYS_CAPSULE_SLOT,
+      fields: [
+        ...keys.leaf.fields,
+        ...keys.leafFinal.fields,
+        ...keys.leafB64.fields,
+        ...(attachment
+          ? [
+              ...attachment.inflate.fields,
+              ...attachment.page.fields,
+              ...attachment.objects.fields,
+              ...attachment.node.fields,
+            ]
+          : [...none, ...none, ...none, ...none]),
+      ],
+    },
   ]
   leaves.forEach((leaf, i) => {
     out.push({

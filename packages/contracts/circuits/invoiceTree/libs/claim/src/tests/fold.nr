@@ -9,6 +9,8 @@ use crate::{
     candidate::CAND_CHAIN_SEED,
     deserialize,
     fold,
+    serialize,
+    KIND_FINAL,
     RangeClaim,
     refscan::REF_STATE_START,
     SHA256_IV,

@@ -32,14 +32,6 @@ pub global LABEL_BIAS: u8 = 8;
 /// The bias is 8 too, so the carried value stays in `0 ..= 16` and unsigned.
 pub global LABEL_WEIGHT_MAX: u8 = 8;
 
-/// Place value `emph` takes where the two local features share one field of the chain.
-///
-/// A power of two above every biased weight, so the packed number reads as a 4-bit weight under a
-/// 1-bit flag and no `(label, emph)` pair collides with another. Any stride above 11 is injective
-/// over the admitted range; 16 is the one that leaves the weight room to widen without moving the
-/// flag. `absorb` range-checks the weight, which is what makes the range the packing assumes true.
-global EMPH_PLACE: Field = 16;
-
 /// One currency figure, with everything about it that is local to its own chunk.
 ///
 /// `offset`, `minor` and `currency` are `classify.nr`'s `Candidate` unchanged. `label_biased` and
@@ -73,9 +65,10 @@ pub global CAND_RECORD_FIELDS: u32 = 5;
 /// weight.
 ///
 /// `minor` is range-checked here rather than trusted, because `max_minor` orders amounts as `u64`
-/// and a value above `MINOR_MAX` would truncate into a small one. `label_biased` is checked for the
-/// same kind of reason: it shares a field with `emph`, and a weight outside the table's range packs
-/// to the same number as a smaller weight carrying the other bit.
+/// and a value above `MINOR_MAX` would truncate into a small one. `label_biased` is held to the
+/// table's range for a different reason: the leaf builds it from `classify.nr`'s weights and `score`
+/// reads it back as a signed weight once the bias is subtracted, so both ends depend on the range
+/// and neither would notice it broken.
 pub fn absorb(chain: Field, record: CandidateRecord) -> Field {
     let m = record.minor as u64;
     assert(m as Field == record.minor, "candidate amount is not a u64");

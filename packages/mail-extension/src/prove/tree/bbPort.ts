@@ -20,6 +20,7 @@ import {
 import { Noir } from "@aztec/noir-noir_js"
 import {
   assertArtifactAgrees,
+  assertB64ArtifactAgrees,
   LEAF_PROOF_SIZE,
   LEAF_TARGET,
   SRS_POINTS,
