@@ -67,7 +67,7 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
           },
           paylinkKeys: await derivePaylinkKeys({
             secretKey: Fr.random(),
-            taggingSecret: Fr.random(),
+            fallbackSecret: Fr.random(),
           }),
         },
         DEFAULT_CONTRACTS.paylinkDirect,
