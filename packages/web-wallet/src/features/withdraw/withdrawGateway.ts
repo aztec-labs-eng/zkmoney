@@ -28,7 +28,6 @@ import {
   getSipaBroadcasterArtifact,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
-  nextOperationId,
   planSwapOnWithdraw,
   SIPABroadcasterContract,
   swapBroadcastCall,
@@ -41,7 +40,6 @@ import {
 } from "@obsidion/sdk"
 import {
   deriveSwapEscrowRecoveryKey,
-  newWithdrawalLocalId,
   rebuildWithdrawals,
   resolveWithdrawalWiring,
   withdrawalRecipients,
@@ -60,8 +58,7 @@ import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { runUserFlow } from "../provingGate"
+import { runTrackedFlow, runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Progress stages the modal's proving view renders. */
@@ -200,10 +197,11 @@ export interface WithdrawDeps {
  * `markMined` + arm the watcher. The record is the source of truth from here —
  * oxide's relayer finalizes on L1 and the tracker walks the phases to `done`.
  *
- * `failed` here only ever reflects pre-mine errors: the sponsored send resolves
- * only after the L2 receipt, and arming the watcher after `markMined` is fenced
- * off from the catch, so a mined burn is never rewritten as `failed`. The error
- * message is preserved for the activity row.
+ * `failed` only ever reflects a burn that never reached `markMined`: the sponsored
+ * send resolves only after the L2 receipt, and arming the watcher after
+ * `markMined` is fenced off from the failure path, so a mined burn is never
+ * rewritten as `failed`. A burn the node accepted keeps its hash on the failed
+ * record; the error message is preserved for the activity row.
  */
 export function submitSponsoredWithdrawal(
   deps: WithdrawDeps,
@@ -345,8 +343,6 @@ async function submitSponsoredWithdrawalFlow(
 
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  const operationId = nextOperationId("withdraw")
-  const localId = newWithdrawalLocalId()
 
   const swap = await planSwapLeg(
     deps.wallet,
@@ -357,67 +353,64 @@ async function submitSponsoredWithdrawalFlow(
   )
   const fpcFundingCut = await currentFpcFundingCut()
 
-  const record = await store.create({
-    localId,
-    operationId,
-    recipient,
-    recipientProvenance: "saved-recipient",
-    recipientAlias: recipientAlias?.trim() || undefined,
-    amount: amountDisplay,
-    rawAmount: parseUnits(amountDisplay, DEFAULT_DECIMALS).toString(),
-    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
-    fpcFundingCut: fpcFundingCut.toString(),
-    tokenSymbol: token.symbol,
-    phase: "submitting",
-    startTime: Date.now(),
-    deployment: await currentDeployment(),
-    ...swapRecordFields(swap, swapCommit),
-  })
-
-  try {
-    onStage("proving")
-    // Off the persisted record, so what the burn pays can never drift from what was written.
-    const result = await deps.tokenService.exitToL1PrivateSponsored(
-      EthAddress.fromString(withdrawalRecipients(record).release),
-      amountDisplay,
-      sponsor,
-      {
-        operationId,
-        userAccount: deps.account,
-        ...(swap ? { teeUnsignedInteractions: [swap.broadcast], meta: swap.meta } : {}),
+  const { record } = await runTrackedFlow(
+    {
+      kind: "withdraw",
+      record: {
+        recipient,
+        recipientProvenance: "saved-recipient",
+        recipientAlias: recipientAlias?.trim() || undefined,
+        amount: amountDisplay,
+        rawAmount: parseUnits(amountDisplay, DEFAULT_DECIMALS).toString(),
+        processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+        fpcFundingCut: fpcFundingCut.toString(),
+        tokenSymbol: token.symbol,
+        phase: "submitting",
+        startTime: Date.now(),
+        deployment: await currentDeployment(),
+        ...swapRecordFields(swap, swapCommit),
       },
-    )
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
-    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
-    onStage("submitting")
-    const mined = await store.markMined(
-      localId,
-      result.txHash,
-      result.blockNumber,
-      result.amount.toString(),
-      WITHDRAW_PROCESSOR_TIP.toString(),
-    )
-    // The burn is irreversible and oxide's relayer finalizes it regardless, so a watcher boot/arm
-    // failure must not touch the record. `useWithdrawals` re-arms on the next mount.
-    try {
-      const tracker = await ensureWithdrawalTracker(deps.wallet)
-      await tracker?.watch(mined)
-    } catch (armErr) {
-      console.warn(
-        "[withdrawGateway] watcher arm failed after mine (re-armed on next mount):",
-        armErr,
+    },
+    async ({ queueId: localId, operationId }) => {
+      onStage("proving")
+      const seeded = store.get(localId)
+      if (!seeded) throw new Error("withdrawal record missing before the burn")
+      // Off the persisted record, so what the burn pays can never drift from what was written.
+      const result = await deps.tokenService.exitToL1PrivateSponsored(
+        EthAddress.fromString(withdrawalRecipients(seeded).release),
+        amountDisplay,
+        sponsor,
+        {
+          operationId,
+          userAccount: deps.account,
+          ...(swap ? { teeUnsignedInteractions: [swap.broadcast], meta: swap.meta } : {}),
+        },
       )
-    }
-    return mined
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Withdrawal failed"
-    // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
-    // rather than leaving a failed row behind.
-    if (message === "Cancelled" || isPasskeyCancelled(err))
-      await store.remove(localId).catch(() => {})
-    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
-    throw err
-  }
+      const mined = await store.markMined(
+        localId,
+        result.txHash,
+        result.blockNumber,
+        result.amount.toString(),
+        WITHDRAW_PROCESSOR_TIP.toString(),
+      )
+      // The burn is irreversible and oxide's relayer finalizes it regardless, so a watcher boot/arm
+      // failure must not touch the record. `useWithdrawals` re-arms on the next mount.
+      try {
+        const tracker = await ensureWithdrawalTracker(deps.wallet)
+        await tracker?.watch(mined)
+      } catch (armErr) {
+        console.warn(
+          "[withdrawGateway] watcher arm failed after mine (re-armed on next mount):",
+          armErr,
+        )
+      }
+      return { txHash: result.txHash, record: mined }
+    },
+  )
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+  maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+  onStage("submitting")
+  return record
 }
 
 /** The escrow's recovery signer for `nonce`; needs the unlocked passkey secret. */

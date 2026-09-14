@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
-import { decodeWithdrawMeta, type ScannedWithdrawEvent } from "@obsidion/sdk"
+import { currentOperation, decodeWithdrawMeta, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import { deriveSwapEscrowRecoveryKey } from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
@@ -165,6 +165,37 @@ describe("submitSponsoredWithdrawal", () => {
     } finally {
       warn.mockRestore()
     }
+  })
+
+  it("keeps the burn hash on a record that failed after the node accepted the burn", async () => {
+    const failing = deps()
+    failing.tokenService.exitToL1PrivateSponsored = (async () => {
+      currentOperation()!.submittedTxHash = L2_TX
+      throw new Error("receipt lookup failed")
+    }) as never
+
+    await expect(submitSponsoredWithdrawal(failing, RECIPIENT, "120", vi.fn())).rejects.toThrow(
+      /receipt lookup/,
+    )
+
+    const [record] = getWithdrawalStore().list()
+    expect(record).toMatchObject({
+      phase: "failed",
+      l2TxHash: L2_TX,
+      error: "receipt lookup failed",
+    })
+  })
+
+  it("closes a passkey prompt without leaving a record behind", async () => {
+    const failing = deps()
+    failing.tokenService.exitToL1PrivateSponsored = (async () => {
+      throw new DOMException("Prompt closed", "NotAllowedError")
+    }) as never
+
+    await expect(submitSponsoredWithdrawal(failing, RECIPIENT, "120", vi.fn())).rejects.toThrow(
+      /Prompt closed/,
+    )
+    expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
   it("drops the seeded record when the stage callback cancels before the burn", async () => {

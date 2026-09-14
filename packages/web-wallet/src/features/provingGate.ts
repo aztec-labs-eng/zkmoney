@@ -13,6 +13,8 @@
  * block that calls `trackBackgroundProve` — no interleaving can slip between the two.
  */
 import { useSyncExternalStore } from "react"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { runTrackedOperation, type TrackedOperation, type TrackedRow } from "@obsidion/front-core"
 import { createExternalState } from "../lib/externalState"
 
 const userFlows = createExternalState(0)
@@ -47,4 +49,26 @@ export function trackBackgroundProve(start: () => Promise<void>): Promise<void> 
   const run = start()
   backgroundProve = run.catch(() => {})
   return run
+}
+
+/** The user backed out before signing: a closed passkey prompt, or a screen's "Cancelled" sentinel. */
+export function isFlowCancelled(err: unknown): boolean {
+  return isPasskeyCancelled(err) || (err instanceof Error && err.message === "Cancelled")
+}
+
+/**
+ * One tx flow's activity row, the web way: no lifecycle poller runs here, so the row completes when
+ * `run` returns, and a flow the user backed out of leaves no row. Throws the failed outcome's cause:
+ * what `run` threw, or the row write that failed after it.
+ */
+export async function runTrackedFlow<T extends { txHash?: string }>(
+  row: TrackedRow,
+  run: (op: TrackedOperation) => Promise<T>,
+): Promise<T> {
+  const outcome = await runTrackedOperation(row, run, {
+    completeOnReturn: true,
+    discardRowIf: isFlowCancelled,
+  })
+  if (!outcome.success) throw outcome.cause
+  return outcome.value
 }

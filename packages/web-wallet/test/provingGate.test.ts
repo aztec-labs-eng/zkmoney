@@ -4,7 +4,12 @@
  * user flow must wait out a proof already in flight rather than collide with it.
  */
 import { describe, expect, it } from "vitest"
-import { runUserFlow, trackBackgroundProve, userFlowActive } from "../src/features/provingGate"
+import {
+  isFlowCancelled,
+  runUserFlow,
+  trackBackgroundProve,
+  userFlowActive,
+} from "../src/features/provingGate"
 
 function deferred(): { promise: Promise<void>; resolve: () => void; reject: (e: Error) => void } {
   let resolve!: () => void
@@ -68,5 +73,22 @@ describe("provingGate", () => {
     await expect(tracked).rejects.toThrow("proof died")
     // ...and the user flow sails through.
     await expect(runUserFlow(async () => "ok")).resolves.toBe("ok")
+  })
+})
+
+describe("isFlowCancelled", () => {
+  it("is true for a screen's Cancelled sentinel", () => {
+    expect(isFlowCancelled(new Error("Cancelled"))).toBe(true)
+  })
+
+  it("is true for a closed passkey prompt", () => {
+    expect(isFlowCancelled(new DOMException("Prompt closed", "NotAllowedError"))).toBe(true)
+    expect(isFlowCancelled(new DOMException("Aborted", "AbortError"))).toBe(true)
+  })
+
+  it("is false for any other error", () => {
+    expect(isFlowCancelled(new Error("prove failed"))).toBe(false)
+    expect(isFlowCancelled("Cancelled")).toBe(false)
+    expect(isFlowCancelled(undefined)).toBe(false)
   })
 })

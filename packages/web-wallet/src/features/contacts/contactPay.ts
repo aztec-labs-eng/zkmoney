@@ -9,7 +9,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   ContractService,
-  nextOperationId,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
@@ -22,16 +21,8 @@ import {
   TransactionStorage,
   resolveAssetConstants,
   type TokenTransaction,
-  type Transaction,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { QueueStatus } from "@obsidion/core/constants"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import {
-  ProvingStage,
-  provingProgress,
-  type ProvingProgressEvent,
-} from "@obsidion/proving-progress"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
@@ -42,7 +33,7 @@ import {
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { runUserFlow } from "../provingGate"
+import { runTrackedFlow, runUserFlow } from "../provingGate"
 import { resolveTagForCommit } from "./registryResolution"
 import { markRequestPaidById } from "./requestActions"
 
@@ -140,9 +131,6 @@ async function sendToContactFlow(
   ])
 
   onStage("proving")
-  // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the row
-  // this send advances (there is no txHash to key it by until the wallet reaches Mining).
-  const operationId = nextOperationId("send")
   const store = TransactionStorage.get(webStorage)
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
   const rowToken = {
@@ -154,80 +142,41 @@ async function sendToContactFlow(
     price: walletAsset.price,
     amount: Number(args.amountDisplay),
   }
-  const patchRow = (updater: (tx: Transaction) => void) =>
-    store.updateTransaction((tx) => tx.queueId === operationId, updater)
-
-  await store.addTokenTransaction(
-    "send",
-    rowToken,
-    "pending",
-    undefined,
-    resolved.l2Address,
-    operationId,
-    undefined,
-    args.note,
+  const { txHash } = await runTrackedFlow(
+    { kind: "send", token: rowToken, recipient: resolved.l2Address, memo: args.note },
+    async ({ queueId, operationId }) => {
+      // Lets the feed hide the request this send pays while the row is pending.
+      if (args.requestId) {
+        const requestId = args.requestId
+        await store.updateTransaction(
+          (tx) => tx.queueId === queueId,
+          (tx) => {
+            ;(tx as TokenTransaction).requestId = requestId
+          },
+        )
+      }
+      // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one
+      // step, so there is no pre-mine handle to broadcast against.
+      const result = await deps.tokenService.sendTokenSponsored(
+        AztecAddress.fromStringUnsafe(resolved.l2Address),
+        args.amountDisplay,
+        sponsor,
+        {
+          resolveSpendMetadata,
+          userAccount: deps.account,
+          operationId,
+          requestId: args.requestId,
+          senderTag: args.senderTag,
+          recipientTag: args.tag,
+          memo: args.note,
+        },
+      )
+      return { txHash: result.txHash }
+    },
   )
-  // Lets the feed hide the request this send pays while the row is pending.
-  if (args.requestId) {
-    const requestId = args.requestId
-    await patchRow((tx) => {
-      ;(tx as TokenTransaction).requestId = requestId
-    })
-  }
-  const onMining = (event: ProvingProgressEvent) => {
-    if (event.stage !== ProvingStage.Mining || event.operationId !== operationId) return
-    const minedHash = event.txHash
-    if (!minedHash) return
-    void patchRow((tx) => {
-      tx.txHash = minedHash
-      tx.detailedStatus = QueueStatus.MINING
-    })
-  }
-  provingProgress.on("stage-start", onMining)
-
-  // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
-  // so there is no pre-mine handle to broadcast against.
-  let result
-  try {
-    result = await deps.tokenService.sendTokenSponsored(
-      AztecAddress.fromStringUnsafe(resolved.l2Address),
-      args.amountDisplay,
-      sponsor,
-      {
-        resolveSpendMetadata,
-        userAccount: deps.account,
-        operationId,
-        requestId: args.requestId,
-        senderTag: args.senderTag,
-        recipientTag: args.tag,
-        memo: args.note,
-      },
-    )
-  } catch (err) {
-    // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
-    if (isPasskeyCancelled(err)) {
-      await store.removeTransaction((tx) => tx.queueId === operationId).catch(() => {})
-    } else {
-      await patchRow((tx) => {
-        tx.status = "failed"
-        tx.detailedStatus = QueueStatus.FAILED
-        tx.error = err instanceof Error ? err.message : String(err)
-      }).catch(() => {})
-    }
-    throw err
-  } finally {
-    provingProgress.off("stage-start", onMining)
-  }
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
-  const txHash = result.txHash
   onStage("submitting")
-
-  await patchRow((tx) => {
-    tx.status = "success"
-    tx.txHash = txHash
-    tx.detailedStatus = QueueStatus.SUCCESS
-  })
   return { txHash }
 }
 
