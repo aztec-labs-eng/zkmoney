@@ -94,8 +94,11 @@ async function mountReceivePipeline(
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
   const deviceSyncAvailable = getConfig().xmtpEnv !== "local"
+  // Without an archive listing the importer stops at its first import, so it only runs while a
+  // fresh installation's sync request is still unanswered.
+  let awaitingSyncReply = false
   if (deviceSyncAvailable && client.isFirstInstallation) {
-    await importHistory(client, console)
+    awaitingSyncReply = !(await importHistory(client, console)).imported
   }
 
   const receiverLogger = {
@@ -166,7 +169,7 @@ async function mountReceivePipeline(
   let stopPublisher: (() => void) | null = null
   setXmtpInboxState("catching-up")
   await driver.start()
-  const stopImporter = deviceSyncAvailable
+  const stopImporter = awaitingSyncReply
     ? startHistoryImporter(client, console, () => driver.requestHistoryReplay())
     : null
   void driver.startStream()

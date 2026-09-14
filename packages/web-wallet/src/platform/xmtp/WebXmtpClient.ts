@@ -293,9 +293,10 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Histor
     await this.client.processSyncArchive(pin)
   }
 
-  async listSyncArchivePins(): Promise<string[]> {
-    return (await this.client.listAvailableArchives(7)).map((archive) => archive.pin)
-  }
+  // No `listSyncArchivePins`: the browser bindings serialize the archive metadata's nanosecond
+  // timestamp as a JS number and panic on any real date (libxmtp `AvailableArchiveInfo` lacks
+  // `large_number_types_as_bigints`; still so at 1.11.0), and a panic poisons the WASM client for
+  // good. The importer falls back to the pin-less import.
 
   async syncAllDeviceSyncGroups(): Promise<unknown> {
     return this.client.syncAllDeviceSyncGroups()

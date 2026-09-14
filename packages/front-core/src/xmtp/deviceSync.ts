@@ -23,8 +23,11 @@ export interface DeviceSyncPort {
 }
 
 export interface HistorySyncPort extends DeviceSyncPort {
-  /** Newest first, as returned by the SDK. */
-  listSyncArchivePins(): Promise<string[]>
+  /**
+   * Newest first, as returned by the SDK. Absent where the SDK cannot list archives (the browser
+   * bindings panic on it); the importer then polls the pin-less import until one reply lands.
+   */
+  listSyncArchivePins?(): Promise<string[]>
 }
 
 export interface DeviceSyncLogger {
@@ -35,12 +38,18 @@ export const ARCHIVE_PUBLISH_INTERVAL_MS = 15 * 60_000
 
 /**
  * Pull history into a fresh installation. Must run before the inbox driver starts: archived
- * messages are older than anything live, so an advanced cursor would skip them.
+ * messages are older than anything live, so an advanced cursor would skip them. Reports whether an
+ * archive was imported, so the caller knows whether a late reply is still worth waiting for.
  */
-export async function importHistory(port: DeviceSyncPort, log: DeviceSyncLogger): Promise<void> {
+export async function importHistory(
+  port: DeviceSyncPort,
+  log: DeviceSyncLogger,
+): Promise<{ imported: boolean }> {
+  let imported = false
   try {
     await port.syncAllDeviceSyncGroups()
     await port.processSyncArchive()
+    imported = true
   } catch (err) {
     log.warn("[xmtp deviceSync] archive import skipped", err)
   }
@@ -50,6 +59,7 @@ export async function importHistory(port: DeviceSyncPort, log: DeviceSyncLogger)
   } catch (err) {
     log.warn("[xmtp deviceSync] sync request failed", err)
   }
+  return { imported }
 }
 
 /** Push an archive now and every `intervalMs`; returns the stop function. */
@@ -78,6 +88,10 @@ function archivePinPrefix(port: DeviceSyncPort): string {
  * Import late replies and newly published archives while the receiver runs. The SDK may import
  * a live reply itself, but does not expose import completion consistently on both platforms.
  * Explicitly importing by pin gives the receiver a completion boundary for cursor replay.
+ *
+ * A port with no listing gets the pin-less import instead: that imports the first reply the sync
+ * group holds, or fails while there is none, and nothing dedupes a repeat, so the poll stops after
+ * its first success. Start it only on an installation still waiting for its sync reply.
  */
 export function startHistoryImporter(
   port: HistorySyncPort,
@@ -89,13 +103,19 @@ export function startHistoryImporter(
   let timer: ReturnType<typeof setTimeout> | undefined
   let initialized = false
   const seen = new Set<string>()
+  const listPins = port.listSyncArchivePins?.bind(port)
   const poll = async (): Promise<void> => {
     try {
       await port.syncAllDeviceSyncGroups()
       if (stopped) return
-      const pins = (await port.listSyncArchivePins()).filter(
-        (pin) => !pin.startsWith(archivePinPrefix(port)),
-      )
+      if (!listPins) {
+        await port.processSyncArchive()
+        if (stopped) return
+        stopped = true
+        onImported()
+        return
+      }
+      const pins = (await listPins()).filter((pin) => !pin.startsWith(archivePinPrefix(port)))
       if (stopped) return
       if (!initialized) {
         // Match initial recovery's newest-archive policy, without downloading a week's
