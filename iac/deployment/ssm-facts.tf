@@ -17,6 +17,9 @@ locals {
     "web-wallet/distribution-id"         = coalesce(module.backend_tier.web_wallet_distribution_id, "NONE")
     "web-wallet/preview-distribution-id" = coalesce(module.backend_tier.web_wallet_preview_distribution_id, "NONE")
     "web-wallet/proxy-function"          = coalesce(module.backend_tier.web_wallet_proxy_function, "NONE")
+    "observability/alert-topic-arn"      = coalesce(module.backend_tier.observability_alert_topic_arn, "NONE")
+    "observability/dashboard-name"       = coalesce(module.backend_tier.observability_dashboard_name, "NONE")
+    "observability/edge-alert-topic-arn" = coalesce(module.backend_tier.edge_alert_topic_arn, "NONE")
     "services/account-service/url"       = module.backend_tier.account_service_url
     "services/zkmoney-api/url"           = module.backend_tier.zkmoney_api_url
     # NONE on raw-key tiers. contracts-deploy.sh exports it as CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN

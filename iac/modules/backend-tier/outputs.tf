@@ -80,6 +80,21 @@ output "secret_path_prefixes" {
   value       = { for k, m in module.secrets : k => m.path_prefix }
 }
 
+output "observability_alert_topic_arn" {
+  description = "Encrypted SNS topic for regional backend alarms; null when observability is disabled."
+  value       = one(module.observability[*].alert_topic_arn)
+}
+
+output "observability_dashboard_name" {
+  description = "CloudWatch operations dashboard; null when observability is disabled."
+  value       = one(module.observability[*].dashboard_name)
+}
+
+output "edge_alert_topic_arn" {
+  description = "Encrypted us-east-1 SNS topic for CloudFront edge alarms; null when observability is disabled."
+  value       = one(module.edge_observability[*].alert_topic_arn)
+}
+
 # ─── Deploy state ────────────────────────────────────────────────────────────
 
 output "deploy_state_bucket" {
