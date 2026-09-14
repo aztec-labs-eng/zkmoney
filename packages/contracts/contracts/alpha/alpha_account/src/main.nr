@@ -12,13 +12,9 @@ pub contract ObsidionAccountAlpha {
             storage::storage,
         },
         messages::delivery::MessageDelivery,
-        oracle::logging::{debug_log, debug_log_format},
-        protocol::{address::AztecAddress, hash::poseidon2_hash_with_separator, traits::Hash},
+        oracle::get_contract_instance::get_contract_instance,
+        protocol::traits::Hash,
         state_vars::{Map, SinglePrivateImmutable},
-    };
-
-    use aztec::macros::functions::initialization_utils::{
-        assert_is_initialized_private, mark_as_initialized_from_private_initializer,
     };
 
     use alpha_lib::utils::{
@@ -28,7 +24,7 @@ pub contract ObsidionAccountAlpha {
         verify_master_key_ownership,
     };
 
-    use alpha_lib::keys::compute_key_id;
+    use alpha_lib::keys::compute_key_commitment;
     use alpha_lib::notes::BoolNote;
     use alpha_lib::payloads::AppPayload;
 
@@ -39,7 +35,6 @@ pub contract ObsidionAccountAlpha {
 
     #[storage]
     struct Storage<Context> {
-        enabled_keys: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
         intents_hashes: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
     }
 
@@ -50,8 +45,7 @@ pub contract ObsidionAccountAlpha {
     #[external("private")]
     #[allow_phase_change]
     fn entrypoint(app_payload: AppPayload, fee_method: u8, cancellable: bool) {
-        assert_is_initialized_private(self.context);
-        assert(validate_normal(self.storage, app_payload.hash()), "entrypoint validation failed");
+        assert(validate(self.context, app_payload.hash()), "entrypoint validation failed");
         execute_calls(
             self.storage,
             self.context,
@@ -71,12 +65,8 @@ pub contract ObsidionAccountAlpha {
         intent_hashes: [Field; INTENT_HASHES_LEN],
         cancellable: bool,
     ) {
-        assert_is_initialized_private(self.context);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
-        assert(
-            validate_normal(self.storage, outer_hash),
-            "entrypoint_with_intent validation failed",
-        );
+        assert(validate(self.context, outer_hash), "entrypoint_with_intent validation failed");
         execute_calls(
             self.storage,
             self.context,
@@ -85,84 +75,6 @@ pub contract ObsidionAccountAlpha {
             fee_method,
             true,
             intent_hashes,
-        );
-    }
-
-    #[external("private")]
-    #[allow_phase_change]
-    fn entrypoint_setup(
-        app_payload: AppPayload,
-        fee_method: u8,
-        cancellable: bool,
-        pub_key_x: [u8; 32],
-        pub_key_y: [u8; 32],
-    ) {
-        mark_as_initialized_from_private_initializer(self.context, false);
-        assert(
-            validate_setup(self.storage, app_payload.hash(), pub_key_x, pub_key_y),
-            "entrypoint_setup validation failed",
-        );
-        execute_calls(
-            self.storage,
-            self.context,
-            app_payload,
-            cancellable,
-            fee_method,
-            false,
-            empty_hashes,
-        );
-    }
-
-    #[external("private")]
-    #[allow_phase_change]
-    fn entrypoint_setup_with_intent(
-        app_payload: AppPayload,
-        fee_method: u8,
-        intent_hashes: [Field; INTENT_HASHES_LEN],
-        cancellable: bool,
-        pub_key_x: [u8; 32],
-        pub_key_y: [u8; 32],
-    ) {
-        mark_as_initialized_from_private_initializer(self.context, false);
-        let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
-        assert(
-            validate_setup(self.storage, outer_hash, pub_key_x, pub_key_y),
-            "entrypoint_setup_with_intent validation failed",
-        );
-        execute_calls(
-            self.storage,
-            self.context,
-            app_payload,
-            cancellable,
-            fee_method,
-            true,
-            intent_hashes,
-        );
-    }
-
-
-    /// Sponsored-onboarding constructor: initializes the account, enables the key, and authorizes
-    /// an intent batch -- and executes NOTHING. Dispatched by a sponsoring FPC as a whitelisted
-    /// call; the no-payload shape is what makes it whitelistable (a sponsor cannot be made to pay
-    /// for caller-chosen calls through it). Signature: the intents-only hash, as in
-    /// `authorize_intents`.
-    #[external("private")]
-    fn entrypoint_setup_intents_only(
-        intent_hashes: [Field; INTENT_HASHES_LEN],
-        pub_key_x: [u8; 32],
-        pub_key_y: [u8; 32],
-    ) {
-        mark_as_initialized_from_private_initializer(self.context, false);
-        let outer_hash = compute_intents_only_signature_hash(intent_hashes);
-        assert(
-            validate_setup(self.storage, outer_hash, pub_key_x, pub_key_y),
-            "entrypoint_setup_intents_only validation failed",
-        );
-
-        let intents_hash = compute_intents_hash(intent_hashes);
-        let bool_note = BoolNote { boolean: true };
-        self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
-            MessageDelivery::onchain_unconstrained(),
         );
     }
 
@@ -198,14 +110,18 @@ pub contract ObsidionAccountAlpha {
     ////////////////////// Validation methods //////////////////////
     ////////////////////////////////////////////////////////////////
 
-    /// Validate for normal (non-setup) entrypoints.
-    /// Reads pubkey from witness, checks key is enabled, verifies signature.
+    /// The passkey is committed into the address: the instance's `immutables_hash` is the
+    /// commitment of the one key that may sign, so the witness key is checked against it before
+    /// the signature is verified.
     #[contract_library_method]
-    fn validate_normal(storage: Storage<&mut PrivateContext>, outer_hash: Field) -> bool {
+    fn validate(context: &mut PrivateContext, outer_hash: Field) -> bool {
         let witness = unsafe { load_alpha_webauthn_witness(outer_hash) };
 
-        let key_id = compute_key_id(witness.pub_key_x, witness.pub_key_y);
-        assert(storage.enabled_keys.at(key_id).get_note().boolean, "key not enabled");
+        let instance = get_contract_instance(context.this_address());
+        assert(
+            compute_key_commitment(witness.pub_key_x, witness.pub_key_y) == instance.immutables_hash,
+            "key does not match the account's committed key",
+        );
 
         verify_webauthn_p256(
             witness.pub_key_x,
@@ -218,47 +134,6 @@ pub contract ObsidionAccountAlpha {
         )
     }
 
-    /// Validate for setup entrypoints.
-    /// Enables the key from entrypoint params, then verifies signature using those params.
-    #[contract_library_method]
-    fn validate_setup(
-        storage: Storage<&mut PrivateContext>,
-        outer_hash: Field,
-        pub_key_x: [u8; 32],
-        pub_key_y: [u8; 32],
-    ) -> bool {
-        _enable_key(storage, pub_key_x, pub_key_y);
-
-        let witness = unsafe { load_alpha_webauthn_witness(outer_hash) };
-
-        verify_webauthn_p256(
-            pub_key_x,
-            pub_key_y,
-            outer_hash,
-            witness.authenticator_data,
-            witness.client_data_json,
-            witness.client_data_json_len,
-            witness.signature,
-        )
-    }
-
-    ////////////////////////////////////////////////////////////////
-    ////////////////////// Key management //////////////////////////
-    ////////////////////////////////////////////////////////////////
-
-    #[contract_library_method]
-    fn _enable_key(
-        storage: Storage<&mut PrivateContext>,
-        pub_key_x: [u8; 32],
-        pub_key_y: [u8; 32],
-    ) {
-        let key_id = compute_key_id(pub_key_x, pub_key_y);
-        let bool_note = BoolNote { boolean: true };
-        storage.enabled_keys.at(key_id).initialize(bool_note).deliver(
-            MessageDelivery::onchain_unconstrained(),
-        );
-    }
-
     ////////////////////////////////////////////////////////////////
     ////////////////////// External methods ////////////////////////
     ////////////////////////////////////////////////////////////////
@@ -268,7 +143,7 @@ pub contract ObsidionAccountAlpha {
     /// The note at `intents_hash(inner_hash)` is populated by
     /// `entrypoint_with_intent.execute_calls` from the `intent_hashes` argument,
     /// which is itself bound by the user's combined-payload signature verified in
-    /// `validate_normal`. Per-intent witness bytes are NOT read on this path --
+    /// `validate`. Per-intent witness bytes are NOT read on this path --
     /// the SDK-side `ObsidionAccount.createAuthWit`
     /// (`packages/sdk/src/obsidion/alpha/account/ObsidionAccount.ts`) deliberately
     /// returns a witness-less `AuthWitness` for intent shapes; no signing call
@@ -284,7 +159,6 @@ pub contract ObsidionAccountAlpha {
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
-        assert_is_initialized_private(self.context);
         let intents_hash = compute_intents_hash_from_inner_hash(self.context, inner_hash);
         self.storage.intents_hashes.at(intents_hash).get_note();
         IS_VALID_SELECTOR
@@ -297,23 +171,13 @@ pub contract ObsidionAccountAlpha {
     #[external("private")]
     fn authorize_intents(intent_hashes: [Field; INTENT_HASHES_LEN]) {
         let outer_hash = compute_intents_only_signature_hash(intent_hashes);
-        assert(validate_normal(self.storage, outer_hash), "authorize_intents validation failed");
+        assert(validate(self.context, outer_hash), "authorize_intents validation failed");
 
         let intents_hash = compute_intents_hash(intent_hashes);
         let bool_note = BoolNote { boolean: true };
         self.storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
-    }
-
-    #[external("private")]
-    fn enable_key(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
-        assert_is_initialized_private(self.context);
-        assert(
-            self.context.maybe_msg_sender().unwrap() == self.address,
-            "only self can enable key",
-        );
-        _enable_key(self.storage, pub_key_x, pub_key_y);
     }
 
     ////////////////////////////////////////////////////////////////
@@ -344,18 +208,8 @@ pub contract ObsidionAccountAlpha {
         tsk_m_hi: Field,
         tsk_m_lo: Field,
     ) {
-        assert_is_initialized_private(self.context);
         handle_cancel_fee(self.context, self.address, fee_call);
         verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
         push_tx_nullifier_if_cancellable(self.context, true, tx_nonce);
-    }
-
-    ////////////////////////////////////////////////////////////////
-    ///////////////////////// View methods /////////////////////////
-    ////////////////////////////////////////////////////////////////
-
-    #[external("utility")]
-    unconstrained fn get_key_status(key_id: Field) -> pub bool {
-        self.storage.enabled_keys.at(key_id).is_initialized()
     }
 }

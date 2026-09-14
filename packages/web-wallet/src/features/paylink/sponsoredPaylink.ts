@@ -67,12 +67,7 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
-import {
-  accountSetupPubkey,
-  claimSponsorContext,
-  claimSponsorRail,
-  noteSubscribed,
-} from "../onboarding/accountSetup"
+import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
@@ -600,8 +595,9 @@ export function claimSponsoredLink(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+  opts?: { fundRegistration?: boolean },
 ): Promise<string> {
-  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
+  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof, opts))
 }
 
 /** Resolves to the claim tx hash. */
@@ -610,6 +606,7 @@ async function claimSponsoredLinkFlow(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+  opts?: { fundRegistration?: boolean },
 ): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
@@ -645,8 +642,7 @@ async function claimSponsoredLinkFlow(
       ...(voucherRail
         ? {
             voucher: {
-              setupPubkey: await accountSetupPubkey(deps.account),
-              withdraw: await registrationSlice(deps, note?.amount),
+              withdraw: await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
             },
           }
         : {}),
@@ -676,7 +672,8 @@ async function claimSponsoredLinkFlow(
  * above its FPC funding cut, so the burn carries both plus a remainder that bridges back to the
  * recipient. Undefined leaves the batch as it was.
  */
-async function registrationSlice(deps: SponsoredPaylinkDeps, noteAmount: bigint | undefined) {
+export async function registrationSlice(deps: SponsoredPaylinkDeps, noteAmount: bigint | undefined, required: boolean) {
+  if (!required) return undefined
   const record = PendingRegistrationStore.get(webStorage).current(
     deps.account.getAddress().toString(),
   )

@@ -57,8 +57,8 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     void run(async () => {
       try {
         await gate()
-        await getAuthService().unlock((msk) =>
-          obsidionWallet.deriveAccountAddress(msk).then((address) => address.toString()),
+        await getAuthService().unlock((msk, pubkeyHex) =>
+          obsidionWallet.deriveAccountAddress(msk, pubkeyHex).then((address) => address.toString()),
         )
       } catch (e) {
         if (isGateCancelled(e)) return

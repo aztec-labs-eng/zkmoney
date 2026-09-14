@@ -97,19 +97,32 @@ describe("useAuthenticator and the cached key", () => {
   })
 
   it("with the wallet mounted, the first key read restores from the cache with no ceremony", async () => {
-    h.wallet = {
-      deriveAccountAddress: async (candidate: Fr) => ({
-        toString: () => (candidate.toString() === msk.toString() ? ADDR : "0xother"),
-      }),
-    }
+    const deriveAccountAddress = vi.fn(async (candidate: Fr, pubkeyHex: string) => ({
+      toString: () =>
+        candidate.toString() === msk.toString() && pubkeyHex === PUBKEY ? ADDR : "0xother",
+    }))
+    h.wallet = { deriveAccountAddress }
     await render()
     expect((await getAuthService().getSecretKey())?.toString()).toBe(msk.toString())
     expect(getAuthService().isUnlocked()).toBe(true)
     expect(readCachedMsk()).not.toBeNull()
+    // The cached key is proved under the record's signing key.
+    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, PUBKEY)
   })
 
   it("a wallet deriving another address drops the cache and stays locked", async () => {
     h.wallet = { deriveAccountAddress: async () => ({ toString: () => "0xother" }) }
+    await render()
+    expect(await getAuthService().getSecretKey()).toBeUndefined()
+    expect(readCachedMsk()).toBeNull()
+  })
+
+  it("an address that exists only under another signing key drops the cache", async () => {
+    h.wallet = {
+      deriveAccountAddress: async (_candidate: Fr, pubkeyHex: string) => ({
+        toString: () => (pubkeyHex === "ff".repeat(64) ? ADDR : "0xother"),
+      }),
+    }
     await render()
     expect(await getAuthService().getSecretKey()).toBeUndefined()
     expect(readCachedMsk()).toBeNull()
