@@ -17,8 +17,8 @@
  *     from counts, so it is read off a measured tx and carried as a constant.
  *
  * Shapes fall in three groups:
- *   - Fixed private shapes (authorize_intents, entrypoint_setup_intents_only): the model must equal
- *     the measured table to the gas, and their budgets carry no headroom.
+ *   - Fixed private shapes (authorize_intents, the registration gate): the model must equal the
+ *     measured table to the gas, and their budgets carry no headroom.
  *   - Spends (transfer, withdraw, paylink deposit): the oxide token spends notes through a recursion
  *     ladder, so these are budgeted at the ladder's sponsored maximum plus publish_da at its cap.
  *   - Txs with public calls (broadcast_sipa_*, paylink claims): priced as whole txs at AVM rates plus
@@ -196,15 +196,6 @@ export const registrationGateEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** entrypoint_setup_intents_only: initializer, key-enable and intent-hash nullifiers, two BoolNotes,
- * two delivery logs. */
-export const accountSetupEffects = (): SideEffects => ({
-  nullifiers: 3,
-  noteHashes: 2,
-  privateLogEmittedLengths: [DELIVERY_LOG_LENGTH, DELIVERY_LOG_LENGTH],
-  l2ToL1Msgs: 0,
-})
-
 /** gift_voucher: the gifter's note, re-inserted by the entrypoint during setup, is popped again in the
  * app phase (a note from an earlier phase is not squashed, so its nullifier stands), then two notes
  * are inserted, the gifter's refreshed one and the recipient's voucher, each with its delivery log. */
@@ -242,10 +233,10 @@ export function broadcastAvmExecutionGas(
 }
 
 /**
- * The first deposit of a fresh account, as one tx: a subscribe through `gate`, the account setup and
- * the broadcast. What `subscribe[registration,account_setup,sipa_broadcaster.broadcast_sipa]`
- * measures. The budgets assert the model reproduces that row from the lone broadcast's execution
- * gas, which is the check that the public-call pricing is right.
+ * The first deposit of a fresh account, as one tx: a subscribe through `gate` and the broadcast.
+ * What `subscribe[registration,sipa_broadcaster.broadcast_sipa]` measures. The budgets assert the
+ * model reproduces that row from the lone broadcast's execution gas, which is the check that the
+ * public-call pricing is right.
  */
 export function firstDepositTxGas(
   broadcastExecutionGas: ClaimFpcMeasuredTx,
@@ -253,7 +244,7 @@ export function firstDepositTxGas(
 ): ClaimFpcMeasuredTx {
   return addGas(
     txGasWithPublicCalls(
-      mergeEffects(entrypointEffects(), gate, accountSetupEffects(), sipaBroadcastEffects()),
+      mergeEffects(entrypointEffects(), gate, sipaBroadcastEffects()),
       BROADCAST_PUBLIC_CALLS,
     ),
     broadcastExecutionGas,
@@ -261,23 +252,22 @@ export function firstDepositTxGas(
 }
 
 /**
- * The broadcast_sipa entry budget. The FPC charges the base, the gate and the setup at their
- * private prices even though the public call makes the whole tx cost AVM prices, so this entry pays
- * the difference: the dearer, per dimension, of the lone broadcast minus the base and the first
- * deposit minus the base, gate and setup.
+ * The broadcast_sipa entry budget. The FPC charges the base and the gate at their private prices
+ * even though the public call makes the whole tx cost AVM prices, so this entry pays the
+ * difference: the dearer, per dimension, of the lone broadcast minus the base and the first deposit
+ * minus the base and gate.
  */
 export function broadcastMarginal(
   measuredBroadcastTx: ClaimFpcMeasuredTx,
   measuredFirstDepositTx: ClaimFpcMeasuredTx,
   budgetedBase: ClaimFpcMeasuredTx,
   budgetedGate: ClaimFpcMeasuredTx,
-  budgetedSetup: ClaimFpcMeasuredTx,
 ): ClaimFpcMeasuredTx {
   const alone = subGas(measuredBroadcastTx, budgetedBase)
-  const withSetup = subGas(measuredFirstDepositTx, budgetedBase, budgetedGate, budgetedSetup)
+  const withGate = subGas(measuredFirstDepositTx, budgetedBase, budgetedGate)
   return {
-    daGas: Math.max(alone.daGas, withSetup.daGas),
-    l2Gas: Math.max(alone.l2Gas, withSetup.l2Gas),
+    daGas: Math.max(alone.daGas, withGate.daGas),
+    l2Gas: Math.max(alone.l2Gas, withGate.l2Gas),
   }
 }
 

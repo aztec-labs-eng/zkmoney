@@ -13,7 +13,7 @@ import {
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import { AUTH_TYPE } from "@obsidion/sdk"
+import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -34,7 +34,12 @@ import {
   saveWalletIdentity,
 } from "../identity/walletIdentity"
 import { clearClaimStash, peekClaimStash } from "../paylink/claimStash"
-import { claimSponsoredLink, type SponsoredPaylinkDeps } from "../paylink/sponsoredPaylink"
+import {
+  claimSponsoredLink,
+  viewLink,
+  type SponsoredPaylinkDeps,
+} from "../paylink/sponsoredPaylink"
+import { obtainEmailClaimProof } from "../paylink/emailClaim"
 import { usePaylinkDeps, usePaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -695,7 +700,16 @@ export function OnboardingScreen({
       : deps
     if (!live) throw new Error("wallet is still starting, try again in a moment")
     setCreateBusyPhase("paylink")
-    await claimSponsoredLink(live, fragment, undefined, undefined, { fundRegistration: true })
+    const link = await viewLink(live, fragment)
+    const zkProof =
+      link.flavor === "email"
+        ? await obtainEmailClaimProof(live.account.getAddress(), {
+            paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+            commitment: link.commitment,
+            email: link.email,
+          })
+        : undefined
+    await claimSponsoredLink(live, fragment, undefined, zkProof, { fundRegistration: true })
     clearClaimStash(fragment)
   }
 

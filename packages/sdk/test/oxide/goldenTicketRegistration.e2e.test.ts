@@ -21,6 +21,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { Noir, type CompiledCircuit } from "@aztec/noir-noir_js"
 import {
+  buildR1InstallUserOp,
+  getUserOpHash,
+  getAuthKeys,
+  CANONICAL_ENTRY_POINT_V08,
   encodeRegistrationIntentData,
   encodeRegistrationRecord,
   predictAccountAddressLocally,
@@ -33,6 +37,7 @@ import {
   type RegistrationIntent,
   type SipaDeployArgs,
 } from "@oxide/l1-contracts"
+import { p256 } from "@noble/curves/p256"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
@@ -204,11 +209,9 @@ describe.skipIf(!dockerAvailable())(
         toBytes(keccak256(toBytes("creator"))),
         CREATOR_BOOTSTRAP_PK,
       )
-      const [x, y] = await provider.getPubkeys()
-      const setupCall = (
-        await accountContract.methods
-          .entrypoint_setup_intents_only(padIntentHashes([]), Array.from(x), Array.from(y))
-          .request()
+
+      const authorizeCall = (
+        await accountContract.methods.authorize_intents!(padIntentHashes([])).request()
       ).calls[0]!
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
@@ -216,7 +219,7 @@ describe.skipIf(!dockerAvailable())(
         railId: openRail.railId,
         policy: openRail.policy,
         user: creator.getAddress(),
-        innerCalls: [setupCall],
+        innerCalls: [authorizeCall],
         classWitnesses: [await classWitnessFor(await creator.getContractInstance())],
         combinedAuthWitness: await provider.createAuthWit(
           await computeIntentsOnlySignatureHash([]),
@@ -477,7 +480,7 @@ describe.skipIf(!dockerAvailable())(
           undefined,
           teeSigner,
         )
-        const [px, py] = await provider.getPubkeys()
+
         // Two strict checks sit behind the sweep: the pool wants more than the sweep fee, and the
         // portal wants what is left to exceed its FPC funding cut. The remainder bridges back to the
         // recipient, so the link only ever overpays itself.
@@ -496,7 +499,6 @@ describe.skipIf(!dockerAvailable())(
         console.log(`[golden-ticket e2e] slice=${slice} fee=${claim.terms.fee} cut=${fundingCut}`)
         const burnTx = await svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
           voucher: {
-            setupPubkey: { x: Array.from(px), y: Array.from(py) },
             withdraw: {
               l1Recipient: EthAddress.fromString(sipaAddress),
               amount: slice,
@@ -505,7 +507,7 @@ describe.skipIf(!dockerAvailable())(
             },
           },
         })
-        expect(await fresh.getIsInitialized()).toBe(true)
+
         expect(await svc["tokenService"].getBalance()).toBe(PAYLINK_AMOUNT - slice)
 
         // 6. The processor finalizes the withdrawal: the SIPA holds the floor plus the remainder.
@@ -530,7 +532,15 @@ describe.skipIf(!dockerAvailable())(
           expect(receipt.status).toBe("success")
         }
         await send(l1.sipaFactory, encodeDeploySIPA(sipaArgs))
+        const r1PublicKey = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
+        const r1Key = { qx: toHex(r1PublicKey.slice(1, 33)), qy: toHex(r1PublicKey.slice(33, 65)) }
+        const metadata = toHex("golden-ticket-e2e-credential")
+        const installOp = buildR1InstallUserOp(owner, 0n, r1Key, metadata)
+        const signature = await bootstrap.sign({
+          hash: await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, installOp),
+        })
         const sweep = buildRegistrationSweepCall({
+          r1Install: { ...r1Key, metadata, signature },
           deployed: true,
           sipaFactory: l1.sipaFactory,
           sipa: sipaAddress,
@@ -553,6 +563,7 @@ describe.skipIf(!dockerAvailable())(
           relayer: relayerAddress,
         })
         await send(sweep.to, sweep.data)
+        expect(await getAuthKeys(publicClient, owner)).toContainEqual({ key: r1Key, metadata })
 
         expect((await readUserAddress(publicClient, l1.nameRegistry, nameHash)).toLowerCase()).toBe(
           owner.toLowerCase(),

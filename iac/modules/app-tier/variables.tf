@@ -1,4 +1,4 @@
-# backend-tier inputs. Values the two tiers set differently are required (no
+# app-tier inputs. Values the two tiers set differently are required (no
 # default) so each root states its shape explicitly; values they agree on are
 # fixed here and never reach the roots.
 

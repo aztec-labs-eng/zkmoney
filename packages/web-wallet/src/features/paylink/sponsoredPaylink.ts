@@ -58,7 +58,11 @@ import {
   withdrawalRecipients,
   PendingRegistrationStore,
 } from "@obsidion/front-core"
-import { loadRegistrationTerms, signedRegistrationAmounts } from "../onboarding/registrationTerms"
+import {
+  loadRegistrationTerms,
+  signedRegistrationAmounts,
+  signedTermsWaiveTag,
+} from "../onboarding/registrationTerms"
 import { registrationSliceGross } from "./paylinkSignupQuote"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { withTimeout } from "../../lib/withTimeout"
@@ -69,11 +73,10 @@ import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import {
-  accountSetupPubkey,
   claimSponsorContext,
   claimSponsorRail,
   noteSubscribed,
-} from "../onboarding/accountSetup"
+} from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
@@ -654,7 +657,6 @@ async function claimSponsoredLinkFlow(
       ...(voucherRail
         ? {
             voucher: {
-              setupPubkey: await accountSetupPubkey(deps.account),
               // Same-batch SIPA burn when this claim is paying for a pending registration.
               ...(slice ? { withdraw: slice } : {}),
             },
@@ -685,33 +687,36 @@ async function claimSponsoredLinkFlow(
  * Same-batch L1 burn to the pending registration SIPA. Required when a stashed paylink is paying
  * for the tag: skipping it would credit the whole note and leave the name unfunded.
  */
-async function registrationSlice(
+export async function registrationSlice(
   deps: SponsoredPaylinkDeps,
   noteAmount: bigint | undefined,
   required: boolean,
 ) {
-  const missing = (reason: string) => {
-    if (required) throw new Error(reason)
-    return undefined
-  }
+  if (!required) return undefined
   const record = PendingRegistrationStore.get(webStorage).current(
     deps.account.getAddress().toString(),
   )
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) {
-    return missing(
+    throw new Error(
       "the account deposit address is not ready — wait for it to publish, then try again",
     )
   }
-  const amounts = signedRegistrationAmounts(loadRegistrationTerms(record.account, record.tag))
+  const terms = loadRegistrationTerms(record.account, record.tag)
+  if (!signedTermsWaiveTag(terms)) {
+    throw new Error(
+      "this payment's ticket did not waive the tag price — renew the reservation before claiming",
+    )
+  }
+  const amounts = signedRegistrationAmounts(terms)
   if (!amounts) {
-    return missing("the tag was not quoted a deposit this payment can cover")
+    throw new Error("the tag was not quoted a deposit this payment can cover")
   }
   const config = getConfig()
   const tuple = await getOxideTuple(config)
   const fundingCut = await readFpcFundingCut(l1PublicClient(config), tuple.portal as Address)
   const amount = registrationSliceGross(amounts.minimum, amounts.fee, fundingCut)
   if (noteAmount === undefined || noteAmount <= amount) {
-    return missing("this payment cannot cover the account deposit")
+    throw new Error("this payment cannot cover the account deposit")
   }
   return {
     l1Recipient: EthAddress.fromString(record.sipaAddress),

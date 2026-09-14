@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
   claimSponsoredLink: vi.fn(async () => "0xclaim"),
+  viewLink: vi.fn(),
+  obtainEmailClaimProof: vi.fn(),
   paylinkDeps: { wallet: true } as { wallet: boolean } | undefined,
   gateHook: () => ({
     gate: async () => {},
@@ -270,6 +272,10 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => 
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   claimSponsoredLink: h.claimSponsoredLink,
+  viewLink: h.viewLink,
+}))
+vi.mock("../src/features/paylink/emailClaim", () => ({
+  obtainEmailClaimProof: h.obtainEmailClaimProof,
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => h.paylinkDeps,
@@ -486,6 +492,8 @@ beforeEach(async () => {
     ...extras,
   }))
   h.claimSponsoredLink.mockResolvedValue("0xclaim")
+  h.viewLink.mockResolvedValue({ flavor: "direct" })
+  h.obtainEmailClaimProof.mockResolvedValue({ vkey: [], proof: [], public_inputs: [] })
   h.paylinkDeps = { wallet: true }
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -1409,7 +1417,15 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
 })
 
 describe("buildRetrySignDeps — re-broadcast half", () => {
+  // The install's credential id is read from the stored passkey record.
+  const storedCredential = () =>
+    vi.spyOn(AccountStorage, "get").mockReturnValue({
+      getWebAuthnDataForCurrentAccount: async () => ({ credentialId: "cred-alice" }),
+    } as never)
+  afterEach(() => vi.restoreAllMocks())
+
   it("arms on any deployment (bootstrap-key gated), with the deriver + broadcast wired", async () => {
+    storedCredential()
     const deps = await realOxideOnboarding.buildRetrySignDeps(
       "alice",
       fakeKeys as never,
@@ -1418,9 +1434,11 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
     expect(typeof deps.deriveRegistrationSipa).toBe("function")
     expect(typeof deps.broadcast).toBe("function")
     expect(deps.accountService).toBeDefined()
+    expect(deps.credentialId).toBe("cred-alice")
   })
 
   it("builds against a test-mode account-service too", async () => {
+    storedCredential()
     const deps = await realOxideOnboarding.buildRetrySignDeps(
       "alice",
       fakeKeys as never,
@@ -1977,6 +1995,53 @@ describe("deposit terms step — before any passkey prompt", () => {
       address: L2_ADDRESS,
       pending: true,
     })
+  })
+
+  it("proves a stashed email link using its resolved commitment before claiming", async () => {
+    sessionStorage.setItem(CLAIM_STASH_KEY, "reduced-email-frag")
+    h.viewLink.mockResolvedValue({
+      flavor: "email",
+      commitment: "0x123",
+      email: "recipient@example.com",
+    })
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: WAIVED_CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await click("Create passkey")
+    expect(h.obtainEmailClaimProof).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        commitment: "0x123",
+        email: "recipient@example.com",
+      }),
+    )
+    expect(h.claimSponsoredLink).toHaveBeenCalledWith(
+      expect.anything(),
+      "reduced-email-frag",
+      undefined,
+      { vkey: [], proof: [], public_inputs: [] },
+      { fundRegistration: true },
+    )
+    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+  })
+
+  it("keeps the stashed email link when ownership verification fails", async () => {
+    sessionStorage.setItem(CLAIM_STASH_KEY, "reduced-email-frag")
+    h.viewLink.mockResolvedValue({ flavor: "email", commitment: "0x123" })
+    h.obtainEmailClaimProof.mockRejectedValueOnce(new Error("email ownership was not proved"))
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: WAIVED_CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await click("Create passkey")
+    expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("reduced-email-frag")
+    expect(container.textContent).toContain("email ownership was not proved")
   })
 
   it("holds the wallet closed until the SIPA broadcast lands, then claims the paylink", async () => {

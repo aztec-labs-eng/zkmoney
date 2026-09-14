@@ -44,9 +44,9 @@ Without the pair, `setupTestnet()` errors out at `beforeAll`.
 ## Account keys — fresh per run, no operator setup
 
 `setupTestnet()` generates a fresh K256 signing key + Aztec secret key
-via `Fr.random()` on every invocation. The account is deployed via
-`sponsorFPC + entrypoint_setup` on the first tx. **No env vars, no
-pre-funded keys, no manual onboarding.**
+via `Fr.random()` on every invocation. The account needs no deployment;
+its first tx is an ordinary `entrypoint` paid through the sponsor FPC.
+**No env vars, no pre-funded keys, no manual onboarding.**
 
 ## Running
 

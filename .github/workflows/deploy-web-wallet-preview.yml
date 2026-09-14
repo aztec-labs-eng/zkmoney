@@ -185,7 +185,7 @@ jobs:
           zone="$STAGING_HOST_ZONE"
           if [ "$TARGET" = prod-preview ]; then
             zone="$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/host-zone)"
-            [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/deployment as staging"; exit 1; }
+            [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
             CAMPAIGN_URL="https://launch-pr-${PR_NUMBER}.${zone}"
           fi
           echo "host_zone=$zone" >> "$GITHUB_OUTPUT"

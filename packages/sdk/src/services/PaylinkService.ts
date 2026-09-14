@@ -211,8 +211,6 @@ export type PaylinkClaimWithdraw = {
 
 /** Pay a claim with the link's own voucher (see `claimSponsoredPaylink`). */
 export type VoucherClaimOptions = {
-  /** Initialize the claiming account in the same batch (`entrypoint_setup_intents_only`). */
-  setupPubkey?: { x: number[]; y: number[] }
   /**
    * Same-batch SIPA burn. Prefer the sibling `withdraw` on `claimSponsoredPaylink` when the claim
    * is not voucher-sponsored; this field remains so a voucher claim can carry the burn too.
@@ -337,7 +335,8 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     args: PaylinkInitParams,
     meta: Fr[] = this.depositMeta(paylinkType, args),
-  ): DepositArg[] {    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
+  ): DepositArg[] {
+    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
     // with the paylink type as a key
     // Validate input parameters
     assert(typeof args.amount === "bigint", "amount must be a bigint")
@@ -638,7 +637,12 @@ export class PaylinkService extends ServiceBase {
     assertLinkClass(params, instance)
     assertLinkChain(params, await linkChainInfo(this.wallet))
 
-    await registerPaylinkContractWithKeys({ wallet: this.wallet, instance, artifact, keyMaterial: keys })
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: keys,
+    })
     // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
     // makes that tag scannable here. PXE skips it when the escrow is already a local account.
     await this.wallet.registerSender(instance.address)
@@ -655,7 +659,6 @@ export class PaylinkService extends ServiceBase {
     const deposit = await findEscrowDepositTx(this.wallet.node, instance)
     return { contract, instance, keys, depositTxHash: deposit?.txHash }
   }
-
 
   /** The link a create or a recovery hands out for this escrow. */
   private async linkParams(
@@ -1430,9 +1433,8 @@ export class PaylinkService extends ServiceBase {
    *
    * With `options.voucher` the link pays for itself: `sponsor` is the voucher rail, the escrow is
    * the batch's user and its gifted note pays, so the recipient needs no subscription — an account
-   * fresh from signup claims for free, initializing itself in the same batch when `setupPubkey`
-   * is given. `options.withdraw` (or `voucher.withdraw`) is a second operation in that same tx, not
-   * a follow-up: it burns a slice of the claimed note to L1 (the registration SIPA).
+   * fresh from signup claims for free. `options.withdraw` (or `voucher.withdraw`) is a second
+   * operation in that same tx, not a follow-up: it burns a slice of the claimed note to L1 (the registration SIPA).
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
@@ -1554,7 +1556,11 @@ export class PaylinkService extends ServiceBase {
     prepared: Awaited<ReturnType<PaylinkService["prepareSponsoredEscrow"]>>,
     interaction: ContractFunctionInteraction,
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string; voucher?: VoucherClaimOptions; withdraw?: PaylinkClaimWithdraw },
+    options?: {
+      operationId?: string
+      voucher?: VoucherClaimOptions
+      withdraw?: PaylinkClaimWithdraw
+    },
     extra?: Pick<SponsoredTeeOperationArgs, "teeUnsignedInteractions" | "expectedWithdrawalAmount">,
   ): Promise<{ txHash: string; blockNumber: number }> {
     const { account, user, instance, keys, depositTxHash, fpcArtifact } = prepared
@@ -1590,7 +1596,6 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       intentHashes,
-      options?.voucher?.setupPubkey,
     )
     // The voucher is the escrow's note, so the escrow pays; the account still authorizes.
     const payer = options?.voucher ? instance.address : user

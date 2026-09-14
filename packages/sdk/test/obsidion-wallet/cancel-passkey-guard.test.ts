@@ -57,7 +57,6 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
 
   const gasSettings = stubGasSettingsFallback({ maxFeesPerGas: new GasFees(100n, 200n) })
   const baseOptions = {
-    isSetup: false,
     cancellable: true,
     txNonce: new Fr(0x1234n),
     feePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,

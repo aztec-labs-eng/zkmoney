@@ -1,8 +1,9 @@
 // @vitest-environment node
 /**
- * The hand-off in two steps. `resolveHandoff`: which anchor names the account over two candidates,
- * how the address hint narrows without ever deciding, and that resolving writes nothing.
- * `adoptHandoff`: the order of the writes, and what a failure between them leaves behind.
+ * The hand-off in two steps. `resolveHandoff`: the passkey's key is settled first, each candidate
+ * is derived under it, which anchor names the account, how the address hint narrows without ever
+ * deciding, and that resolving writes nothing. `adoptHandoff`: the order of the writes, what a
+ * failure between them leaves behind, and that a cancelled attempt adopts nothing.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
@@ -18,7 +19,6 @@ const h = vi.hoisted(() => ({
   commitSecret: vi.fn(),
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
-  readAlphaKeyStatus: vi.fn(),
   tiers: [] as AnchorTier[],
 }))
 
@@ -49,18 +49,31 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION } = await import(
   "../src/features/onboarding/oxideOnboarding"
 )
+const { GateCancelledError, isGateCancelled } = await import(
+  "../src/features/identity/ceremonyGate"
+)
 
 const first = Fr.random()
 const second = Fr.random()
 const FIRST_ADDR = `0x${"11".repeat(32)}`
 const SECOND_ADDR = `0x${"2a".repeat(32)}`
 const ADDRESS = { [first.toString()]: FIRST_ADDR, [second.toString()]: SECOND_ADDR }
-const wallet = {
-  deriveAccountAddress: async (msk: Fr) => ({ toString: () => ADDRESS[msk.toString()]! }),
-} as never
+/** The passkey's real key: the addresses above exist only under it. */
+const KEY = "ab"
+const deriveAccountAddress = vi.fn(async (msk: Fr, pubkeyHex: string) => ({
+  toString: () => (pubkeyHex === KEY ? ADDRESS[msk.toString()]! : "0xnever"),
+}))
+const wallet = { deriveAccountAddress } as never
 const config = {} as never
 const gate = async () => undefined
-const hints = { credentialId: "cred", pubkeyHex: "ab" }
+/** A gate whose first call starts `controller`'s attempt; an "again" call refuses a cancelled one. */
+const gateOf = (controller: AbortController) => async (options?: { again?: AbortSignal }) => {
+  if (options?.again?.aborted) throw new GateCancelledError()
+  return options?.again ?? controller.signal
+}
+const hints = { credentialId: "cred", pubkeyHex: KEY }
+/** The signing keys the wallet was asked to derive under. */
+const keysDerivedUnder = () => new Set(deriveAccountAddress.mock.calls.map(([, key]) => key))
 const current = (expectedL2Address: string) => ({
   ...hints,
   expectedL2Address,
@@ -71,7 +84,7 @@ function recovered(partial: Partial<RecoverPasskeyResult> = {}): RecoverPasskeyR
   return {
     authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] } as never,
     credentialId: "cred",
-    pubkey: "ab",
+    pubkey: KEY,
     candidates: { first, second },
     preferredSlot: "first",
     hasPersistedSlot: false,
@@ -106,7 +119,22 @@ describe("resolveHandoff", () => {
     expect(resolved.slot).toBe("second")
     expect(registry).toHaveBeenCalledTimes(2)
     expect(h.adoptKnownPasskey).toHaveBeenCalledWith(hints)
+    // Both candidates are derived under the hinted key, the one the signature confirmed.
+    expect(keysDerivedUnder()).toEqual(new Set([KEY]))
     // Resolving decides only: nothing is committed or recorded until adoption.
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+  })
+
+  it("a key the addresses were not derived under anchors nowhere: refused, nothing written", async () => {
+    h.adoptKnownPasskey.mockResolvedValue(recovered({ pubkey: "cd" }))
+    const registry = vi.fn(anchoring(FIRST_ADDR, SECOND_ADDR))
+    h.tiers = [tier("registry", registry)]
+    await expect(resolveHandoff(wallet, config, hints, gate)).rejects.toMatchObject({
+      name: "NoWalletForPasskeyError",
+    })
+    expect(keysDerivedUnder()).toEqual(new Set(["cd"]))
+    expect(registry.mock.calls.map(([, address]) => address)).toEqual(["0xnever", "0xnever"])
     expect(h.commitSecret).not.toHaveBeenCalled()
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
   })
@@ -267,9 +295,9 @@ describe("resolveHandoff", () => {
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
   })
 
-  /** A fresh-browser recovery: the key is one of two until the account names it. */
-  function unsettled() {
-    const settle = vi.fn(async (pubkey?: string) => recovered({ pubkey: pubkey ?? "ab" }))
+  /** A fresh-browser recovery: the key is one of two until a second assertion settles it. */
+  function unsettled(settlesTo = KEY) {
+    const settle = vi.fn(async (pubkey?: string) => recovered({ pubkey: pubkey ?? settlesTo }))
     return {
       credentialId: "cred",
       candidates: { first, second },
@@ -277,22 +305,44 @@ describe("resolveHandoff", () => {
       expectedAddress: undefined,
       candidateSource: "webauthn" as const,
       authenticatorType: "platform" as const,
-      pubkeyCandidates: ["ab", "cd"],
+      pubkeyCandidates: [KEY, "cd"],
       settle,
     }
   }
-  const reading = { ...(wallet as object), readAlphaKeyStatus: h.readAlphaKeyStatus } as never
 
-  it("a fresh browser's recovery is settled from the account before it is returned", async () => {
+  it("a fresh browser's recovery is settled by a second assertion before any anchor is asked", async () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
-    h.readAlphaKeyStatus.mockResolvedValue({ initialized: true, enabled: ["cd"] })
-    h.tiers = [tier("registry", anchoring(SECOND_ADDR))]
-    const resolved = await resolveHandoff(reading, config, { credentialId: "cred" }, gate)
-    expect(h.readAlphaKeyStatus).toHaveBeenCalledWith(second, ["ab", "cd"])
-    expect(begun.settle).toHaveBeenCalledWith("cd")
-    expect(resolved.recovered.pubkey).toBe("cd")
+    const order: string[] = []
+    begun.settle.mockImplementation(async () => {
+      order.push("settle")
+      return recovered()
+    })
+    const again = vi.fn(async (options?: { again?: AbortSignal }) => {
+      order.push(options?.again ? "gate-again" : "gate")
+      return undefined
+    })
+    h.tiers = [
+      tier("registry", async (_msk, address) => {
+        order.push("probe")
+        return address === SECOND_ADDR ? "anchored" : "absent"
+      }),
+    ]
+    const resolved = await resolveHandoff(wallet, config, { credentialId: "cred" }, again)
+    expect(order).toEqual(["gate", "gate-again", "settle", "probe", "probe"])
+    expect(begun.settle).toHaveBeenCalledWith(undefined, expect.any(AbortSignal))
+    expect(keysDerivedUnder()).toEqual(new Set([KEY]))
+    expect(resolved.recovered.pubkey).toBe(KEY)
     expect(resolved.slot).toBe("second")
+  })
+
+  it("a second assertion settling on the wrong key derives no anchored address", async () => {
+    h.beginRecovery.mockResolvedValue(unsettled("cd"))
+    h.tiers = [tier("registry", anchoring(FIRST_ADDR, SECOND_ADDR))]
+    await expect(
+      resolveHandoff(wallet, config, { credentialId: "cred" }, gate),
+    ).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
+    expect(keysDerivedUnder()).toEqual(new Set(["cd"]))
   })
 
   it("spent material, then a fallback recovery on a fresh browser, is settled the same way", async () => {
@@ -300,27 +350,103 @@ describe("resolveHandoff", () => {
     h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
-    h.readAlphaKeyStatus.mockResolvedValue({ initialized: true, enabled: ["ab"] })
     let probes = 0
     h.tiers = [
       tier("registry", async (_msk, address) =>
         ++probes > 2 && address === FIRST_ADDR ? "anchored" : "absent",
       ),
     ]
-    const resolved = await resolveHandoff(reading, config, { credentialId: "cred" }, gate)
+    const resolved = await resolveHandoff(wallet, config, { credentialId: "cred" }, gate)
     expect(h.beginRecovery).toHaveBeenCalledTimes(1)
-    expect(begun.settle).toHaveBeenCalledWith("ab")
-    expect(resolved.recovered.pubkey).toBe("ab")
+    expect(begun.settle).toHaveBeenCalledWith(undefined, expect.any(AbortSignal))
+    expect(resolved.recovered.pubkey).toBe(KEY)
   })
 
-  it("a hint, material or the session's key settles nothing and reads nothing", async () => {
+  it("a fallback ceremony recovering a different key than the material's derives and adopts under that key", async () => {
+    const MATERIAL_KEY = "aa"
+    const CEREMONY_KEY = "bb"
+    // The addresses exist only under the ceremony's key; the material's key derives nothing.
+    const derive = vi.fn(async (msk: Fr, pubkeyHex: string) => ({
+      toString: () => (pubkeyHex === CEREMONY_KEY ? ADDRESS[msk.toString()]! : "0xnever"),
+    }))
+    const create = vi.fn(async (msk: Fr) => ({
+      getAddress: () => ({ toString: () => ADDRESS[msk.toString()]! }),
+      getCompleteAddress: () => ({ toString: () => `${ADDRESS[msk.toString()]!}:complete` }),
+    }))
+    const rekeyed = { deriveAccountAddress: derive, createObsidionAccount: create } as never
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockResolvedValue(recovered({ pubkey: MATERIAL_KEY }))
+    h.beginRecovery.mockResolvedValue(recovered({ pubkey: CEREMONY_KEY }))
+    const registry = vi.fn(anchoring(FIRST_ADDR))
+    h.tiers = [tier("registry", registry)]
+
+    const resolved = await resolveHandoff(rekeyed, config, { credentialId: "cred" }, gate)
+    expect(resolved.recovered.pubkey).toBe(CEREMONY_KEY)
+    expect(resolved.slot).toBe("first")
+    // The material pass derived both candidates under its own key, the fallback under the ceremony's.
+    expect(derive.mock.calls.map(([, key]) => key)).toEqual([
+      MATERIAL_KEY,
+      MATERIAL_KEY,
+      CEREMONY_KEY,
+      CEREMONY_KEY,
+    ])
+    expect(registry.mock.calls.map(([, address]) => address)).toEqual([
+      "0xnever",
+      "0xnever",
+      FIRST_ADDR,
+      SECOND_ADDR,
+    ])
+
+    const keys = await adoptHandoff(rekeyed, resolved)
+    expect(keys.secretKey).toBe(first)
+    expect(create).toHaveBeenCalledWith(first, resolved.recovered.authProvider)
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ l2Address: FIRST_ADDR, pubkey: CEREMONY_KEY, prfSlot: "first" }),
+    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
+      "Account 1",
+      `${FIRST_ADDR}:complete`,
+      expect.objectContaining({ pubkey: CEREMONY_KEY }),
+    )
+  })
+
+  it("a hint, material or the session's key is settled already and asks no second assertion", async () => {
+    const again = vi.fn(async () => undefined)
     h.recoverFromCache.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
-    await resolveHandoff(reading, config, hints, gate)
+    await resolveHandoff(wallet, config, hints, again)
     h.recoverFromCache.mockResolvedValue(undefined)
-    await resolveHandoff(reading, config, hints, gate)
+    await resolveHandoff(wallet, config, hints, again)
     expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
-    expect(h.readAlphaKeyStatus).not.toHaveBeenCalled()
+    expect(again).not.toHaveBeenCalledWith(expect.objectContaining({ again: expect.anything() }))
+  })
+
+  it("cancelled while the anchors resolve: refused with nothing returned", async () => {
+    const controller = new AbortController()
+    h.beginRecovery.mockResolvedValue(recovered())
+    h.tiers = [
+      tier("registry", async (_msk, address) => {
+        controller.abort()
+        return address === FIRST_ADDR ? "anchored" : "absent"
+      }),
+    ]
+    await expect(
+      resolveHandoff(wallet, config, { credentialId: "cred" }, gateOf(controller)),
+    ).rejects.toSatisfy(isGateCancelled)
+    expect(h.commitSecret).not.toHaveBeenCalled()
+  })
+
+  it("the attempt the gate started travels with the resolution", async () => {
+    const controller = new AbortController()
+    h.beginRecovery.mockResolvedValue(recovered())
+    h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
+    const resolved = await resolveHandoff(
+      wallet,
+      config,
+      { credentialId: "cred" },
+      gateOf(controller),
+    )
+    expect(resolved.attempt).toBe(controller.signal)
   })
 })
 
@@ -365,5 +491,41 @@ describe("adoptHandoff", () => {
     h.commitSecret.mockRejectedValueOnce(new Error("storage"))
     await expect(adoptHandoff(building, resolved())).rejects.toThrow(/storage/)
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
+  it("a resolution whose attempt was cancelled adopts nothing", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const create = vi.fn(async () => account)
+    const cancelled = { ...(wallet as object), createObsidionAccount: create } as never
+    await expect(
+      adoptHandoff(cancelled, { ...resolved(), attempt: controller.signal }),
+    ).rejects.toSatisfy(isGateCancelled)
+    expect(create).not.toHaveBeenCalled()
+    expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
+  it("a cancel that lands while the account is being built commits nothing", async () => {
+    const controller = new AbortController()
+    const create = vi.fn(async () => {
+      controller.abort()
+      return account
+    })
+    const cancelledMidway = { ...(wallet as object), createObsidionAccount: create } as never
+    await expect(
+      adoptHandoff(cancelledMidway, { ...resolved(), attempt: controller.signal }),
+    ).rejects.toSatisfy(isGateCancelled)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
+  it("a live attempt adopts as one with none", async () => {
+    const controller = new AbortController()
+    const keys = await adoptHandoff(building, { ...resolved(), attempt: controller.signal })
+    expect(keys.secretKey).toBe(second)
+    expect(h.commitSecret).toHaveBeenCalledTimes(1)
   })
 })
