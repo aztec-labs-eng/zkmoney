@@ -12,6 +12,7 @@ import { SplitLinkScreen } from "./SplitLinkScreen"
 import { decodeLink, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
 import { watchLink } from "./linkStatus"
 import type { PaymentLink } from "./types"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 /**
  * `/link#fragment`. A pot is a shared balance plus signing rather than a claim, so it has its own
@@ -59,7 +60,7 @@ function DirectOrEmailLinkView() {
   // A link this browser has opened belongs on the Groups & Links surface, claimed here or not.
   useEffect(() => {
     if (!decoded) return
-    rememberLink(localStorage, {
+    rememberLink(accountLocalStorage, {
       fragment,
       flavor: decoded.flavor,
       role: "opened",

@@ -23,6 +23,7 @@ import { useBack } from "../../ui/hooks"
 import { clampGroupName } from "./groupManifest"
 import { sendGroupInvites, type GroupInviteOutcome, type GroupXmtpDeps } from "./groupInvites"
 import { MAX_GROUP_MEMBERS, rememberGroup, type GroupMember } from "./groupStore"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 type Phase = "details" | "sending" | "success"
 
@@ -87,7 +88,7 @@ export function NewGroupScreen() {
     try {
       const xmtp = xmtpDeps()
       if (!xmtp) throw new Error("wallet identity not ready")
-      const group = rememberGroup(localStorage, {
+      const group = rememberGroup(accountLocalStorage, {
         groupId: newPotDraftId(),
         ...(sanitizePotName(name) ? { name: sanitizePotName(name) } : {}),
         // Slot 0 is the creator, and their signing key rides the first invitation so members can

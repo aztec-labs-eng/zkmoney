@@ -2,7 +2,8 @@
  * Local index of payment links this browser created or opened. The fragment IS the link — nothing
  * on-chain enumerates them (the roster and secret ride the URL, not the chain) — so this local
  * record is the only way to list "your links" and reopen a pot without keeping the URL around.
- * One JSON array under one localStorage key, newest first, fail-closed on any malformed read.
+ * One JSON array under one key of the account's localStorage namespace (`accountLocalStorage`),
+ * newest first, fail-closed on any malformed read.
  */
 /** Minimal storage surface (localStorage-shaped) so tests inject a plain Map-backed fake. */
 export interface DraftStorage {
@@ -11,7 +12,7 @@ export interface DraftStorage {
   removeItem(key: string): void
 }
 
-export const LINK_RECORDS_KEY = "obsidion.link-records"
+export const LINK_RECORDS_KEY = "link-records"
 /** Oldest records fall off past this; a browser-local convenience list, not an archive. */
 const MAX_RECORDS = 200
 

@@ -29,6 +29,7 @@ import {
   sharedPotLinks,
 } from "../../features/paylink/pendingPots"
 import { loadPotDraft } from "../../features/paylink/potDraft"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 const FLAVOR_LABELS: Record<LinkRecordFlavor, string> = {
   direct: "Payment link",
@@ -52,11 +53,11 @@ function recordPath(r: LinkRecord): string {
  *  so it carries the viewer's own position in it. */
 export function PotsScreen() {
   const navigate = useNavigate()
-  const [stored, setStored] = useState<LinkRecord[]>(() => listLinkRecords(localStorage))
+  const [stored, setStored] = useState<LinkRecord[]>(() => listLinkRecords(accountLocalStorage))
   const [requests, setRequests] = useState<PaymentRequest[]>([])
-  const [groups, setGroups] = useState<GroupRecord[]>(() => listGroups(localStorage))
+  const [groups, setGroups] = useState<GroupRecord[]>(() => listGroups(accountLocalStorage))
   const [groupRows, setGroupRows] = useState<GroupRow[]>([])
-  const draft = loadPotDraft(localStorage)
+  const draft = loadPotDraft(accountLocalStorage)
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const myTag = normalizeTag(loadWalletIdentity()?.handle ?? "")
 
@@ -69,7 +70,7 @@ export function PotsScreen() {
         .list()
         .then((rows) => {
           setRequests(rows)
-          setGroups(syncGroupsFromRequests(localStorage, rows))
+          setGroups(syncGroupsFromRequests(accountLocalStorage, rows))
         })
         .catch(() => setRequests([]))
     read()
@@ -122,8 +123,8 @@ export function PotsScreen() {
   const plain = records.filter((r) => !isSharedLink(r))
 
   const remove = (fragment: string) => {
-    forgetLink(localStorage, fragment)
-    setStored(listLinkRecords(localStorage))
+    forgetLink(accountLocalStorage, fragment)
+    setStored(listLinkRecords(accountLocalStorage))
   }
 
   const visibleGroups = groupRows.filter((g) => !unanswered.has(g.groupId))

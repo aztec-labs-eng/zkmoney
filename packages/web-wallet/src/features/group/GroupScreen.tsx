@@ -38,6 +38,7 @@ import { parseGroupManifest } from "./groupManifest"
 import { loadGroup, memberLabel, normalizeTag, rememberGroup, type GroupRecord } from "./groupStore"
 import { groupXmtpDeps, sendGroupInvites, unverifiableMembers } from "./groupInvites"
 import { syncGroupsFromRequests } from "./groupSync"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 type Busy = "add" | "void" | "settle" | "pay" | undefined
 
@@ -85,7 +86,7 @@ export function GroupScreen() {
   const groupId = useMemo(() => {
     const manifest = parseGroupManifest(fragment)
     if (!manifest) return fragment
-    rememberGroup(localStorage, {
+    rememberGroup(accountLocalStorage, {
       groupId: manifest.groupId,
       ...(manifest.name ? { name: manifest.name } : {}),
       members: manifest.members,
@@ -94,7 +95,7 @@ export function GroupScreen() {
     return manifest.groupId
   }, [fragment])
 
-  const [group, setGroup] = useState<GroupRecord | null>(() => loadGroup(localStorage, groupId))
+  const [group, setGroup] = useState<GroupRecord | null>(() => loadGroup(accountLocalStorage, groupId))
   const [ledger, setLedger] = useState<GroupLedgerView>(emptyLedger)
   const [busy, setBusy] = useState<Busy>()
   const [tab, setTab] = useState<Tab>("costs")
@@ -125,8 +126,8 @@ export function GroupScreen() {
       void RequestStorage.get()
         .list()
         .then((rows) => {
-          syncGroupsFromRequests(localStorage, rows)
-          setGroup(loadGroup(localStorage, groupId))
+          syncGroupsFromRequests(accountLocalStorage, rows)
+          setGroup(loadGroup(accountLocalStorage, groupId))
         })
         .catch(() => {})
     sync()

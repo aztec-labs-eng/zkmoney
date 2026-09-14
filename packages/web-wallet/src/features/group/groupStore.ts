@@ -4,8 +4,8 @@
  * id, what the members call it, and the roster every device has to agree on before any entry can
  * be verified.
  *
- * One JSON array under one localStorage key, newest first, fail-closed on any malformed read, the
- * same shape `linkRecords` and `potDraft` use. A row that will not decode is dropped on its own.
+ * One JSON array under one key of the account's localStorage namespace, newest first, fail-closed
+ * on any malformed read, the same shape `linkRecords` and `potDraft` use. A row that will not decode is dropped on its own.
  *
  * The roster carries each member's pot-signing pubkey and account address as they become known.
  * A member with no pubkey yet is in the group but cannot have their entries verified, so the
@@ -13,7 +13,7 @@
  */
 import type { DraftStorage } from "../paylink/linkRecords"
 
-export const GROUP_RECORDS_KEY = "obsidion.groups.v1"
+export const GROUP_RECORDS_KEY = "groups.v1"
 
 /** Mirrors the wire's roster ceiling: an expense can be split across the whole roster. */
 export const MAX_GROUP_MEMBERS = 10

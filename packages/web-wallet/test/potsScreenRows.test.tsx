@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SplitLinkStatus } from "@obsidion/core/types"
+import { accountLocalStorage } from "../src/platform/storage/accountLocalStorage"
 
 const DECIMALS = 6
 const usd = (n: number) => BigInt(Math.round(n * 10 ** DECIMALS))
@@ -139,7 +140,7 @@ describe("PotsScreen", () => {
   }
 
   const seedGroup = (name?: string) =>
-    rememberGroup(localStorage, {
+    rememberGroup(accountLocalStorage, {
       groupId: GROUP_ID,
       ...(name ? { name } : {}),
       members: [{ tag: "me" }, { tag: "alice" }],

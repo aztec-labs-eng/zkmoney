@@ -31,6 +31,7 @@ import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -167,7 +168,7 @@ export function NewLinkScreen() {
         },
       )
       outcome.finish()
-      rememberLink(localStorage, {
+      rememberLink(accountLocalStorage, {
         fragment: created.fragment,
         flavor: created.flavor,
         role: "created",

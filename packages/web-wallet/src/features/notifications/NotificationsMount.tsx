@@ -39,6 +39,7 @@ import { listGroups } from "../group/groupStore"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { knownPotContexts } from "../paylink/potRoster"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 export function NotificationsMount(): null {
   const { obsidionWallet } = useAztecContext()
@@ -78,7 +79,7 @@ export function NotificationsMount(): null {
           notificationStore,
           ledger: GroupLedgerStore.get(webStorage),
           groups: async () =>
-            listGroups(localStorage).map((g) => ({
+            listGroups(accountLocalStorage).map((g) => ({
               groupId: g.groupId,
               ...(g.name ? { name: g.name } : {}),
             })),
@@ -90,7 +91,7 @@ export function NotificationsMount(): null {
         PotSignatureNotificationProducer.getOrCreate({
           notificationStore,
           signatures: PotSignatureStore.get(webStorage),
-          pots: () => knownPotContexts(localStorage),
+          pots: () => knownPotContexts(accountLocalStorage),
           myTag,
         }),
       )

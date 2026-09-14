@@ -2,8 +2,8 @@
  * The pre-deploy life of a pot. Its roster is fixed on-chain at deploy, so it starts as a local
  * DRAFT: the creator picks a payout mode, invites contacts over XMTP or hands out an invite link,
  * and only when every invited member has joined (each join carries the member's pot-signing pubkey)
- * can the contract deploy. The draft (roster, mode, threshold, seed) lives here in localStorage —
- * one active draft per browser; per-member join state lives in the creator's outgoing
+ * can the contract deploy. The draft (roster, mode, threshold, seed) lives here in the account's
+ * localStorage namespace — one active draft per account per browser; per-member join state lives in the creator's outgoing
  * RequestStorage rows, flipped by the members' accept/decline signals (or created by an
  * invite-link join).
  *
@@ -15,7 +15,7 @@ import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { DraftStorage } from "./linkRecords"
 
-export const POT_DRAFT_KEY = "obsidion.pot-draft"
+export const POT_DRAFT_KEY = "pot-draft"
 
 export interface PotDraftMember {
   tag: string

@@ -58,6 +58,7 @@ import { PayModalChrome } from "../../ui/PayModalChrome"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack, useCopy } from "../../ui/hooks"
 import { usd } from "../../ui/format"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 /** One place decides how an announce outcome reads as a delivery, so every call site agrees. */
 const deliveryOf = (outcome: PotShareOutcome): InviteDelivery => ({
@@ -114,7 +115,7 @@ export function NewSplitLinkScreen() {
   const deps = usePaylinkDeps()
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
-  const [draft, setDraft] = useState<PotDraft | null>(() => loadPotDraft(localStorage))
+  const [draft, setDraft] = useState<PotDraft | null>(() => loadPotDraft(accountLocalStorage))
   const [phase, setPhase] = useState<Phase>(draft ? "waiting" : "details")
   const [selected, setSelected] = useState<PotDraftMember[]>(draft?.members ?? [])
   const [name, setName] = useState(draft?.name ?? "")
@@ -212,7 +213,7 @@ export function NewSplitLinkScreen() {
       : undefined
 
   const persistDraft = (next: PotDraft) => {
-    savePotDraft(localStorage, next)
+    savePotDraft(accountLocalStorage, next)
     setDraft(next)
   }
 
@@ -326,7 +327,7 @@ export function NewSplitLinkScreen() {
         ),
       ])
     }
-    clearPotDraft(localStorage)
+    clearPotDraft(accountLocalStorage)
     setDraft(null)
     setSelected([])
     setName("")
@@ -385,14 +386,14 @@ export function NewSplitLinkScreen() {
         setStage,
       )
       setLink(created)
-      rememberLink(localStorage, {
+      rememberLink(accountLocalStorage, {
         fragment: created.fragment,
         flavor: "split",
         role: "created",
         detail: `${members.length} members`,
         name: draftName,
       })
-      clearPotDraft(localStorage)
+      clearPotDraft(accountLocalStorage)
       setSelected(targets)
       setPhase("success")
       // Delivery is best-effort and never blocks the success pane; the copyable link is the

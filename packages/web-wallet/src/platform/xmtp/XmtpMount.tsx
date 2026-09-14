@@ -35,6 +35,7 @@ import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
+import { accountLocalStorage } from "../storage/accountLocalStorage"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createGroupLedgerIngest,
@@ -135,11 +136,11 @@ async function mountReceivePipeline(
     createRequestBindingResolver(),
     createPotSignatureIngest(
       PotSignatureStore.get(storage),
-      localStorage,
+      accountLocalStorage,
       getWallet,
       receiverLogger,
     ),
-    createGroupLedgerIngest(GroupLedgerStore.get(storage), localStorage, receiverLogger),
+    createGroupLedgerIngest(GroupLedgerStore.get(storage), accountLocalStorage, receiverLogger),
   )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({

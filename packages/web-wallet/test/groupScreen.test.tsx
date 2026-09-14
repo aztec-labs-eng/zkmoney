@@ -6,6 +6,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { accountLocalStorage } from "../src/platform/storage/accountLocalStorage"
 
 const DECIMALS = 6
 const usd = (n: number) => BigInt(Math.round(n * 10 ** DECIMALS))
@@ -195,7 +196,7 @@ describe("GroupScreen", () => {
   /** A group where only the viewer has delivered a signing key. */
   const waitingOn = async (tags: string[]) => {
     localStorage.clear()
-    rememberGroup(localStorage, {
+    rememberGroup(accountLocalStorage, {
       groupId: GROUP_ID,
       name: "Ski trip",
       members: [{ tag: "me", signerPubkey: PUBKEY }, ...tags.map((tag) => ({ tag }))],
@@ -223,7 +224,7 @@ describe("GroupScreen", () => {
     ledgerState.view = ledger()
     roundState.value = undefined
     groups.rows = []
-    rememberGroup(localStorage, {
+    rememberGroup(accountLocalStorage, {
       groupId: GROUP_ID,
       name: "Ski trip",
       members: ROSTER.map((tag) => ({ tag, signerPubkey: PUBKEY })),

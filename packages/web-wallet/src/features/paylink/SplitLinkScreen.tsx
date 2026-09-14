@@ -41,6 +41,7 @@ import {
 } from "./splitLink"
 import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 type Busy = "fund" | "sign" | "execute" | "claim" | "reclaim" | undefined
 
@@ -88,7 +89,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   useEffect(() => {
     if (!params || !deps) return
     if (splitMemberIndex(params, deps.account.getAddress()) < 0) return
-    rememberLink(localStorage, {
+    rememberLink(accountLocalStorage, {
       fragment,
       flavor: "split",
       role: "opened",

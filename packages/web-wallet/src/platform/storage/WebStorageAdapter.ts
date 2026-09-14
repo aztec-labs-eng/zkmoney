@@ -2,13 +2,14 @@ import type { IStorageAdapter } from "@obsidion/front-core"
 import { NETWORK_STORAGE_KEY } from "@obsidion/front-core"
 import { CONFIG_STORAGE_KEY_PREFIX } from "@obsidion/core/constants"
 import { getActiveStorageId } from "./activeStorage"
+import { WEB_STORAGE_PREFIX, accountNamespacedKey } from "./accountLocalStorage"
 
 /**
- * Every adapter key lives under this prefix so `clear()` can wipe front-core's
+ * Every adapter key lives under `WEB_STORAGE_PREFIX` so `clear()` can wipe front-core's
  * state without touching keys other modules own directly (the claimed
  * identity, the passkey breadcrumbs, the active storage id).
  */
-export const WEB_STORAGE_PREFIX = "obsidion."
+export { WEB_STORAGE_PREFIX }
 export const PASSKEY_IDENTITY_MAP_KEY = "obsidion_web_passkey_identity_map"
 
 /**
@@ -17,6 +18,11 @@ export const PASSKEY_IDENTITY_MAP_KEY = "obsidion_web_passkey_identity_map"
  */
 const GLOBAL_KEYS = new Set([PASSKEY_IDENTITY_MAP_KEY, NETWORK_STORAGE_KEY])
 const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_STORAGE_KEY_PREFIX)
+
+/** The localStorage key an adapter key lands under: the account's namespace, or the global one. */
+function accountScopedKey(key: string): string {
+  return isGlobal(key) ? WEB_STORAGE_PREFIX + key : accountNamespacedKey(key)
+}
 
 /**
  * `IStorageAdapter` over `localStorage`. Account-scoped keys live under
@@ -27,8 +33,7 @@ const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_
  */
 export class WebStorageAdapter implements IStorageAdapter {
   private scoped(key: string): string {
-    const id = isGlobal(key) ? null : getActiveStorageId()
-    return WEB_STORAGE_PREFIX + (id ? `${id}.` : "") + key
+    return accountScopedKey(key)
   }
 
   async getItem(key: string): Promise<string | null> {

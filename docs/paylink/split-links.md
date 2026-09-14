@@ -195,7 +195,7 @@ binds.
 
 1. **Draft** — the creator picks a payout mode (members sign / creator decides) and members via the
    contact search (tagged L2 contacts, with an inline "add and invite" for an unknown @tag). The
-   draft (roster, mode, threshold, seed) persists in localStorage (`potDraft.ts`); the Links page
+   draft (roster, mode, threshold, seed) persists in the account's localStorage namespace (`potDraft.ts`); the Links page
    shows it as "waiting for members".
 2. **Invite** — each picked contact gets a `request` marked `invite: "split-pot"` with the mode. The
    creator persists one outgoing row per member (`pot-invite-<draftId>-<tag>`); the member's chat
@@ -235,8 +235,8 @@ the fragment's @tag, or a short address — never a bare index; the creator slot
   recovery-by-master-secret is a follow-up. The pot-signing key itself restores with the master
   secret.
 - Nothing on-chain enumerates a wallet's pots (the roster rides the fragment). The web wallet's
-  Links page (`/links`, `linkRecords.ts`) indexes every link this browser created or opened in
-  localStorage — a convenience list, not recovery: losing the browser still means keeping the URL.
+  Links page (`/links`, `linkRecords.ts`) indexes every link this account created or opened on this
+  browser, under the account's localStorage namespace — a convenience list, not recovery: losing the browser still means keeping the URL.
   The same index is what tells the receiver which pots' signatures to verify and store.
 - The pot draft is browser-local: joins keep landing if the creator switches devices, but the draft
   (and so the deploy) lives where it was started.

@@ -22,6 +22,7 @@ import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
 import { announceGroupRoster, groupXmtpDeps, type GroupXmtpDeps } from "./groupInvites"
 import { encodeGroupManifest } from "./groupManifest"
 import { applyGroupJoins, syncGroupsFromRequests } from "./groupSync"
+import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 /** Rosters already announced this session, so a re-read does not re-send. */
 const announced = new Set<string>()
@@ -48,8 +49,8 @@ export function GroupSyncMount(): null {
       const rows = await RequestStorage.get()
         .list()
         .catch(() => [])
-      syncGroupsFromRequests(localStorage, rows)
-      const updated = applyGroupJoins(localStorage, rows)
+      syncGroupsFromRequests(accountLocalStorage, rows)
+      const updated = applyGroupJoins(accountLocalStorage, rows)
       const xmtp = xmtpDeps()
       if (!xmtp) return
       for (const group of updated) {
