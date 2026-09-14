@@ -1,15 +1,15 @@
-# Publishes a PR's web-wallet bundle to https://wallet-pr-<n>.<zone> — the shared preview
-# distribution's previews/wallet-pr-<n>/ bucket prefix, routed by host (viewer-request function).
-# The preview shares staging's backend, contracts, /svc proxy, headers policy, and basic-auth gate.
+# Publishes a PR's web-wallet bundle to its staging-hosted preview host (previews/wallet-pr-<n>/, routed
+# by host): wallet-pr-<n>.staging.zk.money for the staging labels, wallet-pr-<n>.preview.zk.money for
+# preview-prod (built against PROD's backend, never under prod's passkey RP). /svc is staging's proxy.
 #
-# Keyed on `workflow_run`, not `pull_request`, and that is load-bearing: this file runs the
-# DEFAULT branch's copy with the AWS deploy role in scope, so PR code can neither edit it nor
-# hijack a step. CI — Web Wallet Preview builds the bundle from PR code holding no AWS
-# credentials; this workflow checks out the PR's BASE commit — never the head — and the only
-# PR-authored bytes it touches are the static files in the artifact.
+# Keyed on `workflow_run`: the DEFAULT branch's copy runs with the AWS role, and the publisher code is
+# checked out from the default branch too (a PR's base can be a feature branch). The only PR-authored
+# bytes are the artifact's static files.
 #
-# Deliberately NOT under the tier deploy mutex (`deploy-staging`): a preview writes only its own
-# previews/ prefix and never rolls the svc-proxy Lambda, so it cannot race an `all deploy --web`.
+# Prod-backed publishes use the previews/*-only role from the publish-only `web-wallet-preview-prod`
+# environment (default-branch policy); the PR build's `preview-prod` environment holds no role.
+#
+# Not under the `deploy-web-staging` mutex: a preview writes its own prefix and never rolls the Lambda.
 
 name: Deploy Web Wallet Preview
 
@@ -32,20 +32,23 @@ jobs:
     timeout-minutes: 5
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
+      target: ${{ steps.decide.outputs.target }}
+      publish_environment: ${{ steps.decide.outputs.publish_environment }}
+      handle: ${{ steps.decide.outputs.handle }}
       preview_mode: ${{ steps.decide.outputs.preview_mode }}
       pr_number: ${{ steps.decide.outputs.pr_number }}
-      trusted_ref: ${{ steps.decide.outputs.trusted_ref }}
       run_id: ${{ steps.decide.outputs.run_id }}
-      host_zone: ${{ steps.decide.outputs.host_zone }}
+      staging_host_zone: ${{ steps.decide.outputs.staging_host_zone }}
       campaign_url: ${{ steps.decide.outputs.campaign_url }}
+    # Holds the staging pairing inputs only; the target below comes from the PR's labels.
     environment: Preview
     steps:
       - name: Decide + authorize
         id: decide
         uses: actions/github-script@v7
         env:
-          HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
-          CAMPAIGN_SITE_ORIGIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
+          STAGING_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+          STAGING_CAMPAIGN_ZONE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE }}
         with:
           script: |
             const out = (k, v) => core.setOutput(k, v);
@@ -55,8 +58,13 @@ jobs:
             const run = context.payload.workflow_run;
             if (run.conclusion !== 'success') return skip(`the build run concluded ${run.conclusion}`);
             if (run.event !== 'pull_request') return skip(`build run event ${run.event} does not deploy`);
-            if (!process.env.HOST_ZONE || process.env.HOST_ZONE.startsWith('REPLACE_ME_')) {
-              return skip('Preview environment WEB_WALLET_PREVIEW_HOST_ZONE is not configured');
+            // A run whose jobs were all skipped (an unrelated label, a title edit) still concludes
+            // success; only a run that built has something to publish.
+            const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
+              owner: context.repo.owner, repo: context.repo.repo, run_id: run.id,
+            });
+            if (!artifacts.artifacts.some((a) => a.name === 'web-wallet-preview-dist')) {
+              return skip('the build run produced no preview bundle');
             }
             out('run_id', String(run.id));
 
@@ -77,7 +85,7 @@ jobs:
 
             if (full.state !== 'open') return skip(`PR #${pr.number} is ${full.state}`);
 
-            // Fork PRs never reach the deploy role (their build already failed without the
+            // Fork PRs never reach a deploy role (their build already failed without the
             // submodule PAT, but the gate does not rely on that).
             if (full.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
               return skip(`PR #${pr.number} is from a fork`);
@@ -87,8 +95,16 @@ jobs:
               return skip(`PR #${pr.number} targets disallowed base ${full.base.label}`);
             }
             const labels = (full.labels || []).map((label) => label.name);
-            if (!labels.includes('preview-full') && !labels.includes('preview-wallet')) {
-              return skip(`PR #${pr.number} no longer requests a wallet preview`);
+            const prod = labels.includes('preview-prod');
+            const staging = labels.includes('preview-full') || labels.includes('preview-wallet');
+            const anyStaging = staging || labels.includes('preview-campaign');
+            if (prod && anyStaging) {
+              return core.setFailed(`PR #${pr.number} carries preview-prod with a staging preview label — pick one backend`);
+            }
+            if (!prod && !staging) return skip(`PR #${pr.number} no longer requests a wallet preview`);
+            const stagingZone = process.env.STAGING_HOST_ZONE || '';
+            if (!prod && (!stagingZone || stagingZone.startsWith('REPLACE_ME_'))) {
+              return skip('Preview environment WEB_WALLET_PREVIEW_HOST_ZONE is not configured');
             }
 
             // The artifact is pinned to the build run; a stale run defers to the newer build so
@@ -97,18 +113,22 @@ jobs:
               return skip(`build run is stale — it built ${run.head_sha.slice(0, 7)}, PR #${pr.number} is now at ${full.head.sha.slice(0, 7)}`);
             }
 
-            const paired = labels.includes('preview-full');
+            // preview-prod always pairs; its campaign host comes from the host-zone fact in the publish job.
+            const paired = prod || labels.includes('preview-full');
             out('preview_mode', paired ? 'full' : 'standalone');
-            if (paired) {
-              const origin = new URL(process.env.CAMPAIGN_SITE_ORIGIN);
-              if (origin.protocol !== 'https:') return core.setFailed('Campaign origin must use HTTPS');
-              out('campaign_url', `https://pr-${pr.number}.${origin.host}`);
+            if (paired && !prod) {
+              const zone = process.env.STAGING_CAMPAIGN_ZONE || '';
+              if (!zone || zone.startsWith('REPLACE_ME_')) {
+                return core.setFailed('Preview environment LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE is unset');
+              }
+              out('campaign_url', `https://pr-${pr.number}.${zone}`);
             }
 
+            out('target', prod ? 'prod-preview' : 'staging');
+            out('publish_environment', prod ? 'web-wallet-preview-prod' : 'staging');
+            out('handle', `wallet-pr-${pr.number}`);
+            out('staging_host_zone', stagingZone);
             out('pr_number', String(pr.number));
-            // Reviewed code on the branch this PR targets — the head commit is never checked out.
-            out('trusted_ref', full.base.sha);
-            out('host_zone', process.env.HOST_ZONE);
             out('deploy', 'true');
 
   publish:
@@ -116,20 +136,29 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: staging
+    environment: ${{ needs.gate.outputs.publish_environment }}
     concurrency:
       group: web-wallet-preview-${{ needs.gate.outputs.pr_number }}
       cancel-in-progress: true
     env:
       AWS_REGION: eu-west-2
-      HANDLE: wallet-pr-${{ needs.gate.outputs.pr_number }}
-      HOST_ZONE: ${{ needs.gate.outputs.host_zone }}
+      TARGET: ${{ needs.gate.outputs.target }}
+      HANDLE: ${{ needs.gate.outputs.handle }}
     steps:
+      # Each environment holds exactly one of these; an empty role must fail here, not fall through.
+      - name: Resolve the publish role
+        env:
+          PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          STAGING_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+        run: |
+          if [ "$TARGET" = prod-preview ]; then role="$PREVIEW_ROLE"; else role="$STAGING_ROLE"; fi
+          [ -n "$role" ] || { echo "::error::no publish role for $TARGET previews in this environment"; exit 1; }
+          echo "ROLE_TO_ASSUME=$role" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
-          # Always the PR's base commit: the publish script, SSM-fact reader, and targets/ come
-          # from reviewed code.
-          ref: ${{ needs.gate.outputs.trusted_ref }}
+          # Publisher code from the default branch, never the PR head or base.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Download the PR bundle
@@ -140,45 +169,86 @@ jobs:
           run-id: ${{ needs.gate.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Assert preview pairing
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Prod-preview zone = staging apply fact (both apps); staging zones = Preview variables.
+      - name: Resolve the preview hosts
+        id: zone
+        env:
+          STAGING_HOST_ZONE: ${{ needs.gate.outputs.staging_host_zone }}
+          CAMPAIGN_URL: ${{ needs.gate.outputs.campaign_url }}
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+        run: |
+          zone="$STAGING_HOST_ZONE"
+          if [ "$TARGET" = prod-preview ]; then
+            zone="$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/host-zone)"
+            [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/deployment as staging"; exit 1; }
+            CAMPAIGN_URL="https://launch-pr-${PR_NUMBER}.${zone}"
+          fi
+          echo "host_zone=$zone" >> "$GITHUB_OUTPUT"
+          echo "campaign_url=$CAMPAIGN_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Assert the bundle was built for this target and pairing
         env:
           PREVIEW_MODE: ${{ needs.gate.outputs.preview_mode }}
-          CAMPAIGN_URL: ${{ needs.gate.outputs.campaign_url }}
+          CAMPAIGN_URL: ${{ steps.zone.outputs.campaign_url }}
         run: |
-          [ "$(cat packages/web-wallet/dist/preview-mode.txt)" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
-          rm packages/web-wallet/dist/preview-mode.txt
+          dist=packages/web-wallet/dist
+          [ "$(cat "$dist/preview-target.txt")" = "$TARGET" ] || { echo "::error::Preview target changed; rebuild this PR"; exit 1; }
+          [ "$(cat "$dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }
+          rm "$dist/preview-target.txt" "$dist/preview-mode.txt"
           if [ "$PREVIEW_MODE" = "full" ]; then
-            if [ -z "$CAMPAIGN_URL" ] || ! grep -rqF -- "$CAMPAIGN_URL" packages/web-wallet/dist/assets; then
+            if [ -z "$CAMPAIGN_URL" ] || ! grep -rqF -- "$CAMPAIGN_URL" "$dist/assets"; then
               echo "::error::Paired campaign origin is missing from the wallet bundle"
               exit 1
             fi
           fi
 
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
-          aws-region: ${{ env.AWS_REGION }}
-
+      # Both targets publish to the staging tier; --prod-backed selects its prod-preview host.
       - name: Publish preview
-        run: .github/scripts/web-wallet-publish.sh staging "${HANDLE}"
+        run: |
+          args=(staging "$HANDLE")
+          [ "$TARGET" != prod-preview ] || args+=(--prod-backed)
+          .github/scripts/web-wallet-publish.sh "${args[@]}"
 
       - name: Report preview on PR (sticky comment)
         uses: actions/github-script@v7
         env:
           PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HOST_ZONE: ${{ steps.zone.outputs.host_zone }}
+          CAMPAIGN_URL: ${{ steps.zone.outputs.campaign_url }}
         with:
           script: |
             const marker = '<!-- web-wallet-preview -->';
             const url = `https://${process.env.HANDLE}.${process.env.HOST_ZONE}`;
+            const sha = process.env.HEAD_SHA.slice(0, 7);
+            const prod = process.env.TARGET === 'prod-preview';
             const body = [
               marker,
-              `🔭 **Web wallet preview:** ${url} (deployed \`${process.env.HEAD_SHA.slice(0, 7)}\`)`,
+              prod
+                ? `🔴 **PROD-BACKED web wallet preview — real funds, real names:** ${url} (deployed \`${sha}\`)`
+                : `🔭 **Web wallet preview:** ${url} (deployed \`${sha}\`)`,
               '',
-              'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
-              'API changes in this PR are not reflected. PXE and browser proving are enabled;',
-              'wallet data is stored per origin. X sign-in will not complete here; Google sign-in',
-              'requires this preview\'s /auth/google/callback URL to be registered on the OAuth client.',
+              ...(prod
+                ? [
+                    'PR code on the **PRODUCTION backend and mainnet contracts**: anything you register, claim or send is real.',
+                    'Hosted on staging under its own passkey namespace (`preview.zk.money`): prod passkeys do not work here;',
+                    'onboard a preview account once (a real, paid name) and reuse it on every prod-backed preview. Basic auth',
+                    `is permanent (preview credential). Admission and the hand-off go through this PR's campaign preview (${process.env.CAMPAIGN_URL})`,
+                    'in front of the PROD campaign API. Google/X sign-in only on the long-lived preview PR. Analytics go to staging.',
+                    `Containment: delete \`previews/${process.env.HANDLE}/\` from \`obsidion-staging-web-wallet-prod-previews\`,`,
+                    'then remove the `preview-prod`/`preview-keep` labels. Label removal alone leaves it serving. Never `FREEZE=true`.',
+                  ]
+                : [
+                    'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
+                    'API changes in this PR are not reflected. PXE and browser proving are enabled;',
+                    'wallet data is stored per origin. X sign-in will not complete here; Google sign-in',
+                    'requires this preview\'s /auth/google/callback URL to be registered on the OAuth client.',
+                  ]),
             ].join('\n');
             const number = Number(process.env.PR_NUMBER);
             const comments = await github.paginate(github.rest.issues.listComments, {

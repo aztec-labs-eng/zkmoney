@@ -178,12 +178,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     expect(
-      await claimerPaylinkService.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkDirect,
-        paylinkParams.initHash,
-        paylinkParams.secret,
-        paylinkParams.taggingPublicKey,
-      ),
+      await claimerPaylinkService.isPaylinkClaimed(paylinkParams),
     ).toBe(true)
   }, 600_000)
 })

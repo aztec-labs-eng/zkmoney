@@ -80,6 +80,21 @@ output "secret_path_prefixes" {
   value       = { for k, m in module.secrets : k => m.path_prefix }
 }
 
+output "observability_alert_topic_arn" {
+  description = "Encrypted SNS topic for regional backend alarms; null when observability is disabled."
+  value       = one(module.observability[*].alert_topic_arn)
+}
+
+output "observability_dashboard_name" {
+  description = "CloudWatch operations dashboard; null when observability is disabled."
+  value       = one(module.observability[*].dashboard_name)
+}
+
+output "edge_alert_topic_arn" {
+  description = "Encrypted us-east-1 SNS topic for CloudFront edge alarms; null when observability is disabled."
+  value       = one(module.edge_observability[*].alert_topic_arn)
+}
+
 # ─── Deploy state ────────────────────────────────────────────────────────────
 
 output "deploy_state_bucket" {
@@ -144,6 +159,26 @@ output "web_wallet_distribution_id" {
 output "web_wallet_preview_distribution_id" {
   description = "Shared PR-preview CloudFront distribution ID — null when previews are disabled."
   value       = one(module.web_wallet[*].preview_distribution_id)
+}
+
+output "web_wallet_prod_preview_bucket" {
+  description = "Bucket of the prod-backed preview host — null when the tier hosts none."
+  value       = one(module.web_wallet_prod_previews[*].bucket_id)
+}
+
+output "web_wallet_prod_preview_distribution_id" {
+  description = "CloudFront distribution ID of the prod-backed preview host — null when the tier hosts none."
+  value       = one(module.web_wallet_prod_previews[*].distribution_id)
+}
+
+output "web_wallet_prod_preview_host_zone" {
+  description = "Zone prod-backed preview hosts sit under (wallet-pr-<n>.<zone>) — null when the tier hosts none."
+  value       = local.web_wallet_prod_previews_enabled ? var.web_wallet_prod_preview_zone : null
+}
+
+output "web_wallet_prod_preview_auth_kvs_arn" {
+  description = "KeyValueStore ARN holding the prod-backed preview host's preview-basic-auth credential (operator-written)."
+  value       = one(module.web_wallet_prod_previews[*].auth_kvs_arn)
 }
 
 output "web_wallet_proxy_function" {

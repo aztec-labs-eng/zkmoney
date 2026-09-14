@@ -66,7 +66,6 @@ vi.mock("../src/features/paylink/claimStash", () => ({
   clearClaimStash: (fragment?: string) => clearClaimStash(fragment),
 }))
 vi.mock("@obsidion/sdk", () => ({
-  decodePaylinkInline: () => ({ email: "satoshi@gmail.com" }),
   EmailMismatchError: class EmailMismatchError extends Error {},
 }))
 vi.mock("../src/config/env", () => ({
@@ -84,7 +83,7 @@ vi.mock("../src/errors/errorModal", () => ({
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 const openPanel = vi.fn()
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => openPanel() }))
-const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn() }
+const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() }
 const trackClaimProgress = vi.fn((_summary: string) => progress)
 vi.mock("../src/features/notifications/txProgress", () => ({
   trackClaimProgress: (summary: string) => trackClaimProgress(summary),

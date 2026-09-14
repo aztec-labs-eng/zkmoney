@@ -29,8 +29,9 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`account/README.md`](account/README.md) | Unified `ObsidionAccountAlpha` reference: account and key model, entrypoints, authwits, cancellation, and security boundaries. |
+| `ops`     | [`account/web-passkey-rps.md`](account/web-passkey-rps.md)               | Browser and desktop RP selection, deployment order, disposable state and validation.                                                                  |
 | `current` | [`account/secret-key.md`](account/secret-key.md) | Passkey WebAuthn-PRF derivation of the MSK, provider compatibility, persistence, recovery, and failure modes. |
-| `current` | [`account/cancel-retry.md`](account/cancel-retry.md) | Same-nonce transaction races, user-facing cancel, retained speed-up primitives, persistence, and lifecycle resolution. |
+| `current` | [`account/cancel-retry.md`](account/cancel-retry.md) | Same-nonce transaction races: the cancel entrypoint, the SDK cancel primitive, persistence, and lifecycle resolution. No wallet surface uses it today. |
 | `current` | [`account/private-state-security.md`](account/private-state-security.md) | Private-state analysis of append-only enabled keys and migration-on-compromise; updated from the earlier modular model to the current inline account. |
 
 ## Deposits and withdrawals

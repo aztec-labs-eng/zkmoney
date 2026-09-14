@@ -83,7 +83,7 @@ const stubTracker = (queue: any[] = []) => {
   return tracker
 }
 
-describe("TransactionStorage — cancel + replaced + kind", () => {
+describe("TransactionStorage — cancel + kind", () => {
   beforeEach(() => {
     resetSingletons()
     stubTracker()
@@ -105,11 +105,7 @@ describe("TransactionStorage — cancel + replaced + kind", () => {
         "queue-cancel-1",
       )
 
-      await transactions.updateTransactionCompletion(
-        "queue-cancel-1",
-        QueueStatus.CANCELLED,
-        1234,
-      )
+      await transactions.updateTransactionCompletion("queue-cancel-1", QueueStatus.CANCELLED, 1234)
 
       const txs = await transactions.getTransactions()
       expect(txs).toHaveLength(1)
@@ -117,32 +113,6 @@ describe("TransactionStorage — cancel + replaced + kind", () => {
       // Legacy tri-state collapse: CANCELLED -> "failed" (no-op outcome).
       expect(txs[0].status).toBe("failed")
       expect(txs[0].endTime).toBe(1234)
-      expect(txs[0].queueId).toBeUndefined()
-    })
-
-    it("REPLACED happy path: persists REPLACED, legacy status collapses to 'success'", async () => {
-      const { transactions } = setup()
-      await transactions.addTokenTransaction(
-        "send",
-        sampleToken(),
-        "pending",
-        "0xtxhash",
-        "0xrecipient",
-        "queue-replaced-1",
-      )
-
-      await transactions.updateTransactionCompletion(
-        "queue-replaced-1",
-        QueueStatus.REPLACED,
-        4567,
-      )
-
-      const txs = await transactions.getTransactions()
-      expect(txs[0].detailedStatus).toBe(QueueStatus.REPLACED)
-      // Legacy tri-state collapse: REPLACED -> "success" (a successor tx took
-      // its place — the user's intended outcome is satisfied).
-      expect(txs[0].status).toBe("success")
-      expect(txs[0].endTime).toBe(4567)
       expect(txs[0].queueId).toBeUndefined()
     })
 
@@ -157,18 +127,10 @@ describe("TransactionStorage — cancel + replaced + kind", () => {
         "queue-mono-1",
       )
 
-      await transactions.updateTransactionCompletion(
-        "queue-mono-1",
-        QueueStatus.CANCELLED,
-        100,
-      )
+      await transactions.updateTransactionCompletion("queue-mono-1", QueueStatus.CANCELLED, 100)
 
       // Stale polling-loop tick races in with a SUCCESS observation.
-      await transactions.updateTransactionCompletion(
-        "queue-mono-1",
-        QueueStatus.SUCCESS,
-        200,
-      )
+      await transactions.updateTransactionCompletion("queue-mono-1", QueueStatus.SUCCESS, 200)
 
       const txs = await transactions.getTransactions()
       // The CANCELLED write wins — the later SUCCESS does nothing.
@@ -195,22 +157,6 @@ describe("TransactionStorage — cancel + replaced + kind", () => {
       expect(txs).toHaveLength(1)
       expect(txs[0].kind).toBe("cancel")
       expect(txs[0].txHash).toBe("0xcancelleg")
-    })
-
-    it("speedup-leg row with kind: 'speedup' round-trips through storage", async () => {
-      const { transactions, adapter } = setup()
-      const speedupLeg: TokenTransaction = {
-        action: "send",
-        token: sampleToken(),
-        timestamp: 2000,
-        status: "pending",
-        txHash: "0xspeedupleg",
-        kind: "speedup",
-      }
-      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([speedupLeg]))
-
-      const txs = await transactions.getTransactions()
-      expect(txs[0].kind).toBe("speedup")
     })
 
     it("legacy records (no kind) read back as kind: 'send'", async () => {
@@ -272,47 +218,13 @@ describe("TransactionStorage — cancel + replaced + kind", () => {
         txHash: sharedHash,
         kind: "cancel",
       }
-      await adapter.setItem(
-        TRANSACTIONS_STORAGE_KEY,
-        JSON.stringify([original, cancelLeg]),
-      )
+      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([original, cancelLeg]))
 
       const txs = await transactions.getTransactions()
       const matching = txs.filter((tx) => tx.txHash === sharedHash)
       expect(matching).toHaveLength(2)
       const kinds = matching.map((tx) => tx.kind).sort()
       expect(kinds).toEqual(["cancel", "send"])
-    })
-
-    it("querying for all txs by tx hash returns BOTH the original and the speedup-leg", async () => {
-      const { transactions, adapter } = setup()
-      const sharedHash = "0xshared-speedup"
-      const original: TokenTransaction = {
-        action: "send",
-        token: sampleToken(),
-        timestamp: 6000,
-        status: "pending",
-        txHash: sharedHash,
-        kind: "send",
-      }
-      const speedupLeg: TokenTransaction = {
-        action: "send",
-        token: sampleToken(),
-        timestamp: 6100,
-        status: "pending",
-        txHash: sharedHash,
-        kind: "speedup",
-      }
-      await adapter.setItem(
-        TRANSACTIONS_STORAGE_KEY,
-        JSON.stringify([original, speedupLeg]),
-      )
-
-      const txs = await transactions.getTransactions()
-      const matching = txs.filter((tx) => tx.txHash === sharedHash)
-      expect(matching).toHaveLength(2)
-      const kinds = matching.map((tx) => tx.kind).sort()
-      expect(kinds).toEqual(["send", "speedup"])
     })
   })
 

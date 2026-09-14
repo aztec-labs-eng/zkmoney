@@ -646,7 +646,6 @@ describe("ReorgMonitor.runPass", () => {
     await races.create({
       originalTxHash: TX3,
       replacementTxHash: "0x" + "33".repeat(32),
-      kind: "speedup",
       feeMultiplier: 2,
       status: "racing",
       submittedAt: 1,

@@ -9,8 +9,9 @@ AWS account, `eu-west-2`. It mirrors the staging tier
 ([staging-deploy-runbook.md](./staging-deploy-runbook.md)) — if staging works, prod works.
 
 Each item is marked **done** or **todo**. Markers reflect what's been applied so far — adjust as
-you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. Nothing here
-is triggered from a branch — the final prod roll is a `deploy-new-version.yml` dispatch (target: prod) from `main`'s tip.
+you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. The final
+prod roll starts when an approved `release-prod.yml` run creates a protected `v*` tag at the exact
+tip of `next` that received approval.
 
 ## Phase 0 — Prerequisites
 
@@ -19,8 +20,9 @@ is triggered from a branch — the final prod roll is a `deploy-new-version.yml`
 - **done** — Prod OIDC admin role applied (now `iac/accounts/prod/deploy-role.tf`,
   `module.deploy_oidc`): `terraform output deploy_oidc_role_arn` → GitHub secret
   `AWS_DEPLOY_ROLE_PROD`. Verify it's set.
-- **todo** — `production` GitHub Environment created with **required reviewers** (repo Settings →
-  Environments) — the deploy approval gate; the workflow assumes it exists.
+- **todo** — `release-production` GitHub Environment created with required reviewers and the
+  deployer App credentials; `production` holds the deployment configuration and credentials but
+  admits only protected `v*` tags after the tag-only release workflow lands.
 - **todo** — `zk.money` hosted zone exists in the prod account (the backend-tier module's `aws_route53_zone`
   data source resolves it at plan time).
 - **todo** — GitHub secret `OXIDE_SUBMODULE_PAT` present (vendored oxide submodule during build).
@@ -71,9 +73,9 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   `-var 'account_service_track_deployed_image=false'` — the var now defaults to `true` (steady-state
   reuses the CI-rolled image), but the track data source errors on a not-yet-existing task-def
   family, so override it for the cold apply only.
-- **todo** — 2b. Build + push images: no standalone build dispatch exists — the Phase-7
-  `deploy-new-version.yml` run builds, pushes to ECR as `obsidion-prod:<service>-<sha>`, and rolls
-  in one dispatch. Services keep crashlooping until that run lands (2a's circuit-breaker note).
+- **todo** — 2b. Build + push images: no standalone prod build dispatch exists — the Phase-7
+  protected-tag release builds, pushes to ECR as `obsidion-prod:<service>-<sha>`, and rolls in one
+  run. Services keep crashlooping until that run lands (2a's circuit-breaker note).
   To pre-push earlier, `scripts/deployctl backend deploy --target prod --build-only` from a
   workstation with prod credentials and Docker. Note the 8-char SHA for 2c.
 - **todo** — 2c. Pin the image: re-apply with `-var 'account_service_image_tag=<sha>' -var
@@ -150,9 +152,9 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 
   Then delete both registry originals (`aws s3 rm`) and invalidate `/deploy-state/*` on the
   registry's CloudFront distribution — the registry serves every key publicly and a live record
-  carries the claim secret. Re-check, then deploy. Do all of this before dispatching a run that
-  creates the bucket and deploys contracts back-to-back (`deploy-new-version` does both).
-- **todo** — Deploy contracts to mainnet through `Deploy zkMoney` (target: prod) or
+  carries the claim secret. Re-check, then deploy. Do all of this before cutting the release tag;
+  `deploy-new-version` creates the bucket and deploys contracts back-to-back.
+- **todo** — Deploy contracts to mainnet through the protected-tag `Deploy zkMoney` run or
   `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand — the
   full-graph deploy whose manifest-slice envelope the profile publish composes and finalizes as
   the single store write. The deploy refuses at the early manifest gate
@@ -169,11 +171,11 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 
 ## Phase 7 — Cut the release
 
-- **todo** — Dispatch `release-prod.yml`: fast-forwards `main` to `next`'s tip (reviewer-gated;
-  no tag is cut).
-- **todo** — Dispatch `deploy-new-version.yml` (target: prod, `contracts` unticked) from `main`;
-  it **pauses for reviewer approval** (the `production` environment) before building + rolling —
-  the first actual service roll.
+- **todo** — Dispatch `release-prod.yml` from `next` with the next version. It validates before the
+  `release-production` reviewer gate, then creates an immutable `v*` tag at the approved commit.
+- **todo** — Confirm the tag automatically starts `deploy-prod-release.yml`; its `Deploy zkMoney`
+  job performs the full infrastructure, contracts, backend and web-wallet deployment, and its
+  Launch Campaign job runs in parallel.
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a
   `-H "Host: <service>.zk.money"` override — the ALB routes by that host header).
 - **todo** — Publish DNS: set `publish_dns = true` and `terraform apply` — creates the
@@ -182,8 +184,35 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
   services.
 - **todo** — Smoke: `curl -fsS https://account.zk.money/health`.
 
+## Prod-backed PR previews
+
+`preview-prod` on a PR publishes its wallet bundle — built against THIS tier's backend — to
+`https://wallet-pr-<n>.preview.zk.money`, hosted in the STAGING account under its own passkey
+namespace, so no prod passkey is reachable from PR code (docs/deploy-runbook.md §3.7). This tier's
+only part is the delegation:
+
+- **todo** — Apply this root: `dns.tf` pins the `preview` NS delegation to the staging account's
+  zone.
+- **todo** — Campaign: run `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod so the
+  API and authorizer Lambdas receive the preview-host configuration and the authorizer cache keys on
+  `x-forwarded-host`. Because Terraform ignores code changes on existing Lambdas, follow the apply
+  with `pnpm deploy:backend prod` to upload this change to the API and authorizer. Then add a fresh
+  `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (distinct from both canonical origin stamps) and
+  `https://*.preview.zk.money` in `TRUSTED_ORIGINS` to the prod API secret, and run
+  `pnpm secrets:push prod`. Reset the HTTP API authorizer cache as documented in
+  `iac/launch-campaign/README.md` before setting the prod-preview KVS stamp. Everything else is the
+  staging runbook's "Prod-backed wallet previews" section.
+
 ## Incident controls
 
+- **A misbehaving prod-backed preview** — delete `previews/wallet-pr-<n>/` and
+  `campaign/previews/launch-pr-<n>/` from `obsidion-staging-web-wallet-prod-previews` in the
+  STAGING account (`aws s3 rm --recursive`; immediate, entrypoints are no-store), then remove its
+  `preview-prod` and `preview-keep` labels so it is not republished. Removing labels alone leaves
+  the bundle serving. Not FREEZE.
+- **A leaked preview campaign stamp** — delete `origin-secret` from the prod-preview KVS (every
+  preview's campaign API path 503s at once), then rotate `CAMPAIGN_PREVIEW_ORIGIN_SECRET` in the
+  API secret and `pnpm secrets:push prod`. The canonical `CAMPAIGN_ORIGIN_SECRET` is unaffected.
 - **FREEZE** — account-service's kill switch: set an ad-hoc SSM param
   `/obsidion/prod/account-service/FREEZE=true` and force a new deployment; every mutating handler
   503s while `/health` stays live. The domainOwner key is non-rotatable, so on a suspected leak
@@ -208,9 +237,9 @@ Reverse the deferral in this order:
    `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
 2. **CI workflow** — nothing to edit: the deployed service set resolves from the tier's facts,
    so the flipped flag adds `oidc-jwk-cron` on the next deploy.
-3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then a
-   `deploy-new-version.yml` (target: prod) dispatch builds + rolls it (register-only for
-   scheduled tasks). The first apply of a brand-new family MUST pass
+3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then the next
+   protected-tag release builds + rolls it (register-only for scheduled tasks). The first apply
+   of a brand-new family MUST pass
    `-var 'oidc_jwk_cron_track_deployed_image=false'` alongside a real
    `-var 'oidc_jwk_cron_image_tag=<sha>'`, same as account-service in Phase 2 — the track data
    source errors before any revision exists. Drop both overrides after that roll; the var defaults

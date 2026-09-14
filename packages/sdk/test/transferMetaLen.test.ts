@@ -74,11 +74,9 @@ const ESCROWS: Array<[string, () => Promise<{ default: unknown }>]> = [
   ],
 ]
 
-describe("paylink memo", () => {
-  it.each(ESCROWS)("%s.deposit escrows the memo as one field", async (_name, load) => {
+describe("paylink deposit meta", () => {
+  it.each(ESCROWS)("%s.deposit takes the transfer meta width", async (_name, load) => {
     const artifact = loadContractArtifact((await load()).default as NoirCompiledContract)
-    const deposit = artifact.functions.find((f) => f.name === "deposit")
-    const memo = deposit?.parameters.find((p) => p.name === "memo")
-    expect(memo?.type.kind).toBe("field")
+    expect(await metaParamLength(artifact, "deposit")).toBe(TRANSFER_META_LEN)
   })
 })
