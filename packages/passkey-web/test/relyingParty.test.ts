@@ -8,6 +8,7 @@ describe("deployment RP selection", () => {
     ["production", "auth.zk.money"],
     ["staging", "staging.zk.money"],
     ["preview", "staging.zk.money"],
+    ["prod-preview", "preview.zk.money"],
     ["local", "localhost"],
     [undefined, "localhost"],
   ])("selects %s independently of the chain", (environment, rpId) => {
@@ -42,6 +43,21 @@ describe("deployment RP selection", () => {
     }
   })
 
+  it("accepts a prod-backed preview pair whose site origin is production's", () => {
+    expect(
+      assertWebPasskeyBuild({
+        VITE_PASSKEY_ENVIRONMENT: "prod-preview",
+        VITE_WALLET_URL: "https://wallet-pr-123.preview.zk.money",
+        VITE_CAMPAIGN_URL: "https://launch-pr-123.preview.zk.money",
+        VITE_SITE_ORIGIN: "https://launch.zk.money",
+      }),
+    ).toBe("preview.zk.money")
+    // Only the site origin may be production's; the handoff pair must stay under the preview RP.
+    expect(() =>
+      assertWebPasskeyBuild({ VITE_PASSKEY_ENVIRONMENT: "prod-preview", VITE_CAMPAIGN_URL: "https://launch.zk.money" }),
+    ).toThrow(/cannot use/)
+  })
+
   it("accepts the production wallet/campaign pair", () => {
     expect(
       assertWebPasskeyBuild({
@@ -57,6 +73,9 @@ describe("deployment RP selection", () => {
     ["production", "https://launch.staging.zk.money"],
     ["staging", "https://wallet.zk.money"],
     ["preview", "https://launch.zk.money"],
+    ["preview", "https://launch-pr-123.preview.zk.money"],
+    ["prod-preview", "https://wallet.zk.money"],
+    ["prod-preview", "https://wallet-pr-123.staging.zk.money"],
     ["staging", "https://evil-staging.zk.money"],
     ["staging", "https://staging.zk.money.evil.test"],
     ["production", "http://wallet.zk.money"],
