@@ -58,7 +58,7 @@ After apply:
   repo-level because the plan job carries no environment.
 - Once known, read `ens_anchor_zone_ds_record` and set `staging_subzone_ds_record` in
   `iac/accounts/prod`'s tfvars, then apply that root to publish the DS in the parent zone.
-- `terraform output preview_zone_name_servers` → `preview_subzone_name_servers` in
-  `iac/accounts/prod`, then apply that root to delegate `preview.zk.money` here. The staging tier's
+- `terraform output preview_zone_name_servers` must match the `preview` NS set pinned in
+  `iac/accounts/prod/dns.tf`; apply that root to delegate `preview.zk.money` here. The staging tier's
   preview certificate validates inside this zone, so the delegation must resolve before
   `iac/deployment` is applied.

@@ -191,9 +191,8 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 namespace, so no prod passkey is reachable from PR code (docs/deploy-runbook.md §3.7). This tier's
 only part is the delegation:
 
-- **todo** — Set `preview_subzone_name_servers` in this root to `iac/accounts/staging`'s
-  `preview_zone_name_servers` output and apply. Everything else is the staging runbook's
-  "Prod-backed wallet previews" section.
+- **todo** — Apply this root: `dns.tf` pins the `preview` NS delegation to the staging account's
+  zone. Everything else is the staging runbook's "Prod-backed wallet previews" section.
 
 ## Incident controls
 

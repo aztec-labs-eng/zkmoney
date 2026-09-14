@@ -596,8 +596,8 @@ passkey namespace (docs/deploy-runbook.md §3.7 has the model). In order:
 
 1. **Zone.** Apply `iac/accounts/staging` (workstation): creates the `preview.zk.money` hosted
    zone. Note `terraform output preview_zone_name_servers`.
-2. **Delegation — the only prod change.** In `iac/accounts/prod`, set
-   `preview_subzone_name_servers` to that NS set and apply. `dig NS preview.zk.money` must answer
+2. **Delegation — the only prod change.** Confirm that NS set matches the `preview` entry in
+   `iac/accounts/prod/dns.tf` and apply that root. `dig NS preview.zk.money` must answer
    before step 3: the certificate validates inside the new zone.
 3. **Host.** Apply `iac/deployment` as staging: the `*.preview.zk.money` us-east-1 certificate,
    the wildcard record, the `obsidion-staging-web-wallet-prod-previews` bucket + distribution +
