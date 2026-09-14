@@ -167,14 +167,27 @@ passkey manager) and each decides for itself.
 
 The web wallet uses two routes:
 
-- **Platform** — the phone's own browser reading the passkey the phone holds. The browser applies
-  `K` for Apple's own authenticator; it hands a third-party provider the salt **unchanged**.
+- **Platform** — the phone's own browser reading the passkey the phone holds.
 - **Cross-device** — a laptop browser asking another device over QR / hybrid transport (or a
-  security key over USB / NFC). The laptop browser applies `K` once before the salt leaves it; the
-  phone then forwards what it received to the provider without hashing again.
+  security key over USB / NFC).
 
-On top of the route, each provider has a habit: Google Password Manager hashes the salt **once more
-itself** on every route; iCloud Keychain, 1Password and security keys use whatever they receive.
+What is measured is the **total** number of times `K` was applied, per provider and route: iCloud
+Keychain once on both routes; 1Password zero times on the phone and once over QR; Google Password
+Manager once on the phone and twice over QR. On an iPhone the browser does not enter into it —
+Safari and a native app return identical bytes, and every iOS browser goes through the same OS
+passkey layer.
+
+The model that fits every cell (an inference; the split is not observable from outside): the laptop
+browser applies `K` once before the salt leaves it over QR, as the spec says a client should, and the
+phone forwards what it received. On the phone's own route, iOS applies `K` when routing to Apple's
+authenticator and hands a third-party provider the salt **unchanged**. On top of that, Google
+Password Manager hashes the salt **once more itself** on every route; iCloud Keychain, 1Password and
+security keys use whatever they receive.
+
+This section's `K` is applied by the browser or OS, inside the WebAuthn call, and is invisible to
+the wallet. The wallet's own `contextualize()` is the same function computed once by us, before the
+call, to build `eval.second`; on the QR route the browser then hashes that value again, which is
+where `K²(C)` and `K³(C)` come from.
 
 Let `C` be the canonical salt and `A`, `H`, `G` the PRF as evaluated by iCloud Keychain, 1Password
 and Google Password Manager. With `eval.first = C` and `eval.second = K(C)`, the wallet receives:
