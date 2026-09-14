@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import pg from "pg"
-import { adminUrl, container, migrationsSql, provisionerSql, psql } from "./provisioner.js"
+import { adminUrl, container, migrationQueries, provisionerSql, psql } from "./provisioner.js"
 
 let fixtureId: string | undefined
 const docker = (args: string[]) =>
@@ -52,12 +52,14 @@ export async function setup() {
       }
       if (!ready) throw new Error("Test Postgres did not start")
       await pool.query("CREATE ROLE zkmoney_reporting")
-      const migrations = migrationsSql()
+      const migrations = migrationQueries()
       for (const environment of ["staging", "production"]) {
         await pool.query(`CREATE DATABASE ${environment}`)
         const db = new pg.Pool({ connectionString: adminUrl + environment })
         try {
-          for (let pass = 0; pass < 2; pass++) await db.query(migrations)
+          for (let pass = 0; pass < 2; pass++) {
+            for (const sql of migrations) await db.query(sql)
+          }
         } finally {
           await db.end()
         }
