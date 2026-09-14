@@ -87,7 +87,16 @@ describe("provedFigures over a PDF", () => {
   const page = bytes("Total due 101.95 EUR\r\nIBAN DE89 3704 0044 0532 0130 00\r\n")
   const records = bodyCandidates(page, planLeaves(page))
   const chainOut = replay(CAND_CHAIN_SEED, records)
-  const roots = [{ claim: { candChainIn: CAND_CHAIN_SEED, candChainOut: chainOut, candCount: 1 } }]
+  // Stored the way `jsonSafe` writes a claim: every field element a hex string.
+  const roots = [
+    {
+      claim: {
+        candChainIn: toField(CAND_CHAIN_SEED),
+        candChainOut: toField(chainOut),
+        candCount: 1,
+      },
+    },
+  ]
   const proof = (candidates: string[] | undefined): StoredProof =>
     ({
       id: "p",

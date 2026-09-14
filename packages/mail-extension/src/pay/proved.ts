@@ -55,7 +55,12 @@ export async function provedFigures(
   const pages = proof.attachment?.pages
   if (proof.attachment) {
     if (!pages?.proved) throw new Error("the PDF pages are not proved")
-    const roots = pages.proof.roots.map((root) => root.claim)
+    // A stored claim's field elements crossed the wire as hex strings (`jsonSafe`).
+    const roots = pages.proof.roots.map((root) => ({
+      candChainIn: BigInt(root.claim.candChainIn),
+      candChainOut: BigInt(root.claim.candChainOut),
+      candCount: Number(root.claim.candCount),
+    }))
     const flat = proof.attachmentCandidates
     return {
       source: "pdf",
