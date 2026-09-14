@@ -178,7 +178,7 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 
 vi.mock("@obsidion/sdk", () => ({
-  PAYLINK_MEMO_MAX_BYTES: 78,
+  PAYLINK_MEMO_MAX_BYTES: 46,
   truncateUtf8: (v: string) => v,
   PaylinkActionEnum: { PAY: "Pay", CLAIM_BACK: "Claim Back" },
   QueueStatus: {

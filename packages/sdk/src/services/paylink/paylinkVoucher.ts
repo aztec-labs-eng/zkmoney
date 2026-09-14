@@ -58,7 +58,10 @@ async function registerEscrow(
 }> {
   const paylinkType = params.paylinkType as ContractName
   const artifact = await deps.contractService.getArtifactForContract(paylinkType)
-  const keys = await derivePaylinkKeys(params.secret)
+  const keys = await derivePaylinkKeys({
+    secretKey: params.secret,
+    fallbackKeyHash: params.fallbackKeyHash,
+  })
   const instance = await getContractInstanceFromInstantiationParams(artifact, {
     salt: new Fr(0n),
     publicKeys: keys.publicKeys,

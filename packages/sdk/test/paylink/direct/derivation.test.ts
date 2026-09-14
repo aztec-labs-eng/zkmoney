@@ -113,19 +113,21 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     )
   }, 600_000)
 
-  it("deposit -> claim from the secret alone", async () => {
-    const creatorPaylinkKeys = await derivePaylinkKeys(Fr.random())
+  it("deposit -> claim from the secret and the fallback key hash, without the fallback secret", async () => {
+    const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
-    expect(
-      creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
-    ).toBe(false)
-
-    // The recipient receives only `secret` over the wire and rebuilds the full key set from it —
-    // it must match what the creator deployed with.
-    const recipientPaylinkKeys: PaylinkKeyMaterial = await derivePaylinkKeys(
-      creatorPaylinkKeys.secretKey,
+    expect(creatorPaylinkKeys.fallbackKeyHash.equals(defaultDerivedKeys.publicKeys.fbpkMHash)).toBe(
+      false,
     )
+
+    // The recipient receives `secret` + the fallback key hash over the wire and rebuilds the key
+    // set from them — it must match what the creator deployed with.
+    const recipientPaylinkKeys: PaylinkKeyMaterial = await derivePaylinkKeys({
+      secretKey: creatorPaylinkKeys.secretKey,
+      fallbackKeyHash: creatorPaylinkKeys.fallbackKeyHash,
+    })
     expect(recipientPaylinkKeys.publicKeys.equals(creatorPaylinkKeys.publicKeys)).toBe(true)
+    expect(recipientPaylinkKeys.fallbackSecret).toBeUndefined()
 
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -144,12 +146,13 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       { resolveSpendMetadata, resolveDepositSpendMetadata },
     )
 
-    expect(paylinkParams.taggingSecret.equals(creatorPaylinkKeys.taggingSecret)).toBe(true)
+    expect(paylinkParams.fallbackSecret.equals(creatorPaylinkKeys.fallbackSecret!)).toBe(true)
 
     const paylinkUrl = await paylinkService.generatePaymentLink(paylinkParams)
     const parsedPaylinkParams = await PaylinkService.parsePaylinkUrl(paylinkUrl)
     expect(parsedPaylinkParams.secret.equals(creatorPaylinkKeys.secretKey)).toBe(true)
-    expect("taggingSecret" in parsedPaylinkParams).toBe(false)
+    expect(parsedPaylinkParams.fallbackKeyHash.equals(creatorPaylinkKeys.fallbackKeyHash)).toBe(true)
+    expect("fallbackSecret" in parsedPaylinkParams).toBe(false)
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
@@ -172,12 +175,8 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     expect(isClaimedAfter).toBe(true)
   }, 600_000)
 
-  it("deposit -> refund (in window) from the secret alone", async () => {
-    const creatorPaylinkKeys = await derivePaylinkKeys(Fr.random())
-    const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
-    expect(
-      creatorPaylinkKeys.taggingPublicKey.equals(defaultDerivedKeys.masterTaggingPublicKey),
-    ).toBe(false)
+  it("deposit -> refund (in window) from the link alone", async () => {
+    const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
 
     // Claim window starts in the future; the refund window is open now.
     const now = await getChainTimestamp(node)

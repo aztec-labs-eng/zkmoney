@@ -119,7 +119,10 @@ describe("escrow tag secret (creator absent from the reader's PXE)", () => {
       wallet: reader,
       instance: escrow,
       artifact: paylinkArtifact,
-      keyMaterial: await derivePaylinkKeys(escrowKeys.secretKey),
+      keyMaterial: await derivePaylinkKeys({
+        secretKey: escrowKeys.secretKey,
+        fallbackKeyHash: escrowKeys.fallbackKeyHash,
+      }),
     })
 
     const token = await Contract.at(tokenAddress, tokenArtifact, reader)

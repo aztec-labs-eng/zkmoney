@@ -359,7 +359,7 @@ export const usePaylinkEmail = () => {
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           payToEmailSecret: paylinkParams.secret.toString(),
-          taggingSecret: paylinkParams.taggingSecret.toString(),
+          fallbackSecret: paylinkParams.fallbackSecret.toString(),
           fromClaimable: Number(windows.fromClaimable),
           untilClaimable: Number(windows.untilClaimable),
           refundableUntil: Number(windows.refundableUntil),

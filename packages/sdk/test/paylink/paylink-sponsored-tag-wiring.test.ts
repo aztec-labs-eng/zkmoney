@@ -30,7 +30,7 @@ const USER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 const TOKEN_ADDR = AztecAddress.fromBigIntUnsafe(44n)
 const FPC_ADDR = AztecAddress.fromBigIntUnsafe(55n)
 
-const { depositSpy, claimSpy, claimToL1Spy, syncNoteSpy, TAG_SECRET, CLASS_ID } = vi.hoisted(
+const { depositSpy, claimSpy, claimToL1Spy, syncNoteSpy, TAG_SECRET, FBPK, CLASS_ID } = vi.hoisted(
   () => ({
     depositSpy: vi.fn(() => ({ __fake: "depositInteraction" })),
     claimSpy: vi.fn(() => ({ __fake: "claimInteraction" })),
@@ -50,6 +50,7 @@ const { depositSpy, claimSpy, claimToL1Spy, syncNoteSpy, TAG_SECRET, CLASS_ID } 
       }),
     })),
     TAG_SECRET: { __fake: "escrowTagSecret" },
+    FBPK: { __fake: "fallbackKeyHash" },
     CLASS_ID: { __fake: "classId", equals: (o: unknown) => o === CLASS_ID },
   }),
 )
@@ -145,8 +146,8 @@ function paylinkKeyMaterial() {
   return {
     publicKeys: { __fake: "publicKeys" },
     secretKey: Fr.fromString("0x77"),
-    taggingSecret: Fr.fromString("0x88"),
-    taggingPublicKey: { __fake: "taggingPublicKey" },
+    fallbackSecret: Fr.fromString("0x88"),
+    fallbackKeyHash: FBPK,
   }
 }
 
@@ -206,6 +207,7 @@ const linkParams = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   classId: CLASS_ID as any,
   chainId: 31337,
+  fallbackKeyHash: FBPK as any,
   rollupVersion: 1,
   escrowTagSecret: TAG_SECRET as any,
 }
@@ -258,8 +260,11 @@ describe("sponsored paylink dispatch — tag sender", () => {
     // The link is complete before the passkey: class, chain and tag point all known up front.
     expect(prepared?.classId).toBe(CLASS_ID)
     expect(prepared?.chainId).toBe(31337)
+    expect(prepared?.fallbackKeyHash).toBe(FBPK)
     expect(params.classId).toBe(CLASS_ID)
     expect(params.chainId).toBe(31337)
+    // The creator keeps the migration factor; the link gets its point only.
+    expect(params.fallbackSecret).toEqual(Fr.fromString("0x88"))
   })
 
   it("claimSponsoredPaylink refuses a link made against another class or chain", async () => {

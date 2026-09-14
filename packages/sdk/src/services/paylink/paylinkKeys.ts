@@ -27,15 +27,19 @@ import {
 import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@obsidion/contracts"
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 
-/** Everything an escrow's keys amount to, all a function of `secretKey` (see `derivePaylinkKeys`). */
+/**
+ * An escrow's keys. Every master key but fallback is a function of `secretKey`; the fallback key
+ * is the creator's migration factor, so a link holder has only its point (see `derivePaylinkKeys`).
+ */
 export interface PaylinkKeyMaterial {
   publicKeys: PublicKeys
   secretKey: Fr
+  /** `fbpkMHash`: all the escrow address needs of the fallback key, and all the link carries. */
+  fallbackKeyHash: Fr
+  /** Creator-only: what the escape-door refund signs with. */
+  fallbackSecret?: Fr
   /** The `(day, n)` slot under the master secret; absent for keys not derived from one. */
   nonce?: { day: number; n: number }
-  taggingSecret: Fr
-  // v5 `PublicKeys` keeps only `tpkMHash`; the point rides here for callers that need it.
-  taggingPublicKey: PublicKey
 }
 
 export type PaylinkDerivedKeyMaterial = PaylinkKeyMaterial
@@ -79,10 +83,10 @@ type PatchedKeyStore = KeyStoreMethods & {
 
 const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
 
-// Frozen 4-byte ASCII selectors ("PLNK" / "PLTG"). Changing either orphans the refund path for
+// Frozen 4-byte ASCII selectors ("PLNK" / "PLFB"). Changing either orphans the migration path for
 // every paylink already created under it.
 const PAYLINK_SECRET_SEPARATOR = 0x504c4e4b
-const PAYLINK_TAGGING_SEPARATOR = 0x504c5447
+const PAYLINK_FALLBACK_SEPARATOR = 0x504c4642
 
 // Frozen per-flavor domain ids mixed into the hash. 0 is unused so a missing field cannot collide.
 function paylinkFlavorId(flavor: ContractName): Fr {
@@ -101,9 +105,9 @@ function paylinkFlavorId(flavor: ContractName): Fr {
 export const MAX_PAYLINK_NONCES_PER_DAY = 64
 
 /**
- * The escrow secret bound to the creator's master secret and a `(day, n, flavor)` nonce — `day` is
- * days since the unix epoch at creation, `n` the first free slot that day for this flavor. Every
- * other key follows from the secret, so a link carries the secret and nothing else about the keys.
+ * The escrow's secrets bound to the creator's master secret and a `(day, n, flavor)` nonce — `day`
+ * is days since the unix epoch at creation, `n` the first free slot that day for this flavor. A link
+ * holder knows `secret` but not the master secret, so the fallback secret stays creator-only.
  */
 export async function deriveDeterministicPaylinkKeys(
   masterSecret: Fr,
@@ -116,10 +120,11 @@ export async function deriveDeterministicPaylinkKeys(
     throw new Error(`paylink day must be an epoch-day index (see epochDay()), got ${day}`)
   }
   const nonceFields = [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)]
-  const keys = await derivePaylinkKeys(
-    await poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
-  )
-  return { ...keys, nonce: { day, n } }
+  const [secretKey, fallbackSecret] = await Promise.all([
+    poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
+    poseidon2HashWithSeparator(nonceFields, PAYLINK_FALLBACK_SEPARATOR),
+  ])
+  return { ...(await derivePaylinkKeys({ secretKey, fallbackSecret })), nonce: { day, n } }
 }
 
 /**
@@ -138,43 +143,50 @@ export async function findPaylinkKeysForDay(
       [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)],
       PAYLINK_SECRET_SEPARATOR,
     )
-    if (candidate.equals(secret))
-      return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
+    if (candidate.equals(secret)) return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
   }
   return undefined
 }
 
-/** The escrow's whole key set from its secret; the tagging secret is a separated hash of it. */
-export async function derivePaylinkKeys(secretKey: Fr): Promise<PaylinkKeyMaterial> {
-  const taggingSecret = await poseidon2HashWithSeparator([secretKey], PAYLINK_TAGGING_SEPARATOR)
-  const masterTaggingSecretKey = derivePaylinkTaggingSecretKey(taggingSecret)
-  const taggingPublicKey = await derivePublicKeyFromSecretKey(masterTaggingSecretKey)
-  const publicKeys = await reconstructPaylinkPublicKeys(secretKey, taggingPublicKey)
-  return { publicKeys, secretKey, taggingSecret, taggingPublicKey }
+/**
+ * The escrow's key set from its secret plus the fallback key: the creator holds the fallback
+ * secret, a link holder only the hash of its public key. Both sides land on the same `PublicKeys`,
+ * so the same address.
+ */
+export async function derivePaylinkKeys(
+  input: { secretKey: Fr } & ({ fallbackSecret: Fr } | { fallbackKeyHash: Fr }),
+): Promise<PaylinkKeyMaterial> {
+  const fallbackSecret = "fallbackSecret" in input ? input.fallbackSecret : undefined
+  const fallbackKeyHash = fallbackSecret
+    ? await hashPublicKey(
+        await derivePublicKeyFromSecretKey(derivePaylinkFallbackSecretKey(fallbackSecret)),
+      )
+    : (input as { fallbackKeyHash: Fr }).fallbackKeyHash
+  const publicKeys = await reconstructPaylinkPublicKeys(input.secretKey, fallbackKeyHash)
+  return { publicKeys, secretKey: input.secretKey, fallbackKeyHash, fallbackSecret }
 }
 
 /**
- * The full paylink `PublicKeys`: every master key but tagging is what `deriveKeys` makes of
- * `secret`; the tagging slot takes the separately-derived point (v5 `PublicKeys` stores `tpkMHash`,
- * hence the `hashPublicKey`).
+ * The full paylink `PublicKeys`: every master key but fallback is what `deriveKeys` makes of
+ * `secret`; the fallback slot takes the creator's `fbpkMHash` as is.
  */
 export async function reconstructPaylinkPublicKeys(
   secretKey: Fr,
-  taggingPublicKey: PublicKey,
+  fallbackKeyHash: Fr,
 ): Promise<PublicKeys> {
   const { publicKeys } = await deriveKeys(secretKey)
   return new PublicKeys(
     publicKeys.npkMHash,
     publicKeys.ivpkM,
     publicKeys.ovpkMHash,
-    await hashPublicKey(taggingPublicKey),
+    publicKeys.tpkMHash,
     publicKeys.mspkMHash,
-    publicKeys.fbpkMHash,
+    fallbackKeyHash,
   )
 }
 
-export function derivePaylinkTaggingSecretKey(taggingSecret: Fr): GrumpkinScalar {
-  return sha512ToGrumpkinScalar([taggingSecret, DomainSeparator.TSK_M])
+export function derivePaylinkFallbackSecretKey(fallbackSecret: Fr): GrumpkinScalar {
+  return sha512ToGrumpkinScalar([fallbackSecret, DomainSeparator.FBSK_M])
 }
 
 export async function buildPaylinkCompleteAddress(
@@ -278,7 +290,8 @@ async function buildPaylinkKeySet(
   const masterNullifierHidingKey = deriveMasterNullifierHidingSecretKey(keyMaterial.secretKey)
   const masterIncomingViewingSecretKey = deriveMasterIncomingViewingSecretKey(keyMaterial.secretKey)
   const masterOutgoingViewingSecretKey = deriveMasterOutgoingViewingSecretKey(keyMaterial.secretKey)
-  const masterTaggingSecretKey = derivePaylinkTaggingSecretKey(keyMaterial.taggingSecret)
+  // stdlib has no standalone derivation for tsk_m; this mirrors `deriveKeys`.
+  const masterTaggingSecretKey = sha512ToGrumpkinScalar([keyMaterial.secretKey, DomainSeparator.TSK_M])
 
   // v5 PublicKeys stores hashes for npk/ovpk/tpk and the raw point only for ivpk.
   const pk = keyMaterial.publicKeys

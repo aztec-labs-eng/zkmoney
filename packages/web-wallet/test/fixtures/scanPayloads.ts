@@ -28,6 +28,7 @@ export const PAYLINK_FRAGMENT = encodePaylinkInline({
   paylinkType: "paylinkDirect",
   classId: new Fr(2n),
   chainId: 31337,
+  fallbackKeyHash: new Fr(3n),
   rollupVersion: 1,
   escrowTagSecret: Grumpkin.generator,
 })
@@ -37,6 +38,7 @@ const preparedPaylink = {
   paylinkType: "paylinkDirect",
   classId: new Fr(5n),
   chainId: 31337,
+  fallbackKeyHash: new Fr(6n),
   rollupVersion: 1,
   escrowTagSecret: Grumpkin.generator,
 } satisfies Parameters<typeof encodePaylinkInline>[0]

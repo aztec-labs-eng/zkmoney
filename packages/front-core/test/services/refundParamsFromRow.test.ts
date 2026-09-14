@@ -47,7 +47,7 @@ describe("refundParamsFromRow", () => {
   it("happy path: decodes the row's own link", async () => {
     const decoded = decodedParams()
     vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue(decoded)
-    const row = baseRow({ paylink: "https://x/#frag", taggingSecret: Fr.random().toString() })
+    const row = baseRow({ paylink: "https://x/#frag", fallbackSecret: Fr.random().toString() })
 
     const params = await refundParamsFromRow(row)
 
@@ -55,21 +55,21 @@ describe("refundParamsFromRow", () => {
     expect(params).toBe(decoded)
   })
 
-  it("returns null when taggingSecret is missing (unfinished create) without decoding", async () => {
+  it("returns null when fallbackSecret is missing (unfinished create) without decoding", async () => {
     const spy = vi.spyOn(PaylinkService, "parsePaylinkUrl")
-    const row = baseRow({ paylink: "https://x/#frag", taggingSecret: undefined })
+    const row = baseRow({ paylink: "https://x/#frag", fallbackSecret: undefined })
     expect(await refundParamsFromRow(row)).toBeNull()
     expect(spy).not.toHaveBeenCalled()
   })
 
   it("returns null when paylink is missing (scrubbed/cancelled row)", async () => {
-    const row = baseRow({ paylink: undefined, taggingSecret: Fr.random().toString() })
+    const row = baseRow({ paylink: undefined, fallbackSecret: Fr.random().toString() })
     expect(await refundParamsFromRow(row)).toBeNull()
   })
 
   it("returns null (no throw) when the link decode throws", async () => {
     vi.spyOn(PaylinkService, "parsePaylinkUrl").mockRejectedValue(new Error("Invalid paylink link"))
-    const row = baseRow({ paylink: "https://x/#garbage", taggingSecret: Fr.random().toString() })
+    const row = baseRow({ paylink: "https://x/#garbage", fallbackSecret: Fr.random().toString() })
     await expect(refundParamsFromRow(row)).resolves.toBeNull()
   })
 })
@@ -78,7 +78,7 @@ describe("eligibleEscrowRows", () => {
   const escrowRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     baseRow({
       paylink: "https://x/#frag",
-      taggingSecret: Fr.random().toString(),
+      fallbackSecret: Fr.random().toString(),
       payToEmailSecret: "0xsecret-escrow",
       ...overrides,
     })
@@ -119,7 +119,7 @@ describe("eligibleEscrowRows", () => {
     vi.spyOn(PaylinkService, "parsePaylinkUrl").mockResolvedValue(decodedParams())
     const rows = await eligibleEscrowRows([
       escrowRow({ txHash: "0xa", paylink: undefined }),
-      escrowRow({ txHash: "0xb", taggingSecret: undefined }),
+      escrowRow({ txHash: "0xb", fallbackSecret: undefined }),
       escrowRow({ txHash: "" }),
     ])
     expect(rows).toEqual([])

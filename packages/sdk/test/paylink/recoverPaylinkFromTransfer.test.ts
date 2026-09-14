@@ -14,7 +14,10 @@ import { CompleteAddress, getContractInstanceFromInstantiationParams } from "@az
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { deriveDeterministicPaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
+import {
+  deriveDeterministicPaylinkKeys,
+  derivePaylinkKeys,
+} from "../../src/services/paylink/paylinkKeys.js"
 import { buildTransferMeta, buildTransferMetaForSend, decodeTransferMeta } from "../../src/services/transferMeta.js"
 import type { ScannedTransferEvent } from "../../src/services/transferEventSource.js"
 
@@ -49,8 +52,13 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     })
     const meta = service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, { paylinkKeys: keys })
     const decoded = decodeTransferMeta(meta)
-    // The lane carries the secret and the nonce day, nothing a link holder lacks.
-    expect(decoded.paylinkCreated).toEqual({ flavor: "direct", day, secret: keys.secretKey })
+    // The lane never carries the fallback secret; only the key's hash and the nonce day.
+    expect(decoded.paylinkCreated).toEqual({
+      flavor: "direct",
+      day,
+      secret: keys.secretKey,
+      fallbackKeyHash: keys.fallbackKeyHash,
+    })
     const event: ScannedTransferEvent = {
       txHash: "0xabc",
       from: creator.toString(),
@@ -70,8 +78,21 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
       email: undefined,
     })
     expect(params!.secret.equals(keys.secretKey)).toBe(true)
-    expect(params!.taggingSecret.equals(keys.taggingSecret)).toBe(true)
+    expect(params!.fallbackSecret.equals(keys.fallbackSecret!)).toBe(true)
+    expect(params!.fallbackKeyHash.equals(keys.fallbackKeyHash)).toBe(true)
     expect(params!.classId.equals(escrow.currentContractClassId)).toBe(true)
+
+    // A link holder rebuilds the funded escrow's address from the secret and the fallback hash.
+    const claimer = await derivePaylinkKeys({
+      secretKey: params!.secret,
+      fallbackKeyHash: params!.fallbackKeyHash,
+    })
+    const rebuilt = await getContractInstanceFromInstantiationParams(ARTIFACT, {
+      salt: new Fr(0n),
+      publicKeys: claimer.publicKeys,
+    })
+    expect(rebuilt.address.equals(escrow.address)).toBe(true)
+    expect(claimer.fallbackSecret).toBeUndefined()
     expect(params!.escrowTagSecret).toBeDefined()
 
     // A link holder holds the lane too, but not the master secret: nothing comes back.

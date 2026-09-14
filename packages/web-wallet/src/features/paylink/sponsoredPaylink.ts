@@ -495,9 +495,9 @@ async function createSponsoredLinkFlow(
     to: email,
     memo,
   })
-  const rowFields = (p: { secret: Fr; taggingSecret: Fr }, url: string) => ({
+  const rowFields = (p: { secret: Fr; fallbackSecret: Fr }, url: string) => ({
     payToEmailSecret: p.secret.toString(),
-    taggingSecret: p.taggingSecret.toString(),
+    fallbackSecret: p.fallbackSecret.toString(),
     fromClaimable: Number(windows.fromClaimable),
     untilClaimable: Number(windows.untilClaimable),
     refundableUntil: Number(windows.refundableUntil),

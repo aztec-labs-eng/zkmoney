@@ -70,7 +70,7 @@ export const createSponsoredLink: typeof actual.createSponsoredLink = async (...
       onPrepared: async () => {
         requireRow(await store.patchPaylinkSynthRow(id, {
           payToEmailSecret: prepared.secret.toString(),
-          paylink: link.url, taggingSecret: field("1d"), fromClaimable: now + 300,
+          paylink: link.url, fallbackSecret: field("1d"), fromClaimable: now + 300,
           untilClaimable, refundableUntil: untilClaimable,
         }), "prepare")
         opts?.onLink?.(link)

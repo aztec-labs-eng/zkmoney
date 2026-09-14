@@ -106,7 +106,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
       obsidionAccountAddress: deps.accountAddress,
       tokenAddress: deps.token.address,
       paylink,
-      taggingSecret: params.taggingSecret.toString(),
+      fallbackSecret: params.fallbackSecret.toString(),
       fromClaimable: note.claimableFrom,
       untilClaimable: note.claimableUntil,
       refundableUntil: note.refundableUntil,

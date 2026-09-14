@@ -55,8 +55,7 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", async (importOriginal) => {
     derivePaylinkKeys: vi.fn(async () => ({
       publicKeys: {} as any,
       secretKey: Fr.fromString("0x1"),
-      taggingSecret: Fr.fromString("0x4"),
-      taggingPublicKey: {} as any,
+      fallbackKeyHash: {} as any,
     })),
   }
 })
@@ -139,6 +138,7 @@ const sampleClaimParams = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   classId: Fr.fromString("0x2"),
   chainId: 31337,
+  fallbackKeyHash: Fr.fromString("0x5"),
   rollupVersion: 1,
 }
 

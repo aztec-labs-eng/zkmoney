@@ -104,14 +104,15 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   (`OxideToken::at(token_address).transfer(sender, paylink, amount, meta, 0)`), and nullifies the
   sender's notes as part of the deposit.
 - The funding transfer's `meta` carries the paylink-created lane: flavor, the nonce `day`, the
-  escrow's `secret` and the lock email. The token delivers the transfer to both parties and a link
-  holder can decrypt the escrow's copy, so the lane carries only what the link gives them anyway.
-  The creator's own copy is the resync record: `rebuildPaylinks` (front-core) reads those copies on
-  the creator-side upkeep mounts from a persisted block cursor (a reorg margin behind, never past a
+  escrow's `secret`, the fallback key's hash (`fbpkMHash`) and the lock email. The token delivers
+  the transfer to both parties and a link holder can decrypt the escrow's copy, so the lane carries
+  only what the link gives them anyway; the `fallbackSecret` never leaves the creator. The creator's
+  own copy is the resync record: `rebuildPaylinks` (front-core) reads those copies on the
+  creator-side upkeep mounts from a persisted block cursor (a reorg margin behind, never past a
   deferred link or PXE's synced block, like the transfer scanner) and, with the cached master secret,
-  `PaylinkService.recoverPaylinkFromTransfer` checks that the lane's secret derives the escrow the
-  transfer funded, then finds the slot `n` on the lane's `day` whose derivation matches, so only
-  links made under this master secret rebuild. A lane from anyone else's master secret, or from
+  `PaylinkService.recoverPaylinkFromTransfer` checks that the lane's secret and key derive the
+  escrow the transfer funded, then finds the slot `n` on the lane's `day` whose derivation matches,
+  which yields the creator-only fallback secret. A lane from anyone else's master secret, or from
   bring-your-own keys, yields nothing. The creator tags the funding transaction, so the link carries
   `escrowTagSecret` for the claimer, on both the direct and the sponsored path.
 - Both deposit entrypoints take the funding `sender` explicitly, so the same call works when the
@@ -126,12 +127,16 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 The URL fragment names the escrow; everything else is read from chain. There is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, paylinkType, classId, chainId, rollupVersion, escrowTagSecret?}`, base64url-encoded
-  (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`), about 150 bytes. The link is a
+  `{secret, paylinkType, classId, chainId, rollupVersion, fallbackKeyHash, escrowTagSecret?}`,
+  base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`), about 190 bytes. The link is a
   bearer secret, so an encryption layer added no protection.
-  - `secret` is the escrow's whole identity: every master key, the tagging secret included, is a
-    separated hash of it (`derivePaylinkKeys`), so a claimer derives the escrow address from the
-    secret alone and registers the escrow in its PXE with a full key set.
+  - `secret` yields every escrow master key but one (`derivePaylinkKeys`): nullifier, viewing,
+    tagging and message-signing keys all follow from it.
+  - `fallbackKeyHash` (`fbpkMHash`) is the one slot the secret does not yield. Its secret is the
+    creator's migration factor (the escape-door refund signs with it), derived from the master
+    secret beside the escrow secret and stored on the creator's row, never in the link. A claimer
+    gets the hash, which is all the escrow address needs: `PublicKeys` stores the fallback key as
+    its hash, and nothing on the claim side ever needs the point.
   - `classId` pins the paylink contract class the escrow was derived against. A build carrying
     another class would derive another address, so it refuses the link instead (`assertLinkClass`).
   - `chainId` is the L1 chain id of the rollup the escrow was funded on: a testnet link opened on

@@ -36,7 +36,7 @@ export {
   buildPaylinkCompleteAddress,
   deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
-  derivePaylinkTaggingSecretKey,
+  derivePaylinkFallbackSecretKey,
   MAX_PAYLINK_NONCES_PER_DAY,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,

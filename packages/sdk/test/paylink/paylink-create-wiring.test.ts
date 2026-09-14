@@ -57,10 +57,10 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
 // the dispatch wiring under test. Avoids computePartialAddress on a fake instance.
 vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
   derivePaylinkKeys: vi.fn(async () => ({
-    publicKeys: { masterTaggingPublicKey: "fake-tpk", tpkMHash: "fake-tpk-hash" },
+    publicKeys: { __fake: "publicKeys" },
     secretKey: "fake-secret",
-    taggingSecret: "fake-tagging-secret",
-    taggingPublicKey: "fake-tpk",
+    fallbackSecret: "fake-fallback-secret",
+    fallbackKeyHash: "fake-fbpk-hash",
     nonce: { day: 20_000, n: 0 },
   })),
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
@@ -133,6 +133,7 @@ const FUNDING_META = buildTransferMetaForSend({
     flavor: "email",
     day: 20_000,
     secret: Fr.fromString("0x77"),
+    fallbackKeyHash: Fr.fromString("0x89"),
     email: "pay@example.com",
   },
 })
@@ -150,10 +151,10 @@ const emailInitParams = {
   registry_address: AztecAddress.fromBigIntUnsafe(55n),
   vkey_hash: Fr.fromString("0x66"),
   paylinkKeys: {
-    publicKeys: { masterTaggingPublicKey: "fake-tpk", tpkMHash: Fr.fromString("0x88") },
+    publicKeys: { __fake: "publicKeys" },
     secretKey: Fr.fromString("0x77"),
-    taggingSecret: Fr.fromString("0x99"),
-    taggingPublicKey: "fake-tpk",
+    fallbackSecret: Fr.fromString("0x88"),
+    fallbackKeyHash: Fr.fromString("0x89"),
     nonce: { day: 20_000, n: 0 },
   } as any,
 }
@@ -205,7 +206,8 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     // The link pins the class the escrow was derived against and the chain it was funded on.
     expect(params.classId).toBe(CLASS_ID)
     expect(params.chainId).toBe(31337)
-    expect(params.taggingSecret).toBe(emailInitParams.paylinkKeys.taggingSecret)
+    expect(params.fallbackKeyHash).toBe(emailInitParams.paylinkKeys.fallbackKeyHash)
+    expect(params.fallbackSecret).toBe(emailInitParams.paylinkKeys.fallbackSecret)
   })
 
   it("passes direct-paylink deposit values as private calldata in ABI order", async () => {
@@ -227,6 +229,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
           flavor: "direct",
           day: 20_000,
           secret: emailInitParams.paylinkKeys.secretKey,
+          fallbackKeyHash: emailInitParams.paylinkKeys.fallbackKeyHash,
           email: emailInitParams.email,
         },
       }),
@@ -248,6 +251,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
         flavor: "direct",
         day: 20_000,
         secret: emailInitParams.paylinkKeys.secretKey,
+        fallbackKeyHash: emailInitParams.paylinkKeys.fallbackKeyHash,
         email: emailInitParams.email,
       },
     })

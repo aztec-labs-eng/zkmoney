@@ -208,10 +208,10 @@ const stubPaylinkParams = () => ({
 })
 
 // Result of a successful `createPaylinkContract` — the create paths read
-// `.txHash` (the submit boundary), `.secret`/`.taggingSecret` (patchPaylinkSynthRow).
+// `.txHash` (the submit boundary), `.secret`/`.fallbackSecret` (patchPaylinkSynthRow).
 const stubCreatedParams = (txHash: string) => ({
   secret: fakeFr(),
-  taggingSecret: fakeFr(),
+  fallbackSecret: fakeFr(),
   txHash,
   paylinkType: "paylinkDirect",
   classId: fakeFr(),
@@ -288,12 +288,12 @@ const stubAsset = () => ({
 })
 
 // createPaylinkContract return stub. The hook reads txHash + stringifiable
-// secret/taggingSecret off it; the mocked SDK never inspects the
+// secret/fallbackSecret off it; the mocked SDK never inspects the
 // initParams we assert against.
 const buildCreateResult = (txHash = "0xcreate") => ({
   txHash,
   secret: fakeFr(),
-  taggingSecret: fakeFr(),
+  fallbackSecret: fakeFr(),
   classId: fakeFr(),
   chainId: 31337,
   rollupVersion: 1,

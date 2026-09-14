@@ -148,7 +148,7 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
 
     for (const { hit, created } of hits) {
       expect(hit.secret.toString()).toBe(created.secret.toString())
-      expect(hit.taggingSecret.toString()).toBe(created.taggingSecret.toString())
+      expect(hit.fallbackSecret.toString()).toBe(created.fallbackSecret.toString())
       expect(hit.classId.toString()).toBe(created.classId.toString())
       expect(hit.claimed).toBe(false)
     }

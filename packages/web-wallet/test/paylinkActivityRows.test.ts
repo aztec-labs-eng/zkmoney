@@ -180,7 +180,7 @@ describe("paylink activity rows", () => {
       await finishPaylinkRow(createId, TX_HASH, {
         payToEmailSecret: SECRET,
         paylink: "https://x/l#f",
-        taggingSecret: `0x${"55".repeat(32)}`,
+        fallbackSecret: `0x${"55".repeat(32)}`,
         fromClaimable: 0,
         untilClaimable: 1234,
       })
