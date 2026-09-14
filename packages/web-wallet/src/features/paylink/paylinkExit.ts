@@ -51,6 +51,7 @@ import {
   publishedBurn,
   swapRecordFields,
   type SwapCommit,
+  type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 
@@ -119,14 +120,30 @@ export function cashOutLink(
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
+  swap?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
   const run = runUserFlow(() =>
-    cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote, zkProof),
+    cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
   ).finally(() => inFlight.delete(fragment))
   inFlight.set(fragment, run)
   return run
+}
+
+/**
+ * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
+ * A bearer has no passkey secret; its destination wallet owns escrow recovery.
+ */
+export function planCashOutSwap(
+  deps: Pick<PaylinkExitDeps, "wallet">,
+  amount: bigint,
+  recipient: Address,
+  receiveAsset: WithdrawalReceiveAsset,
+  quote?: SwapCommit,
+): Promise<SwapLeg | undefined> {
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient)
 }
 
 async function cashOutLinkFlow(
@@ -137,6 +154,7 @@ async function cashOutLinkFlow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  planned?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
   const network = getConfig().network
@@ -160,7 +178,7 @@ async function cashOutLinkFlow(
   if (!tokenAddress) throw new Error("The token isn't available on this network")
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
-  const swap = await planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient)
+  const swap = planned ?? (await planCashOutSwap(deps, amount, recipient, receiveAsset, quote))
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")

@@ -31,7 +31,7 @@ Service-path values override common-path values when both define the same key.
 ## Runtime usage (long-lived services)
 
 ```ts
-import { loadSecretsIntoEnv } from "../../src/secrets/index.js"
+import { loadSecretsIntoEnv } from "@obsidion/service-runtime/secrets"
 
 await loadSecretsIntoEnv({ environment: "staging", service: "oidc-jwk-cron" })
 // process.env now has: L1_RPC_URL, ADMIN_SECRET_KEY, FPC_PASSWORD (from /staging/common/)

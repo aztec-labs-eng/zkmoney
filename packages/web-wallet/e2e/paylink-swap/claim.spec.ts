@@ -54,16 +54,16 @@ test("account holder withdraws a direct paylink as USDC through the relayer", as
     const claim = recipient.getByRole("dialog", { name: "Claim your payment" })
     await expect(claim.getByText("$20", { exact: true })).toBeVisible({ timeout: 60_000 })
     await claim
-      .getByRole("button", { name: "Withdraw to Ethereum instead" })
+      .getByRole("button", { name: "Claim to an external wallet instead" })
       .click({ timeout: 180_000 })
-    await recipient.getByPlaceholder("Enter or paste address").fill(payout)
-    await recipient.getByRole("button", { name: "Continue", exact: true }).click()
-    await recipient.getByRole("button", { name: "Receive as" }).click()
+    await recipient.getByPlaceholder("Paste an address").fill(payout)
+    await recipient.getByRole("button", { name: "Token" }).click()
     await recipient.getByRole("option", { name: /USDC/ }).click()
     await expect(recipient.locator('[data-quote-state="ready"]')).toContainText("USDC", {
       timeout: 60_000,
     })
-    await recipient.getByRole("button", { name: "Confirm Withdrawal" }).click({ timeout: 180_000 })
+    await recipient.getByRole("button", { name: /^Claim \$/ }).click()
+    await recipient.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
     const readSwap = () =>
       recipient.evaluate((address) => {

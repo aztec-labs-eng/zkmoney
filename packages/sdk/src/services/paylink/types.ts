@@ -6,9 +6,6 @@ export {
   type CommitmentInput,
   type PayLinkAsset,
   type BaseClaimInput,
-  type GoogleEmailClaimInput,
-  type AppleEmailClaimInput,
-  type EmailClaimInput,
   type DirectClaimInput,
   type ZkProofClaimInput,
   type PaylinkWindow,
@@ -25,7 +22,7 @@ import type { MethodOptions } from "../ServiceBase.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { TokenService } from "../TokenService.js"
 import type { PaylinkKeyMaterial } from "./paylinkKeys.js"
-import type { EmailClaimInput, DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
+import type { DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
 
 /**
  * Shared submit context for the `outerCall` paylink dispatch path. Carries
@@ -86,7 +83,7 @@ export type ClaimTransactionResult = {
 /**
  * Union type for all claim inputs
  */
-export type ClaimInput = EmailClaimInput | DirectClaimInput | ZkProofClaimInput
+export type ClaimInput = DirectClaimInput | ZkProofClaimInput
 
 export function isZkProofClaimInput(proof: ClaimInput): proof is ZkProofClaimInput {
   if (typeof proof !== "object" || proof === null || !("zkProof" in proof)) return false

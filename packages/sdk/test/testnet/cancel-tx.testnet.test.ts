@@ -330,7 +330,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       })
       const txNonce = Fr.random()
       const t_orig_prove_start = Date.now()
-      const { txRequest } = await wallet.buildSendRequest(
+      const txRequest = await wallet.buildSendRequest(
         emptyPayload,
         setup.fromAddress,
         feeOptions,

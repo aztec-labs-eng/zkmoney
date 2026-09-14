@@ -31,6 +31,8 @@ import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 export interface PaylinkKeyMaterial {
   publicKeys: PublicKeys
   secretKey: Fr
+  /** The `(day, n)` slot under the master secret; absent for keys not derived from one. */
+  nonce?: { day: number; n: number }
   taggingSecret: Fr
   // v5 `PublicKeys` keeps only `tpkMHash`; the point rides here for callers that need it.
   taggingPublicKey: PublicKey
@@ -114,7 +116,32 @@ export async function deriveDeterministicPaylinkKeys(
     throw new Error(`paylink day must be an epoch-day index (see epochDay()), got ${day}`)
   }
   const nonceFields = [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)]
-  return derivePaylinkKeys(await poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR))
+  const keys = await derivePaylinkKeys(
+    await poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
+  )
+  return { ...keys, nonce: { day, n } }
+}
+
+/**
+ * The creator's key material for an escrow a funding transfer announced by `(day, secret)`: the
+ * slot on that day whose derived secret matches. Undefined when none does, so a lane from another
+ * account's master secret, or from bring-your-own keys, recovers nothing.
+ */
+export async function findPaylinkKeysForDay(
+  masterSecret: Fr,
+  day: number,
+  secret: Fr,
+  flavor: ContractName,
+): Promise<PaylinkKeyMaterial | undefined> {
+  for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
+    const candidate = await poseidon2HashWithSeparator(
+      [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)],
+      PAYLINK_SECRET_SEPARATOR,
+    )
+    if (candidate.equals(secret))
+      return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
+  }
+  return undefined
 }
 
 /** The escrow's whole key set from its secret; the tagging secret is a separated hash of it. */

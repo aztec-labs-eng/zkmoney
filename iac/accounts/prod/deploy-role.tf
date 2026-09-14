@@ -1,10 +1,11 @@
-# The prod admin role: every credentialed prod job — terraform apply (deploy-infra.yml's
-# apply-prod-app), the one-button tier deploy (deploy-new-version.yml), the web-wallet
-# publish (deploy-web-wallet.yml), and the campaign's deploys. The `production` environment's required reviewers are the
-# human gate, which is what lets one admin role cover them all.
+# The prod admin role: every credentialed prod job — the one-button tier deploy
+# (deploy-new-version.yml), the web-wallet publish (deploy-web-wallet.yml), and the campaign's
+# deploys. Those jobs reach prod only from a `v<semver>` tag, and the Block Manual Release Tags
+# ruleset lets only the deployer App create one; that App token is pushed by release-prod.yml's
+# release job, behind `release-production`'s required reviewers. One human gate, one admin role.
 #
-# GitHub stamps the production-environment OIDC subject only after required-reviewer approval — a
-# bare `refs/tags/v*` subject would let any tag-push job that omits `environment:` assume this role.
+# The subject is the environment, not the ref: a bare `refs/tags/v*` subject would let any
+# tag-push job that omits `environment:` assume this role.
 
 # Not an actual ceiling — a no-op AllowAll boundary matching the staging admin role's, pending a
 # real restriction.
@@ -30,8 +31,8 @@ module "deploy_oidc" {
   repo      = var.github_repo
 
   # The campaign's canonical deploys run in their own environment — its variables are the campaign
-  # front end's build inputs — but under this same identity, one admin role per tier. Its
-  # required reviewers are the gate for both.
+  # front end's build inputs — but under this same identity, one admin role per tier. Both
+  # environments admit the `v*` tag only.
   allowed_refs = ["environment:production", "environment:launch-campaign-production"]
 
   create_oidc_provider       = false
@@ -45,7 +46,7 @@ module "deploy_oidc" {
 }
 
 output "deploy_oidc_role_arn" {
-  description = "Prod admin deploy role ARN. Set as AWS_DEPLOY_ROLE_PROD (used by deploy-new-version.yml, deploy-web-wallet.yml, and deploy-infra.yml's apply-prod-app) — unchanged by the relocation."
+  description = "Prod admin deploy role ARN. Set as AWS_DEPLOY_ROLE_PROD (used by deploy-new-version.yml and deploy-web-wallet.yml) — unchanged by the relocation."
   value       = module.deploy_oidc.role_arn
 }
 

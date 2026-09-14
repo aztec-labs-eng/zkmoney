@@ -18,6 +18,9 @@
 #       $OXIDE_PORTAL, asserted against the envelope's own provenance so the recorded portal can
 #       only come from the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
+#       Without PROMOTE this is safe to run before the roll: it writes the version the roll
+#       pins while `current` keeps serving the tasks already up. The published version id goes
+#       to stdout and to $GITHUB_OUTPUT when set.
 #   publish-manifest.sh seed-envelope <target>               the published profile's live contracts
 #       into $MANIFEST_SLICE_PATH so the deploy's ClaimFPC carry sees the previous generation;
 #       refuses a portal repoint unless both portals sit in the v4 document on one rollup.
@@ -231,6 +234,7 @@ if [ "${ACTION}" = finalize ]; then
   aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
     --paths "/profiles/${PROFILE_ID}.json" >/dev/null
   echo "published s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json (${ver}, current=$(echo "${doc}" | jq -r .current))"
+  [ -z "${GITHUB_OUTPUT:-}" ] || echo "version=${ver}" >> "${GITHUB_OUTPUT}"
   exit 0
 fi
 

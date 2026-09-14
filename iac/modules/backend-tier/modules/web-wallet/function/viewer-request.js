@@ -4,14 +4,15 @@
 //
 // Basic auth: the credential lives in the associated KeyValueStore (key "basic-auth", value
 // "Basic <base64(user:pass)>"); the whole Authorization header is string-compared, so no decode
-// runs here. An absent key disarms the gate (public launch) — same semantic as the app-side
-// basicAuth.ts ("empty user disarms"). One exemption: /bridge.html on a host that serves a wallet
-// — the canonical one, or a wallet-pr-<n> preview. It is the page the launch campaign frames to
-// hand a key over, and a frame cannot answer a 401: the browser renders the challenge as an opaque
-// document, so the campaign's postMessage is refused and the hand-off silently falls back to a
-// second passkey prompt. A preview needs the exemption for the same reason the canonical host does,
-// and admits no more: the page only accepts messages from the campaign origin its own build names.
-// The bare CloudFront hostname and unknown aliases stay gated on that path.
+// runs here. A missing or unreadable key fails closed while BASIC_AUTH_REQUIRED is true. Intentional
+// public launch is a two-step operation: apply BASIC_AUTH_REQUIRED=false while the existing key
+// keeps the curtain armed, then delete the key. One exemption: /bridge.html on a host that serves a
+// wallet — the canonical one, or a wallet-pr-<n> preview. It is the page the launch campaign frames
+// to hand a key over, and a frame cannot answer a 401: the browser renders the challenge as an
+// opaque document, so the campaign's postMessage is refused and the hand-off silently falls back
+// to a second passkey prompt. A preview needs the exemption for the same reason the canonical host
+// does, and admits no more: the page only accepts messages from the campaign origin its own build
+// names. The bare CloudFront hostname and unknown aliases stay gated on that path.
 //
 // Preview hosts: a wallet-pr-<n>.<zone> host (reachable via the distribution's wildcard alias)
 // serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* is prefixed, so
@@ -30,6 +31,21 @@ const kvs = cf.kvs();
 const PREVIEW_LABEL = /^wallet-pr-\d+$/;
 const BRIDGE_PATH = '/bridge.html';
 const CANONICAL_HOSTNAME = '${canonical_hostname}';
+const BASIC_AUTH_REQUIRED = ${basic_auth_required};
+
+function unavailable() {
+  return { statusCode: 503, statusDescription: 'Service Unavailable' };
+}
+
+async function readBasicAuthCredential() {
+  try {
+    if (!(await kvs.exists('basic-auth'))) return { state: 'missing' };
+    const value = await kvs.get('basic-auth');
+    return value ? { state: 'present', value } : { state: 'unavailable' };
+  } catch (e) {
+    return { state: 'unavailable' };
+  }
+}
 
 async function handler(event) {
   const request = event.request;
@@ -41,15 +57,12 @@ async function handler(event) {
   // exempt anywhere — previews included.
   const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || PREVIEW_LABEL.test(label));
   if (!(uri === BRIDGE_PATH && walletHost)) {
-    let expected = '';
-    try {
-      expected = await kvs.get('basic-auth');
-    } catch (e) {
-      // Key absent -> gate off.
-    }
-    if (expected) {
+    const credential = await readBasicAuthCredential();
+    if (credential.state === 'unavailable') return unavailable();
+    if (credential.state === 'missing' && BASIC_AUTH_REQUIRED) return unavailable();
+    if (credential.state === 'present') {
       const auth = request.headers.authorization;
-      if (!auth || auth.value !== expected) {
+      if (!auth || auth.value !== credential.value) {
         return {
           statusCode: 401,
           statusDescription: 'Unauthorized',

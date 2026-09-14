@@ -10,14 +10,17 @@ const CANONICAL = "wallet.staging.zk.money"
 const CREDENTIAL = "Basic dGVzdDpwYXNz"
 
 /** Renders the function as Terraform would and returns its handler bound to a KVS with `keys`. */
-function load(keys, canonical = CANONICAL) {
+function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError = null) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
     .replace("${canonical_hostname}", canonical)
+    .replace("${basic_auth_required}", String(basicAuthRequired))
     .replace("import cf from 'cloudfront';", "")
   const context = {
     cf: {
       kvs: () => ({
+        exists: async (key) => key in keys,
         get: async (key) => {
+          if (readError) throw readError
           if (key in keys) return keys[key]
           throw new Error("KeyNotFound")
         },
@@ -37,6 +40,29 @@ const request = (host, uri, authorization) => ({
       ...(authorization ? { authorization: { value: authorization } } : {}),
     },
   },
+})
+
+test("required gate: a missing or unreadable credential fails closed", async () => {
+  for (const [condition, handler] of [
+    ["missing", load({})],
+    ["unreadable", load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable"))],
+  ]) {
+    for (const [host, uri] of [
+      [CANONICAL, "/"],
+      [CANONICAL, "/svc/usage"],
+      ["wallet-pr-12.staging.zk.money", "/"],
+      ["d123.cloudfront.net", "/"],
+    ]) {
+      const out = await handler(request(host, uri))
+      assert.equal(out.statusCode, 503, `${condition}: ${host}${uri}`)
+    }
+  }
+})
+
+test("required gate: the valid credential passes", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL })
+  assert.equal((await handler(request(CANONICAL, "/", CREDENTIAL))).uri, "/index.html")
+  assert.equal((await handler(request(CANONICAL, "/svc/usage", CREDENTIAL))).uri, "/svc/usage")
 })
 
 test("gate on: every path on every host challenges without the credential", async () => {
@@ -80,14 +106,30 @@ test("no campaign origin: the template renders an empty hostname and nothing is 
   )
 })
 
-test("gate off: the exemption changes nothing", async () => {
-  const handler = load({})
+test("explicit public mode: an absent credential passes", async () => {
+  const handler = load({}, CANONICAL, false)
   assert.equal((await handler(request(CANONICAL, "/bridge.html"))).uri, "/bridge.html")
   assert.equal((await handler(request(CANONICAL, "/"))).uri, "/index.html")
 })
 
+test("explicit public mode: an existing credential keeps the curtain armed", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, false)
+  assert.equal((await handler(request(CANONICAL, "/"))).statusCode, 401)
+  assert.equal((await handler(request(CANONICAL, "/", CREDENTIAL))).uri, "/index.html")
+})
+
+test("explicit public mode: an unreadable credential still fails closed", async () => {
+  const handler = load(
+    { "basic-auth": CREDENTIAL },
+    CANONICAL,
+    false,
+    new Error("KVS unavailable"),
+  )
+  assert.equal((await handler(request(CANONICAL, "/"))).statusCode, 503)
+})
+
 test("host routing and the SPA rewrite are unchanged", async () => {
-  const handler = load({})
+  const handler = load({}, CANONICAL, false)
   assert.equal((await handler(request(CANONICAL, "/settings"))).uri, "/index.html")
   assert.equal((await handler(request(CANONICAL, "/assets/app.js"))).uri, "/assets/app.js")
   assert.equal((await handler(request(CANONICAL, "/assets/nope"))).uri, "/assets/nope")

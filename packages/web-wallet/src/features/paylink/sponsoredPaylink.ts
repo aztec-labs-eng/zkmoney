@@ -74,6 +74,7 @@ import {
   publishedBurn,
   swapRecordFields,
   type SwapCommit,
+  type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
@@ -639,6 +640,8 @@ export function claimLinkToL1(
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
+  swap?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   const live = inFlightL1Claims.get(fragment)
   if (live) return live
@@ -653,10 +656,22 @@ export function claimLinkToL1(
       receiveAsset,
       quote,
       zkProof,
+      swap,
     ),
   ).finally(() => inFlightL1Claims.delete(fragment))
   inFlightL1Claims.set(fragment, run)
   return run
+}
+
+/** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
+export function planLinkClaimSwap(
+  deps: Pick<SponsoredPaylinkDeps, "wallet">,
+  amount: bigint,
+  recipient: Address,
+  receiveAsset: WithdrawalReceiveAsset,
+  quote?: SwapCommit,
+): Promise<SwapLeg | undefined> {
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote)
 }
 
 async function claimLinkToL1Flow(
@@ -669,6 +684,7 @@ async function claimLinkToL1Flow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  planned?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const network = getConfig().network
@@ -693,7 +709,7 @@ async function claimLinkToL1Flow(
   }
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
-  const swap = await planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote)
+  const swap = planned ?? (await planLinkClaimSwap(deps, amount, recipient, receiveAsset, quote))
   const store = getWithdrawalStore()
   await store.load()
   const token = await deps.tokenService.fetchTokenInformation()

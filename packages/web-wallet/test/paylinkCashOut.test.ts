@@ -129,6 +129,36 @@ describe("cashOutLink", () => {
     })
   })
 
+  it("burns to a pre-planned leg's escrow without planning again", async () => {
+    const leg = {
+      output: "USDC",
+      plan: {
+        escrow: SWAP_ESCROW,
+        escrowArgs: { nonce: "0x01", recoveryAddress: RECIPIENT, relayerTip: 5n },
+      },
+      broadcast: { _id: "planned-broadcast" },
+      fpcFundingCut: 3n,
+    } as never
+    const record = await cashOutLink(
+      deps(),
+      "fragment",
+      RECIPIENT,
+      undefined,
+      "USDC",
+      undefined,
+      undefined,
+      leg,
+    )
+    expect(planSwapLeg).not.toHaveBeenCalled()
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
+      l1Recipient: { toString(): string }
+      teeUnsignedInteractions?: unknown[]
+    }
+    expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
+    expect(args.teeUnsignedInteractions).toEqual([{ _id: "planned-broadcast" }])
+    expect(record.swapEscrow).toBe(SWAP_ESCROW)
+  })
+
   it("burns a DAI cash-out straight to the recipient, with nothing riding it", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "DAI")
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
