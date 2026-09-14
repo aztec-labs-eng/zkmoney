@@ -54,7 +54,28 @@ NHK:
 
 ### Account contract setup (L2)
 
-TODO
+The address commits to the MSK-derived public keys only; no passkey is part of it. The first
+transaction initializes the account through `entrypoint_setup*`, which takes the passkey public key
+as an argument, enables it, and verifies that transaction's WebAuthn signature against it. Sponsored
+onboarding runs the same setup through the ClaimFPC with no calls attached.
+
+Passkey R1 key:
+
+- trust: authorizes every account transaction, including enabling further keys; keys are
+  append-only, none can be disabled; nothing binds the key to the address or the MSK, so the setup
+  transaction alone decides which key the account accepts
+- verification: `enabled_keys` note in the account contract; setup enables the key from its own
+  arguments, later transactions look the witness pubkey up in the map before the WebAuthn signature
+  is verified
+- derivation: passkey; the same key is installed on the L1 OxideAccount at registration
+
+### Transaction cancel (L2)
+
+Master keys ovsk_m and tsk_m:
+
+- trust: burn the nonce of an in-flight cancellable transaction; cannot spend
+- verification: the account recomputes its address from the presented secrets
+- derivation: deterministically from the MSK
 
 ### Swap-on-withdraw
 
