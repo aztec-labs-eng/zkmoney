@@ -83,7 +83,7 @@ async function buildCancel(masterKey: MasterKeyScalars, feeCall: FunctionCall = 
 
 describe("Alpha Account: entrypoint_cancel master-key check", () => {
   it(
-    "setup: create and initialize alpha account",
+    "setup: create alpha account and send its first tx",
     async () => {
       const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
       const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
@@ -97,7 +97,7 @@ describe("Alpha Account: entrypoint_cancel master-key check", () => {
       )
 
       // Cheap protocol call to drive the account through its first tx. Explicit gasSettings: the
-      // sim-derived estimate under-counts for the entrypoint_setup first tx.
+      // sim-derived estimate under-counts for a first tx.
       await feeJuiceContract.methods.check_balance(0n).send({
         from: alphaAccount.getAddress(),
         fee: {
@@ -145,15 +145,15 @@ describe("Alpha Account: entrypoint_cancel master-key check", () => {
   it(
     "rejects a fee call that targets the account itself",
     async () => {
-      // A self-call would run as the account and satisfy enable_key's sender check.
+      // A self-call would run as the account and pass any sender check its own functions make.
       const selfCall = FunctionCall.from({
-        name: "enable_key",
+        name: "authorize_intents",
         to: alphaAccount.getAddress(),
-        selector: await FunctionSelector.fromSignature("enable_key([u8;32],[u8;32])"),
+        selector: await FunctionSelector.fromSignature("authorize_intents([Field;4])"),
         type: FunctionType.PRIVATE,
         hideMsgSender: false,
         isStatic: false,
-        args: Array.from({ length: 64 }, () => Fr.ZERO),
+        args: Array.from({ length: 4 }, () => Fr.ZERO),
         returnTypes: [],
       })
       const txRequest = await buildCancel(scalarsFromSecret(secretKey), selfCall)

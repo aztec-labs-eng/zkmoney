@@ -35,7 +35,8 @@
     "validate:script": "./validate-script.sh run-tests.sh",
     "test:with-validation": "npm run validate:script && ./run-tests.sh",
     "typecheck:test": "tsc -p tsconfig.test.json",
-    "test:paylink-relayer": "vitest run --config vitest.relayer.config.ts"
+    "test:paylink-relayer": "vitest run --config vitest.relayer.config.ts",
+    "gas:record": "./scripts/record-claimfpc-gas.sh"
   },
   "dependencies": {
     "@aztec/accounts": "v5.2.0",

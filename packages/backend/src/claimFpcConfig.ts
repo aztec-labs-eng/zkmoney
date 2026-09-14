@@ -258,7 +258,7 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
  * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
  * email paylink create/claim/refund pairs plus both flavors’ `claim_to_l1`, the alpha
- * account's setup + intent-authorization entrypoints, and every payload tier of the vendored
+ * account's intent-authorization entrypoint, and every payload tier of the vendored
  * `broadcast_sipa_*`.
  *
  * Every `max_fee` is DERIVED: the gas — and every model-vs-measured cross-check behind it — comes
@@ -278,7 +278,6 @@ export async function buildClaimFpcPerCallEntries(
   const {
     mAuth,
     mSipa,
-    mSetup,
     mTransfer,
     mWithdraw,
     mPaylinkDeposit,
@@ -364,12 +363,6 @@ export async function buildClaimFpcPerCallEntries(
       target: paylinkEmailClassId,
       selector: await selectorField(artifacts.paylinkEmail, "refund"),
       max_fee: pricedFee(mPaylinkClaim),
-    },
-    {
-      kind: KIND_BY_CLASS,
-      target: accountClassId,
-      selector: await selectorField(artifacts.account, "entrypoint_setup_intents_only"),
-      max_fee: pricedFee(mSetup),
     },
     {
       kind: KIND_BY_CLASS,

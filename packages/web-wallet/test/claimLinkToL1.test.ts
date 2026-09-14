@@ -43,7 +43,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))

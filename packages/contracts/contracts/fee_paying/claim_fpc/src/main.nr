@@ -168,7 +168,7 @@ pub contract ClaimFPC {
     /// only attests; every state change is here, so a gate cannot mint anything by itself.
     ///
     /// The FPC knows nothing about accounts: onboarding rides the batch as a whitelisted call to
-    /// the account class's no-payload setup entrypoint (`entrypoint_setup_intents_only`), built
+    /// the account class's no-payload intent authorization (`authorize_intents`), built
     /// client-side -- a fresh user needs no funds and no prior tx.
     #[external("private")]
     #[allow_phase_change]
@@ -549,7 +549,7 @@ pub contract ClaimFPC {
     }
 
     /// Dispatch the matched batch, in order. Nothing is special-cased: the account's
-    /// `authorize_intents` / `entrypoint_setup_intents_only`, token spends, and the
+    /// `authorize_intents`, token spends, and the
     /// SIPABroadcaster's `broadcast_sipa` all ride it as policy-matched calls, built client-side.
     ///
     /// Private legs are called with their args hash; public ones are ENQUEUED with their calldata

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 import {
   addVirtualAuthenticator,
-  afterOnePrompt,
+  afterApprovingAgain,
   assertionCount,
   continuePastPhoneSteps,
   FLOW_TIMEOUT,
@@ -96,7 +96,8 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     timeout: 60_000,
   })
 
-  // Sign back in on a wiped browser: one assertion, then the recovered signer sends again.
+  // Sign back in on a wiped browser: two assertions settle the key, then the recovered signer
+  // sends again.
   await wipeBrowserData(context, page)
   await page.goto("/")
   await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
@@ -104,8 +105,8 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   await page.goto("/enter")
   await continuePastPhoneSteps(page, 180_000)
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
-  await afterOnePrompt(page, accountFound, 180_000)
-  expect((await assertionCount(authenticator)) - signedBefore).toBe(1)
+  await afterApprovingAgain(page, accountFound, 180_000)
+  expect((await assertionCount(authenticator)) - signedBefore).toBe(2)
   await accountFound.fill(senderTag)
   await page.getByRole("button", { name: "Login" }).click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })

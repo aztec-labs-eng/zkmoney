@@ -115,18 +115,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
 
-    // The creator subscribes with a setup-only batch on the NameClaim gate: fixture plumbing, not a
-    // shipped shape, so not recorded.
+    // The creator subscribes with the account call alone on the NameClaim gate: fixture plumbing,
+    // not a shipped shape, so not recorded.
     const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
-    const [pubKeyX, pubKeyY] = await provider.getPubkeys()
-    const setupCall = (
-      await accountContract.methods
-        .entrypoint_setup_intents_only(
-          padIntentHashes([]),
-          Array.from(pubKeyX),
-          Array.from(pubKeyY),
-        )
-        .request()
+    const authorizeCall = (
+      await accountContract.methods.authorize_intents(padIntentHashes([])).request()
     ).calls[0]!
     const payload = await buildClaimSubscribePayload({
       fpcAddress: fpc.fpcAddress,
@@ -134,7 +127,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       railId: openRail.railId,
       policy: openRail.policy,
       user: user.getAddress(),
-      innerCalls: [setupCall],
+      innerCalls: [authorizeCall],
       classWitnesses: [accountWitness],
       combinedAuthWitness: await provider.createAuthWit(await computeIntentsOnlySignatureHash([])),
       gate: nameClaimGate(witness),

@@ -6,7 +6,8 @@ import { AuthWitness } from "@aztec/stdlib/auth-witness"
  * Auth provider interface for alpha (non-module) accounts.
  *
  * Extends AuthWitnessProvider which provides createAuthWit(messageHash).
- * Adds getPubkeys() so the account layer can pass pubkeys to setup entrypoints.
+ * Adds getPubkeys(): the signing key is committed into the account address, so the account layer
+ * derives the address from it.
  *
  * Witness layout (alpha, no module prefix):
  *   [0..31]:  pub_key_x (32 bytes)

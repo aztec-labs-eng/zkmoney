@@ -85,9 +85,7 @@ protected override cancellableTransactions = true
 ```
 
 Normal sends, withdrawals, and paylink creation use `cancellable=true` and
-push the nullifier. `entrypoint_setup` uses `cancellable=false` because the
-cancel nullifier path is unreachable on a setup tx. Account-deployment and
-administrative `node.sendTx` callers are out of scope.
+push the nullifier. Administrative `node.sendTx` callers are out of scope.
 
 ### Dedicated `entrypoint_cancel`
 
@@ -102,7 +100,6 @@ fn entrypoint_cancel(
     ovsk_m_hi: Field, ovsk_m_lo: Field,
     tsk_m_hi: Field,  tsk_m_lo: Field,
 ) {
-    assert_is_initialized_private(self.context);
     handle_cancel_fee(self.context, self.address, fee_call);
     verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
     push_tx_nullifier_if_cancellable(self.context, true, tx_nonce);

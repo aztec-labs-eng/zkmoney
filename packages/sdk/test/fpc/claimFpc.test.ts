@@ -1,9 +1,9 @@
 /**
  * ClaimFPC e2e: rail-scoped, top-of-stack sponsorship against a live sandbox.
  *
- *  1. `subscribe` — one tx takes a fresh, never-funded account from nothing to initialized + first
- *     transfer: the batch carries the account class's no-payload setup constructor plus the
- *     transfer (both matched by the rail's `ByAny` entry), admitted by the rail's NameClaim gate
+ *  1. `subscribe` — one tx takes a fresh, never-funded account from nothing to its first
+ *     transfer: the batch carries the account's `authorize_intents` plus the transfer (both
+ *     matched by the rail's `ByAny` entry), admitted by the rail's NameClaim gate
  *     (the synthetic domain-owner claim plus the bootstrap-key L2 binding signature).
  *  2. `sponsor` — follow-up batches; the rail's SubscriptionNote decrements and refills after the
  *     configured window once exhausted.
@@ -16,7 +16,8 @@
  *     another user, a rail whose gate selector is not a gate.
  *
  * The main fixture's first rail is production-shaped: one `ByAny` entry, so every batch under it —
- * account setup, transfers, paylink deposits and claims — dispatches without per-flavor entries.
+ * authorize_intents, transfers, paylink deposits and claims — dispatches without per-flavor
+ * entries.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
@@ -178,7 +179,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     contractService = setup.contractService
     recipient = setup.accounts[1]!.getAddress()
 
-    // Fresh user: registered + funded with tokens, NEVER initialized (no self-tx).
+    // Fresh user: registered + funded with tokens, no tx of its own yet.
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
     user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
@@ -257,7 +258,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
   }
 
-  /** A never-initialized account funded with tokens — what a first sponsored tx starts from. */
+  /** An account with no tx of its own, funded with tokens: what a first sponsored tx starts from. */
   async function freshFundedUser(): Promise<{
     account: ObsidionAccount
     provider: EcdsaK256AlphaAuthProvider
@@ -276,35 +277,22 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   }
 
   it(
-    "claim + account setup + first transfer in one sponsored tx",
+    "claim + first transfer in one sponsored tx",
     async () => {
-      expect(await user.getIsInitialized()).toBe(false)
       const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
       const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
         user,
         userAuthProvider,
         1,
       )
-      // Onboarding is just another batched call: the account class's no-payload setup
-      // entrypoint, built client-side and dispatched like the rest of the batch.
-      const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
-      const setupCall = (
-        await accountContract.methods
-          .entrypoint_setup_intents_only(
-            padIntentHashes([intentHash]),
-            Array.from(pubKeyX),
-            Array.from(pubKeyY),
-          )
-          .request()
-      ).calls[0]!
-
+      // The account needs no setup: its first batch authorizes intents like any other.
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
         railId: sponsoredRail.railId,
         policy: sponsoredRail.policy,
         user: user.getAddress(),
-        innerCalls: [setupCall, call],
+        innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
         classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
@@ -312,8 +300,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       })
 
       // Not recorded: the shipped NameClaim rail admits `broadcast_sipa` alone, so a NameClaim
-      // subscribe carrying setup and a transfer is a fixture convenience, not a shape the table
-      // should price. The registration-gated cases below record the real first-tx shapes.
+      // subscribe carrying a transfer is a fixture convenience, not a shape the table should
+      // price. The registration-gated cases below record the real first-tx shapes.
       await wallet.sendTx(payload, {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
@@ -321,7 +309,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fee: claimFpcSponsoredFee(sponsoredRail.policy, []),
       })
 
-      expect(await user.getIsInitialized()).toBe(true)
       const uses = await fpcContract.methods
         .get_subscription_uses(user.getAddress(), sponsoredRail.railId)
         .simulate({ from: user.getAddress() })
@@ -585,7 +572,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     })
 
     it(
-      "onboards a user on the portal's message plus their binding, with setup and a transfer",
+      "onboards a user on the portal's message plus their binding, with a transfer",
       async () => {
         // No NameClaim anywhere: what admits this user is one L1->L2 message the pinned portal
         // sent about their L1 account, plus that account's signature over this L2 address. Same
@@ -594,7 +581,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         msgUser = fresh.account
         msgProvider = fresh.provider
         msgSecret = fresh.secret
-        expect(await msgUser.getIsInitialized()).toBe(false)
 
         msgRegistrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(msgRegistrant)
@@ -606,14 +592,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           1,
           TRANSFER_AMOUNT,
         )
-        const [pubKeyX, pubKeyY] = await msgProvider.getPubkeys()
-        const setupCall = (
+        const authorizeCall = (
           await Contract.at(msgUser.getAddress(), accountArtifact, wallet)
-            .methods.entrypoint_setup_intents_only(
-              padIntentHashes(intentHashes),
-              Array.from(pubKeyX),
-              Array.from(pubKeyY),
-            )
+            .methods.authorize_intents(padIntentHashes(intentHashes))
             .request()
         ).calls[0]!
 
@@ -623,20 +604,19 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           railId: messageRail.railId,
           policy: messageRail.policy,
           user: msgUser.getAddress(),
-          innerCalls: [setupCall, call],
+          innerCalls: [authorizeCall, call],
           classWitnesses: [await classWitnessFor(await msgUser.getContractInstance()), undefined],
           intentHashes,
           combinedAuthWitness: combinedWitness,
           gate: await registrationGate(msgUser.getAddress(), msgRegistrant, { leafIndex }),
         })
 
-        const flavor = "subscribe[registration,account_setup,test_token.transfer]"
+        const flavor = "subscribe[registration,authorize_intents,test_token.transfer]"
         await wallet.sendTx(
           payload,
           withClaimFpcGasRecord(flavor, payload, sendOptsFor(msgUser, messageRail, flavor)),
         )
 
-        expect(await msgUser.getIsInitialized()).toBe(true)
         const uses = await fpcContract.methods
           .get_subscription_uses(msgUser.getAddress(), messageRail.railId)
           .simulate({ from: msgUser.getAddress() })
@@ -646,24 +626,19 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
 
     it(
-      "onboards a user whose first batch is the account setup alone",
+      "onboards a user whose first batch is the account authorizing an empty intent batch alone",
       async () => {
-        // The bare shape: nothing rides the batch but the account's own setup, so the whole tx is
+        // The bare shape: nothing rides the batch but the account's own call, so the whole tx is
         // the entrypoint overhead plus the gate plus that one call — what the gas inventory
         // differences the gate's cost out of.
         const fresh = await freshFundedUser()
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
-        // Nothing but the setup rides the batch, so the account authorizes no intents at all.
+        // Nothing else rides the batch, so the account authorizes no intents at all.
         const intents: Fr[] = []
-        const [pubKeyX, pubKeyY] = await fresh.provider.getPubkeys()
-        const setupCall = (
+        const authorizeCall = (
           await Contract.at(fresh.account.getAddress(), accountArtifact, wallet)
-            .methods.entrypoint_setup_intents_only(
-              padIntentHashes(intents),
-              Array.from(pubKeyX),
-              Array.from(pubKeyY),
-            )
+            .methods.authorize_intents(padIntentHashes(intents))
             .request()
         ).calls[0]!
 
@@ -673,7 +648,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           railId: messageRailAlt.railId,
           policy: messageRailAlt.policy,
           user: fresh.account.getAddress(),
-          innerCalls: [setupCall],
+          innerCalls: [authorizeCall],
           classWitnesses: [await classWitnessFor(await fresh.account.getContractInstance())],
           intentHashes: intents,
           combinedAuthWitness: await fresh.provider.createAuthWit(
@@ -682,7 +657,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           gate: await registrationGate(fresh.account.getAddress(), registrant, { leafIndex }),
         })
 
-        const flavor = "subscribe[registration,account_setup]"
+        const flavor = "subscribe[registration,authorize_intents]"
         await wallet.sendTx(
           payload,
           withClaimFpcGasRecord(
@@ -691,7 +666,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             sendOptsFor(fresh.account, messageRailAlt, flavor),
           ),
         )
-        expect(await fresh.account.getIsInitialized()).toBe(true)
       },
       TIMEOUT * 2,
     )
@@ -1784,8 +1758,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       )
     }
 
-    /** A holder spends a voucher on a transfer: no gate, no note of their own. The first batch
-     * carries the account's setup, the open policy admitting it like any other call. */
+    /** A holder spends a voucher on a transfer: no gate, no note of their own. */
     async function spendVoucher(
       holder: ObsidionAccount,
       provider: EcdsaK256AlphaAuthProvider,
@@ -1799,15 +1772,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         vfpc.fpcAddress,
       )
       const account = Contract.at(holder.getAddress(), accountArtifact, wallet)
-      const first = !(await holder.getIsInitialized())
-      const [pubKeyX, pubKeyY] = await provider.getPubkeys()
-      const accountCall = first
-        ? account.methods.entrypoint_setup_intents_only(
-            padIntentHashes([intentHash]),
-            Array.from(pubKeyX),
-            Array.from(pubKeyY),
-          )
-        : account.methods.authorize_intents(padIntentHashes([intentHash]))
+      const accountCall = account.methods.authorize_intents(padIntentHashes([intentHash]))
       const payload = await buildClaimSponsorPayload({
         fpcAddress: vfpc.fpcAddress,
         fpcArtifact: vfpc.fpcArtifact,
@@ -1819,12 +1784,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
       })
-      // Only the setup shape is new to the table; the follow-up shape is the suite's own row.
-      const flavor = first
-        ? "sponsor[account_setup,test_token.transfer]"
-        : "sponsor[authorize_intents,test_token.transfer]"
-      const opts = sendAs(holder.getAddress(), voucherRail, flavor)
-      await wallet.sendTx(payload, first ? withClaimFpcGasRecord(flavor, payload, opts) : opts)
+      // Not recorded: the shape is the suite's own row.
+      const flavor = "sponsor[authorize_intents,test_token.transfer]"
+      await wallet.sendTx(payload, sendAs(holder.getAddress(), voucherRail, flavor))
     }
 
     beforeAll(async () => {
@@ -1842,7 +1804,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
 
       // The gifter: the suite's user, subscribed on this FPC's open rail with a transfer. The
       // subscription nullifier is siloed per instance, so the same NameClaim opens it here too.
-      // The account call is the setup variant when this block runs alone, before the first test.
       const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
       const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
         user,
@@ -1851,25 +1812,13 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         TRANSFER_AMOUNT,
         vfpc.fpcAddress,
       )
-      const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
-      const accountCall = (await user.getIsInitialized())
-        ? await buildAuthorizeIntentsCall(intentHash)
-        : (
-            await accountContract.methods
-              .entrypoint_setup_intents_only(
-                padIntentHashes([intentHash]),
-                Array.from(pubKeyX),
-                Array.from(pubKeyY),
-              )
-              .request()
-          ).calls[0]!
       const payload = await buildClaimSubscribePayload({
         fpcAddress: vfpc.fpcAddress,
         fpcArtifact: vfpc.fpcArtifact,
         railId: openRail.railId,
         policy: openRail.policy,
         user: user.getAddress(),
-        innerCalls: [accountCall, call],
+        innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
         classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
@@ -1893,10 +1842,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         expect(await usesOf(holder.getAddress(), voucherRail)).toBe(1)
         expect(await holdsNote(holder.getAddress(), openRail)).toBe(false)
 
-        // The voucher pays the holder's first tx, account setup included.
-        expect(await holder.getIsInitialized()).toBe(false)
+        // The voucher pays the holder's first tx.
         await spendVoucher(holder, provider, 1)
-        expect(await holder.getIsInitialized()).toBe(true)
         expect(await usesOf(holder.getAddress(), voucherRail)).toBe(0)
 
         // Spent for good: the rail never refills.

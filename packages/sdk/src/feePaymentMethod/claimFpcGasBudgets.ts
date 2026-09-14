@@ -19,7 +19,6 @@
  */
 import {
   EMAIL_CLAIM_PUBLIC_CALLS,
-  accountSetupEffects,
   authorizeIntentsEffects,
   broadcastAvmExecutionGas,
   broadcastMarginal,
@@ -124,33 +123,30 @@ export function deriveClaimFpcGasBudgets(
     mAuth,
     gasSub(measuredTx("sponsor[authorize_intents]"), base, "authorize_intents"),
   )
-  // Only the open rail carries the account setup, and its gate is the registration message, so the
-  // setup marginal is read off a registration-gated subscribe less the gate's own side effects. The
-  // table only keeps shapes the shipped deployment can send, and that is one of them.
+  // The registration gate is a fixed private shape too: read off a registration-gated subscribe
+  // that carries only `authorize_intents`, less the base and that call. A private pair, so the
+  // private rates apply; a broadcast row would price the gate at AVM rates.
   const mRegistrationGate = privateSideEffectGas(registrationGateEffects())
-  const mSetup = privateSideEffectGas(accountSetupEffects())
   assertModelExact(
-    "account_setup",
-    mSetup,
+    "registration gate",
+    mRegistrationGate,
     gasSub(
-      gasSub(measuredTx("subscribe[registration,account_setup]"), base, "setup"),
-      mRegistrationGate,
-      "setup (registration gate)",
+      gasSub(measuredTx("subscribe[registration,authorize_intents]"), base, "registration gate"),
+      mAuth,
+      "registration gate (authorize_intents)",
     ),
   )
   // broadcast_sipa enqueues a public call, so its rows are whole txs at AVM prices. The public
   // call's execution gas, read off the lone broadcast, has to reproduce the first-deposit row
-  // exactly, and the entry budget pays whatever the base, gate and setup entries do not.
+  // exactly, and the entry budget pays whatever the base and gate entries do not.
   const bareBroadcast = measuredTx("sponsor[sipa_broadcaster.broadcast_sipa]")
-  const firstDeposit = measuredTx(
-    "subscribe[registration,account_setup,sipa_broadcaster.broadcast_sipa]",
-  )
+  const firstDeposit = measuredTx("subscribe[registration,sipa_broadcaster.broadcast_sipa]")
   assertModelExact(
-    "registration + account_setup + broadcast_sipa (with its public call)",
+    "registration + broadcast_sipa (with its public call)",
     firstDepositTxGas(broadcastAvmExecutionGas(bareBroadcast), registrationGateEffects()),
     firstDeposit,
   )
-  const mSipa = broadcastMarginal(bareBroadcast, firstDeposit, base, mRegistrationGate, mSetup)
+  const mSipa = broadcastMarginal(bareBroadcast, firstDeposit, base, mRegistrationGate)
   // The gift is a fixed private shape; a batch made of it alone is the base plus this marginal.
   const mGift = privateSideEffectGas(giftVoucherEffects())
   assertModelExact(
@@ -257,7 +253,6 @@ export function deriveClaimFpcGasBudgets(
     mAuth,
     mGift,
     mSipa,
-    mSetup,
     mTransfer,
     mWithdraw,
     mPaylinkDeposit,

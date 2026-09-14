@@ -126,17 +126,13 @@ it("account holder claims an email paylink as USDC through the running relayer",
         toBytes(keccak256(toBytes(account.getAddress().toString()))),
         generatePrivateKey(),
       )
-      const [x, y] = await auth.getPubkeys()
       const sponsor: ClaimSponsorContext = {
         fpcAddress: fixture.fpcAddress,
         fpcArtifact: fixture.fpcArtifact,
         railId: rail.railId,
         gate: rail.gate,
         policy: rail.policy,
-        subscribe: {
-          gate: nameClaimGate(witness),
-          setupPubkey: { x: Array.from(x), y: Array.from(y) },
-        },
+        subscribe: { gate: nameClaimGate(witness) },
       }
       const token = await TokenService.create(wallet, account, tokenAddress, signer)
       return {

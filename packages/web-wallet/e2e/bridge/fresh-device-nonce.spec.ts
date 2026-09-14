@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test"
 import { mineBlocks } from "../support/chain"
 import {
   addVirtualAuthenticator,
+  afterApprovingAgain,
   continuePastPhoneSteps,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
@@ -93,7 +94,8 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   // A fresh PXE reads a note only once the tip is two blocks past it.
   await mineBlocks(2)
 
-  // Device B: same passkey, nothing local. /enter recovers the account from the L1 Registry.
+  // Device B: same passkey, nothing local. /enter settles the passkey key with a second assertion,
+  // then recovers the account from the L1 Registry.
   await wipeBrowserData(context, page)
   forwardBrowserProblems(page, "device B")
   await page.goto("/")
@@ -101,7 +103,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await page.goto("/enter")
   await continuePastPhoneSteps(page, 180_000)
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
-  await expect(accountFound).toBeVisible({ timeout: 180_000 })
+  await afterApprovingAgain(page, accountFound, 180_000)
   await accountFound.fill(handle)
   await page.getByRole("button", { name: "Login" }).click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })
