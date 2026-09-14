@@ -63,5 +63,13 @@ export const claimErrorMessage = (
       nowMs,
     )}. Try again after that.`
   }
+  const cause = errorSummary(err)
+  if (
+    /cannot cover the account deposit|did not waive the tag price|not issuing paylink tickets|below the amount that waives/.test(
+      cause,
+    )
+  ) {
+    return withCause("Couldn't finish signup with this payment", err)
+  }
   return withCause("Couldn't claim your tag", err)
 }

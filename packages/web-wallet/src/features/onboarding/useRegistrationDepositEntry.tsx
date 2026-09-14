@@ -120,7 +120,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     if (record && live > 0n) recordRegistrationDeposit(record.account, record.tag, live)
   }, [record, live])
   const funding = useFundingTransfer(record)
-  const deductions = useSweepDeductions(config, record?.depositToken)
+  const deductions = useSweepDeductions(config, Boolean(record?.depositToken))
   const [open, setOpen] = useState(false)
   if (!record) return null
   const gross = registrationDepositGross(

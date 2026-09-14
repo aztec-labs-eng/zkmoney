@@ -71,4 +71,17 @@ describe("claimErrorMessage", () => {
       "Couldn't claim your tag. in flight. Try again.",
     )
   })
+
+  it("does not call a paylink shortfall a failed tag claim", () => {
+    expect(claimErrorMessage(new Error("this payment cannot cover the account deposit"))).toBe(
+      "Couldn't finish signup with this payment. this payment cannot cover the account deposit. Try again.",
+    )
+    expect(
+      claimErrorMessage(
+        new Error(
+          "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
+        ),
+      ),
+    ).toMatch(/^Couldn't finish signup with this payment\./)
+  })
 })

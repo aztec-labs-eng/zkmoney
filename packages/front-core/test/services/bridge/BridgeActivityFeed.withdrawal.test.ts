@@ -86,6 +86,34 @@ describe("ActivityFeed (withdrawal + SIPA union)", () => {
     expect(snapshots.length).toBeGreaterThanOrEqual(2)
   })
 
+  it("hides a SIPA deposit this wallet funded with its own withdrawal", async () => {
+    const { sipa, withdrawals } = await stores()
+    const feed = ActivityFeed.get(sipa, withdrawals)
+    const registrationSipa = "0x0FC0000000000000000000000000000000000414" as Address
+
+    await sipa.upsert(registrationSipa, { phase: "pendingClaim" }, sipaFallback(300))
+    await sipa.upsert(
+      "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Address,
+      { phase: "claimed" },
+      sipaFallback(200),
+    )
+    await withdrawals.create(
+      withdrawalRecord({
+        localId: "burn",
+        recipient: registrationSipa.toLowerCase() as Address,
+        startTime: 400,
+      }),
+    )
+
+    const items = feed.list()
+    expect(items.map((i) => i.kind)).toEqual(["bridge.withdrawal", "bridge.sipaDeposit"])
+    expect(
+      items.some(
+        (i) => i.kind === "bridge.sipaDeposit" && i.record.sipaAddress === registrationSipa,
+      ),
+    ).toBe(false)
+  })
+
   it("keeps working with the SIPA store alone (withdrawal store optional)", async () => {
     resetAll()
     const sipa = SIPADepositStore.get(new InMemoryStorageAdapter())

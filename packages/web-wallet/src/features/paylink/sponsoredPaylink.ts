@@ -39,7 +39,7 @@ import {
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
   WITHDRAW_PROCESSOR_TIP,
-  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -59,6 +59,7 @@ import {
   PendingRegistrationStore,
 } from "@obsidion/front-core"
 import { loadRegistrationTerms, signedRegistrationAmounts } from "../onboarding/registrationTerms"
+import { registrationSliceGross } from "./paylinkSignupQuote"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -90,6 +91,7 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
+import { peekClaimStash } from "./claimStash"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
@@ -639,6 +641,7 @@ async function claimSponsoredLinkFlow(
   onStage?.("proving")
   let txHash: string
   try {
+    const slice = await registrationSlice(deps, note?.amount, Boolean(peekClaimStash()))
     txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
@@ -646,10 +649,13 @@ async function claimSponsoredLinkFlow(
         ? {
             voucher: {
               setupPubkey: await accountSetupPubkey(deps.account),
-              withdraw: await registrationSlice(deps, note?.amount),
+              // Same-batch SIPA burn when this claim is paying for a pending registration.
+              ...(slice ? { withdraw: slice } : {}),
             },
           }
-        : {}),
+        : slice
+          ? { withdraw: slice }
+          : {}),
     })
     patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
@@ -670,35 +676,42 @@ async function claimSponsoredLinkFlow(
 }
 
 /**
- * The golden ticket's second half: when this account's registration is still waiting for its
- * deposit and the link can cover it, the claim batch also burns the signed floor to the registration
- * SIPA, so the link pays for the tag. The pool sweeps only above the fee and the portal credits only
- * above its FPC funding cut, so the burn carries both plus a remainder that bridges back to the
- * recipient. Undefined leaves the batch as it was.
+ * Same-batch L1 burn to the pending registration SIPA. Required when a stashed paylink is paying
+ * for the tag: skipping it would credit the whole note and leave the name unfunded.
  */
-async function registrationSlice(deps: SponsoredPaylinkDeps, noteAmount: bigint | undefined) {
+async function registrationSlice(
+  deps: SponsoredPaylinkDeps,
+  noteAmount: bigint | undefined,
+  required: boolean,
+) {
+  const missing = (reason: string) => {
+    if (required) throw new Error(reason)
+    return undefined
+  }
   const record = PendingRegistrationStore.get(webStorage).current(
     deps.account.getAddress().toString(),
   )
-  if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined)
-    return undefined
+  if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) {
+    return missing(
+      "the account deposit address is not ready — wait for it to publish, then try again",
+    )
+  }
   const amounts = signedRegistrationAmounts(loadRegistrationTerms(record.account, record.tag))
-  if (!amounts) return undefined
+  if (!amounts) {
+    return missing("the tag was not quoted a deposit this payment can cover")
+  }
   const config = getConfig()
   const tuple = await getOxideTuple(config)
   const fundingCut = await readFpcFundingCut(l1PublicClient(config), tuple.portal as Address)
-  const amount =
-    amounts.minimum +
-    amounts.fee +
-    fundingCut +
-    GOLDEN_TICKET_BRIDGE_REMAINDER +
-    WITHDRAW_PROCESSOR_TIP
-  if (noteAmount === undefined || noteAmount <= amount) return undefined
+  const amount = registrationSliceGross(amounts.minimum, amounts.fee, fundingCut)
+  if (noteAmount === undefined || noteAmount <= amount) {
+    return missing("this payment cannot cover the account deposit")
+  }
   return {
     l1Recipient: EthAddress.fromString(record.sipaAddress),
     amount,
     processorTip: WITHDRAW_PROCESSOR_TIP,
-    proverTip: 0n,
+    proverTip: GOLDEN_TICKET_PROVER_TIP,
   }
 }
 

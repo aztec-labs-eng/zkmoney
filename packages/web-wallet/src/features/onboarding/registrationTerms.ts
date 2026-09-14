@@ -127,6 +127,16 @@ export function termsUnpriced(terms: SignedSchedule): boolean {
 }
 
 /**
+ * The $10 tag price is waived. The signed fee may still be the registration SIPA sweep (0.5 DAI);
+ * that is the relayer's cut, not the tag.
+ */
+export function signedTermsWaiveTag(terms: SignedSchedule): boolean {
+  if (terms?.fee === undefined) return false
+  if (termsUnpriced(terms)) return false
+  return BigInt(terms.fee) < REGISTRATION_FEE
+}
+
+/**
  * What the claim committed to, when it committed to anything usable. Signed amounts outrank the
  * deployment's own schedule, so an unpriced quote has to fall through rather than win at zero.
  */
@@ -304,15 +314,14 @@ export function registrationDepositCredit(input: {
   return gross > total ? gross - total : gross
 }
 
-/** Registration SIPA deposit fee and portal FPC cut for this deployment. */
+/** Registration SIPA deposit fee and portal FPC cut for this deployment; undefined until read. */
 export function useSweepDeductions(
   config: WebWalletConfig,
-  token: string | undefined,
+  enabled: boolean,
 ): SweepDeductions | undefined {
   const [deductions, setDeductions] = useState<SweepDeductions>()
   useEffect(() => {
-    // Gated on the token only because there is nothing to price before the record names one.
-    if (!token) return
+    if (!enabled) return
     let live = true
     const publicClient = l1PublicClient(config)
     getOxideTuple(config)
@@ -333,7 +342,7 @@ export function useSweepDeductions(
     return () => {
       live = false
     }
-  }, [token, config.network, config.l1RpcUrl])
+  }, [enabled, config.network, config.l1RpcUrl])
   return deductions
 }
 

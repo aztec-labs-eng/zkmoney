@@ -22,38 +22,42 @@ const crossOriginIsolation = {
 // The app reaches account-service same-origin through this proxy (CORS-free); the
 // mock TEE enclave rides the same pattern. Production fronts both behind the app
 // origin the same way. account-service listens on 8060 — off the SIP ports 5060/5061,
-// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port").
-const backendProxies = {
-  "/svc/account": {
-    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:8060",
-    changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
-  },
-  "/svc/enclave": {
-    target: process.env.ENCLAVE_TARGET ?? "http://localhost:5071",
-    changeOrigin: true,
-    // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
-    rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
-  },
-  // Predicate serves no CORS headers, so the app dials it same-origin. External HTTPS API with no
-  // localhost stand-in — default is their production tier, which serves every chain (Sepolia
-  // included) and is where our API keys are issued; each tier only accepts its own keys (the
-  // other 403s at the API gateway), so PREDICATE_TARGET must match where the key was issued. A
-  // deployed slot fronts it via the vercel.json rewrite instead.
-  "/svc/predicate": {
-    target: process.env.PREDICATE_TARGET ?? "https://api.predicate.io",
-    changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
-  },
-  // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
-  // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
-  "/svc/usage": {
-    target: process.env.ANALYTICS_TARGET ?? "http://localhost:5070",
-    changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/svc\/usage/, "/v1/usage"),
-    // Stamps the ingest gate like the deployed svc-proxy; default matches zkmoney-api's .env.example.
-    headers: { "x-metrics-key": process.env.ANALYTICS_METRICS_KEY ?? "0".repeat(64) },
-  },
+// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port"). The
+// sandbox launcher still binds 5060; set ACCOUNT_SERVICE_TARGET in `.env.local`.
+function backendProxies(fileEnv: Record<string, string>) {
+  const target = (name: string, fallback: string) => process.env[name] || fileEnv[name] || fallback
+  return {
+    "/svc/account": {
+      target: target("ACCOUNT_SERVICE_TARGET", "http://localhost:8060"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
+    },
+    "/svc/enclave": {
+      target: target("ENCLAVE_TARGET", "http://localhost:5071"),
+      changeOrigin: true,
+      // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
+      rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
+    },
+    // Predicate serves no CORS headers, so the app dials it same-origin. External HTTPS API with no
+    // localhost stand-in — default is their production tier, which serves every chain (Sepolia
+    // included) and is where our API keys are issued; each tier only accepts its own keys (the
+    // other 403s at the API gateway), so PREDICATE_TARGET must match where the key was issued. A
+    // deployed slot fronts it via the vercel.json rewrite instead.
+    "/svc/predicate": {
+      target: target("PREDICATE_TARGET", "https://api.predicate.io"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
+    },
+    // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
+    // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
+    "/svc/usage": {
+      target: target("ANALYTICS_TARGET", "http://localhost:5070"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/usage/, "/v1/usage"),
+      // Stamps the ingest gate like the deployed svc-proxy; default matches zkmoney-api's .env.example.
+      headers: { "x-metrics-key": process.env.ANALYTICS_METRICS_KEY ?? "0".repeat(64) },
+    },
+  }
 }
 
 // vite-plugin-node-polyfills#81 (still open at 0.28.0): the plugin rewrites node
@@ -182,6 +186,9 @@ export default defineConfig(({ mode }) => {
   // The campaign facts are checked before anything is baked: a malformed URL, or an armed
   // admission gate with no campaign, fails here rather than at a user's first entry.
   const env = loadEnv(mode, process.cwd(), "VITE_")
+  // Unprefixed keys (ACCOUNT_SERVICE_TARGET, ENCLAVE_TARGET, …) live in `.env.local` for local
+  // sandbox; `process.env` still wins so a shell export can override.
+  const local = loadEnv(mode, process.cwd(), "")
   assertCampaignEnv(env)
   return {
     // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
@@ -216,9 +223,9 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       headers: crossOriginIsolation,
-      proxy: backendProxies,
+      proxy: backendProxies(local),
     },
-    preview: { headers: crossOriginIsolation, proxy: backendProxies },
+    preview: { headers: crossOriginIsolation, proxy: backendProxies(local) },
     resolve: {
       alias: {
         // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,

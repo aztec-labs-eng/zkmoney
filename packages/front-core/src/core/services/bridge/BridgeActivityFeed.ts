@@ -68,13 +68,16 @@ export class ActivityFeed {
    * this is always up to date with whatever each store has persisted.
    */
   list(): ActivityItem[] {
+    const withdrawals = this.withdrawals?.list() ?? []
+    // A SIPA this wallet funded with its own burn (a paylink-paid registration): the withdrawal
+    // row is the story, so the deposit record stays off the feed while it still drives the claim.
+    const selfFunded = new Set(withdrawals.map((w) => w.recipient.toLowerCase()))
     const items: ActivityItem[] = [
       ...this.sipaDeposits
         .list()
+        .filter((record) => !selfFunded.has(record.sipaAddress.toLowerCase()))
         .map<ActivityItem>((record) => ({ kind: "bridge.sipaDeposit", record })),
-      ...(this.withdrawals
-        ?.list()
-        .map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })) ?? []),
+      ...withdrawals.map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })),
     ]
     items.sort((a, b) => itemStartTime(b) - itemStartTime(a))
     return items

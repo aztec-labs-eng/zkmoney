@@ -5,6 +5,7 @@ import {
   registrationDepositCredit,
   saveRegistrationTerms,
   signedRegistrationAmounts,
+  signedTermsWaiveTag,
   termsUnpriced,
 } from "../src/features/onboarding/registrationTerms"
 
@@ -65,12 +66,27 @@ describe("an unpriced quote prices nothing", () => {
     const zero = { fee: "0", minDeposit: "0" }
     expect(termsUnpriced(zero)).toBe(true)
     expect(signedRegistrationAmounts(zero)).toBeUndefined()
+    expect(signedTermsWaiveTag(zero)).toBe(false)
   })
 
   it("a waived fee over a real minimum is a genuine quote", () => {
     const waived = { fee: "0", minDeposit: String(5n * 10n ** 18n) }
     expect(termsUnpriced(waived)).toBe(false)
     expect(signedRegistrationAmounts(waived)).toEqual({ minimum: 5n * 10n ** 18n, fee: 0n })
+    expect(signedTermsWaiveTag(waived)).toBe(true)
+  })
+
+  it("a sweep-only fee with no opening min is a genuine waived quote, not an unpriced server", () => {
+    const sweep = { fee: String(5n * 10n ** 17n), minDeposit: "0" }
+    expect(termsUnpriced(sweep)).toBe(false)
+    expect(signedRegistrationAmounts(sweep)).toEqual({ minimum: 0n, fee: 5n * 10n ** 17n })
+    expect(signedTermsWaiveTag(sweep)).toBe(true)
+  })
+
+  it("the paid tag schedule is not a waiver", () => {
+    expect(
+      signedTermsWaiveTag({ fee: String(10n * 10n ** 18n), minDeposit: String(5n * 10n ** 18n) }),
+    ).toBe(false)
   })
 
   it("terms carrying no schedule at all fall through without claiming to be unpriced", () => {

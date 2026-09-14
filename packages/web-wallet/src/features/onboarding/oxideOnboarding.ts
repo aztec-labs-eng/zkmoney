@@ -626,9 +626,10 @@ export function accountServiceFor(
   keys: Pick<OnboardingKeys, "secretKey">,
 ): AccountServiceClient {
   return new AccountServiceClient(config.accountServiceUrl, {
-    ...(config.accountServiceTestMode
-      ? { testMode: true }
-      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
+    ...(config.accountServiceTestMode ? { testMode: true } : {}),
+    // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
+    // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
+    bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken: nameGrantToken(),
   })
 }
@@ -705,24 +706,30 @@ async function registrationSessionDeps(
   }
 }
 
-/** A link signup redeems its golden ticket first, so the claim below quotes the reduced schedule. */
-async function redeemLinkedGoldenTicket(
+/** A link signup redeems its golden ticket first, so the claim below quotes the reduced schedule.
+ *  Missing PXE or a prove failure must not fall through to the paid quote — that looks like an L1
+ *  deposit the link was meant to cover. Unavailable / below-threshold also fail: a paid quote cannot
+ *  be funded by the paylink that was supposed to waive it. */
+export async function redeemLinkedGoldenTicket(
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
 ): Promise<void> {
   const fragment = peekClaimStash()
-  if (!fragment || !wallet) return
-  try {
-    const outcome = await redeemGoldenTicketForLink({
-      wallet,
-      accountService: accountServiceFor(config, keys),
-      secretKey: keys.secretKey,
-      fragment,
-    })
-    console.log("[golden-ticket]", outcome)
-  } catch (err) {
-    console.warn("[golden-ticket] not redeemed; the standard schedule applies", err)
+  if (!fragment) return
+  if (!wallet) throw new Error("wallet is still starting, try again in a moment")
+  const outcome = await redeemGoldenTicketForLink({
+    wallet,
+    accountService: accountServiceFor(config, keys),
+    secretKey: keys.secretKey,
+    fragment,
+  })
+  console.log("[golden-ticket]", outcome)
+  if (outcome === "unavailable") {
+    throw new Error("this network is not issuing paylink tickets — the tag price was not waived")
+  }
+  if (outcome === "below_threshold") {
+    throw new Error("this payment is below the amount that waives the tag price")
   }
 }
 
