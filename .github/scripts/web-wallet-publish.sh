@@ -10,9 +10,10 @@
 #
 # With a preview handle the bundle lands under previews/<handle>/ instead of the bucket root and
 # the distribution serves it at https://<handle>.<zone> (viewer-request host routing). Previews
-# never roll the shared svc-proxy Lambda and are refused on prod.
+# never roll the shared svc-proxy Lambda and are refused on prod. --prod-backed targets staging's
+# prod-preview host (facts web-wallet/prod-preview/*) with a bundle built against prod's backend.
 #
-# Usage: web-wallet-publish.sh <target> [wallet-pr-<n>]
+# Usage: web-wallet-publish.sh <target> [wallet-pr-<n> [--prod-backed]]
 
 set -euo pipefail
 
@@ -21,6 +22,12 @@ cd "${REPO_ROOT}"
 
 TARGET="${1:?target required (staging|prod)}"
 PREVIEW="${2:-}"
+PROD_BACKED=false
+case "${3:-}" in
+  "") ;;
+  --prod-backed) PROD_BACKED=true ;;
+  *) echo "unknown argument '${3}' (only --prod-backed is accepted after the handle)" >&2; exit 1 ;;
+esac
 DIST="packages/web-wallet/dist"
 LAMBDA_SRC="iac/modules/backend-tier/modules/web-wallet/lambda"
 
@@ -30,9 +37,12 @@ if [ -n "${PREVIEW}" ]; then
     exit 1
   }
   [ "${TARGET}" != prod ] || {
-    echo "previews are staging-only — refusing a prod preview publish" >&2
+    echo "previews are staging-hosted only — refusing a prod preview publish" >&2
     exit 1
   }
+elif [ "${PROD_BACKED}" = true ]; then
+  echo "--prod-backed needs a preview handle" >&2
+  exit 1
 fi
 
 [ -f "${DIST}/index.html" ] || {
@@ -51,27 +61,44 @@ fi
 }
 node packages/web-wallet/scripts/assert-bridge-standalone.mjs standalone
 
-node scripts/metrics/build.mjs "${DIST}/metrics-target.json" "${TARGET}"
+# Every preview is a staging-metrics bundle, whichever backend it was built against.
+METRICS_SLOT="${TARGET}"
+[ -z "${PREVIEW}" ] || METRICS_SLOT=preview
+node scripts/metrics/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
 
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 
-read -r BUCKET DIST_ID PROXY_FN < <(
-  .github/scripts/read-ssm-facts.sh "${TARGET}" \
-    web-wallet/bucket web-wallet/distribution-id web-wallet/proxy-function | paste -sd' ' -
-)
-for fact in "${BUCKET}" "${DIST_ID}" "${PROXY_FN}"; do
-  [ "${fact}" != NONE ] || {
-    echo "web-wallet facts are NONE — enable_web_wallet and apply iac/deployment first" >&2
-    exit 1
-  }
-done
+PROXY_FN=""
+if [ "${PROD_BACKED}" = true ]; then
+  read -r BUCKET DIST_ID < <(
+    .github/scripts/read-ssm-facts.sh "${TARGET}" \
+      web-wallet/prod-preview/bucket web-wallet/prod-preview/distribution-id | paste -sd' ' -
+  )
+  for fact in "${BUCKET}" "${DIST_ID}"; do
+    [ "${fact}" != NONE ] || {
+      echo "web-wallet/prod-preview facts are NONE — set web_wallet_prod_preview_zone and apply iac/deployment first" >&2
+      exit 1
+    }
+  done
+else
+  read -r BUCKET DIST_ID PROXY_FN < <(
+    .github/scripts/read-ssm-facts.sh "${TARGET}" \
+      web-wallet/bucket web-wallet/distribution-id web-wallet/proxy-function | paste -sd' ' -
+  )
+  for fact in "${BUCKET}" "${DIST_ID}" "${PROXY_FN}"; do
+    [ "${fact}" != NONE ] || {
+      echo "web-wallet facts are NONE — enable_web_wallet and apply iac/deployment first" >&2
+      exit 1
+    }
+  done
 
-if [ -n "${PREVIEW}" ]; then
-  DIST_ID="$(.github/scripts/read-ssm-facts.sh "${TARGET}" web-wallet/preview-distribution-id)"
-  [ "${DIST_ID}" != NONE ] || {
-    echo "web-wallet preview distribution fact is NONE — enable_web_wallet_previews and apply iac/deployment first" >&2
-    exit 1
-  }
+  if [ -n "${PREVIEW}" ]; then
+    DIST_ID="$(.github/scripts/read-ssm-facts.sh "${TARGET}" web-wallet/preview-distribution-id)"
+    [ "${DIST_ID}" != NONE ] || {
+      echo "web-wallet preview distribution fact is NONE — enable_web_wallet_previews and apply iac/deployment first" >&2
+      exit 1
+    }
+  fi
 fi
 
 # The bucket prefix the viewer-request function maps the preview host to; empty for the tier host.
@@ -123,4 +150,6 @@ else
     --no-cli-pager >/dev/null
 fi
 
-echo "published ${TARGET} web wallet${PREVIEW:+ preview ${PREVIEW}} to s3://${BUCKET}/${KEY_PREFIX} (distribution ${DIST_ID})"
+KIND=""
+[ "${PROD_BACKED}" != true ] || KIND=" (prod-backed)"
+echo "published ${TARGET} web wallet${PREVIEW:+ preview ${PREVIEW}}${KIND} to s3://${BUCKET}/${KEY_PREFIX} (distribution ${DIST_ID})"

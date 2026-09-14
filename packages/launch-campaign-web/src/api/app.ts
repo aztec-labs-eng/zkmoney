@@ -55,7 +55,7 @@ import {
 import { setAccessGranted } from "./access"
 import { resolveCamp, subjectAddress } from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
-import { acceptedStamps, stampMatches } from "./originStamp"
+import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
@@ -100,6 +100,23 @@ function transportAddress(c: Context): string | null {
 
 let unstampedWarned = false
 
+interface OriginTrust {
+  enabled: boolean
+  canonical: string[]
+  preview: string[]
+  previewHostSuffix: string | undefined
+}
+
+function hasTrustedOriginStamp(c: Context, trust: OriginTrust): boolean {
+  return originStampMatches(
+    c.req.header(ORIGIN_VERIFY_HEADER),
+    c.req.header("x-forwarded-host"),
+    trust.canonical,
+    trust.preview,
+    trust.previewHostSuffix,
+  )
+}
+
 /** A secret set here but not at the edge collapses every visitor onto the edge's own address, so
  * say it once rather than letting the shared bucket look like ordinary rate limiting. */
 function warnOnceUnstamped(): void {
@@ -107,8 +124,8 @@ function warnOnceUnstamped(): void {
   unstampedWarned = true
   console.warn(
     "[originTrust] request carried no valid edge stamp; rejecting request. Edge traffic reaching " +
-      "here unstamped means CAMPAIGN_ORIGIN_SECRET differs between the edge (Vercel, or the " +
-      "CloudFront origin-secret key) and the API.",
+      "here unstamped means the edge's origin-secret key differs from the API's configured " +
+      "canonical or preview credential.",
   )
 }
 
@@ -121,11 +138,8 @@ function warnOnceUnstamped(): void {
  * the transport fallback here for callers outside that middleware. With no secret configured
  * there is no stamp to check and the headers are read on their own.
  */
-function clientAddress(c: Context, originSecret: string, previous?: string): string | null {
-  if (
-    originSecret &&
-    !stampMatches(c.req.header(ORIGIN_VERIFY_HEADER), acceptedStamps(originSecret, previous))
-  ) {
+function clientAddress(c: Context, trust: OriginTrust): string | null {
+  if (trust.enabled && !hasTrustedOriginStamp(c, trust)) {
     warnOnceUnstamped()
     return transportAddress(c)
   }
@@ -151,6 +165,8 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   ensDomain: "oxidestaging.eth",
   originSecret: "",
   originSecretPrevious: undefined,
+  originPreviewSecret: undefined,
+  originPreviewHostSuffix: undefined,
   trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
   entitlementsToken: "",
@@ -191,9 +207,17 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 
   // Global and before all rate limits: direct origin traffic must not reach a DB counter,
   // including on routes that never ask for a client address. Local dev may omit the secret.
-  const accepted = acceptedStamps(ctx.originSecret, ctx.originSecretPrevious)
+  const originTrust: OriginTrust = {
+    enabled: Boolean(ctx.originSecret || ctx.originPreviewSecret),
+    canonical: acceptedStamps(ctx.originSecret, ctx.originSecretPrevious),
+    preview: acceptedStamps(ctx.originPreviewSecret ?? ""),
+    previewHostSuffix: ctx.originPreviewHostSuffix,
+  }
+  if (stampsOverlap(originTrust.canonical, originTrust.preview)) {
+    throw new Error("CAMPAIGN_PREVIEW_ORIGIN_SECRET must be distinct from canonical origin stamps")
+  }
   app.use("*", async (c, next) => {
-    if (ctx.originSecret && !stampMatches(c.req.header(ORIGIN_VERIFY_HEADER), accepted)) {
+    if (originTrust.enabled && !hasTrustedOriginStamp(c, originTrust)) {
       warnOnceUnstamped()
       throw apiError(403, "Forbidden")
     }
@@ -206,9 +230,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * real use — a name pick types several characters, a share fires a few actions. Each bucket is
    * counted separately, so a flood on one route never spends another's allowance.
    */
-  const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) =>
-    clientAddress(c, ctx.originSecret, ctx.originSecretPrevious),
-  )
+  const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) => clientAddress(c, originTrust))
   app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
   app.use("/api/eligibility/tree", limiter.limit("tree", { limit: 5, windowMs: MINUTE }))
   app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 3, windowMs: 60 * MINUTE }))
@@ -313,7 +335,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
         nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
-        viewerAddress: clientAddress(c, ctx.originSecret, ctx.originSecretPrevious),
+        viewerAddress: clientAddress(c, originTrust),
       },
     )
     if (result.retryAfterSec !== undefined) {
@@ -340,7 +362,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       {
         handle: c.req.query("handle") ?? "",
         ensDomain: ctx.ensDomain,
-        viewerAddress: clientAddress(c, ctx.originSecret, ctx.originSecretPrevious),
+        viewerAddress: clientAddress(c, originTrust),
       },
     )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
@@ -605,7 +627,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       }
     }
     await recordInviteVisit(db, link.id, {
-      ip: clientAddress(c, ctx.originSecret, ctx.originSecretPrevious),
+      ip: clientAddress(c, originTrust),
       userAgent: header("user-agent"),
       referer: header("referer"),
       acceptLanguage: header("accept-language"),

@@ -1,3 +1,4 @@
+import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 /**
  * Entry of `bridge.html`, the page the campaign frames on the wallet origin. Built on its own
  * (`vite.bridge.config.ts`) into one self-contained file: no React, no config boot, no PXE. It
@@ -8,5 +9,5 @@ import { installBridge } from "./listener"
 
 installBridge(window, {
   campaignOrigin: campaignOriginFrom(import.meta.env.VITE_CAMPAIGN_URL),
-  rpId: import.meta.env.VITE_PASSKEY_RP_ID ?? "localhost",
+  rpId: selectWebPasskeyRpId(import.meta.env),
 })

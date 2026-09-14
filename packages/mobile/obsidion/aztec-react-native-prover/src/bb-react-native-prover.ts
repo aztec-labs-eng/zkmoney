@@ -68,8 +68,8 @@ import { ProvingStage, provingProgress } from '@obsidion/proving-progress';
 
 /**
  * Locally-defined `AbortError` factory + `checkAbort()` helper for the
- * cancel/speed-up plan. Mirrors `makeAbortError()` from
- * `@obsidion/sdk` (`packages/sdk/src/obsidion/cancel/abort.ts`); duplicated
+ * cancel plan. Mirrors `makeAbortError()` from `@obsidion/sdk`
+ * (`packages/sdk/src/obsidion/cancel/abort.ts`); duplicated
  * here because the SDK's cancel barrel is not yet re-exported and the
  * mobile prover should not depend on `@obsidion/sdk`. The wallet's outer
  * `sendTx` catch path recognizes this by `(err as Error).name === 'AbortError'`.

@@ -11,8 +11,8 @@ export async function scannerCorpus() {
   const masterSecret = await getAuthService().getSecretKey()
   if (!masterSecret) throw new Error("Seed the local demo wallet first")
   const paylink = demoClaimFragments().direct
+  // A link is complete before its deposit lands, so the prepared form is the same fragment.
   const preparedPaylink = decodePaylinkInline(paylink)
-  delete preparedPaylink.txHash
   return {
     connect: await mintMyConnectLink({
       masterSecret, ownTag: "a".repeat(32), l2Address: `0x${"17".repeat(32)}`,

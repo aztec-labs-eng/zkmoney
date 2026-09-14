@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -26,6 +27,7 @@ import {
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
+import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
@@ -107,6 +109,7 @@ export function NewLinkScreen() {
   const canConfirm = !protectEnabled || validEmail
   // The asset layer connects async after mount; the CTA waits for the full deps set.
   const ready = !!deps
+  const busy = useUserFlowActive()
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   useEffect(() => {
     if (phase !== "confirm" || !deps) return
@@ -166,9 +169,9 @@ export function NewLinkScreen() {
       link.current ??= created
       handOff()
     } catch (e) {
-      if (e === cancellation) {
+      if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
-        progress.fail("Cancelled")
+        progress.cancel()
         setPhase("confirm")
         return
       }
@@ -362,8 +365,14 @@ export function NewLinkScreen() {
                 {overspent && <span className="ww-pay__error">Balance not enough</span>}
                 <PrimaryGradientButton
                   testId="paylink-create"
-                  title={ready && voucherKnown ? "Create paylink" : "Connecting…"}
-                  isDisabled={!ready || !voucherKnown || overspent}
+                  title={
+                    busy
+                      ? "Another transaction in progress…"
+                      : ready && voucherKnown
+                      ? "Create paylink"
+                      : "Connecting…"
+                  }
+                  isDisabled={!ready || !voucherKnown || overspent || busy}
                   onClick={create}
                 />
               </div>

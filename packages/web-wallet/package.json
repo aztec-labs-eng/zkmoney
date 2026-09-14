@@ -31,7 +31,8 @@
     "test:contacts-layout": "node --test --test-concurrency=1 test/browser/contactsGeometry.browser.mjs",
     "test:wallet-modal": "node --test test/browser/rainbowkitModal.browser.mjs",
     "test:qr": "vitest run --config vitest.qr.config.ts",
-    "test:reports": "vitest run --config vitest.reports.config.ts"
+    "test:reports": "vitest run --config vitest.reports.config.ts",
+    "test:passkey-rp-browser": "pnpm run build:passkey-web && node test/browser/passkeyRp.browser.mjs"
   },
   "dependencies": {
     "@aztec/aztec.js": "v5.2.0",

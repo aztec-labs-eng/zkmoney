@@ -44,7 +44,7 @@ const payRow = (over: Record<string, unknown>) => ({
   emailPaymentAction: "Pay To Email",
   status: "success",
   paylink: "https://link",
-  taggingSecret: "0x1",
+  fallbackSecret: "0x1",
   fromClaimable: 0,
   untilClaimable: 1, // window long past → refund-eligible
   timestamp: Date.parse("2026-08-01T00:00:00Z"),

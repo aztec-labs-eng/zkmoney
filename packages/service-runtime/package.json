@@ -18,6 +18,11 @@
       "types": "./dist/retry.d.ts",
       "import": "./dist/retry.js",
       "require": "./dist/retry.js"
+    },
+    "./logging": {
+      "types": "./dist/logging/index.d.ts",
+      "import": "./dist/logging/index.js",
+      "require": "./dist/logging/index.js"
     }
   },
   "scripts": {

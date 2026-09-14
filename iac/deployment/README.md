@@ -51,12 +51,15 @@ TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_
 Via `module.backend_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
 (account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
 tier's enable flags say so), ALB, the shared-backend and canonical-wallet CloudFront WAFs, public DNS/ACM-cert wiring, the
-address-registry and config-service static stores, and the SSM parameter layer — REPLACE
+address-registry and config-service static stores, the staging-only prod-backed wallet preview
+host (`web_wallet_prod_preview_zone`), and the SSM parameter layer — REPLACE
 shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
 out-of-band by the seeder on prod so no secret value ever enters TF state.
 
 The GitHub Actions OIDC roles live in the account roots, not here: staging's in
-`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
+`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`. The one
+exception is `web-wallet-preview-role.tf`: the previews/*-only publish role for prod-backed wallet
+previews, created on staging beside the bucket it scopes (docs/deploy-runbook.md §3.7).
 
 ## Bring-up
 
@@ -66,6 +69,20 @@ domainOwner KMS BYOK import — `iac/scripts/kms-import-hex.sh` /
 `kms-import-material.sh`, then derive the EOA with `iac/scripts/kms-eoa-address.mjs`).
 `publish_dns = false` keeps a pre-launch bring-up publicly undiscoverable (services stand up
 on `*.cloudfront.net` only; the wildcard ACM cert is still issued and visible in CT logs).
+
+### Web-wallet basic-auth launch control
+
+`environment.tf` keeps `web_wallet_basic_auth_required` as a checked-in map with one entry per
+tier. While an entry is `true`, a missing or unreadable `basic-auth` KeyValueStore value makes the
+wallet answer `503`; a configured value challenges unauthorized requests with `401`. `/bridge.html`
+on a configured wallet host remains the deliberate exception for the campaign hand-off.
+
+Making a tier public is deliberately two-step. First, review and apply a change setting only that
+tier's map entry to `false` while leaving its KVS value present, so the existing curtain continues
+to return `401`. After verifying the new CloudFront function is live, delete the obsolete
+`basic-auth` key; only that second operation opens the wallet. To re-arm, put the key first (which
+immediately restores the challenge even while the setting is false), then change the tier entry
+back to `true`.
 
 ### First-time apply: chicken-and-egg with ECR
 

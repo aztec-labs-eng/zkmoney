@@ -12,6 +12,7 @@ terraform {
 
 locals {
   geo_count         = !var.geo_enforce
+  rate_count        = var.rate_limit_enforce == null ? var.count_mode : !var.rate_limit_enforce
   geo_region_labels = [for r in var.geo_blocked_regions : "awswaf:clientip:geo:region:${r}"]
   managed_groups = merge({
     AWSManagedRulesCommonRuleSet          = { priority = 10, metric = "common-rules" }
@@ -201,11 +202,11 @@ resource "aws_wafv2_web_acl" "this" {
     priority = 100
     action {
       dynamic "count" {
-        for_each = var.count_mode ? [1] : []
+        for_each = local.rate_count ? [1] : []
         content {}
       }
       dynamic "block" {
-        for_each = var.count_mode ? [] : [1]
+        for_each = local.rate_count ? [] : [1]
         content {}
       }
     }

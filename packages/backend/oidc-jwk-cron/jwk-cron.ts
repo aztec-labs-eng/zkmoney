@@ -3,6 +3,11 @@
 
 import cron from "node-cron"
 import { Network } from "@obsidion/core/constants"
+import {
+  fingerprintUrl,
+  safeErrorDetail,
+  structuredLogRecord,
+} from "@obsidion/service-runtime/logging"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { retryWithBackoff } from "@obsidion/service-runtime/retry"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
@@ -18,10 +23,35 @@ async function runOnce(
 ) {
   try {
     const result = await syncFn()
-    logger.log("JWK sync complete:", result)
+    logger.log(
+      JSON.stringify(
+        structuredLogRecord({
+          level: "info",
+          service: "oidc-jwk-cron",
+          environment: process.env.OBSIDION_TIER,
+          event: "scheduled_job.completed",
+          job: "jwk-sync",
+          outcome: "succeeded",
+          synced_count: Object.keys(result.synced).length,
+          skipped_count: result.skipped.length,
+        }),
+      ),
+    )
     return true
   } catch (err) {
-    logger.error("JWK sync failed:", err)
+    logger.error(
+      JSON.stringify(
+        structuredLogRecord({
+          level: "error",
+          service: "oidc-jwk-cron",
+          environment: process.env.OBSIDION_TIER,
+          event: "scheduled_job.completed",
+          job: "jwk-sync",
+          outcome: "failed",
+          error: safeErrorDetail(err),
+        }),
+      ),
+    )
     return false
   }
 }
@@ -56,7 +86,7 @@ async function main() {
   // syncing a tier's JWKs into another tier's registry. A typed failure here crashes the boot: the
   // retry loop below wraps sync runs, not config.
   const { nodeUrl, snapshot } = await resolveProfileBoot(profileBootEnv(process.env, NETWORK))
-  logger.log(`Node: ${nodeUrl}`)
+  logger.log(`Node: ${fingerprintUrl(nodeUrl)}`)
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
   // (CI, local dev) that may shim @aztec/* differently.
@@ -94,9 +124,19 @@ async function main() {
     {
       description: "ObsidionWalletBackend.create + getDeployAdminAccount",
       onRetry: (err, attempt, nextDelayMs) => {
-        const msg = err instanceof Error ? err.message : String(err)
         logger.warn(
-          `Aztec node boot attempt ${attempt} failed (${msg}) — retrying in ${nextDelayMs}ms`,
+          JSON.stringify(
+            structuredLogRecord({
+              level: "warn",
+              service: "oidc-jwk-cron",
+              environment: process.env.OBSIDION_TIER,
+              event: "dependency.retry",
+              dependency: "aztec-node",
+              attempt,
+              next_delay_ms: nextDelayMs,
+              error: safeErrorDetail(err),
+            }),
+          ),
         )
       },
     },
@@ -176,6 +216,16 @@ async function main() {
 }
 
 main().catch((err) => {
-  logger.error("JWK cron failed to start:", err)
+  logger.error(
+    JSON.stringify(
+      structuredLogRecord({
+        level: "error",
+        service: "oidc-jwk-cron",
+        environment: process.env.OBSIDION_TIER,
+        event: "service.boot.failed",
+        error: safeErrorDetail(err),
+      }),
+    ),
+  )
   process.exit(1)
 })

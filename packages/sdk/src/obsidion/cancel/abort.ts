@@ -1,5 +1,5 @@
 /**
- * Tiny helper for the cancel/speed-up plan.
+ * Tiny helper for the cancel plan.
  *
  * The wallet's local-prove cancel pipeline communicates "user asked
  * to abort mid-prove" via a thrown `Error` whose `.name === "AbortError"`.

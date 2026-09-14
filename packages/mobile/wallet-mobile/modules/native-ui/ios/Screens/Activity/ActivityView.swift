@@ -9,6 +9,7 @@ struct ActivityView: View {
     var onFilterTap: () -> Void = {}
     var onTransactionTap: (String) -> Void = { _ in }
     var isRefreshing: Bool = false
+    var isSyncing: Bool = false
     /// Closure provider for the live `isRefreshing` flag — the anchor's
     /// re-fire guard must read the latest value, not a frozen capture.
     var isRefreshingProvider: (() -> Bool)? = nil
@@ -92,7 +93,14 @@ struct ActivityView: View {
                 }
 
                 VStack(spacing: 0) {
-                    if hasResults {
+                    if isSyncing {
+                        VStack(spacing: 8) {
+                            ForEach(0..<5, id: \.self) { _ in ActivityListRowSkeleton() }
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 140)
+                        .accessibilityIdentifier("activity-syncing-skeleton")
+                    } else if hasResults {
                         LazyVStack(alignment: .leading, spacing: 24) {
                             if let recovery {
                                 ActivityRecoveryCard(
@@ -222,6 +230,8 @@ private struct ActivityViewPreviewHost: View {
     let transactions: [HomeTransaction]
     let recovery: ActivityRecoveryItem?
 
+    var isSyncing = false
+
     init(transactions: [HomeTransaction], recovery: ActivityRecoveryItem?, filter: ActivityFilter? = nil) {
         self.transactions = transactions
         self.recovery = recovery
@@ -236,7 +246,8 @@ private struct ActivityViewPreviewHost: View {
                 activeFilter: $activeFilter,
                 onBack: { print("back") },
                 onFilterTap: { print("filter") },
-                onTransactionTap: { id in print("tap \(id)") }
+                onTransactionTap: { id in print("tap \(id)") },
+                isSyncing: isSyncing
             )
 
             TabBarShell(viewModel: Self.previewTabBarViewModel())
@@ -261,6 +272,12 @@ private struct ActivityViewPreviewHost: View {
 
 #Preview("Empty") {
     ActivityViewPreviewHost(transactions: [], recovery: nil)
+}
+
+#Preview("Syncing") {
+    var host = ActivityViewPreviewHost(transactions: [], recovery: nil)
+    host.isSyncing = true
+    return host
 }
 
 #Preview("With Transactions") {
