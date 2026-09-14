@@ -37,17 +37,11 @@ import {
 
 /**
  * First-transaction subscribe context: when present, the sponsored leg rides `subscribe` instead of
- * `sponsor`, so ONE tx claims the rail's subscription, (optionally) initializes the account, and
- * runs the batched operation. `gate` carries the witnesses the rail's gate consumes.
+ * `sponsor`, so ONE tx claims the rail's subscription and runs the batched operation. `gate`
+ * carries the witnesses the rail's gate consumes.
  */
 export interface ClaimSubscribeContext {
   gate: ClaimFpcGateWitness
-  /**
-   * R1 pubkey halves for `entrypoint_setup_intents_only` — the account call becomes the setup
-   * variant, initializing the account in the same tx. Omit when the account is already
-   * initialized (the account call stays `authorize_intents`).
-   */
-  setupPubkey?: { x: number[]; y: number[] }
 }
 
 /**
@@ -157,10 +151,9 @@ export async function loadClaimFpcPolicyForTargets(
 
 /**
  * The account's authorization of a sponsored batch: its account call, the operation's own intents
- * that call authorizes, and the one signature over them. The account call is the setup variant
- * while the subscribe context says the account is uninitialized. One intent list feeds the
- * signature, the account call and the payload's capsule, since the account's intents note commits
- * to exactly that list. Spread the result into `buildSponsoredTeeOperation`'s args or the payload
+ * that call authorizes, and the one signature over them. One intent list feeds the signature, the
+ * account call and the payload's capsule, since the account's intents note commits to exactly
+ * that list. Spread the result into `buildSponsoredTeeOperation`'s args or the payload
  * builder's options.
  */
 export async function authorizeSponsoredBatch(
@@ -180,13 +173,7 @@ export async function authorizeSponsoredBatch(
   const combinedAuthWitness = await authProvider.createAuthWit(
     await computeIntentsOnlySignatureHash(ownIntents),
   )
-  const accountCall = await buildAccountBatchCall(
-    wallet,
-    contractService,
-    user,
-    ownIntents,
-    sponsor.subscribe?.setupPubkey,
-  )
+  const accountCall = await buildAccountBatchCall(wallet, contractService, user, ownIntents)
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
 }
 
@@ -239,30 +226,19 @@ export async function contractClassWitness(
   }
 }
 
-/**
- * The account call riding a sponsored batch: `authorize_intents` normally, or the
- * `entrypoint_setup_intents_only` setup variant when `setupPubkey` is given — same
- * intents-only signature hash either way, so the user's single assertion covers both.
- */
+/** The account call riding a sponsored batch: `authorize_intents` over the batch's intents. */
 export async function buildAccountBatchCall(
   wallet: ObsidionWallet,
   contractService: ContractService,
   user: AztecAddress,
   intentHashes: Fr[],
-  setupPubkey?: { x: number[]; y: number[] },
 ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput }> {
   const accountArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
     user,
   )
   const methods = Contract.at(user, accountArtifact, wallet).methods
-  const interaction = setupPubkey
-    ? methods.entrypoint_setup_intents_only!(
-        padIntentHashes(intentHashes),
-        setupPubkey.x,
-        setupPubkey.y,
-      )
-    : methods.authorize_intents!(padIntentHashes(intentHashes))
+  const interaction = methods.authorize_intents!(padIntentHashes(intentHashes))
   const call = (await interaction.request()).calls[0]!
   const instance = await wallet.pxe.getContractInstance(user)
   if (!instance) throw new Error("user account instance not registered in PXE")

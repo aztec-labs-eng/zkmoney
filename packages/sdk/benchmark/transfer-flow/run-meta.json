@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-08-13T07:32:29.770Z",
-  "commit": "00cd1fbe514d7a8272cff11ece958e16bd3013d0",
-  "nodeVersion": "5.1.0",
-  "rollupVersion": 3031439860,
+  "generatedAt": "2026-09-14T15:03:09.519Z",
+  "commit": "8cfa8857dfa039fede18e74d464e2aac0aff8249",
+  "nodeVersion": "5.2.0",
+  "rollupVersion": 3685977955,
   "minFeePerDaGas": "0",
   "minFeePerL2Gas": "10200000",
   "pinnedOverheadGas": {
