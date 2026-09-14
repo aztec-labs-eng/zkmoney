@@ -76,7 +76,7 @@ import {
 } from "../utils/zkJwtFixtureHelpers.js"
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,

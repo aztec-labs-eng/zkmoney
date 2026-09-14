@@ -41,7 +41,7 @@ import {
 } from "@obsidion/contracts"
 import type { PXE } from "@aztec/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import { GOOGLE_CLIENT_ID, restoreFetch } from "../utils/index.js"
 import {
   fixtureVkeyHash,
