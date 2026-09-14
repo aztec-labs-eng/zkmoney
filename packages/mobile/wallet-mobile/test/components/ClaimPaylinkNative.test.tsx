@@ -92,6 +92,7 @@ vi.mock("@obsidion/proving-progress", () => ({
 
 vi.mock("@obsidion/front-core", () => ({
   readPaylinkNote: async () => undefined,
+  readPaylinkMemo: async () => undefined,
   TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: mocks.startTrackingTxImpl,

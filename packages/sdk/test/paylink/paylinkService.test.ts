@@ -2,7 +2,7 @@ import type { PaylinkWindow } from "@obsidion/core/types"
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
-import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
+import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Buffer } from "buffer"
@@ -72,6 +72,46 @@ describe("PaylinkService Encryption and URL Tests", () => {
       })
     })
   })
+
+  it.each([undefined, Fr.random().toString()])(
+    "reads deposit metadata with optional tx hash %s",
+    async (txHash) => {
+      const escrow = await AztecAddress.random()
+      const tokenAddress = await AztecAddress.random()
+      const creator = await AztecAddress.random()
+      const getPrivateEvents = vi.fn().mockResolvedValue([
+        {
+          event: {
+            to: escrow,
+            from: creator,
+            meta: buildTransferMetaForSend({ memo: "lunch" }),
+          },
+        },
+      ])
+      const wallet = { registerSender: vi.fn(), getPrivateEvents }
+      const service = new PaylinkService(
+        wallet as never,
+        null as never,
+        { tokenAddress } as never,
+        null as never,
+      )
+      vi.spyOn(service, "reconstructPaylinkContract").mockResolvedValue({
+        instance: { address: escrow },
+      } as never)
+      const keys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+      const result = await service.readDepositMeta(DEFAULT_CONTRACTS.paylinkDirect, {
+        secret: keys.secretKey,
+        initHash: Fr.ZERO,
+        taggingPublicKey: keys.taggingPublicKey,
+        amount: 1n,
+        txHash,
+      })
+      expect(result?.memo).toBe("lunch")
+      const filter = getPrivateEvents.mock.calls[0]![1]
+      expect(filter).toMatchObject({ contractAddress: tokenAddress, scopes: [escrow] })
+      expect(filter.txHash?.toString()).toBe(txHash)
+    },
+  )
 
   describe("serverless link (generate + parse)", () => {
     it("generates an inline link and parses it back to the original params", async () => {
@@ -262,16 +302,22 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.window.refundableUntil,
         mockEmailInput.token,
         senderAddress,
-        buildPaylinkMemo(undefined),
+        buildTransferMetaForSend({}),
       ])
     })
 
-    it("escrows the memo as the trailing deposit arg", async () => {
+    it("passes the memo as the trailing deposit meta", async () => {
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, {
         ...mockEmailInput,
         memo: "hi",
       })
-      expect(args.at(-1)).toEqual(buildPaylinkMemo("hi"))
+      expect(args.at(-1)).toEqual(buildTransferMetaForSend({ memo: "hi" }))
+    })
+
+    it("passes an explicit funding meta through as the trailing deposit arg", async () => {
+      const meta = [new Fr(7n)]
+      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, mockEmailInput, meta)
+      expect(args.at(-1)).toBe(meta)
     })
 
     it("should reject a missing sender for email paylink", () => {

@@ -13,6 +13,7 @@ import {
   useAztecContext,
   useOidcKeyRegistryContext,
   selectWalletAsset,
+  readPaylinkMemo,
   readPaylinkNote,
 } from "@obsidion/front-core"
 import {
@@ -479,9 +480,10 @@ export function ClaimPaylinkNative({
         parsedParamsRef.current = params
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)
         setParsedEmail(params.email ?? "")
-        // Amount and memo come from the escrow note, never the link: the link's figure is unsigned
+        // The amount comes from the escrow note, never the link: the link's figure is unsigned
         // text the sender can edit. The sheet stays on its loading body until the note lands; a
-        // read that misses surfaces as a parse error. Only the parse still on screen may land.
+        // read that misses surfaces as a parse error. The memo rides the funding transfer's meta
+        // and lands when its read settles. Only the parse still on screen may land.
         if (!paylinkService) throw new Error("Payment service not initialized")
         void readPaylinkNote(paylinkService, params.paylinkType as ContractName, params).then(
           (note) => {
@@ -491,7 +493,11 @@ export function ClaimPaylinkNative({
               return
             }
             setParsedAmount(formatAmount(note.amount))
-            setParsedMemo(note.memo ?? "")
+          },
+        )
+        void readPaylinkMemo(paylinkService, params.paylinkType as ContractName, params).then(
+          (memo) => {
+            if (parsedParamsRef.current === params) setParsedMemo(memo ?? "")
           },
         )
 

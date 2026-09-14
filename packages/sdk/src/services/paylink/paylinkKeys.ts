@@ -34,6 +34,8 @@ export interface PaylinkKeyMaterial {
   // v5 `PublicKeys` keeps only `tpkMHash`, so the tagging PUBLIC key point — the
   // one key a caller can supply ("pass in our own tagging key") — rides here.
   taggingPublicKey?: PublicKey
+  /** The `(day, n)` slot under the master secret; absent for keys not derived from one. */
+  nonce?: { day: number; n: number }
 }
 
 export interface PaylinkDerivedKeyMaterial extends PaylinkKeyMaterial {
@@ -123,7 +125,29 @@ export async function deriveDeterministicPaylinkKeys(
     poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
     poseidon2HashWithSeparator(nonceFields, PAYLINK_TAGGING_SEPARATOR),
   ])
-  return derivePaylinkKeys({ secretKey, taggingSecret })
+  return { ...(await derivePaylinkKeys({ secretKey, taggingSecret })), nonce: { day, n } }
+}
+
+/**
+ * The creator's key material for an escrow a funding transfer announced by `(day, secret)`: the
+ * slot on that day whose derived secret matches. Undefined when none does, so a lane from another
+ * account's master secret, or from bring-your-own keys, recovers nothing.
+ */
+export async function findPaylinkKeysForDay(
+  masterSecret: Fr,
+  day: number,
+  secret: Fr,
+  flavor: ContractName,
+): Promise<PaylinkDerivedKeyMaterial | undefined> {
+  for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
+    const candidate = await poseidon2HashWithSeparator(
+      [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)],
+      PAYLINK_SECRET_SEPARATOR,
+    )
+    if (candidate.equals(secret))
+      return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
+  }
+  return undefined
 }
 
 export async function derivePaylinkKeys(input: {
@@ -157,12 +181,20 @@ export async function reconstructPaylinkPublicKeys(
   secretKey: Fr,
   taggingPublicKey: PublicKey,
 ): Promise<PublicKeys> {
+  return paylinkPublicKeysFromTaggingHash(secretKey, await hashPublicKey(taggingPublicKey))
+}
+
+/** `reconstructPaylinkPublicKeys` from the tagging key's hash, as a funding transfer's lane carries it. */
+export async function paylinkPublicKeysFromTaggingHash(
+  secretKey: Fr,
+  tpkMHash: Fr,
+): Promise<PublicKeys> {
   const { publicKeys } = await deriveKeys(secretKey)
   return new PublicKeys(
     publicKeys.npkMHash,
     publicKeys.ivpkM,
     publicKeys.ovpkMHash,
-    await hashPublicKey(taggingPublicKey),
+    tpkMHash,
     publicKeys.mspkMHash,
     publicKeys.fbpkMHash,
   )

@@ -173,6 +173,7 @@ describe("PaylinkDirect: deposit flows", () => {
         },
         masterSecret: Fr.random(),
         memo,
+        senderTag: "creator-tag",
       },
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
@@ -196,14 +197,15 @@ describe("PaylinkDirect: deposit flows", () => {
     )
     expect(isClaimed).toBe(false)
 
-    // The claimer reads the memo off the escrowed note.
-    const note = await receiverPaylinkService.sync_note(
+    // The claimer reads the memo and the creator's tag off the escrow's funding Transfer event,
+    // whose `from` is the creator.
+    const deposit = await receiverPaylinkService.readDepositMeta(
       DEFAULT_CONTRACTS.paylinkDirect,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.taggingPublicKey,
+      paylinkParams,
     )
-    expect(note.memo).toBe(memo)
+    expect(deposit?.memo).toBe(memo)
+    expect(deposit?.senderTag).toBe("creator-tag")
+    expect(deposit?.from.toLowerCase()).toBe(senderAccount.getAddress().toString().toLowerCase())
 
     // Claim — no proof needed
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
@@ -298,7 +300,7 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.initHash,
       paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      { profile },
+      { profile, memo: REFUND_MEMO },
     )
     await refundResult.txHash
     await refundResult.txPromise
@@ -318,7 +320,7 @@ describe("PaylinkDirect: deposit flows", () => {
     expect(await tokenService.readBalanceAssumingSynced(senderAccount)).toBe(balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
-    // The refund `Transfer` returns the note's memo in its meta.
+    // The refund `Transfer` returns the creator's memo in its meta.
     const refundTxHash = (await refundResult.txPromise).txHash.toString()
     const refundEvents = await createTransferEventSource({
       wallet,
@@ -460,7 +462,7 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.initHash,
       paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      { profile },
+      { profile, memo: REFUND_MEMO },
     )
     await refundResult.txHash
     await refundResult.txPromise
@@ -480,7 +482,7 @@ describe("PaylinkDirect: deposit flows", () => {
     expect(await tokenService.readBalanceAssumingSynced(senderAccount)).toBe(balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
-    // The refund `Transfer` returns the note's memo in its meta.
+    // The refund `Transfer` returns the creator's memo in its meta.
     const refundTxHash = (await refundResult.txPromise).txHash.toString()
     const refundEvents = await createTransferEventSource({
       wallet,

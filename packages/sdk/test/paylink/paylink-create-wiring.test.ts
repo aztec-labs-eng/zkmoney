@@ -18,7 +18,7 @@
  * dispatch wiring is under test.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { buildPaylinkMemo } from "../../src/services/transferMeta.js"
+import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
@@ -57,13 +57,15 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
 // the dispatch wiring under test. Avoids computePartialAddress on a fake instance.
 vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
   derivePaylinkKeys: vi.fn(async () => ({
-    publicKeys: { masterTaggingPublicKey: "fake-tpk" },
+    publicKeys: { masterTaggingPublicKey: "fake-tpk", tpkMHash: "fake-tpk-hash" },
     secretKey: "fake-secret",
     taggingSecret: "fake-tagging-secret",
     taggingPublicKey: "fake-tpk",
+    nonce: { day: 20_000, n: 0 },
   })),
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
   reconstructPaylinkPublicKeys: vi.fn(async () => ({})),
+  computeEscrowTagSecret: vi.fn(async () => "fake-escrow-tag-secret"),
 }))
 
 import { PaylinkService } from "../../src/services/PaylinkService.js"
@@ -122,7 +124,18 @@ function makeService() {
   return { service, sendAndWaitSpy, tokenService }
 }
 
+const FUNDING_META = buildTransferMetaForSend({
+  paylinkCreated: {
+    flavor: "email",
+    day: 20_000,
+    secret: Fr.fromString("0x77"),
+    taggingKeyHash: Fr.fromString("0x88"),
+    email: "pay@example.com",
+  },
+})
+
 const emailInitParams = {
+  email: "pay@example.com",
   amount: 1_000_000n,
   hash: Fr.fromString("0x1234"),
   token: AztecAddress.fromBigIntUnsafe(44n),
@@ -134,10 +147,11 @@ const emailInitParams = {
   registry_address: AztecAddress.fromBigIntUnsafe(55n),
   vkey_hash: Fr.fromString("0x66"),
   paylinkKeys: {
-    publicKeys: { masterTaggingPublicKey: "fake-tpk" },
+    publicKeys: { masterTaggingPublicKey: "fake-tpk", tpkMHash: Fr.fromString("0x88") },
     secretKey: Fr.fromString("0x77"),
-    taggingSecret: Fr.fromString("0x88"),
+    taggingSecret: Fr.fromString("0x99"),
     taggingPublicKey: "fake-tpk",
+    nonce: { day: 20_000, n: 0 },
   } as any,
 }
 
@@ -162,8 +176,10 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     expect(opts.operationId).toBe("op-123")
     expect(opts.sendOptions.from).toBe(SENDER_ADDR)
     expect(opts.sendOptions.additionalScopes).toEqual([INSTANCE_ADDR])
-    // Self-tag: deposit notes tagged (paylink → paylink) for cold discovery.
-    expect(opts.sendOptions.sendMessagesAs).toBe(INSTANCE_ADDR)
+    // The creator tags the tx (default sender): their own Transfer copy and change note stay
+    // discoverable on a fresh device; the claimer gets the escrow's note tag from the link.
+    expect(opts.sendOptions.sendMessagesAs).toBeUndefined()
+    expect(params.escrowTagSecret).toBe("fake-escrow-tag-secret")
 
     // Deposit values are private calldata. The paylink instance itself is initializerless, so
     // these values do not influence its deterministic initialization hash/address.
@@ -178,7 +194,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.window.refundableUntil,
       emailInitParams.token,
       SENDER_ADDR,
-      buildPaylinkMemo(undefined),
+      FUNDING_META,
     )
 
     // txHash is read off the `sentTx` result, not txPromise.
@@ -200,11 +216,19 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.window.refundableUntil,
       emailInitParams.token,
       SENDER_ADDR,
-      buildPaylinkMemo(undefined),
+      buildTransferMetaForSend({
+        paylinkCreated: {
+          flavor: "direct",
+          day: 20_000,
+          secret: emailInitParams.paylinkKeys.secretKey,
+          taggingKeyHash: emailInitParams.paylinkKeys.publicKeys.tpkMHash,
+          email: emailInitParams.email,
+        },
+      }),
     )
   })
 
-  it("escrows the memo as the trailing deposit arg; the pull authwit carries no meta", async () => {
+  it("puts the memo beside the created lane in the deposit meta and hashes the pull authwit over it", async () => {
     const { service, tokenService } = makeService()
 
     await service.createPaylinkContract(
@@ -213,12 +237,35 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       { resolveSpendMetadata: async () => ({} as any) },
     )
 
-    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(buildPaylinkMemo("coffee"))
-    // The funding transfer carries an empty meta; the memo rides the note instead.
+    const meta = buildTransferMetaForSend({
+      memo: "coffee",
+      paylinkCreated: {
+        flavor: "direct",
+        day: 20_000,
+        secret: emailInitParams.paylinkKeys.secretKey,
+        taggingKeyHash: emailInitParams.paylinkKeys.publicKeys.tpkMHash,
+        email: emailInitParams.email,
+      },
+    })
+    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(meta)
+    // The escrow forwards the deposit meta into `transfer`; an authwit over any other meta is
+    // rejected by the sender's account.
     expect(tokenService.constructTransferCallAuthwit).toHaveBeenCalledWith(
       emailInitParams.amount,
       SENDER_ADDR,
       INSTANCE_ADDR,
+      depositSpy.mock.calls[0]!.at(-1),
     )
+  })
+
+  it("announces nothing for bring-your-own keys without a nonce", async () => {
+    const { service } = makeService()
+    const { nonce: _dropped, ...keys } = emailInitParams.paylinkKeys
+    await service.createPaylinkContract(
+      { ...emailInitParams, paylinkKeys: keys as any },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(buildTransferMetaForSend({}))
   })
 })

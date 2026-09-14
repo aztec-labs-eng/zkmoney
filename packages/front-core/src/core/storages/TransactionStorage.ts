@@ -1,4 +1,5 @@
 import { QueueStatus, TokenActionEnum, createNode } from "@obsidion/sdk"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { getActiveGenerationNode } from "../activeGenerationNode.js"
 import { getNodeApiKey } from "../nodeApiKey.js"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
@@ -768,7 +769,7 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) => tx.action === action && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) => normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
@@ -804,6 +805,56 @@ export class TransactionStorage {
     }
 
     return result
+  }
+
+  /**
+   * A creator PAY row rebuilt from the funding transfer's own Transfer copy (see `rebuildPaylinks`):
+   * mined, unclaimed, and carrying the refund material. Upgrades a scanner's plain send row;
+   * a link this device created (or already rebuilt) is left as it is.
+   */
+  public async addRecoveredPaylinkTransaction(input: {
+    txHash: string
+    flavor: "direct" | "email"
+    token: TokenInTxService
+    timestamp: number
+    blockNumber: number
+    to?: string
+    payToEmailSecret: string
+    partialAddress: string
+    obsidionAccountAddress: string
+    tokenAddress: string
+    paylink: string
+    taggingSecret: string
+    fromClaimable: number
+    untilClaimable: number
+    refundableUntil: number
+    memo?: string
+    networkId: string
+  }): Promise<{ tx: PaylinkTransaction; inserted: boolean }> {
+    const txHash = normalizeTxHash(input.txHash)
+    return this.withSerializedTransactions<{ tx: PaylinkTransaction; inserted: boolean }>(
+      (transactions) => {
+        const index = transactions.findIndex((tx) => normalizeTxHash(tx.txHash ?? "") === txHash)
+        const existing = transactions[index]
+        if (existing && existing.action !== TokenActionEnum.SEND) {
+          return { tx: existing as PaylinkTransaction, inserted: false }
+        }
+        const { networkId, ...row } = input
+        const transaction: PaylinkTransaction = {
+          ...row,
+          txHash,
+          action: PaylinkActionEnum.PAY,
+          emailPaymentAction: PaylinkActionEnum.PAY,
+          status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
+          networkId,
+          isClaimed: false,
+        }
+        if (existing) transactions[index] = transaction
+        else transactions.push(transaction)
+        return { tx: transaction, inserted: true }
+      },
+      (r) => r.inserted,
+    )
   }
 
   /**

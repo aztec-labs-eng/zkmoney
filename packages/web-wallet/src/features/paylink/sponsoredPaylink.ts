@@ -49,6 +49,7 @@ import {
   type AddressScreener,
   type WithdrawalRecord,
   readPaylinkNote,
+  patchClaimRowMemo,
   paylinkWindows,
   withdrawalRecipients,
 } from "@obsidion/front-core"
@@ -546,7 +547,7 @@ async function createSponsoredLinkFlow(
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     if (!link) throw new Error("sponsored paylink create never prepared its link")
-    // The row now carries the tx-bearing link.
+    // The row now carries the tx-bearing link: later copies let a claimer read the memo.
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
     await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
   } catch (e) {
@@ -598,7 +599,7 @@ async function claimSponsoredLinkFlow(
     "paylink-claim",
     PaylinkActionEnum.CLAIM,
     note && Number(formatUnits(note.amount, decimals)),
-    { flavor, memo: note?.memo },
+    { flavor },
   )
   onStage?.("proving")
   let txHash: string
@@ -607,6 +608,7 @@ async function claimSponsoredLinkFlow(
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
     })
+    patchClaimRowMemo(svc, params.paylinkType as never, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
@@ -1023,12 +1025,16 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       NOTE_READ_TIMEOUT_MS,
     )
     const decimals = tokenDecimalsForNetwork(getConfig().network)
+    const memo = await svc
+      .readDepositMeta(params.paylinkType as never, params)
+      .then((d) => d?.memo)
+      .catch(() => undefined)
     return {
       ...link,
       status: "unclaimed",
       amount: formatUnits(note.amount, decimals),
       claimableFrom: note.claimableFrom,
-      memo: note.memo,
+      memo,
     }
   } catch {
     // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
