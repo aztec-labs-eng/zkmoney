@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 import {
   addVirtualAuthenticator,
-  afterOnePrompt,
+  afterApprovingAgain,
   assertionCount,
   continuePastPhoneSteps,
   FLOW_TIMEOUT,
@@ -30,12 +30,13 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 
   // Recovery coda: a browser-data wipe kills the local records but the passkey
-  // survives in the authenticator. /enter is passkey-first — one assertion
-  // re-derives the MSK, the claim is reverse-looked-up on the L1 Registry from the
-  // predicted account, and the account itself says which of the signature's two
-  // candidate keys it enabled at setup, so no second assertion is needed. With no
-  // local session to name it, the recovered account lands on the "Confirm by
-  // typing your @tag" modal, which names the claim (the chain stores only its hash).
+  // survives in the authenticator. /enter is passkey-first — one assertion yields the
+  // two master-key candidates and the signature's two candidate public keys; with no
+  // record to name the key, a second assertion settles it, and only then are the
+  // candidates' addresses derived and the claim reverse-looked-up on the L1 Registry
+  // from the predicted account. With no local session to name it, the recovered account
+  // lands on the "Confirm by typing your @tag" modal, which names the claim (the chain
+  // stores only its hash).
   await wipeBrowserData(context, page)
   // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
   // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
@@ -50,9 +51,9 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // left a clean store behind it, so the recovered account resolves first time. A "Retry" here is a regression, not weather.
   await continuePastPhoneSteps(page, 180_000)
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
-  await afterOnePrompt(page, accountFound, 180_000)
-  // A set-up account costs the passkey exactly one signature to sign in.
-  expect((await assertionCount(authenticator)) - signedBefore).toBe(1)
+  await afterApprovingAgain(page, accountFound, 180_000)
+  // A browser with no record of the passkey costs it exactly two signatures to sign in.
+  expect((await assertionCount(authenticator)) - signedBefore).toBe(2)
   await accountFound.fill(handle)
   await page.getByRole("button", { name: "Login" }).click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })
