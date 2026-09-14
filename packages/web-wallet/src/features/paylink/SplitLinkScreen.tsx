@@ -44,6 +44,15 @@ import { usePaylinkDeps } from "./usePaylinkDeps"
 
 type Busy = "fund" | "sign" | "execute" | "claim" | "reclaim" | undefined
 
+// Report contexts stay literal here: zkmoney-api exports only a static vocabulary.
+const REPORT_CONTEXT: Record<Exclude<Busy, undefined>, string> = {
+  fund: "paylink:split-fund",
+  sign: "paylink:split-sign",
+  execute: "paylink:split-execute",
+  claim: "paylink:split-claim",
+  reclaim: "paylink:split-reclaim",
+}
+
 /** Where the link renders: "app" = centered card inside the sidebar shell (/pots/pot),
  *  "link" = the shared /link#fragment surface in the onboarding card. Same logic, two hosts. */
 type Host = "app" | "link"
@@ -247,13 +256,13 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   const toDistribute = (): PotMemberSignature[] =>
     signatures.map((s) => ({ memberIndex: s.memberIndex, signature: s.signature }))
 
-  const run = async (kind: Busy, fn: () => Promise<unknown>) => {
+  const run = async (kind: Exclude<Busy, undefined>, fn: () => Promise<unknown>) => {
     setBusy(kind)
     try {
       await fn()
       await refresh()
     } catch (e) {
-      showReportableError(e, `paylink:split-${kind}`)
+      showReportableError(e, REPORT_CONTEXT[kind])
     } finally {
       setBusy(undefined)
     }

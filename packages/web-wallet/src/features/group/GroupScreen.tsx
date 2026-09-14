@@ -41,6 +41,14 @@ import { syncGroupsFromRequests } from "./groupSync"
 
 type Busy = "add" | "void" | "settle" | "pay" | undefined
 
+// Report contexts stay literal here: zkmoney-api exports only a static vocabulary.
+const REPORT_CONTEXT: Record<Exclude<Busy, undefined>, string> = {
+  add: "group:add-expense",
+  void: "group:void-expense",
+  settle: "group:settle-propose",
+  pay: "group:settle-pay",
+}
+
 /** What happened, and what it means: the two things a group is read for. */
 type Tab = "costs" | "balances"
 
@@ -162,13 +170,13 @@ export function GroupScreen() {
     netsError = e instanceof Error ? e.message : String(e)
   }
 
-  const run = async (kind: Busy, fn: () => Promise<unknown>, action: string) => {
+  const run = async (kind: Exclude<Busy, undefined>, fn: () => Promise<unknown>) => {
     setBusy(kind)
     try {
       await fn()
       readLedger()
     } catch (e) {
-      showReportableError(e, action)
+      showReportableError(e, REPORT_CONTEXT[kind])
     } finally {
       setBusy(undefined)
     }
@@ -232,7 +240,6 @@ export function GroupScreen() {
           txHash,
         })
       },
-      "group:settle-pay",
     )
 
   const add = (expense: UnsignedExpense) =>
@@ -242,7 +249,6 @@ export function GroupScreen() {
         await addExpense(group, myTag, expense)
         setAdding(false)
       },
-      "group:add-expense",
     )
 
   return (
@@ -372,7 +378,6 @@ export function GroupScreen() {
               void run(
                 "settle",
                 () => proposeSettlement(group, myTag, ledger),
-                "group:settle-propose",
               )
             }
           />
@@ -422,7 +427,6 @@ export function GroupScreen() {
                       void run(
                         "void",
                         () => voidExpense(group, myTag, expense),
-                        "group:void-expense",
                       )
                     }
                   />

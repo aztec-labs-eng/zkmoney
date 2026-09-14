@@ -17,6 +17,9 @@ import { pendingPotRows, pendingPotTitle, type PendingPotRow } from "./pendingPo
  * sends. A pot's row disappears from Groups & Links the moment the creator's link arrives; a
  * group's the moment it is joined, because a group needs nothing created.
  */
+// Report contexts stay literal here: zkmoney-api exports only a static vocabulary.
+const REPORT_CONTEXT = { join: "paylink:pot-join", decline: "paylink:pot-decline" } as const
+
 export function PendingPotScreen() {
   const navigate = useNavigate()
   const back = useBack("/pots")
@@ -39,12 +42,12 @@ export function PendingPotScreen() {
     [rows, requestId],
   )
 
-  const run = async (kind: "join" | "decline", fn: () => Promise<unknown>) => {
+  const run = async (kind: keyof typeof REPORT_CONTEXT, fn: () => Promise<unknown>) => {
     setBusy(kind)
     try {
       await fn()
     } catch (e) {
-      showReportableError(e, `paylink:pot-${kind}`)
+      showReportableError(e, REPORT_CONTEXT[kind])
     } finally {
       setBusy(undefined)
     }
