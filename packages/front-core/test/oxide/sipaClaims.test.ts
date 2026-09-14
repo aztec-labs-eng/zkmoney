@@ -6,6 +6,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const mocks = vi.hoisted(() => ({
   fetchSipaNotes: vi.fn(),
   readSweepEvents: vi.fn(),
+  readBlockTimeMs: vi.fn(async () => undefined),
   readDepositMessageKey: vi.fn(),
   readFundingTransfers: vi.fn(),
   readSipaFundingStatus: vi.fn(),
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaNotes: mocks.fetchSipaNotes,
   readSweepEvents: mocks.readSweepEvents,
+  readBlockTimeMs: mocks.readBlockTimeMs,
   readDepositMessageKey: mocks.readDepositMessageKey,
   readFundingTransfers: mocks.readFundingTransfers,
   readSipaFundingStatus: mocks.readSipaFundingStatus,

@@ -44,6 +44,7 @@ import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   fetchSipaNotes,
+  readBlockTimeMs,
   readDepositFee,
   readDepositMessageKey,
   readFpcFundingCut,
@@ -334,7 +335,7 @@ async function attributeFunding(
   fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
   fromBlock: bigint | undefined,
   toBlock: bigint,
-): Promise<void> {
+): Promise<bigint | undefined> {
   const transfers = await readFundingTransfers(
     deps.publicClient as never,
     deps.token.address as never,
@@ -342,7 +343,7 @@ async function attributeFunding(
     fromBlock,
     toBlock,
   )
-  if (transfers.length === 0) return
+  if (transfers.length === 0) return undefined
   const first = transfers[0]
 
   const current = deps.store.get(sipaAddress)
@@ -365,6 +366,7 @@ async function attributeFunding(
       lastUsedAt: Date.now(),
     })
   }
+  return first.blockNumber
 }
 
 /** The intentHash of a record's synthesized note: no note was discovered, so it carries no intent. */
@@ -441,7 +443,10 @@ async function syncOneNote(
     ...(intent ? { intent } : {}),
   }
   const existing = deps.store.get(sipaAddress)
-  if (!existing) {
+  // A record first seen this run (a fresh device replaying history) carries no real start time
+  // until its funding or sweep block is read below.
+  const discovered = !existing
+  if (discovered) {
     await deps.store.upsert(sipaAddress, { phase: "broadcast" }, fallback)
   } else {
     // Self-initiated records are created pre-discovery with empty derived
@@ -480,9 +485,10 @@ async function syncOneNote(
   // the sweep scan's window and stops reading once stamped, so it costs one
   // extra getLogs per unattributed SIPA and nothing at steady state. Isolated:
   // attribution is auxiliary and must not fail the claim path.
+  let fundingBlock: bigint | undefined
   if (!record?.fundingFromAddress) {
     try {
-      await attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head)
+      fundingBlock = await attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head)
     } catch (err) {
       logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
     }
@@ -494,6 +500,16 @@ async function syncOneNote(
     fromBlock,
     run.head,
   )
+
+  if (discovered) {
+    const block = fundingBlock ?? sweeps[0]?.blockNumber
+    const startTime =
+      block === undefined ? undefined : await readBlockTimeMs(deps.publicClient, block)
+    if (startTime !== undefined) {
+      const current = deps.store.get(sipaAddress)
+      await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
+    }
+  }
 
   if (sweeps.length === 0) {
     // A note means the resolver broadcast, so a sweep should follow within
@@ -570,10 +586,16 @@ async function syncOneNote(
     const indexKey = sweep.index.toString()
     if (claimedIndexes.has(indexKey)) continue
 
+    // A replayed deposit settles at its sweep block whether this device claims it or an earlier one
+    // did; a deposit already on record settles when its claim lands.
+    const settledAt = discovered
+      ? await readBlockTimeMs(deps.publicClient, sweep.blockNumber)
+      : undefined
     const markClaimed = async () => {
       claimedIndexes.add(indexKey)
       await deps.store.upsert(sipaAddress, {
         phase: "claimed",
+        ...(settledAt === undefined ? {} : { endTime: settledAt }),
         inboxIndex: indexKey,
         claimedInboxIndexes: Array.from(claimedIndexes),
         netAmount: sweep.amount.toString(),
