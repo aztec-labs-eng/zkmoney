@@ -7,11 +7,15 @@ const state = vi.hoisted(() => ({
   account: { obsidionAccount: undefined as unknown, accountExists: true as boolean | undefined, retryUnlock: vi.fn() },
   deps: undefined as unknown,
   unlock: vi.fn(),
+  wallet: { deriveAccountAddress: vi.fn(async () => ({ toString: () => "payer" })) },
   read: vi.fn(),
   check: vi.fn(),
   pay: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", () => ({ useAccountContext: () => state.account }))
+vi.mock("@obsidion/front-core", () => ({
+  useAccountContext: () => state.account,
+  useAztecContext: () => ({ obsidionWallet: state.wallet }),
+}))
 vi.mock("@obsidion/sdk", () => ({
   decodeInvoicePayment: () => ({
     show: {
@@ -56,10 +60,10 @@ vi.mock("../src/features/invoice/invoicePayFlow", () => ({
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/ui/hooks", () => ({
-  useProvingOutcome: vi.fn(),
+  useProvingOutcome: () => ({ start: vi.fn(), updateStage: vi.fn(), finish: vi.fn() }),
   useAsyncAction: () => ({ busy: false, run: (fn: () => Promise<void>) => fn() }),
 }))
-vi.mock("../src/ui/StageProgress", () => ({ StageProgress: () => <span>Sending</span> }))
+vi.mock("../src/features/invoice/StageProgress", () => ({ StageProgress: () => <span>Sending</span> }))
 
 import { InvoicePayScreen } from "../src/features/invoice/InvoicePayScreen"
 
