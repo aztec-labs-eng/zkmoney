@@ -253,6 +253,24 @@ data "aws_iam_policy_document" "plan" {
       "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${local.name_prefix}-*",
     ]
   }
+
+  # The tier's prod-backed preview publish role and the OIDC provider its trust policy reads.
+  statement {
+    sid     = "IamReadPreviewPublishRole"
+    actions = ["iam:Get*", "iam:List*"]
+    resources = [
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-actions-web-wallet-prod-preview-${local.env}",
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/token.actions.githubusercontent.com",
+    ]
+  }
+
+  # Terraform's OIDC-provider lookup by URL enumerates the account first. AWS does not support
+  # resource-level permissions for this List action, so it must be granted separately on "*".
+  statement {
+    sid       = "IamListOidcProviders"
+    actions   = ["iam:ListOpenIDConnectProviders"]
+    resources = ["*"]
+  }
 }
 
 module "plan" {

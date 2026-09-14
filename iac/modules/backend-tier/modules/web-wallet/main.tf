@@ -70,14 +70,16 @@ resource "aws_cloudfront_key_value_store" "auth" {
   comment = "basic-auth credential for ${var.bucket_name}"
 }
 
-# Rendered with the canonical hostname so the one basic-auth exemption (/bridge.html for the
-# campaign's frame) applies on that host alone; with no campaign origin the hostname is empty and
-# nothing is exempt. function/viewer-request.test.mjs exercises the rendered function.
+# Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
+# root) and the canonical hostname for the one basic-auth exemption (/bridge.html for the
+# campaign's frame); with no campaign origin the latter is empty and nothing is exempt.
+# function/viewer-request.test.mjs exercises the rendered function.
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${var.bucket_name}-viewer-request"
   runtime = "cloudfront-js-2.0"
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js", {
+    wallet_hostname     = length(var.aliases) > 0 ? var.aliases[0] : ""
     canonical_hostname  = local.canonical_hostname
     basic_auth_required = var.basic_auth_required
   })

@@ -76,3 +76,30 @@ module "waf_web_wallet" {
   log_retention_days       = 30
   sampled_requests_enabled = false # Staging viewers send basic-auth; redaction does not cover samples.
 }
+
+# The prod-preview host reaches prod APIs from the staging account, outside prod's edge ACLs. Its own
+# ACL blocks on the rate rule only; managed groups and geo count (testers are in blocked geos).
+module "waf_web_wallet_prod_previews" {
+  count  = local.web_wallet_prod_previews_enabled ? 1 : 0
+  source = "../lib/waf-managed"
+  providers = {
+    aws = aws.us_east_1
+  }
+
+  name  = "${local.name_prefix}-web-wallet-prod-previews"
+  scope = "CLOUDFRONT"
+
+  count_mode           = true
+  rate_limit_enforce   = true
+  rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
+  rate_limit_uri_regex = "^/svc/"
+
+  geo_blocked_countries = module.geo_policy.countries
+  geo_blocked_regions   = module.geo_policy.regions
+  geo_enforce           = false
+
+  block_anonymous_ips = false
+
+  log_retention_days       = 30
+  sampled_requests_enabled = false # Viewers send basic-auth; redaction does not cover samples.
+}

@@ -302,3 +302,9 @@ variable "observability_actions_enabled" {
   type        = bool
   default     = false
 }
+
+variable "web_wallet_prod_preview_zone" {
+  description = "Delegated zone for prod-backed wallet previews hosted by this tier (e.g. `preview.zk.money`): a second preview host with its own bucket, distribution, wildcard certificate and KVS, whose /svc/* is this tier's svc-proxy. Null = none."
+  type        = string
+  default     = null
+}
