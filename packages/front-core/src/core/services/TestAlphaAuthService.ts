@@ -48,7 +48,7 @@ export class TestAlphaAuthService implements AlphaAuthService {
   private cachedProvider: AlphaAuthProvider | undefined
 
   // Process-lifetime MSK + derived-key cache. Eliminates redundant
-  // vault reads on every encrypted-storage write, cancel/speedup-prove
+  // vault reads on every encrypted-storage write, cancel-prove
   // call, and similar per-action paths. With a Keychain-backed vault
   // (production mode via `MobileAlphaAuthService`) each redundant read
   // would cost a biometric prompt; with the current AsyncStorage-backed

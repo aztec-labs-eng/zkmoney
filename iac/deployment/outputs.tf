@@ -106,3 +106,18 @@ output "config_service_profiles_base_url" {
   description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://cdn.<zone>/profiles/)."
   value       = module.backend_tier.config_service_profiles_base_url
 }
+
+output "observability_alert_topic_arn" {
+  description = "Encrypted SNS topic for regional backend alarms. Alarm actions are initially disabled."
+  value       = module.backend_tier.observability_alert_topic_arn
+}
+
+output "observability_dashboard_name" {
+  description = "CloudWatch operations dashboard for this backend tier."
+  value       = module.backend_tier.observability_dashboard_name
+}
+
+output "edge_alert_topic_arn" {
+  description = "Encrypted us-east-1 SNS topic for CloudFront edge alarms."
+  value       = module.backend_tier.edge_alert_topic_arn
+}

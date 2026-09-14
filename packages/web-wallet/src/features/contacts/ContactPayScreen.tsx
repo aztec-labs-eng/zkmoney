@@ -29,6 +29,7 @@ import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { trackSendProgress } from "../notifications/txProgress"
 import { runContactPay, type PayStage } from "./contactPay"
+import { useUserFlowActive } from "../provingGate"
 import { findContactEntry } from "./contactsView"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
@@ -114,6 +115,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const ready = isSend
     ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
     : !!tokenService
+  const busy = useUserFlowActive()
   // Abandoning the flow: pop history so the close returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/send")
   // Finishing the flow: replace so the next back reaches the true origin, not the finished flow.
@@ -321,6 +323,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                 amount={parsed}
                 note={note}
                 ready={ready}
+                busy={busy}
                 overspent={overspent}
                 isSend={isSend}
                 onConfirm={submit}

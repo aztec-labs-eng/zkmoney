@@ -74,6 +74,7 @@ import {
   publishedBurn,
   swapRecordFields,
   type SwapCommit,
+  type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
@@ -639,6 +640,8 @@ export function claimLinkToL1(
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
+  swap?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   const live = inFlightL1Claims.get(fragment)
   if (live) return live
@@ -653,10 +656,27 @@ export function claimLinkToL1(
       receiveAsset,
       quote,
       zkProof,
+      swap,
     ),
   ).finally(() => inFlightL1Claims.delete(fragment))
   inFlightL1Claims.set(fragment, run)
   return run
+}
+
+/**
+ * The swap leg of a link claim. The escrow is sized off the link's advertised amount; the burn
+ * refuses to sign if the note holds anything else, so a tampered link can never strand DAI in an
+ * escrow that never executes.
+ */
+export function planLinkClaimSwap(
+  deps: Pick<SponsoredPaylinkDeps, "wallet">,
+  fragment: string,
+  recipient: Address,
+  receiveAsset: WithdrawalReceiveAsset,
+  quote?: SwapCommit,
+): Promise<SwapLeg | undefined> {
+  const { amount } = decodePaylinkInline(fragment)
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote)
 }
 
 async function claimLinkToL1Flow(
@@ -669,6 +689,7 @@ async function claimLinkToL1Flow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  planned?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const network = getConfig().network
@@ -689,9 +710,7 @@ async function claimLinkToL1Flow(
   }
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  // The escrow is sized off the link's advertised amount; the burn refuses to sign if the note
-  // holds anything else, so a tampered link can never strand DAI in an escrow that never executes.
-  const swap = await planSwapLeg(deps.wallet, receiveAsset, recipient, params.amount, quote)
+  const swap = planned ?? (await planLinkClaimSwap(deps, fragment, recipient, receiveAsset, quote))
   const store = getWithdrawalStore()
   await store.load()
   const token = await deps.tokenService.fetchTokenInformation()

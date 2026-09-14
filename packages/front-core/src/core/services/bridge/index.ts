@@ -48,8 +48,6 @@ export {
   isBridgeActivityItem,
   itemStartTime,
   itemEndTime,
-  itemWalletAddress,
-  itemWalletProvider,
 } from "./BridgeActivityFeed"
 export type {
   ActivityItem,
@@ -57,9 +55,6 @@ export type {
   BridgeItem,
   TransferActivityItem,
 } from "./BridgeActivityFeed"
-
-export { groupBridgeHistory, bridgeGroupKey } from "./groupBridgeHistory"
-export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"

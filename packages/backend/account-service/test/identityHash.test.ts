@@ -18,6 +18,13 @@ describe("IdentityHasher", () => {
     expect(a.equals(b)).toBe(false)
   })
 
+  it("separates the stored-claim and request-log digest spaces", () => {
+    const hasher = new IdentityHasher("pepper")
+    const stored = hasher.hash("domain-claims:user-address", ADDR)
+    const logged = hasher.hash("request-log:credential-subject", ADDR)
+    expect(stored.equals(logged)).toBe(false)
+  })
+
   it("refuses an empty pepper", () => {
     expect(() => new IdentityHasher("")).toThrow(/pepper/)
   })

@@ -199,6 +199,7 @@ async function sendToContactFlow(
         operationId,
         requestId: args.requestId,
         senderTag: args.senderTag,
+        recipientTag: args.tag,
         memo: args.note,
       },
     )

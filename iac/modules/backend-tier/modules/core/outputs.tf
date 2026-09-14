@@ -16,10 +16,19 @@ output "private_subnet_ids" {
   value = aws_subnet.private[*].id
 }
 
+output "nat_public_ips" {
+  description = "Egress addresses of everything in the private subnets. One per AZ unless single_nat_gateway."
+  value       = aws_eip.nat[*].public_ip
+}
+
 # ─── ALB ─────────────────────────────────────────────────────────────────────
 
 output "alb_arn" {
   value = aws_lb.this.arn
+}
+
+output "alb_arn_suffix" {
+  value = aws_lb.this.arn_suffix
 }
 
 output "alb_dns_name" {
@@ -45,6 +54,10 @@ output "alb_security_group_id" {
 
 output "rds_endpoint" {
   value = aws_db_instance.this.address
+}
+
+output "rds_identifier" {
+  value = aws_db_instance.this.identifier
 }
 
 output "rds_port" {
