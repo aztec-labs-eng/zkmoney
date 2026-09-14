@@ -151,7 +151,17 @@ Owner key:
 
 ### OIDC key registry maintenance
 
-TODO
+Operator:
+
+- trust: writes the issuer JWKS and the aud allowlist
+- verification: msg.sender == operator
+- derivation: from randomness
+
+Guardian:
+
+- trust: rotates the operator, invalidates an issuer's keys, and pauses claims;
+- verification: msg.sender == guardian
+- derivation: from randomness
 
 ### SIPAFactory blessing
 
