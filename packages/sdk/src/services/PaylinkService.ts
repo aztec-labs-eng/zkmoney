@@ -80,6 +80,8 @@ import {
   deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   derivePaylinkTaggingPublicKey,
+  findPaylinkKeysForDay,
+  paylinkPublicKeysFromTaggingHash,
   MAX_PAYLINK_NONCES_PER_DAY,
   type PaylinkDerivedKeyMaterial,
   type PaylinkKeyMaterial,
@@ -324,9 +326,12 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * The funding transfer's `Transfer.meta`: the creator's memo and tag for the link holder, and the
-   * link itself (created lane) for the creator's own resync, which `recoverPaylinkFromTransfer`
-   * reads back. The deposit calldata and the sender's pull authwit must hash the same fields, so
-   * both derive it from here. Bring-your-own keys without a tagging secret announce no link.
+   * created lane for the creator's own resync (`recoverPaylinkFromTransfer`). A link holder can read
+   * the escrow's copy, so the lane carries only what the link gives them anyway: the escrow secret,
+   * the tagging key's hash, the creation day and the lock email. The tagging secret stays with the
+   * creator, who re-derives it from the master secret and the day. Keys without a `(day, n)` nonce
+   * (bring-your-own) announce no link, since no master secret could re-derive them. The deposit
+   * calldata and the sender's pull authwit must hash the same fields, so both derive it from here.
    */
   public depositMeta(
     paylinkType: ContractName,
@@ -336,12 +341,13 @@ export class PaylinkService extends ServiceBase {
     return buildTransferMetaForSend({
       memo: args.memo,
       senderTag: args.senderTag,
-      ...(keys?.taggingSecret
+      ...(keys?.nonce
         ? {
             paylinkCreated: {
               flavor: paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
+              day: keys.nonce.day,
               secret: keys.secretKey,
-              taggingSecret: keys.taggingSecret,
+              taggingKeyHash: keys.publicKeys.tpkMHash,
               email: args.email,
             },
           }
@@ -351,24 +357,28 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * The link a funding transfer announces, or null. Creator-side: the sender's own Transfer copy
-   * is what a resync reads. The lane counts only when its secrets derive the escrow the transfer
-   * funded, so a stray or forged lane never yields a link; an escrow of a retired class derives a
-   * different address and is left to the migration path.
+   * is what a resync reads. The lane's secret and tagging key must derive the escrow the transfer
+   * funded, and one of the lane's day's nonce slots under this master secret must derive that same
+   * secret and key. So a stray or forged lane never yields a link, and only the creator gets the
+   * tagging secret back; an escrow of a retired class derives a different address and is left to the
+   * migration path.
    */
   public async recoverPaylinkFromTransfer(
     event: ScannedTransferEvent,
+    masterSecret: Fr,
   ): Promise<RecoveredPaylinkParams | null> {
     const lane = event.paylinkCreated
     if (!lane) return null
     const paylinkType =
       lane.flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
-    const keys = await derivePaylinkKeys({ secretKey: lane.secret, taggingSecret: lane.taggingSecret })
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       salt: new Fr(0n),
-      publicKeys: keys.publicKeys,
+      publicKeys: await paylinkPublicKeysFromTaggingHash(lane.secret, lane.taggingKeyHash),
     })
     if (!instance.address.equals(AztecAddress.fromStringUnsafe(event.to))) return null
+    const keys = await findPaylinkKeysForDay(masterSecret, lane.day, lane.secret, paylinkType)
+    if (!keys || !keys.publicKeys.tpkMHash.equals(lane.taggingKeyHash)) return null
     return {
       secret: keys.secretKey,
       initHash: instance.initializationHash,

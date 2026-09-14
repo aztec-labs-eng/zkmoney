@@ -11,7 +11,8 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
 const ME = "0x00aa"
 const secret = Fr.random()
 const taggingSecret = Fr.random()
-const lane = { flavor: "direct" as const, secret, taggingSecret }
+const MASTER_SECRET = Fr.random()
+const lane = { flavor: "direct" as const, day: 20_000, secret, taggingKeyHash: Fr.random() }
 const TOKEN = { address: "0xtoken", symbol: "DAI", decimals: 18 }
 
 function event(over: Partial<ScannedTransferEvent>): ScannedTransferEvent {
@@ -67,6 +68,7 @@ function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> 
         blockTimestampMs: vi.fn(async (b: number) => (b === 10 ? 1_000 : undefined)),
       },
       accountAddress: ME.toUpperCase(),
+      masterSecret: MASTER_SECRET,
       networkId: "network-A",
       paylinkService: paylinkService as never,
       linkFor,
@@ -96,6 +98,7 @@ describe("rebuildPaylinks", () => {
     expect(deps.source.listIncoming).toHaveBeenCalledWith(1, 41)
     expect(rows.map((r) => r.txHash)).toEqual(["0x1", "0x2"])
     expect(paylinkService.recoverPaylinkFromTransfer).toHaveBeenCalledTimes(3)
+    expect(paylinkService.recoverPaylinkFromTransfer).toHaveBeenCalledWith(expect.anything(), MASTER_SECRET)
     expect(store.addRecoveredPaylinkTransaction.mock.calls[0]![0]).toMatchObject({
       txHash: "0x1",
       flavor: "direct",

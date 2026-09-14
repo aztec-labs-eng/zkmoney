@@ -51,7 +51,7 @@ export function recheckPaylinkClaim(txHash: string): void {
 
 export function PaylinkClaimReconcilerMount(): null {
   const { tokenService } = useAssetContext()
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, getSecretKey } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
 
   const accountRef = useRef(obsidionAccount)
@@ -99,6 +99,9 @@ export function PaylinkClaimReconcilerMount(): null {
       const accountAddress = obsidionAccount.getAddress().toString()
       const rescan = async () => {
         if (controller.signal.aborted) return
+        // Cached once the account is unlocked; a locked wallet skips this pass.
+        const masterSecret = await getSecretKey()
+        if (!masterSecret || controller.signal.aborted) return
         const [token, nodeInfo] = await Promise.all([
           tokenService.fetchTokenInformation(),
           obsidionWallet.node.getNodeInfo(),
@@ -110,6 +113,7 @@ export function PaylinkClaimReconcilerMount(): null {
             accountAddress,
           }),
           accountAddress,
+          masterSecret,
           networkId: nodeInfo.l1ContractAddresses.rollupAddress.toString(),
           signal: controller.signal,
           paylinkService,

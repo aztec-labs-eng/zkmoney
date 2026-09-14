@@ -213,29 +213,31 @@ describe("transferMeta", () => {
 
 describe("paylink created lane (funding Transfer.meta)", () => {
   const secret = Fr.random()
-  const taggingSecret = Fr.random()
+  const taggingKeyHash = Fr.random()
+  const day = 20_000
+  const dayBytes = [0x4e, 0x20]
   const lane = (value: number[]): number[] => [0x10, value.length, ...value]
   const bytes = (fr: Fr): number[] => [...fr.toBuffer()]
 
   it("pins the funding memo budget beside a full tag lane and a full created lane", () => {
-    expect(PAYLINK_MEMO_MAX_BYTES).toBe(48)
+    expect(PAYLINK_MEMO_MAX_BYTES).toBe(46)
     const email = "e".repeat(64)
     const meta = buildTransferMetaForSend({
       memo: "m".repeat(PAYLINK_MEMO_MAX_BYTES),
       senderTag: "t".repeat(32),
-      paylinkCreated: { flavor: "email", secret, taggingSecret, email },
+      paylinkCreated: { flavor: "email", day, secret, taggingKeyHash, email },
     })
     expect(decodeTransferMeta(meta)).toEqual({
       memo: "m".repeat(PAYLINK_MEMO_MAX_BYTES),
       senderTag: "t".repeat(32),
-      paylinkCreated: { flavor: "email", secret, taggingSecret, email },
+      paylinkCreated: { flavor: "email", day, secret, taggingKeyHash, email },
     })
   })
 
   it("round-trips a direct lane and an email lane, from Fr[] and bigint[]", () => {
     for (const created of [
-      { flavor: "direct" as const, secret, taggingSecret },
-      { flavor: "email" as const, secret, taggingSecret, email: "pay@example.com" },
+      { flavor: "direct" as const, day, secret, taggingKeyHash },
+      { flavor: "email" as const, day: 65_535, secret, taggingKeyHash, email: "pay@example.com" },
     ]) {
       const meta = buildTransferMeta({ paylinkCreated: created })
       expect(meta).toHaveLength(TRANSFER_META_LEN)
@@ -245,37 +247,42 @@ describe("paylink created lane (funding Transfer.meta)", () => {
   })
 
   it("sits beside a memo without disturbing it", () => {
-    const meta = buildTransferMeta({ memo: "hi", paylinkCreated: { flavor: "direct", secret, taggingSecret } })
+    const meta = buildTransferMeta({
+      memo: "hi",
+      paylinkCreated: { flavor: "direct", day, secret, taggingKeyHash },
+    })
     expect(decodeTransferMeta(meta)).toEqual({
       memo: "hi",
-      paylinkCreated: { flavor: "direct", secret, taggingSecret },
+      paylinkCreated: { flavor: "direct", day, secret, taggingKeyHash },
     })
   })
 
-  it("drops a lane with an unknown flavor, a zero or non-field secret, a short value, or bad email bytes", () => {
-    const good = [0x00, ...bytes(secret), ...bytes(taggingSecret)]
-    expect(decodeTransferMeta(stream(lane(good))).paylinkCreated).toBeDefined()
+  it("drops a lane with an unknown flavor, a zero or non-field key, a short value, or bad email bytes", () => {
+    const good = [0x00, ...dayBytes, ...bytes(secret), ...bytes(taggingKeyHash)]
+    expect(decodeTransferMeta(stream(lane(good))).paylinkCreated).toMatchObject({ day })
     expect(decodeTransferMeta(stream(lane([0x02, ...good.slice(1)]))).paylinkCreated).toBeUndefined()
-    expect(decodeTransferMeta(stream(lane([0x00, ...bytes(Fr.ZERO), ...bytes(taggingSecret)]))).paylinkCreated).toBeUndefined()
-    expect(decodeTransferMeta(stream(lane([0x00, ...new Array(32).fill(0xff), ...bytes(taggingSecret)]))).paylinkCreated).toBeUndefined()
+    expect(decodeTransferMeta(stream(lane([0x00, ...dayBytes, ...bytes(Fr.ZERO), ...bytes(taggingKeyHash)]))).paylinkCreated).toBeUndefined()
+    expect(decodeTransferMeta(stream(lane([0x00, ...dayBytes, ...bytes(secret), ...bytes(Fr.ZERO)]))).paylinkCreated).toBeUndefined()
+    expect(decodeTransferMeta(stream(lane([0x00, ...dayBytes, ...new Array(32).fill(0xff), ...bytes(taggingKeyHash)]))).paylinkCreated).toBeUndefined()
     expect(decodeTransferMeta(stream(lane(good.slice(0, -1)))).paylinkCreated).toBeUndefined()
     expect(decodeTransferMeta(stream(lane([...good, 0xff]))).paylinkCreated).toBeUndefined()
   })
 
   it("first lane wins; a later stray lane is ignored", () => {
-    const first = [0x00, ...bytes(secret), ...bytes(taggingSecret)]
-    const second = [0x01, ...bytes(taggingSecret), ...bytes(secret)]
+    const first = [0x00, ...dayBytes, ...bytes(secret), ...bytes(taggingKeyHash)]
+    const second = [0x01, ...dayBytes, ...bytes(taggingKeyHash), ...bytes(secret)]
     expect(decodeTransferMeta(stream(lane(first), lane(second))).paylinkCreated).toEqual({
       flavor: "direct",
+      day,
       secret,
-      taggingSecret,
+      taggingKeyHash,
     })
   })
 
   it("throws instead of truncating an email that cannot fit", () => {
     expect(() =>
       buildTransferMeta({
-        paylinkCreated: { flavor: "email", secret, taggingSecret, email: "a".repeat(200) },
+        paylinkCreated: { flavor: "email", day, secret, taggingKeyHash, email: "a".repeat(200) },
       }),
     ).toThrow(/does not fit/)
   })

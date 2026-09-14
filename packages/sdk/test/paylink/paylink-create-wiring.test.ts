@@ -57,10 +57,11 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
 // the dispatch wiring under test. Avoids computePartialAddress on a fake instance.
 vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
   derivePaylinkKeys: vi.fn(async () => ({
-    publicKeys: { masterTaggingPublicKey: "fake-tpk" },
+    publicKeys: { masterTaggingPublicKey: "fake-tpk", tpkMHash: "fake-tpk-hash" },
     secretKey: "fake-secret",
     taggingSecret: "fake-tagging-secret",
     taggingPublicKey: "fake-tpk",
+    nonce: { day: 20_000, n: 0 },
   })),
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
   reconstructPaylinkPublicKeys: vi.fn(async () => ({})),
@@ -126,8 +127,9 @@ function makeService() {
 const FUNDING_META = buildTransferMetaForSend({
   paylinkCreated: {
     flavor: "email",
+    day: 20_000,
     secret: Fr.fromString("0x77"),
-    taggingSecret: Fr.fromString("0x88"),
+    taggingKeyHash: Fr.fromString("0x88"),
     email: "pay@example.com",
   },
 })
@@ -145,10 +147,11 @@ const emailInitParams = {
   registry_address: AztecAddress.fromBigIntUnsafe(55n),
   vkey_hash: Fr.fromString("0x66"),
   paylinkKeys: {
-    publicKeys: { masterTaggingPublicKey: "fake-tpk" },
+    publicKeys: { masterTaggingPublicKey: "fake-tpk", tpkMHash: Fr.fromString("0x88") },
     secretKey: Fr.fromString("0x77"),
-    taggingSecret: Fr.fromString("0x88"),
+    taggingSecret: Fr.fromString("0x99"),
     taggingPublicKey: "fake-tpk",
+    nonce: { day: 20_000, n: 0 },
   } as any,
 }
 
@@ -216,8 +219,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       buildTransferMetaForSend({
         paylinkCreated: {
           flavor: "direct",
+          day: 20_000,
           secret: emailInitParams.paylinkKeys.secretKey,
-          taggingSecret: emailInitParams.paylinkKeys.taggingSecret,
+          taggingKeyHash: emailInitParams.paylinkKeys.publicKeys.tpkMHash,
           email: emailInitParams.email,
         },
       }),
@@ -237,8 +241,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       memo: "coffee",
       paylinkCreated: {
         flavor: "direct",
+        day: 20_000,
         secret: emailInitParams.paylinkKeys.secretKey,
-        taggingSecret: emailInitParams.paylinkKeys.taggingSecret,
+        taggingKeyHash: emailInitParams.paylinkKeys.publicKeys.tpkMHash,
         email: emailInitParams.email,
       },
     })
@@ -253,9 +258,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
     )
   })
 
-  it("announces nothing for bring-your-own keys without a tagging secret", async () => {
+  it("announces nothing for bring-your-own keys without a nonce", async () => {
     const { service } = makeService()
-    const { taggingSecret: _dropped, ...keys } = emailInitParams.paylinkKeys
+    const { nonce: _dropped, ...keys } = emailInitParams.paylinkKeys
     await service.createPaylinkContract(
       { ...emailInitParams, paylinkKeys: keys as any },
       DEFAULT_CONTRACTS.paylinkDirect,

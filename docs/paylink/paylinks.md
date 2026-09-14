@@ -103,14 +103,17 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   (`sender → escrow`). `deposit` performs the private-to-private transfer internally
   (`OxideToken::at(token_address).transfer(sender, paylink, amount, meta, 0)`), and nullifies the
   sender's notes as part of the deposit.
-- The funding transfer's `meta` carries the paylink-created lane: flavor, the escrow's `secret` and
-  `taggingSecret`, and the lock email. The token delivers the transfer to both parties, so the
-  creator's own copy carries everything a fresh device needs. `rebuildPaylinks` (front-core) reads
-  those copies on the creator-side upkeep mounts and rebuilds each unspent link's row, refund
-  material included, after `PaylinkService.recoverPaylinkFromTransfer` has checked that the lane's
-  secrets derive the escrow the transfer funded. A link holder learns nothing new from the escrow's
-  copy: the link already lets them spend the escrow. The creator tags the funding transaction, so
-  the link carries `escrowTagSecret` for the claimer, on both the direct and the sponsored path.
+- The funding transfer's `meta` carries the paylink-created lane: flavor, the nonce `day`, the
+  escrow's `secret`, the tagging key's hash (`tpkMHash`), and the lock email. The token delivers the
+  transfer to both parties and a link holder can decrypt the escrow's copy, so the lane carries only
+  what the link gives them anyway; the `taggingSecret` never leaves the creator. The creator's own
+  copy is the resync record: `rebuildPaylinks` (front-core) reads those copies on the creator-side
+  upkeep mounts and, with the cached master secret, `PaylinkService.recoverPaylinkFromTransfer`
+  checks that the lane's secret and key derive the escrow the transfer funded, then finds the slot
+  `n` on the lane's `day` whose derivation matches, which yields the creator-only tagging secret and
+  refund material. A lane from anyone else's master secret, or from bring-your-own keys, yields
+  nothing. The creator tags the funding transaction, so the link carries `escrowTagSecret` for the
+  claimer, on both the direct and the sponsored path.
 - Both deposit entrypoints take the funding `sender` explicitly, so the same call works when the
   account submits it directly or a ClaimFPC sponsors it. They also take `token_address` as a
   per-link argument and persist it in the note; there is no compile-time paylink token constant.
