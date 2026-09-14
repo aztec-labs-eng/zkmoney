@@ -68,6 +68,7 @@ import {
   type SIPADepositRecord,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
+import { globalEventEmitter } from "../core/services/GlobalEventEmitter"
 
 /** Node surface for the settlement check — the union of the v4 (`getBlock`) and
  * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */
@@ -276,38 +277,46 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     localBySalt,
   }
 
-  for (const note of notes) {
-    const secretHex = note.sharedSecretSalt.toString()
-    if (seen.has(secretHex)) continue
-    seen.add(secretHex)
-    try {
-      await syncOneNote(deps, note, depositImplementation, result, run)
-    } catch (err) {
-      result.failed += 1
-      logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
-    }
-  }
-
-  // Records are the authoritative list of self-initiated SIPAs, so one whose note is absent
-  // (discovery raced the broadcast, PXE reset) still syncs — synthesized into the same pipeline,
-  // where `localBySalt` pins it to its recorded address.
-  for (const r of deps.store.list()) {
-    if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
-    if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
-    const secretHex = r.messageSecret.toLowerCase()
-    if (seen.has(secretHex)) continue
-    seen.add(secretHex)
-    try {
-      const pseudo: SipaNote = {
-        sharedSecretSalt: Fr.fromString(r.messageSecret),
-        resweepable: false,
-        intentHash: NO_NOTE_INTENT,
+  // Records written here join an in-progress chain catch-up so they land behind the activity skeleton.
+  const end = globalEventEmitter.isSyncCatchingUp()
+    ? globalEventEmitter.beginSyncCatchUp()
+    : undefined
+  try {
+    for (const note of notes) {
+      const secretHex = note.sharedSecretSalt.toString()
+      if (seen.has(secretHex)) continue
+      seen.add(secretHex)
+      try {
+        await syncOneNote(deps, note, depositImplementation, result, run)
+      } catch (err) {
+        result.failed += 1
+        logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
       }
-      await syncOneNote(deps, pseudo, depositImplementation, result, run)
-    } catch (err) {
-      result.failed += 1
-      logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
     }
+
+    // Records are the authoritative list of self-initiated SIPAs, so one whose note is absent
+    // (discovery raced the broadcast, PXE reset) still syncs — synthesized into the same pipeline,
+    // where `localBySalt` pins it to its recorded address.
+    for (const r of deps.store.list()) {
+      if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
+      if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
+      const secretHex = r.messageSecret.toLowerCase()
+      if (seen.has(secretHex)) continue
+      seen.add(secretHex)
+      try {
+        const pseudo: SipaNote = {
+          sharedSecretSalt: Fr.fromString(r.messageSecret),
+          resweepable: false,
+          intentHash: NO_NOTE_INTENT,
+        }
+        await syncOneNote(deps, pseudo, depositImplementation, result, run)
+      } catch (err) {
+        result.failed += 1
+        logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
+      }
+    }
+  } finally {
+    end?.()
   }
 
   // TODO: a deposit whose discovery note never arrives (resolver or broadcaster failed) has no

@@ -47,6 +47,7 @@ import type {
   ITagForwardResolver,
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
+import { globalEventEmitter } from "../GlobalEventEmitter"
 import { logger } from "src/utils/logger"
 
 export type { ScannedTransferEvent, TransferEventSource }
@@ -55,6 +56,8 @@ const LOG_PREFIX = "[TransferEventScanner]"
 export const TRANSFER_SCAN_POLL_INTERVAL_MS = 5_000
 export const TRANSFER_SCAN_REORG_MARGIN = 64
 export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
+/** Cursor lag that hides a pass behind the activity skeleton: a rebuild or a gap of many hours, not a reopen. */
+export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
@@ -62,6 +65,10 @@ const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
 const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
+
+function cursorKey(ctx: Pick<TransferScanContext, "accountAddress" | "networkId">): string {
+  return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+}
 
 export interface TransferScanContext {
   accountAddress: string
@@ -105,6 +112,8 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   private lastScannedHead: number | undefined
   private idleTicks = 0
+  /** Held while a pass rebuilds history: no cursor, or cursor more than `TRANSFER_SCAN_CATCH_UP_BLOCKS` behind head. */
+  private endCatchUp: (() => void) | null = null
 
   constructor(options: TransferEventScannerOptions) {
     this.opts = options
@@ -128,6 +137,8 @@ export class TransferEventScanner {
     this.running = false
     this.context = undefined
     this.clearTimer()
+    this.endCatchUp?.()
+    this.endCatchUp = null
   }
 
   /**
@@ -164,6 +175,9 @@ export class TransferEventScanner {
     } catch (err) {
       logger.warn(`${LOG_PREFIX} scan failed:`, err)
     } finally {
+      // ponytail: one pass, complete or not, ends the catch-up; a partial history then lands live.
+      this.endCatchUp?.()
+      this.endCatchUp = null
       this.consecutiveFailures = ok ? 0 : this.consecutiveFailures + 1
       // Reschedule off CURRENT state, not the captured ctx: a restart mid-tick (new context
       // object) must still get its next tick, else the scanner silently stops.
@@ -210,6 +224,11 @@ export class TransferEventScanner {
       return true
     }
     this.idleTicks = 0
+
+    // Catching up: rows from this pass land behind the activity skeleton, released when the pass ends.
+    if (cursor === undefined || head - cursor > TRANSFER_SCAN_CATCH_UP_BLOCKS) {
+      this.endCatchUp ??= globalEventEmitter.beginSyncCatchUp()
+    }
 
     while (from <= head) {
       // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.
@@ -401,7 +420,11 @@ export class TransferEventScanner {
   }
 
   /** Registers `tag` as a contact when the registry resolves it to `l2Address`; throws on transport failure. */
-  private async adoptTag(tag: string, l2Address: string, ctx: TransferScanContext): Promise<boolean> {
+  private async adoptTag(
+    tag: string,
+    l2Address: string,
+    ctx: TransferScanContext,
+  ): Promise<boolean> {
     const resolved = await this.opts.tags.resolveL2(tag, ctx.networkId)
     if (!resolved || resolved.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
       logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
@@ -413,18 +436,14 @@ export class TransferEventScanner {
     return true
   }
 
-  private cursorKey(ctx: TransferScanContext): string {
-    return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
-  }
-
   private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    const raw = await this.opts.storage.getItem(this.cursorKey(ctx))
+    const raw = await this.opts.storage.getItem(cursorKey(ctx))
     const n = raw === null ? NaN : Number(raw)
     return Number.isFinite(n) && n > 0 ? n : undefined
   }
 
   private async saveCursor(ctx: TransferScanContext, head: number): Promise<void> {
-    await this.opts.storage.setItem(this.cursorKey(ctx), String(head))
+    await this.opts.storage.setItem(cursorKey(ctx), String(head))
   }
 
   private clearTimer(): void {
