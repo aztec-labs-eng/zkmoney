@@ -43,6 +43,7 @@ const params = (txHash: string) => ({
 function makeDeps(events: ScannedTransferEvent[], over: Record<string, unknown> = {}) {
   const store = {
     hasTxHash: vi.fn(async (h: string) => h === "0xknown"),
+    findByTxHash: vi.fn(async () => null),
     addRecoveredPaylinkTransaction: vi.fn(async (row: { txHash: string }) => ({
       tx: row as never,
       inserted: true,
@@ -146,6 +147,37 @@ describe("paylink rescan ownership", () => {
   afterEach(() => {
     setActiveNetworkId(undefined)
     ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
+  })
+
+  it.each(["send-first", "paylink-first"])("keeps one complete PAY row when %s", async (order) => {
+    const { deps } = makeDeps([event({})])
+    const adapter = new InMemoryStorageAdapter()
+    await adapter.setItem(TRANSACTIONS_STORAGE_KEY, "[]")
+    const storage = TransactionStorage.get(adapter)
+    const writeSend = () =>
+      storage.addIncomingTokenTransaction({
+        action: "send",
+        txHash: "0x1",
+        from: ME,
+        senderL2Address: ME,
+        to: "0xescrow",
+        token: { ...TOKEN, name: "DAI", logo: "", amount: 2.5, price: 0 },
+        timestamp: 1_000,
+        networkId: "network-A",
+      })
+    if (order === "send-first") await writeSend()
+    expect(await rebuildPaylinks({ ...deps, store: storage })).toHaveLength(1)
+    // Also covers a scanner that passed its hasTxHash check before recovery wrote.
+    if (order === "paylink-first") await writeSend()
+    expect(await rebuildPaylinks({ ...deps, store: storage })).toEqual([])
+    expect(await storage.getTransactions()).toEqual([
+      expect.objectContaining({
+        txHash: "0x1",
+        flavor: "direct",
+        paylink: "https://link/0x1",
+        taggingSecret: taggingSecret.toString(),
+      }),
+    ])
   })
 
   it("persists the source network even if the active network changes during discovery", async () => {

@@ -23,6 +23,7 @@ vi.mock("@obsidion/contracts", () => ({
 vi.mock("../claimSponsor.js", () => ({
   registerSponsorFpc: async () => ({}),
   contractClassWitness: async () => ({}),
+  linkChainInfo: async () => ({ chainId: 31337, rollupVersion: 1 }),
 }))
 vi.mock("../sponsoredTeeOperation.js", () => ({ buildSponsoredTeeOperation }))
 vi.mock("./paylinkClaimSubmit.js", () => ({ buildOperationCall: vi.fn() }))
