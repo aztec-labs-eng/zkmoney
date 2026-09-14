@@ -143,6 +143,50 @@ describe("rebuildPaylinks", () => {
 })
 
 
+describe("paylink rescan cursor", () => {
+  const KEY = `@obsidion/paylink-rescan/cursor/v1/network-A/${ME}`
+
+  it("resumes a reorg margin behind the saved cursor and saves PXE's synced block", async () => {
+    const storage = new InMemoryStorageAdapter()
+    const { deps } = makeDeps([])
+    const source = { ...deps.source, anchorBlock: vi.fn(async () => 38) }
+    await rebuildPaylinks({ ...deps, source, storage })
+    expect(source.listIncoming).toHaveBeenLastCalledWith(1, 41)
+    expect(await storage.getItem(KEY)).toBe("38")
+
+    await storage.setItem(KEY, "100")
+    await rebuildPaylinks({ ...deps, source, storage })
+    expect(source.listIncoming).toHaveBeenLastCalledWith(1, 41)
+    expect(await storage.getItem(KEY)).toBe("38")
+
+    await storage.setItem(KEY, "30")
+    source.headBlock.mockResolvedValue(200)
+    source.anchorBlock.mockResolvedValue(200)
+    await rebuildPaylinks({ ...deps, source, storage })
+    expect(source.listIncoming).toHaveBeenLastCalledWith(1, 201)
+    await rebuildPaylinks({ ...deps, source, storage })
+    expect(source.listIncoming).toHaveBeenLastCalledWith(200 - 64, 201)
+  })
+
+  it("holds the cursor below a link whose note is not readable yet, and saves nothing when aborted", async () => {
+    const storage = new InMemoryStorageAdapter()
+    const { deps } = makeDeps([event({ txHash: "0x1", blockNumber: 10 }), event({ txHash: "0x2", blockNumber: 20 })], {
+      sync_note: vi
+        .fn()
+        .mockResolvedValueOnce({ claimableFrom: 1, claimableUntil: 2, refundableUntil: 2 })
+        .mockRejectedValueOnce(new Error("not synced")),
+    })
+    await rebuildPaylinks({ ...deps, storage })
+    expect(await storage.getItem(KEY)).toBe("19")
+
+    const controller = new AbortController()
+    controller.abort()
+    await storage.setItem(KEY, "5")
+    await rebuildPaylinks({ ...deps, storage, signal: controller.signal })
+    expect(await storage.getItem(KEY)).toBe("5")
+  })
+})
+
 describe("paylink rescan ownership", () => {
   afterEach(() => {
     setActiveNetworkId(undefined)

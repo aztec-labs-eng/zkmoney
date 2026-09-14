@@ -31,6 +31,7 @@ import {
 import { PaylinkService, ContractService } from "@obsidion/sdk"
 
 import { registerReceiveCatchUp } from "../receiveCatchUp"
+import { asyncStorageAdapter } from "@/platform/adapters/AsyncStorageAdapter"
 import {
   isCanonicalToolchainActive,
   withCanonicalToolchainLease,
@@ -119,6 +120,7 @@ export function PaylinkClaimReconcilerMount(): null {
           paylinkService,
           linkFor: (params) => paylinkService.generatePaymentLink(params),
           store: TransactionStorage.get(),
+          storage: asyncStorageAdapter,
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
         })
       }
