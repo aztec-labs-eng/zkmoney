@@ -73,6 +73,46 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
   })
 
+  it.each([undefined, Fr.random().toString()])(
+    "reads deposit metadata with optional tx hash %s",
+    async (txHash) => {
+      const escrow = await AztecAddress.random()
+      const tokenAddress = await AztecAddress.random()
+      const creator = await AztecAddress.random()
+      const getPrivateEvents = vi.fn().mockResolvedValue([
+        {
+          event: {
+            to: escrow,
+            from: creator,
+            meta: buildTransferMetaForSend({ memo: "lunch" }),
+          },
+        },
+      ])
+      const wallet = { registerSender: vi.fn(), getPrivateEvents }
+      const service = new PaylinkService(
+        wallet as never,
+        null as never,
+        { tokenAddress } as never,
+        null as never,
+      )
+      vi.spyOn(service, "reconstructPaylinkContract").mockResolvedValue({
+        instance: { address: escrow },
+      } as never)
+      const keys = await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+      const result = await service.readDepositMeta(DEFAULT_CONTRACTS.paylinkDirect, {
+        secret: keys.secretKey,
+        initHash: Fr.ZERO,
+        taggingPublicKey: keys.taggingPublicKey,
+        amount: 1n,
+        txHash,
+      })
+      expect(result?.memo).toBe("lunch")
+      const filter = getPrivateEvents.mock.calls[0]![1]
+      expect(filter).toMatchObject({ contractAddress: tokenAddress, scopes: [escrow] })
+      expect(filter.txHash?.toString()).toBe(txHash)
+    },
+  )
+
   describe("serverless link (generate + parse)", () => {
     it("generates an inline link and parses it back to the original params", async () => {
       const params = {

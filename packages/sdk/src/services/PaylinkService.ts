@@ -28,7 +28,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
-import { BlockNumber } from "@aztec/foundation/branded-types"
 import {
   buildTransferMetaForSend,
   decodeTransferMeta,
@@ -1175,14 +1174,13 @@ export class PaylinkService extends ServiceBase {
   /**
    * The funding transfer's `Transfer` event, addressed to the escrow and decrypted with the link's
    * keys. Its `meta` is the creator's memo / tag; `from` is the creator, so a reader can verify the
-   * tag the way the transfer scanner does. Undefined when the event is not (yet) visible, or when
-   * the link predates its deposit and so names no tx to read it from.
+   * tag the way the transfer scanner does. The tx hash is an optional filter; links shared before
+   * submission discover the escrow's first incoming transfer. Undefined until the event is visible.
    */
   public async readDepositMeta(
     paylinkType: ContractName,
     params: PaylinkParams,
   ): Promise<DepositMeta | undefined> {
-    if (!params.txHash) return undefined
     const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
     const { instance } = await this.reconstructPaylinkContract(
       paylinkType,
@@ -1198,16 +1196,11 @@ export class PaylinkService extends ServiceBase {
         secret: params.escrowTagSecret,
       })
     }
-    const txHash = new TxHash(Fr.fromString(params.txHash))
-    const receipt = await this.wallet.node.getTxReceipt(txHash)
-    if (!receipt.blockNumber) return undefined
     const events = await this.wallet.getPrivateEvents<TransferEvent>(
       OxideTokenContract.events.Transfer,
       {
-        txHash,
+        ...(params.txHash ? { txHash: TxHash.fromString(params.txHash) } : {}),
         contractAddress: this.tokenService.tokenAddress,
-        fromBlock: BlockNumber(Number(receipt.blockNumber)),
-        toBlock: BlockNumber(Number(receipt.blockNumber) + 1),
         scopes: [instance.address],
       },
     )
