@@ -18,9 +18,10 @@ This doc is the unified, current source of truth. It links out to three focused 
 than repeating them:
 
 - [`secret-key.md`](./secret-key.md) — how the MSK is **derived from the passkey's WebAuthn PRF**
-  (dual-salt, provider/AAGUID slot pick, cross-device determinism, supported providers). Authoritative
+  (dual-salt, route-bound slot, cross-device determinism, supported providers). Authoritative
   for the detailed secret-key model; the [MSK section](#the-secret-key-msk) below is its summary.
-- [`cancel-retry.md`](./cancel-retry.md) — the full cancel transaction lifecycle.
+- [`cancel-retry.md`](./cancel-retry.md) — the cancel primitive in the contract and the SDK; no
+  wallet surface uses it today.
 - [`private-state-security.md`](./private-state-security.md) — the private-state
   threat model behind the "keys are append-only, never disabled" decision.
 
@@ -57,8 +58,8 @@ key material** that controls it. Two distinct keys do two different jobs:
 
 | Key | What it is | What it does | Where it lives |
 | --- | --- | --- | --- |
-| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; derives the account address; decrypts/nullifies your notes; authenticates cancel | Derived from the passkey PRF; cached in the iOS Keychain ([`secret-key.md`](./secret-key.md)) |
-| **Signing key (passkey)** | A WebAuthn P-256 credential | Authorizes transactions (signs each tx) | Secure Enclave / platform authenticator |
+| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; derives the account address; decrypts/nullifies your notes; authenticates cancel | Derived from the passkey PRF; cached in the browser's `localStorage` and proved before use ([`secret-key.md`](./secret-key.md)) |
+| **Signing key (passkey)** | A WebAuthn P-256 credential | Authorizes transactions (signs each tx) | The user's passkey provider (iCloud Keychain, Google Password Manager, 1Password) or a security key |
 
 The split matters: **the passkey signs transactions, the MSK *is* your identity and private
 state.** Losing the passkey means losing spend access unless another enabled key or a synced copy of
@@ -124,7 +125,7 @@ CompleteAddress = fromSecretKeyAndInstance(MSK, instance)
 - `DEFAULT_ACCOUNT_SALT = Fr(1)` and the derivation live in
   [`ObsidionAccountContractManager.ts:23,112-128`](../../packages/sdk/src/obsidion/alpha/account/ObsidionAccountContractManager.ts).
 - The MSK is **derived from the account passkey's WebAuthn PRF output** under a fixed salt — not a
-  random scalar. Full mechanism (dual-salt, provider/AAGUID slot pick, determinism) in
+  random scalar. Full mechanism (dual-salt, route-bound slot, determinism) in
   [`secret-key.md`](./secret-key.md).
 
 Because the address is a pure function of the MSK (plus the fixed salt and artifact), the **same MSK
@@ -153,7 +154,7 @@ Cancel exploits the fact that `ovsk_m`/`tsk_m` can only be derived from the MSK 
 
 > **Authoritative deep-dive: [`secret-key.md`](./secret-key.md).** The MSK is **derived from the
 > passkey's WebAuthn PRF output**, not `Fr.random()`. This section covers only **where the MSK lives
-> at rest**; the derivation, the dual-salt / provider-AAGUID slot pick, the supported-provider matrix,
+> at rest**; the derivation, the dual-salt / route-bound slot, the supported-provider matrix,
 > and cross-device determinism are all in [`secret-key.md`](./secret-key.md).
 
 The MSK is the root credential — derived from the passkey PRF (above link), then held at rest as
@@ -161,44 +162,28 @@ described below. How it is held is one of the most security-sensitive parts of t
 
 ### Source of truth: the passkey PRF
 
-The MSK is **regenerated from the account passkey's WebAuthn PRF output** at login / on a new device.
-Cross-device reach comes from the **synced passkey** — the same credential re-derives the same MSK —
-**not** from syncing the raw secret; the "flip on `kSecAttrSynchronizable` and sync the raw MSK"
-alternative was considered and **not** taken. See [`secret-key.md`](./secret-key.md) for the
-derivation, dual-salt slot pick, supported providers, and cross-device determinism.
+The MSK is **regenerated from the account passkey's WebAuthn PRF output** at sign-in in a fresh
+browser. Cross-device reach comes from the **synced passkey** — the same credential re-derives the
+same MSK — **not** from syncing the raw secret. See [`secret-key.md`](./secret-key.md) for the
+derivation, the route-bound slot, supported providers, and cross-device determinism.
 
-On the web the same passkey is read over one of two routes, and for some providers the two routes
-return different PRF values. A laptop therefore only ever reads through the phone (a
-`cross-platform` authenticator over QR) and binds the account to slot `first`; a phone browser uses
+The same passkey is read over one of two routes, and for some providers the two routes return
+different PRF values. A laptop therefore only ever reads through the phone (a `cross-platform`
+authenticator over QR) or a security key and binds the account to slot `first`; a phone browser uses
 its own passkey and binds to `second`; every read evaluates both and commits only a candidate an
-anchor names — this browser's own record, or the L1 Registry entry registration wrote. See
+anchor names — this browser's own record, the L1 Registry entry registration wrote, or a configured
+campaign's record. See
 [the web policy](./secret-key.md#slot-selection-fail-closed-and-persistence).
 
-### At rest: the device-local Keychain cache
+### At rest: the browser cache
 
-The PRF-derived MSK is cached at rest in the iOS Keychain via the native `SecureKeys` JSI module
-([`packages/mobile/obsidion/react-native-keys/ios/SecureKeysBridge.swift`](../../packages/mobile/obsidion/react-native-keys/ios/SecureKeysBridge.swift)),
-reseeded from the PRF on recovery / a cold cache:
-
-- Single Keychain entry — service `"obsidion.aztec"`, account `"aztec_master_secret"`
-  (`SecureKeysBridge.swift:184-185`).
-- Protected on real devices by **biometry or the device passcode**
-  (`[.biometryAny, .or, .devicePasscode]`) and accessible only while the device is unlocked
-  (`kSecAttrAccessibleWhenUnlocked`) (`SecureKeysBridge.swift:715,720`).
-- **Not synced.** The Keychain query deliberately omits `kSecAttrSynchronizable`
-  (`masterSecretQueryBase`, `SecureKeysBridge.swift:693-703`). The cache is device-local; cross-device
-  continuity comes from re-deriving via the passkey PRF, not from syncing this entry.
-
-> **Note.** This entry is the at-rest **cache** of the PRF-derived MSK; it is device-local — the
-> `masterSecretQueryBase` query deliberately omits `kSecAttrSynchronizable`. Cross-device continuity
-> comes from re-deriving the MSK via the passkey PRF, not from syncing this entry. (Earlier native
-> comments and the now-deleted `alpha_account.md` described this entry as iCloud-synced — stale.)
-
-At runtime the MSK is cached in-process for the lifetime of the process by the singleton
-`MobileAlphaAuthService`
-([`packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)),
-cleared only on explicit logout — so biometric unlock is prompted once per process, not per
-transaction.
+The derived MSK is cached in the clear in the wallet origin's `localStorage`, beside the session
+pointers, so a refresh, a later tab, or a pasted payment link does not cost a passkey ceremony (on a
+laptop every re-derivation is a QR scan). Before the cache is used, `WebAlphaAuthService` proves it
+against the stored account: the key must re-derive the account's address and match the credential
+record, or the cache is removed and the service stays locked. Logout removes it. There is no
+encryption and no biometric gate — an accepted risk, owner decision 2026-09-04. The detail is in
+[`secret-key.md` › Where the MSK lives at rest](./secret-key.md#where-the-msk-lives-at-rest).
 
 ---
 
@@ -207,20 +192,24 @@ transaction.
 The signing key is a **WebAuthn P-256 (ES256) credential** — a passkey. It authorizes
 transactions; it is *not* the MSK and is never used to derive the address.
 
-On mobile, passkeys are created and asserted through `react-native-passkeys`
-([`packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)):
+Passkeys are created and asserted through `navigator.credentials` by the wrapper in
+[`@obsidion/passkey-web`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts):
 
-- **RP ID** `"auth.zk.money"`
-  ([`rp.ts:5`](../../packages/mobile/wallet-mobile/src/platform/passkey/rp.ts)), **platform**
-  authenticator, `residentKey: "required"`, `userVerification: "required"`
-  (`PasskeyAPIMobile.ts:275-276`).
-- `pubKeyCredParams` lists ES256 (`-7`, P-256) **and an RS256 (`-257`) fallback**
-  (`PasskeyAPIMobile.ts:269-272`). Note: **only P-256 verifies on-chain** — the contract's verifier
-  is `ecdsa_secp256r1` (see below). RS256 is in the request for credential-creation breadth, not
-  because an RS256 credential could authorize a transaction.
+- **RP ID** `"auth.zk.money"` in production (reached from the wallet origin via related origins),
+  `"localhost"` in dev and e2e. `residentKey: "required"`, `userVerification: "required"` (PRF keys
+  on user verification). The attachment asked for depends on the device: a laptop asks for
+  `cross-platform`, a phone asks for nothing ([`secret-key.md`](./secret-key.md#slot-selection-fail-closed-and-persistence)).
+- `pubKeyCredParams` lists **ES256 (`-7`, P-256) only** — the contract's verifier is
+  `ecdsa_secp256r1` (see below), and offering a second algorithm would let an authenticator mint a
+  credential the wallet must then refuse, stranding it on the authenticator.
 - The MSK is **not** embedded in the passkey's `user.id` — the user handle is random bytes; the MSK
-  is managed entirely separately (`PasskeyAPIMobile.ts:249-268`).
-- The P-256 public key (64 bytes, `x || y`) is extracted from the attestation object's CBOR.
+  is managed entirely separately.
+- The P-256 public key (64 bytes, `x || y`) is read at creation from the browser's `getPublicKey()`
+  SPKI accessor, falling back to the attestation object's CBOR where the browser lacks it. In a
+  fresh browser that holds no record, it is **recovered from the assertions**: ECDSA recovery yields
+  two candidates per signature, so a campaign hand-off that names the key settles after one
+  assertion, and without a hint a second assertion over a different payload picks the one candidate
+  both share ([`pubkeyRecovery.ts`](../../packages/passkey-web/src/ceremony/pubkeyRecovery.ts)).
 
 The SDK turns a passkey assertion into an Aztec `AuthWitness` via `WebAuthnAlphaAuthProvider`
 ([`packages/sdk/src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.ts`](../../packages/sdk/src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.ts)),
@@ -241,12 +230,13 @@ Total capacity `MAX_WITNESS_LEN = 500`
 
 ### Test mode
 
-When `IS_TEST_ACCOUNT` is set (Maestro automation, CI), the production passkey path is swapped for
-ECDSA K256 signing so there are no biometric prompts:
-`useAuthenticator.ts:29-31` selects `TestAlphaAuthService` → `EcdsaK256AlphaAuthProvider`, and the
-test wallet targets a **separate** test contract `obsidionAccountAlphaTest`
-([`alpha_account_test/src/main.nr`](../../packages/contracts/contracts/alpha/alpha_account_test/src/main.nr)).
-The production `ObsidionAccountAlpha` only accepts P-256 WebAuthn — it does **not** accept K256.
+The web wallet's browser tests run the production P-256 path against Chromium's virtual
+authenticators. The e2e build (`VITE_E2E_VIRTUAL_AUTHENTICATORS`) admits the virtual authenticator's
+fixed provider id and drops the laptop hint; nothing else sets it, and a mainnet build refuses it
+(`useAuthenticator.ts`). A separate test contract, `obsidionAccountAlphaTest`
+([`alpha_account_test/src/main.nr`](../../packages/contracts/contracts/alpha/alpha_account_test/src/main.nr)),
+accepts ECDSA K256 for SDK tests that have no authenticator at all. The production
+`ObsidionAccountAlpha` only accepts P-256 WebAuthn — it does **not** accept K256.
 
 ---
 
@@ -309,7 +299,7 @@ would still execute the expensive P-256 / master-key account-validation circuits
 just to find out how much gas a transaction will cost. The stub strips those so the kernelless
 simulation stays cheap.
 
-**How it's wired** (all in the SDK `ObsidionWallet`, which mobile uses unchanged):
+**How it's wired** (all in the SDK `ObsidionWallet`):
 
 1. `ObsidionWallet.sendTx` runs a **kernelless pre-simulation** before proving
    (`ObsidionWallet.ts:1219-1387`).
@@ -338,15 +328,15 @@ the real (proven) tx fails with *"The gas used exceeds the gas limits."*
 
 > **Known caveat:** the stub's `verify_private_authwit` deliberately **drops** the production storage
 > read (`intents_hashes.at(...).get_note()`) — it surfaced a *"Failed to get a note"* error during
-> mobile simulation — so simulation under-estimates by exactly one read request per
+> simulation — so simulation under-estimates by exactly one read request per
 > `verify_private_authwit` call (`alpha_account_simulated/src/main.nr:294-312`). It's tolerated as
 > long as proving still fits; if a prove ever fails on this, a dummy read request gets added back.
 
 **Real proving is unaffected.** The override applies only to the simulation call;
 `sendTx`'s actual proof is generated against the production `ObsidionAccountAlpha` class with real
-witnesses. On mobile this all runs on-device: the pre-simulation executes against the mobile PXE,
-then native JSI proving runs against production — there is no mobile-specific simulated-stub code,
-the shared SDK path is used as-is.
+witnesses. In the browser this all runs in-page: the pre-simulation executes against the browser
+PXE, then proving runs against production. There is no wallet-specific simulated-stub code; the
+shared SDK path is used as-is.
 
 ---
 
@@ -433,7 +423,7 @@ Fee bumping during a cancel race is covered in
 
 This is the most distinctive part of the Obsidion account. A single transaction often needs to
 authorize **several** inner calls (e.g. a token `transfer` that the recipient contract pulls). The
-naïve approach signs one authwit per call — meaning **several passkey/Face ID prompts per tx**.
+naïve approach signs one authwit per call — meaning **several passkey prompts per tx**.
 Obsidion batches them into **one signature**.
 
 ### How it works
@@ -542,6 +532,11 @@ The wallet side is
 [`buildCancelTxRequest`](../../packages/sdk/src/obsidion/cancel/buildCancelTxRequest.ts), fed by a
 `MasterKeyProvider` that derives the scalars from the MSK.
 
+> **Cancel is not user-facing in the web wallet.** The contract entrypoint and the SDK's
+> `proveCancel` exist and are test-exercised; the web wallet wires no master-key provider or
+> persistent pending-tx store for them and shows no cancel control.
+
+
 The full lifecycle — `cancellable=true` handling, `PendingTxStore`, fee bumping, joint-state
 polling, terminal states — lives in [`cancel-retry.md`](./cancel-retry.md).
 
@@ -602,8 +597,8 @@ The modular architecture may **return** in a later rollup phase. (Intent, per in
 ### Cross-device MSK sync via passkey PRF — SHIPPED (see [`secret-key.md`](./secret-key.md))
 
 Deriving the MSK from the passkey's WebAuthn PRF (instead of syncing a raw secret) is **implemented**.
-It uses dual salts, selects a slot by provider/AAGUID, fails closed on unverified providers, and
-verifies a recovered MSK before storing it. See [`secret-key.md`](./secret-key.md) for the full
+It uses dual salts, binds a slot by the route the browser reports, fails closed on unmeasured
+providers, and verifies a recovered MSK against an anchor before storing it. See [`secret-key.md`](./secret-key.md) for the full
 mechanism, supported providers, and cross-device limits, including the Apple `CredRandom` macOS-Tahoe
 regression window, QR-to-phone recovery, and providers with missing or unreliable PRF. The account
 simplification below remains speculative.
@@ -666,14 +661,11 @@ against the committed pubkey, so without the credential's signing key you still 
 transaction — access is bound to the credential, not the secret. **Whether multiple signing keys
 per account should survive is the open question here.**
 
-**UX is *not* a blocker.** A naïve PRF design would force a passkey ceremony at every app boot just
-to obtain the MSK — and that prompt looks identical to a signing prompt, which would confuse users.
-But this is avoidable: cache the PRF-derived secret in a **Face-ID-gated, encrypted Keychain entry**
-(exactly how the MSK is held today — biometric-gated, encrypted at rest), so everyday access stays a
-single Face ID, and the passkey/PRF ceremony is reserved for recovery / new-device bootstrap. From
-the user's point of view nothing changes versus today. (Whether that Keychain entry is iCloud-synced
-or local, and whether persisting a PRF output at rest warrants any different handling than today's
-MSK, are minor open details — the security posture is the same as the status quo.)
+**UX is *not* a blocker.** A naïve PRF design would force a passkey ceremony at every page load just
+to obtain the MSK — and on a laptop that ceremony is a QR scan. But this is avoidable, and is what
+ships: the derived MSK is cached in the browser and proved against the stored account before use,
+so everyday access needs no ceremony, and the passkey/PRF ceremony is reserved for a fresh browser.
+From the user's point of view nothing changes versus today.
 
 ### Credential loss
 

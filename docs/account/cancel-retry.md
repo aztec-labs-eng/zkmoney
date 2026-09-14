@@ -3,23 +3,26 @@ title: Cancel (alpha)
 ---
 # Cancel (alpha)
 
-How a user gets out of a stuck Aztec tx, and what alpha actually ships.
+How a stuck Aztec tx can be got out of: the contract primitive and the SDK machinery built on it.
 
 ## TL;DR
 
 - **Cancel** is a paid, on-chain race: the wallet submits a competing tx that
   shares the original's `tx_nonce`, so only one of the pair can mine.
-- Sends, withdrawals, and paylink-creation transactions are all cancellable. The wallet stores the
+- Sends, withdrawals, and paylink-creation transactions are all cancellable. The SDK records the
   data needed to rebuild each same-nonce replacement.
+- **Cancel is not exposed in the web wallet.** The contract entrypoint and the
+  SDK's `proveCancel` exist and are test-exercised; the wallet wires no
+  master-key provider or persistent pending-tx store for them and shows no
+  cancel control.
 
 ## Why this exists
 
-Sending a tx on Aztec from `wallet-mobile` takes ~20-30s of local proving
-plus a 30-60s mining window today (longer when the network is congested).
-Without a remediation surface, the user has no way out: Back / force-quit
-does not stop the proof, does not stop the submission, gives no signal about
-the outcome, and offers no recourse if the tx is stuck in the mempool because
-gas spiked.
+Sending a tx on Aztec takes tens of seconds of local proving plus a 30-60s
+mining window today (longer when the network is congested). Without a
+remediation surface, the user has no way out: closing the tab does not stop
+the proof, does not stop the submission, gives no signal about the outcome,
+and offers no recourse if the tx is stuck in the mempool because gas spiked.
 
 Cancel maps cleanly to a trad-finance mental model ("I changed my mind").
 
@@ -72,7 +75,7 @@ side fences the other via the nullifier collision). Submit-time
 duplicate-nullifier rejection by the node triggers a probe of both receipts
 in fence-precedence order before classifying.
 
-## Alpha implementation
+## Implementation
 
 ### `cancellable=true` is the wallet default
 
@@ -120,10 +123,11 @@ Three properties make this cheap:
 
 ### `PendingTxStore` — pending transaction storage
 
-To rebuild a cancel tx after a cold launch, the wallet needs the original's
+To rebuild a cancel tx after a reload, the wallet needs the original's
 `tx_nonce`, fee setup call, fee options, and execution payload. These are
-defined by the SDK's canonical record type and persisted by front-core's
-`PendingTxStore`, which implements the SDK persistence interface and keys records by `txHash`:
+defined by the SDK's canonical record type; front-core's `PendingTxStore`
+implements the SDK persistence interface over an injected storage adapter and
+keys records by `txHash`:
 
 ```typescript
 // packages/proving-progress/src/race.ts
@@ -152,12 +156,12 @@ interface PendingTxRecord {
 }
 ```
 
-| Runtime           | Backing store                                                  |
-| ----------------- | -------------------------------------------------------------- |
-| Mobile (iOS)      | `AsyncStorageAdapter` wrapped by `EncryptedStorageAdapter` (AES-256-GCM, MSK-derived). Records are encrypted at rest because `executionPayload` reveals recipient + amount. |
-| Web / Node / tests | `InMemoryPendingTxStore` (Map; non-persistent).                |
+| Runtime                          | Backing store                                                                                                                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web wallet, Node, tests          | `InMemoryPendingTxStore` (Map; non-persistent) — the `ObsidionWallet` default when no store is injected. Records do not survive a reload, so a cancel can only target a tx sent in this page's lifetime. |
+| A runtime that wires cancel      | front-core's `PendingTxStore` over an `EncryptedStorageAdapter` (AES-256-GCM, MSK-derived). Records must be encrypted at rest because `executionPayload` reveals recipient + amount. |
 
-The wallet writes the record from inside `ObsidionWallet.sendTx` immediately
+The SDK writes the record from inside `ObsidionWallet.sendTx` immediately
 around `node.sendTx` — persistence is enforced by construction, not by every
 caller. Records past `expiresAtMs` are filtered on read and swept by
 `TxLifecycleService.expireAndTerminalize`.
@@ -174,8 +178,8 @@ public async proveCancel(originalTxHash: string): Promise<
 
 Single-arg surface: the SDK reads the persisted record, probes the node,
 bumps the fee, resolves master-key scalars, builds the
-`entrypoint_cancel` request, and proves it. The caller (`TxLifecycleService.startRace`)
-owns submission.
+`entrypoint_cancel` request, and proves it. The caller owns submission through
+`TxLifecycleService.startRace`; the web wallet has no such caller today.
 
 Five things worth calling out:
 
@@ -196,14 +200,14 @@ Five things worth calling out:
 4. **`feeSetupCall` is reused, not re-resolved.** The persisted record
    carries the FPC fee setup `FunctionCall` snapshot, since
    `walletFeePaymentMethod` is a runtime instance dropped at encode time.
-5. **Master-key scalars come from a `MasterKeyProvider`.** Mobile injects
-   `MobileMasterKeyProvider` (process-lifetime cached, biometric-gated on
-   first read). Without a provider, `proveCancel` rejects with
-   `MasterKeyProviderRequired`.
+5. **Master-key scalars come from a `MasterKeyProvider`.** The provider
+   derives `ovsk`/`tsk` from the MSK the auth service holds. The web wallet
+   injects none, so `proveCancel` rejects there with
+   `MasterKeyProviderRequired`; wiring cancel means supplying one.
 
 ### `TxLifecycleService` — joint-state polling
 
-After `proveCancel` returns, the activity-row hook calls
+After `proveCancel` returns, the caller invokes
 `TxLifecycleService.startRace(originalTxHash, provenTx, feeMultiplier)`:
 
 ```typescript
@@ -224,19 +228,14 @@ The service:
 - Polls both legs' receipts and resolves to one of the four terminal states
   above. Submit-time duplicate-nullifier rejection triggers an immediate
   probe of both receipts in fence-precedence order.
-- On cold launch (and on `AppState → 'active'`), `resumeAll()` walks the
-  union of `TxRaceStorage` and `PendingTxStore` and reattaches one poller
-  per non-terminal `originalTxHash`.
+- On start, `resumeAll()` walks the union of `TxRaceStorage` and
+  `PendingTxStore` and reattaches one poller per non-terminal
+  `originalTxHash`.
 
-Once a terminal state lands, the activity row renders the matching
-`TxRaceTerminalPill`:
-
-| Cancel terminal pill copy                                      | Outcome                  |
-| -------------------------------------------------------------- | ------------------------ |
-| "Payment cancelled"                                            | `mined-as-replacement`   |
-| "Payment went through. Cancellation didn't make it in time."   | `mined-as-original`      |
-| "Already confirmed — nothing to cancel"                        | `already-mined-skip`     |
-| "Both attempts failed"                                         | `both-failed`            |
+A UI that renders the race shows one of four terminal states: cancelled
+(`mined-as-replacement`), went through before the cancel landed
+(`mined-as-original`), already confirmed so nothing to cancel
+(`already-mined-skip`), and both attempts failed (`both-failed`).
 
 ### UI gating
 
@@ -245,33 +244,31 @@ Once a terminal state lands, the activity row renders the matching
 export const CANCEL_VISIBLE_THRESHOLD_MS = 0
 ```
 
-Cancel is shown immediately on any non-terminal activity row — no "give the
-original a chance first" delay. The user needs out-now, not after a wait;
-the worst case is a wasted fee paid for a tx that would have mined anyway,
-which is acceptable for alpha. The send screen does NOT offer a cancel
-button after submission — once `node.sendTx` accepts, the app returns to
-home and on-chain remediation lives in activity / tx history.
+The intended policy for a cancel control: show it immediately on any
+non-terminal activity row — no "give the original a chance first" delay.
+The user needs out-now, not after a wait; the worst case is a wasted fee
+paid for a tx that would have mined anyway. A send screen should not offer
+a cancel after submission; once `node.sendTx` accepts, on-chain remediation
+belongs in activity / tx history. While any local prove is active
+(`provingProgress.getCurrentOperationContext() !== undefined`), cancel
+controls must be disabled: the SDK's cancel path proves, and only one prove
+runs at a time.
 
-Cross-row mutex: while any local prove is active
-(`provingProgress.getCurrentOperationContext() !== undefined`), all
-activity-row Cancel buttons render disabled with copy that depends on the
-current operation's state.
+### Off-chain cancel (during proving)
 
-### Off-chain cancel (send screen)
+Separate from the on-chain race, the SDK supports an **off-chain cancel**
+during the local simulation/witness-gen/proving window
+(`suspendCurrentProve`). That cancel:
 
-Separate from the on-chain race, the send/paylink/withdraw screens also
-expose an **off-chain cancel** during the ~20-30s of local
-simulation/witness-gen/proving. That cancel:
-
-- Aborts the local prove (cooperative AbortSignal at phase boundaries; no
-  mid-JSI interruption). Native proving drains in the background and its
-  result is discarded, so a retry proves from scratch.
-- Does not write to `PendingTxStore` — activity rows do not appear until
-  actual `node.sendTx` succeeds.
+- Aborts the local prove (cooperative AbortSignal at phase boundaries). The
+  in-flight proving step drains in the background and its result is
+  discarded, so a retry proves from scratch.
+- Does not write to `PendingTxStore` — a pending record appears only once
+  `node.sendTx` succeeds.
 
 This is purely local — no on-chain tx, no fee. It only applies to the local
 proving window; once `node.sendTx` is called, the only remediation is the
-on-chain activity-row cancel.
+on-chain cancel.
 
 ## File map
 
@@ -285,8 +282,6 @@ on-chain activity-row cancel.
 | Pending-tx persistence interface | `packages/sdk/src/obsidion/pending/types.ts`                                               |
 | Encrypted persistent store       | `packages/front-core/src/core/services/pending-tx/PendingTxStore.ts`                       |
 | Joint-state polling              | `packages/front-core/src/core/services/transactions/TxLifecycleService.ts`                 |
-| Mobile master-key provider       | `packages/mobile/wallet-mobile/src/platform/passkey/MobileMasterKeyProvider.ts`            |
-| Activity-row cancel hook         | `packages/mobile/wallet-mobile/src/hooks/useActivityRowRemediation.ts`                     |
 | Cancel UI threshold              | `packages/front-core/src/core/services/transactions/constants.ts`                          |
 
 ## See also
