@@ -20,7 +20,7 @@ resource "aws_route53_zone" "service" {
 locals {
   cname_records = {
     # Wallet download page (desktop-download-web Vercel project, project-specific target). A specific
-    # record beats the *.staging.zk.money preview wildcard the backend tier writes.
+    # record beats the *.staging.zk.money preview wildcard the app tier writes.
     "download" = { ttl = 300, records = ["1390e39e9fac466c.vercel-dns-016.com."] }
     # Product docs, served by the same project on its own host.
     "docs" = { ttl = 300, records = ["1390e39e9fac466c.vercel-dns-016.com."] }

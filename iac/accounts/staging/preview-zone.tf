@@ -1,4 +1,4 @@
-# Host zone for prod-backed wallet previews (iac/deployment); delegated by NS from iac/accounts/prod, unsigned.
+# Host zone for prod-backed wallet previews (iac/zkmoney-app); delegated by NS from iac/accounts/prod, unsigned.
 
 resource "aws_route53_zone" "preview" {
   name    = var.preview_domain_zone

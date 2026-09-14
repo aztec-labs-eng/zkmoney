@@ -3,10 +3,10 @@
 The `staging.zk.money` hosted zone and its account-level records (`dns.tf`), its DNSSEC signing
 (`dnssec.tf`), the unsigned `preview.zk.money` zone that hosts prod-backed wallet previews
 (`preview-zone.tf`), and the staging tier's two CI OIDC roles (`oidc.tf`). Account/DNS/IAM governance for
-the Non-Production account, separate from the service layer in `iac/deployment`.
+the Non-Production account, separate from the service layer in `iac/zkmoney-app`.
 
-Other roots write their own hostnames into the zone after looking it up by name: `iac/deployment`
-(the backend tier) and `iac/launch-campaign` (the campaign). A record that belongs to no
+Other roots write their own hostnames into the zone after looking it up by name: `iac/zkmoney-app`
+(the app tier) and `iac/launch-campaign` (the campaign). A record that belongs to no
 service goes in `dns.tf`'s record maps. `download.staging.zk.money` is one: a CNAME to the
 `desktop-download-web` Vercel project, which also needs the domain attached to its `staging` custom
 environment so `next` deploys land on it. A custom domain doesn't lift Vercel's SSO gate; relax
@@ -23,7 +23,7 @@ Split on whether a pull request can assume them.
   `/iac/`. `max_session_duration` is 2h, which the contracts deploy needs to restore, update and
   publish one registry slot under one credential set.
 - **`github-actions-plan-staging`** — 21 enumerated read statements scoped by AWS service family to
-  what `iac/deployment` touches as staging, trust plain `pull_request`. An `environment:` would
+  what `iac/zkmoney-app` touches as staging, trust plain `pull_request`. An `environment:` would
   replace that subject and break the assume, so the plan job carries none.
 
 The plan policy covers the staging tier only; this root's own resources are absent from it. Two
@@ -38,7 +38,7 @@ staging tier runs `create_secret_parameters = true`.
 ## Apply
 
 From a workstation — this root has no CI job. A change that widens either role must be applied
-before the PR that needs it merges, or the `iac/deployment` job fails with `AccessDenied`.
+before the PR that needs it merges, or the `iac/zkmoney-app` job fails with `AccessDenied`.
 
 ```sh
 cd iac/accounts/staging
@@ -61,4 +61,4 @@ After apply:
 - `terraform output preview_zone_name_servers` must match the `preview` NS set pinned in
   `iac/accounts/prod/dns.tf`; apply that root to delegate `preview.zk.money` here. The staging tier's
   preview certificate validates inside this zone, so the delegation must resolve before
-  `iac/deployment` is applied.
+  `iac/zkmoney-app` is applied.

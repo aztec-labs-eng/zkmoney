@@ -1,4 +1,4 @@
-// node --test iac/modules/backend-tier/modules/web-wallet/preview-host/function/viewer-response.test.mjs
+// node --test iac/modules/app-tier/modules/web-wallet/preview-host/function/viewer-response.test.mjs
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"

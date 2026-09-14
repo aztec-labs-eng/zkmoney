@@ -1,7 +1,7 @@
 // Optional HTTP basic auth for the vite dev/preview server, on when a user is configured (empty
 // counts as unset): `BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview` rehearses the challenge the
 // deployed CDN applies in its viewer-request function (credential in the distribution's
-// KeyValueStore — see iac/modules/backend-tier/modules/web-wallet).
+// KeyValueStore — see iac/modules/app-tier/modules/web-wallet).
 //
 // packages/web-faucet carries its own copy of the same primitive (independent Vercel project).
 export type BasicAuthVerdict = "off" | "ok" | "challenge"

@@ -39,7 +39,7 @@ provider "aws" {
 
 data "aws_caller_identity" "current" {}
 
-# Must match the backend-tier module's naming for the staging tier (iac/deployment,
+# Must match the app-tier module's naming for the staging tier (iac/zkmoney-app,
 # environment=staging) — the plan role's ARN patterns are built from these.
 locals {
   env         = "staging"

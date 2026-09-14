@@ -1,6 +1,6 @@
-# iac/deployment
+# iac/zkmoney-app
 
-**One root, two tiers.** This root is a thin instantiation of `iac/modules/backend-tier` —
+**One root, two tiers.** This root is a thin instantiation of `iac/modules/app-tier` —
 every resource definition lives in that module. Which tier a run shapes is a single runtime
 flag, `-var environment=staging|prod`; every per-tier value (account, zone, sizing, which
 services are enabled, secret posture, key mode) is an inline `environment` ternary on the
@@ -22,7 +22,7 @@ and coalesce against a per-tier ternary.
 Local plans keep the two tiers' `.terraform` dirs apart with `TF_DATA_DIR` (gitignored):
 
 ```sh
-cd iac/deployment
+cd iac/zkmoney-app
 
 # staging
 TF_DATA_DIR=.terraform-staging terraform init \
@@ -37,18 +37,18 @@ TF_DATA_DIR=.terraform-prod terraform init \
 TF_DATA_DIR=.terraform-prod terraform plan -var environment=prod
 ```
 
-`iac/scripts/tf.sh <env> deployment <cmd>` wraps exactly this (data dir, backend, `-var environment`).
+`iac/scripts/tf.sh <env> zkmoney-app <cmd>` wraps exactly this (data dir, backend, `-var environment`).
 
 CI does the same via `scripts/deployctl infra plan|deploy --target staging|prod`, which shells out
 to `.github/scripts/tf-plan.sh` / `tf-apply.sh`. Reading outputs for the runbooks:
 
 ```sh
-TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_instance_id
+TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id
 ```
 
 ## What this manages
 
-Via `module.backend_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
+Via `module.app_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
 (account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
 tier's enable flags say so), ALB, the shared-backend and canonical-wallet CloudFront WAFs, public DNS/ACM-cert wiring, the
 address-registry and config-service static stores, the staging-only prod-backed wallet preview
@@ -90,8 +90,8 @@ The ECR repo is `IMMUTABLE` and the service modules consume per-service image ta
 to `"latest"` — a naive single apply creates ECS services that pull from an empty repo. On a
 fresh tier:
 
-1. `terraform apply -target=module.backend_tier.module.secrets`
-2. `terraform apply -target=module.backend_tier.module.ecr`
+1. `terraform apply -target=module.app_tier.module.secrets`
+2. `terraform apply -target=module.app_tier.module.ecr`
 3. Build + push real images (a `build_only` dispatch of the tier's deploy-backend workflow,
    or manually), pinning each `*_image_tag` to the pushed SHA with
    `*_track_deployed_image=false` for the first full apply.
@@ -99,5 +99,6 @@ fresh tier:
 
 ## moved.tf
 
-Carries prod's backend-tier extraction moves (#899): prod's live state predates the
-extraction. No-ops on staging. Delete after prod app's first post-promotion apply.
+Carries the `backend_tier` -> `app_tier` module rename. Both tiers' state holds every resource
+under the old prefix, so the plan must show no resource changes on either. Delete once staging and
+prod have each applied past the rename.

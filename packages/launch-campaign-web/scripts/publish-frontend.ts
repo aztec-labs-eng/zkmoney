@@ -6,7 +6,7 @@
 //   pnpm build:frontend staging && pnpm publish:frontend staging [dist-dir] [--dry-run]
 //   pnpm publish:frontend staging [dist-dir] --preview pr-1482
 //   pnpm publish:frontend prod [dist-dir] --preview launch-pr-1482 --prod-backed
-// --prod-backed publishes a prod bundle to the STAGING-hosted prod-preview bucket (iac/deployment's
+// --prod-backed publishes a prod bundle to the STAGING-hosted prod-preview bucket (iac/zkmoney-app's
 // web-wallet/prod-preview facts), served at https://launch-pr-<n>.preview.zk.money.
 // Refuses an index.html whose og:url is not the environment's VITE_SITE_ORIGIN: the exported
 // variable (CI runs both steps in the GitHub environment), else the environment's value via gh (an
@@ -116,7 +116,7 @@ const facts = await ssm.send(
     Names: [`${factPrefix}bucket`, ...destinationFacts.map((name) => `${factPrefix}${name}`)],
   }),
 )
-const iacRoot = prodBacked ? "iac/deployment (staging)" : "iac/launch-campaign"
+const iacRoot = prodBacked ? "iac/zkmoney-app (staging)" : "iac/launch-campaign"
 if (facts.InvalidParameters?.length) {
   console.error(`missing SSM facts ${facts.InvalidParameters.join(", ")}: apply ${iacRoot} first`)
   process.exit(1)

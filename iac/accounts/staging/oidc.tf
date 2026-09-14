@@ -58,7 +58,7 @@ module "admin" {
 }
 
 # ─── Read-only plan role ─────────────────────────────────────────────────────
-# Scoped by AWS service family to what iac/deployment's modules touch as staging. Actions are
+# Scoped by AWS service family to what iac/zkmoney-app's modules touch as staging. Actions are
 # reads except the state-lock Put/Delete Terraform needs even to plan. This root's own resources
 # are absent: it is applied from a workstation, never planned in CI.
 data "aws_iam_policy_document" "plan" {
@@ -127,7 +127,7 @@ data "aws_iam_policy_document" "plan" {
     resources = ["arn:aws:s3:::obsidion-tfstate-staging"]
   }
 
-  # var, not a module output — the bucket lives in iac/deployment and this root has no
+  # var, not a module output — the bucket lives in iac/zkmoney-app and this root has no
   # terraform_remote_state read into it. S3 ARNs are deterministic from the name.
   statement {
     sid       = "AddressRegistryBucketRead"

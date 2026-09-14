@@ -108,7 +108,7 @@ jobs:
           # The basic-auth gate and its one exemption (/bridge.html on the canonical host) run at
           # the edge; the rendered function is exercised here with the cloudfront module stubbed.
           - name: web-wallet-viewer-request
-            run: node --test iac/modules/backend-tier/modules/web-wallet/function/viewer-request.test.mjs
+            run: node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
 
           # ── Mobile wallet ────────────────────────────────────────────────
           # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,

@@ -1,5 +1,5 @@
 # The zk.money DNS zone (dns.tf) and the prod deploy role (deploy-role.tf). Shares prod's AWS
-# account but nothing of the prod tier's state (iac/deployment as prod). Applied from a
+# account but nothing of the prod tier's state (iac/zkmoney-app as prod). Applied from a
 # workstation — no CI job reaches this root.
 
 terraform {

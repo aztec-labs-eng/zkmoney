@@ -1,6 +1,6 @@
 name: CD — App Tier IAC
 
-# Terraform apply for iac/deployment, one job per tier. No PR event reaches this — review-time
+# Terraform apply for iac/zkmoney-app, one job per tier. No PR event reaches this — review-time
 # fmt/validate and the staging plan are ci-infra.yml.
 #
 # The account roots (iac/accounts/**) are not here and have no apply job: they are applied from a
@@ -10,13 +10,13 @@ on:
   push:
     branches: [next]
     paths:
-      - "iac/deployment/**"
+      - "iac/zkmoney-app/**"
       - "iac/modules/**"
       # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
       - "!**.md"
   workflow_dispatch:
     inputs:
-      staging_app: { description: "Apply iac/deployment as staging", type: boolean, default: false }
+      staging_app: { description: "Apply iac/zkmoney-app as staging", type: boolean, default: false }
       plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
 
 permissions:

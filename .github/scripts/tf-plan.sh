@@ -3,7 +3,7 @@
 # it as a PR comment — then exit with the plan's own status. The comment has to be posted even
 # when the plan errored, which is why this does not `set -e`.
 #
-# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <deployment|launch-campaign> <staging|prod> <pr-number>
+# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <zkmoney-app|launch-campaign> <staging|prod> <pr-number>
 
 set -uo pipefail
 
@@ -17,9 +17,9 @@ PR="${3:?pr number required}"
 # State keys predate the roots being planned together, so each keeps its own (same mapping as
 # iac/scripts/tf.sh, which operators run).
 case "${ROOT}" in
-  deployment) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
+  zkmoney-app) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
   launch-campaign) KEY="iac/envs/${ENV}/launch-campaign/terraform.tfstate" ;;
-  *) echo "unknown root: ${ROOT} (deployment|launch-campaign)" >&2; exit 1 ;;
+  *) echo "unknown root: ${ROOT} (zkmoney-app|launch-campaign)" >&2; exit 1 ;;
 esac
 
 # The campaign root hashes the Lambda ZIPs at plan time. Those functions ignore_changes on the zip

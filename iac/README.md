@@ -21,7 +21,7 @@ network.
 | `prod`    | Same shape as staging, separate account, gated reviewers, tag-only | mainnet         | Real money.                                                                |
 
 Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier, and
-it's enforced structurally: **one root, `deployment/`, instantiates `modules/backend-tier` for
+it's enforced structurally: **one root, `zkmoney-app/`, instantiates `modules/app-tier` for
 both tiers**, selected by a single runtime flag (`-var environment=staging|prod`), so a staging
 plan exercises the exact code prod applies and the tiers cannot drift silently. Every deliberate
 difference (account, sizing, origin lockdown, key mode, which services are enabled, secret-shell
@@ -44,10 +44,10 @@ large and changes constantly.
 ```
 iac/
   modules/
-    backend-tier/             # THE tier: the whole non-frontend backend stack for one env;
+    app-tier/                 # THE tier: the whole non-frontend backend stack for one env;
                               # staging/prod differences are inputs
       modules/                # tier-PRIVATE submodules — obsidion-specific compositions,
-                              # referenced only by backend-tier:
+                              # referenced only by app-tier:
         core/                 #   shared foundation: VPC, ALB, RDS, ECS cluster, bastion-adjacent SGs
         address-registry/     #   S3 + CloudFront for addresses/<version>.json
         config-service/       #   S3 + CloudFront for profiles/<profileId>.json
@@ -64,7 +64,7 @@ iac/
                               # (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # deploy-role.tf (github-actions-admin-prod, the prod admin role)
-  deployment/                 # THE tier root, both tiers: thin backend-tier instantiation,
+  zkmoney-app/                # THE tier root, both tiers: thin app-tier instantiation,
                               # `-var environment=staging|prod` picks each input via inline
                               # ternaries (environment.tf: testnet/raw-key/all-services-on vs
                               # mainnet/KMS/origin-lockdown/account-service-only). One state per
@@ -80,17 +80,17 @@ iac/
 
 ### Module layering
 
-Three kinds of directory, with one-way dependency arrows: **`deployment/` (and the `accounts/`
+Three kinds of directory, with one-way dependency arrows: **`zkmoney-app/` (and the `accounts/`
 roots) = where state lives** (roots: backend, providers, inputs, nothing else),
-**`modules/backend-tier/` = what a tier is**, **`lib/` = what things are made of**. deployment →
-backend-tier → its private submodules → lib; nothing reaches sideways into
-`backend-tier/modules/` except backend-tier itself (bootstrap `-target` addresses are the
+**`modules/app-tier/` = what a tier is**, **`lib/` = what things are made of**. zkmoney-app →
+app-tier → its private submodules → lib; nothing reaches sideways into
+`app-tier/modules/` except app-tier itself (bootstrap `-target` addresses are the
 tolerated exception).
 
 Placement rules: a **lib** module owns one AWS concern, is generic (no obsidion service semantics),
 and never imports another lib module — composition is what earns a spot under
-`backend-tier/modules/`. A composition nests under the tier because of its *semantics*, not its
-consumer count: `bastion` and `kms-signing-key` stay in lib even though only backend-tier uses them
+`app-tier/modules/`. A composition nests under the tier because of its *semantics*, not its
+consumer count: `bastion` and `kms-signing-key` stay in lib even though only app-tier uses them
 today, because they're vocabulary future roots should reach without importing tier internals, while
 `github-oidc-role` is genuinely shared (both account roots).
 
@@ -113,18 +113,18 @@ over every root, needs no credentials, and reaches the required `ci / gate` thro
 Two consequences for `accounts/staging/oidc.tf`:
 
 - A change that widens a CI role must be applied before the PR that needs it merges, or the
-  `iac/deployment` job fails with `AccessDenied`.
+  `iac/zkmoney-app` job fails with `AccessDenied`.
 - Nothing reconciles the live roles against the committed `*.tf`. A drifted role surfaces as a CI
   failure at apply time, not as a red plan.
 
 ## Infra CI
 
-CI plans and applies two roots. `deployment/` applies through `deploy-infra.yml`;
+CI plans and applies two roots. `zkmoney-app/` applies through `deploy-infra.yml`;
 `launch-campaign/` applies through its own `deploy-launch-campaign-infra.yml`, staging only for
 now. Two workflows per root, split on the credential boundary — `ci-infra.yml` (review time:
 `check` and the two `plan` jobs, `pull_request` only) and `deploy-infra.yml` /
 `deploy-launch-campaign-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Every
-`deployment/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod
+`zkmoney-app/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod
 [--root <root>]`, which passes the tier and root to `tf-plan.sh` / `tf-apply.sh`; the campaign
 apply job calls `tf-apply.sh` directly, since `deployctl` is the app tier's front door. Both
 scripts take the root and derive its state key the same way `iac/scripts/tf.sh` does, and both
@@ -135,7 +135,7 @@ takes an input: reaching the workflow is the gate.
 `iac/` recursively and validates five roots, including the campaign and all account roots.
 
 - **`check`** — `fmt -check -recursive iac/`, then `init -backend=false` + `validate` on
-  `deployment`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`.
+  `zkmoney-app`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`.
   No AWS credentials, no OIDC, no environment — the only job here that
   runs with nothing in the loop, and prod's only PR-time coverage besides the staging plan.
 - **`plan`** — two jobs, both as staging, both read-only and both with no environment gate: their
@@ -167,7 +167,7 @@ Split on whether a pull request can assume them.
 | Role | Account | Policy | Trust | Assumed by |
 | --- | --- | --- | --- | --- |
 | `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging`, `environment:launch-campaign-staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud`, and the campaign's canonical deploys |
-| `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `deployment/` |
+| `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job for `zkmoney-app/` |
 | `launch-campaign-ci-plan-staging` | staging | enumerated read statements, no `GetSecretValue` | `pull_request` | the PR plan job for `launch-campaign/` |
 | `launch-campaign-ci-deploy-<env>` | dev, staging | code-only: Lambda update, front-end bucket, invalidation, SSM facts | `refs/heads/next`, `environment:launch-campaign-<env>` | `deploy-launch-campaign.yml` |
 | `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production`, `environment:launch-campaign-production` | prod infra apply, prod backend deploy, and the campaign's prod deploys |
@@ -207,12 +207,12 @@ code lives once in `modules/`, the per-tier identity in the module call's inline
 ## Bootstrap order (per tier)
 
 1. **Remote state** — manually create the `terraform.tfstate` S3 bucket (the account root and
-   the deployment root's tier state share one bucket per account; the deployment root's bucket
-   and key are injected at `init` — see `iac/deployment/README.md`).
+   the zkmoney-app root's tier state share one bucket per account; the zkmoney-app root's bucket
+   and key are injected at `init` — see `iac/zkmoney-app/README.md`).
    Chicken-and-egg: the state bucket can't be in TF state. Locking uses S3 conditional writes
    (`use_lockfile = true`); no DynamoDB table required.
 2. **OIDC + IAM** — bootstrap `accounts/<env>` first: it holds the CI OIDC roles that must not be
-   applied by CI (staging's three in `staging`, prod's admin role in `prod`; the deployment root
+   applied by CI (staging's three in `staging`, prod's admin role in `prod`; the zkmoney-app root
    defines no IAM of its own). The campaign root defines its own two — a read-only plan role and
    the narrow code-deploy role — so bring it up before pointing CI at either.
 3. **Secret shells** — `terraform apply -target=module.secrets`. Creates the named entries; values

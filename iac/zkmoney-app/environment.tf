@@ -19,11 +19,11 @@ data "aws_caller_identity" "current" {
   }
 }
 
-# A thin instantiation of modules/backend-tier — one call, per-tier values inline as
+# A thin instantiation of modules/app-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
-module "backend_tier" {
-  source = "../modules/backend-tier"
+module "app_tier" {
+  source = "../modules/app-tier"
   providers = {
     aws           = aws
     aws.us_east_1 = aws.us_east_1
@@ -144,15 +144,4 @@ module "backend_tier" {
   # The deploy publishes <target>-<MANIFEST_AZTEC_VERSION>.json, so both ids follow the target name.
   config_profile_id          = var.environment == "prod" ? "prod-v5" : "staging-v5"
   config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
-}
-
-# One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The
-# parameters stay live in SSM, owned by iac/scripts/seed-secrets.sh — they only leave Terraform state.
-# Delete this block once the forgetting apply has run on staging.
-removed {
-  from = module.backend_tier.module.secrets.aws_ssm_parameter.this
-
-  lifecycle {
-    destroy = false
-  }
 }

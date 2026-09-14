@@ -26,7 +26,7 @@ const STORE_UNAVAILABLE_RETRY_SEC = 5
  * Every request header a verifier reads. The CORS preflight must allow all of them regardless of
  * which verifiers a deployment enables — the browser refuses to send a header the preflight omits,
  * so the gate would never see the credential. The CloudFront origin-request policy in
- * `iac/deployment` (via modules/backend-tier) whitelists the same set for the same reason.
+ * `iac/zkmoney-app` (via modules/app-tier) whitelists the same set for the same reason.
  */
 export const CREDENTIAL_HEADERS = [BOOTSTRAP_SIGNATURE_HEADER] as const
 

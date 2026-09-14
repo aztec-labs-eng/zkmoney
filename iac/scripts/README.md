@@ -5,7 +5,7 @@ run _somewhere_ during the lifecycle.
 
 ## tf.sh
 
-Per-environment terraform wrapper for the iac roots (`dns`, `launch-campaign`, `deployment`):
+Per-environment terraform wrapper for the iac roots (`dns`, `launch-campaign`, `zkmoney-app`):
 keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`,
 gitignored) so environments stay initialized side by side, injects that environment's backend
 bucket/key on `init`, appends `-var environment=<env>` to the commands that take it, and defaults
@@ -31,7 +31,7 @@ bastion instead.
 
 ### Prereqs
 
-- the backend-tier foundation (`modules/backend-tier/modules/core`) applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
+- the app-tier foundation (`modules/app-tier/modules/core`) applied (RDS exists, master credentials in Secrets Manager — RDS-managed and
   untouchable; bastion in the private subnet).
 - The bastion's SG is permitted ingress to RDS on 5432 (set up at the env root via
   `aws_security_group_rule`).
@@ -42,7 +42,7 @@ bastion instead.
 
 ```sh
 # Get the bastion ID and connect via SSM Session Manager
-aws ssm start-session --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
+aws ssm start-session --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)
 
 # Inside the session
 export TIER=staging
@@ -120,12 +120,12 @@ broadcast a real transaction.
 # AWS-generated key (usable right after apply)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw eoa_key_arn)" 0xRecipient 0.001
+  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app output -raw eoa_key_arn)" 0xRecipient 0.001
 
 # BYOK key — import material FIRST (else KMSInvalidStateException)
 SEPOLIA_RPC_URL=https://… \
 node iac/scripts/kms-eoa-send.mjs \
-  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw byok_eoa_key_arn)" 0xRecipient 0.001
+  "$(TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app output -raw byok_eoa_key_arn)" 0xRecipient 0.001
 ```
 
 `SEPOLIA_RPC_URL` defaults to a public node; override for a paid endpoint. The script refuses to

@@ -23,7 +23,7 @@ tip of `next` that received approval.
 - **todo** — `release-production` GitHub Environment created with required reviewers and the
   deployer App credentials; `production` holds the deployment configuration and credentials but
   admits only protected `v*` tags after the tag-only release workflow lands.
-- **todo** — `zk.money` hosted zone exists in the prod account (the backend-tier module's `aws_route53_zone`
+- **todo** — `zk.money` hosted zone exists in the prod account (the app-tier module's `aws_route53_zone`
   data source resolves it at plan time).
 - **todo** — GitHub secret `OXIDE_SUBMODULE_PAT` present (vendored oxide submodule during build).
 
@@ -32,13 +32,13 @@ tip of `next` that received approval.
 The prod root's first slice — account-service's KMS signing keys plus the SSM secret shells.
 
 - **todo** — domainOwner KMS signing key: `terraform apply` creates it AWS-managed
-  (`module.backend_tier.module.account_service_domain_owner`). The first apply after the
+  (`module.app_tier.module.account_service_domain_owner`). The first apply after the
   managed-key switch REPLACES the imported BYOK key — the old key goes to a 30-day pending
   deletion and the derived Ethereum address rotates. No import step: the material never
   exists outside KMS.
 - **todo** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
   `node iac/scripts/kms-eoa-address.mjs "$(TF_DATA_DIR=.terraform-prod terraform
-  -chdir=iac/deployment output -raw domain_owner_alias)"`.
+  -chdir=iac/zkmoney-app output -raw domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
   the claim server neither sponsors nor bundles, so neither is used): the next `terraform apply`
   schedules the `account_service_paymaster_signer` KMS deletion (7-day window), and the seeded
@@ -54,7 +54,7 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
 
 ## Phase 2 — Foundation, address registry, images
 
-The big apply — the backend-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
+The big apply — the app-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
 + edge/ALB certs), the address registry, `account-service` (the only service enabled so far —
 `oidc-jwk-cron` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
@@ -64,7 +64,7 @@ By default (`publish_dns = false`) the apply creates **no** public `<service>.zk
 services stand up on their `*.cloudfront.net` domains only, undiscoverable under zk.money until you
 publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible in CT logs).
 
-- **todo** — 2a. Apply the tier. `terraform apply -var environment=prod` from `iac/deployment`
+- **todo** — 2a. Apply the tier. `terraform apply -var environment=prod` from `iac/zkmoney-app`
   (prod backend-config at init — see that root's README). Stands up the foundation
   (incl. the `obsidion-prod` ECR + the SSM `REPLACE` shells), the address registry, and the ECS
   services. **Services will crashloop here** — no image tag exists yet (2b), DBs aren't bootstrapped
@@ -123,7 +123,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 `zkmoney-api`.
 
 - **todo** — `aws ssm start-session --target "$(TF_DATA_DIR=.terraform-prod terraform
-  -chdir=iac/deployment output -raw bastion_instance_id)"`, then run the script with
+  -chdir=iac/zkmoney-app output -raw bastion_instance_id)"`, then run the script with
   `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
   `RDS_ENDPOINT` / `RDS_PORT` from the terraform outputs.
 - **todo** — Apply account-service DB migrations through an RDS tunnel (the runtime image has no AWS
@@ -136,7 +136,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 ## Phase 5 — Deploy mainnet contracts + publish the profile
 
 - **todo** — Before the first contracts deploy after `obsidion-deploy-state-prod` exists (the
-  bucket and its `deploy/state-bucket` fact come from the same reviewed `iac/deployment` apply
+  bucket and its `deploy/state-bucket` fact come from the same reviewed `iac/zkmoney-app` apply
   Phase 2 uses): confirm the old registry copy holds no in-flight bridge claim —
   `s3://obsidion-prod-address-registry/deploy-state/mainnet.json` has `pendingClaims: {}` and
   `deploy-state/mainnet/passwordFpcBootstrap.json` is absent. A contracts deploy that finds an
@@ -166,7 +166,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 Once the mainnet contracts and the Phase-1 key addresses are known:
 
 - **todo** — domainOwner: authorize its address to sign `NameClaim` on the `Registry`.
-- The task-role `kms:Sign` grant is Terraform-managed (backend-tier's
+- The task-role `kms:Sign` grant is Terraform-managed (app-tier's
   `aws_iam_role_policy.account_service_kms_sign`), so it lands with the Phase-2 apply — confirm it.
 
 ## Phase 7 — Cut the release
@@ -230,9 +230,9 @@ HTTP surface, no DNS record, and no database — it is a scheduled ECS task only
 
 Reverse the deferral in this order:
 
-1. **Terraform** — in `iac/deployment/environment.tf`, flip `enable_oidc_jwk_cron`'s
+1. **Terraform** — in `iac/zkmoney-app/environment.tf`, flip `enable_oidc_jwk_cron`'s
    prod branch to `true`.
-   The backend-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
+   The app-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
    secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
    `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
 2. **CI workflow** — nothing to edit: the deployed service set resolves from the tier's facts,
@@ -245,5 +245,5 @@ Reverse the deferral in this order:
    source errors before any revision exists. Drop both overrides after that roll; the var defaults
    to `true`, so every later apply reuses the CI-rolled image.
 
-Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment
+Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app
 state list | grep -i jwk` shows what will be created.

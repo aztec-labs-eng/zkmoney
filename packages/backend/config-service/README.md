@@ -37,7 +37,7 @@ pnpm publish:profile -- --profile profiles/staging-v5.json --bucket <b> [--distr
 
 `CONFIG_SERVICE_PROFILES_DIR` points the dev server at generated documents (sandbox launchers); `CONFIG_SERVICE_BUCKET` / `CONFIG_SERVICE_DISTRIBUTION_ID` are the publish defaults. Bucket and distribution are always explicit inputs — there is deliberately no environment-name switch in this package.
 
-The **Publish config profiles** workflow reads those two from GitHub repository variables. Terraform does not write them, so after the apply that first stands a tier's store up, seed them once from `terraform output config_service_bucket` and `config_service_distribution_id` in `iac/deployment`. Publishing before that seeding fails on a missing bucket.
+The **Publish config profiles** workflow reads those two from GitHub repository variables. Terraform does not write them, so after the apply that first stands a tier's store up, seed them once from `terraform output config_service_bucket` and `config_service_distribution_id` in `iac/zkmoney-app`. Publishing before that seeding fails on a missing bucket.
 
 ## Consuming
 

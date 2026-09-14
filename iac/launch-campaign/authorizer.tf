@@ -53,7 +53,7 @@ resource "aws_lambda_function" "authorizer" {
   memory_size      = 128
   timeout          = 5
   environment {
-    # Arms the host-scoped preview stamp for launch-pr-<n>.preview.zk.money (iac/deployment). Prod only.
+    # Arms the host-scoped preview stamp for launch-pr-<n>.preview.zk.money (iac/zkmoney-app). Prod only.
     variables = merge(
       { CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn },
       var.environment == "prod" ? { CAMPAIGN_PREVIEW_HOST_SUFFIX = "preview.zk.money" } : {},

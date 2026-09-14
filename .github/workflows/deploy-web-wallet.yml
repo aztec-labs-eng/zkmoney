@@ -1,5 +1,5 @@
 # Builds the web wallet and publishes dist/ to the tier's S3+CloudFront host
-# (iac/modules/backend-tier/modules/web-wallet) via the deployctl publish script. Fanned out like
+# (iac/modules/app-tier/modules/web-wallet) via the deployctl publish script. Fanned out like
 # `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #

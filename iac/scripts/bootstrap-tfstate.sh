@@ -5,7 +5,7 @@
 # provision it out-of-band, idempotently, via the AWS CLI. This script
 # is the one-time-per-tier setup that runs before `terraform init`.
 #
-# Tier bucket names (injected into iac/deployment at init — see its README):
+# Tier bucket names (injected into iac/zkmoney-app at init — see its README):
 #   staging  → obsidion-tfstate-staging
 #   prod     → obsidion-tfstate-prod
 #
@@ -132,4 +132,4 @@ aws s3api put-bucket-tagging \
 echo
 echo "Bucket ready: s3://$BUCKET (region $REGION)"
 echo
-echo "Next: cd iac/deployment && terraform init with this tier's -backend-config args (see its README)"
+echo "Next: cd iac/zkmoney-app && terraform init with this tier's -backend-config args (see its README)"

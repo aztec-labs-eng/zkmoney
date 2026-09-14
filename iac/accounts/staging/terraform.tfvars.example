@@ -1,7 +1,7 @@
 aws_region  = "eu-west-2"
 github_repo = "aztec-labs-eng/obsidion-wallet"
 
-# Must match address_registry_bucket_name's staging branch (iac/deployment/environment.tf) —
+# Must match address_registry_bucket_name's staging branch (iac/zkmoney-app/environment.tf) —
 # this root only needs the name to build a deterministic ARN for the plan role's policy
 # (the bucket itself is created by the staging tier).
 address_registry_bucket_name = "obsidion-address-registry-staging"
