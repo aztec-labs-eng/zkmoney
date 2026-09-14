@@ -12,7 +12,10 @@ import { BatchCall, Contract } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import {
+  encodeL1OperationCalldata,
+  L1OperationCondition,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAX_EXIT_CALLS_PER_TX } from "@obsidion/core/constants"
 
 import freshSipaJson from "../../../contracts/src/artifacts/target/sipa_broadcaster_contract/sipa_broadcaster_contract-SIPABroadcaster.json"
@@ -53,7 +56,9 @@ export async function broadcastOperations(operations: EmittedL1Operation[]): Pro
   const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   const node = createAztecNodeClient(process.env.AZTEC_NODE_URL ?? "http://localhost:8081")
-  const artifact: ContractArtifact = loadContractArtifact(freshSipaJson as unknown as NoirCompiledContract)
+  const artifact: ContractArtifact = loadContractArtifact(
+    freshSipaJson as unknown as NoirCompiledContract,
+  )
   const address = AztecAddress.fromStringUnsafe(broadcasterAddress)
   const instance = await node.getContract(address)
   if (!instance) {
@@ -67,7 +72,13 @@ export async function broadcastOperations(operations: EmittedL1Operation[]): Pro
     const chunk = operations.slice(i, i + MAX_EXIT_CALLS_PER_TX)
     const calls = chunk.map((op) => {
       const { tier, bytesLen, fields } = encodeL1OperationCalldata(op.calldata)
-      return broadcaster.methods[tier.method](op.target, op.payoutToken, bytesLen, fields)
+      return broadcaster.methods[tier.method](
+        op.target,
+        op.payoutToken,
+        bytesLen,
+        fields,
+        L1OperationCondition.broadcastBlockProven(),
+      )
     })
     // Wait for the broadcast to mine — the relayer scans the v5 rollup's logs for it.
     const receipt = await new BatchCall(wallet, calls).send({

@@ -33,7 +33,7 @@ import {
   ObsidionAccountContractManager,
   AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
-import { alphaKeyId } from "./alpha/account/alphaKeyId.js"
+import { pubkeyHexOf } from "./alpha/account/alphaKeyCommitment.js"
 import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -48,7 +48,6 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   Aliased,
-  ContractInitializationStatus,
   TxSimulationResultWithAppOffset,
   type ExecuteUtilityOptions,
   type PrivateEvent,
@@ -57,11 +56,7 @@ import {
 } from "@aztec/aztec.js/wallet"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import {
-  Contract,
-  SendInteractionOptions,
-  SimulateInteractionOptions,
-} from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall, type EventMetadataDefinition } from "@aztec/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
@@ -82,7 +77,6 @@ import {
   type ProvingOperationContext,
   type TxKind,
 } from "@obsidion/proving-progress"
-import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
 import {
   PerfBucketAccumulator,
   proveTxWithProgress,
@@ -121,13 +115,6 @@ export type CreateObsidionAccountWalletOptions = {
 export type GetObsidionAccountWalletOptions = {
   completeAddress?: CompleteAddress
   register?: boolean
-}
-
-/** Whether an alpha account is set up, and which of a set of P-256 keys it has enabled. */
-export type AlphaKeyStatus = {
-  initialized: boolean
-  /** Enabled candidates, in hex as given. Empty when not initialized. */
-  enabled: string[]
 }
 
 export interface FeePaymentOptions {
@@ -186,7 +173,6 @@ export class ObsidionWallet extends BaseWallet {
   public accountTypes: Map<string, AlphaAccountType> = new Map()
   public feeService: ClientFeeService | null = null
 
-  /** `ObsidionAccountEntrypoint` still forces `cancellable=false` on the `isSetup` branch. */
   protected override cancellableTransactions = true
 
   /** Public so tests can introspect; the store API is the only mutation path. */
@@ -262,13 +248,6 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  protected createInitializationChecker() {
-    return async (address: AztecAddress) => {
-      const metadata = await this.getContractMetadata(address)
-      return metadata.initializationStatus === ContractInitializationStatus.INITIALIZED
-    }
-  }
-
   async createObsidionAccount(
     secretKey: Fr,
     authProvider: AlphaAuthProvider,
@@ -279,6 +258,7 @@ export class ObsidionWallet extends BaseWallet {
 
     const accountContractManager = await ObsidionAccountContractManager.create(
       secretKey,
+      await pubkeyHexOf(authProvider),
       await this.getContractManagerOptions(),
       true,
     )
@@ -288,7 +268,6 @@ export class ObsidionWallet extends BaseWallet {
       accountContractManager,
       authProvider,
       await this.node.getNodeInfo(),
-      this.createInitializationChecker(),
     )
 
     this.addAccount(accountContractManager.address, obsidionAccount)
@@ -296,13 +275,14 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Address from a candidate MSK with no side effects (no PXE registration, no `addAccount`), so
-   * recovery can check a candidate against the stored address before committing it. The address
-   * does not depend on the auth provider.
+   * Address from a candidate MSK and a signing key with no side effects (no PXE registration, no
+   * `addAccount`), so recovery can check a candidate against the stored address before committing
+   * it. `pubkeyHex` is the 64-byte x‖y key the account is bound to.
    */
-  public async deriveAccountAddress(secretKey: Fr): Promise<AztecAddress> {
+  public async deriveAccountAddress(secretKey: Fr, pubkeyHex: string): Promise<AztecAddress> {
     const accountContractManager = await ObsidionAccountContractManager.create(
       secretKey,
+      pubkeyHex,
       await this.getContractManagerOptions(),
       false,
     )
@@ -310,93 +290,52 @@ export class ObsidionWallet extends BaseWallet {
     return completeAddress.address
   }
 
+  /** In-flight account builds by derived address, so concurrent callers for one account share a build. */
+  private accountBuilds = new Map<string, Promise<ObsidionAccount>>()
+
   /**
-   * Which of `pubkeyHexes` the account has enabled, with no transaction. Keys can only be enabled
-   * by setup, so an uninitialized account (setup nullifier absent) is answered without registering
-   * it in the PXE. The account is never added to this wallet.
+   * The account the secret and the provider's key derive, built once and shared. The identity is
+   * derived before anything is looked up or registered: a stored complete address that the inputs
+   * do not reproduce is refused, and never shares another account's build.
    */
-  public async readAlphaKeyStatus(
-    secretKey: Fr,
-    pubkeyHexes: readonly string[],
-  ): Promise<AlphaKeyStatus> {
-    const manager = await ObsidionAccountContractManager.create(
-      secretKey,
-      await this.getContractManagerOptions(),
-    )
-    const { address, initializationHash } = await manager.getContractInstance()
-    const setupNullifier = await computeSiloedPrivateInitializationNullifier(
-      address,
-      initializationHash,
-    )
-    if (!(await this.aztecNode.getNullifierMembershipWitness("latest", setupNullifier))) {
-      return { initialized: false, enabled: [] }
-    }
-    await manager.registerAccount()
-    const methods = Contract.at(address, manager.getContractArtifact(), this).methods
-    const enabled: string[] = []
-    for (const pubkeyHex of pubkeyHexes) {
-      const sim = await methods.get_key_status!(await alphaKeyId(pubkeyHex)).simulate({
-        from: address,
-      })
-      if (sim.result === true) enabled.push(pubkeyHex)
-    }
-    return { initialized: true, enabled }
-  }
-
-  private getObsidionAccountPromise: Promise<ObsidionAccount> | null = null
-
   public async getObsidionAccountWallet(
     secretKey: Fr,
     authProvider: AlphaAuthProvider,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
-    if (this.getObsidionAccountPromise) {
-      return await this.getObsidionAccountPromise
-    }
-
-    this.getObsidionAccountPromise = (async () => {
-      try {
-        let accountContractManager: ObsidionAccountContractManager
-        let compAddress: CompleteAddress
-        const cmOptions = await this.getContractManagerOptions()
-
-        if (options.completeAddress) {
-          accountContractManager = await ObsidionAccountContractManager.createFromCompleteAddress(
-            secretKey,
-            options.completeAddress,
-            cmOptions,
-            options.register ?? false,
-          )
-          compAddress = options.completeAddress
-        } else {
-          accountContractManager = await ObsidionAccountContractManager.create(
-            secretKey,
-            cmOptions,
-            options.register ?? false,
-          )
-          compAddress = await accountContractManager.getCompleteAddress()
-        }
-
-        const obsidionAccount = new ObsidionAccount(
-          compAddress,
-          accountContractManager,
-          authProvider,
-          await this.node.getNodeInfo(),
-          this.createInitializationChecker(),
+    const cmOptions = await this.getContractManagerOptions()
+    const pubkeyHex = await pubkeyHexOf(authProvider)
+    const manager = options.completeAddress
+      ? await ObsidionAccountContractManager.createFromCompleteAddress(
+          secretKey,
+          pubkeyHex,
+          options.completeAddress,
+          cmOptions,
+          false,
         )
+      : await ObsidionAccountContractManager.create(secretKey, pubkeyHex, cmOptions, false)
+    const key = manager.address.toString()
 
-        this.addAccount(accountContractManager.address, obsidionAccount)
+    const inFlight = this.accountBuilds.get(key)
+    if (inFlight) return inFlight
+    const existing = this.accounts.get(key)
+    if (existing instanceof ObsidionAccount) return existing
 
-        await new Promise((resolve) => setTimeout(resolve, 500))
-
-        return obsidionAccount
-      } catch (error) {
-        this.getObsidionAccountPromise = null
-        throw error
-      }
-    })()
-
-    return await this.getObsidionAccountPromise
+    const build = (async () => {
+      if (options.register) await manager.registerAccount()
+      const obsidionAccount = new ObsidionAccount(
+        await manager.getCompleteAddress(),
+        manager,
+        authProvider,
+        await this.node.getNodeInfo(),
+      )
+      this.addAccount(manager.address, obsidionAccount)
+      return obsidionAccount
+    })().finally(() => {
+      if (this.accountBuilds.get(key) === build) this.accountBuilds.delete(key)
+    })
+    this.accountBuilds.set(key, build)
+    return build
   }
 
   async getDefaultSendOptions(
@@ -571,39 +510,18 @@ export class ObsidionWallet extends BaseWallet {
     const scopes = this.scopesFrom(from, additionalScopes ?? [], sendMessagesAs)
     const overrides = await this.buildAccountOverrides(scopes)
 
-    // `isSetup` follows the real account so the alpha stub dispatches to `entrypoint_setup*` for
-    // fresh accounts; `entrypoint` asserts initialization and would push a read request for a
-    // nullifier not yet on chain. Schnorr/ECDSA entrypoints have no `isSetup`.
-    const type = this.accountTypes.get(from.toString()) ?? "alpha"
-    const realAccount = (await this.getAccountFromAddress(from)) as unknown as {
-      getIsInitialized?: () => Promise<boolean>
-    }
-    const isInitialized = (await realAccount.getIsInitialized?.()) ?? true
-    const isSetup = type === "alpha" && !isInitialized
-
     const stubAccount = await this.createStubAccount(from)
-    const baseExecutionOptions = {
+    const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce: Fr.random(),
       cancellable: this.cancellableTransactions,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
     }
-    // The stub ignores the pubkey bytes, so zeros match `StubAlphaAuthProvider`.
-    const executionOptions =
-      type === "alpha"
-        ? {
-            ...baseExecutionOptions,
-            isSetup,
-            setupParams: isSetup
-              ? { pubkeyX: Buffer.alloc(32), pubkeyY: Buffer.alloc(32) }
-              : undefined,
-          }
-        : baseExecutionOptions
     const txRequest = await stubAccount.createTxExecutionRequest(
       finalExecutionPayload,
       feeOptions.gasSettings,
       await this.getChainInfo(),
-      executionOptions as DefaultAccountEntrypointOptions,
+      executionOptions,
     )
 
     const result = await this.pxe.simulateTx(txRequest, {

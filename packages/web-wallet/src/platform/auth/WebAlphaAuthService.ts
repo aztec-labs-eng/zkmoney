@@ -1,5 +1,4 @@
 import { Fr } from "@aztec/aztec.js/fields"
-import { p256 } from "@noble/curves/p256"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import {
   DOMAIN_SEPARATORS,
@@ -49,37 +48,13 @@ import {
   type PrfSlot,
   type RecoverPasskeyResult,
   type RecoveryMetadata,
-  type WebAuthnSignResult,
-  WITNESS_AUTHENTICATOR_DATA_LEN,
   WebAuthnAlphaAuthProvider,
-  computeIntentsOnlySignatureHash,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
-import { SignerKeyMismatchError, makeWebauthnSignFn, signatureMatchesKey } from "./webauthnSigning"
+import { makeWebauthnSignFn } from "./webauthnSigning"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
-
-/**
- * The message the account's first sponsored batch has the passkey sign (the setup leg's
- * intents-only witness). It carries no account or nonce, so any PRF-reading assertion can sign it
- * up front and the first `createAuthWit` over it costs no second prompt.
- */
-let setupChallenge: Promise<Buffer> | undefined
-const getSetupChallenge = () =>
-  (setupChallenge ??= computeIntentsOnlySignatureHash([]).then((h) => h.toBuffer()))
-
-/** A signature taken during an unlock assertion, handed to the signer for the matching message. */
-interface Presigned {
-  challenge: Buffer
-  result: WebAuthnSignResult
-}
-
-const toSignResult = (assertion: PasskeyAssertResult): WebAuthnSignResult => ({
-  signature: p256.Signature.fromDER(assertion.signatureDer).normalizeS().toCompactRawBytes(),
-  authenticatorData: assertion.authenticatorData,
-  clientDataJSON: assertion.clientDataJSON,
-})
 
 /** The package's PRF candidates as the field elements the wallet's anchors compare. */
 const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({
@@ -162,7 +137,7 @@ export type WebAlphaAuthServiceOptions = {
  *
  * The ceremony sequence and every rule in it (which device may answer, which slot binds, the
  * backup, PRF and provider gates) come from `@obsidion/passkey-web`; this service adds what only
- * the wallet knows: its record of the credential, the anchors, the setup signature and the cache.
+ * the wallet knows: its record of the credential, the anchors and the cache.
  *
  * The MSK is held in memory and, once committed with its passkey, cached in the clear in this
  * origin's local storage beside the session pointers (an accepted risk: anyone with the browser
@@ -171,9 +146,9 @@ export type WebAlphaAuthServiceOptions = {
  * account reader, and the cached key must re-derive the storage id, derive the recorded address,
  * and match the stored account's passkey. A cache that fails a check is removed with the pointers
  * and the service stays locked; a check the wallet cannot run yet leaves the cache for the next
- * read. Locked, the session re-derives from the passkey (`beginRecovery` → caller verifies the
- * derived address, settles the key → `commitSecret`). `getSecretKey()` returning `undefined`
- * means "locked".
+ * read. Locked, the session re-derives from the passkey (`beginRecovery` → the caller settles the
+ * key, then verifies the address it derives with it → `commitSecret`). `getSecretKey()` returning
+ * `undefined` means "locked".
  * Sign-out removes the cache with the pointers.
  */
 export class WebAlphaAuthService implements AlphaAuthService {
@@ -196,7 +171,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private restoreSuppressed = false
   /** Advances on every commit and clear, so a restore that awaited across one installs nothing. */
   private epoch = 0
-  private deriveAddress?: (msk: Fr) => Promise<string>
+  private deriveAddress?: (msk: Fr, pubkeyHex: string) => Promise<string>
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
   private readonly derivedKeys = new Map<string, Uint8Array>()
 
@@ -230,8 +205,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
   private readonly providerCredential = new WeakMap<AlphaAuthProvider, string>()
 
-  /** The wallet's address derivation; a cache restore proves the key with it. */
-  setAddressDeriver(derive: (msk: Fr) => Promise<string>): void {
+  /** The wallet's address derivation from a master key and a signing key; a cache restore proves the key with it. */
+  setAddressDeriver(derive: (msk: Fr, pubkeyHex: string) => Promise<string>): void {
     this.deriveAddress = derive
   }
 
@@ -240,7 +215,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.readAccount = read
   }
 
-  /** A signing provider for a known passkey; no ceremony, so the first setup message costs a prompt. */
+  /** A signing provider for a known passkey; no ceremony, so its first signature costs a prompt. */
   providerFor(passkey: { credentialId: string; pubkeyHex: string }): AlphaAuthProvider {
     return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId)
   }
@@ -294,11 +269,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     assertion: PasskeyAssertResult,
     candidates: RecoverPasskeyResult["candidates"],
     pubkey: Uint8Array,
-    presigned: Presigned | undefined,
     record: RecoveryMetadata | undefined,
   ): RecoverPasskeyResult {
     return {
-      authProvider: this.buildProvider(pubkey, assertion.credentialId, presigned),
+      authProvider: this.buildProvider(pubkey, assertion.credentialId),
       credentialId: assertion.credentialId,
       pubkey: Buffer.from(pubkey).toString("hex"),
       candidates,
@@ -310,35 +284,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
   }
 
-  private buildProvider(
-    pubkey: Uint8Array,
-    credentialId: string,
-    presigned?: Presigned,
-  ): WebAuthnAlphaAuthProvider {
+  private buildProvider(pubkey: Uint8Array, credentialId: string): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
     const sign = makeWebauthnSignFn(this.ceremony, this.rpId, credentialId, pubkey)
-    let held = presigned
-    const provider = new WebAuthnAlphaAuthProvider(
-      buf.subarray(0, 32),
-      buf.subarray(32, 64),
-      async (challenge: Buffer) => {
-        if (held && held.challenge.equals(challenge)) {
-          const { result } = held
-          // Spent either way: a result the witness cannot carry is dropped rather than kept for a
-          // later attempt that would reach the same verdict.
-          held = undefined
-          // The witness carries the fixed authenticator-data header and nothing after it. An
-          // authenticator that signed extension output past that header signed a longer message
-          // than the account contract reconstructs, so its signature would not verify. A fresh
-          // assertion sends no PRF salts, so it carries no extension output to trip on.
-          if (result.authenticatorData.length === WITNESS_AUTHENTICATOR_DATA_LEN) {
-            if (!(await signatureMatchesKey(result, pubkey))) throw new SignerKeyMismatchError()
-            return result
-          }
-        }
-        return sign(challenge)
-      },
-    )
+    const provider = new WebAuthnAlphaAuthProvider(buf.subarray(0, 32), buf.subarray(32, 64), sign)
     this.providerCredential.set(provider, credentialId)
     return provider
   }
@@ -445,7 +394,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     let derived: string
     try {
       snapshot = await readAccount()
-      derived = await deriveAddress(msk)
+      derived = await deriveAddress(msk, record.pubkey)
     } catch {
       return { kind: "unknown" }
     }
@@ -493,18 +442,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // `securityKey` from the driver is deliberately not persisted: every record this wallet writes
     // says "platform". Storing the real class turns on front-core's no-anchor commit branch and the
     // no-backup acknowledgement, which land together with the screen that warns the user.
-    const { created, chained, slot, prfOutput } = await runPasskeyCreation(this.ceremony, {
+    const { created, slot, prfOutput } = await runPasskeyCreation(this.ceremony, {
       posture,
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
       laptopHints: this.hints,
       extraProviders: this.extraProviders,
-      // The chained assertion signs the setup message, so the account's first batch costs no
-      // further prompt.
       challengeForChained: async () => {
         updateStatus?.("Reading key material…")
-        return new Uint8Array(await getSetupChallenge())
+        return new Uint8Array(randomChallenge())
       },
       observe: ({ phase, result }) => {
         // Only the creation response carries the provider id; a chained assertion must not
@@ -514,12 +461,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
         }
       },
     })
-    const presigned: Presigned | undefined = chained
-      ? { challenge: await getSetupChallenge(), result: toSignResult(chained) }
-      : undefined
-
     const secretKey = deriveMskFromPrfOutput(prfOutput)
-    const authProvider = this.buildProvider(created.pubkey, created.credentialId, presigned)
+    const authProvider = this.buildProvider(created.pubkey, created.credentialId)
 
     return {
       authProvider,
@@ -626,7 +569,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * (a commit or sign-out here, a logout or account switch elsewhere) keeps the result out:
    * `SessionChangedError`, and whoever changed it owns the tab.
    */
-  async unlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
+  async unlock(deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>): Promise<void> {
     await this.restoreFromCache()
     if (this.msk) return
     // Concurrent callers share one ceremony. The unlock gate, a `/link` claim and a re-tapped
@@ -638,14 +581,18 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.unlocking
   }
 
-  private async runUnlock(deriveAddress: (msk: Fr) => Promise<string>): Promise<void> {
+  private async runUnlock(
+    deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
+  ): Promise<void> {
     const storageId = getActiveStorageId()
     const credentialId = getActiveCredentialId()
     const epoch = this.epoch
     const record = credentialId ? await this.identityMap.get(credentialId) : undefined
     if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
     const recovered = await this.recoverPasskey(credentialId)
-    const msk = await selectRecoveredMsk(recovered, deriveAddress)
+    const msk = await selectRecoveredMsk(recovered, (candidate) =>
+      deriveAddress(candidate, recovered.pubkey),
+    )
     const committed = await this.commit(
       { secretKey: msk, authProvider: recovered.authProvider },
       () => this.epoch === epoch,
@@ -659,12 +606,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * on a fresh browser). This browser's own record is checked before the package's gates: a rotated
    * credential is refused whatever its assertion carried.
    *
-   * With a record for the credential the result is settled: the record names the key, and when the
-   * record was known before asserting the assertion signed the setup message, which the signer
-   * holds for the account's first batch. With no record the result is unsettled: the signature
-   * recovers to two keys, and the assertion signed a one-time challenge so that no later
-   * signature — held, fresh, or repeated by a deterministic authenticator — can verify against the
-   * wrong one. `settle` names the key the account confirmed, or runs the second assertion.
+   * With a record for the credential the result is settled: the record names the key. With no
+   * record the result is unsettled: the signature recovers to two keys, and `settle` takes the one
+   * a caller can name (a record elsewhere, the L1 account's installed key) or runs a second
+   * assertion over another random challenge, which only one of the two keys can also have signed.
    */
   async beginRecovery(request?: string | RecoverPasskeyRequest): Promise<BeginRecoveryResult> {
     const posture = this.posture()
@@ -678,28 +623,26 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // The record for that credential, when this browser holds one: what it says about reaching the
     // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
     const known = rootId ? await this.identityMap.get(rootId) : undefined
-    const challenge = known ? await getSetupChallenge() : randomChallenge()
     const assertion = await this.assertForRecovery(
       posture,
-      challenge,
+      randomChallenge(),
       rootId ? [rootId] : undefined,
       known?.transports,
       asked?.signal,
     )
     const record = await this.rootRecord(assertion.credentialId)
-    // The sheet was held to the recorded credential, whose assertion signed the setup message; an
-    // answer from any other has no record to hold that signature for.
+    // The sheet was held to the recorded credential; an answer from any other is not the session's.
     if (known && !record)
       throw new Error("The passkey that answered is not the one this browser asked for")
     const candidates = toFrCandidates(candidatesFrom(assertion))
 
+    const pubkeyCandidates = await candidatePubkeys(assertion)
     if (record) {
-      const pubkey = new Uint8Array(Buffer.from(record.pubkey, "hex"))
-      const presigned = known ? { challenge, result: toSignResult(assertion) } : undefined
-      return this.recovered(assertion, candidates, pubkey, presigned, record)
+      // A record whose key the signature cannot have come from is another credential's.
+      if (!pubkeyCandidates.includes(record.pubkey.toLowerCase())) throw new RotatedCredentialError()
+      return this.recovered(assertion, candidates, hexBytes(record.pubkey), record)
     }
 
-    const pubkeyCandidates = await candidatePubkeys(assertion)
     return {
       candidates,
       preferredSlot: preferredSlot(assertion.authenticatorAttachment, undefined),
@@ -714,23 +657,20 @@ export class WebAlphaAuthService implements AlphaAuthService {
           if (!pubkeyCandidates.includes(wanted)) {
             throw new Error("That key is not a candidate of this sign-in's signature")
           }
-          return this.recovered(assertion, candidates, hexBytes(wanted), undefined, undefined)
+          return this.recovered(assertion, candidates, hexBytes(wanted), undefined)
         }
-        // The second assertion signs the setup message: a different message from the first, so the
-        // two signatures share one key, and it is held for the account's first batch. It sends no
-        // salts and is deliberately left unsteered and unchecked: a laptop holding a synced copy
-        // answers it on the spot, where demanding the phone a second time refuses an answer that
-        // was never going to be wrong.
-        const setup = await getSetupChallenge()
+        // The second assertion signs another random challenge, so the two signatures share exactly
+        // one recovered key. It sends no salts and is deliberately left unsteered and unchecked: a
+        // laptop holding a synced copy answers it on the spot, where demanding the phone a second
+        // time refuses an answer that was never going to be wrong.
         const second = await this.ceremony.assert({
           rpId: this.rpId,
-          challenge: new Uint8Array(setup),
+          challenge: new Uint8Array(randomChallenge()),
           credentialIds: [assertion.credentialId],
           ...(attempt ? { signal: attempt } : {}),
         })
         const recoveredKey = await recoverPubkeyFromAssertions(assertion, second)
-        const presigned = { challenge: setup, result: toSignResult(second) }
-        return this.recovered(assertion, candidates, recoveredKey, presigned, undefined)
+        return this.recovered(assertion, candidates, recoveredKey, undefined)
       },
     }
   }
@@ -743,10 +683,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /**
    * A passkey another origin of this RP created (the campaign funnel), identified by the hand-off:
-   * one assertion reads both PRF slots and signs the setup message, and the hinted public key is
-   * checked against that signature before anything is committed. A hint the signature does not
-   * match throws, never selects a key. A record this browser already holds for the credential
-   * counts the same as in `beginRecovery`.
+   * one assertion reads both PRF slots, and the hinted public key is checked against its signature
+   * before anything is committed. A hint the signature does not match throws, never selects a key.
+   * A record this browser already holds for the credential counts the same as in `beginRecovery`.
    */
   async adoptKnownPasskey(hint: {
     credentialId: string
@@ -754,15 +693,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
     signal?: AbortSignal
   }): Promise<RecoverPasskeyResult> {
     const posture = this.posture()
-    const challenge = await getSetupChallenge()
     const assertion = await this.assertForRecovery(
       posture,
-      challenge,
+      randomChallenge(),
       [hint.credentialId],
       undefined,
       hint.signal,
     )
-    const presigned: Presigned = { challenge, result: toSignResult(assertion) }
     const record = await this.rootRecord(assertion.credentialId)
     const candidates = toFrCandidates(candidatesFrom(assertion))
     const wanted = hint.pubkeyHex.toLowerCase().replace(/^0x/, "")
@@ -770,7 +707,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       throw new Error("The hand-off's passkey key does not match the passkey that signed")
     }
     const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
-    return this.recovered(assertion, candidates, pubkey, presigned, record)
+    return this.recovered(assertion, candidates, pubkey, record)
   }
 
   /**

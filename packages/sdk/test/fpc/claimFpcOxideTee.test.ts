@@ -76,7 +76,7 @@ import {
 } from "../utils/zkJwtFixtureHelpers.js"
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
@@ -154,17 +154,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const { wallet, node, tokenContract, teeSigner } = sandbox
       const userAddr = user.getAddress()
 
-      // Subscribe (setup-only batch, empty intents — the once-per-account use of the empty set).
+      // Subscribe (account call alone, empty intents).
       const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
-      const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
-      const setupCall = (
-        await accountContract.methods
-          .entrypoint_setup_intents_only(
-            padIntentHashes([]),
-            Array.from(pubKeyX),
-            Array.from(pubKeyY),
-          )
-          .request()
+      const authorizeCall = (
+        await accountContract.methods.authorize_intents(padIntentHashes([])).request()
       ).calls[0]!
       const subscribePayload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
@@ -172,15 +165,16 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         railId: rail.railId,
         policy: rail.policy,
         user: userAddr,
-        innerCalls: [setupCall],
+        innerCalls: [authorizeCall],
         classWitnesses: [accountWitness],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
           await computeIntentsOnlySignatureHash([]),
         ),
         gate: nameClaimGate(witness),
       })
-      // Not recorded: a NameClaim subscribe carrying setup is fixture plumbing (the shipped
-      // NameClaim rail admits `broadcast_sipa` alone); the table prices the registration shape.
+      // Not recorded: a NameClaim subscribe carrying the account call alone is fixture plumbing
+      // (the shipped NameClaim rail admits `broadcast_sipa` alone); the table prices the
+      // registration shape.
       await wallet.sendTx(subscribePayload, {
         from: NO_FROM,
         sendMessagesAs: userAddr,

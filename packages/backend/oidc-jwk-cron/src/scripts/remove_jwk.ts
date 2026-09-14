@@ -1,7 +1,6 @@
 // Clear an issuer's JWK set on the OidcKeyRegistry contract (generation bump to empty).
 
-import { GOOGLE_OIDC_ISSUER } from "@obsidion/sdk"
-import { OidcKeyRegistryServer } from "../services/OidcKeyRegistryServer.js"
+import { GOOGLE_OIDC_ISSUER, OidcKeyRegistryServer } from "@obsidion/sdk/backend"
 import { placeholder } from "./placeholder.js"
 
 async function main(): Promise<void> {

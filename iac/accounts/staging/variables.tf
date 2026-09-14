@@ -4,7 +4,7 @@ variable "aws_region" {
 
   validation {
     condition     = var.aws_region == "eu-west-2"
-    error_message = "Staging is locked to eu-west-2 (London). The aliased aws.us_east_1 provider stays for the DNSSEC KMS key only. Update providers.tf/backend.tf here and iac/deployment if changing primary region."
+    error_message = "Staging is locked to eu-west-2 (London). The aliased aws.us_east_1 provider stays for the DNSSEC KMS key only. Update providers.tf/backend.tf here and iac/zkmoney-app if changing primary region."
   }
 }
 
@@ -56,13 +56,13 @@ variable "ens_anchor_owner_address" {
 }
 
 variable "address_registry_bucket_name" {
-  description = "Globally-unique S3 bucket name for the contract address registry (the bucket lives in the staging tier, iac/deployment; this root only needs the name to build a deterministic ARN for the plan role's policy)."
+  description = "Globally-unique S3 bucket name for the contract address registry (the bucket lives in the staging tier, iac/zkmoney-app; this root only needs the name to build a deterministic ARN for the plan role's policy)."
   type        = string
   default     = "obsidion-address-registry-staging"
 }
 
 variable "preview_domain_zone" {
-  description = "Hosted-zone apex for prod-backed wallet previews (e.g. `preview.zk.money`), owned by this account. The parent zk.money zone (iac/accounts/prod) carries its NS delegation; the staging tier (iac/deployment) writes the preview wildcard and its certificate validation into it."
+  description = "Hosted-zone apex for prod-backed wallet previews (e.g. `preview.zk.money`), owned by this account. The parent zk.money zone (iac/accounts/prod) carries its NS delegation; the staging tier (iac/zkmoney-app) writes the preview wildcard and its certificate validation into it."
   type        = string
   default     = "preview.zk.money"
 }

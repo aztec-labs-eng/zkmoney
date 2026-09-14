@@ -18,19 +18,22 @@ export class PgGoldenTicketStore {
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
-      const existing = await client.query<{ subject: string }>(
-        `SELECT subject FROM golden_tickets WHERE nullifier = $1 FOR UPDATE`,
-        [nullifier],
-      )
-      if (existing.rows.length > 0) {
-        await client.query("COMMIT")
-        if (existing.rows[0]!.subject === subject) return "repeat"
-        throw new HttpError(409, "ticket_spent")
-      }
-      await client.query(
-        `INSERT INTO golden_tickets (nullifier, subject, owner) VALUES ($1, $2, $3)`,
+      const inserted = await client.query(
+        `INSERT INTO golden_tickets (nullifier, subject, owner) VALUES ($1, $2, $3)
+         ON CONFLICT (nullifier) DO NOTHING RETURNING subject`,
         [nullifier, subject, input.owner.toLowerCase()],
       )
+      if (inserted.rows.length === 0) {
+        // A conflicting insert waits for its transaction. A new READ COMMITTED statement
+        // sees that winner, including when it was invisible at the start of our INSERT.
+        const existing = await client.query<{ subject: string }>(
+          `SELECT subject FROM golden_tickets WHERE nullifier = $1`,
+          [nullifier],
+        )
+        if (existing.rows[0]?.subject !== subject) throw new HttpError(409, "ticket_spent")
+        await client.query("COMMIT")
+        return "repeat"
+      }
       await client.query(
         `INSERT INTO entitlements (subject, camp) VALUES ($1, $2) ON CONFLICT (subject) DO NOTHING`,
         [subject, GOLDEN_TICKET_CAMP],
