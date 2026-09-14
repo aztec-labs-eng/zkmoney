@@ -76,15 +76,12 @@ class FakeNode {
   }
 }
 
-/** Only `txHash` and the TTL anchors are read by the lifecycle. */
-const pendingRecord = (overrides: Partial<PendingTxRecord> = {}): PendingTxRecord =>
-  ({
-    txHash: TX,
-    submittedAt: Date.now(),
-    expiresAtMs: Date.now() + 60_000,
-    kind: "send",
-    ...overrides,
-  } as unknown as PendingTxRecord)
+const pendingRecord = (overrides: Partial<PendingTxRecord> = {}): PendingTxRecord => ({
+  txHash: TX,
+  submittedAt: Date.now(),
+  expiresAtMs: Date.now() + 60_000,
+  ...overrides,
+})
 
 const noopScheduler = {
   setInterval: () => ({}),

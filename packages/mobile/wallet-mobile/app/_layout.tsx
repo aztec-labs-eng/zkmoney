@@ -67,7 +67,6 @@ import { TransactionStorage } from "@obsidion/front-core"
 import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
-import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator, useShakeToReset } from "../src/hooks"
 import {
@@ -334,9 +333,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // built in the claim screen) encrypts the proof cache at rest with
           // this same mode-resolved crypto provider.
           ZkJwtStorage.get(encryptedAdapter)
-          // Build a MasterKeyProvider that derives ovsk + tsk from the
-          // unlocked MSK for `entrypoint_cancel`.
-          const masterKeyProvider = new MobileMasterKeyProvider(authService)
           setPxeStage("Setting up secure environment…")
           // Generation seam: a stack:"v4" canonical generation must build its
           // wallet from the frozen sdk create path — front-core's v5 node
@@ -358,7 +354,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               store,
               simulator,
               pendingTxStore,
-              masterKeyProvider,
               network: currentNetwork.type as Network,
               contractOptions: contractServiceOptions,
             })
@@ -372,7 +367,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               store,
               simulator,
               pendingTxStore,
-              masterKeyProvider,
             })
           }
           logger.log("[_layout.tsx] PXE initialized")

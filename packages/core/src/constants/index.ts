@@ -313,6 +313,17 @@ export const MAX_TAG_LENGTH = 32
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
 export const emptyWithdrawMeta = (): number[] => new Array<number>(WITHDRAW_META_LEN).fill(0)
 
+/**
+ * Pending-record TTL ceiling. A record is expired once `Date.now()` is past
+ * `min(record.expiresAtMs, record.submittedAt + MAX_TX_LIFETIME_MS) + CLOCK_SKEW_MARGIN_MS`.
+ * The 24h ceiling matches the kernel's `MAX_TX_LIFETIME` and holds regardless of `expiresAtMs`, so a
+ * pathologically large kernel expiry cannot pin a record. The skew margin sits on the read side so a
+ * record dipping briefly past expiry is not yanked from a coordinator that just observed it live. Every
+ * `IPendingTxStore` uses this one formula.
+ */
+export const MAX_TX_LIFETIME_MS = 86_400 * 1000
+export const CLOCK_SKEW_MARGIN_MS = 30_000
+
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
 export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
