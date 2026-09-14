@@ -56,6 +56,17 @@ fn refuses_missing_second_padding_across_chunks() {
 fn refuses_mime_headers_inside_payload() { let _ = decode("Zg==--".as_bytes(), 0, 6, DECODE_START); }
 
 
+/// The header bytes of `bytes` in order, as the reference walk reads them, padded to the hint.
+fn gather<let N: u32>(state: super::mime::MimeState, bytes: [u8; N], start: u32, payload_start: u32, payload_end: u32) -> ([u8; super::MIME_HEADER_HINT], u32) {
+    let mut s = state;
+    let mut out = [0; super::MIME_HEADER_HINT];
+    let mut n: u32 = 0;
+    for i in 0..N {
+        if s.mode == super::mime::HEADERS { out[n] = bytes[i]; n += 1; }
+        s = super::mime::step(s, bytes[i], start + i, payload_start, payload_end);
+    }
+    (out, n)
+}
 fn full_transport() -> (crate::LeafWitness, super::BindingWitness) {
     let prefix = "Preamble GBP99999\r\n--b\r\nContent-Type: text/plain\r\n\r\nTotal GBP9999.99 IBAN GB82WEST12345698765432\r\n--b\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n".as_bytes();
     let tail = "JVBERi0xLjQ=\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>Another total USD90000.00</p>\r\n--b--\r\nEpilogue\r\n".as_bytes();
@@ -63,6 +74,10 @@ fn full_transport() -> (crate::LeafWitness, super::BindingWitness) {
     for i in 0..prefix.len() { window[invoice_claim::boundary::HALO_BACK + i] = prefix[i]; }
     for i in 0..tail.len() { window[invoice_claim::boundary::HALO_BACK + prefix.len() + i] = tail[i]; }
     let mut boundary = [0; super::MIME_BOUNDARY_MAX]; boundary[0] = 98;
+    let mut body = [0; 300];
+    for i in 0..prefix.len() { body[i] = prefix[i]; }
+    for i in 0..tail.len() { body[prefix.len() + i] = tail[i]; }
+    let (headers, header_len) = gather(super::mime::initial(boundary, 1), body, 0, prefix.len(), prefix.len() + 14);
     (crate::LeafWitness {
         window, first_index: 0, start_offset: 0, byte_len: prefix.len() + tail.len(),
         sha_state_in: invoice_claim::SHA256_IV,
@@ -75,6 +90,7 @@ fn full_transport() -> (crate::LeafWitness, super::BindingWitness) {
         decode_in: DECODE_START, state_in: FILE_SEED, carry_in: NO_CARRY, count_in: 0,
         key_hashes: [11, 12, 13, 14], boundary, boundary_len: 1,
         mime_in: super::mime::initial(boundary, 1),
+        headers, header_len,
     })
 }
 #[test]

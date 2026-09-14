@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { pdfEnvelope, pdfPayload } from "../../src/prove/tree/payload"
 import {
-  advanceMime, advancePdfMime, assertMimeComplete, mimeStateCommit, mimeStateFields,
+  advanceMime, advancePdfMime, assertMimeComplete, gatherMimeHeaders, mimeHeaderMask, mimeStateCommit, mimeStateFields,
+  MIME_HEADER_HINT, MIME_HEADERS,
 } from "../../src/prove/tree/mime"
 import { planBoundLeaves } from "../../src/prove/tree/boundOrchestrate"
 import { mimeBytes, mimeMultipart, mimePart, mimePdfPart, nestedMimeFixture } from "./mimeFixtures"
@@ -145,5 +146,30 @@ describe("complete bounded MIME traversal", () => {
     expect(chunks.some((chunk) => chunk.kind === "base64")).toBe(true)
     expect(chunks.at(-1)!.kind).toBe("final")
     expect(chunks.reduce((n, chunk) => n + chunk.len, 0)).toBe(body.length)
+  })
+})
+
+describe("gathered header bytes", () => {
+  it("lists exactly the bytes the parser reads as headers, in order, within the hint on every chunk", () => {
+    const fixture = nestedMimeFixture()
+    const payload = pdfPayload(fixture.headers, fixture.body)!
+    const span = { start: payload.start, end: payload.end }
+    const mask = mimeHeaderMask(payload.mime.initial, fixture.body, span)
+    const expected = Array.from(fixture.body).filter((_, i) => mask[i])
+    expect(expected.length).toBeGreaterThan(MIME_HEADER_HINT)
+    const chunks = planBoundLeaves(fixture.body, payload, mask).chunks
+    let state = payload.mime.initial
+    const seen: number[] = []
+    for (const chunk of chunks) {
+      const bytes = fixture.body.subarray(chunk.start, chunk.start + chunk.len)
+      if (chunk.kind === "base64") { state = advancePdfMime(state, bytes, chunk.start); continue }
+      const gathered = gatherMimeHeaders(state, bytes, chunk.start, span)
+      expect(gathered.headers).toHaveLength(MIME_HEADER_HINT)
+      expect(gathered.header_len).toBeLessThanOrEqual(MIME_HEADER_HINT)
+      seen.push(...gathered.headers.slice(0, gathered.header_len))
+      state = advanceMime(state, bytes, chunk.start, span)
+    }
+    expect(seen).toEqual(expected)
+    expect(state.mode).not.toBe(MIME_HEADERS)
   })
 })

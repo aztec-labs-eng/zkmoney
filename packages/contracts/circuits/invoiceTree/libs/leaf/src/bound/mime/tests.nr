@@ -1,4 +1,4 @@
-use super::{initial, parse, assert_complete, header_step, empty_header, finish_header_block, pack, HeaderState, BOUNDARY_BYTES, LIMBS};
+use super::{initial, parse, parse_gathered, assert_complete, header_step, empty_header, finish_header_block, pack, step, HeaderState, MimeState, BOUNDARY_BYTES, LIMBS, HEADERS};
 
 fn limbs<let N: u32>(s: str<N>) -> [Field; LIMBS] {
     let mut out = [0; LIMBS]; for i in 0..N { out = pack(out, i, s.as_bytes()[i]); } out
@@ -53,6 +53,57 @@ unconstrained fn opaque_money_bank_html_images_and_preamble_do_not_become_pdf_ev
     let start = locate(body, "JVBERi0xLjQ=");
     let s = complete(body, start, start + 14);
     assert_eq(s.pdf_count, 1); assert_eq(s.parts, 6); assert_eq(s.depth, 0);
+}
+
+/// The header bytes in order, padded, as the reference walk reads them.
+fn gathered<let N: u32, let H: u32>(state: MimeState, bytes: [u8; N], len: u32, start: u32, ps: u32, pe: u32) -> ([u8; H], u32) {
+    let mut s = state; let mut out = [0; H]; let mut n: u32 = 0;
+    for i in 0..N {
+        if i < len {
+            if s.mode == HEADERS { out[n] = bytes[i]; n += 1; }
+            s = step(s, bytes[i], start + i, ps, pe);
+        }
+    }
+    (out, n)
+}
+
+// The gathered parse is the reference parse at every seam, including one inside a header block.
+#[test]
+unconstrained fn gathered_parse_matches_the_reference_at_every_seam() {
+    let body = "--b\r\nContent-Type: text/html\r\n\r\n<p>Invoice attached</p>\r\n--b\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQ=\r\n--b--\r\n";
+    let start = locate(body, "JVBERi0xLjQ="); let end = start + 14;
+    let bytes = body.as_bytes(); let n = bytes.len();
+    let whole = complete(body, start, end);
+    for split in 0..n + 1 {
+        let s0 = initial(boundary("b"), 1);
+        let (h1, l1) = gathered::<_, 200>(s0, bytes, split, 0, start, end);
+        let s1 = parse_gathered(bytes, split, 0, s0, start, end, h1, l1);
+        assert_eq(s1, parse(bytes, split, 0, s0, start, end));
+        let mut rest = [0; 200]; let mut rest_len: u32 = 0;
+        for i in split..n { rest[rest_len] = bytes[i]; rest_len += 1; }
+        let (h2, l2) = gathered::<_, 200>(s1, rest, rest_len, split, start, end);
+        let s2 = parse_gathered(rest, rest_len, split, s1, start, end, h2, l2);
+        assert_eq(s2, whole);
+    }
+}
+#[test(should_fail_with = "a gathered MIME header byte differs from the chunk")]
+unconstrained fn gathered_headers_cannot_lie_about_a_byte() {
+    let body = "--b\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\n\r\neA==\r\n--b--\r\n";
+    let start = locate(body, "eA=="); let bytes = body.as_bytes();
+    let s0 = initial(boundary("b"), 1);
+    let (mut h, l) = gathered::<_, 200>(s0, bytes, bytes.len(), 0, start, start + 6);
+    h[0] = 88;
+    let _ = parse_gathered(bytes, bytes.len(), 0, s0, start, start + 6, h, l);
+}
+#[test(should_fail_with = "the gathered MIME headers hold bytes the chunk does not")]
+unconstrained fn gathered_headers_cannot_carry_extra_bytes() {
+    let body = "--b\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\n\r\neA==\r\n--b--\r\n";
+    let start = locate(body, "eA=="); let bytes = body.as_bytes();
+    let s0 = initial(boundary("b"), 1);
+    let (mut h, l) = gathered::<_, 200>(s0, bytes, bytes.len(), 0, start, start + 6);
+    // A plausible header start, so the header machine accepts it and only the walk can refuse it.
+    h[l] = 88;
+    let _ = parse_gathered(bytes, bytes.len(), 0, s0, start, start + 6, h, l + 1);
 }
 
 #[test]

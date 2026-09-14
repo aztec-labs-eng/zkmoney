@@ -17,6 +17,8 @@ export const MIME_STATE_TAG = 0x6d696d657634n
 export const MIME_LIMB_BYTES = 24
 export const MIME_LIMBS = 3
 export const MIME_STATE_FIELDS = 54
+/** Header bytes one generic chunk may hold; the planner cuts a chunk shorter rather than exceed it. */
+export const MIME_HEADER_HINT = 128
 export const MIME_BODY = 0
 export const MIME_HEADERS = 1
 export const MIME_DONE = 2
@@ -471,6 +473,36 @@ export function advancePdfMime(state: MimeState, bytes: Uint8Array, start: numbe
     }
   }
   return s
+}
+
+/**
+ * The chunk's header bytes in order, padded to the hint width: what `mime::parse_gathered` runs
+ * its header machine over. A byte is a header byte when the parser is in HEADERS before reading it.
+ */
+export function gatherMimeHeaders(
+  state: MimeState, bytes: Uint8Array, start: number, span: MimePayloadSpan,
+): { headers: number[]; header_len: number } {
+  const s = structuredClone(state)
+  const headers: number[] = []
+  for (let i = 0; i < bytes.length; i++) {
+    if (s.mode === MIME_HEADERS) headers.push(bytes[i]!)
+    mimeByte(s, bytes[i]!, start + i, span)
+  }
+  check(headers.length <= MIME_HEADER_HINT, "chunk holds more header bytes than the hint")
+  const header_len = headers.length
+  while (headers.length < MIME_HEADER_HINT) headers.push(0)
+  return { headers, header_len }
+}
+
+/** One flag per body byte: whether the parser reads it as a header byte. */
+export function mimeHeaderMask(initial: MimeState, body: Uint8Array, span: MimePayloadSpan): Uint8Array {
+  const s = structuredClone(initial)
+  const mask = new Uint8Array(body.length)
+  for (let i = 0; i < body.length; i++) {
+    if (s.mode === MIME_HEADERS) mask[i] = 1
+    mimeByte(s, body[i]!, i, span)
+  }
+  return mask
 }
 
 export function assertMimeComplete(s: MimeState): void {

@@ -34,7 +34,7 @@ flowchart TD
   E --> W[Consume nullifier and withdraw]
 ```
 
-A generic MIME leaf owns at most 512 signed body bytes; a fast base64 leaf owns at most 5,120 bytes wholly inside the authenticated PDF payload. Its `BoundBodyClaim` preserves the 59-field range claim and the prior 21 attachment fields, then appends transport profile `3` and incoming/outgoing MIME state commitments, for 83 public fields. Joins require matching parser states. The first leaf starts from the outer boundary; the last requires the root multipart closed and exactly one complete PDF. The escrow parses the actual RSA-authenticated header preimage and requires its unique Content-Type boundary to match the body commitment. A delivered but unsigned Content-Type cannot establish this link. Only owned payload bytes advance the decoder; halos never count twice. A quartet may cross any body seam, and canonical padding and the final tail are checked. The root starts at `FILE_SEED`, flushes the remaining pack and closes both the signed body hash and decoded byte count.
+A generic MIME leaf owns at most 1,024 signed body bytes and gathers at most 128 of them as header bytes (the prover lists them in order; the leaf runs the header machine over that list once and holds the list to the walk, so cover text pays only the delimiter scan); a fast base64 leaf owns at most 5,120 bytes wholly inside the authenticated PDF payload. Its `BoundBodyClaim` preserves the 59-field range claim and the prior 21 attachment fields, then appends transport profile `3` and incoming/outgoing MIME state commitments, for 83 public fields. Joins require matching parser states. The first leaf starts from the outer boundary; the last requires the root multipart closed and exactly one complete PDF. The escrow parses the actual RSA-authenticated header preimage and requires its unique Content-Type boundary to match the body commitment. A delivered but unsigned Content-Type cannot establish this link. Only owned payload bytes advance the decoder; halos never count twice. A quartet may cross any body seam, and canonical padding and the final tail are checked. The root starts at `FILE_SEED`, flushes the remaining pack and closes both the signed body hash and decoded byte count.
 
 The objects file step authenticates the whole decoded PDF, not a selected content window. `objects_open` reads the final classic xref and trailer and commits the active offset map into the walk's state. Every referenced catalog, page, resource, font, content and CMap object must be read at that active offset. The walk refuses incomplete stacks. Its root pins six step keys and publishes exactly `[fonts_commit, pages_commit, file_commit, file_len]`.
 
@@ -90,11 +90,11 @@ The measured browser limit on the recorded bb.js 5.2 toolchain is between 1,800,
 
 The recorded v2 two-page Chromium run completed all **24 constituent proofs in 646.5 seconds** with 16 prover threads and one attempt. It verified four body leaves, three body nodes, two inflate proofs, three page leaves, one page node and the complete objects tree, including the forced current root. Peak resident memory was **8,941 MiB for the browser/driver process tree** and **7,852 MiB for its largest process**, with no allocation failure. The 1,790,743-gate page circuit proved successfully. The persisted result was 450,989 bytes; amount and bank evidence remained proved after storage, while currency stayed a readout pending escrow scoring. This synthetic browser fixture puts monetary evidence on page one; the separate Node fixture splits monetary evidence across pages to exercise finalization. These are host measurements, not a guarantee of fit on an 8 GB laptop.
 
-| Body circuit (measured 2026-09-14, generic MIME leaves at 512 bytes) | Gates |
+| Body circuit (measured 2026-09-14, generic MIME leaves at 1,024 bytes with gathered headers) | Gates |
 | --- | ---: |
-| `invoice_leaf_bound` | 1,546,672 |
-| `invoice_leaf_final_bound` | 1,556,657 |
-| `invoice_leaf_b64_bound_v2` | 1,368,290 |
+| `invoice_leaf_bound` | 1,679,829 |
+| `invoice_leaf_final_bound` | 1,690,862 |
+| `invoice_leaf_b64_bound_v2` | 1,368,451 |
 | `invoice_body_node` | 1,445,504 |
 
 An `N`-leaf PDF body costs `N` leaf proofs and `N - 1` browser node proofs, leaving one body root for the escrow. Each page likewise folds completely to one root; nodes never join different pages. The transaction has one body verification, four fixed stream slots, four fixed page slots, one objects verification and one payout verification: eleven recursive slots. Page leaves do not consume the legacy body's eighteen-leaf allowance.

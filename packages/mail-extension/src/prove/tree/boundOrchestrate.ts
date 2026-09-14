@@ -25,15 +25,21 @@ import { findSender } from "./sender"
 import { compressBlocks, digest, packDigest, SHA256_IV } from "./sha256"
 import { CHAIN_START, leafInputMap, type LeafProof } from "./witness"
 import { chunkBytes, leafWindow } from "./window"
-import { advanceMime, advancePdfMime, mimeStateCommit, mimeStateInputs } from "./mime"
+import {
+  advanceMime, advancePdfMime, gatherMimeHeaders, mimeHeaderMask, mimeStateCommit, mimeStateInputs, MIME_HEADER_HINT,
+} from "./mime"
 
 /** Client resource cap, independent of the settlement transaction's constant one-root budget. */
 export const MAX_BOUND_BODY_LEAVES = 1024
-export const MIME_CHUNK_BYTES = 512
+export const MIME_CHUNK_BYTES = 1024
 export const PDF_BASE64_CHUNK_BYTES = 5120
 
 /** Only an authenticated PDF interval can use the larger decoder-only circuit. */
-export function planBoundLeaves(body: Uint8Array, payload?: PdfPayload): LeafPlan {
+/**
+ * `headerMask` marks the bytes the MIME parser reads as headers; a generic chunk is cut short so it
+ * holds at most `MIME_HEADER_HINT` of them, which is what its leaf can gather.
+ */
+export function planBoundLeaves(body: Uint8Array, payload?: PdfPayload, headerMask?: Uint8Array): LeafPlan {
   if (body.length === 0) throw new Error("signed body is empty")
   if (
     payload &&
@@ -57,6 +63,17 @@ export function planBoundLeaves(body: Uint8Array, payload?: PdfPayload): LeafPla
     } else if (start < fastStart && fastStart < start + len && fastEnd - fastStart >= MIME_CHUNK_BYTES) {
       len = fastStart - start
       kind = "sweep"
+    }
+    if (kind !== "base64" && headerMask) {
+      let held = 0
+      for (let i = start; i < start + len; i++) {
+        if (headerMask[i] && ++held > MIME_HEADER_HINT) {
+          // Cut at the last whole block before the byte that would overflow; 64 bytes can never.
+          len = Math.max(64, Math.floor((i - start) / 64) * 64)
+          break
+        }
+      }
+      kind = start + len === body.length ? "final" : "sweep"
     }
     chunks.push({ index: chunks.length, start, len, kind })
     if (chunks.length > MAX_BOUND_BODY_LEAVES)
@@ -85,11 +102,12 @@ export async function proveBoundBody(
   options: BoundBodyOptions = {},
 ): Promise<BoundBodyReport> {
   const started = Date.now()
-  const plan = planBoundLeaves(body, payload)
+  const envelope = pdfEnvelope(body, payload)
+  const span = { start: payload.start, end: payload.end }
+  const plan = planBoundLeaves(body, payload, mimeHeaderMask(envelope.initial, body, span))
   const keys = await Promise.all(BOUND_CIRCUITS.map((circuit) => port.vk(circuit)))
   const keyHashes = keys.map((key) => key.hash)
   let sha = Array.from(SHA256_IV)
-  const envelope = pdfEnvelope(body, payload)
   let mime = envelope.initial
   let binding = {
     boundary: envelope.boundary,
@@ -102,6 +120,8 @@ export async function proveBoundBody(
     carry_in: { value: ZERO_FIELD, len: 0 },
     count_in: 0,
     key_hashes: keyHashes,
+    headers: Array<number>(MIME_HEADER_HINT).fill(0),
+    header_len: 0,
   }
   let chain = {
     candChain: CHAIN_START.candChain,
@@ -123,7 +143,11 @@ export async function proveBoundBody(
     const window = leafWindow(body, witnessChunk)
     const nextMime = chunk.kind === "base64"
       ? advancePdfMime(mime, chunkBytes(body, chunk), chunk.start)
-      : advanceMime(mime, chunkBytes(body, chunk), chunk.start, { start: payload.start, end: payload.end })
+      : advanceMime(mime, chunkBytes(body, chunk), chunk.start, span)
+    const gathered = chunk.kind === "base64"
+      ? { headers: Array<number>(MIME_HEADER_HINT).fill(0), header_len: 0 }
+      : gatherMimeHeaders(mime, chunkBytes(body, chunk), chunk.start, span)
+    binding = { ...binding, ...gathered }
     const inputs = leafInputMap({
       chunk: witnessChunk,
       window,

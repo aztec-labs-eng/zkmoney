@@ -9,6 +9,7 @@ import {
   BOUND_FIELDS,
 } from "../../src/prove/tree/bound"
 import { assertBoundBody, planBoundLeaves, MIME_CHUNK_BYTES } from "../../src/prove/tree/boundOrchestrate"
+import { MIME_HEADER_HINT } from "../../src/prove/tree/mime"
 import { digest } from "../../src/prove/tree/sha256"
 import { planLeaves } from "../../src/prove/tree/plan"
 import { toField } from "../../src/prove/tree/field"
@@ -102,6 +103,20 @@ describe("bound body ABI and continuity", () => {
       const altered = structuredClone(claim)
       edit(altered)
       expect(() => assertBoundBody(altered, payload, body.length, digest(body), 1)).toThrow()
+    }
+  })
+  it("cuts a generic chunk short rather than gather more header bytes than the hint", () => {
+    const body = new Uint8Array(4096).fill(65)
+    // Every byte of the second kilobyte is a header byte: that chunk must end after the hint's worth.
+    const mask = new Uint8Array(body.length)
+    mask.fill(1, 1024, 2048)
+    const chunks = planBoundLeaves(body, undefined, mask).chunks
+    expect(chunks[0]!.len).toBe(1024)
+    expect(chunks[1]!.start).toBe(1024)
+    expect(chunks[1]!.len).toBe(MIME_HEADER_HINT)
+    for (const chunk of chunks) {
+      expect(Array.from(mask.subarray(chunk.start, chunk.start + chunk.len)).filter(Boolean).length).toBeLessThanOrEqual(MIME_HEADER_HINT)
+      if (chunk.start + chunk.len !== body.length) expect(chunk.len % 64).toBe(0)
     }
   })
   it("allows a body larger than the legacy transaction leaf budget for recursive folding", () => {

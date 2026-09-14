@@ -425,6 +425,69 @@ pub fn parse<let N: u32>(bytes: [u8; N], len: u32, start: u32, state: MimeState,
     s
 }
 
+/// `parse`, with the header bytes gathered.
+///
+/// Unrolled, every byte pays for both machines. Here the prover lists the chunk's header bytes in
+/// order in `headers`, the header machine runs over that shorter array once, and the walk over the
+/// chunk only checks each header byte against the list and reads back what the byte settled. The
+/// list is held to the walk: a byte is a header byte exactly when the state says so, the walk
+/// consumes the list in order, and it must consume all of it.
+pub fn parse_gathered<let N: u32, let H: u32>(
+    bytes: [u8; N], len: u32, start: u32, state: MimeState, payload_start: u32, payload_end: u32,
+    headers: [u8; H], header_len: u32,
+) -> MimeState {
+    assert(len <= N, "MIME parser interval exceeds its chunk");
+    assert(header_len <= H, "gathered MIME headers exceed the hint");
+
+    // The header machine over the gathered bytes; what a block-ending byte settles is kept by its index.
+    let mut h = state.header;
+    let mut ended = [false; H];
+    let mut media = [0 as u8; H];
+    let mut encoding = [0 as u8; H];
+    let mut has_boundary = [false; H];
+    let mut limbs = [[0; LIMBS]; H];
+    let mut boundary_len = [0 as u32; H];
+    for k in 0..H {
+        if k < header_len {
+            let (next, done) = header_step(h, headers[k]);
+            ended[k] = done;
+            media[k] = next.media; encoding[k] = next.encoding; has_boundary[k] = next.has_boundary;
+            limbs[k] = next.limbs; boundary_len[k] = next.boundary_len;
+            h = if done { empty_header() } else { next };
+        }
+    }
+
+    // The walk over the chunk.
+    let mut s = state;
+    let mut k: u32 = 0;
+    for i in 0..N {
+        if i < len {
+            let c = bytes[i];
+            let at = start + i;
+            if s.mode == HEADERS {
+                assert(k < header_len, "a MIME header byte is missing from the gathered list");
+                assert(c == headers[k], "a gathered MIME header byte differs from the chunk");
+                if ended[k] {
+                    let mut settled = empty_header();
+                    settled.media = media[k]; settled.encoding = encoding[k]; settled.has_boundary = has_boundary[k];
+                    settled.limbs = limbs[k]; settled.boundary_len = boundary_len[k];
+                    s.header = settled;
+                    s = finish_part(s, at + 1, payload_start);
+                }
+                k += 1;
+            } else if s.mode == BODY {
+                s = body_step(s, c, at, payload_end);
+            } else {
+                assert(s.mode == DONE, "invalid MIME parser mode");
+            }
+        }
+    }
+    assert(k == header_len, "the gathered MIME headers hold bytes the chunk does not");
+    // A header block still open at the chunk's end carries its machine state to the next leaf.
+    s.header = h;
+    s
+}
+
 /// The decoder separately constrains every byte to base64/CR/LF/=. Such a chunk cannot contain
 /// '-' or a MIME delimiter. Preserve the exact ordinary-line continuation for the next MIME leaf.
 pub fn fast_payload<let N: u32>(bytes: [u8; N], len: u32, start: u32, mut s: MimeState) -> MimeState {

@@ -10,7 +10,9 @@ use invoice_commit::Carry;
 
 /// Generic MIME structure is parsed in smaller chunks; pure PDF payload retains the fast width.
 pub global BOUND_CHUNK_BYTES: u32 = CHUNK_BYTES;
-pub global MIME_CHUNK_BYTES: u32 = 512;
+pub global MIME_CHUNK_BYTES: u32 = 1024;
+/// Header bytes one generic chunk may hold. The planner cuts a chunk shorter rather than exceed it.
+pub global MIME_HEADER_HINT: u32 = 128;
 pub global MIME_BOUNDARY_MAX: u32 = 70;
 pub global MIME_BOUNDARY_TAG: Field = 0x6d696d6562;
 
@@ -25,6 +27,9 @@ pub struct BindingWitness {
     pub boundary: [u8; MIME_BOUNDARY_MAX],
     pub boundary_len: u32,
     pub mime_in: mime::MimeState,
+    /// The chunk's header bytes in order, for `mime::parse_gathered`; empty on the fast path.
+    pub headers: [u8; MIME_HEADER_HINT],
+    pub header_len: u32,
 }
 
 pub struct Decoded<let N: u32> {
@@ -102,7 +107,7 @@ fn bind<let N: u32>(range: RangeClaim, chars: [u8; N], binding: BindingWitness, 
     let mime_out = if fast {
         mime::fast_payload(chars, range.byte_len, range.start_offset, binding.mime_in)
     } else {
-        mime::parse(chars, range.byte_len, range.start_offset, binding.mime_in, binding.payload_start, binding.payload_end)
+        mime::parse_gathered(chars, range.byte_len, range.start_offset, binding.mime_in, binding.payload_start, binding.payload_end, binding.headers, binding.header_len)
     };
     if range.kind == KIND_FINAL { mime::assert_complete(mime_out); }
     let end = range.start_offset + range.byte_len;
