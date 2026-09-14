@@ -73,6 +73,7 @@ export function PaylinkClaimMount(): null {
         paylinkService,
         linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
         store: TransactionStorage.get(webStorage),
+        storage: webStorage,
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
       })
     }
